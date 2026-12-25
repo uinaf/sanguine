@@ -1,10 +1,13 @@
-import type { Item } from "@sanguine.build/client";
-import { openPage, type PagePicture } from "@sanguine.build/client/page";
-import { openCore } from "@sanguine.build/core";
-import type { CanvasObject, Change, Field } from "@sanguine.build/proto/v1";
+import type { Item, WrittenObject } from "@sanguine.build/client";
+import { openTab } from "@sanguine.build/client/browser";
+import type { PagePicture } from "@sanguine.build/client/page";
+import type { Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
-import { openDevice } from "./device.ts";
+import { pauseIn } from "./pause.ts";
+import { changesOf } from "../work.ts";
+import { openDrawn, type Opened } from "./silence.ts";
+import { canReload, sayProblem, versionIn, unreadable } from "./versions.ts";
 
 const unit = 64;
 const start = { x: 80 * unit, y: 80 * unit };
@@ -18,6 +21,8 @@ const question = find("question");
 const questionText = find("question-text");
 const answers = find("answers");
 const restart = find("restart");
+const textField = parse(instance(HTMLTextAreaElement), document.querySelector("#text"));
+const withoutText = "Move me";
 
 type Place = { x: number; y: number };
 
@@ -31,16 +36,31 @@ function numberIn(fields: ReadonlyArray<Field>, name: string): number | undefine
   return kind?.case === "whole" ? kind.value : undefined;
 }
 
-const placeOf = (objects: ReadonlyArray<CanvasObject>): Place | undefined => {
-  const found = objects.find(({ id }) => id === "card");
+function textIn(fields: ReadonlyArray<Field>): string | undefined {
+  const kind = fields.find(({ name }) => name === "text")?.value.kind;
+
+  return kind?.case === "text" ? kind.value : undefined;
+}
+
+const setFields = (changes: ReadonlyArray<Change>): ReadonlyArray<Field> =>
+  changes.flatMap(({ kind }) => (kind.case === "setField" ? [kind.value.field] : []));
+
+const textOf = ({ list, objects }: PagePicture): string =>
+  list
+    .filter((item) => item.state === "waiting" && item.step === "keeping")
+    .map(({ work }) => textIn(setFields(changesOf(work))))
+    .findLast((written) => written !== undefined) ??
+  textIn(objects.get("card")?.fields ?? []) ??
+  "";
+
+const placeOf = (objects: ReadonlyMap<string, WrittenObject>): Place | undefined => {
+  const found = objects.get("card");
 
   return found && { x: numberIn(found.fields, "x") ?? 0, y: numberIn(found.fields, "y") ?? 0 };
 };
 
 function placeIn(changes: ReadonlyArray<Change>): Place | undefined {
-  const fields = changes.flatMap(({ kind }) =>
-    kind.case === "setField" ? [kind.value.field] : [],
-  );
+  const fields = setFields(changes);
 
   const [x, y] = [numberIn(fields, "x"), numberIn(fields, "y")];
 
@@ -48,13 +68,23 @@ function placeIn(changes: ReadonlyArray<Change>): Place | undefined {
 }
 
 const set = (name: keyof Place, value: number): Change => ({
+  seenUpTo: 0,
   kind: {
     case: "setField",
     value: { objectId: "card", field: { name, value: { kind: { case: "whole", value } } } },
   },
 });
 
+const write = (value: string): Change => ({
+  seenUpTo: 0,
+  kind: {
+    case: "setField",
+    value: { objectId: "card", field: { name: "text", value: { kind: { case: "text", value } } } },
+  },
+});
+
 const create: Change = {
+  seenUpTo: 0,
   kind: {
     case: "create",
     value: {
@@ -68,13 +98,13 @@ const create: Change = {
   },
 };
 
-const isCreation = ({ changes }: Item): boolean =>
-  changes.some(({ kind }) => kind.case === "create");
+const isCreation = ({ work }: Item): boolean =>
+  changesOf(work).some(({ kind }) => kind.case === "create");
 
 const words = ({ x, y }: Place): string => `${x / unit} ${y / unit}`;
 
 function ask(item: Item, place: Place | undefined): string {
-  const target = placeIn(item.changes);
+  const target = placeIn(changesOf(item.work));
   const move = target === undefined ? "a change" : `a move to ${words(target)}`;
   const isElsewhere = target && place && words(target) !== words(place);
 
@@ -111,14 +141,6 @@ const loading = "Loading the canvas";
 
 type Seen = { isAsked: boolean; isDragged: boolean; wasLive: boolean };
 
-function pauseIn({ isPaused, isClosedTabPaused }: PagePicture): string {
-  if (isPaused) {
-    return ". Your changes wait for a minute";
-  }
-
-  return isClosedTabPaused ? ". The changes of a closed tab wait for a minute" : "";
-}
-
 function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): string {
   const { isStuck, list, hasMore } = picture;
   const has = (step: string) => list.some((item) => item.state === "waiting" && item.step === step);
@@ -138,7 +160,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
   }
 
   if (has("sent")) {
-    return pauseIn(picture) === "" ? "Saving" : "Not saved yet";
+    return pauseIn(picture) === "" && picture.tooOld === undefined ? "Saving" : "Not saved yet";
   }
 
   if (isDragged) {
@@ -149,6 +171,10 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
     return "Checking the work of a closed tab";
   }
 
+  if (picture.isClosedTabUnreadable) {
+    return unreadable;
+  }
+
   if (!wasLive) {
     return loading;
   }
@@ -156,7 +182,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
   return list.every(isCreation) ? "Nothing to save" : "Saved";
 }
 
-function withConnection(said: string, picture: PagePicture, wasLive: boolean): string {
+function withConnection(said: string, picture: PagePicture, isLoading: boolean): string {
   const { connection, isStuck } = picture;
   const text = isStuck ? said : `${said}${pauseIn(picture)}`;
 
@@ -164,66 +190,14 @@ function withConnection(said: string, picture: PagePicture, wasLive: boolean): s
     return text;
   }
 
-  if (connection === "hello" && !wasLive) {
+  if (connection === "hello" && isLoading) {
     return said === loading ? text : `${text}. ${loading}`;
   }
 
-  return `${text}. No connection`;
+  return `${text}${picture.tooOld === undefined ? ". No connection" : versionIn(picture)}`;
 }
 
-const { protocol, host } = globalThis.location;
-
-async function open(kept: Awaited<ReturnType<typeof openDevice>>, onChange: () => void) {
-  const module = await WebAssembly.compileStreaming(fetch("/core.wasm"));
-
-  return openPage(
-    {
-      openCore: () => openCore(module),
-      ...kept,
-      clock: {
-        sleep: (ms, stopped) =>
-          new Promise((resolve) => {
-            const timer = setTimeout(resolve, ms);
-
-            stopped.addEventListener(
-              "abort",
-              () => {
-                clearTimeout(timer);
-                resolve();
-              },
-              { once: true },
-            );
-          }),
-      },
-      connect: ({ opened, received, closed }) => {
-        const socket = new WebSocket(`${protocol === "https:" ? "wss" : "ws"}://${host}/canvas`);
-
-        socket.binaryType = "arraybuffer";
-        socket.addEventListener("open", opened);
-        socket.addEventListener("close", closed);
-        socket.addEventListener("message", ({ data }) => {
-          received(new Uint8Array(parse(instance(ArrayBuffer), data)));
-        });
-
-        return {
-          send: (message) => {
-            socket.send(new Uint8Array(message));
-          },
-          close: () => {
-            socket.close();
-          },
-        };
-      },
-      digest: async (content) =>
-        new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
-      random: Math.random,
-      report,
-    },
-    onChange,
-  );
-}
-
-function run(client: Awaited<ReturnType<typeof open>>): () => void {
+function run({ client, isSilent }: Opened): () => void {
   let drag: Place | undefined;
   let askedKey: string | undefined;
   let wasLive = false;
@@ -232,7 +206,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     drag ??
     list
       .filter((item) => item.state === "waiting" && item.step === "keeping")
-      .map(({ changes }) => placeIn(changes))
+      .map(({ work }) => placeIn(changesOf(work)))
       .findLast((place) => place !== undefined) ??
     placeOf(objects);
 
@@ -244,7 +218,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
         client.seen(key).catch(report);
       }
     } else if (connection === "live" && creations.length === 0) {
-      client.change([create]).catch(report);
+      client.add({ kind: "changes", changes: [create] }).catch(report);
     }
   }
 
@@ -263,15 +237,33 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     return button;
   }
 
-  function answersTo({ key, changes }: Item): Array<HTMLElement> {
-    const target = placeIn(changes);
+  function answersTo({ key, work }: Item): Array<HTMLElement> {
+    const target = placeIn(changesOf(work));
 
     return [
       newButton(target === undefined ? "Try again" : `Move it to ${words(target)}`, async () => {
-        await client.change(changes, key);
+        await client.add(work, key);
       }),
       newButton("Drop it", () => client.seen(key)),
     ];
+  }
+
+  function forgetSaved(): void {
+    for (const { key } of client.picture().list.filter(({ state }) => state === "saved")) {
+      client.seen(key).catch(report);
+    }
+  }
+
+  function drawText(written: string): void {
+    const shown = written === "" ? withoutText : written;
+
+    if (card.textContent !== shown) {
+      card.textContent = shown;
+    }
+
+    if (document.activeElement !== textField) {
+      textField.value = written;
+    }
   }
 
   function draw(): void {
@@ -281,6 +273,8 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     const place = shownPlace(picture);
 
     card.hidden = place === undefined;
+    textField.disabled = place === undefined;
+    drawText(textOf(picture));
 
     if (place !== undefined) {
       card.style.translate = `${place.x / unit}px ${place.y / unit}px`;
@@ -296,8 +290,8 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     });
 
     answers.inert = !wasLive;
-    status.textContent = withConnection(text, picture, wasLive);
-    restart.hidden = !picture.isStuck;
+    status.textContent = withConnection(text, picture, !wasLive && !isSilent());
+    restart.hidden = !picture.isStuck && !canReload(picture);
     question.hidden = asked === undefined;
     questionText.textContent = asked === undefined ? "" : ask(asked, place);
 
@@ -308,7 +302,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
   }
 
   const moveTo = ({ x, y }: Place) => {
-    client.change([set("x", x), set("y", y)]).catch(report);
+    client.add({ kind: "changes", changes: [set("x", x), set("y", y)] }).catch(report);
     draw();
   };
 
@@ -320,9 +314,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
       return;
     }
 
-    for (const { key } of picture.list.filter(({ state }) => state === "saved")) {
-      client.seen(key).catch(report);
-    }
+    forgetSaved();
 
     const move = ({ clientX, clientY }: PointerEvent) => {
       drag = {
@@ -362,6 +354,12 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     );
   });
 
+  textField.addEventListener("change", () => {
+    forgetSaved();
+    client.add({ kind: "changes", changes: [write(textField.value)] }).catch(report);
+    draw();
+  });
+
   return draw;
 }
 
@@ -371,21 +369,18 @@ restart.addEventListener("click", () => {
 
 let draw = () => {};
 
-let problem = "The browser does not let this page keep your work";
-
 try {
-  const kept = await openDevice();
+  const tab = await openTab({ url: "/canvas", id: "lab", report });
 
-  problem = "This page cannot start";
   draw = run(
-    await open(kept, () => {
-      requestAnimationFrame(() => {
-        draw();
-      });
+    await openDrawn(tab, () => {
+      draw();
     }),
   );
   draw();
 } catch (error) {
+  const problem = sayProblem(Error.isError(error) ? error.name : "");
+
   console.error(error);
   status.textContent = problem;
   restart.hidden = false;

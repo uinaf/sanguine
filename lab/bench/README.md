@@ -1,10 +1,11 @@
 # The bench
 
-Counts the work that a fixed set of workloads costs, and compares it with [`budget.json`](budget.json). `pnpm verify` fails when a count changes, up or down, and names the step with its old and new number.
+Counts the work that a fixed set of workloads costs, and compares it with [`budget.json`](budget.json). `pnpm verify` fails when a count changes, up or down, and names the step with its old and new number. It also fails when `core.wasm` is larger than its limit, because every page downloads it.
 
 ```sh
 pnpm exec vp run @sanguine.build/bench#verify      # build the core and compare everything
 node lab/bench/main.ts check edit                  # compare one workload
+node lab/bench/main.ts size                        # compare the bytes of core.wasm with their limit
 node lab/bench/main.ts repeat 10                   # show that every run gives the same numbers
 node lab/bench/main.ts accept "why it is right"    # take the new numbers
 node lab/bench/main.ts remove "STEP" "why"         # take out a step that is gone
@@ -14,9 +15,10 @@ The comparison takes about 19 seconds on a Linux machine with 4 cores. A Mac nee
 
 ## Accept a new number
 
-Run `accept` in the change that causes the new number. The reason goes next to each step that changed, so a reviewer sees both in the diff of `budget.json`. Read the whole diff, because `accept` counts every workload. Do not edit the file by hand.
+Run `accept` in the change that causes the new number. The reason goes next to each step that changed, so a reviewer sees both in the diff of `budget.json`. Read the whole diff, because `accept` counts every workload. Do not edit the counts by hand.
 
 - Another version of Node, SQLite or Blood can change a count. A failure prints the three versions. Run `repeat` before `accept`, to see that the new number stays the same.
+- `mostBytesOfTheCore` is a limit and no count. `accept` never changes it. Raise it by hand, and say in the pull request what the new bytes give a person.
 - `accept` refuses when a step or a count is gone. Take each one out with `remove`, which keeps the reason under `removed`. It refuses what the bench still counts.
 
 ## Workloads
@@ -26,20 +28,23 @@ The seed is 27. Each step is counted alone, and what comes before the first step
 - **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until no timer waits. A timer that repeats never ends, so there it stops after ten minutes, and the step holds that work too.
 - **People who come back** stay offline until the step in which they come back. The clock of the tabs stands still until then. The start of the server is in the same step, because the room loads when the first person joins, so a start alone costs nothing.
 - **Edits that share a batch** wait in front of the server until all of them are there. Then it gets them in one go: the first one is a batch, and the others wait for it and are the next batch. The bench counts them and knows no pause, so no timing decides this.
+- **What a page confirms** (W5) waits in front of the server until the server has nothing else to do. So the count never depends on whether a mark or a decision is faster. A step ends when nothing is on its way any more.
 - **The ids of the server** count up from 1. The order of random ids changed the allocations of a large batch.
 - **A step that costs nothing** fails, unless the workload says `isQuiet`. A quiet step must name the time that passes in it, and that time must be above zero.
 - **The end of the server** is the last step of each workload, because work can wait for it.
 - **The start** is checked: each workload says how many tabs and objects it stands on.
 - **The idle hour** is checked: the clocks of the tabs and of the server must both move by one hour.
 
-| Name      | What happens                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------ |
-| `open`    | The server starts, one person comes back to 200 objects, a new person opens them                       |
-| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once               |
-| `batch`   | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone |
-| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                               |
-| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                                         |
-| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                |
+| Name      | What happens                                                                                                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open`    | The server starts, one person comes back to 200 objects, a new person opens them                                                                                                                           |
+| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once                                                                                                                   |
+| `batch`   | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone                                                                                                     |
+| `crowded` | Two tabs, 40 objects, each with 1,000 fields by 1,000 people: 8 edits of 3,800 changes on one object, 32 refused edits that add 900 fields each, 32 edits on all 40. One small edit goes before each group |
+| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                                                                                                                                   |
+| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                                                                                                                                             |
+| `small`   | 400 objects: create them, move 10. A tab must do the same work for a move as in `largest`                                                                                                                  |
+| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                                                                                                                    |
 
 Two parts are smaller than the finished product will be:
 
@@ -69,7 +74,7 @@ Not counted, because the numbers differ from run to run or from machine to machi
 
 ## Time two builds against each other
 
-Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 12 minutes, and it does not run on shared CI, because there it would measure the runner.
+Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 12 minutes on a quiet machine, and up to 30 on a machine of GitHub. [The daily run](../../.github/workflows/daily.yml) compares `main` with the day before.
 
 ```sh
 node lab/bench/time/main.ts main                                          # main against HEAD
@@ -83,10 +88,10 @@ Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A sma
 
 ### How it measures
 
-1. It takes the bench from the commit that is checked out, and builds each revision in a new folder, with its own install and without a cache. Both use the same bench, so only the product differs.
+1. It builds each revision in a new folder, with its own install and without a cache. Each one runs its own bench, because the bench of today often needs a function that the product of yesterday does not have. A workload whose steps differ between the two is left out, and the report names it.
 2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20. After each step it waits only 12 simulated seconds, not ten minutes as the counts do: a page looks for closed tabs every second, and ten minutes of that would hide a slow step. Work that starts later can run in a later step and count there, or miss the timed run.
 3. The builds take turns in 16 blocks: old, new, new, old, and then new, old, old, new. So a machine that gets slower and slower favours neither.
-4. It compares the workloads, steps, blocks and readings with [`budget.json`](budget.json) of the same commit. When something is missing, there is no answer.
+4. It takes the workloads and steps from [`budget.json`](budget.json) of both revisions. When a block or a reading is missing, there is no answer.
 
 ### How it answers
 
@@ -117,8 +122,6 @@ We once put known slowdowns into the real noise of five rented machines, 4,000 t
 
 `.cache/time` keeps every attempt with its revisions, the SHA-256 of a planted patch, and all readings. The report says which attempt it is and how the ones before it ended. It counts only this checkout, so when you run on more than one machine, link all of the reports. A later "not worse" does not take back a "worse": say in the pull request why they differ.
 
-Post the report as a comment of the pull request, link the file with the readings, and [name the comment in the text](../../AGENTS.md#which-change-needs-a-timed-run). The report names the machine by its kind.
-
 ### What it does not see
 
 - A slowdown below the margin. The report shows it under "Change", but nothing fails.
@@ -126,66 +129,7 @@ Post the report as a comment of the pull request, link the file with the reading
 - What stays of a page that left, because every tab stays open. [A test of the room](../../packages/room/test/memory.test.ts) counts its objects. A map that grows by a text or a number for each page stays unseen, here and there.
 - A leak below 1% of the kept memory, about 330 KiB in the server. Kept memory is what is left after a forced garbage collection.
 - The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
-- A change of the bench itself, because both builds use the same one. A revision from before the bench cannot run.
-
-### When a change needs a run
-
-[`AGENTS.md`](../../AGENTS.md#which-change-needs-a-timed-run) has the only list.
-
-## Time the messages of one edit
-
-Reading and writing the messages of one edit has a limit in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)): one time for a small edit, and a little more for each further field. The numbers are `limit` in [`codec-judge.ts`](time/codec-judge.ts), and every report names them. A test repeats the choice of the owner, so a change needs both. The check takes about 12 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
-
-```sh
-node lab/bench/time/codec.ts                                              # HEAD
-node lab/bench/time/codec.ts --blocks 32                                  # when it cannot tell
-node lab/bench/time/codec.ts --plant lab/bench/plants/slow-codec.patch    # must say "Over the limit"
-```
-
-Run it when a change touches a `.proto` file, the generator in `tools/schema`, `blood/schema`, what `blood/core` reads or writes, or the version of Blood. Put the report into the pull request.
-
-**Only 4 cores of an AMD EPYC 9684X count.** That is the slower kind of the machines that we rent. On any other machine the report gives the times and no answer. An AMD EPYC 9965 takes about a fifth less.
-
-- **What it measures:** six edits, each with 400 and with 10,000 objects, alone and in a group of 64: a create with 6 and with 16 fields, a move of 2 fields, a set of 1 field, a text of 40 words and a delete. For each edit the core decides and then hears that it is stored.
-- **What the clock counts:** the two calls into the core, `sanguine_step` and `sanguine_output`. The room that the host takes and gives back for the bytes is not in it.
-- **How:** a CPU profile gives the part of the messages in the core's time: every function of the namespace `schema` with all that it calls, and every function that frees a type of the messages with all that it calls. Other work counts as core only, for example when `sanguine_output` frees the bytes of an answer. The clock gives the time of the core, on other edits without a profile. The product of both is the time of the messages.
-- **Same code:** a profile needs the names of the functions. The check builds the core once more with names, and stops when anything else differs from the core that we ship. It also stops, and says which one, when a function from the list in [`codec-names.ts`](time/codec-names.ts) has no name in the build. Without that, its time would be missing in the answer.
-- **Blocks:** each of the 16 blocks is a new process with two canvases. A block with a missing reading, a profile with few samples, or one without the functions that read and write ends the check without an answer.
-
-| Answer           | What it needs                                                                      | Exit code |
-| ---------------- | ---------------------------------------------------------------------------------- | --------- |
-| Within the limit | For every edit, the slower canvas **plus 0.7 µs** is within it, in 13 of 16 blocks | 0         |
-| Over the limit   | For one edit, the faster canvas **minus 0.7 µs** is over it, in 13 of 16 blocks    | 20        |
-| Cannot tell      | Everything else. Closer to the limit than 0.7 µs, more blocks hardly help          | 2         |
-
-Both canvases of a block should take the same time, so a restless machine mostly gives "Cannot tell". What slows both of them, or both of their profiles, is not seen.
-
-**The machine and the hour change a time.** 16 runs of one core on eight of these machines gave 6.4 to 7.1 µs for the same create with 16 fields. One of the eight had given 5.8 µs earlier that day. So near the limit one run is no proof: repeat it on another machine and at another hour. Compare two cores only in turns on one machine.
-
-### How far it can be off
-
-A profile that says too little could turn "over" into "within", and one that says too much the other way round. So both answers keep **a margin of 0.7 µs** from the limit, `unsureUs` in [`codec-judge.ts`](time/codec-judge.ts). It is a little more than the largest difference that we saw on one machine. It is no upper bound.
-
-We changed the core and compared the change in this check with what it should be, in turns on one machine, for 16 edits each:
-
-| Change to the core                          | Should be       | Off on average | Most for one edit |
-| ------------------------------------------- | --------------- | -------------: | ----------------: |
-| Reading burns time                          | As on the clock |       −0.04 µs |           0.24 µs |
-| Writing burns time                          | As on the clock |       −0.05 µs |           0.39 µs |
-| The core burns time outside of the messages | Nothing         |       +0.02 µs |           0.16 µs |
-| A faster writer                             | As on the clock |       −0.04 µs |           0.32 µs |
-
-- **These four fit the noise** of comparing two cores in 10 rounds.
-- **An open cause:** a first test of the faster writer, with 6 rounds, was off by 0.60 µs for the create with 16 fields and 10,000 objects. That is more than noise. The second test found 0.32 µs for the same edit. We do not know why, so the margin is above this value.
-- **Not seen:** a function of the schema that the compiler moves into the core whole. Read a sudden gain with care.
-
-### What it catches
-
-These are estimates from 10 rounds on one machine: it said "over" in 99 of 100 drawn runs when an edit took about 1.1 µs more than its limit, or 1.8 µs with 16 fields. Another machine or another hour moves this too.
-
-- **Smaller slowdowns** can still give "over", but the check catches them less reliably.
-- **The comparison of two builds above does not catch them.** One create alone takes almost 4 ms there, so a microsecond more is far below its margin.
-- **One more allocation** does fail `pnpm verify`, because the counts are exact.
+- Whether the product or the bench changed. A workload that does more under the same step names looks like a slowdown, and one that does less can hide one. A revision from before the bench cannot run.
 
 ## Use the workloads for something else
 
@@ -193,6 +137,4 @@ These are estimates from 10 rounds on one machine: it said "over" in 99 of 100 d
 
 ## Breaks
 
-[The guard](../guard/README.md) plants deliberate mistakes that the counts must catch. Their promise is `work-is-counted`. When you accept a new number that such a break names, take the new values that the guard prints.
-
-[`plants`](plants) has four more: a slow core, a slow codec, a slow opening of the canvas and a room that leaks. Only the timed checks can see them, so no check in CI plants them. A test checks that they still fit the code.
+[`plants`](plants) has three deliberate mistakes: a slow core, a slow opening of the canvas and a room that leaks. Only the timed runs can see them, so no check in CI plants them. A test checks that they still fit the code.

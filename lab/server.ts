@@ -1,21 +1,30 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { openCore } from "@sanguine.build/core";
 import { maxBytes } from "@sanguine.build/proto/v1";
-import { openRooms } from "@sanguine.build/room";
+import { type Clock, openRooms } from "@sanguine.build/room";
+import pg from "pg";
 import { instance, parse } from "valibot";
 import { WebSocketServer } from "ws";
 
-import { bundlePage } from "./bundle.ts";
+import { openAgent } from "./agent.ts";
+import { person, planner } from "./authors.ts";
+import { agentPauseMs, agentWaitMs, poolTimes } from "./budget.ts";
+import { bundlePages } from "./bundle.ts";
+import { openPostgresStorage } from "./postgres.ts";
 import { openStorage } from "./storage.ts";
 
 const host = "127.0.0.1";
-const canvas = "lab";
-const author = "visitor";
+const board = "board";
+
+const places = new Map([
+  ["/canvas", { canvas: "lab", sender: { id: process.env["SANGUINE_VISITOR"] ?? "visitor" } }],
+  ["/board/canvas", { canvas: board, sender: person }],
+]);
 
 function setting(name: string): string {
   const value = process.env[name];
@@ -30,28 +39,88 @@ function setting(name: string): string {
 const checkout = setting("SANGUINE_CHECKOUT");
 const port = Number(setting("SANGUINE_PORT"));
 const newId = () => randomUUID();
-const storage = openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId);
+const connectionString = process.env["SANGUINE_POSTGRES"];
+
+if (connectionString === "") {
+  throw new Error("SANGUINE_POSTGRES is empty. Give it the address of a database, or unset it");
+}
+
+const storage =
+  connectionString === undefined
+    ? openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId)
+    : await openPostgresStorage(
+        new pg.Pool({ connectionString, ...poolTimes }),
+        newId,
+        (problem) => {
+          console.error(problem);
+        },
+      );
+
 const core = await readFile(join(import.meta.dirname, "../blood/dist/core.wasm"));
 const module = await WebAssembly.compile(core);
-const files = (await bundlePage()).set("/core.wasm", { type: "application/wasm", body: core });
+const files = await bundlePages();
 const origins = new Set([`http://${host}:${port}`, `http://localhost:${port}`]);
 
+const clock: Clock = {
+  now: Date.now,
+  sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
+};
+
 const rooms = openRooms({
-  ...{ journal: storage.journal, clients: storage.clients, newId },
+  ...{ journal: storage.journal, clients: storage.clients, newId, nextTurn },
+  newMark: () => new Uint8Array(randomBytes(8)),
   openCore: () => openCore(module),
-  clock: {
-    sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
-  },
+  clock,
   report: (problem) => {
     console.error(problem);
   },
 });
 
-const server = createServer(({ url = "" }, response) => {
+const agent = openAgent({
+  join: (peer) => rooms.join(board, { sender: planner, ...peer }),
+  openCore: () => openCore(module),
+  clock,
+  pauseMs: Number(process.env["SANGUINE_AGENT_PAUSE_MS"] ?? agentPauseMs),
+  waitMs: Number(process.env["SANGUINE_AGENT_WAIT_MS"] ?? agentWaitMs),
+  report: (problem) => {
+    console.error(problem);
+  },
+});
+
+const isOurs = ({ headers }: IncomingMessage): boolean => origins.has(headers.origin ?? "");
+
+async function askAgent(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  if (request.method !== "POST" || !isOurs(request)) {
+    response.writeHead(403).end();
+
+    return;
+  }
+
+  const answer = agent.ask();
+
+  if (answer === undefined) {
+    response.writeHead(409).end();
+
+    return;
+  }
+
+  const moved = await answer;
+
+  if (moved === "failed") {
+    response.writeHead(500).end();
+  } else {
+    response.end(String(moved));
+  }
+}
+
+const server = createServer((request, response) => {
+  const { url = "" } = request;
   const file = files.get(url);
 
   if (url === "/health") {
     response.end(checkout);
+  } else if (url === "/board/agent") {
+    void askAgent(request, response);
   } else if (file === undefined) {
     response.writeHead(404).end();
   } else {
@@ -63,15 +132,17 @@ const server = createServer(({ url = "" }, response) => {
 const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
 
 server.on("upgrade", (request, socket, head) => {
-  if (request.url !== "/canvas" || !origins.has(request.headers.origin ?? "")) {
+  const place = places.get(request.url ?? "");
+
+  if (place === undefined || !isOurs(request)) {
     socket.destroy();
 
     return;
   }
 
   sockets.handleUpgrade(request, socket, head, (connection) => {
-    const seat = rooms.join(canvas, {
-      author,
+    const seat = rooms.join(place.canvas, {
+      sender: place.sender,
       send: (message) => {
         connection.send(message);
       },
@@ -98,6 +169,7 @@ server.on("upgrade", (request, socket, head) => {
 server.listen(port, host);
 
 function stop(): void {
+  agent.close();
   rooms.close();
   server.close();
   server.closeAllConnections();

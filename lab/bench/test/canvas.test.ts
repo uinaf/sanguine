@@ -1,17 +1,19 @@
-import type { CanvasObject, Change } from "@sanguine.build/proto/v1";
+import type { WrittenObject } from "@sanguine.build/core";
+import type { Change } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { apply, type Canvas, compare } from "../canvas.ts";
 
 const whole = (value: number) => ({ kind: { case: "whole", value } }) as const;
 
-const card = (id: string, ...names: Array<string>): CanvasObject => ({
+const card = (id: string, ...names: Array<string>): WrittenObject => ({
   id,
   type: "card",
   fields: names.map((name) => ({ name, value: whole(1), writer: { id: "ann" } })),
 });
 
-const create = ({ id, type, fields }: CanvasObject): Change => ({
+const create = ({ id, type, fields }: WrittenObject): Change => ({
+  seenUpTo: 0,
   kind: { case: "create", value: { objectId: id, type, fields } },
 });
 
@@ -23,7 +25,7 @@ for (const object of [card("ｚ"), card("a", "y", "x"), card("😀")]) {
 
 const [a, z, face] = [card("a", "x", "y"), card("ｚ"), card("😀")];
 
-const byBob: CanvasObject = {
+const byBob: WrittenObject = {
   ...a,
   fields: a.fields.map((field) =>
     field.name === "y" ? { ...field, writer: { id: "bob" } } : field,

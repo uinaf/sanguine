@@ -27,7 +27,7 @@ export type Options = {
   readonly module: WebAssembly.Module;
   readonly counts?: Map<string, number>;
   readonly keepLines?: boolean;
-  /** Real SQLite, a real socket and the device of the lab page in place of the fakes. */
+  /** Real SQLite, a real socket and the device of a browser in place of the fakes. */
   readonly real?: boolean;
   /** Go on after a forbidden call and after a problem that the product reported. */
   readonly lenient?: boolean;
@@ -83,6 +83,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   const servers = new Map<number, Server>();
   const routes = new Map<number, number>();
   let ids = 0;
+  let marks = 0;
 
   const homes = new Map(canvases.map((canvas) => [canvas, new Map<number, Tab>()]));
 
@@ -129,6 +130,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       newServer(number, {
         ...{ stage, disk, judges, judgeOf, module, lost: network.loseServer },
         newId: () => `id-${(ids += 1)}`,
+        newMark: () => new Uint8Array(new BigUint64Array([BigInt((marks += 1))]).buffer),
       }),
     );
   }
@@ -158,6 +160,9 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     switch (step.do) {
       case "edit":
         tabs.get(step.tab)?.edit(step.act, step.card, step.id);
+        break;
+      case "run":
+        tabs.get(step.tab)?.changeRun(step.how, tabs.get(step.of)?.run() ?? 0, step.id);
         break;
       case "cut":
         network.cut(step.tab, step.how);

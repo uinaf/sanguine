@@ -10,6 +10,7 @@ import { define, pack } from "../workloads.ts";
 import type { World } from "../world.ts";
 
 const create = (objectId: string): Change => ({
+  seenUpTo: 0,
   kind: { case: "create", value: { objectId, type: "card", fields: [] } },
 });
 
@@ -39,7 +40,7 @@ test("counts what one edit must cost with two tabs", { timeout: 60_000 }, async 
           "messages to the server": 1,
           "messages to the tabs": 3,
           "disk syncs": 1,
-          "database rows written": 2,
+          "database rows written": 3,
         },
       },
     },
@@ -79,7 +80,7 @@ test("counts what edits that share a batch must cost", { timeout: 60_000 }, asyn
           "messages to the server": edits,
           "messages to the tabs": batches * tabs + edits,
           "disk syncs": batches,
-          "database rows written": batches + edits,
+          "database rows written": 2 * batches + edits,
         },
       },
     },
@@ -117,7 +118,7 @@ test("a canvas that is not as expected has no numbers", { timeout: 60_000 }, asy
           {
             name: "add another one behind its back",
             run: async (world, { bob }) => {
-              await bob.client.change([create("b")]);
+              await bob.client.add({ kind: "changes", changes: [create("b")] });
               await world.change(bob, [create("c")]);
             },
           },

@@ -2,3 +2,34 @@ export const rowBytes = 1024;
 
 /** A part of a log ends with the entry that reaches this size. */
 export const partBytes = 1024 * 1024;
+
+/**
+ * Of a part of a snapshot, packed. It has at most 256 KiB before that, and what cannot be packed gets about
+ * 100 bytes larger.
+ */
+export const packedPartBytes = 257 * 1024;
+
+/** After so many wrong snapshots in a row, no other one begins until the operator allows it (P2). */
+export const mostWrong = 2;
+
+/** Of one name. A row of an index in Postgres takes about 2,700 bytes, and four names fit in it. */
+export const nameBytes = 512;
+
+/**
+ * A claim lasts this long after somebody extended it (O2). After `goneMs` without that, another
+ * server may take it when nobody answers at the address of the owner (O9).
+ */
+export const claimTimes = { lastsMs: 5000, goneMs: 2000 };
+
+/** Of one question to `extend`. */
+export const mostOwners = 1000;
+
+/** The room already asks again after 5 s. An answer that comes after these 10 s helps nobody. */
+export const patience = { answerMs: 10_000 };
+
+/**
+ * When so many writes have waited this long for a standby, Postgres refuses every other write of the
+ * journal. Nothing but the standby ends such a write, and each one keeps a connection of the server.
+ * A read without a claim that waits for a standby (J12) counts too, for the same reason.
+ */
+export const lateWrites = { most: 10, afterMs: 1000 };

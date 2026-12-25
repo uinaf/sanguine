@@ -4,12 +4,20 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { bloodSource, hasSource } from "./blood-source.ts";
 import { checkBrowser } from "./browser.ts";
 import { type Checkout, thisCheckout } from "./checkout.ts";
 import { exit, runMain } from "./exit.ts";
 import { askHealth, isRunning, labAddress, readRecord } from "./lab-process.ts";
 import { checkNode, comparePnpm, type Finding } from "./prerequisites.ts";
-import { currentPlatform, type Tool, toolEnvironment, toolFolder, tools } from "./toolchain.ts";
+import {
+  currentPlatform,
+  missingProgram,
+  type Tool,
+  toolEnvironment,
+  toolFolder,
+  tools,
+} from "./toolchain.ts";
 
 const run = promisify(execFile);
 const setupFix = "Run: pnpm run setup";
@@ -41,12 +49,7 @@ async function checkTool(root: string, tool: Tool): Promise<Array<Finding>> {
       const name = path.split("/").at(-1) ?? path;
 
       if (!existsSync(file)) {
-        return {
-          tag: "wrong",
-          name,
-          problem: `missing, need ${tool.name} ${tool.version}`,
-          fix: setupFix,
-        };
+        return { tag: "wrong", ...missingProgram(tool, path) };
       }
 
       const version = await readVersionOf(file, root);
@@ -61,6 +64,14 @@ async function checkTool(root: string, tool: Tool): Promise<Array<Finding>> {
           };
     }),
   );
+}
+
+function checkSource(root: string): Finding {
+  const [name, { version }] = ["source of blood", bloodSource];
+
+  return hasSource(root)
+    ? { tag: "right", name, version }
+    : { tag: "wrong", name, problem: `missing, need ${version}`, fix: setupFix };
 }
 
 function checkPackages(root: string): Finding {
@@ -99,6 +110,7 @@ await runMain(async () => {
     ...(
       await Promise.all(Object.values(tools).map((tool) => checkTool(checkout.root, tool)))
     ).flat(),
+    checkSource(checkout.root),
     await checkBrowser(checkout.root),
     await checkLab(checkout),
   ];

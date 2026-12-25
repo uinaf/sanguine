@@ -1,0 +1,368 @@
+import type { AnyCanvas } from "@sanguine.build/core/define";
+import type { Sender } from "@sanguine.build/proto/v1";
+
+import type { EditResult, OpenCanvas } from "./canvas.ts";
+import { type Client, type Difference, openClient, type Tab } from "./client.ts";
+import { newEdits, type Unsaved, type WriteResult } from "./edits.ts";
+import { newNodes } from "./nodes.ts";
+import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
+import { newRunList, type Run } from "./run-list.ts";
+import { newSeen } from "./seen.ts";
+
+export type { Unsaved, UnsavedWork, WriteResult } from "./edits.ts";
+
+export type { Kept, Run } from "./run-list.ts";
+
+export type SaveState = {
+  /** `on_this_device`: the device has it, and it goes to the server later. */
+  readonly state: "saved" | "saving" | "on_this_device";
+  /**
+   * Edits that the server has not answered yet. An edit that a closed tab sent counts until this page
+   * has taken over how it ended, also when it was refused. Work of a closed tab that is not on the list
+   * yet counts as one more. It is 0 only when the state is `saved`.
+   */
+  readonly waiting: number;
+  /**
+   * Why nothing can be saved now, also when nothing waits. `loading`: there is a connection, and what
+   * was saved before is still on its way. Edits are saved meanwhile. `page_too_old`: the page stopped trying, so ask the person to reload
+   * it. A reload loses what the device does not have: while the state is `saving`, and each unsaved
+   * work with `isOnDevice: false`. `too_many_people`: nobody else fits on this canvas, and the page goes
+   * on trying until a place is free. `too_fast`: the server has the edits and saves them later, because
+   * this person or their agents save more than everybody can follow. It comes after all others.
+   */
+  readonly why:
+    | "offline"
+    | "loading"
+    | "paused"
+    | "page_too_old"
+    | "too_many_people"
+    | "too_many_unsaved"
+    | "too_fast"
+    | null;
+  /**
+   * A closed tab left changes that this version cannot read. They stay on the device as they are and
+   * count in nothing else here, so say it also when the state is `saved`.
+   */
+  readonly hasUnreadable: boolean;
+};
+
+export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
+  /**
+   * Resolves once everything that was saved is there. Before that, an empty list says nothing. Without
+   * a network it waits on. Closing the canvas ends the wait, and then it rejects. An app that never
+   * waits for it needs no handler.
+   */
+  readonly loaded: Promise<void>;
+  /** Calls the listener after each change of what this canvas answers, until the canvas is closed. */
+  readonly subscribe: (listener: (difference: Difference) => void) => () => void;
+  /** Stays the same value while nothing of it changes. */
+  readonly saveState: () => SaveState;
+  /** What was not saved and needs a person. Stays the same value while nothing of it changes. */
+  readonly unsaved: () => ReadonlyArray<Unsaved>;
+  /**
+   * Stops the run of an agent for good. Nothing more of it is saved once this is `saved`. What it has
+   * saved before stays.
+   */
+  readonly stop: (run: number) => Promise<WriteResult>;
+  /**
+   * Puts back every field that the run changed and nobody else changed later, and stops the run. What
+   * stayed is in `kept` of that run. Nobody can take an undo back. It is refused when `canUndo` of the
+   * run has become false since the page showed it.
+   */
+  readonly undo: (run: number) => Promise<WriteResult>;
+  /**
+   * Who this page is for the server, or `null` until the server has said it. Compare its `id` with
+   * `person` and `by` of a run. Stays the same value until somebody else is here.
+   */
+  readonly you: () => Sender | null;
+  /** Every run of an agent, newest first. Stays the same value until one of them changes. */
+  readonly runs: () => ReadonlyArray<Run<C>>;
+  /** Forgets one of them. */
+  readonly drop: (id: string) => Promise<void>;
+  /**
+   * Saves one of them as a new edit. Show its `next` first: it can be saved already. The answer has
+   * each node once, also when several changes were for the same one.
+   */
+  readonly sendAgain: (
+    id: string,
+  ) => Promise<EditResult<ReadonlyArray<{ readonly id: string; readonly type: string } | null>>>;
+};
+
+type FromClosedTabs =
+  | "hasMore"
+  | "isClosedTabPaused"
+  | "isClosedTabTooLarge"
+  | "isClosedTabUnreadable"
+  | "mayUndo";
+
+type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history"> & {
+  readonly picture: () => Omit<PagePicture, FromClosedTabs> &
+    Partial<Pick<PagePicture, FromClosedTabs>>;
+  readonly close: () => Promise<void>;
+};
+
+type InRun<C extends AnyCanvas> = {
+  readonly number: number;
+  readonly canvas: OpenCanvas<C>;
+  readonly stopped: AbortSignal;
+  readonly end: (reason: "finished" | "stopped" | "failed") => Promise<void>;
+};
+
+const isSameSender = (one: Sender | null, other: Sender | null): boolean =>
+  one?.id === other?.id && one?.agent?.personId === other?.agent?.personId;
+
+type Inside = {
+  readonly edits: ReturnType<typeof newEdits>;
+  readonly history: () => string;
+  readonly shows: () => number;
+};
+
+const insides = new WeakMap<object, Inside>();
+
+/** Resolves when the start is saved. Rejects when it was not, and then no run began. */
+export async function startRun<C extends AnyCanvas>(
+  canvas: LiveCanvas<C>,
+  { name, plannedObjects = 0 }: { readonly name: string; readonly plannedObjects?: number },
+): Promise<InRun<C>> {
+  const inside = insides.get(canvas);
+
+  if (inside === undefined) {
+    throw new Error("a run needs the canvas that openOn gave");
+  }
+
+  const { edits, history, shows } = inside;
+  const seen = newSeen();
+
+  const { position: number, history: runOf } = await edits.request({
+    ...{ kind: "start", name, plannedObjects },
+  });
+
+  if (number === undefined) {
+    throw new Error("the start of a run is saved, but has no position");
+  }
+
+  const [stopped, edit] = [new AbortController(), edits.editIn({ run: number, runOf, seen })];
+
+  const look = () => {
+    const state = canvas.runs().find((run) => run.number === number)?.state;
+
+    if (history() === runOf && state !== undefined && state.case !== "open") {
+      unsubscribe();
+      stopped.abort(state.case === "undone" ? "undone" : "stopped");
+    }
+  };
+
+  const unsubscribe = canvas.subscribe(look);
+
+  look();
+
+  return {
+    ...{ number, stopped: stopped.signal },
+    canvas: {
+      ...canvas,
+      get: (type, id) => {
+        const node = canvas.get(type, id);
+
+        if (node !== undefined) {
+          seen.one(id, shows());
+        }
+
+        return node;
+      },
+      list: (type, where) => {
+        const nodes = canvas.list(type);
+
+        if (where === undefined) {
+          seen.all(type.name, nodes, shows());
+
+          return nodes;
+        }
+
+        const found = nodes.filter(where);
+
+        found.forEach(({ id }) => seen.one(id, shows()));
+
+        return found;
+      },
+      edit: (changes) => {
+        if (!stopped.signal.aborted) {
+          return edit(changes);
+        }
+
+        const late = Promise.reject(new Error(`the run was ${String(stopped.signal.reason)}`));
+
+        late.catch(() => {});
+
+        return late;
+      },
+    },
+    end: async (reason) => {
+      unsubscribe();
+      await edits.request(
+        { kind: "end", target: number, reason, run: number, countsIn: runOf },
+        runOf,
+      );
+    },
+  };
+}
+
+const isSame = (one: SaveState, other: SaveState): boolean =>
+  one.state === other.state &&
+  one.waiting === other.waiting &&
+  one.why === other.why &&
+  one.hasUnreadable === other.hasUnreadable;
+
+function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
+  const now = picture();
+
+  const { connection, isWelcome, isPaused, isClosedTabPaused, isClosedTabTooLarge, hasMore, list } =
+    now;
+
+  const steps = list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
+  const waiting = steps.length + (hasMore === true ? 1 : 0);
+  const isPausing = isPaused || isClosedTabPaused === true;
+  const whyNotYet = now.isFull === true ? "too_many_people" : "offline";
+  const whyNot = now.tooOld === "page" ? "page_too_old" : whyNotYet;
+  const stopped = isWelcome ? (isPausing ? "paused" : null) : whyNot;
+  const unready = stopped ?? (connection === "live" ? null : "loading");
+  const isTooMuch = isClosedTabTooLarge === true || isFull;
+  const why = unready ?? (isTooMuch ? "too_many_unsaved" : now.isSlowed ? "too_fast" : null);
+  const isHeldBack = stopped !== null || (isClosedTabTooLarge === true && steps.length === 0);
+  const isOnDevice = !steps.includes("keeping");
+  const hasUnreadable = now.isClosedTabUnreadable === true;
+
+  if (waiting === 0) {
+    return { state: "saved", waiting: 0, why, hasUnreadable };
+  }
+
+  return {
+    state: isHeldBack && isOnDevice ? "on_this_device" : "saving",
+    waiting,
+    why,
+    hasUnreadable,
+  };
+}
+
+/** Opens one canvas. With `closedTabs` it also takes over what closed tabs left on this device. */
+export async function openOn<C extends AnyCanvas>(
+  canvas: C,
+  id: string,
+  tab: Tab & { readonly closedTabs?: ClosedTabs },
+): Promise<LiveCanvas<C>> {
+  const { closedTabs, report } = tab;
+  const nodes = newNodes(canvas);
+  const readRuns = newRunList(canvas);
+  const loaded = Promise.withResolvers<void>();
+  const listeners = new Set<{ readonly hear: (difference: Difference) => void }>();
+  let shows = 0;
+  let opened: { client: Shown; edits: ReturnType<typeof newEdits> } | null = null;
+
+  loaded.promise.catch(() => {});
+
+  function follow({ picture }: Shown, ids: Iterable<string>): void {
+    const { objects, connection } = picture();
+
+    nodes.follow(objects, ids);
+
+    if (connection === "live") {
+      loaded.resolve();
+    }
+  }
+
+  function tell(difference: Difference): void {
+    for (const listener of [...listeners]) {
+      try {
+        if (listeners.has(listener)) {
+          listener.hear(difference);
+        }
+      } catch (error) {
+        report(new Error("a listener of the canvas failed", { cause: error }));
+      }
+    }
+  }
+
+  const onChange = (difference: Difference) => {
+    if (opened !== null) {
+      const { client, edits } = opened;
+
+      follow(client, [...difference.changed, ...difference.appeared, ...difference.went]);
+      shows = client.confirmed().position;
+      edits.look();
+    }
+
+    tell(difference);
+  };
+
+  const client: Shown =
+    closedTabs === undefined
+      ? await openClient(tab, onChange)
+      : await openPage({ ...tab, closedTabs }, onChange);
+
+  const edits = newEdits({
+    ...{ canvas, client, report },
+    find: (nodeId) => {
+      follow(client, [nodeId]);
+
+      return nodes.find(nodeId);
+    },
+    announce: () => {
+      queueMicrotask(() => {
+        tell({ changed: new Set(), appeared: new Set(), went: new Set() });
+      });
+    },
+  });
+
+  opened = { client, edits };
+  follow(client, client.picture().objects.keys());
+  shows = client.confirmed().position;
+  edits.look();
+
+  let state = readSaveState(client, edits.isFull());
+
+  let you: Sender | null = null;
+
+  const live: LiveCanvas<C> = {
+    ...{ canvas, id, loaded: loaded.promise },
+    ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
+    ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
+    ...{ stop: edits.stop, undo: edits.undo },
+    runs: () => readRuns(client.picture()),
+    you: () => {
+      const now = client.picture().you ?? null;
+
+      if (!isSameSender(now, you)) {
+        you = now;
+      }
+
+      return you;
+    },
+    subscribe: (hear) => {
+      const listener = { hear };
+
+      listeners.add(listener);
+
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    saveState: () => {
+      const now = readSaveState(client, edits.isFull());
+
+      if (!isSame(now, state)) {
+        state = now;
+      }
+
+      return state;
+    },
+    [Symbol.asyncDispose]: async () => {
+      listeners.clear();
+      edits.close();
+      loaded.reject(new Error("the canvas was closed before it had loaded"));
+      await client.close();
+    },
+  };
+
+  insides.set(live, { edits, history: client.history, shows: () => shows });
+
+  return live;
+}

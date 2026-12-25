@@ -24,7 +24,8 @@ export const maxSize = {
 export const maxBytes = {
   edit: 1048576,
   editContent: 1048576,
-  entry: 8388608,
+  entry: 4194304,
+  snapshotPart: 262144,
   clientMessage: 1052672,
   serverMessage: 16777216,
 } as const;
@@ -33,8 +34,49 @@ export const maxBytes = {
 export const maxItems = {
   edit: 4075,
   editContent: 4075,
-  entry: 4075,
+  entry: 8122,
 } as const;
+
+export const RunEnd = {
+  unspecified: 0,
+  finished: 1,
+  stopped: 2,
+  /** The code of the agent threw an error. Nobody stopped it. */
+  failed: 3,
+} as const;
+
+/** Also holds numbers that a newer peer sends. */
+export type RunEnd = number;
+
+export const isKnownRunEnd = (value: number): value is (typeof RunEnd)[keyof typeof RunEnd] =>
+  Number.isInteger(value) && value >= 0 && value < 4;
+
+export const KeptReason = {
+  unspecified: 0,
+  /** Somebody else wrote the field after the run. */
+  changed: 1,
+  /** Somebody else deleted the object. */
+  deleted: 2,
+} as const;
+
+/** Also holds numbers that a newer peer sends. */
+export type KeptReason = number;
+
+export const isKnownKeptReason = (value: number): value is (typeof KeptReason)[keyof typeof KeptReason] =>
+  Number.isInteger(value) && value >= 0 && value < 3;
+
+export const RunStage = {
+  unspecified: 0,
+  open: 1,
+  ended: 2,
+  undone: 3,
+} as const;
+
+/** Also holds numbers that a newer peer sends. */
+export type RunStage = number;
+
+export const isKnownRunStage = (value: number): value is (typeof RunStage)[keyof typeof RunStage] =>
+  Number.isInteger(value) && value >= 0 && value < 4;
 
 /** model/SPEC.md says when each one is given. A newer server can send more of them. */
 export const RefusalReason = {
@@ -48,31 +90,46 @@ export const RefusalReason = {
   fieldTwice: 7,
   objectTooLarge: 8,
   editTooLarge: 9,
+  /** Reserved. No server sends it any more, and no other reason may ever take this number. */
   unavailable: 10,
   tooLarge: 11,
   /** The core stopped on this edit. Only the host gives this reason. */
   trapped: 12,
   /** A change or value of a kind that the server does not know. */
   unknownKind: 13,
+  /** No open run of this sender has the number that the edit names, or no open run at all for an end. */
+  runEnded: 14,
+  /** The log has no run with the number that an undo names. */
+  runMissing: 15,
+  /** The run created or deleted an object, and this version puts back only fields. */
+  fieldsOnly: 16,
+  /** Somebody else has written a property of the edit after the agent read it. The client reads all objects of the edit again and makes a new edit with a new number. */
+  changed: 17,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type RefusalReason = number;
 
 export const isKnownRefusalReason = (value: number): value is (typeof RefusalReason)[keyof typeof RefusalReason] =>
-  Number.isInteger(value) && value >= 0 && value < 14;
+  Number.isInteger(value) && value >= 0 && value < 18;
 
 export const ReconnectReason = {
   unspecified: 0,
   steppedDown: 1,
   tooSlow: 2,
+  /** The page speaks an older protocol than the server. Only a newer page gets in. */
+  pageTooOld: 3,
+  /** The server speaks an older protocol than the page. */
+  serverTooOld: 4,
+  /** The room has as many connections as it can take. */
+  full: 5,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type ReconnectReason = number;
 
 export const isKnownReconnectReason = (value: number): value is (typeof ReconnectReason)[keyof typeof ReconnectReason] =>
-  Number.isInteger(value) && value >= 0 && value < 3;
+  Number.isInteger(value) && value >= 0 && value < 6;
 
 /** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
 export interface Nothing {
@@ -94,9 +151,34 @@ export interface Value {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** The person or agent that an edit comes from. The server sets it, never the client. */
+/** Who acted. The core makes it from the sender and the run of an edit. Two are the same only if every part is equal. */
 export interface Author {
+  /** The person, or the agent itself. */
   readonly id: string;
+  /** Absent for a person who works by hand. */
+  readonly agent?: Agent | undefined;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface Agent {
+  /** The position of the entry that started it. */
+  readonly run: number;
+  /** The person who is responsible for the agent. */
+  readonly personId: string;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** Who is connected. The server sets it. The run of an agent is not here, because an edit names it. */
+export interface Sender {
+  readonly id: string;
+  /** Absent for a person who works by hand. */
+  readonly agent?: SenderAgent | undefined;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface SenderAgent {
+  /** The person who is responsible for the agent. */
+  readonly personId: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -109,7 +191,8 @@ export interface Field {
 export interface StoredField {
   readonly name: string;
   readonly value: Value;
-  readonly writer: Author;
+  /** The place of the writer in the list of writers of the message around it. The first one is 1. */
+  readonly writer: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -147,10 +230,44 @@ export type ChangeKind =
 
 export interface Change {
   readonly kind: ChangeKind;
+  /** Only for an agent, and not for a create: the head of the confirmed state in which the agent saw the object (E15). 0 when it has seen nothing. */
+  readonly seenUpTo: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
+/** It begins a piece of work of an agent. The position of its entry is the number of the run. */
+export interface StartRun {
+  /** People choose by it which run to undo. */
+  readonly name: string;
+  /** How many objects the agent plans to change. 0 when it does not know. */
+  readonly plannedObjects: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface EndRun {
+  readonly run: number;
+  readonly reason: RunEnd;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface UndoRun {
+  readonly run: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export type RunRequestKind =
+  | { readonly case: "startRun"; readonly value: StartRun }
+  | { readonly case: "endRun"; readonly value: EndRun }
+  | { readonly case: "undoRun"; readonly value: UndoRun }
+  | { readonly case: "unknown" };
+
+export interface RunRequest {
+  /** No case means a request that this peer does not know. The edit is refused with unknown_kind. */
+  readonly kind: RunRequestKind;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** It has changes, or one request about a run, and never both. Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
 export interface Edit {
   readonly clientId: string;
   /** Each client counts from 1. */
@@ -158,12 +275,24 @@ export interface Edit {
   /** SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it once, stores it with the edit and sends the same 32 bytes on every resend. The server never computes it again. It only compares. */
   readonly digest: Uint8Array;
   readonly changes: readonly Change[];
+  /** The run in which the sender acts. 0 for a person, and for a start. */
+  readonly run: number;
+  /** Absent in an edit with changes. */
+  readonly request?: RunRequest | undefined;
+  /** The history of every position in the edit: each seen_up_to, the run in which it acts, and the run that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one for an unknown history. */
+  readonly countsIn: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
 /** What the client hashes for the digest of an edit. It is never sent. */
 export interface EditContent {
   readonly changes: readonly Change[];
+  /** 2 to 4 are for the history id, the position and the random bytes of the edit. The run in which the sender acts. 0 for a person, and for a start. */
+  readonly run: number;
+  /** Absent in an edit with changes. */
+  readonly request?: RunRequest | undefined;
+  /** As in Edit. It is not the history in which the edit was made. */
+  readonly countsIn: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -171,8 +300,8 @@ export interface FieldSet {
   readonly objectId: string;
   readonly field: Field;
   readonly replaced: Value;
-  /** Absent when nobody had written the field. */
-  readonly replacedWriter?: Author | undefined;
+  /** As in StoredField. 0 when nobody had written the field. */
+  readonly replacedWriter: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -193,15 +322,93 @@ export interface StoredChange {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+export type EntryKind =
+  | { readonly case: "edit"; readonly value: SavedEdit }
+  | { readonly case: "runStarted"; readonly value: RunStarted }
+  | { readonly case: "runEnded"; readonly value: RunEnded }
+  | { readonly case: "undo"; readonly value: Undo }
+  | { readonly case: "unknown" };
+
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface Entry {
-  /** Version of the meaning of an entry. This file is 1. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 4. */
   readonly format: number;
-  readonly author: Author;
+  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
+  readonly writers: readonly Author[];
+  /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
+  readonly savedAt: number;
+  /** No case means a kind that this peer does not know. It must not apply the entry. */
+  readonly kind: EntryKind;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
+export interface SavedEdit {
   readonly clientId: string;
-  readonly editNumber: number;
+  readonly number: number;
   readonly digest: Uint8Array;
   readonly changes: readonly StoredChange[];
+  readonly oldestOpenEdit: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** Its position is the number of the run, also in its first writer. */
+export interface RunStarted {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: Uint8Array;
+  readonly name: string;
+  readonly oldestOpenEdit: number;
+  readonly plannedObjects: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface RunEnded {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: Uint8Array;
+  readonly run: number;
+  readonly oldestOpenEdit: number;
+  readonly reason: RunEnd;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface FieldBack {
+  readonly name: string;
+  /** Absent when the field was not there before the run. Then it goes away. */
+  readonly value?: Value | undefined;
+  /** 0 without an earlier value. */
+  readonly writer: number;
+  /** Its writer was the run. */
+  readonly replaced: Value;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface Kept {
+  /** Empty for the whole object. */
+  readonly field: string;
+  readonly reason: KeptReason;
+  /** Who wrote what stays. 0 for a deleted object. */
+  readonly writer: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface UndoneObject {
+  readonly objectId: string;
+  readonly back: readonly FieldBack[];
+  readonly keptParts: readonly Kept[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** It puts back the fields of one run and ends the run. */
+export interface Undo {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: Uint8Array;
+  readonly run: number;
+  readonly oldestOpenEdit: number;
+  /** Every object of which the run wrote a field, sorted by the bytes of the ids. */
+  readonly objects: readonly UndoneObject[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -210,6 +417,84 @@ export interface Entries {
   readonly after: number;
   /** Each item is an encoded Entry, so that a host can store and send it without reading it. */
   readonly entries: readonly Uint8Array[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface SnapshotField {
+  readonly name: string;
+  readonly value: Value;
+  /** As in StoredField. */
+  readonly writer: number;
+  /** The entry that last wrote it. */
+  readonly position: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface SnapshotObject {
+  readonly id: string;
+  readonly type: string;
+  readonly fields: readonly SnapshotField[];
+  /** The last undo that took a field of this object away, or 0. */
+  readonly gonePosition: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface SavedNumber {
+  readonly number: number;
+  readonly digest: Uint8Array;
+  readonly position: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** Only a client with a saved edit. A refusal is in no entry, so it is not here either. */
+export interface SnapshotClient {
+  readonly clientId: string;
+  readonly floor: number;
+  readonly saved: readonly SavedNumber[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** What an undo puts back. */
+export interface EarlierField {
+  readonly objectId: string;
+  readonly name: string;
+  /** Absent when the field was not there before the run. */
+  readonly value?: Value | undefined;
+  /** As in StoredField. 0 without an earlier value. */
+  readonly writer: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** The number of the run is in its author. */
+export interface SnapshotRun {
+  /** As in StoredField. */
+  readonly author: number;
+  readonly stage: RunStage;
+  /** The entry of the undo. 0 in every other stage. */
+  readonly undoneAt: number;
+  /** It created or deleted an object, so its undo is refused. */
+  readonly hasObjects: boolean;
+  /** Sorted by the object id and then by the name. None when no undo needs them. */
+  readonly earlier: readonly EarlierField[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+export interface SnapshotPart {
+  /** Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry. */
+  readonly format: number;
+  /** The head of the copy. The same in all parts. */
+  readonly position: number;
+  /** The first part is 0. */
+  readonly number: number;
+  /** Another part follows. */
+  readonly more: boolean;
+  /** Everybody whom this part names, each once, in the order of the first use. */
+  readonly writers: readonly Author[];
+  readonly objects: readonly SnapshotObject[];
+  readonly deletedIds: readonly string[];
+  readonly clients: readonly SnapshotClient[];
+  readonly runs: readonly SnapshotRun[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -228,10 +513,17 @@ export interface Refused {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** The run was undone before, by the entry at this position. */
+export interface Undone {
+  readonly position: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 export type AnswerOutcome =
   | { readonly case: "saved"; readonly value: Saved }
   | { readonly case: "refused"; readonly value: Refused }
   | { readonly case: "forgotten"; readonly value: Forgotten }
+  | { readonly case: "undone"; readonly value: Undone }
   | { readonly case: "unknown" };
 
 export interface Answer {
@@ -242,7 +534,7 @@ export interface Answer {
 }
 
 export interface Hello {
-  /** The protocol that the client speaks. This file is 1. */
+  /** The protocol that the client speaks. This file is 4. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -261,6 +553,12 @@ export interface DragPreview {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
+export interface Mark {
+  readonly bytes: Uint8Array;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 /** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
 export interface Ping {
   readonly unknown?: Uint8Array | undefined;
@@ -271,6 +569,7 @@ export type ClientMessageKind =
   | { readonly case: "edit"; readonly value: Edit }
   | { readonly case: "drag"; readonly value: DragPreview }
   | { readonly case: "ping"; readonly value: Ping }
+  | { readonly case: "mark"; readonly value: Mark }
   | { readonly case: "unknown" };
 
 export interface ClientMessage {
@@ -281,7 +580,7 @@ export interface ClientMessage {
 }
 
 export interface Welcome {
-  readonly you: Author;
+  readonly you: Sender;
   readonly clientId: string;
   readonly historyId: string;
   /** Newest confirmed entry. The client is live once it has it. */
@@ -290,9 +589,25 @@ export interface Welcome {
 }
 
 export interface PeerDrag {
-  readonly author: Author;
+  readonly sender: Sender;
   readonly clientId: string;
   readonly drag: DragPreview;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** Every drag that this page shows is over. The ones that go on come again with their next place. */
+export interface DragsOver {
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** A piece of one entry that is too large for one message. The pieces come in order, and no other entry comes between them. After a new connection the entry begins again. */
+export interface EntryPart {
+  readonly position: number;
+  /** Where this piece begins in the entry. */
+  readonly offset: number;
+  /** The size of the whole entry. */
+  readonly size: number;
+  readonly bytes: Uint8Array;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -303,6 +618,12 @@ export interface Reconnect {
 
 /** The answer to Ping. It says nothing about any edit. */
 export interface Pong {
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+export interface Later {
+  readonly editNumber: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -323,6 +644,10 @@ export type ServerMessageKind =
   | { readonly case: "drag"; readonly value: PeerDrag }
   | { readonly case: "compressed"; readonly value: Compressed }
   | { readonly case: "pong"; readonly value: Pong }
+  | { readonly case: "later"; readonly value: Later }
+  | { readonly case: "part"; readonly value: EntryPart }
+  | { readonly case: "dragsOver"; readonly value: DragsOver }
+  | { readonly case: "mark"; readonly value: Mark }
   | { readonly case: "unknown" };
 
 export interface ServerMessage {
@@ -422,6 +747,7 @@ export const writeValue = (writer: Writer, value: Value): void => {
 
 export const readAuthor = (reader: Reader, end: number): Author => {
   let id: string = "";
+  let agent: Agent | undefined = undefined;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -432,7 +758,130 @@ export const readAuthor = (reader: Reader, end: number): Author => {
     switch (key) {
       case 10:
         seen = reader.once(seen, 2, 2, start);
-        id = reader.text(end, 1, 128);
+        id = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        agent = readAgent(reader, reader.message(end, 9007199254740991));
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { id, agent, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeAuthor = (writer: Writer, value: Author): void => {
+  writer.unknown(value.unknown, 6, "Author.unknown");
+  if (value.agent !== undefined) {
+    const before = writer.used;
+    writeAgent(writer, value.agent);
+    writer.message(18, before);
+  }
+  {
+    writer.text(10, value.id, 1, 64, "Author.id");
+  }
+};
+
+export const readAgent = (reader: Reader, end: number): Agent => {
+  let run: number = 0;
+  let personId: string = "";
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        run = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        personId = reader.text(end, 1, 64);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { run, personId, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeAgent = (writer: Writer, value: Agent): void => {
+  writer.unknown(value.unknown, 6, "Agent.unknown");
+  {
+    writer.text(18, value.personId, 1, 64, "Agent.personId");
+  }
+  {
+    writer.unsigned(8, value.run, 1, 9007199254740991, "Agent.run");
+  }
+};
+
+export const readSender = (reader: Reader, end: number): Sender => {
+  let id: string = "";
+  let agent: SenderAgent | undefined = undefined;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        id = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        agent = readSenderAgent(reader, reader.message(end, 9007199254740991));
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { id, agent, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSender = (writer: Writer, value: Sender): void => {
+  writer.unknown(value.unknown, 6, "Sender.unknown");
+  if (value.agent !== undefined) {
+    const before = writer.used;
+    writeSenderAgent(writer, value.agent);
+    writer.message(18, before);
+  }
+  {
+    writer.text(10, value.id, 1, 64, "Sender.id");
+  }
+};
+
+export const readSenderAgent = (reader: Reader, end: number): SenderAgent => {
+  let personId: string = "";
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        personId = reader.text(end, 1, 64);
         break;
       default:
         reader.skip(key, 2, start, end);
@@ -442,13 +891,13 @@ export const readAuthor = (reader: Reader, end: number): Author => {
 
   if ((seen & 2) !== 2) return reader.stop("missing", end);
 
-  return { id, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { personId, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
-export const writeAuthor = (writer: Writer, value: Author): void => {
-  writer.unknown(value.unknown, 2, "Author.unknown");
+export const writeSenderAgent = (writer: Writer, value: SenderAgent): void => {
+  writer.unknown(value.unknown, 2, "SenderAgent.unknown");
   {
-    writer.text(10, value.id, 1, 128, "Author.id");
+    writer.text(10, value.personId, 1, 64, "SenderAgent.personId");
   }
 };
 
@@ -498,7 +947,7 @@ export const writeField = (writer: Writer, value: Field): void => {
 export const readStoredField = (reader: Reader, end: number): StoredField => {
   let name: string = "";
   let value: Value | undefined = undefined;
-  let writer: Author | undefined = undefined;
+  let writer: number = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -515,9 +964,9 @@ export const readStoredField = (reader: Reader, end: number): StoredField => {
         seen = reader.once(seen, 4, 4, start);
         value = readValue(reader, reader.message(end, 9007199254740991));
         break;
-      case 26:
+      case 24:
         seen = reader.once(seen, 8, 8, start);
-        writer = readAuthor(reader, reader.message(end, 9007199254740991));
+        writer = reader.unsigned(end, 1, 4294967295);
         break;
       default:
         reader.skip(key, 14, start, end);
@@ -525,9 +974,8 @@ export const readStoredField = (reader: Reader, end: number): StoredField => {
     }
   }
 
-  if ((seen & 2) !== 2) return reader.stop("missing", end);
+  if ((seen & 10) !== 10) return reader.stop("missing", end);
   if (value === undefined) return reader.stop("missing", end);
-  if (writer === undefined) return reader.stop("missing", end);
 
   return { name, value, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
@@ -535,9 +983,7 @@ export const readStoredField = (reader: Reader, end: number): StoredField => {
 export const writeStoredField = (writer: Writer, value: StoredField): void => {
   writer.unknown(value.unknown, 14, "StoredField.unknown");
   {
-    const before = writer.used;
-    writeAuthor(writer, value.writer);
-    writer.message(26, before);
+    writer.unsigned(24, value.writer, 1, 4294967295, "StoredField.writer");
   }
   {
     const before = writer.used;
@@ -738,6 +1184,7 @@ export const writeDelete = (writer: Writer, value: Delete): void => {
 
 export const readChange = (reader: Reader, end: number): Change => {
   let kind: ChangeKind = UNKNOWN_CASE;
+  let seenUpTo: number = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -758,17 +1205,24 @@ export const readChange = (reader: Reader, end: number): Change => {
         seen = reader.once(seen, 14, 8, start);
         kind = { case: "delete", value: readDelete(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 120:
+        seen = reader.once(seen, 32768, 32768, start);
+        seenUpTo = reader.unsigned(end, 0, 9007199254740991);
+        break;
       default:
-        reader.skip(key, 14, start, end);
+        reader.skip(key, 32782, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  return { kind, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { kind, seenUpTo, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeChange = (writer: Writer, value: Change): void => {
-  writer.unknown(value.unknown, 14, "Change.unknown");
+  writer.unknown(value.unknown, 32782, "Change.unknown");
+  if (value.seenUpTo !== 0) {
+    writer.unsigned(120, value.seenUpTo, 0, 9007199254740991, "Change.seenUpTo");
+  }
   switch (value.kind.case) {
     case "create": {
       const before = writer.used;
@@ -793,12 +1247,184 @@ export const writeChange = (writer: Writer, value: Change): void => {
   }
 };
 
+export const readStartRun = (reader: Reader, end: number): StartRun => {
+  let name: string = "";
+  let plannedObjects: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        name = reader.text(end, 1, 128);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        plannedObjects = reader.unsigned(end, 0, 4294967295);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { name, plannedObjects, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeStartRun = (writer: Writer, value: StartRun): void => {
+  writer.unknown(value.unknown, 6, "StartRun.unknown");
+  if (value.plannedObjects !== 0) {
+    writer.unsigned(16, value.plannedObjects, 0, 4294967295, "StartRun.plannedObjects");
+  }
+  {
+    writer.text(10, value.name, 1, 128, "StartRun.name");
+  }
+};
+
+export const readEndRun = (reader: Reader, end: number): EndRun => {
+  let run: number = 0;
+  let reason: RunEnd = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        run = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        reason = reader.unsigned(end, 1, 2147483647);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { run, reason, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeEndRun = (writer: Writer, value: EndRun): void => {
+  writer.unknown(value.unknown, 6, "EndRun.unknown");
+  {
+    writer.unsigned(16, value.reason, 1, 2147483647, "EndRun.reason");
+  }
+  {
+    writer.unsigned(8, value.run, 1, 9007199254740991, "EndRun.run");
+  }
+};
+
+export const readUndoRun = (reader: Reader, end: number): UndoRun => {
+  let run: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        run = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 2, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { run, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeUndoRun = (writer: Writer, value: UndoRun): void => {
+  writer.unknown(value.unknown, 2, "UndoRun.unknown");
+  {
+    writer.unsigned(8, value.run, 1, 9007199254740991, "UndoRun.run");
+  }
+};
+
+export const readRunRequest = (reader: Reader, end: number): RunRequest => {
+  let kind: RunRequestKind = UNKNOWN_CASE;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 14, 2, start);
+        kind = { case: "startRun", value: readStartRun(reader, reader.message(end, 9007199254740991)) };
+        break;
+      case 18:
+        seen = reader.once(seen, 14, 4, start);
+        kind = { case: "endRun", value: readEndRun(reader, reader.message(end, 9007199254740991)) };
+        break;
+      case 26:
+        seen = reader.once(seen, 14, 8, start);
+        kind = { case: "undoRun", value: readUndoRun(reader, reader.message(end, 9007199254740991)) };
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { kind, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeRunRequest = (writer: Writer, value: RunRequest): void => {
+  writer.unknown(value.unknown, 14, "RunRequest.unknown");
+  switch (value.kind.case) {
+    case "startRun": {
+      const before = writer.used;
+      writeStartRun(writer, value.kind.value);
+      writer.message(10, before);
+      break;
+    }
+    case "endRun": {
+      const before = writer.used;
+      writeEndRun(writer, value.kind.value);
+      writer.message(18, before);
+      break;
+    }
+    case "undoRun": {
+      const before = writer.used;
+      writeUndoRun(writer, value.kind.value);
+      writer.message(26, before);
+      break;
+    }
+    case "unknown":
+      break;
+  }
+};
+
 export const readEdit = (reader: Reader, end: number): Edit => {
   const kept = reader.hold(4075);
   let clientId: string = "";
   let number: number = 0;
   let digest: Uint8Array = NO_BYTES;
   const changes: Change[] = [];
+  let run: number = 0;
+  let request: RunRequest | undefined = undefined;
+  let countsIn: string = "";
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -823,8 +1449,20 @@ export const readEdit = (reader: Reader, end: number): Edit => {
         reader.room(changes.length, 4060, start);
         changes.push(readChange(reader, reader.message(end, 9007199254740991)));
         break;
+      case 40:
+        seen = reader.once(seen, 32, 32, start);
+        run = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      case 50:
+        seen = reader.once(seen, 64, 64, start);
+        request = readRunRequest(reader, reader.message(end, 9007199254740991));
+        break;
+      case 58:
+        seen = reader.once(seen, 128, 128, start);
+        countsIn = reader.text(end, 0, 64);
+        break;
       default:
-        reader.skip(key, 30, start, end);
+        reader.skip(key, 254, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -833,12 +1471,23 @@ export const readEdit = (reader: Reader, end: number): Edit => {
 
   reader.release(kept);
 
-  return { clientId, number, digest, changes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { clientId, number, digest, changes, run, request, countsIn, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeEdit = (writer: Writer, value: Edit): void => {
   const kept = writer.hold(4075, "Edit");
-  writer.unknown(value.unknown, 30, "Edit.unknown");
+  writer.unknown(value.unknown, 254, "Edit.unknown");
+  if (value.countsIn.length > 0) {
+    writer.text(58, value.countsIn, 0, 64, "Edit.countsIn");
+  }
+  if (value.request !== undefined) {
+    const before = writer.used;
+    writeRunRequest(writer, value.request);
+    writer.message(50, before);
+  }
+  if (value.run !== 0) {
+    writer.unsigned(40, value.run, 0, 9007199254740991, "Edit.run");
+  }
   writer.count(value.changes.length, 4060, "Edit.changes");
 
   for (let index = value.changes.length - 1; index >= 0; index -= 1) {
@@ -865,6 +1514,10 @@ export const writeEdit = (writer: Writer, value: Edit): void => {
 export const readEditContent = (reader: Reader, end: number): EditContent => {
   const kept = reader.hold(4075);
   const changes: Change[] = [];
+  let run: number = 0;
+  let request: RunRequest | undefined = undefined;
+  let countsIn: string = "";
+  let seen = 0;
   let ranges: Ranges | undefined;
 
   while (reader.at < end) {
@@ -876,20 +1529,43 @@ export const readEditContent = (reader: Reader, end: number): EditContent => {
         reader.room(changes.length, 4060, start);
         changes.push(readChange(reader, reader.message(end, 9007199254740991)));
         break;
+      case 40:
+        seen = reader.once(seen, 32, 32, start);
+        run = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      case 50:
+        seen = reader.once(seen, 64, 64, start);
+        request = readRunRequest(reader, reader.message(end, 9007199254740991));
+        break;
+      case 58:
+        seen = reader.once(seen, 128, 128, start);
+        countsIn = reader.text(end, 0, 64);
+        break;
       default:
-        reader.skip(key, 2, start, end);
+        reader.skip(key, 226, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   reader.release(kept);
 
-  return { changes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { changes, run, request, countsIn, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeEditContent = (writer: Writer, value: EditContent): void => {
   const kept = writer.hold(4075, "EditContent");
-  writer.unknown(value.unknown, 2, "EditContent.unknown");
+  writer.unknown(value.unknown, 226, "EditContent.unknown");
+  if (value.countsIn.length > 0) {
+    writer.text(58, value.countsIn, 0, 64, "EditContent.countsIn");
+  }
+  if (value.request !== undefined) {
+    const before = writer.used;
+    writeRunRequest(writer, value.request);
+    writer.message(50, before);
+  }
+  if (value.run !== 0) {
+    writer.unsigned(40, value.run, 0, 9007199254740991, "EditContent.run");
+  }
   writer.count(value.changes.length, 4060, "EditContent.changes");
 
   for (let index = value.changes.length - 1; index >= 0; index -= 1) {
@@ -908,7 +1584,7 @@ export const readFieldSet = (reader: Reader, end: number): FieldSet => {
   let objectId: string = "";
   let field: Field | undefined = undefined;
   let replaced: Value | undefined = undefined;
-  let replacedWriter: Author | undefined = undefined;
+  let replacedWriter: number = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -929,9 +1605,9 @@ export const readFieldSet = (reader: Reader, end: number): FieldSet => {
         seen = reader.once(seen, 8, 8, start);
         replaced = readValue(reader, reader.message(end, 9007199254740991));
         break;
-      case 34:
+      case 32:
         seen = reader.once(seen, 16, 16, start);
-        replacedWriter = readAuthor(reader, reader.message(end, 9007199254740991));
+        replacedWriter = reader.unsigned(end, 0, 4294967295);
         break;
       default:
         reader.skip(key, 30, start, end);
@@ -948,10 +1624,8 @@ export const readFieldSet = (reader: Reader, end: number): FieldSet => {
 
 export const writeFieldSet = (writer: Writer, value: FieldSet): void => {
   writer.unknown(value.unknown, 30, "FieldSet.unknown");
-  if (value.replacedWriter !== undefined) {
-    const before = writer.used;
-    writeAuthor(writer, value.replacedWriter);
-    writer.message(34, before);
+  if (value.replacedWriter !== 0) {
+    writer.unsigned(32, value.replacedWriter, 0, 4294967295, "FieldSet.replacedWriter");
   }
   {
     const before = writer.used;
@@ -1060,13 +1734,11 @@ export const writeStoredChange = (writer: Writer, value: StoredChange): void => 
 };
 
 export const readEntry = (reader: Reader, end: number): Entry => {
-  const kept = reader.hold(4075);
+  const kept = reader.hold(8122);
   let format: number = 0;
-  let author: Author | undefined = undefined;
-  let clientId: string = "";
-  let editNumber: number = 0;
-  let digest: Uint8Array = NO_BYTES;
-  const changes: StoredChange[] = [];
+  const writers: Author[] = [];
+  let savedAt: number = 0;
+  let kind: EntryKind = UNKNOWN_CASE;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1080,43 +1752,144 @@ export const readEntry = (reader: Reader, end: number): Entry => {
         format = reader.unsigned(end, 1, 4294967295);
         break;
       case 18:
-        seen = reader.once(seen, 4, 4, start);
-        author = readAuthor(reader, reader.message(end, 9007199254740991));
+        reader.room(writers.length, 4061, start);
+        writers.push(readAuthor(reader, reader.message(end, 9007199254740991)));
         break;
-      case 26:
+      case 24:
         seen = reader.once(seen, 8, 8, start);
-        clientId = reader.text(end, 1, 64);
+        savedAt = reader.unsigned(end, 1, 9007199254740991);
         break;
-      case 32:
-        seen = reader.once(seen, 16, 16, start);
-        editNumber = reader.unsigned(end, 1, 9007199254740991);
+      case 34:
+        seen = reader.once(seen, 240, 16, start);
+        kind = { case: "edit", value: readSavedEdit(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 32, 32, start);
-        digest = reader.bytes(end, 32, 32);
+        seen = reader.once(seen, 240, 32, start);
+        kind = { case: "runStarted", value: readRunStarted(reader, reader.message(end, 9007199254740991)) };
         break;
       case 50:
-        reader.room(changes.length, 4060, start);
-        changes.push(readStoredChange(reader, reader.message(end, 9007199254740991)));
+        seen = reader.once(seen, 240, 64, start);
+        kind = { case: "runEnded", value: readRunEnded(reader, reader.message(end, 9007199254740991)) };
+        break;
+      case 58:
+        seen = reader.once(seen, 240, 128, start);
+        kind = { case: "undo", value: readUndo(reader, reader.message(end, 9007199254740991)) };
         break;
       default:
-        reader.skip(key, 126, start, end);
+        reader.skip(key, 254, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  if ((seen & 58) !== 58) return reader.stop("missing", end);
-  if (author === undefined) return reader.stop("missing", end);
+  if ((seen & 10) !== 10) return reader.stop("missing", end);
 
   reader.release(kept);
 
-  return { format, author, clientId, editNumber, digest, changes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { format, writers, savedAt, kind, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeEntry = (writer: Writer, value: Entry): void => {
-  const kept = writer.hold(4075, "Entry");
-  writer.unknown(value.unknown, 126, "Entry.unknown");
-  writer.count(value.changes.length, 4060, "Entry.changes");
+  const kept = writer.hold(8122, "Entry");
+  writer.unknown(value.unknown, 254, "Entry.unknown");
+  switch (value.kind.case) {
+    case "edit": {
+      const before = writer.used;
+      writeSavedEdit(writer, value.kind.value);
+      writer.message(34, before);
+      break;
+    }
+    case "runStarted": {
+      const before = writer.used;
+      writeRunStarted(writer, value.kind.value);
+      writer.message(42, before);
+      break;
+    }
+    case "runEnded": {
+      const before = writer.used;
+      writeRunEnded(writer, value.kind.value);
+      writer.message(50, before);
+      break;
+    }
+    case "undo": {
+      const before = writer.used;
+      writeUndo(writer, value.kind.value);
+      writer.message(58, before);
+      break;
+    }
+    case "unknown":
+      break;
+  }
+  {
+    writer.unsigned(24, value.savedAt, 1, 9007199254740991, "Entry.savedAt");
+  }
+  writer.count(value.writers.length, 4061, "Entry.writers");
+
+  for (let index = value.writers.length - 1; index >= 0; index -= 1) {
+    const item = value.writers[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeAuthor(writer, item);
+      writer.message(18, before);
+    }
+  }
+  {
+    writer.unsigned(8, value.format, 1, 4294967295, "Entry.format");
+  }
+  writer.release(kept);
+};
+
+export const readSavedEdit = (reader: Reader, end: number): SavedEdit => {
+  let clientId: string = "";
+  let number: number = 0;
+  let digest: Uint8Array = NO_BYTES;
+  const changes: StoredChange[] = [];
+  let oldestOpenEdit: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        clientId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        number = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        digest = reader.bytes(end, 32, 32);
+        break;
+      case 34:
+        reader.room(changes.length, 4060, start);
+        changes.push(readStoredChange(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 40:
+        seen = reader.once(seen, 32, 32, start);
+        oldestOpenEdit = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 62, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 46) !== 46) return reader.stop("missing", end);
+
+  return { clientId, number, digest, changes, oldestOpenEdit, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSavedEdit = (writer: Writer, value: SavedEdit): void => {
+  writer.unknown(value.unknown, 62, "SavedEdit.unknown");
+  {
+    writer.unsigned(40, value.oldestOpenEdit, 1, 9007199254740991, "SavedEdit.oldestOpenEdit");
+  }
+  writer.count(value.changes.length, 4060, "SavedEdit.changes");
 
   for (let index = value.changes.length - 1; index >= 0; index -= 1) {
     const item = value.changes[index];
@@ -1124,27 +1897,415 @@ export const writeEntry = (writer: Writer, value: Entry): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeStoredChange(writer, item);
-      writer.message(50, before);
+      writer.message(34, before);
     }
   }
   {
-    writer.bytes(42, value.digest, 32, 32, "Entry.digest");
+    writer.bytes(26, value.digest, 32, 32, "SavedEdit.digest");
   }
   {
-    writer.unsigned(32, value.editNumber, 1, 9007199254740991, "Entry.editNumber");
+    writer.unsigned(16, value.number, 1, 9007199254740991, "SavedEdit.number");
   }
   {
-    writer.text(26, value.clientId, 1, 64, "Entry.clientId");
+    writer.text(10, value.clientId, 1, 64, "SavedEdit.clientId");
   }
+};
+
+export const readRunStarted = (reader: Reader, end: number): RunStarted => {
+  let clientId: string = "";
+  let number: number = 0;
+  let digest: Uint8Array = NO_BYTES;
+  let name: string = "";
+  let oldestOpenEdit: number = 0;
+  let plannedObjects: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        clientId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        number = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        digest = reader.bytes(end, 32, 32);
+        break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        name = reader.text(end, 1, 128);
+        break;
+      case 40:
+        seen = reader.once(seen, 32, 32, start);
+        oldestOpenEdit = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 56:
+        seen = reader.once(seen, 128, 128, start);
+        plannedObjects = reader.unsigned(end, 0, 4294967295);
+        break;
+      default:
+        reader.skip(key, 190, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 62) !== 62) return reader.stop("missing", end);
+
+  return { clientId, number, digest, name, oldestOpenEdit, plannedObjects, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeRunStarted = (writer: Writer, value: RunStarted): void => {
+  writer.unknown(value.unknown, 190, "RunStarted.unknown");
+  if (value.plannedObjects !== 0) {
+    writer.unsigned(56, value.plannedObjects, 0, 4294967295, "RunStarted.plannedObjects");
+  }
+  {
+    writer.unsigned(40, value.oldestOpenEdit, 1, 9007199254740991, "RunStarted.oldestOpenEdit");
+  }
+  {
+    writer.text(34, value.name, 1, 128, "RunStarted.name");
+  }
+  {
+    writer.bytes(26, value.digest, 32, 32, "RunStarted.digest");
+  }
+  {
+    writer.unsigned(16, value.number, 1, 9007199254740991, "RunStarted.number");
+  }
+  {
+    writer.text(10, value.clientId, 1, 64, "RunStarted.clientId");
+  }
+};
+
+export const readRunEnded = (reader: Reader, end: number): RunEnded => {
+  let clientId: string = "";
+  let number: number = 0;
+  let digest: Uint8Array = NO_BYTES;
+  let run: number = 0;
+  let oldestOpenEdit: number = 0;
+  let reason: RunEnd = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        clientId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        number = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        digest = reader.bytes(end, 32, 32);
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        run = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 40:
+        seen = reader.once(seen, 32, 32, start);
+        oldestOpenEdit = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 56:
+        seen = reader.once(seen, 128, 128, start);
+        reason = reader.unsigned(end, 1, 2147483647);
+        break;
+      default:
+        reader.skip(key, 190, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 190) !== 190) return reader.stop("missing", end);
+
+  return { clientId, number, digest, run, oldestOpenEdit, reason, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeRunEnded = (writer: Writer, value: RunEnded): void => {
+  writer.unknown(value.unknown, 190, "RunEnded.unknown");
+  {
+    writer.unsigned(56, value.reason, 1, 2147483647, "RunEnded.reason");
+  }
+  {
+    writer.unsigned(40, value.oldestOpenEdit, 1, 9007199254740991, "RunEnded.oldestOpenEdit");
+  }
+  {
+    writer.unsigned(32, value.run, 1, 9007199254740991, "RunEnded.run");
+  }
+  {
+    writer.bytes(26, value.digest, 32, 32, "RunEnded.digest");
+  }
+  {
+    writer.unsigned(16, value.number, 1, 9007199254740991, "RunEnded.number");
+  }
+  {
+    writer.text(10, value.clientId, 1, 64, "RunEnded.clientId");
+  }
+};
+
+export const readFieldBack = (reader: Reader, end: number): FieldBack => {
+  let name: string = "";
+  let value: Value | undefined = undefined;
+  let writer: number = 0;
+  let replaced: Value | undefined = undefined;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        name = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        value = readValue(reader, reader.message(end, 9007199254740991));
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        writer = reader.unsigned(end, 0, 4294967295);
+        break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        replaced = readValue(reader, reader.message(end, 9007199254740991));
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+  if (replaced === undefined) return reader.stop("missing", end);
+
+  return { name, value, writer, replaced, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeFieldBack = (writer: Writer, value: FieldBack): void => {
+  writer.unknown(value.unknown, 30, "FieldBack.unknown");
   {
     const before = writer.used;
-    writeAuthor(writer, value.author);
+    writeValue(writer, value.replaced);
+    writer.message(34, before);
+  }
+  if (value.writer !== 0) {
+    writer.unsigned(24, value.writer, 0, 4294967295, "FieldBack.writer");
+  }
+  if (value.value !== undefined) {
+    const before = writer.used;
+    writeValue(writer, value.value);
     writer.message(18, before);
   }
   {
-    writer.unsigned(8, value.format, 1, 4294967295, "Entry.format");
+    writer.text(10, value.name, 1, 64, "FieldBack.name");
   }
-  writer.release(kept);
+};
+
+export const readKept = (reader: Reader, end: number): Kept => {
+  let field: string = "";
+  let reason: KeptReason = 0;
+  let writer: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        field = reader.text(end, 0, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        reason = reader.unsigned(end, 1, 2147483647);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        writer = reader.unsigned(end, 0, 4294967295);
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 4) !== 4) return reader.stop("missing", end);
+
+  return { field, reason, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeKept = (writer: Writer, value: Kept): void => {
+  writer.unknown(value.unknown, 14, "Kept.unknown");
+  if (value.writer !== 0) {
+    writer.unsigned(24, value.writer, 0, 4294967295, "Kept.writer");
+  }
+  {
+    writer.unsigned(16, value.reason, 1, 2147483647, "Kept.reason");
+  }
+  if (value.field.length > 0) {
+    writer.text(10, value.field, 0, 64, "Kept.field");
+  }
+};
+
+export const readUndoneObject = (reader: Reader, end: number): UndoneObject => {
+  let objectId: string = "";
+  const back: FieldBack[] = [];
+  const keptParts: Kept[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        objectId = reader.text(end, 1, 64);
+        break;
+      case 18:
+        reader.room(back.length, 1015, start);
+        back.push(readFieldBack(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 26:
+        reader.room(keptParts.length, 1015, start);
+        keptParts.push(readKept(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { objectId, back, keptParts, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeUndoneObject = (writer: Writer, value: UndoneObject): void => {
+  writer.unknown(value.unknown, 14, "UndoneObject.unknown");
+  writer.count(value.keptParts.length, 1015, "UndoneObject.keptParts");
+
+  for (let index = value.keptParts.length - 1; index >= 0; index -= 1) {
+    const item = value.keptParts[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeKept(writer, item);
+      writer.message(26, before);
+    }
+  }
+  writer.count(value.back.length, 1015, "UndoneObject.back");
+
+  for (let index = value.back.length - 1; index >= 0; index -= 1) {
+    const item = value.back[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeFieldBack(writer, item);
+      writer.message(18, before);
+    }
+  }
+  {
+    writer.text(10, value.objectId, 1, 64, "UndoneObject.objectId");
+  }
+};
+
+export const readUndo = (reader: Reader, end: number): Undo => {
+  let clientId: string = "";
+  let number: number = 0;
+  let digest: Uint8Array = NO_BYTES;
+  let run: number = 0;
+  let oldestOpenEdit: number = 0;
+  const objects: UndoneObject[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        clientId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        number = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        digest = reader.bytes(end, 32, 32);
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        run = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 40:
+        seen = reader.once(seen, 32, 32, start);
+        oldestOpenEdit = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 58:
+        reader.room(objects.length, 4053, start);
+        objects.push(readUndoneObject(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 190, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 62) !== 62) return reader.stop("missing", end);
+
+  return { clientId, number, digest, run, oldestOpenEdit, objects, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeUndo = (writer: Writer, value: Undo): void => {
+  writer.unknown(value.unknown, 190, "Undo.unknown");
+  writer.count(value.objects.length, 4053, "Undo.objects");
+
+  for (let index = value.objects.length - 1; index >= 0; index -= 1) {
+    const item = value.objects[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeUndoneObject(writer, item);
+      writer.message(58, before);
+    }
+  }
+  {
+    writer.unsigned(40, value.oldestOpenEdit, 1, 9007199254740991, "Undo.oldestOpenEdit");
+  }
+  {
+    writer.unsigned(32, value.run, 1, 9007199254740991, "Undo.run");
+  }
+  {
+    writer.bytes(26, value.digest, 32, 32, "Undo.digest");
+  }
+  {
+    writer.unsigned(16, value.number, 1, 9007199254740991, "Undo.number");
+  }
+  {
+    writer.text(10, value.clientId, 1, 64, "Undo.clientId");
+  }
 };
 
 export const readEntries = (reader: Reader, end: number): Entries => {
@@ -1164,7 +2325,7 @@ export const readEntries = (reader: Reader, end: number): Entries => {
         break;
       case 18:
         reader.room(entries.length, 10000, start);
-        entries.push(reader.bytes(end, 1, 8388608));
+        entries.push(reader.bytes(end, 1, 4194304));
         break;
       default:
         reader.skip(key, 6, start, end);
@@ -1186,11 +2347,502 @@ export const writeEntries = (writer: Writer, value: Entries): void => {
     const item = value.entries[index];
 
     if (item !== undefined) {
-      writer.bytes(18, item, 1, 8388608, "Entries.entries");
+      writer.bytes(18, item, 1, 4194304, "Entries.entries");
     }
   }
   if (value.after !== 0) {
     writer.unsigned(8, value.after, 0, 9007199254740991, "Entries.after");
+  }
+};
+
+export const readSnapshotField = (reader: Reader, end: number): SnapshotField => {
+  let name: string = "";
+  let value: Value | undefined = undefined;
+  let writer: number = 0;
+  let position: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        name = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        value = readValue(reader, reader.message(end, 9007199254740991));
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        writer = reader.unsigned(end, 1, 4294967295);
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        position = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 26) !== 26) return reader.stop("missing", end);
+  if (value === undefined) return reader.stop("missing", end);
+
+  return { name, value, writer, position, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotField = (writer: Writer, value: SnapshotField): void => {
+  writer.unknown(value.unknown, 30, "SnapshotField.unknown");
+  {
+    writer.unsigned(32, value.position, 1, 9007199254740991, "SnapshotField.position");
+  }
+  {
+    writer.unsigned(24, value.writer, 1, 4294967295, "SnapshotField.writer");
+  }
+  {
+    const before = writer.used;
+    writeValue(writer, value.value);
+    writer.message(18, before);
+  }
+  {
+    writer.text(10, value.name, 1, 64, "SnapshotField.name");
+  }
+};
+
+export const readSnapshotObject = (reader: Reader, end: number): SnapshotObject => {
+  let id: string = "";
+  let type: string = "";
+  const fields: SnapshotField[] = [];
+  let gonePosition: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        id = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        type = reader.text(end, 1, 64);
+        break;
+      case 26:
+        reader.room(fields.length, 1015, start);
+        fields.push(readSnapshotField(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        gonePosition = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { id, type, fields, gonePosition, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotObject = (writer: Writer, value: SnapshotObject): void => {
+  writer.unknown(value.unknown, 30, "SnapshotObject.unknown");
+  if (value.gonePosition !== 0) {
+    writer.unsigned(32, value.gonePosition, 0, 9007199254740991, "SnapshotObject.gonePosition");
+  }
+  writer.count(value.fields.length, 1015, "SnapshotObject.fields");
+
+  for (let index = value.fields.length - 1; index >= 0; index -= 1) {
+    const item = value.fields[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSnapshotField(writer, item);
+      writer.message(26, before);
+    }
+  }
+  {
+    writer.text(18, value.type, 1, 64, "SnapshotObject.type");
+  }
+  {
+    writer.text(10, value.id, 1, 64, "SnapshotObject.id");
+  }
+};
+
+export const readSavedNumber = (reader: Reader, end: number): SavedNumber => {
+  let number: number = 0;
+  let digest: Uint8Array = NO_BYTES;
+  let position: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        number = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        digest = reader.bytes(end, 32, 32);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        position = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 14) !== 14) return reader.stop("missing", end);
+
+  return { number, digest, position, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSavedNumber = (writer: Writer, value: SavedNumber): void => {
+  writer.unknown(value.unknown, 14, "SavedNumber.unknown");
+  {
+    writer.unsigned(24, value.position, 1, 9007199254740991, "SavedNumber.position");
+  }
+  {
+    writer.bytes(18, value.digest, 32, 32, "SavedNumber.digest");
+  }
+  {
+    writer.unsigned(8, value.number, 1, 9007199254740991, "SavedNumber.number");
+  }
+};
+
+export const readSnapshotClient = (reader: Reader, end: number): SnapshotClient => {
+  let clientId: string = "";
+  let floor: number = 0;
+  const saved: SavedNumber[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        clientId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        floor = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 26:
+        reader.room(saved.length, 1000000, start);
+        saved.push(readSavedNumber(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { clientId, floor, saved, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotClient = (writer: Writer, value: SnapshotClient): void => {
+  writer.unknown(value.unknown, 14, "SnapshotClient.unknown");
+  writer.count(value.saved.length, 1000000, "SnapshotClient.saved");
+
+  for (let index = value.saved.length - 1; index >= 0; index -= 1) {
+    const item = value.saved[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSavedNumber(writer, item);
+      writer.message(26, before);
+    }
+  }
+  {
+    writer.unsigned(16, value.floor, 1, 9007199254740991, "SnapshotClient.floor");
+  }
+  {
+    writer.text(10, value.clientId, 1, 64, "SnapshotClient.clientId");
+  }
+};
+
+export const readEarlierField = (reader: Reader, end: number): EarlierField => {
+  let objectId: string = "";
+  let name: string = "";
+  let value: Value | undefined = undefined;
+  let writer: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        objectId = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        name = reader.text(end, 1, 64);
+        break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        value = readValue(reader, reader.message(end, 9007199254740991));
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        writer = reader.unsigned(end, 0, 4294967295);
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { objectId, name, value, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeEarlierField = (writer: Writer, value: EarlierField): void => {
+  writer.unknown(value.unknown, 30, "EarlierField.unknown");
+  if (value.writer !== 0) {
+    writer.unsigned(32, value.writer, 0, 4294967295, "EarlierField.writer");
+  }
+  if (value.value !== undefined) {
+    const before = writer.used;
+    writeValue(writer, value.value);
+    writer.message(26, before);
+  }
+  {
+    writer.text(18, value.name, 1, 64, "EarlierField.name");
+  }
+  {
+    writer.text(10, value.objectId, 1, 64, "EarlierField.objectId");
+  }
+};
+
+export const readSnapshotRun = (reader: Reader, end: number): SnapshotRun => {
+  let author: number = 0;
+  let stage: RunStage = 0;
+  let undoneAt: number = 0;
+  let hasObjects: boolean = false;
+  const earlier: EarlierField[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        author = reader.unsigned(end, 1, 4294967295);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        stage = reader.unsigned(end, 1, 2147483647);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        undoneAt = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        hasObjects = reader.unsigned(end, 0, 1) === 1;
+        break;
+      case 42:
+        reader.room(earlier.length, 1000000, start);
+        earlier.push(readEarlierField(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 62, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { author, stage, undoneAt, hasObjects, earlier, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotRun = (writer: Writer, value: SnapshotRun): void => {
+  writer.unknown(value.unknown, 62, "SnapshotRun.unknown");
+  writer.count(value.earlier.length, 1000000, "SnapshotRun.earlier");
+
+  for (let index = value.earlier.length - 1; index >= 0; index -= 1) {
+    const item = value.earlier[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeEarlierField(writer, item);
+      writer.message(42, before);
+    }
+  }
+  if (value.hasObjects) {
+    writer.flag(32, value.hasObjects);
+  }
+  if (value.undoneAt !== 0) {
+    writer.unsigned(24, value.undoneAt, 0, 9007199254740991, "SnapshotRun.undoneAt");
+  }
+  {
+    writer.unsigned(16, value.stage, 1, 2147483647, "SnapshotRun.stage");
+  }
+  {
+    writer.unsigned(8, value.author, 1, 4294967295, "SnapshotRun.author");
+  }
+};
+
+export const readSnapshotPart = (reader: Reader, end: number): SnapshotPart => {
+  let format: number = 0;
+  let position: number = 0;
+  let number: number = 0;
+  let more: boolean = false;
+  const writers: Author[] = [];
+  const objects: SnapshotObject[] = [];
+  const deletedIds: string[] = [];
+  const clients: SnapshotClient[] = [];
+  const runs: SnapshotRun[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        format = reader.unsigned(end, 1, 4294967295);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        position = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        number = reader.unsigned(end, 0, 4294967295);
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        more = reader.unsigned(end, 0, 1) === 1;
+        break;
+      case 42:
+        reader.room(writers.length, 1000000, start);
+        writers.push(readAuthor(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 50:
+        reader.room(objects.length, 1000000, start);
+        objects.push(readSnapshotObject(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 58:
+        reader.room(deletedIds.length, 1000000, start);
+        deletedIds.push(reader.text(end, 1, 64));
+        break;
+      case 66:
+        reader.room(clients.length, 1000000, start);
+        clients.push(readSnapshotClient(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 74:
+        reader.room(runs.length, 1000000, start);
+        runs.push(readSnapshotRun(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 1022, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { format, position, number, more, writers, objects, deletedIds, clients, runs, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotPart = (writer: Writer, value: SnapshotPart): void => {
+  writer.unknown(value.unknown, 1022, "SnapshotPart.unknown");
+  writer.count(value.runs.length, 1000000, "SnapshotPart.runs");
+
+  for (let index = value.runs.length - 1; index >= 0; index -= 1) {
+    const item = value.runs[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSnapshotRun(writer, item);
+      writer.message(74, before);
+    }
+  }
+  writer.count(value.clients.length, 1000000, "SnapshotPart.clients");
+
+  for (let index = value.clients.length - 1; index >= 0; index -= 1) {
+    const item = value.clients[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSnapshotClient(writer, item);
+      writer.message(66, before);
+    }
+  }
+  writer.count(value.deletedIds.length, 1000000, "SnapshotPart.deletedIds");
+
+  for (let index = value.deletedIds.length - 1; index >= 0; index -= 1) {
+    const item = value.deletedIds[index];
+
+    if (item !== undefined) {
+      writer.text(58, item, 1, 64, "SnapshotPart.deletedIds");
+    }
+  }
+  writer.count(value.objects.length, 1000000, "SnapshotPart.objects");
+
+  for (let index = value.objects.length - 1; index >= 0; index -= 1) {
+    const item = value.objects[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSnapshotObject(writer, item);
+      writer.message(50, before);
+    }
+  }
+  writer.count(value.writers.length, 1000000, "SnapshotPart.writers");
+
+  for (let index = value.writers.length - 1; index >= 0; index -= 1) {
+    const item = value.writers[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeAuthor(writer, item);
+      writer.message(42, before);
+    }
+  }
+  if (value.more) {
+    writer.flag(32, value.more);
+  }
+  if (value.number !== 0) {
+    writer.unsigned(24, value.number, 0, 4294967295, "SnapshotPart.number");
+  }
+  if (value.position !== 0) {
+    writer.unsigned(16, value.position, 0, 9007199254740991, "SnapshotPart.position");
+  }
+  {
+    writer.unsigned(8, value.format, 1, 4294967295, "SnapshotPart.format");
   }
 };
 
@@ -1279,6 +2931,38 @@ export const writeRefused = (writer: Writer, value: Refused): void => {
   }
 };
 
+export const readUndone = (reader: Reader, end: number): Undone => {
+  let position: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        position = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 2, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { position, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeUndone = (writer: Writer, value: Undone): void => {
+  writer.unknown(value.unknown, 2, "Undone.unknown");
+  {
+    writer.unsigned(8, value.position, 1, 9007199254740991, "Undone.position");
+  }
+};
+
 export const readAnswer = (reader: Reader, end: number): Answer => {
   let clientId: string = "";
   let editNumber: number = 0;
@@ -1300,19 +2984,23 @@ export const readAnswer = (reader: Reader, end: number): Answer => {
         editNumber = reader.unsigned(end, 1, 9007199254740991);
         break;
       case 26:
-        seen = reader.once(seen, 56, 8, start);
+        seen = reader.once(seen, 120, 8, start);
         outcome = { case: "saved", value: readSaved(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 56, 16, start);
+        seen = reader.once(seen, 120, 16, start);
         outcome = { case: "refused", value: readRefused(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 56, 32, start);
+        seen = reader.once(seen, 120, 32, start);
         outcome = { case: "forgotten", value: readForgotten(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 50:
+        seen = reader.once(seen, 120, 64, start);
+        outcome = { case: "undone", value: readUndone(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 62, start, end);
+        reader.skip(key, 126, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -1323,7 +3011,7 @@ export const readAnswer = (reader: Reader, end: number): Answer => {
 };
 
 export const writeAnswer = (writer: Writer, value: Answer): void => {
-  writer.unknown(value.unknown, 62, "Answer.unknown");
+  writer.unknown(value.unknown, 126, "Answer.unknown");
   switch (value.outcome.case) {
     case "saved": {
       const before = writer.used;
@@ -1341,6 +3029,12 @@ export const writeAnswer = (writer: Writer, value: Answer): void => {
       const before = writer.used;
       writeForgotten(writer, value.outcome.value);
       writer.message(42, before);
+      break;
+    }
+    case "undone": {
+      const before = writer.used;
+      writeUndone(writer, value.outcome.value);
+      writer.message(50, before);
       break;
     }
     case "unknown":
@@ -1458,6 +3152,38 @@ export const writeDragPreview = (writer: Writer, value: DragPreview): void => {
   }
 };
 
+export const readMark = (reader: Reader, end: number): Mark => {
+  let bytes: Uint8Array = NO_BYTES;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        bytes = reader.bytes(end, 8, 8);
+        break;
+      default:
+        reader.skip(key, 2, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { bytes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeMark = (writer: Writer, value: Mark): void => {
+  writer.unknown(value.unknown, 2, "Mark.unknown");
+  {
+    writer.bytes(10, value.bytes, 8, 8, "Mark.bytes");
+  }
+};
+
 export const readPing = (reader: Reader, end: number): Ping => {
   let ranges: Ranges | undefined;
 
@@ -1495,23 +3221,27 @@ export const readClientMessage = (reader: Reader, end: number): ClientMessage =>
         oldestOpenEdit = reader.unsigned(end, 1, 9007199254740991);
         break;
       case 18:
-        seen = reader.once(seen, 60, 4, start);
+        seen = reader.once(seen, 124, 4, start);
         kind = { case: "hello", value: readHello(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 60, 8, start);
+        seen = reader.once(seen, 124, 8, start);
         kind = { case: "edit", value: readEdit(reader, reader.message(end, 1048576)) };
         break;
       case 34:
-        seen = reader.once(seen, 60, 16, start);
+        seen = reader.once(seen, 124, 16, start);
         kind = { case: "drag", value: readDragPreview(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 60, 32, start);
+        seen = reader.once(seen, 124, 32, start);
         kind = { case: "ping", value: readPing(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 50:
+        seen = reader.once(seen, 124, 64, start);
+        kind = { case: "mark", value: readMark(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 62, start, end);
+        reader.skip(key, 126, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -1522,7 +3252,7 @@ export const readClientMessage = (reader: Reader, end: number): ClientMessage =>
 };
 
 export const writeClientMessage = (writer: Writer, value: ClientMessage): void => {
-  writer.unknown(value.unknown, 62, "ClientMessage.unknown");
+  writer.unknown(value.unknown, 126, "ClientMessage.unknown");
   switch (value.kind.case) {
     case "hello": {
       const before = writer.used;
@@ -1550,6 +3280,12 @@ export const writeClientMessage = (writer: Writer, value: ClientMessage): void =
       writer.message(42, before);
       break;
     }
+    case "mark": {
+      const before = writer.used;
+      writeMark(writer, value.kind.value);
+      writer.message(50, before);
+      break;
+    }
     case "unknown":
       break;
   }
@@ -1559,7 +3295,7 @@ export const writeClientMessage = (writer: Writer, value: ClientMessage): void =
 };
 
 export const readWelcome = (reader: Reader, end: number): Welcome => {
-  let you: Author | undefined = undefined;
+  let you: Sender | undefined = undefined;
   let clientId: string = "";
   let historyId: string = "";
   let position: number = 0;
@@ -1573,7 +3309,7 @@ export const readWelcome = (reader: Reader, end: number): Welcome => {
     switch (key) {
       case 10:
         seen = reader.once(seen, 2, 2, start);
-        you = readAuthor(reader, reader.message(end, 9007199254740991));
+        you = readSender(reader, reader.message(end, 9007199254740991));
         break;
       case 18:
         seen = reader.once(seen, 4, 4, start);
@@ -1612,13 +3348,13 @@ export const writeWelcome = (writer: Writer, value: Welcome): void => {
   }
   {
     const before = writer.used;
-    writeAuthor(writer, value.you);
+    writeSender(writer, value.you);
     writer.message(10, before);
   }
 };
 
 export const readPeerDrag = (reader: Reader, end: number): PeerDrag => {
-  let author: Author | undefined = undefined;
+  let sender: Sender | undefined = undefined;
   let clientId: string = "";
   let drag: DragPreview | undefined = undefined;
   let seen = 0;
@@ -1631,7 +3367,7 @@ export const readPeerDrag = (reader: Reader, end: number): PeerDrag => {
     switch (key) {
       case 10:
         seen = reader.once(seen, 2, 2, start);
-        author = readAuthor(reader, reader.message(end, 9007199254740991));
+        sender = readSender(reader, reader.message(end, 9007199254740991));
         break;
       case 18:
         seen = reader.once(seen, 4, 4, start);
@@ -1648,10 +3384,10 @@ export const readPeerDrag = (reader: Reader, end: number): PeerDrag => {
   }
 
   if ((seen & 4) !== 4) return reader.stop("missing", end);
-  if (author === undefined) return reader.stop("missing", end);
+  if (sender === undefined) return reader.stop("missing", end);
   if (drag === undefined) return reader.stop("missing", end);
 
-  return { author, clientId, drag, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { sender, clientId, drag, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writePeerDrag = (writer: Writer, value: PeerDrag): void => {
@@ -1666,8 +3402,85 @@ export const writePeerDrag = (writer: Writer, value: PeerDrag): void => {
   }
   {
     const before = writer.used;
-    writeAuthor(writer, value.author);
+    writeSender(writer, value.sender);
     writer.message(10, before);
+  }
+};
+
+export const readDragsOver = (reader: Reader, end: number): DragsOver => {
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      default:
+        reader.skip(key, 0, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeDragsOver = (writer: Writer, value: DragsOver): void => {
+  writer.unknown(value.unknown, 0, "DragsOver.unknown");
+};
+
+export const readEntryPart = (reader: Reader, end: number): EntryPart => {
+  let position: number = 0;
+  let offset: number = 0;
+  let size: number = 0;
+  let bytes: Uint8Array = NO_BYTES;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        position = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        offset = reader.unsigned(end, 0, 4294967295);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        size = reader.unsigned(end, 1, 4294967295);
+        break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        bytes = reader.bytes(end, 1, 8192);
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 26) !== 26) return reader.stop("missing", end);
+
+  return { position, offset, size, bytes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeEntryPart = (writer: Writer, value: EntryPart): void => {
+  writer.unknown(value.unknown, 30, "EntryPart.unknown");
+  {
+    writer.bytes(34, value.bytes, 1, 8192, "EntryPart.bytes");
+  }
+  {
+    writer.unsigned(24, value.size, 1, 4294967295, "EntryPart.size");
+  }
+  if (value.offset !== 0) {
+    writer.unsigned(16, value.offset, 0, 4294967295, "EntryPart.offset");
+  }
+  {
+    writer.unsigned(8, value.position, 1, 9007199254740991, "EntryPart.position");
   }
 };
 
@@ -1724,6 +3537,38 @@ export const writePong = (writer: Writer, value: Pong): void => {
   writer.unknown(value.unknown, 0, "Pong.unknown");
 };
 
+export const readLater = (reader: Reader, end: number): Later => {
+  let editNumber: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        editNumber = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 2, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { editNumber, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeLater = (writer: Writer, value: Later): void => {
+  writer.unknown(value.unknown, 2, "Later.unknown");
+  {
+    writer.unsigned(8, value.editNumber, 1, 9007199254740991, "Later.editNumber");
+  }
+};
+
 export const readCompressed = (reader: Reader, end: number): Compressed => {
   let size: number = 0;
   let deflate: Uint8Array = NO_BYTES;
@@ -1775,35 +3620,51 @@ export const readServerMessage = (reader: Reader, end: number): ServerMessage =>
 
     switch (key) {
       case 10:
-        seen = reader.once(seen, 254, 2, start);
+        seen = reader.once(seen, 4094, 2, start);
         kind = { case: "welcome", value: readWelcome(reader, reader.message(end, 9007199254740991)) };
         break;
       case 18:
-        seen = reader.once(seen, 254, 4, start);
+        seen = reader.once(seen, 4094, 4, start);
         kind = { case: "entries", value: readEntries(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 254, 8, start);
+        seen = reader.once(seen, 4094, 8, start);
         kind = { case: "answer", value: readAnswer(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 254, 16, start);
+        seen = reader.once(seen, 4094, 16, start);
         kind = { case: "reconnect", value: readReconnect(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 254, 32, start);
+        seen = reader.once(seen, 4094, 32, start);
         kind = { case: "drag", value: readPeerDrag(reader, reader.message(end, 9007199254740991)) };
         break;
       case 50:
-        seen = reader.once(seen, 254, 64, start);
+        seen = reader.once(seen, 4094, 64, start);
         kind = { case: "compressed", value: readCompressed(reader, reader.message(end, 9007199254740991)) };
         break;
       case 58:
-        seen = reader.once(seen, 254, 128, start);
+        seen = reader.once(seen, 4094, 128, start);
         kind = { case: "pong", value: readPong(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 66:
+        seen = reader.once(seen, 4094, 256, start);
+        kind = { case: "later", value: readLater(reader, reader.message(end, 9007199254740991)) };
+        break;
+      case 74:
+        seen = reader.once(seen, 4094, 512, start);
+        kind = { case: "part", value: readEntryPart(reader, reader.message(end, 9007199254740991)) };
+        break;
+      case 82:
+        seen = reader.once(seen, 4094, 1024, start);
+        kind = { case: "dragsOver", value: readDragsOver(reader, reader.message(end, 9007199254740991)) };
+        break;
+      case 90:
+        seen = reader.once(seen, 4094, 2048, start);
+        kind = { case: "mark", value: readMark(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 254, start, end);
+        reader.skip(key, 4094, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -1812,7 +3673,7 @@ export const readServerMessage = (reader: Reader, end: number): ServerMessage =>
 };
 
 export const writeServerMessage = (writer: Writer, value: ServerMessage): void => {
-  writer.unknown(value.unknown, 254, "ServerMessage.unknown");
+  writer.unknown(value.unknown, 4094, "ServerMessage.unknown");
   switch (value.kind.case) {
     case "welcome": {
       const before = writer.used;
@@ -1856,6 +3717,30 @@ export const writeServerMessage = (writer: Writer, value: ServerMessage): void =
       writer.message(58, before);
       break;
     }
+    case "later": {
+      const before = writer.used;
+      writeLater(writer, value.kind.value);
+      writer.message(66, before);
+      break;
+    }
+    case "part": {
+      const before = writer.used;
+      writeEntryPart(writer, value.kind.value);
+      writer.message(74, before);
+      break;
+    }
+    case "dragsOver": {
+      const before = writer.used;
+      writeDragsOver(writer, value.kind.value);
+      writer.message(82, before);
+      break;
+    }
+    case "mark": {
+      const before = writer.used;
+      writeMark(writer, value.kind.value);
+      writer.message(90, before);
+      break;
+    }
     case "unknown":
       break;
   }
@@ -1873,6 +3758,17 @@ export const hasUnknownKindValue = (value: Value): boolean =>
   value.kind.case === "unknown";
 
 export const hasUnknownAuthor = (value: Author): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  (value.agent !== undefined && hasUnknownAgent(value.agent));
+
+export const hasUnknownAgent = (value: Agent): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownSender = (value: Sender): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  (value.agent !== undefined && hasUnknownSenderAgent(value.agent));
+
+export const hasUnknownSenderAgent = (value: SenderAgent): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
 export const hasUnknownField = (value: Field): boolean =>
@@ -1884,8 +3780,7 @@ export const hasUnknownKindField = (value: Field): boolean =>
 
 export const hasUnknownStoredField = (value: StoredField): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownValue(value.value) ||
-  hasUnknownAuthor(value.writer);
+  hasUnknownValue(value.value);
 
 export const hasUnknownKindStoredField = (value: StoredField): boolean =>
   hasUnknownKindValue(value.value);
@@ -1926,29 +3821,56 @@ export const hasUnknownKindChange = (value: Change): boolean =>
   (value.kind.case === "create" && hasUnknownKindCreate(value.kind.value)) ||
   (value.kind.case === "setField" && hasUnknownKindSetField(value.kind.value));
 
+export const hasUnknownStartRun = (value: StartRun): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownEndRun = (value: EndRun): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownRunEnd(value.reason);
+
+export const hasUnknownKindEndRun = (value: EndRun): boolean =>
+  !isKnownRunEnd(value.reason);
+
+export const hasUnknownUndoRun = (value: UndoRun): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownRunRequest = (value: RunRequest): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.kind.case === "unknown" ||
+  (value.kind.case === "startRun" && hasUnknownStartRun(value.kind.value)) ||
+  (value.kind.case === "endRun" && hasUnknownEndRun(value.kind.value)) ||
+  (value.kind.case === "undoRun" && hasUnknownUndoRun(value.kind.value));
+
+export const hasUnknownKindRunRequest = (value: RunRequest): boolean =>
+  value.kind.case === "unknown" ||
+  (value.kind.case === "endRun" && hasUnknownKindEndRun(value.kind.value));
+
 /** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
 export const hasUnknownEdit = (value: Edit): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  value.changes.some(hasUnknownChange);
+  value.changes.some(hasUnknownChange) ||
+  (value.request !== undefined && hasUnknownRunRequest(value.request));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindEdit = (value: Edit): boolean =>
-  value.changes.some(hasUnknownKindChange);
+  value.changes.some(hasUnknownKindChange) ||
+  (value.request !== undefined && hasUnknownKindRunRequest(value.request));
 
 /** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
 export const hasUnknownEditContent = (value: EditContent): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  value.changes.some(hasUnknownChange);
+  value.changes.some(hasUnknownChange) ||
+  (value.request !== undefined && hasUnknownRunRequest(value.request));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindEditContent = (value: EditContent): boolean =>
-  value.changes.some(hasUnknownKindChange);
+  value.changes.some(hasUnknownKindChange) ||
+  (value.request !== undefined && hasUnknownKindRunRequest(value.request));
 
 export const hasUnknownFieldSet = (value: FieldSet): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   hasUnknownField(value.field) ||
-  hasUnknownValue(value.replaced) ||
-  (value.replacedWriter !== undefined && hasUnknownAuthor(value.replacedWriter));
+  hasUnknownValue(value.replaced);
 
 export const hasUnknownKindFieldSet = (value: FieldSet): boolean =>
   hasUnknownKindField(value.field) ||
@@ -1976,10 +3898,112 @@ export const hasUnknownKindStoredChange = (value: StoredChange): boolean =>
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindEntry = (value: Entry): boolean =>
+  value.kind.case === "unknown" ||
+  (value.kind.case === "edit" && hasUnknownKindSavedEdit(value.kind.value)) ||
+  (value.kind.case === "runEnded" && hasUnknownKindRunEnded(value.kind.value)) ||
+  (value.kind.case === "undo" && hasUnknownKindUndo(value.kind.value));
+
+export const hasUnknownSavedEdit = (value: SavedEdit): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.changes.some(hasUnknownStoredChange);
+
+export const hasUnknownKindSavedEdit = (value: SavedEdit): boolean =>
   value.changes.some(hasUnknownKindStoredChange);
+
+export const hasUnknownRunStarted = (value: RunStarted): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownRunEnded = (value: RunEnded): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownRunEnd(value.reason);
+
+export const hasUnknownKindRunEnded = (value: RunEnded): boolean =>
+  !isKnownRunEnd(value.reason);
+
+export const hasUnknownFieldBack = (value: FieldBack): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  (value.value !== undefined && hasUnknownValue(value.value)) ||
+  hasUnknownValue(value.replaced);
+
+export const hasUnknownKindFieldBack = (value: FieldBack): boolean =>
+  (value.value !== undefined && hasUnknownKindValue(value.value)) ||
+  hasUnknownKindValue(value.replaced);
+
+export const hasUnknownKept = (value: Kept): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownKeptReason(value.reason);
+
+export const hasUnknownKindKept = (value: Kept): boolean =>
+  !isKnownKeptReason(value.reason);
+
+export const hasUnknownUndoneObject = (value: UndoneObject): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.back.some(hasUnknownFieldBack) ||
+  value.keptParts.some(hasUnknownKept);
+
+export const hasUnknownKindUndoneObject = (value: UndoneObject): boolean =>
+  value.back.some(hasUnknownKindFieldBack) ||
+  value.keptParts.some(hasUnknownKindKept);
+
+export const hasUnknownUndo = (value: Undo): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.objects.some(hasUnknownUndoneObject);
+
+export const hasUnknownKindUndo = (value: Undo): boolean =>
+  value.objects.some(hasUnknownKindUndoneObject);
 
 export const hasUnknownEntries = (value: Entries): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownSnapshotField = (value: SnapshotField): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownValue(value.value);
+
+export const hasUnknownKindSnapshotField = (value: SnapshotField): boolean =>
+  hasUnknownKindValue(value.value);
+
+export const hasUnknownSnapshotObject = (value: SnapshotObject): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.fields.some(hasUnknownSnapshotField);
+
+export const hasUnknownKindSnapshotObject = (value: SnapshotObject): boolean =>
+  value.fields.some(hasUnknownKindSnapshotField);
+
+export const hasUnknownSavedNumber = (value: SavedNumber): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownSnapshotClient = (value: SnapshotClient): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.saved.some(hasUnknownSavedNumber);
+
+export const hasUnknownEarlierField = (value: EarlierField): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  (value.value !== undefined && hasUnknownValue(value.value));
+
+export const hasUnknownKindEarlierField = (value: EarlierField): boolean =>
+  (value.value !== undefined && hasUnknownKindValue(value.value));
+
+export const hasUnknownSnapshotRun = (value: SnapshotRun): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownRunStage(value.stage) ||
+  value.earlier.some(hasUnknownEarlierField);
+
+export const hasUnknownKindSnapshotRun = (value: SnapshotRun): boolean =>
+  !isKnownRunStage(value.stage) ||
+  value.earlier.some(hasUnknownKindEarlierField);
+
+/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
+export const hasUnknownSnapshotPart = (value: SnapshotPart): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.writers.some(hasUnknownAuthor) ||
+  value.objects.some(hasUnknownSnapshotObject) ||
+  value.clients.some(hasUnknownSnapshotClient) ||
+  value.runs.some(hasUnknownSnapshotRun);
+
+/** Whether a oneof or an enum in here has a value that this schema does not have. */
+export const hasUnknownKindSnapshotPart = (value: SnapshotPart): boolean =>
+  value.objects.some(hasUnknownKindSnapshotObject) ||
+  value.runs.some(hasUnknownKindSnapshotRun);
 
 export const hasUnknownSaved = (value: Saved): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
@@ -1994,12 +4018,16 @@ export const hasUnknownRefused = (value: Refused): boolean =>
 export const hasUnknownKindRefused = (value: Refused): boolean =>
   !isKnownRefusalReason(value.reason);
 
+export const hasUnknownUndone = (value: Undone): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 export const hasUnknownAnswer = (value: Answer): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.outcome.case === "unknown" ||
   (value.outcome.case === "saved" && hasUnknownSaved(value.outcome.value)) ||
   (value.outcome.case === "refused" && hasUnknownRefused(value.outcome.value)) ||
-  (value.outcome.case === "forgotten" && hasUnknownForgotten(value.outcome.value));
+  (value.outcome.case === "forgotten" && hasUnknownForgotten(value.outcome.value)) ||
+  (value.outcome.case === "undone" && hasUnknownUndone(value.outcome.value));
 
 export const hasUnknownKindAnswer = (value: Answer): boolean =>
   value.outcome.case === "unknown" ||
@@ -2015,6 +4043,9 @@ export const hasUnknownDragPreview = (value: DragPreview): boolean =>
 export const hasUnknownKindDragPreview = (value: DragPreview): boolean =>
   value.fields.some(hasUnknownKindField);
 
+export const hasUnknownMark = (value: Mark): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 export const hasUnknownPing = (value: Ping): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
@@ -2024,7 +4055,8 @@ export const hasUnknownClientMessage = (value: ClientMessage): boolean =>
   value.kind.case === "unknown" ||
   (value.kind.case === "hello" && hasUnknownHello(value.kind.value)) ||
   (value.kind.case === "drag" && hasUnknownDragPreview(value.kind.value)) ||
-  (value.kind.case === "ping" && hasUnknownPing(value.kind.value));
+  (value.kind.case === "ping" && hasUnknownPing(value.kind.value)) ||
+  (value.kind.case === "mark" && hasUnknownMark(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
 export const hasUnknownKindClientMessage = (value: ClientMessage): boolean =>
@@ -2033,15 +4065,21 @@ export const hasUnknownKindClientMessage = (value: ClientMessage): boolean =>
 
 export const hasUnknownWelcome = (value: Welcome): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownAuthor(value.you);
+  hasUnknownSender(value.you);
 
 export const hasUnknownPeerDrag = (value: PeerDrag): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownAuthor(value.author) ||
+  hasUnknownSender(value.sender) ||
   hasUnknownDragPreview(value.drag);
 
 export const hasUnknownKindPeerDrag = (value: PeerDrag): boolean =>
   hasUnknownKindDragPreview(value.drag);
+
+export const hasUnknownDragsOver = (value: DragsOver): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownEntryPart = (value: EntryPart): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
 
 export const hasUnknownReconnect = (value: Reconnect): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
@@ -2051,6 +4089,9 @@ export const hasUnknownKindReconnect = (value: Reconnect): boolean =>
   !isKnownReconnectReason(value.reason);
 
 export const hasUnknownPong = (value: Pong): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownLater = (value: Later): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
 export const hasUnknownCompressed = (value: Compressed): boolean =>
@@ -2066,7 +4107,11 @@ export const hasUnknownServerMessage = (value: ServerMessage): boolean =>
   (value.kind.case === "reconnect" && hasUnknownReconnect(value.kind.value)) ||
   (value.kind.case === "drag" && hasUnknownPeerDrag(value.kind.value)) ||
   (value.kind.case === "compressed" && hasUnknownCompressed(value.kind.value)) ||
-  (value.kind.case === "pong" && hasUnknownPong(value.kind.value));
+  (value.kind.case === "pong" && hasUnknownPong(value.kind.value)) ||
+  (value.kind.case === "later" && hasUnknownLater(value.kind.value)) ||
+  (value.kind.case === "part" && hasUnknownEntryPart(value.kind.value)) ||
+  (value.kind.case === "dragsOver" && hasUnknownDragsOver(value.kind.value)) ||
+  (value.kind.case === "mark" && hasUnknownMark(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindServerMessage = (value: ServerMessage): boolean =>
@@ -2101,10 +4146,38 @@ export const itemsInStoredChange = (value: StoredChange): number =>
 
 /** How many items this has against the limit in `maxItems`. */
 export const itemsInEntry = (value: Entry): number =>
+  value.writers.length +
+  (value.kind.case === "edit" ? itemsInSavedEdit(value.kind.value) : 0) +
+  (value.kind.case === "undo" ? itemsInUndo(value.kind.value) : 0);
+
+export const itemsInSavedEdit = (value: SavedEdit): number =>
   total(value.changes, itemsInStoredChange);
+
+export const itemsInUndoneObject = (value: UndoneObject): number =>
+  value.back.length +
+  value.keptParts.length;
+
+export const itemsInUndo = (value: Undo): number =>
+  total(value.objects, itemsInUndoneObject);
 
 export const itemsInEntries = (value: Entries): number =>
   value.entries.length;
+
+export const itemsInSnapshotObject = (value: SnapshotObject): number =>
+  value.fields.length;
+
+export const itemsInSnapshotClient = (value: SnapshotClient): number =>
+  value.saved.length;
+
+export const itemsInSnapshotRun = (value: SnapshotRun): number =>
+  value.earlier.length;
+
+export const itemsInSnapshotPart = (value: SnapshotPart): number =>
+  value.writers.length +
+  total(value.objects, itemsInSnapshotObject) +
+  value.deletedIds.length +
+  total(value.clients, itemsInSnapshotClient) +
+  total(value.runs, itemsInSnapshotRun);
 
 export const itemsInDragPreview = (value: DragPreview): number =>
   value.fields.length;
@@ -2133,10 +4206,16 @@ export const decodeEditContent = (data: Uint8Array): Decoded<EditContent> =>
   decode(data, 1048576, readEditContent);
 
 export const encodeEntry = (value: Entry): Encoded =>
-  encode(value, 8388608, "Entry", writeEntry);
+  encode(value, 4194304, "Entry", writeEntry);
 
 export const decodeEntry = (data: Uint8Array): Decoded<Entry> =>
-  decode(data, 8388608, readEntry, false);
+  decode(data, 4194304, readEntry, false);
+
+export const encodeSnapshotPart = (value: SnapshotPart): Encoded =>
+  encode(value, 262144, "SnapshotPart", writeSnapshotPart);
+
+export const decodeSnapshotPart = (data: Uint8Array): Decoded<SnapshotPart> =>
+  decode(data, 262144, readSnapshotPart);
 
 export const encodeClientMessage = (value: ClientMessage): Encoded =>
   encode(value, 1052672, "ClientMessage", writeClientMessage);

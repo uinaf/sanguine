@@ -22,7 +22,7 @@ const keep = (plant?: string): Promise<Kept> =>
     comparison: {
       old: "one",
       new: "two",
-      bench: "two",
+      judge: "two",
       ...(plant === undefined ? null : { plant }),
     },
   });
@@ -43,14 +43,13 @@ test("each attempt at the same comparison is kept and counted", async () => {
 });
 
 const side = (name: Side["name"], revision: string, plant?: Side["plant"]): Side => ({
-  ...{ name, revision, core: "c0de", coreFile: "core.wasm", blood: "0.0.1", plant },
+  ...{ name, revision, core: "c0de", plant },
   play: () => Promise.reject(new Error("nobody plays here")),
-  run: () => Promise.reject(new Error("nobody runs here")),
 });
 
 const write = (sides: ReadonlyArray<Side>): string =>
   writeReport({
-    ...{ sides, bench: "two", blocks: 12, tookMs: 60_000 },
+    ...{ sides, judge: "two", leftOut: ["batch"], blocks: 12, tookMs: 60_000 },
     judged: { answer: "not worse", compared: [] },
     attempt: { number: 2, earlier: ["cannot tell"] },
     raw: { file: "raw.json", digest: "d1ge57" },
@@ -70,6 +69,7 @@ test("a report names a self-check, a planted change and the earlier attempts", (
     "**Attempt:** 2 at this comparison in this checkout. Before it: cannot tell",
   );
   expect(change).toContain("raw.json, SHA-256 d1ge57");
+  expect(change).toContain("**Left out, because the steps differ:** batch");
   expect(planted).toMatch(/^\*\*Not worse/u);
   expect(planted).toContain("slow.patch, SHA-256 5107");
 });

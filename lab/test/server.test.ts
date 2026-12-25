@@ -8,7 +8,7 @@ import { WebSocket } from "ws";
 import { openEdits } from "../../packages/client/test/harness.ts";
 import { create, set } from "../../packages/core/test/words.ts";
 import { ports, reservePort } from "../bench/port.ts";
-import { cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
+import { bytesIn, cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
 import { openTab } from "./tab.ts";
 
 afterEach(cleanUp);
@@ -21,10 +21,10 @@ test("kill -9 at any moment loses no edit and saves none twice", async () => {
   await ann.isLive();
   const count = 60;
 
-  await ann.client.change([create("card", { x: 0 })]);
+  await ann.client.add({ kind: "changes", changes: [create("card", { x: 0 })] });
 
   for (let edit = 1; edit <= count; edit += 1) {
-    await ann.client.change([set("card", "x", edit)]);
+    await ann.client.add({ kind: "changes", changes: [set("card", "x", edit)] });
 
     if (edit % 12 === 0) {
       await sleep(edit % 5);
@@ -88,6 +88,25 @@ test("fetch refuses no port that a lab can get", async () => {
 
 const takenPort = ({ port }: Lab): string =>
   `Error: listen EADDRINUSE: address already in use 127.0.0.1:${port}`;
+
+test("a Postgres that the shell names is not for the tests", async () => {
+  vi.stubEnv("SANGUINE_POSTGRES", "postgres://127.0.0.1:1/nobody");
+  later(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const lab = await newLab();
+
+  await lab.start();
+  expect(bytesIn(lab)).toEqual([]);
+});
+
+test("a lab with an empty address of a Postgres does not start", async () => {
+  const lab = await newLab(undefined, "pipe", { SANGUINE_POSTGRES: "" });
+
+  await expect(lab.start()).rejects.toThrow("the lab did not start");
+  expect(await lab.errors()).toContain("SANGUINE_POSTGRES is empty");
+});
 
 test("a lab does not take the server of another one for its own", async () => {
   const lab = await newLab(undefined, "pipe");
@@ -169,4 +188,21 @@ test("another site cannot open the canvas", async () => {
   socket.on("error", () => {});
   socket.terminate();
   expect(result).toBe("socket hang up");
+}, 30_000);
+
+test("another site cannot ask the planner", async () => {
+  const lab = await newLab();
+
+  await lab.start();
+
+  const ask = async (origin: string, method = "POST"): Promise<number> => {
+    const url = `http://127.0.0.1:${lab.port}/board/agent`;
+    const { status } = await fetch(url, { method, headers: { origin } });
+
+    return status;
+  };
+
+  expect(await ask("https://example.com")).toBe(403);
+  expect(await ask(`http://127.0.0.1:${lab.port}`, "GET"), "a question that only reads").toBe(403);
+  expect(await ask(`http://127.0.0.1:${lab.port}`)).toBe(200);
 }, 30_000);

@@ -2,8 +2,8 @@ The room goes round for ever when an answer is lost.
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -60,8 +60,10 @@ export async function store(
-       case "conflict":
+@@ -56,8 +56,10 @@ export async function store(
+       case "known":
          return { tag: "stepped down" };
        case "unknown":
 -        isUnsure = true;
@@ -14,4 +14,4 @@ The room goes round for ever when an answer is lost.
 +
          break;
        case "failed":
-         tooLarge ||= answer.reason === "too_large";
+         if (answer.reason === "too_large") {

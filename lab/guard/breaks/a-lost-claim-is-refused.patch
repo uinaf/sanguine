@@ -1,18 +1,16 @@
-Break: A room that lost its claim refuses the open edits
+Break: The room refuses an edit when the journal says that its claim is lost
 Promise: every-edit-ends
-Rule: rules 1
-Test: packages/room/test/room.test.ts > a room that lost its claim refuses nothing, and the next one knows what was stored
-Expected: assertion 3, reconnect
-Got: welcome ann as A at 0, A1 refused unavailable
+Rule: J8
+Test: packages/room/test/refusals.test.ts > a room that lost its claim does not say refused objectMissing, also not again
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -54,7 +54,7 @@ export async function store(
-         return answer;
-       case "fenced":
-       case "conflict":
--        return { tag: "stepped down" };
-+        return { tag: "not stored", reason: "unavailable", tooLarge: false };
-       case "unknown":
-         isUnsure = true;
-         onState("unsure");
+@@ -94,7 +94,7 @@ export async function stillOwns(
+     const answer = await answerTo(() => journal.renew(owner), clock, stopped);
+ 
+     if (answer !== undefined) {
+-      return answer === "held" && !stopped.aborted;
++      return !stopped.aborted;
+     }
+ 
+     await pauseAfter(attempt, clock, stopped);

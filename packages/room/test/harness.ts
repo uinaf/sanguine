@@ -7,23 +7,36 @@ import { isDeepStrictEqual } from "node:util";
 
 import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
-import type { Proposal } from "@sanguine.build/core";
 import {
+  type Core,
+  type CoreInputKind,
+  CoreTrapped,
+  type Proposal,
+  settledIn,
+} from "@sanguine.build/core";
+import {
+  type Change,
   type ClientMessageKind,
   decodeServerMessage,
+  type Edit,
   encodeClientMessage,
+  type ReconnectReason,
   RefusalReason,
+  type RunRequestKind,
   type ServerMessage,
 } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished } from "vite-plus/test";
 
+import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
-import { newCore, readEntries } from "../../core/test/words.ts";
+import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import { type Clock, type Host, openRooms, type Problem, type Rooms } from "../src/rooms.ts";
 
 export type TestClock = Clock & {
   pass: (ms: number) => void;
+  /** Another time on the clock. Nobody wakes for it. */
+  jump: (to: number) => void;
   sleeping: () => Array<number>;
   /** Something began to sleep after the last wake. */
   hasNewWake: () => boolean;
@@ -31,11 +44,16 @@ export type TestClock = Clock & {
 
 /** Time passes only when a test says so. */
 export function newClock(): TestClock {
-  let now = 0;
+  let now = 1000;
   let isNew = false;
   let sleepers: Array<{ until: number; wake: () => void }> = [];
 
   return {
+    now: () => now,
+    jump: (to) => {
+      sleepers = sleepers.map(({ until, wake }) => ({ until: until - now + to, wake }));
+      now = to;
+    },
     sleeping: () => sleepers.map(({ until }) => until - now),
     hasNewWake: () => isNew && sleepers.length > 0,
     sleep: (ms, stopped) =>
@@ -70,6 +88,148 @@ export function newClock(): TestClock {
   };
 }
 
+/** A real core that stops at some inputs. */
+export async function trappingCore(isPoison: (input: CoreInputKind) => boolean): Promise<Core> {
+  const core = await newCore();
+
+  return {
+    ...core,
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (input.ok && isPoison(input.value.kind)) {
+        throw new CoreTrapped("planted");
+      }
+
+      return core.step(bytes);
+    },
+  };
+}
+
+export type Damage =
+  | "a trap"
+  | "another text"
+  | "doubled"
+  | "missing"
+  | "swapped"
+  | "the number before"
+  | "unreadable"
+  | undefined;
+
+/** A real core that gets some edits damaged, as a broken encoder of the server would send them. */
+export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Promise<Core> {
+  const core = await newCore();
+
+  return {
+    ...core,
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (!input.ok || input.value.kind.case !== "decide") {
+        return core.step(bytes);
+      }
+
+      const { proposals, savedAt } = input.value.kind.value;
+
+      if (proposals.some((each) => damageOf(each) === "a trap")) {
+        throw new CoreTrapped("planted");
+      }
+
+      if (proposals.some((each) => damageOf(each) === "unreadable")) {
+        return core.step(new Uint8Array([255]));
+      }
+
+      const wrong = encodeCoreInput({
+        kind: {
+          case: "decide",
+          value: {
+            savedAt,
+            proposals: swapped(proposals, damageOf).flatMap((each) =>
+              damaged(each, damageOf(each)),
+            ),
+          },
+        },
+      });
+
+      if (!wrong.ok) {
+        throw new Error(`the test made a wrong input: ${wrong.refusal.field}`);
+      }
+
+      return core.step(wrong.bytes);
+    },
+  };
+}
+
+function damagedEdit({ request, ...edit }: Edit): Edit {
+  const changes = edit.changes.map(withoutEnd);
+
+  return request === undefined
+    ? { ...edit, changes }
+    : { ...edit, changes, request: { kind: damagedRequest(request.kind) } };
+}
+
+function damagedRequest(kind: RunRequestKind): RunRequestKind {
+  switch (kind.case) {
+    case "startRun":
+      return { ...kind, value: { ...kind.value, name: `${kind.value.name}!` } };
+    case "endRun":
+      return { ...kind, value: { ...kind.value, run: kind.value.run + 1 } };
+    case "undoRun":
+      return { ...kind, value: { run: kind.value.run + 1 } };
+    default:
+      return kind;
+  }
+}
+
+function swapped(
+  proposals: ReadonlyArray<Proposal>,
+  damageOf: (proposal: Proposal) => Damage,
+): ReadonlyArray<Proposal> {
+  return proposals.some((each) => damageOf(each) === "swapped")
+    ? proposals.toReversed()
+    : proposals;
+}
+
+function damaged(proposal: Proposal, damage: Damage): Array<Proposal> {
+  const { edit } = proposal;
+
+  switch (damage) {
+    case "another text":
+      return [{ ...proposal, edit: damagedEdit(edit) }];
+    case "the number before":
+      return [{ ...proposal, edit: { ...edit, number: edit.number - 1 } }];
+    case "doubled":
+      return [proposal, proposal];
+    case "missing":
+      return [];
+    default:
+      return [proposal];
+  }
+}
+
+function withoutEnd(change: Change): Change {
+  const { kind } = change;
+
+  if (kind.case !== "setField" || kind.value.field.value.kind.case !== "text") {
+    return change;
+  }
+
+  const { objectId, field } = kind.value;
+  const text = `${field.value.kind.case === "text" ? field.value.kind.value.slice(0, -1) : ""}\u0000`;
+
+  return {
+    ...change,
+    kind: {
+      case: "setField",
+      value: { objectId, field: { ...field, value: { kind: { case: "text", value: text } } } },
+    },
+  };
+}
+
+type Renewal = "held" | "lost";
+
+type Renew = (really: () => Promise<Renewal>) => Promise<Renewal>;
+
 type Commit = (batch: Batch, really: (batch: Batch) => Promise<Stored>) => Promise<Stored>;
 
 type Read = (from: Place, after: number, really: Journal["read"]) => Promise<Reading>;
@@ -85,15 +245,21 @@ export type World = {
   problems: Array<Problem>;
   /** What the journal does with the next batches. */
   answer: (commit: Commit) => void;
+  /** How often the room asked if its claim holds. */
+  questions: () => number;
+  /** What the journal does with the next of these questions. */
+  confirm: (renew: Renew) => void;
   /** What the journal says to the next reads. */
   reads: (read: Read) => void;
-  clients: Set<string>;
+  /** Whom each client id belongs to, such as `ann`, or `bot of ann` for an agent. */
+  clients: Map<string, string>;
   /** What happens just before the journal takes the next claims. */
   beforeClaim: (step: () => Promise<void>) => void;
   close: () => void;
 };
 
 const honest: Commit = (batch, really) => really(batch);
+const reachable: Renew = (really) => really();
 const honestRead: Read = (from, after, really) => really(from, after);
 
 export function newWorld(changed: Partial<Host> = {}): World {
@@ -102,15 +268,19 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const clock = newClock();
   const batches: Array<Batch> = [];
   const problems: Array<Problem> = [];
-  const clients = new Set<string>();
+  const clients = new Map<string, string>();
   let ids = 0;
   let commit = honest;
+  let renew = reachable;
+  let questions = 0;
   let read = honestRead;
   let claiming: (() => Promise<void>) | undefined;
 
   database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");
 
   const journal = openSqliteJournal(database, () => "history");
+
+  database.exec("PRAGMA synchronous = OFF");
 
   const rooms = openRooms({
     journal: {
@@ -125,16 +295,23 @@ export function newWorld(changed: Partial<Host> = {}): World {
 
         return commit(batch, journal.commit);
       },
+      renew: (owner) => {
+        questions += 1;
+
+        return renew(() => journal.renew(owner));
+      },
       read: (from, after) => read(from, after, journal.read),
     },
     clients: {
-      knows: async (_, client) => clients.has(client),
-      remember: async (_, client) => {
-        clients.add(client);
+      knows: async (_, client, sender) => clients.get(client) === nameOfSender(sender),
+      remember: async (_, client, sender) => {
+        clients.set(client, nameOfSender(sender));
       },
     },
     openCore: newCore,
     newId: () => `id-${(ids += 1)}`,
+    newMark: () => crypto.getRandomValues(new Uint8Array(8)),
+    nextTurn: setImmediate,
     clock,
     report: (problem) => {
       problems.push(problem);
@@ -146,6 +323,10 @@ export function newWorld(changed: Partial<Host> = {}): World {
     ...{ rooms, clock, journal, database, batches, problems, clients },
     answer: (next) => {
       commit = next;
+    },
+    questions: () => questions,
+    confirm: (next) => {
+      renew = next;
     },
     reads: (next) => {
       read = next;
@@ -175,6 +356,16 @@ export type Tab = {
   heard: Array<string>;
   /** Where each saved edit is in the log, such as `A1 at 1`, as often as the tab heard it. */
   savedAt: Array<string>;
+  /** A number for each message. Two messages have the same one when they share their bytes. */
+  blocks: Array<number>;
+  /** Every mark that it got. It sends each one back, unless it is deaf. */
+  marks: Array<Uint8Array>;
+  /** Its socket takes everything, but the page reads nothing and confirms nothing. */
+  isDeaf: (is: boolean) => void;
+  /** Why the server ended the connection, when it said so. */
+  reason: () => ReconnectReason | undefined;
+  /** How many bytes it got. */
+  bytes: () => number;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
   sayBytes: (bytes: Uint8Array) => void;
   edit: (proposal: Proposal) => void;
@@ -188,12 +379,15 @@ export type Tab = {
 export function wordsOf({ kind }: ServerMessage): Array<string> {
   switch (kind.case) {
     case "welcome":
-      return [`welcome ${kind.value.you.id} as ${kind.value.clientId} at ${kind.value.position}`];
+      return [
+        `welcome ${nameOfSender(kind.value.you)} as ${kind.value.clientId} at ${kind.value.position}`,
+      ];
     case "entries":
-      return readEntries(kind.value.entries).map(
-        ({ clientId, editNumber }, index) =>
-          `entry ${kind.value.after + index + 1} is ${clientId}${editNumber}`,
-      );
+      return kind.value.entries.map((bytes, index) => {
+        const { clientId, number } = settledIn(bytes) ?? { clientId: "nobody", number: 0 };
+
+        return `entry ${kind.value.after + index + 1} is ${clientId}${number}`;
+      });
     case "answer": {
       const { clientId, editNumber, outcome } = kind.value;
 
@@ -209,19 +403,60 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
       ];
     }
 
+    case "drag": {
+      const { clientId, drag } = kind.value;
+
+      const places = drag.fields.map(({ value: { kind } }) =>
+        kind.case === "whole" ? kind.value : kind.case,
+      );
+
+      return [
+        places.length === 0
+          ? `${clientId} ends its drag of ${drag.objectId}`
+          : `${clientId} drags ${drag.objectId} to ${places.join()}`,
+      ];
+    }
+
+    case "part": {
+      const { position, offset, size, bytes } = kind.value;
+
+      return [`entry ${position}, ${offset} to ${offset + bytes.length} of ${size}`];
+    }
+
+    case "mark":
+      return [];
+
+    case "later":
+      return [`later ${kind.value.editNumber}`];
     default:
       return [kind.case];
   }
+}
+
+const numbers = new WeakMap<Uint8Array, number>();
+let newest = 0;
+
+function numberOf(bytes: Uint8Array): number {
+  const number = numbers.get(bytes) ?? (newest += 1);
+
+  numbers.set(bytes, number);
+
+  return number;
 }
 
 export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
   let isBroken = false;
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
+  const blocks: Array<number> = [];
+  const marks: Array<Uint8Array> = [];
+  let isDeaf = false;
+  let reason: ReconnectReason | undefined;
+  let received = 0;
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
-    author,
+    sender: senderOf(author).sender,
     send: (bytes) => {
       if (isBroken) {
         isBroken = false;
@@ -236,7 +471,23 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
 
       const { kind } = message.value;
 
+      blocks.push(numberOf(bytes));
+      received += bytes.length;
       heard.push(...wordsOf(message.value));
+
+      if (kind.case === "reconnect") {
+        ({ reason } = kind.value);
+      }
+
+      if (kind.case === "mark") {
+        marks.push(kind.value.bytes);
+
+        if (!isDeaf) {
+          queueMicrotask(() => {
+            say({ case: "mark", value: kind.value });
+          });
+        }
+      }
 
       if (kind.case === "answer" && kind.value.outcome.case === "saved") {
         const { clientId, editNumber, outcome } = kind.value;
@@ -262,6 +513,13 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   return {
     heard,
     savedAt,
+    blocks,
+    marks,
+    reason: () => reason,
+    isDeaf: (is) => {
+      isDeaf = is;
+    },
+    bytes: () => received,
     say,
     sayBytes: seat.receive,
     edit: ({ edit, oldestOpenEdit }) => {
@@ -284,10 +542,10 @@ async function arrives(
 ): Promise<{ tab: Tab; requireWelcome: () => void }> {
   const tab = newTab(world, author, canvas);
 
-  world.clients.add(clientId);
+  world.clients.set(clientId, nameOfSender(senderOf(author).sender));
   tab.say({
     case: "hello",
-    value: { protocol: 1, clientId, historyId: position === 0 ? "" : "history", position },
+    value: { protocol: 4, clientId, historyId: position === 0 ? "" : "history", position },
   });
   await happens(() => tab.heard.length > 0);
 
@@ -306,19 +564,6 @@ export async function joined(world: World, clientId: string, how: Arrival = {}):
   const { tab, requireWelcome } = await arrives(world, clientId, how);
 
   expect(tab.heard.join(", ")).toContain(`as ${clientId} at`);
-  requireWelcome();
-
-  return tab;
-}
-
-/** The same without an assertion, because the guard keeps a proof of each one in memory. */
-export async function joinedUnproven(
-  world: World,
-  clientId: string,
-  how: Arrival = {},
-): Promise<Tab> {
-  const { tab, requireWelcome } = await arrives(world, clientId, how);
-
   requireWelcome();
 
   return tab;
@@ -398,13 +643,15 @@ async function hearsWhile(
     return false;
   }, limitMs);
 
-  if (!isOver) {
-    expect(tab.heard.join(", "), `waited for: ${line}`).toContain(line);
+  if (!isOver || !tab.heard.includes(line)) {
+    const end = isOver ? "the connection ended before" : "waited for";
+
+    expect(tab.heard.join(", "), `${end}: ${line}`).toContain(line);
     throw new Error(`nobody heard exactly "${line}"`);
   }
 }
 
-/** Waits for a line, or for the end of the connection. The test must check which one it was. */
+/** Waits for a line, and fails at once when the connection ends without it. */
 export const hears = (tab: Tab, line: string, limitMs?: number): Promise<void> =>
   hearsWhile(tab, line, () => {}, limitMs);
 

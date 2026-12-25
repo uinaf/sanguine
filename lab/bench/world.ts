@@ -1,20 +1,24 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { ask, openCore, StateCopy } from "@sanguine.build/core";
 import {
-  type CanvasObject,
-  type Change,
-  decodeEntry,
-  type RefusalReason,
-} from "@sanguine.build/proto/v1";
+  ask,
+  openCore,
+  savedEditIn,
+  StateCopy,
+  withWriters,
+  type WrittenObject,
+} from "@sanguine.build/core";
+import { type Change, decodeEntry, type RefusalReason } from "@sanguine.build/proto/v1";
 import { array, type InferOutput, instance, number, object, parse } from "valibot";
 
 import { readBuilt } from "../../tools/built.ts";
+import { openStorage } from "../storage.ts";
 import { type CoreWork, watchCores } from "./allocations.ts";
-import { apply, type Canvas, compare, type Difference } from "./canvas.ts";
+import { apply, type Canvas, compare, inByteOrder, type Difference } from "./canvas.ts";
 import { runOut } from "./clock.ts";
 import { readLoad, settleMemory } from "./load.ts";
 import type { Inside, Load } from "./orders.ts";
@@ -35,8 +39,16 @@ export type NewEdit = {
   refused?: RefusalReason;
 };
 
+/** An edit from before the workload, by anybody. */
+export type OldEdit = { author: string; changes: ReadonlyArray<Change> };
+
 /** What a workload can do. It never sees a count. */
 export type World = {
+  /**
+   * Puts these edits into an empty log, one entry each, before the first start of the server. In the
+   * lab every tab has the same author, so this is the only way to a canvas by many people.
+   */
+  readonly write: (edits: ReadonlyArray<OldEdit>) => Promise<void>;
   readonly startServer: () => Promise<void>;
   readonly stopServer: () => Promise<void>;
   readonly openTab: () => Promise<Tab>;
@@ -87,10 +99,10 @@ const tabCores = watchCores();
 async function readCanvas(
   module: WebAssembly.Module,
   entries: Array<Uint8Array>,
-): Promise<Array<CanvasObject>> {
+): Promise<Array<WrittenObject>> {
   const core = await openCore(module);
   const loaded = ask(core, { case: "load", value: { after: 0, entries } });
-  const found: Array<CanvasObject> = [];
+  const found: Array<WrittenObject> = [];
 
   if (loaded.case !== "done") {
     throw new Error(`the core does not take the stored entries: ${loaded.case}`);
@@ -103,7 +115,7 @@ async function readCanvas(
       throw new Error(`the core does not show the stored canvas: ${output.case}`);
     }
 
-    found.push(...output.value.objects);
+    found.push(...withWriters(output.value));
 
     if (!output.value.more) {
       return found;
@@ -115,14 +127,11 @@ const nameEntry = (position: number, edit: string, author: string): string =>
   `position ${position}: edit ${edit} by ${author}`;
 
 function describe(position: number, bytes: Uint8Array): string {
-  const entry = decodeEntry(bytes);
+  const [entry, edit] = [decodeEntry(bytes), savedEditIn(bytes)];
+  const author = entry.ok ? entry.value.writers[0]?.id : undefined;
 
-  return entry.ok
-    ? nameEntry(
-        position,
-        `${entry.value.clientId}/${entry.value.editNumber}`,
-        entry.value.author.id,
-      )
+  return edit !== undefined && author !== undefined
+    ? nameEntry(position, `${edit.clientId}/${edit.number}`, author)
     : `position ${position}: an unreadable entry`;
 }
 
@@ -135,7 +144,9 @@ function readLog(file: string): InferOutput<typeof Rows> {
     return parse(
       Rows,
       database
-        .prepare("SELECT position, entry FROM entry WHERE canvas = ? ORDER BY position")
+        .prepare(
+          "SELECT position, entry FROM entry WHERE canvas = ? AND log = '' ORDER BY position",
+        )
         .all(lab.canvas),
     );
   } finally {
@@ -155,10 +166,25 @@ export async function openWorld(): Promise<Watched> {
   const server = await newServer(folder, syncs);
   const tabs = newTabs(server.port, module);
   const expected: Canvas = new Map();
-  const edits: Array<string> = [];
+  const edits: Array<{ name: string; author: string }> = [];
   let areAway = false;
   let early: Difference | undefined;
   let misplaced: Difference | undefined;
+
+  async function settle(): Promise<void> {
+    for (let before = 0, now = -1; before !== now;) {
+      before = now;
+      await tabs.settle();
+
+      if (server.isRunning()) {
+        await server.look();
+      }
+
+      const { messagesToServer, messagesToTabs } = tabs.traffic();
+
+      now = messagesToServer + messagesToTabs;
+    }
+  }
 
   async function send({ tab, changes, refused }: NewEdit): Promise<string> {
     if (refused === undefined) {
@@ -167,10 +193,10 @@ export async function openWorld(): Promise<Watched> {
       }
     }
 
-    const name = `${tab.clientId()}/${await tab.client.change(changes)}`;
+    const name = await tab.client.add({ kind: "changes", changes });
 
     if (refused === undefined) {
-      edits.push(name);
+      edits.push({ name, author: lab.author });
     }
 
     return name;
@@ -195,7 +221,8 @@ export async function openWorld(): Promise<Watched> {
       throw new Error(`edit ${name} ended as ${end}, not as ${refused ?? "saved"}`);
     }
 
-    const position = refused === undefined ? edits.indexOf(name) + 1 : undefined;
+    const position =
+      refused === undefined ? edits.findIndex((edit) => edit.name === name) + 1 : undefined;
 
     if (told !== position) {
       misplaced ??= {
@@ -209,10 +236,62 @@ export async function openWorld(): Promise<Watched> {
 
   async function change(edit: NewEdit): Promise<void> {
     await ends(edit, await send(edit));
-    await tabs.settle();
+    await settle();
+  }
+
+  async function write(old: ReadonlyArray<OldEdit>): Promise<void> {
+    const core = await openCore(module);
+    const entries: Array<Uint8Array> = [];
+
+    for (const { author, changes } of old) {
+      const number = entries.length + 1;
+
+      const edit = {
+        clientId: "before",
+        number,
+        run: 0,
+        countsIn: "",
+        digest: new Uint8Array(32),
+        changes,
+      };
+
+      const output = ask(core, {
+        case: "decide",
+        value: {
+          savedAt: 1,
+          proposals: [{ sender: { id: author }, oldestOpenEdit: number, edit, seenCountsTo: 0 }],
+        },
+      });
+
+      if (output.case !== "toStore") {
+        throw new Error(`the core does not take edit ${number} from before: ${output.case}`);
+      }
+
+      entries.push(...output.value.entries);
+      ask(core, { case: "stored", value: { head: number } });
+      edits.push({ name: `before/${number}`, author });
+
+      for (const change of changes) {
+        apply(expected, change, author);
+      }
+    }
+
+    const { journal, close } = openStorage(join(folder, "lab.db"), randomUUID);
+    const { history, fence, head: expectedHead } = await journal.claim(lab.canvas);
+    const owner = { canvas: lab.canvas, history, fence };
+    const batch = { ...owner, log: "", expectedHead, batchId: randomUUID(), entries };
+    const { tag } = await journal.commit(batch);
+
+    close();
+    tabCores.forget();
+
+    if (tag !== "stored") {
+      throw new Error(`the journal does not take the edits from before: ${tag}`);
+    }
   }
 
   const world: World = {
+    write,
     startServer: server.start,
     stopServer: async () => {
       areAway = true;
@@ -225,7 +304,7 @@ export async function openWorld(): Promise<Watched> {
     openTab: async () => {
       const tab = await tabs.open();
 
-      await tabs.settle();
+      await settle();
 
       return tab;
     },
@@ -247,7 +326,7 @@ export async function openWorld(): Promise<Watched> {
         await ends(edit, names[index] ?? "");
       }
 
-      await tabs.settle();
+      await settle();
     },
     comeBack: async () => {
       const back = tabs.all.filter(({ client }) => client.picture().connection !== "offline");
@@ -261,7 +340,7 @@ export async function openWorld(): Promise<Watched> {
 
       areAway = false;
       await tabs.comeBack();
-      await tabs.settle();
+      await settle();
     },
     pass: async (ms) => {
       for (let left = ms; left > 0; left -= secondMs) {
@@ -269,7 +348,7 @@ export async function openWorld(): Promise<Watched> {
         await server.pass(Math.min(left, secondMs));
       }
 
-      await tabs.settle();
+      await settle();
     },
   };
 
@@ -281,7 +360,7 @@ export async function openWorld(): Promise<Watched> {
     await runOut(limitMs, [
       {
         next: async () => {
-          await tabs.settle();
+          await settle();
 
           return areAway ? undefined : tabs.clock.next();
         },
@@ -304,7 +383,7 @@ export async function openWorld(): Promise<Watched> {
     world,
     rest,
     state: async () => ({
-      objects: tabs.all.map(({ client }) => client.picture().objects.length),
+      objects: tabs.all.map(({ client }) => [...client.picture().objects.values()].length),
       tabsClockMs: tabs.clock.now(),
       serverClockMs: (await server.look()).clockMs,
     }),
@@ -336,7 +415,10 @@ export async function openWorld(): Promise<Watched> {
           };
         }
 
-        const difference = compare(expected, objects);
+        const difference = compare(
+          expected,
+          [...objects.values()].toSorted((one, other) => inByteOrder(one.id, other.id)),
+        );
 
         if (difference !== undefined) {
           return difference;
@@ -350,7 +432,7 @@ export async function openWorld(): Promise<Watched> {
 
       const entries = readLog(join(folder, "lab.db"));
       const got = entries.map(({ position, entry }) => describe(position, entry));
-      const right = edits.map((name, index) => nameEntry(index + 1, name, lab.author));
+      const right = edits.map(({ name, author }, index) => nameEntry(index + 1, name, author));
       const length = Math.max(got.length, right.length);
       const wrong = Array.from({ length }).findIndex((_, index) => got[index] !== right[index]);
 

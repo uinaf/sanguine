@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { type CanvasObject, maxSize, RefusalReason } from "@sanguine.build/proto/v1";
+import { maxSize, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import type { Field } from "../../../tools/schema/src/model.ts";
@@ -11,7 +11,6 @@ import {
   maxItems,
   type Proposal,
   type SettledNumber,
-  type View,
 } from "../gen/core.ts";
 import { ask, type Core } from "../src/core.ts";
 import {
@@ -26,8 +25,10 @@ import {
   fieldSet,
   load,
   measure,
+  type NamedObject,
   newCore,
   object,
+  onePage,
   preview,
   read,
   readEntries,
@@ -36,6 +37,7 @@ import {
   shownObjects,
   stored,
   view,
+  type Whole,
 } from "./words.ts";
 
 const { internal, versions } = await readProtocols(join(import.meta.dirname, "../../.."));
@@ -83,10 +85,10 @@ const numbers = (from: number, count: number): Array<number> =>
 
 const wide = (length: number, at: number): string => String(at).padStart(length, "0");
 
-const fitsOnePage = (whole: View): boolean =>
-  encodeCoreOutput({ kind: { case: "view", value: whole } }).ok;
+const fitsOnePage = (whole: Whole): boolean =>
+  encodeCoreOutput({ kind: { case: "view", value: onePage(whole) } }).ok;
 
-function mostOfThisSizeInOnePage(make: (count: number) => View): number {
+function mostOfThisSizeInOnePage(make: (count: number) => Whole): number {
   let fits = 0;
   let tooMany = 1024;
 
@@ -108,7 +110,7 @@ function mostOfThisSizeInOnePage(make: (count: number) => View): number {
   return fits;
 }
 
-const wrongIn = (got: ReadonlyArray<CanvasObject>, ids: ReadonlyArray<string>): Array<string> =>
+const wrongIn = (got: ReadonlyArray<NamedObject>, ids: ReadonlyArray<string>): Array<string> =>
   got.flatMap(({ id, type, fields }, at) => {
     const word = `${id} ${type} ${fields.length}`;
 
@@ -159,7 +161,7 @@ test("deleted ids of 64 bytes, as many as fit in one page and 1 more", async () 
   const length = longestOf("View", "deleted_ids");
   const idsOf = (count: number) => numbers(0, count).map((at) => wide(length, at));
 
-  const make = (count: number, edits: number): View => ({
+  const make = (count: number, edits: number): Whole => ({
     head: edits,
     objects: [],
     deletedIds: idsOf(count),
@@ -210,11 +212,11 @@ test("clients with an id of 64 bytes and 1 refusal, as many as fit in one page a
   const recordsOf = (count: number): Array<ClientRecord> =>
     numbers(0, count).map((at) => ({
       clientId: wide(length, at),
-      floor: lastNumber,
+      floor: 1,
       settled: [refusedAt(lastNumber)],
     }));
 
-  const make = (count: number): View => ({
+  const make = (count: number): Whole => ({
     head: 0,
     objects: [],
     deletedIds: [],
@@ -228,7 +230,7 @@ test("clients with an id of 64 bytes and 1 refusal, as many as fit in one page a
 
   for (const count of [most - 1, most, most + 1]) {
     inGroups(
-      records.slice(done, count).map(({ clientId }) => editOf(clientId, lastNumber, lastNumber)),
+      records.slice(done, count).map(({ clientId }) => editOf(clientId, lastNumber)),
       (group) => ask(core, decide(...group)),
     );
     done = count;
@@ -277,7 +279,7 @@ test("a client in front of another one, with as many refusals as fit in one page
     { clientId: "B", floor: 1, settled: numbers(first, 3).map((number) => refusedAt(number)) },
   ];
 
-  const make = (count: number): View => ({
+  const make = (count: number): Whole => ({
     head: 0,
     objects: [],
     deletedIds: [],
@@ -315,7 +317,7 @@ test("a client with as many saved edits as fit in one page, and 1 more", async (
   const core = await newCore();
   const first = 2 ** 49;
 
-  const make = (count: number): View => ({
+  const make = (count: number): Whole => ({
     head: count,
     objects: [object("card", { x: [count, "ann"] })],
     deletedIds: [],
@@ -377,12 +379,12 @@ test("each field of an object with as many fields as it can have is found again"
     const [whole] = view(core, "confirmed").whole.objects;
 
     expect(whole?.fields.length).toBe(count);
-    expect(whole?.fields.filter(({ writer }) => writer.id === "bot").length).toBe(count);
+    expect(whole?.fields.filter(({ writer }) => writer === "bot").length).toBe(count);
     expect(whole?.fields).toEqual(
       own.map((name, at) => ({
         name,
         value: { kind: { case: "whole", value: at + 1 } },
-        writer: { id: "bot" },
+        writer: "bot",
       })),
     );
 
@@ -456,8 +458,7 @@ test("a bytes value may be as long as the limit, and keeps every byte", async ()
     save(core, edit("A1/x", "ann", [create("card", { d: before })]));
 
     const said = ask(core, decide(edit("A2/x", "ann", [set("card", "d", after)])));
-    const [entry] = said.case === "toStore" ? readEntries(said.value.entries) : [];
-    const [change] = entry?.changes ?? [];
+    const entries = said.case === "toStore" ? readEntries(said.value.entries) : [];
 
     ask(core, stored(2));
 
@@ -465,7 +466,7 @@ test("a bytes value may be as long as the limit, and keeps every byte", async ()
 
     expect(kept?.case === "data" ? kept.value.length : kept).toBe(length);
     expect(kept).toEqual({ case: "data", value: after });
-    expect(change?.kind).toEqual(fieldSet("card", "d", after, before, "ann").kind);
+    expect(entries).toEqual([entry("A2/x", "ann", [fieldSet("card", "d", after, before, "ann")])]);
   }
 
   const core = await newCore();

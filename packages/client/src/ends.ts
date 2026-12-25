@@ -1,0 +1,245 @@
+import { RefusalReason } from "@sanguine.build/proto/v1";
+
+import type { Code } from "./canvas.ts";
+import { type Item, runIn } from "./client.ts";
+
+/** How work ended without being saved, in words for a person. */
+export type End = (
+  | { readonly status: "refused"; readonly code: Code }
+  | { readonly status: "undecided"; readonly code: "unknown" | "never_sent" }
+) & {
+  readonly message: string;
+  readonly next: string;
+  readonly canSendAgain: boolean;
+};
+
+export type Refusal = Extract<End, { readonly status: "refused" }>;
+
+const refused = (code: Code, message: string, next: string, canSendAgain = false): Refusal => ({
+  ...{ status: "refused", code, message, next, canSendAgain },
+});
+
+const undecided = (code: "unknown" | "never_sent", message: string, next: string): End => ({
+  ...{ status: "undecided", code, message, next, canSendAgain: true },
+});
+
+export const invalid = (message: string): Refusal =>
+  refused("invalid", message, "Correct it, and save it as a new change.");
+
+export const tooMany = refused(
+  "too_many_unsaved",
+  "This page has too many changes that are not saved yet.",
+  "Wait until they are saved, or drop some of them. Then make this change again.",
+);
+
+export const notLoaded = refused(
+  "unavailable",
+  "The canvas has not loaded yet.",
+  "Wait until it has loaded. Then send this one again.",
+  true,
+);
+
+/** For a request that is not on any list, so nobody can send it again. */
+export const tooEarly = refused(
+  "unavailable",
+  "The canvas has not loaded yet.",
+  "Wait until it has loaded. Then try again.",
+);
+
+export const noSuchRun = refused(
+  "missing",
+  "This page does not know that run.",
+  "Wait until the canvas has loaded, and choose one of its runs.",
+);
+
+export const savingFirst = refused(
+  "unavailable",
+  "A closed tab left changes that are saved first.",
+  "Wait a moment. Then try again.",
+);
+
+export const noConnection = refused(
+  "unavailable",
+  "A closed tab left changes that are saved first, and there is no connection.",
+  "Try again when the connection is back.",
+);
+
+export const runIsOver = refused(
+  "other",
+  "This belongs to a run that has ended, and nothing more of it is saved.",
+  "Drop this change.",
+);
+
+function readRefusal(reason: RefusalReason): End {
+  switch (reason) {
+    case RefusalReason.objectDeleted:
+    case RefusalReason.objectMissing:
+      return refused(
+        "missing",
+        "Something that this changes is not on the canvas any more.",
+        "Drop this change.",
+      );
+    case RefusalReason.objectExists:
+      return refused("other", "This was saved before.", "Drop this change.");
+    case RefusalReason.objectTooLarge:
+      return refused(
+        "too_large",
+        "A node would become too large.",
+        "Save less in this node. Then drop this change.",
+      );
+    case RefusalReason.editTooLarge:
+    case RefusalReason.tooLarge:
+      return refused(
+        "too_large",
+        "These changes are too large to be saved together.",
+        "Save them in smaller steps. Then drop this change.",
+      );
+    case RefusalReason.canvasFull:
+      return refused(
+        "canvas_full",
+        "The canvas is full.",
+        "Remove something from it. Then send this one again.",
+        true,
+      );
+    case RefusalReason.changed:
+      return refused(
+        "changed",
+        "Somebody else has changed this since the agent read it.",
+        "Read it again, and make a new change.",
+      );
+    case RefusalReason.runEnded:
+      return runIsOver;
+    case RefusalReason.unavailable:
+      return refused(
+        "unavailable",
+        "The server cannot save anything now.",
+        "Send it again later.",
+        true,
+      );
+    case RefusalReason.trapped:
+      return refused(
+        "crashed",
+        "The server stopped on this change.",
+        "Drop it, and tell the people who run the server.",
+      );
+    case RefusalReason.noChanges:
+    case RefusalReason.fieldTwice:
+      return invalid("The server cannot read these changes.");
+    default:
+      return refused(
+        "other",
+        "The server did not take this change.",
+        "Load the page again. Then send it again.",
+        true,
+      );
+  }
+}
+
+/** `undefined` for work that is saved or still waits. */
+export function readEnd(item: Item): End | undefined {
+  const { work } = item;
+
+  if ("isFromBefore" in item && item.isFromBefore && runIn(work) !== undefined) {
+    return item.state === "unknown"
+      ? {
+          ...undecided(
+            "unknown",
+            "Nobody knows if this was saved, and its run is over since the canvas was restored.",
+            "Look at the canvas. Then drop this change.",
+          ),
+          canSendAgain: false,
+        }
+      : runIsOver;
+  }
+
+  const end = readAny(item);
+
+  return end === undefined || item.work.kind === "changes" ? end : readRequest(item, end);
+}
+
+function readRequest(item: Item, end: End): End {
+  if ("isFromBefore" in item && item.isFromBefore) {
+    return {
+      ...{ ...end, canSendAgain: false },
+      next: "The canvas was restored since then. Look at the runs that it has now.",
+    };
+  }
+
+  if (item.state === "unknown") {
+    return { ...end, next: "Look at the run first. If nothing happened to it, send this again." };
+  }
+
+  if (item.state === "left") {
+    return { ...end, next: "Send it now, or drop it." };
+  }
+
+  if (item.state === "refused") {
+    switch (item.reason) {
+      case RefusalReason.fieldsOnly:
+        return refused(
+          "other",
+          "This run made or removed nodes, and an undo puts back only changed fields.",
+          "Put it back by hand.",
+        );
+      case RefusalReason.runMissing:
+        return noSuchRun;
+      case RefusalReason.objectTooLarge:
+      case RefusalReason.editTooLarge:
+      case RefusalReason.tooLarge:
+        return refused(
+          "too_large",
+          "This run changed too much to be put back in one step.",
+          "Put it back by hand.",
+        );
+      default:
+        return end;
+    }
+  }
+
+  return end;
+}
+
+function readAny(item: Item): End | undefined {
+  switch (item.state) {
+    case "waiting":
+    case "saved":
+      return undefined;
+    case "unknown":
+      return undecided(
+        "unknown",
+        "Nobody knows if this was saved.",
+        "Look at the canvas first. It may already be saved, and then sending it again saves it twice.",
+      );
+    case "left":
+      return undecided(
+        "never_sent",
+        "This was never sent, because its page was closed.",
+        "Send it now, or drop it. It can undo newer work.",
+      );
+    case "refused":
+      break;
+  }
+
+  if (item.reason === "not sent") {
+    return undecided(
+      "never_sent",
+      item.isFromBefore
+        ? "This was never sent, because the canvas was restored from an older copy."
+        : "This was never sent, because the server does not know this page any more.",
+      "Send it now, or drop it. It can undo newer work.",
+    );
+  }
+
+  if (item.reason === "not kept" && item.work.kind === "undo") {
+    return refused("other", "This undo did not start.", "Try it again in a moment.", true);
+  }
+
+  return item.reason === "not kept"
+    ? refused(
+        "other",
+        "This device could not keep the change.",
+        "Make room on this device, and send it again before you close the page.",
+        true,
+      )
+    : readRefusal(item.reason);
+}

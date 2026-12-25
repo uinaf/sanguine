@@ -4,7 +4,6 @@ import { Coverage } from "./coverage.ts";
 import { exactSignatureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
 import { fixedCases } from "./fixed.ts";
-import { wideCases } from "./fixed-wide.ts";
 import { generate } from "./generate.ts";
 import { lastSeed } from "./random.ts";
 import { checkInvariants } from "./invariants.ts";
@@ -18,13 +17,11 @@ export interface Plan {
   readonly steps: number;
   /** Also runs the fixed cases, which are large. */
   readonly fixed: boolean;
-  /** Also runs the cases that take minutes. It only compares them, and does not make them shorter. */
-  readonly wide?: boolean;
 }
 
 export type Source =
   | { readonly tag: "seed"; readonly seed: number }
-  | { readonly tag: "fixed" | "wide"; readonly name: string };
+  | { readonly tag: "fixed"; readonly name: string };
 
 export const nameOf = (source: Source): string =>
   source.tag === "seed" ? `Seed ${source.seed}` : `Fixed case: ${source.name}`;
@@ -60,7 +57,7 @@ export interface Result {
   readonly found: Found | null;
 }
 
-export const sourcesOf = ({ seed, sequences, fixed, wide }: Plan): ReadonlyArray<Source> => {
+export const sourcesOf = ({ seed, sequences, fixed }: Plan): ReadonlyArray<Source> => {
   if (sequences === 0 && !fixed) {
     throw new Error("a plan needs at least one sequence");
   }
@@ -72,24 +69,23 @@ export const sourcesOf = ({ seed, sequences, fixed, wide }: Plan): ReadonlyArray
   return [
     ...Array.from({ length: sequences }, (_, at): Source => ({ tag: "seed", seed: seed + at })),
     ...Object.keys(fixed ? fixedCases : {}).map((name): Source => ({ tag: "fixed", name })),
-    ...Object.keys(wide ? wideCases : {}).map((name): Source => ({ tag: "wide", name })),
   ];
 };
 
-export const check = (open: OpenCore, plan: Plan): Result =>
+export const check = async (open: OpenCore, plan: Plan): Promise<Result> =>
   checkSources(open, sourcesOf(plan), plan.steps);
 
-export const checkSources = (
+export const checkSources = async (
   open: OpenCore,
   sources: ReadonlyArray<Source>,
   steps: number,
-): Result => {
+): Promise<Result> => {
   const coverage = new Coverage();
   const passed = { seeds: 0, fixed: 0 };
 
   for (const source of sources) {
     coverage.startSequence();
-    const found = checkOne(open, source, steps, coverage);
+    const found = await checkOne(open, source, steps, coverage);
 
     if (found) {
       return { coverage, passed, found };
@@ -106,7 +102,7 @@ const opsOf = (source: Source, steps: number): ReadonlyArray<Op> => {
     return generate(source.seed, steps);
   }
 
-  const ops = (source.tag === "wide" ? wideCases : fixedCases)[source.name];
+  const ops = fixedCases[source.name];
 
   if (!ops) {
     throw new Error(`no fixed case has the name ${source.name}`);
@@ -115,54 +111,44 @@ const opsOf = (source: Source, steps: number): ReadonlyArray<Op> => {
   return ops;
 };
 
-const checkOne = (
+const checkOne = async (
   open: OpenCore,
   source: Source,
   steps: number,
   coverage: Coverage,
-): Found | null => {
+): Promise<Found | null> => {
   try {
     const ops = opsOf(source, steps);
 
-    if (source.tag === "wide") {
-      const first = compare(open, ops, coverage);
-      const upTo = first && ops.slice(0, first.step + 1);
-
-      return (
-        upTo && {
-          by: "model",
-          source,
-          first,
-          ops: upTo,
-          failure: first,
-          trouble: null,
-          shorter: null,
-        }
-      );
-    }
-
     return (
-      find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
-      find("invariants", source, ops, (some) => checkInvariants(open, some))
+      (await find(
+        "model",
+        source,
+        ops,
+        (some) => compare(open, some),
+        await compare(open, ops, coverage),
+      )) ?? (await find("invariants", source, ops, (some) => checkInvariants(open, some)))
     );
   } catch (error) {
     throw new CheckerBroken(source, error);
   }
 };
 
-const find = (
+const find = async (
   by: Found["by"],
   source: Source,
   ops: ReadonlyArray<Op>,
-  again: (ops: ReadonlyArray<Op>) => Failure | null,
-  first: Failure | null = again(ops),
-): Found | null => {
+  again: (ops: ReadonlyArray<Op>) => Promise<Failure | null>,
+  whole?: Failure | null,
+): Promise<Found | null> => {
+  const first = whole === undefined ? await again(ops) : whole;
+
   if (!first) {
     return null;
   }
 
-  const same = shrink(ops, first, again, { signature: exactSignatureOf });
-  const other = shrink(same.ops, same.failure, again);
+  const same = await shrink(ops, first, again, { signature: exactSignatureOf });
+  const other = await shrink(same.ops, same.failure, again);
   const isSame = exactSignatureOf(other.failure) === exactSignatureOf(first);
 
   return { by, source, first, ...same, shorter: isSame ? null : other };

@@ -1,0 +1,62 @@
+import type { Problem } from "@sanguine.build/room";
+
+const inColumns = (rows: ReadonlyArray<readonly [string, string]>): string => {
+  const width = Math.max(...rows.map(([name]) => name.length));
+
+  return rows.map(([name, value]) => `${name.padEnd(width)}  ${value}`).join("\n");
+};
+
+type Started = {
+  readonly canvases: ReadonlyArray<string>;
+  readonly people: ReadonlyArray<{ readonly name: string; readonly url: string }>;
+  readonly file: string;
+  readonly agents: ReadonlyArray<{ readonly name: string; readonly task: string }>;
+};
+
+export const describe = ({ canvases, people, file, agents }: Started): string =>
+  [
+    inColumns([
+      ...canvases.flatMap((canvas) =>
+        people.map(
+          ({ name, url }) =>
+            [
+              `Canvas "${canvas}"${people.length === 1 && name === "you" ? "" : ` as ${name}`}`,
+              url,
+            ] as const,
+        ),
+      ),
+      ["Saved in", file],
+      ...agents.map(
+        ({ name, task }) => ["Agent", `${name}: ${task}. Start it on the page.`] as const,
+      ),
+    ]),
+    "Ctrl+C stops the server. What is saved stays.",
+  ].join("\n");
+
+const messagesOf = (error: Error): Array<string> => [
+  error.message,
+  ...(Error.isError(error.cause) ? messagesOf(error.cause) : []),
+];
+
+export const say = (text: string): void => {
+  process.stdout.write(`${text}\n`);
+};
+
+export const complain = (text: string): void => {
+  process.stderr.write(`${text}\n`);
+};
+
+const withTime = (text: string): string =>
+  `${new Date().toLocaleTimeString("en-GB")}  ${text.replaceAll("\n", `\n${" ".repeat(10)}`)}`;
+
+export const tellTime = (text: string): void => {
+  say(withTime(text));
+};
+
+export function tell(problem: Problem | Error): void {
+  const [error, where] = Error.isError(problem)
+    ? [problem, ""]
+    : [problem.error, `Canvas "${problem.canvas}": `];
+
+  complain(withTime(`${where}${messagesOf(error).join(": ")}`));
+}

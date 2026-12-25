@@ -2,12 +2,10 @@ Break: Two connections with one client id stay open
 Promise: no-edit-twice
 Rule: E1, E7
 Test: packages/room/test/room.test.ts > the newest connection of a client counts, and the older one is closed
-Expected: assertion 3, closed
-Got: open
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -328,7 +328,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -498,7 +498,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      }
  
      for (const older of connections) {

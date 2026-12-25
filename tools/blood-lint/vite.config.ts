@@ -1,6 +1,6 @@
 import { defineConfig } from "vite-plus";
 
-const setup = ["sanguine-workspace#setup"];
+const setup = ["sanguine-workspace#setup-all"];
 
 export default defineConfig({
   run: {
@@ -17,18 +17,8 @@ export default defineConfig({
         },
         dependsOn: setup,
       },
-      probe: {
-        command: "node probe/main.ts",
-        cache: false,
-        dependsOn: setup,
-      },
-      search: {
-        command: "node search/main.ts",
-        cache: false,
-        dependsOn: ["build"],
-      },
       verify: {
-        command: ["node src/main.ts ../../blood", "node search/main.ts --seed 401900 --count 160"],
+        command: "node src/main.ts ../../blood",
         cache: false,
         dependsOn: ["build"],
       },

@@ -10,13 +10,18 @@ import "v1/sanguine.proto";
 
 // An edit with what the host knows about its sender.
 message Proposal {
-  sanguine.v1.Author author = 1 [(sanguine.limits.field) = {required: true}];
+  sanguine.v1.Sender sender = 1 [(sanguine.limits.field) = {required: true}];
   uint64 oldest_open_edit = 2 [(sanguine.limits.field) = {min: 1}];
   sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
+  // The highest position that counts, because of a restore. Every seen_up_to of the edit above it counts
+  // as 0. If this is 0, all of them count as 0, and an agent can write only what needs no seen position.
+  uint64 seen_counts_to = 4;
 }
 
 message Decide {
   repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 256}];
+  // For every entry of this group. The core copies it and never looks at it.
+  uint64 saved_at = 2 [(sanguine.limits.field) = {min: 1}];
 }
 
 message Stored {
@@ -27,8 +32,7 @@ message Stored {
 enum DropReason {
   DROP_REASON_UNSPECIFIED = 0;
   DROP_REASON_FORGET = 1;
-  DROP_REASON_UNAVAILABLE = 2;
-  DROP_REASON_TOO_LARGE = 3;
+  DROP_REASON_TOO_LARGE = 2;
 }
 
 message Dropped {
@@ -74,17 +78,39 @@ message ReadChanges {
   uint32 page = 2;
 }
 
+// Asks for one part of a snapshot. Part 0 begins one of the confirmed copy as it is now. Then the host
+// asks for the next number while a part says more. Other inputs can come in between, and the snapshot
+// does not change. Any other number is the fault READ_INTERRUPTED and ends the snapshot.
+message ReadSnapshot {
+  uint32 part = 1;
+}
+
+// The host needs no more parts. The core lets go of what it kept for them.
+message StopSnapshot {}
+
+// Opens a new core from a snapshot, part by part. Until the last part fits, every other input is the
+// fault OPENING.
+message LoadPart {
+  bytes part = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 262144, encodes: "sanguine.v1.SnapshotPart"}];
+}
+
+// Compares one part of a snapshot with the confirmed copy. It shares one reading with Read and
+// ReadChanges.
+message ComparePart {
+  bytes part = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 262144, encodes: "sanguine.v1.SnapshotPart"}];
+}
+
 // The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
-// is refused alone, and the encoded entries.
+// is refused alone, and the encoded entries and parts.
 //
 // Its items are the proposals and everything that counts for the edits in them, or the entries to
 // load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
 // this.
 //
-// Reading an input takes at most three times its bytes and 1 KiB for each item, so any input
-// takes less than 196 MiB. That does not count what the core reads from the entries of a load.
+// Reading an input takes at most three times its bytes and 1.9 KiB for each item, so any input
+// takes less than 284 MiB. That does not count what the core reads from the entries of a load.
 //
-// A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the
+// A whole load takes less than 137 MiB, but only if the core frees each entry before it reads the
 // next one. All entries at once can need more than 4 GiB.
 message CoreInput {
   option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10, max_items: 100000};
@@ -96,6 +122,10 @@ message CoreInput {
     ShowOpenEdits preview = 5;
     Read read = 6;
     ReadChanges changes = 7;
+    ReadSnapshot snapshot = 8;
+    StopSnapshot stop_snapshot = 9;
+    LoadPart load_part = 10;
+    ComparePart compare_part = 11;
   }
 }
 
@@ -111,18 +141,34 @@ enum Fault {
   FAULT_WRONG_HEAD = 5;
   // The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry.
   FAULT_UNREADABLE = 6;
-  // The page does not follow the last one. See Read and ReadChanges.
+  // The page or part does not follow the last one. See Read, ReadChanges, ReadSnapshot and ComparePart.
   FAULT_READ_INTERRUPTED = 7;
+  // A part that cannot be read, has another format or something unknown, or does not fit the parts
+  // before it.
+  FAULT_BAD_PART = 8;
+  // The core has got a part of a snapshot, and not yet all of them.
+  FAULT_OPENING = 9;
 }
 
 // The core did what the input asked and has nothing to say, also after a Decide without proposals.
 message Done {}
 
+// Whether an edit of the group has a new entry. This is no answer: the answers wait for Stored.
+message Decided {
+  string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 edit_number = 2 [(sanguine.limits.field) = {min: 1}];
+  // The position of its new entry. 0 when it has none: it was refused, forgotten, undone or saved before.
+  uint64 position = 3;
+}
+
 // Entries to store in one commit. The answers wait for Stored.
 message Batch {
   uint64 expected_head = 1;
   // Each item is an encoded Entry.
-  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4194304, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
+  // One for each proposal of the Decide, in its order, so that the host sees a missing edit before it
+  // stores anything.
+  repeated Decided decided = 3 [(sanguine.limits.field) = {max_count: 256}];
 }
 
 // Always has at least one answer.
@@ -144,6 +190,7 @@ message SettledNumber {
   oneof outcome {
     sanguine.v1.Saved saved = 3;
     sanguine.v1.Refused refused = 4;
+    sanguine.v1.Undone undone = 5;
   }
 }
 
@@ -164,6 +211,8 @@ message View {
   repeated string deleted_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 2000000}];
   repeated ClientRecord clients = 4 [(sanguine.limits.field) = {max_count: 1000000}];
   bool more = 5;
+  // The writers of the objects on this page, each once, in the order of the first use.
+  repeated sanguine.v1.Author writers = 6 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
 // One page of the shown copy. An object of the largest size always fits.
@@ -171,6 +220,8 @@ message Shown {
   option (sanguine.limits.message) = {max_bytes: 4194304};
   repeated sanguine.v1.CanvasObject objects = 1 [(sanguine.limits.field) = {max_count: 1000000}];
   bool more = 2;
+  // As in View.
+  repeated sanguine.v1.Author writers = 3 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
 // One page of what changed in the shown copy: the objects, then the ids of objects that are not there
@@ -188,6 +239,22 @@ message Changes {
   // whole.
   repeated string removed_ids = 4 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 65536, core_counts: true}];
   bool more = 5;
+  // As in View.
+  repeated sanguine.v1.Author writers = 6 [(sanguine.limits.field) = {max_count: 1000000}];
+}
+
+message Part {
+  bytes part = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 262144, encodes: "sanguine.v1.SnapshotPart"}];
+  // The same as in the part, so that the host never has to read it.
+  bool more = 2;
+}
+
+message Compared {
+  // False when anything in this part is different, or missing before it.
+  bool equal = 1;
+  // The same as in the part, also when it is not equal. Without it, a host cannot see that the last
+  // parts are missing, because all parts before them are equal.
+  bool more = 2;
 }
 
 message CoreOutput {
@@ -201,5 +268,7 @@ message CoreOutput {
     Fault fault = 6 [(sanguine.limits.field) = {min: 1}];
     Known known = 7;
     Changes changes = 8;
+    Part part = 9;
+    Compared compared = 10;
   }
 }

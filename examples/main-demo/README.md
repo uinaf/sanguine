@@ -1,0 +1,37 @@
+# The main demo
+
+An agent changes 40 cards and a person changes five of them. The server is killed and comes back. One click undoes the work of the agent, keeps the five and lists them.
+
+You need [Node](https://nodejs.org) and [pnpm](https://pnpm.io/installation):
+
+```sh
+git clone https://github.com/uinaf/sanguine
+cd sanguine
+pnpm demo
+```
+
+The first start takes longer, because it installs and builds everything. It uses only the public packages, on SQLite.
+
+1. Open <http://localhost:4000> in two tabs, and press **Add 40 cards**.
+2. Press **Move every task one week later**. While the agent works, choose another week for a few cards in the second tab. The agent leaves out a card that somebody changes at the same moment, and names it in the terminal when it ends.
+3. Press **Undo** beside the work of the agent. Its changes go back, and your weeks stay.
+4. Ask the agent again, and stop the server with Ctrl+C while it works. Start it with `pnpm demo`: every saved card is there, and the agent does not go on by itself.
+
+After a change in the code, reload the page. For a change in the canvas, the agent or the server, start the server again. The page does not reload itself, so that you can see it live through a server that stops.
+
+## With Effect, and on Postgres
+
+These start in this folder, after the first `pnpm demo`:
+
+| Command                                               | SDK     | Store                  |
+| ----------------------------------------------------- | ------- | ---------------------- |
+| `npm start`                                           | Promise | SQLite, as `pnpm demo` |
+| `npm run effect`                                      | Effect  | SQLite                 |
+| `DATABASE_URL=postgres://... npm run postgres`        | Promise | A Postgres of your own |
+| `DATABASE_URL=postgres://... npm run effect:postgres` | Effect  | A Postgres of your own |
+
+With Effect, the canvas, the agent and the server are in [`effect/`](effect), and the page is the same. The two for Postgres use `/inside`, which is not public. A public way comes before the first release ([#49](https://github.com/uinaf/sanguine/issues/49)).
+
+## What proves it
+
+[`test/steps.ts`](test/steps.ts) plays all nine steps in two real tabs, and [`test/kill.test.ts`](test/kill.test.ts) kills the server in the middle of the agent's work. [`test/commits.test.ts`](test/commits.test.ts) kills it before, during and after every single commit, without a browser. Each day, [`test/seeds.ts`](test/seeds.ts) does that in 200 random stories, with both SDKs, on SQLite and on Postgres.

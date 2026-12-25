@@ -1,16 +1,16 @@
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -72,6 +72,8 @@
- class Broken extends Error {
-   override readonly name = "Broken";
- }
-+
+@@ -152,6 +152,8 @@ type Decision = {
+   positions: ReadonlyArray<number>;
+ };
+ 
 +const heard: Array<Uint8Array> = [];
++
+ const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
  
- const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
- 
-@@ -431,6 +433,8 @@
- 
+ const nothing: Decision = { released: undefined, isOwner: false, positions: [] };
+@@ -962,6 +964,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+         (bytes) => {
            const message = decodeClientMessage(bytes);
  
 +          heard.push(bytes.slice());

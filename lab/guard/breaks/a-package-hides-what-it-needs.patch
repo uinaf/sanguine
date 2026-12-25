@@ -1,0 +1,17 @@
+Break: The packed room does not name the packages that it needs
+Promise: packages-work-alone
+Rule: #56
+Test: tools/pack/test/packed.test.ts > every entry of a package loads when the project has no other package of ours
+
+diff --git a/tools/pack/src/pack.ts b/tools/pack/src/pack.ts
+--- a/tools/pack/src/pack.ts
++++ b/tools/pack/src/pack.ts
+@@ -94,7 +94,7 @@ function describe(folder: string, manifest: Manifest): Described {
+     exports: Object.fromEntries(
+       Object.entries(exports).map(([entry, path]) => [entry, entryOf(path)]),
+     ),
+-    dependencies,
++    dependencies: name.endsWith("/room") ? {} : dependencies,
+     peerDependencies,
+     peerDependenciesMeta,
+   };

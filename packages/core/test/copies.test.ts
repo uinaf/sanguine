@@ -26,6 +26,7 @@ import {
   stored,
   tell,
   view,
+  withEdit,
 } from "./words.ts";
 
 const card = entry("A1/x", "ann", [created("card", { b: 1, a: null })]);
@@ -41,7 +42,7 @@ async function withCard(): Promise<Core> {
 
 test.for<[string, Entry]>([
   ["no change", entry("B1/y", "bot", [])],
-  ["another format", entry("B1/y", "bot", [deleted(cardNow)], 2)],
+  ["another format", entry("B1/y", "bot", [deleted(cardNow)], 1)],
   ["a number that is saved", entry("A1/x", "ann", [fieldSet("card", "c", 1, null)])],
   ["an object that exists", entry("B1/y", "bot", [created("card")])],
   ["a replaced value that is wrong", entry("B1/y", "bot", [fieldSet("card", "b", 2, 9, "ann")])],
@@ -49,12 +50,25 @@ test.for<[string, Entry]>([
     "a replaced value of another kind",
     entry("B1/y", "bot", [fieldSet("card", "a", 2, false, "ann")]),
   ],
-  ["a writer that is wrong", entry("B1/y", "bot", [fieldSet("card", "b", 2, 1, "bot")])],
-  ["a writer that is absent", entry("B1/y", "bot", [fieldSet("card", "a", 2, null)])],
-  ["a writer that nobody was", entry("B1/y", "bot", [fieldSet("card", "c", 2, null, "ann")])],
+  [
+    "a writer that is wrong",
+    entry("B1/y", "bot", [
+      fieldSet("card", "a", 2, null, "ann"),
+      fieldSet("card", "b", 2, 1, "bot"),
+    ]),
+  ],
+  [
+    "a writer that is absent",
+    entry("B1/y", "bot", [fieldSet("card", "a", 2, null), fieldSet("card", "b", 2, 1, "ann")]),
+  ],
+  ["a writer that nobody was", entry("B1/y", "bot", [fieldSet("card", "c", 2, null, "bot")])],
   [
     "a deleted object without a field",
     entry("B1/y", "bot", [deleted(object("card", { b: [1, "ann"] }))]),
+  ],
+  [
+    "a deleted object without its last field",
+    entry("B1/y", "bot", [deleted(object("card", { a: [null, "ann"] }))]),
   ],
   [
     "a deleted object with its fields in another order",
@@ -75,7 +89,7 @@ test.for<[string, Entry]>([
   [
     "a change of an unknown kind",
     entry("B1/y", "bot", [
-      { kind: { case: "unknown" }, unknown: new Uint8Array([0xf8, 0x07, 0x01]) },
+      () => ({ kind: { case: "unknown" }, unknown: new Uint8Array([0xf8, 0x07, 0x01]) }),
     ]),
   ],
 ])("an entry with %s does not fit, and nothing before it stays", async ([, wrong]) => {
@@ -115,12 +129,12 @@ test("an unknown field in a stored entry is ignored and not stored again", async
 
   const newer: Entry = {
     ...entry("A1/x", "ann", [
-      {
+      () => ({
         kind: {
           case: "created",
           value: { objectId: "card", type: "card", fields: [], unknown: strange },
         },
-      },
+      }),
     ]),
     unknown: strange,
   };
@@ -132,14 +146,29 @@ test("an unknown field in a stored entry is ignored and not stored again", async
   });
 });
 
-const late = (name: string) => load(0, bytesOf(entry(name, "ann", [created("card")])));
+const late = (name: string, head: number, oldestOpenEdit: number) =>
+  load(head, bytesOf(withEdit(entry(name, "ann", [created(`card ${name}`)]), { oldestOpenEdit })));
 
-test("a number that was refused or is below the floor does not load", async () => {
+test("a number that was refused does not load, and no floor that sinks or is above its edit", async () => {
   const core = await newCore();
+
   tell(core, decide(edit("A5/x", "ann", [remove("none")], 3)));
-  expect(tell(core, late("A5/x"))).toBe("fault badEntry");
-  expect(tell(core, late("A2/x"))).toBe("fault badEntry");
-  expect(tell(core, late("A3/x"))).toBe("nothing");
+  expect(tell(core, late("A5/x", 0, 1)), "refused").toBe("fault badEntry");
+  expect(tell(core, late("A2/x", 0, 2)), "a refusal moves no floor").toBe("nothing");
+  tell(core, decide(edit("A7/x", "ann", [create("card")], 4)));
+  tell(core, stored(2));
+
+  for (const [name, oldest, answer] of [
+    ["A3/x", 3, "fault badEntry"],
+    ["A8/x", 3, "fault badEntry"],
+    ["A8/x", 9, "fault badEntry"],
+    ["A8/x", 4, "nothing"],
+    ["B1/x", 1, "nothing"],
+  ] as const) {
+    const { head } = view(core, "confirmed").whole;
+
+    expect(tell(core, late(name, head, oldest)), `${name} from ${oldest}`).toBe(answer);
+  }
 });
 
 test("objects and deleted ids are in byte order, not in the order of JavaScript", async () => {
@@ -229,9 +258,10 @@ test("the log gives the same canvas again", async () => {
   ]);
   expect(view(again, "confirmed").whole).toMatchObject({ head, objects, deletedIds });
   expect(view(again, "confirmed").whole.clients).toMatchObject([
-    { clientId: "A", floor: 1, settled: [{ number: 1 }, { number: 2 }] },
+    { clientId: "A", floor: 2, settled: [{ number: 2 }] },
     { clientId: "B", floor: 1, settled: [{ number: 1 }, { number: 2 }] },
   ]);
+  expect(view(again, "confirmed").whole).toEqual(view(core, "confirmed").whole);
 });
 
 const large = (id: string) => create(id, { a: "a".repeat(65_536), b: "b".repeat(65_536) });
@@ -486,7 +516,10 @@ test("an empty copy has one empty page", async () => {
 
   expect(ask(core, read("confirmed"))).toEqual({
     case: "view",
-    value: { head: 0, objects: [], deletedIds: [], clients: [], more: false },
+    value: { head: 0, objects: [], deletedIds: [], clients: [], more: false, writers: [] },
   });
-  expect(ask(core, read("shown"))).toEqual({ case: "shown", value: { objects: [], more: false } });
+  expect(ask(core, read("shown"))).toEqual({
+    case: "shown",
+    value: { objects: [], more: false, writers: [] },
+  });
 });

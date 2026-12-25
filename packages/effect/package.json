@@ -1,0 +1,30 @@
+{
+  "name": "@sanguine.build/effect",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "files": [
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/effect.ts",
+    "./browser": "./src/browser.ts",
+    "./inside": "./src/inside.ts",
+    "./server": "./src/server.ts"
+  },
+  "dependencies": {
+    "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/server": "workspace:*"
+  },
+  "devDependencies": {
+    "effect": "catalog:",
+    "effect-oldest": "npm:effect@4.2.0",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0"
+  }
+}

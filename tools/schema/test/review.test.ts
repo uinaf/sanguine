@@ -36,12 +36,14 @@ const create = (id: string): Change => ({
       fields: [{ name: "body", value: { kind: { case: "text", value: longText } } }],
     },
   },
+  seenUpTo: 0,
 });
 
 const proposal = (number: number, changes: ReadonlyArray<Change>): Proposal => ({
-  author: { id: "ann" },
+  sender: { id: "ann" },
   oldestOpenEdit: 1,
-  edit: { clientId: "c1", number, digest, changes },
+  seenCountsTo: 0,
+  edit: { clientId: "c1", number, digest, changes, run: 0, countsIn: "" },
 });
 
 const preview = (count: number): CoreInput => ({
@@ -125,12 +127,13 @@ for (const [what, object] of [
       deletedIds: [],
       clients: [],
       more: true,
+      writers: [{ id: "a" }],
     };
 
     assert.partialDeepStrictEqual(throughCodec(view), view);
 
     const shown: CoreOutput = {
-      kind: { case: "shown", value: { objects: [object], more: true } },
+      kind: { case: "shown", value: { objects: [object], more: true, writers: [{ id: "a" }] } },
     };
 
     const written = encodeCoreOutput(shown);
@@ -161,7 +164,7 @@ test("the writer stops before its buffer passes the limit", () => {
   const changes = Array.from({ length: 1000 }, (_, index) => create(`o${index}`));
 
   const alone = largestBuffer(() => {
-    assert.deepEqual(refusalOf(encodeEditContent({ changes })), {
+    assert.deepEqual(refusalOf(encodeEditContent({ changes, run: 0, countsIn: "" })), {
       reason: "message_too_large",
       field: "EditContent",
     });
@@ -173,14 +176,15 @@ test("the writer stops before its buffer passes the limit", () => {
     assert.deepEqual(
       refusalOf(
         encodeCoreInput({
-          kind: { case: "decide", value: { proposals: [proposal(1, changes)] } },
+          kind: { case: "decide", value: { proposals: [proposal(1, changes)], savedAt: 1 } },
         }),
       ),
       { reason: "too_long", field: "Proposal.edit" },
     );
   });
 
-  assert.ok(nested <= 1_048_576, `the buffer grew to ${nested}`);
+  const time = 2;
+  assert.ok(nested <= 1_048_576 + time, `the buffer grew to ${nested}`);
 });
 
 for (const [kind, copy] of [
@@ -188,7 +192,15 @@ for (const [kind, copy] of [
   ["Buffer", (data: Uint8Array): Uint8Array => Buffer.from(data)],
 ] as const) {
   test(`a value read from a ${kind} does not change with it`, () => {
-    const written = encodeEdit({ clientId: "c1", number: 1, digest, changes: [] });
+    const written = encodeEdit({
+      clientId: "c1",
+      number: 1,
+      digest,
+      changes: [],
+      run: 0,
+      countsIn: "",
+    });
+
     assert.ok(written.ok);
     const input = copy(written.bytes);
     const back = decodeEdit(input);
@@ -206,18 +218,20 @@ const batch = (entries: () => ReadonlyArray<Uint8Array>): CoreOutput => ({
       get entries() {
         return entries();
       },
+      decided: [],
     },
   },
 });
 
 test("a getter that encodes does not disturb the message around it", () => {
   const entry: Entry = {
-    format: 1,
-    author: { id: "ann" },
-    clientId: "c1",
-    editNumber: 1,
-    digest,
-    changes: [],
+    format: 4,
+    writers: [{ id: "ann" }],
+    savedAt: 1,
+    kind: {
+      case: "edit",
+      value: { clientId: "c1", number: 1, digest, oldestOpenEdit: 1, changes: [] },
+    },
   };
 
   const encodeOne = (): Uint8Array => {

@@ -40,10 +40,15 @@ export type Setting = {
   readonly judgeOf: (canvas: string) => Judge;
   readonly module: WebAssembly.Module;
   readonly newId: () => string;
+  readonly newMark: () => Uint8Array;
   readonly lost: (process: Process, quietly: boolean) => void;
 };
 
 const graceMs = 3000;
+
+const clocksDifferMs = 10_000;
+
+const startOfTime = 1_700_000_000_000;
 
 const isPoisoned = ({ edit }: Proposal): boolean =>
   edit.changes.some(({ kind }) => kind.case === "setField" && kind.value.field.name === poison);
@@ -59,7 +64,7 @@ const tagOf = (answer: Answer): string =>
   answer.tag === "failed" ? `failed ${answer.reason}` : answer.tag;
 
 export function newServer(number: number, setting: Setting): Server {
-  const { stage, disk, judges, judgeOf, module, newId, lost } = setting;
+  const { stage, disk, judges, judgeOf, module, newId, newMark, lost } = setting;
   const troubles: Array<Trouble> = [];
   let process: Process = { name: `server ${number}`, isAlive: false };
   let rooms: Rooms | undefined;
@@ -143,7 +148,10 @@ export function newServer(number: number, setting: Setting): Server {
     return at === -1 ? undefined : troubles.splice(at, 1)[0];
   };
 
-  const isAboutCommit = (trouble: Trouble): boolean => !trouble.endsWith(" fails");
+  const isAboutQuestion = (trouble: Trouble): boolean => trouble.startsWith("question ");
+
+  const isAboutCommit = (trouble: Trouble): boolean =>
+    !trouble.endsWith(" fails") && !isAboutQuestion(trouble);
 
   function heardAs(trouble: Trouble | undefined, answer: Answer): Answer | "nothing" | "throws" {
     switch (trouble) {
@@ -293,6 +301,7 @@ export function newServer(number: number, setting: Setting): Server {
     let stopped: CoreTrapped | undefined;
 
     return {
+      ...core,
       step: (input) => {
         if (stopped === undefined && mustStop(input)) {
           stopped = new CoreTrapped("planted");
@@ -352,24 +361,55 @@ export function newServer(number: number, setting: Setting): Server {
       commit: (batch) => commit(journal, me, batch),
       find: (from, ids) =>
         answerLater(stage, me, stage.delay("read"), "find", () => journal.find(from, ids)),
-      renew: (owner) =>
-        answerLater(stage, me, stage.delay("renew"), "renew", () => journal.renew(owner)),
-    };
+      renew: (owner) => {
+        const hears = judgeOf(owner.canvas).asksIfOwner(me.name);
+        const trouble = takeTrouble(isAboutQuestion);
 
-    const known: Clients = {
-      knows: (wanted, client) =>
-        ask("client id", "client id fails", () => clients.knows(wanted, client)),
-      remember: (wanted, client) => {
-        judgeOf(wanted).remembers(me.name, client);
-        dieIf("at a new client id");
+        if (trouble !== undefined) {
+          stage.saw(`journal: ${trouble}`);
+        }
 
-        return ask("new client id", "client id fails", () => clients.remember(wanted, client));
+        if (trouble === "question unanswered") {
+          return new Promise(() => {});
+        }
+
+        return answerLater(stage, me, stage.delay("renew"), "renew", async () => {
+          if (trouble !== undefined) {
+            throw new Planted(trouble);
+          }
+
+          const answer = await journal.renew(owner);
+
+          stage.saw(`question: ${answer}`);
+          hears(answer === "held");
+
+          return answer;
+        });
       },
     };
 
+    const known: Clients = {
+      knows: (wanted, client, sender) =>
+        ask("client id", "client id fails", () => clients.knows(wanted, client, sender)),
+      remember: (wanted, client, sender) => {
+        judgeOf(wanted).remembers(me.name, client);
+        dieIf("at a new client id");
+
+        return ask("new client id", "client id fails", () =>
+          clients.remember(wanted, client, sender),
+        );
+      },
+    };
+
+    const clockAt = startOfTime + clocksDifferMs * stage.luck("clock");
+
+    const clock = clockOf(stage, me);
+
     process = me;
     rooms = openRooms({
-      ...{ journal: guarded, clients: known, newId, clock: clockOf(stage, me) },
+      ...{ journal: guarded, clients: known, newId, newMark },
+      nextTurn: () => clock.sleep(0, new AbortController().signal),
+      clock: { ...clock, now: () => clockAt + stage.now() },
       openCore: () => {
         dieIf("at a new core");
 
@@ -403,7 +443,11 @@ export function newServer(number: number, setting: Setting): Server {
       trap = how;
     },
     visit: (canvas) => {
-      const seat = rooms?.join(canvas, { author: "stranger", send: () => {}, close: () => {} });
+      const seat = rooms?.join(canvas, {
+        sender: { id: "stranger" },
+        send: () => {},
+        close: () => {},
+      });
 
       stage.saw("stranger");
       stage.after(1000, `the stranger leaves server ${number}`, () => {

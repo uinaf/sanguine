@@ -1,6 +1,7 @@
 import { findObject, viewObjects } from "./document.ts";
 import type { Document } from "./document.ts";
 import { decodeEntry, lastNumber, maxCount } from "./messages.ts";
+import type { Entry, StoredChange } from "./messages.ts";
 import { byBytes } from "./values.ts";
 import type { Part } from "./pages.ts";
 
@@ -40,7 +41,23 @@ export const answered = (watched: Watched, number: number): Watched => ({
   listed: none,
 });
 
-/** The object of each stored change. */
+/** The object of each stored change, and each object of an undo with a field that went back. */
+export const idsOf = ({ kind }: Pick<Entry, "kind">): ReadonlyArray<string> => {
+  if (kind.case === "undo") {
+    return kind.value.objects.flatMap(({ objectId, back }) => (back.length > 0 ? [objectId] : []));
+  }
+
+  return kind.case === "edit" ? kind.value.changes.flatMap(idOf) : [];
+};
+
+const idOf = ({ kind }: StoredChange): ReadonlyArray<string> => {
+  if (kind.case === "unknown") {
+    return [];
+  }
+
+  return [kind.case === "deleted" ? kind.value.object.id : kind.value.objectId];
+};
+
 export const idsIn = (entries: ReadonlyArray<Uint8Array>): ReadonlyArray<string> =>
   entries.flatMap((bytes) => {
     const entry = decodeEntry(bytes);
@@ -49,13 +66,7 @@ export const idsIn = (entries: ReadonlyArray<Uint8Array>): ReadonlyArray<string>
       throw new Error(`an entry that was applied cannot be read: ${entry.refusal.reason}`);
     }
 
-    return entry.value.changes.flatMap(({ kind }) => {
-      if (kind.case === "unknown") {
-        return [];
-      }
-
-      return [kind.case === "deleted" ? kind.value.object.id : kind.value.objectId];
-    });
+    return idsOf(entry.value);
   });
 
 export interface Answered {

@@ -1,30 +1,30 @@
 import { findUnknown } from "@sanguine.build/schema-tool/strict/core";
 
 import { CoreStopped, RuleBroken } from "./failure.ts";
-import { decodeCoreOutput, decodeEntry, encodeCoreInput, StateCopy } from "./messages.ts";
+import { decodeCoreOutput, decodeEntry, encodeCoreInput, Fault, StateCopy } from "./messages.ts";
 import type {
   Answer,
+  Author,
   CanvasObject,
   Changes,
   ClientRecord,
   CoreInputKind,
   CoreOutputKind,
   Entry,
-  Fault,
   SettledNumber,
 } from "./messages.ts";
+import { findDifference } from "./values.ts";
 import type { Part } from "./values.ts";
+import { packObject, Writers } from "./writers.ts";
+import type { NamedObject } from "./writers.ts";
 
 /** Takes one encoded CoreInput and gives one encoded CoreOutput. */
 export interface Core {
   readonly step: (input: Uint8Array) => Uint8Array;
 }
 
-/**
- * One comparison is one attempt, and all its cores get the same object. So a planted break can share
- * something between them, and the next attempt still starts without it.
- */
-export type OpenCore = (attempt: object) => Core;
+/** The shipped host gives a promise, and the model needs none. */
+export type OpenCore = () => Core | Promise<Core>;
 
 export interface Entries {
   readonly after: number;
@@ -32,15 +32,27 @@ export interface Entries {
 }
 
 /** All pages of one answer to `changes`. */
-export type Changed = Pick<Changes, "number" | "whole" | "objects" | "removedIds">;
+export type Changed = Pick<Changes, "number" | "whole" | "removedIds"> & {
+  readonly objects: ReadonlyArray<NamedObject>;
+};
+
+/** One page of an answer to `changes`. */
+export type ChangesPage = Changed & Pick<Changes, "more">;
+
+type Batch = Extract<CoreOutputKind, { readonly case: "toStore" }>["value"];
+
+/** What a group stores. `decided` names each edit of the group, also one without an entry. */
+export type ToStore = Entries & Pick<Batch, "decided">;
 
 export interface Output {
-  readonly toStore: Entries | null;
+  readonly toStore: ToStore | null;
   readonly answers: ReadonlyArray<Answer>;
   readonly known: ReadonlyArray<Answer>;
   readonly changes: Changed | null;
   readonly toSend: Entries | null;
   readonly fault: Fault | null;
+  /** What another core or this one said to each part of a snapshot. */
+  readonly compared: ReadonlyArray<PartVerdict> | null;
 }
 
 /** Two correct cores can encode an entry in two ways, so its bytes are not part of the output. */
@@ -69,7 +81,10 @@ const ask = (core: Core, input: Uint8Array): CoreOutputKind => {
   try {
     bytes = core.step(input);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const trap =
+      error instanceof Error && error.name === "CoreTrapped" ? (error.cause ?? error) : error;
+
+    const message = trap instanceof Error ? trap.message : String(trap);
     throw new CoreStopped(message, { cause: error });
   }
 
@@ -110,6 +125,7 @@ export const quiet: Output = {
   toSend: null,
   known: [],
   changes: null,
+  compared: null,
 };
 
 export const send = (core: Core, input: Uint8Array): Reply => {
@@ -119,9 +135,10 @@ export const send = (core: Core, input: Uint8Array): Reply => {
     case "done":
       return { output: quiet, entries: [] };
     case "toStore": {
-      const { expectedHead, entries } = output.value;
+      const { expectedHead, entries, decided } = output.value;
+      const toStore = { ...readEntries(expectedHead, entries), decided };
 
-      return { output: { ...quiet, toStore: readEntries(expectedHead, entries) }, entries };
+      return { output: { ...quiet, toStore }, entries };
     }
 
     case "released": {
@@ -152,10 +169,76 @@ export const send = (core: Core, input: Uint8Array): Reply => {
     case "view":
     case "shown":
     case "changes":
+    case "part":
+    case "compared":
     case "unknown":
       throw new RuleBroken("output: the kind for this input", "no page", output.case);
   }
 };
+
+export type PartReply =
+  | { readonly tag: "part"; readonly part: Uint8Array; readonly more: boolean }
+  | { readonly tag: "fault"; readonly fault: Fault };
+
+export const askPart = (core: Core, number: number): PartReply => {
+  const output = ask(core, encodeInput({ case: "snapshot", value: { part: number } }));
+
+  if (output.case === "fault") {
+    return { tag: "fault", fault: output.value };
+  }
+
+  if (output.case !== "part") {
+    throw new RuleBroken("snapshot: the kind for this input", "a part", output.case);
+  }
+
+  return { tag: "part", part: output.value.part, more: output.value.more };
+};
+
+/** All parts of a snapshot of the confirmed copy as it is now. */
+export const askAllParts = (core: Core): ReadonlyArray<Uint8Array> => {
+  const parts: Array<Uint8Array> = [];
+
+  for (;;) {
+    const reply = askPart(core, parts.length);
+
+    if (reply.tag === "fault") {
+      throw new RuleBroken("snapshot: the part that follows", "a part", reply.fault);
+    }
+
+    parts.push(reply.part);
+
+    if (!reply.more) {
+      return parts;
+    }
+  }
+};
+
+/** What a core says about one part of a snapshot. With a fault it says nothing else. */
+export interface PartVerdict {
+  readonly equal: boolean;
+  readonly more: boolean;
+  readonly fault: Fault | null;
+}
+
+export const comparePart = (core: Core, part: Uint8Array): PartVerdict => {
+  const output = ask(core, encodeInput({ case: "comparePart", value: { part } }));
+
+  if (output.case === "fault") {
+    return { equal: false, more: false, fault: output.value };
+  }
+
+  if (output.case !== "compared") {
+    throw new RuleBroken("compared: the kind for this input", "compared", output.case);
+  }
+
+  const { equal, more } = output.value;
+
+  return { equal, more, fault: null };
+};
+
+/** Each part is equal, and the last answer says that no other part follows. */
+export const isRightSnapshot = (verdicts: ReadonlyArray<PartVerdict>): boolean =>
+  verdicts.every(({ equal }) => equal) && verdicts.at(-1)?.more === false;
 
 const readEntries = (after: number, entries: ReadonlyArray<Uint8Array>): Entries => ({
   after,
@@ -174,7 +257,7 @@ export type CopyName = "confirmed" | "decided" | "shown";
 
 export interface Page {
   readonly head: number | null;
-  readonly objects: ReadonlyArray<CanvasObject>;
+  readonly objects: ReadonlyArray<NamedObject>;
   readonly deletedIds: ReadonlyArray<string>;
   readonly clients: ReadonlyArray<ClientRecord>;
   readonly more: boolean;
@@ -184,7 +267,46 @@ export type PageReply<P = Page> =
   | { readonly tag: "page"; readonly page: P }
   | { readonly tag: "fault"; readonly fault: Fault };
 
-export const readChangesPage = (core: Core, after: number, page: number): PageReply<Changes> => {
+const nameWriters = (
+  where: string,
+  objects: ReadonlyArray<CanvasObject>,
+  writers: ReadonlyArray<Author>,
+): ReadonlyArray<NamedObject> => {
+  const named = objects.map((object) => ({
+    ...object,
+    fields: object.fields.map((field) => {
+      const writer = writers[field.writer - 1];
+
+      if (!writer) {
+        const rule = `pages.${where}: each writer is on the list of its page`;
+        throw new RuleBroken(rule, writers.length, field.writer);
+      }
+
+      return { ...field, writer };
+    }),
+  }));
+
+  const right = new Writers();
+
+  for (const object of named) {
+    packObject(object, right);
+  }
+
+  const found = findDifference(right.list, writers);
+
+  if (found) {
+    const rule = `pages.${where}: the right list of writers: ${found.path}`;
+    throw new RuleBroken(rule, found.model, found.core);
+  }
+
+  return named;
+};
+
+export const readChangesPage = (
+  core: Core,
+  after: number,
+  page: number,
+): PageReply<ChangesPage> => {
   const output = ask(core, encodeInput({ case: "changes", value: { after, page } }));
 
   if (output.case === "fault") {
@@ -192,7 +314,9 @@ export const readChangesPage = (core: Core, after: number, page: number): PageRe
   }
 
   if (output.case === "changes") {
-    return { tag: "page", page: output.value };
+    const { objects, writers, ...rest } = output.value;
+
+    return { tag: "page", page: { ...rest, objects: nameWriters("changes", objects, writers) } };
   }
 
   throw new RuleBroken("pages.changes: the kind for this input", "a page", output.case);
@@ -200,12 +324,12 @@ export const readChangesPage = (core: Core, after: number, page: number): PageRe
 
 /** Joins the pages of one answer, and holds them to section 3 of SPEC.md. */
 export class ChangesReader {
-  readonly #objects: Array<CanvasObject> = [];
+  readonly #objects: Array<NamedObject> = [];
   readonly #removedIds: Array<string> = [];
   readonly #seen = new Set<string>();
-  #first: Changes | null = null;
+  #first: ChangesPage | null = null;
 
-  add(page: Changes): void {
+  add(page: ChangesPage): void {
     const first = (this.#first ??= page);
     const { number, whole, objects, removedIds, more } = page;
 
@@ -278,11 +402,16 @@ export const readPage = (core: Core, copy: CopyName, page: number): PageReply =>
   }
 
   if (output.case === "shown" && copy === "shown") {
-    return { tag: "page", page: { ...output.value, head: null, deletedIds: [], clients: [] } };
+    const { objects, writers, more } = output.value;
+    const named = nameWriters(copy, objects, writers);
+
+    return { tag: "page", page: { objects: named, more, head: null, deletedIds: [], clients: [] } };
   }
 
   if (output.case === "view" && copy !== "shown") {
-    return { tag: "page", page: output.value };
+    const { objects, writers, ...rest } = output.value;
+
+    return { tag: "page", page: { ...rest, objects: nameWriters(copy, objects, writers) } };
   }
 
   throw new RuleBroken(`pages.${copy}: the kind for this copy`, "a page", output.case);
@@ -296,7 +425,7 @@ export interface ReadWatcher {
 /** Joins pages that follow each other, and holds them to what the schema says about View. */
 export class CopyReader {
   readonly #copy: CopyName;
-  readonly #objects: Array<CanvasObject> = [];
+  readonly #objects: Array<NamedObject> = [];
   readonly #deletedIds: Array<string> = [];
   readonly #clients: Array<ClientRecord> = [];
   readonly #seen = new Set<string>();
@@ -396,7 +525,7 @@ export class CopyReader {
 
 type Item =
   | { readonly head: number | null }
-  | { readonly object: CanvasObject }
+  | { readonly object: NamedObject }
   | { readonly deletedId: string }
   | { readonly clientId: string; readonly floor: number }
   | { readonly clientId: string; readonly settled: SettledNumber };
@@ -423,6 +552,10 @@ const readCopy = (core: Core, copy: CopyName, watcher?: ReadWatcher): Omit<Page,
   for (let number = 0; ; number += 1) {
     const reply = readPage(core, copy, number);
 
+    if (reply.tag === "fault" && reply.fault === Fault.opening && number === 0) {
+      return whileOpening;
+    }
+
     if (reply.tag === "fault") {
       throw new RuleBroken(`pages.${copy}: the page that follows`, "a page", reply.fault);
     }
@@ -435,9 +568,11 @@ const readCopy = (core: Core, copy: CopyName, watcher?: ReadWatcher): Omit<Page,
   }
 };
 
+const whileOpening: Omit<Page, "more"> = { head: -1, objects: [], deletedIds: [], clients: [] };
+
 export interface CopyView {
   readonly head: number;
-  readonly objects: ReadonlyArray<CanvasObject>;
+  readonly objects: ReadonlyArray<NamedObject>;
   readonly deletedIds: ReadonlyArray<string>;
   readonly clients: ReadonlyArray<ClientRecord>;
 }
@@ -452,5 +587,5 @@ export const readView = (
   return { head: head ?? 0, ...rest };
 };
 
-export const readShown = (core: Core): ReadonlyArray<CanvasObject> =>
+export const readShown = (core: Core): ReadonlyArray<NamedObject> =>
   readCopy(core, "shown").objects;

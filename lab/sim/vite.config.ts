@@ -1,5 +1,7 @@
 import { defineConfig } from "vite-plus";
 
+import { replay } from "../../tools/replay.ts";
+
 const today = Math.floor(Date.now() / 86_400_000);
 
 const dailyRun = 24_000;
@@ -7,14 +9,13 @@ const dailyRun = 24_000;
 export default defineConfig({
   run: {
     tasks: {
-      daily: {
-        command: `node lab/sim/main.ts --all --from ${today * dailyRun} --stories ${dailyRun}`,
-        cwd: "../..",
-        cache: false,
+      verify: {
+        command: ["node main.ts --stories 1500", "node main.ts --known"],
+        cache: replay,
         dependsOn: ["@sanguine.build/blood#build"],
       },
-      breaks: {
-        command: "node lab/sim/main.ts --breaks",
+      daily: {
+        command: `node lab/sim/main.ts --all --from ${today * dailyRun} --stories ${dailyRun}`,
         cwd: "../..",
         cache: false,
         dependsOn: ["@sanguine.build/blood#build"],

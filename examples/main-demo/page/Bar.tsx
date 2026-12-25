@@ -1,0 +1,84 @@
+import { useAgents, useCanvas, useLeftOut, useNodes, useSaveState } from "@sanguine.build/react";
+import { useState } from "react";
+
+import { Plan, Task } from "../plan.ts";
+import { firstTasks } from "./firstTasks.ts";
+import { Runs } from "./Runs.tsx";
+
+const states = {
+  saved: "Saved",
+  saving: "Saving",
+  on_this_device: "Kept on this device",
+};
+
+const reasons = {
+  loading: "Loading the newest changes",
+  offline: "No connection",
+  page_too_old: "This page is too old. Reload it",
+  too_many_people: "Too many people are here. This page opens when somebody leaves",
+  paused: "Some changes wait for a minute",
+  too_many_unsaved: "Too many changes are not saved yet",
+  too_fast: "You write faster than this canvas can save. Your changes wait",
+};
+
+export function Bar() {
+  const plan = useCanvas(Plan);
+  const hasTasks = useNodes(Task).length > 0;
+  const leftOut = useLeftOut();
+  const { state, why, hasUnreadable } = useSaveState();
+  const agents = useAgents();
+  const [answer, setAnswer] = useState<string | null>(null);
+
+  const words = [
+    ...(state === "saved" && why !== null ? [] : [states[state]]),
+    ...(why === null ? [] : [reasons[why]]),
+  ];
+
+  return (
+    <header>
+      <div className="bar">
+        <h1>Street party</h1>
+        <p role="status">{words.join(". ")}</p>
+        {agents
+          .filter(({ isWorking }) => isWorking)
+          .map(({ name }) => (
+            <p key={name}>{name} is at work. You can edit too.</p>
+          ))}
+        {hasTasks &&
+          agents.map(({ name, task, canStart, start }) => (
+            <button
+              key={name}
+              type="button"
+              disabled={!canStart}
+              onClick={() => {
+                start().then(setAnswer, reportError);
+              }}
+            >
+              {task}
+            </button>
+          ))}
+      </div>
+      {answer !== null && <p role="alert">{answer}</p>}
+      {hasUnreadable && (
+        <p role="alert">
+          A closed tab has changes that this page cannot read. They stay on this device.
+        </p>
+      )}
+      <Runs />
+      {leftOut > 0 && <p>Saved cards that do not fit plan.ts, so they are not shown: {leftOut}</p>}
+      {!hasTasks && leftOut === 0 && (
+        <div className="empty">
+          <p>No cards yet.</p>
+          <button
+            type="button"
+            onClick={() => {
+              plan.edit(firstTasks()).catch(reportError);
+            }}
+          >
+            Add 40 cards
+          </button>
+        </div>
+      )}
+    </header>
+  );
+}

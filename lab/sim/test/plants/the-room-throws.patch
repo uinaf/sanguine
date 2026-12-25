@@ -2,14 +2,14 @@ The room throws an error that no fault explains.
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -226,6 +226,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-   async function decide(group: ReadonlyArray<Submission>): Promise<void> {
-     const output = askToDecide(group);
+@@ -361,6 +361,10 @@
  
-+    if (output.case === "toStore") {
-+      throw new Error("a mistake in the room");
+     if (output.case === "fault" && output.value === Fault.unreadable) {
+       return setAside(group, "the core cannot read it");
 +    }
 +
-     if (output.case !== "toStore") {
-       releaseFrom(output, group);
++    if (output.case === "toStore") {
++      throw new Error("a mistake in the room");
+     }
  
+     if (output.case !== "toStore") {

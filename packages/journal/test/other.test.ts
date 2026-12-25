@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import "../../core/test/whole.ts";
-import type { Elsewhere, Journal, Place } from "../src/journal.ts";
-import { openSqliteJournal } from "../src/sqlite.ts";
+import type { ClaimingJournal, ClientIds, Elsewhere, Owner, Place } from "../src/journal.ts";
+import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { settings } from "./sqlite-file.ts";
-import { type Adapter, type LeftOut, type Store, testJournal } from "./suite.ts";
+import { type Adapter, type Store, testJournal } from "../../testing/src/suite.ts";
 
 const outside = (fence: number): number => fence * 10 + 7;
 const inside = (fence: number): number => (fence - 7) / 10;
@@ -21,9 +21,14 @@ const fromOutside = (elsewhere: Elsewhere): Elsewhere =>
     ? { tag: "other_fence", fence: outside(elsewhere.fence) }
     : elsewhere;
 
-function openStrange(database: DatabaseSync): Journal {
-  const { claim, commit, find, read, renew } = openSqliteJournal(database, () =>
-    crypto.randomUUID(),
+const ownerInside = ({ canvas, history, fence }: Owner): Owner => ({
+  ...{ canvas, history, fence: inside(fence) },
+});
+
+function openStrange(database: DatabaseSync): ClaimingJournal {
+  const { claim, claimFor, commit, extend, find, giveBack, read, renew } = openSqliteJournal(
+    database,
+    () => crypto.randomUUID(),
   );
 
   return {
@@ -42,14 +47,24 @@ function openStrange(database: DatabaseSync): Journal {
 
       return finding.tag === "found"
         ? {
-            tag: "found",
+            ...finding,
             edits: finding.edits.map(
               (edit) => edit && { ...edit, digest: Buffer.from(edit.digest) },
             ),
           }
         : fromOutside(finding);
     },
-    renew: (owner) => renew({ ...owner, fence: inside(owner.fence) }),
+    renew: (owner) => renew(ownerInside(owner)),
+    claimFor: async (canvas, address, attempt, why) => {
+      const answer = await claimFor(
+        ...[canvas, address, attempt],
+        why?.tag === "again" ? { tag: "again", owner: ownerInside(why.owner) } : why,
+      );
+
+      return answer.tag === "held" ? answer : { ...answer, fence: outside(answer.fence) };
+    },
+    extend: (owners) => extend(owners.map(ownerInside)),
+    giveBack: (owner) => giveBack(ownerInside(owner)),
     read: async (from, after) => {
       const reading = await read(placeInside(from), after).catch(() => {
         throw new Error("another text");
@@ -72,18 +87,12 @@ function openStrange(database: DatabaseSync): Journal {
   };
 }
 
-const alone: LeftOut = {
-  leftOut: "only one process can reach this store",
-  tell: (line) => {
-    process.stdout.write(line);
-  },
-};
-
 const strange: Adapter<Store> = {
   newStore: async () => {
     const folder = mkdtempSync(join(tmpdir(), "sanguine-strange-"));
     const databases: Array<DatabaseSync> = [];
-    const journals = new Map<string, Journal>();
+    const journals = new Map<string, ClaimingJournal>();
+    const clients = new Map<string, ClientIds>();
 
     return {
       open: async (canvas) => {
@@ -101,8 +110,18 @@ const strange: Adapter<Store> = {
         const journal = openStrange(database);
 
         journals.set(canvas, journal);
+        clients.set(canvas, openSqliteClients(database));
 
         return journal;
+      },
+      clients: async (canvas) => {
+        const known = clients.get(canvas);
+
+        if (known === undefined) {
+          throw new Error(`nobody has opened the journal of "${canvas}"`);
+        }
+
+        return known;
       },
       close: async () => {
         for (const database of databases) {
@@ -113,8 +132,6 @@ const strange: Adapter<Store> = {
       },
     };
   },
-  secondProcess: alone,
-  damage: alone,
 };
 
 testJournal(strange);

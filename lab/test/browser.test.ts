@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
-import { cleanUp, clientsIn, lockFile, loseFile, storedIn } from "./lab.ts";
+import { cleanUp, clientsIn, hasCard, lockFile, loseFile, refuseEdits, storedIn } from "./lab.ts";
 import {
   blockStorage,
   evidence,
@@ -12,6 +12,7 @@ import {
   placesIn,
   saySavedAtDrop,
   stallStorage,
+  textsIn,
   withPeople,
 } from "./people.ts";
 
@@ -37,6 +38,38 @@ test("a move in one tab appears in the other", { timeout: limitMs }, ({ task }) 
   }),
 );
 
+const cut = (text: string, length: number): string =>
+  text.repeat(Math.ceil(length / text.length)).slice(0, length);
+
+const texts = [
+  cut("Мы вместе рисуем на одной доске. ", 301),
+  cut("نحن نرسم معا على لوحة واحدة. ", 301),
+  cut("אנחנו מציירים יחד על לוח אחד. ", 301),
+  cut("我们在同一块画板上一起画画。", 700),
+  cut("Élan créé à l’été ", 400),
+  cut("🩸 👩‍🎨 ağ漢 ", 416),
+];
+
+test("everybody sees the letters of a long text", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+    const bob = await opensTab("bob");
+
+    await bob.sees({ card: "80 80", status: "Nothing to save" });
+
+    for (const text of texts) {
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.writes(text);
+      await ann.sees({ text, status: "Saved" });
+      await bob.sees({ text, status: "Nothing to save" });
+      await ann.reloads();
+      await ann.sees({ text, status: "Nothing to save" });
+    }
+
+    expect(textsIn(lab), "the texts in the file").toEqual(texts);
+  }),
+);
+
 test(
   "a page says that the canvas is loading until it has loaded",
   { timeout: limitMs },
@@ -59,19 +92,17 @@ test("a tab says saved only when the file has the move", { timeout: limitMs }, (
     const ann = await opensTab("ann");
 
     await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await hasCard(lab);
 
     const unlock = lockFile(lab);
 
     await ann.drags(200, 100);
-    await ann.sees({
-      ...{ card: "80 80", status: "Needs your answer" },
-      question: "The server refused a move to 280 180. The card is at 80 80",
-    });
+    await ann.staysOpen();
+    await ann.sees({ card: "280 180", status: "Saving" });
     unlock();
-    await ann.clicks("Drop it");
-    await ann.sees({ card: "80 80", status: "Nothing to save", question: "" });
+    await ann.sees({ card: "280 180", status: "Saved", question: "" });
     await ann.drags(10, 20);
-    await ann.sees({ card: "90 100", status: "Saved" });
+    await ann.sees({ card: "290 200", status: "Saved" });
   }),
 );
 
@@ -83,20 +114,29 @@ test(
       const ann = await opensTab("ann");
 
       await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await hasCard(lab);
 
       const unlock = lockFile(lab);
+
+      await ann.drags(0, 0);
+      await ann.staysOpen();
+      await ann.sees({ card: "80 80", status: "Saving" });
+      unlock();
+      await ann.sees({ card: "80 80", status: "Saved" });
+
+      const allow = refuseEdits(lab);
 
       await ann.drags(0, 0);
       await ann.sees({
         ...{ card: "80 80", status: "Needs your answer" },
         question: "The server refused a move to 80 80",
       });
-      unlock();
+      allow();
       await ann.clicks("Drop it");
       await ann.sees({ card: "80 80", status: "Nothing to save", question: "" });
       await ann.drags(0, 0);
       await ann.sees({ card: "80 80", status: "Saved" });
-      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80"]);
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80", "80 80"]);
     }),
 );
 
@@ -150,14 +190,14 @@ test(
       await ann.drags(0, 0);
       await ann.sees({ card: "80 80", status: "Saved" });
 
-      const unlock = lockFile(lab);
+      const allow = refuseEdits(lab);
 
       await ann.drags(0, 0);
       await ann.sees({
         ...{ card: "80 80", status: "Needs your answer" },
         question: "The server refused a move to 80 80",
       });
-      unlock();
+      allow();
       await ann.digestsWait();
       await ann.clicks("Move it to 80 80");
       await ann.sees({ card: "80 80", status: "Not saved yet. Do not close this tab" });
@@ -434,16 +474,39 @@ test(
 
       await ann.sees({ card: "80 80", status: "Nothing to save" });
 
-      const unlock = lockFile(lab);
+      const allow = refuseEdits(lab);
 
       await ann.drags(200, 100);
       await ann.sees({ card: "80 80", status: `Needs your answer. ${pause}`, question });
-      unlock();
+      allow();
       await ann.clicks("Drop it");
       await ann.sees({ card: "80 80", status: `Nothing to save. ${pause}`, question: "" });
       await ann.drags(50, 0);
       await ann.sees({ card: "130 80", status: `Not saved yet. ${pause}` });
       expect(placesIn(lab), "the places in the file").toEqual(["80 80"]);
+    }),
+);
+
+test(
+  "a card under the hand stays there, and a cancelled drag shows what came meanwhile",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+      const bob = await opensTab("bob");
+
+      await bob.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.grabs(200, 100);
+      await ann.sees({ card: "280 180", status: "Moving" });
+      await bob.drags(10, 20);
+      await bob.sees({ card: "90 100", status: "Saved" });
+      await ann.sees({ card: "280 180", status: "Moving" });
+      await ann.cancels();
+      await ann.sees({ card: "90 100", status: "Nothing to save" });
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "90 100"]);
     }),
 );
 
@@ -458,13 +521,15 @@ test("a move that a closed tab sent keeps its end", { timeout: limitMs }, ({ tas
 
     await bob.sees({ card: "80 80", status: "Nothing to save" });
 
+    const allow = refuseEdits(lab);
     const unlock = lockFile(lab);
 
     await ann.drags(200, 100);
     await ann.sees({ card: "280 180", status: "Saving" });
     await ann.closes();
-    await bob.sees({ card: "80 80", status: "Needs your answer", question });
     unlock();
+    await bob.sees({ card: "80 80", status: "Needs your answer", question });
+    allow();
     await bob.reloads();
     await bob.sees({ card: "80 80", status: "Needs your answer", question });
     await bob.clicks("Move it to 280 180");
@@ -484,19 +549,16 @@ test(
 
       await ann.sees({ card: "80 80", status: "Nothing to save" });
 
-      const unlock = lockFile(lab);
+      const allow = refuseEdits(lab);
 
       await ann.drags(200, 100);
       await ann.sees({ card: "80 80", status: "Needs your answer", question });
-      unlock();
+      allow();
       expect(await ann.answering(), "a page that has read the canvas").toBe("can answer");
+      await ann.reloads(hearNothing);
+      await ann.sees({ card: "nowhere", status: "Needs your answer. Loading the canvas" });
+      expect(await ann.answering(), "a page that has read nothing").toBe("waits");
       await ann.closes();
-
-      const bob = await opensTab("bob", hearNothing);
-
-      await bob.sees({ card: "nowhere", status: "Needs your answer. No connection" });
-      expect(await bob.answering(), "a page that has read nothing").toBe("waits");
-      await bob.closes();
 
       const cat = await opensTab("cat");
 
@@ -627,14 +689,14 @@ test("a copied tab never uses a number again", { timeout: limitMs }, ({ task }) 
     await cat.drags(20, 20);
     await cat.sees({ card: "310 200", status: "Saved" });
 
-    const names = storedIn(lab).map(({ clientId, editNumber }) => ({ clientId, editNumber }));
+    const names = storedIn(lab).map(({ clientId, number }) => ({ clientId, number }));
     const [anns = "", bobs = "", cats = ""] = new Set(names.map(({ clientId }) => clientId));
 
     expect(names, "who saved what").toEqual([
-      { clientId: anns, editNumber: 1 },
-      { clientId: anns, editNumber: 2 },
-      { clientId: bobs, editNumber: 1 },
-      { clientId: cats, editNumber: 1 },
+      { clientId: anns, number: 1 },
+      { clientId: anns, number: 2 },
+      { clientId: bobs, number: 1 },
+      { clientId: cats, number: 1 },
     ]);
   }),
 );
@@ -778,14 +840,14 @@ test("a card that could not be created can be tried again", { timeout: limitMs }
 
     await ann.sees({ card: "nowhere", status: "Not saved yet. Do not close this tab" });
 
-    const unlock = lockFile(lab);
+    const allow = refuseEdits(lab);
 
     await ann.digestsGoOn(Infinity);
     await ann.sees({
       ...{ card: "nowhere", status: "Needs your answer" },
       question: "The server refused the card",
     });
-    unlock();
+    allow();
     await ann.clicks("Try again");
     await ann.sees({ card: "80 80", status: "Nothing to save" });
     expect(placesIn(lab)).toEqual(["80 80"]);

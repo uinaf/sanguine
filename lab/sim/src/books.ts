@@ -1,11 +1,24 @@
 import { createHash } from "node:crypto";
 
 import type { Kept } from "@sanguine.build/client";
-import { type Change, decodeEntry, encodeEditContent, type Entry } from "@sanguine.build/proto/v1";
+import { type Change, encodeEditContent, type Sender } from "@sanguine.build/proto/v1";
 
-import { type Canvas, decide, empty, marksOf, say, sayEntry } from "./canvas.ts";
+import {
+  authorIn,
+  type Canvas,
+  decide,
+  empty,
+  isDoneBy,
+  marksOf,
+  readStored,
+  say,
+  sayEntry,
+  sayTask,
+  type Stored,
+  type Task,
+} from "./canvas.ts";
 import type { Stage } from "./stage.ts";
-import { authorOf, nameOf, poison } from "./story.ts";
+import { nameOf, poison, senderOf } from "./story.ts";
 
 type State = "asking" | "not taken" | "waiting" | "saved" | "refused" | "unknown" | "left" | "gone";
 
@@ -18,15 +31,15 @@ export type Said = {
 export type Edit = {
   readonly id: number;
   readonly tab: number;
-  readonly author: string;
-  readonly changes: ReadonlyArray<Change>;
+  readonly sender: Sender;
+  readonly task: Task;
   readonly digest: string;
   state: State;
   /** Its client id and its number, once the device has it. */
   client: string;
   number: number | undefined;
   wasSent: boolean;
-  /** A tab closed for good before it sent this. */
+  /** A tab closed for good before it sent this. The end of a run goes out by itself, so it never is. */
   wasLeft: boolean;
   drops: number;
   /** An older copy of the device brought it back. */
@@ -49,18 +62,17 @@ export type Edit = {
 
 export type Books = {
   readonly edits: ReadonlyMap<number, Edit>;
-  readonly entries: ReadonlyArray<{ readonly entry: Entry; readonly bytes: Uint8Array }>;
+  readonly entries: ReadonlyArray<{ readonly entry: Stored; readonly bytes: Uint8Array }>;
   /** The canvas after each number of entries. */
   readonly canvases: ReadonlyArray<Canvas>;
-  readonly add: (
-    tab: number,
-    id: number,
-    changes: ReadonlyArray<Change>,
-    replaces: Edit | undefined,
-  ) => void;
+  readonly add: (tab: number, id: number, task: Task, replaces: Edit | undefined) => void;
   readonly editsOf: (tab: number) => Array<Edit>;
   readonly placeOf: (edit: Edit) => number | undefined;
+  /** Where somebody did what this edit asks about a run. */
+  readonly donePlacesOf: (edit: Edit) => ReadonlyArray<number>;
   readonly who: (edit: Edit) => string;
+  /** The oldest number that a client can ask about, as its last entry up to a position says it (E4). */
+  readonly floorOf: (client: string, position: number) => number;
   readonly readNew: () => void;
   /** Reads everything again. */
   readonly checkAll: () => void;
@@ -75,8 +87,8 @@ export const keyOf = (client: string, number: number): string => `${client} ${nu
 
 export type Held = Kept["edits"][number];
 
-function digestOf(changes: ReadonlyArray<Change>): string {
-  const content = encodeEditContent({ changes });
+function digestOf(task: Task): string {
+  const content = encodeEditContent(task);
 
   if (!content.ok) {
     throw new Error(`a story has an edit that cannot be sent: ${content.refusal.field}`);
@@ -96,19 +108,20 @@ export function openBooks(
   read: (after: number) => ReadonlyArray<Uint8Array>,
 ): Books {
   const edits = new Map<number, Edit>();
-  const entries: Array<{ entry: Entry; bytes: Uint8Array }> = [];
+  const entries: Array<{ entry: Stored; bytes: Uint8Array }> = [];
   const canvases: Array<Canvas> = [empty];
   const places = new Map<number, number>();
   const devices = new Map<string, Set<number>>();
   const numbers = new Map<string, { position: number; digest: string }>();
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
+  const order = ({ id }: Edit): number => [...edits.keys()].indexOf(id);
 
-  function check(edit: Edit, entry: Entry, position: number): void {
-    const { tab, id, author } = edit;
+  function check(edit: Edit, entry: Stored, position: number): void {
+    const { tab, id, sender, task } = edit;
     const about = { tab, about: `edit ${id}` };
     const before = canvases[position - 1] ?? empty;
     const first = places.get(id);
-    const decision = decide(before, author, edit.changes);
+    const decision = decide(before, edit);
 
     if (first !== undefined) {
       fail("stored twice", `${who(edit)} is entry ${first} and entry ${position}`, about);
@@ -124,7 +137,7 @@ export function openBooks(
       );
     }
 
-    if (edit.changes.some(isPoison)) {
+    if (task.changes.some(isPoison)) {
       fail(
         "stored a wrong edit",
         `${who(edit)} is entry ${position}, and it stops the core`,
@@ -132,10 +145,18 @@ export function openBooks(
       );
     }
 
-    if (say(edit.changes) !== say(entry.changes) || entry.author.id !== author) {
+    const author =
+      task.request?.kind.case === "startRun"
+        ? authorIn(sender, position)
+        : authorIn(sender, task.run);
+
+    const asked = task.request === undefined ? say(task.changes) : sayTask({ ...task, run: 0 });
+    const said = entry.about ?? say(entry.changes);
+
+    if (asked !== said || entry.author !== author) {
       fail(
         "stored something else",
-        `${who(edit)} is stored as "${say(entry.changes)}" by ${entry.author.id}`,
+        `${who(edit)} is stored as "${said}" by ${entry.author}`,
         about,
       );
     } else if (hex(entry.digest) !== edit.digest) {
@@ -149,7 +170,7 @@ export function openBooks(
     } else if (!decision.ok) {
       fail(
         "stored a wrong edit",
-        `${who(edit)} is entry ${position}, and it must be refused: ${[...decision.reasons].join(", ")}`,
+        `${who(edit)} is entry ${position}, and ${decision.undoneAt === undefined ? `it must be refused: ${[...decision.reasons].join(", ")}` : `entry ${decision.undoneAt} undid the run before`}`,
         about,
       );
     } else if (decision.stored.join("; ") !== sayEntry(entry)) {
@@ -160,26 +181,54 @@ export function openBooks(
       );
     }
 
-    canvases.push(decision.ok ? decision.canvas : before);
-    places.set(id, first ?? position);
-    devices.set(author, (devices.get(author) ?? new Set()).add(tab));
+    const undo = [...edits.values()].find(
+      (other) =>
+        other.tab === tab &&
+        other.task.request?.kind.case === "undoRun" &&
+        places.has(other.id) &&
+        order(other) > order(edit),
+    );
 
-    if ((devices.get(author)?.size ?? 0) > 1) {
+    if (undo !== undefined && !edit.isRestored && task.request?.kind.case !== "endRun") {
+      fail(
+        "an undo went first",
+        `${who(edit)} is entry ${position}, and ${who(undo)} came after it and is entry ${places.get(undo.id)}`,
+        about,
+      );
+    }
+
+    canvases.push({ ...(decision.ok ? decision.canvas : before), head: position });
+    places.set(id, first ?? position);
+    devices.set(sender.id, (devices.get(sender.id) ?? new Set()).add(tab));
+
+    if ((devices.get(sender.id)?.size ?? 0) > 1) {
       saw("author stored from two devices");
     }
   }
 
+  function findEnd({ clientId, number, about }: Stored): Edit | undefined {
+    const same = [...edits.values()].filter(
+      ({ client, number: own, task }) =>
+        client === clientId &&
+        own === number &&
+        task.request !== undefined &&
+        sayTask({ ...task, run: 0 }) === about,
+    );
+
+    return same.find(({ id }) => !places.has(id)) ?? same[0];
+  }
+
   return {
     ...{ edits, entries, canvases, who },
-    add: (tab, id, changes, replaces) => {
-      const own = structuredClone(changes);
+    add: (tab, id, task, replaces) => {
+      const own = structuredClone(task);
 
       edits.set(id, {
         ...{
           id,
           tab,
-          author: authorOf(story, tab),
-          changes: own,
+          sender: senderOf(story, tab),
+          task: own,
           digest: digestOf(own),
           state: "asking",
           client: "",
@@ -193,42 +242,55 @@ export function openBooks(
     },
     editsOf: (tab) => [...edits.values()].filter((edit) => edit.tab === tab),
     placeOf: ({ id }) => places.get(id),
+    floorOf: (client, position) =>
+      entries.slice(0, position).findLast(({ entry }) => entry.clientId === client)?.entry
+        .oldestOpenEdit ?? 1,
+    donePlacesOf: ({ task }) =>
+      task.request === undefined
+        ? []
+        : entries.flatMap(({ entry }, index) => (isDoneBy(task, entry) ? [index + 1] : [])),
     readNew: () => {
       for (const bytes of read(entries.length)) {
         const position = entries.length + 1;
-        const decoded = decodeEntry(bytes);
+        const entry = readStored(bytes);
 
-        if (!decoded.ok) {
+        if (entry === undefined) {
           fail("the log is damaged", `entry ${position} cannot be read`);
 
           return;
         }
 
-        const entry = decoded.value;
         const marks = marksOf(entry);
         const [id = Number.NaN] = marks;
-        const edit = edits.get(id);
-        const key = keyOf(entry.clientId, entry.editNumber);
+        const edit = edits.get(id) ?? (entry.about === undefined ? undefined : findEnd(entry));
+        const key = keyOf(entry.clientId, entry.number);
         const digest = hex(entry.digest);
         const other = numbers.get(key);
 
         if (other !== undefined && other.digest !== digest) {
           fail(
             "one number for two edits",
-            `entry ${other.position} and entry ${position} are both number ${entry.editNumber} of "${entry.clientId}"`,
-            { about: `number ${entry.editNumber}` },
+            `entry ${other.position} and entry ${position} are both number ${entry.number} of "${entry.clientId}"`,
+            { about: `number ${entry.number}` },
+          );
+        }
+
+        if (entry.savedAt < (entries.at(-1)?.entry.savedAt ?? 1)) {
+          fail(
+            "the time went back",
+            `entry ${position} has an older time than the entry before it`,
           );
         }
 
         numbers.set(key, other ?? { position, digest });
         entries.push({ entry, bytes: bytes.slice() });
 
-        if (edit === undefined || marks.size !== 1) {
+        if (edit === undefined || marks.size > 1) {
           fail(
             "stored something else",
-            `nobody asked for entry ${position}: ${say(entry.changes)}`,
+            `nobody asked for entry ${position}: ${entry.about ?? say(entry.changes)}`,
           );
-          canvases.push(canvases.at(-1) ?? empty);
+          canvases.push({ ...(canvases.at(-1) ?? empty), head: position });
         } else {
           check(edit, entry, position);
         }

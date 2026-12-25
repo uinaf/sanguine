@@ -1,11 +1,12 @@
-/// One copy of a canvas: section 2 of the specification. The same shape also holds a layer, which has
-/// only what changed on top of the confirmed copy. Dropping a group or a preview drops its layer.
+/// The confirmed copy of a canvas, and what lies on top of it: section 2 of the specification.
 namespace core.state
 
 @derive(Copy, Eq)
 pub enum Outcome {
     Saved(u64)
     Refused(schema.v1.RefusalReason)
+    /// The run was undone before, at this position.
+    Undone(u64)
     Forgotten
 }
 
@@ -18,14 +19,29 @@ pub struct Numbered { pub number: u64, pub first: Settled }
 /// `settled` goes from low to high and has each number once.
 pub struct Client { pub floor: u64, pub settled: Vec<Numbered> }
 
+/// The confirmed copy.
 pub struct State {
     pub head: u64
     pub document: core.document.Document
     pub clients: std.BTreeMap<str, Client>
+    /// In the order of their numbers.
+    pub runs: Vec<core.runs.Run>
+}
+
+/// Only what changed on top of the confirmed copy. Dropping a group or a preview drops its layer.
+pub struct Layer {
+    pub head: u64
+    pub document: core.document.Layer
+    pub clients: std.BTreeMap<str, Client>
+    pub runs: Vec<core.runs.Changed>
 }
 
 pub fn State.new(head: u64) -> State {
-    State { head, document: core.document.Document.new(), clients: std.BTreeMap.new() }
+    State { head, document: core.document.Document.new(), clients: std.BTreeMap.new(), runs: [] }
+}
+
+pub fn Layer.new(head: u64) -> Layer {
+    Layer { head, document: core.document.Layer.new(), clients: std.BTreeMap.new(), runs: [] }
 }
 
 priv fn Client.new(floor: u64) -> Client { Client { floor, settled: [] } }
@@ -37,7 +53,7 @@ pub fn digest_from(bytes: Vec<u8>) -> [u8; 32] {
     digest
 }
 
-pub fn floor_of(base: State, top: State, id: str) -> u64 {
+pub fn floor_of(base: State, top: Layer, id: str) -> u64 {
     let .Some(changed) = top.clients.get_view(id) else {
         let .Some(client) = base.clients.get_view(id) else { return 1 }
         return client.floor
@@ -46,7 +62,7 @@ pub fn floor_of(base: State, top: State, id: str) -> u64 {
 }
 
 /// Where the number is, or where it would have to be.
-priv fn place_of(settled: Vec<Numbered>, number: u64) -> u64 {
+pub fn place_of(settled: Vec<Numbered>, number: u64) -> u64 {
     let low: u64 = 0
     let high = settled.len()
     while low < high {
@@ -64,7 +80,7 @@ priv fn find(settled: Vec<Numbered>, number: u64) -> Option<Settled> {
 }
 
 /// The caller has compared the number with the floor.
-pub fn settled_of(base: State, top: State, id: str, number: u64) -> Option<Settled> {
+pub fn settled_of(base: State, top: Layer, id: str, number: u64) -> Option<Settled> {
     if top.clients.get_view(id) is .Some(changed) {
         if find(changed.settled, number) is .Some(settled) { return .Some(settled) }
     }
@@ -79,13 +95,21 @@ priv fn numbers_in(settled: Vec<Numbered>) -> Vec<u64> {
 }
 
 /// All settled numbers from low to high. Only a layer can hide some, with a higher floor.
-pub fn numbers_of(base: State, top: State, id: str) -> Vec<u64> {
+pub fn numbers_of(base: State, top: Layer, id: str) -> Vec<u64> {
     let numbers: Vec<u64> = []
     if base.clients.get_view(id) is .Some(client) { numbers = numbers_in(client.settled) }
     let .Some(changed) = top.clients.get_view(id) else { return numbers }
-    let all = numbers_in(changed.settled)
-    for number in numbers { if number >= changed.floor { all.push(number) } }
-    all.sort()
+    let all: Vec<u64> = Vec.with_capacity<u64>(numbers.len() + changed.settled.len())
+    let at: u64 = 0
+    for number in numbers {
+        if number < changed.floor { continue }
+        while at < changed.settled.len() && changed.settled[at].number < number {
+            all.push(changed.settled[at].number)
+            at += 1
+        }
+        all.push(number)
+    }
+    for index in at..changed.settled.len() { all.push(changed.settled[index].number) }
     all
 }
 
@@ -156,21 +180,22 @@ priv fn change(mut layer: std.BTreeMap<str, Client>, base: std.BTreeMap<str, Cli
     layer.insert(id.clone(), move client)
 }
 
-pub fn State.raise_floor(mut top: State, base: State, id: str, floor: u64) {
+pub fn Layer.raise_floor(mut top: Layer, base: State, id: str, floor: u64) {
     change(mut top.clients, base.clients, id, floor, .None)
 }
 
-pub fn State.settle(mut top: State, base: State, id: str, number: u64, settled: Settled) {
+pub fn Layer.settle(mut top: Layer, base: State, id: str, number: u64, settled: Settled) {
     change(mut top.clients, base.clients, id, 1, .Some(Numbered { number, first: settled }))
 }
 
-priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTreeMap<str, Client>) {
+priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTreeMap<str, Client>, mut snapshot: core.snapshot.Snapshot) {
     while above.pop_first() is .Some(entry) {
         let (id, changed) = move entry
         let client = match below.remove(id) {
             .Some(known) => move known
             .None => Client.new(1)
         }
+        snapshot.keep_client(id, client, changed.floor)
         client.forget_below(changed.floor)
         let Client { floor, settled: known } = move client
         let Client { settled: new, .. } = move changed
@@ -178,10 +203,11 @@ priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTr
     }
 }
 
-/// Makes the layer part of the copy below it.
-pub fn State.absorb(mut base: State, move top: State) {
-    let State { head, document, clients } = move top
+/// Makes the layer confirmed. The snapshot keeps what it still has to give.
+pub fn State.absorb(mut base: State, move top: Layer, mut snapshot: core.snapshot.Snapshot) {
+    let Layer { head, document, clients, runs } = move top
     base.head = head
-    base.document.absorb(move document)
-    absorb_clients(mut base.clients, move clients)
+    base.document.absorb(move document, mut snapshot)
+    absorb_clients(mut base.clients, move clients, mut snapshot)
+    core.runs.absorb(mut base.runs, move runs, mut snapshot)
 }

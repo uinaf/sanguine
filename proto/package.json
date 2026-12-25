@@ -12,7 +12,9 @@
   "type": "module",
   "exports": {
     "./v1": "./gen/v1.ts",
+    "./v1/json": "./gen/v1.json.ts",
     "./v1/open": "./ts/open-v1.ts",
+    "./v1/pack": "./ts/pack-v1.ts",
     "./v1/parts": "./gen/v1.parts.ts",
     "./v1/schema.json": "./gen/v1.schema.json"
   }

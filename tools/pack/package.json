@@ -1,0 +1,28 @@
+{
+  "name": "@sanguine.build/pack",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@sanguine.build/access": "workspace:*",
+    "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/effect": "workspace:*",
+    "@sanguine.build/journal": "workspace:*",
+    "@sanguine.build/proto": "workspace:*",
+    "@sanguine.build/proto-effect": "workspace:*",
+    "@sanguine.build/room": "workspace:*",
+    "@sanguine.build/server": "workspace:*",
+    "@sanguine.build/testing": "workspace:*",
+    "effect": "catalog:",
+    "playwright": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
+    "vitest": "catalog:"
+  }
+}

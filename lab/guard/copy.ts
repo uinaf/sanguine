@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, existsSync } from "node:fs";
+import { constants, lstatSync } from "node:fs";
 import {
   cp,
   lstat,
@@ -19,9 +19,6 @@ import type { Copy } from "./check.ts";
 import { run } from "./run.ts";
 
 const limitMs = 180_000;
-
-/** Pinned to one commit. Without it, the parser of the lint must come from the network. */
-export const compilerSource = ".cache/blood-lint";
 
 const bloodLibrary =
   /\/toolchain\/blood-[^/]+\/std-store\/(?:[^/]+\/)*(?:backing|intern|memo)\.pack$/u;
@@ -101,16 +98,15 @@ export async function makeBase(source: string, folder: string): Promise<Base> {
   await Promise.all(
     listed
       .split("\0")
-      .filter((path) => path !== "" && existsSync(join(source, path)))
+      .filter(
+        (path) =>
+          path !== "" && lstatSync(join(source, path), { throwIfNoEntry: false }) !== undefined,
+      )
       .map((path) => copy(join(source, path), join(tree, path))),
   );
   await copy(join(cacheFolder(source), "toolchain"), join(shared, "toolchain"));
   await mkdir(cacheFolder(tree), { recursive: true });
   await symlink(join(shared, "toolchain"), join(cacheFolder(tree), "toolchain"));
-
-  if (existsSync(join(source, compilerSource))) {
-    await copy(join(source, compilerSource), join(tree, compilerSource));
-  }
 
   await must(
     "pnpm",

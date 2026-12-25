@@ -34,11 +34,13 @@ const setText = (length: number, unknown?: Uint8Array): Change => ({
       unknown,
     },
   },
+  seenUpTo: 0,
   unknown,
 });
 
 const create = (fields: ReadonlyArray<Field>, unknown?: Uint8Array): Change => ({
   kind: { case: "create", value: { objectId: "o", type: "t", fields, unknown } },
+  seenUpTo: 0,
   unknown,
 });
 
@@ -53,6 +55,8 @@ export const editOf = (changes: ReadonlyArray<Change>, unknown?: Uint8Array): Ed
   number: 1,
   digest,
   changes,
+  run: 0,
+  countsIn: "",
   unknown,
 });
 
@@ -76,7 +80,7 @@ export const edits: ReadonlyArray<NamedEdit> = [
   ["250 texts of 4,097 bytes", unluckyTexts],
   ["4,060 texts of 200 bytes", editOf(times(4060, setText(200)))],
   ["4,060 texts, with a newer field everywhere", editOf(times(4060, setText(190, newer)))],
-  ["4,060 empty changes", editOf(times(4060, { kind: { case: "unknown" } }))],
+  ["4,060 empty changes", editOf(times(4060, { kind: { case: "unknown" }, seenUpTo: 0 }))],
   ["4,070 empty fields", mostItems({ name: "n", value: nothing })],
   ["4,070 texts of 200 bytes", mostItems(field(200))],
   ["4,070 texts, with a newer field everywhere", mostItems(field(200, newer), newer)],
@@ -105,11 +109,20 @@ export const smallEdits: ReadonlyArray<NamedEdit> = [
   ["no changes and 260 newer bytes", editOf([], new Uint8Array(260).fill(120))],
 ];
 
-const proposalOf = (edit: Edit): Proposal => ({ author: { id: "a" }, oldestOpenEdit: 1, edit });
-
-export const groupOf = (kind: "decide" | "preview", all: ReadonlyArray<Edit>): CoreInput => ({
-  kind: { case: kind, value: { proposals: all.map(proposalOf) } },
+const proposalOf = (edit: Edit): Proposal => ({
+  sender: { id: "a" },
+  oldestOpenEdit: 1,
+  seenCountsTo: 0,
+  edit,
 });
+
+const inputWith = (kind: "decide" | "preview", proposals: ReadonlyArray<Proposal>): CoreInput =>
+  kind === "decide"
+    ? { kind: { case: kind, value: { proposals, savedAt: 1 } } }
+    : { kind: { case: kind, value: { proposals } } };
+
+export const groupOf = (kind: "decide" | "preview", all: ReadonlyArray<Edit>): CoreInput =>
+  inputWith(kind, all.map(proposalOf));
 
 const LARGEST_INPUT = 33_554_000;
 
@@ -144,18 +157,20 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
         unknown: newer,
       },
     },
+    seenUpTo: 0,
     unknown: newer,
   };
 
   const small: Proposal = {
-    author: { id, unknown: newer },
+    sender: { id, agent: { personId: id, unknown: newer }, unknown: newer },
     oldestOpenEdit: 1,
+    seenCountsTo: 0,
     edit: { ...editOf(times(kind === "decide" ? 2049 : 1, change), newer), clientId: id },
     unknown: newer,
   };
 
   const long = proposalOf(unluckyTexts);
-  const smallSize = sizeOf(small.edit) + 64;
+  const smallSize = sizeOf(small.edit) + 128;
   const longSize = sizeOf(long.edit) + 64;
   const items = 1 + itemsInEdit(small.edit);
   let count = Math.floor(coreItems.coreInput / items);
@@ -166,9 +181,7 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
     rest = Math.floor((LARGEST_INPUT - count * smallSize) / longSize);
   }
 
-  return {
-    kind: { case: kind, value: { proposals: [...times(rest, long), ...times(count, small)] } },
-  };
+  return inputWith(kind, [...times(rest, long), ...times(count, small)]);
 };
 
 /** As many copies of the edit as one input can hold. */

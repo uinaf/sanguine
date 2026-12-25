@@ -25,18 +25,37 @@ export type {
   View,
 } from "../../packages/core/gen/core.ts";
 
-export { decodeEntry, encodeEntry, maxSize, RefusalReason } from "@sanguine.build/proto/v1";
+export {
+  decodeEntry,
+  decodeSnapshotPart,
+  encodeEntry,
+  encodeSnapshotPart,
+  KeptReason,
+  maxSize,
+  RefusalReason,
+  RunEnd,
+  RunStage,
+} from "@sanguine.build/proto/v1";
 
 export type {
   Answer,
+  Author,
   CanvasObject,
   Change,
   Create,
   Edit,
   Entry,
   Field,
+  FieldBack,
+  Kept,
+  RunRequest,
+  SavedEdit,
+  Sender,
+  SnapshotPart,
   StoredChange,
   StoredField,
+  Undo,
+  UndoneObject,
   Value,
   ValueKind,
 } from "@sanguine.build/proto/v1";
@@ -44,6 +63,7 @@ export type {
 export const maxBytes = { ...bytes, ...coreBytes } as const;
 export const maxItems = { ...items, ...coreItems } as const;
 export const idLimit = 64;
+export const nameLimit = 128;
 
 /** Limits on counts that the schema does not export. */
 export const maxCount = {
@@ -53,5 +73,11 @@ export const maxCount = {
   listedIds: 65_536,
 } as const;
 
+/** The format of every entry that this version writes and reads. */
+export const format = 4;
+
 export const valueLimit = 65_536;
 export const lastNumber = Number.MAX_SAFE_INTEGER;
+
+/** The time of a sequence that does not care about it. */
+export const usualTime = 1000;

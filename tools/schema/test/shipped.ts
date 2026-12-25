@@ -1,4 +1,4 @@
-import { globSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { globSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import {
@@ -17,9 +17,23 @@ import {
 } from "valibot";
 import { type ESTree, parseSync, Visitor } from "vite-plus";
 
-const NEVER_SHIPS = /^(?:tools|model|lab)(?:\/|$)/u;
+const NEVER_SHIPS = /^(?:tools|model|lab|examples)(?:\/|$)/u;
 const BLOOD = "blood";
+const CORE = { file: "blood/dist/core.wasm", folder: "packages/core" };
+const CORE_ENTRY = "@sanguine.build/core/core.wasm";
+const FINDS_CORE = `import.meta.resolve("${CORE_ENTRY}")`;
+const BESIDE_CORE = 'new URL("../core.wasm", import.meta.url)';
+const CHECKER_ENTRY = "@sanguine.build/checker/worker";
+const FINDS_CHECKER = `import.meta.resolve("${CHECKER_ENTRY}")`;
+const PAGE = "@sanguine.build/client";
 const RUNS_AT_INSTALL = ["preinstall", "install", "postinstall"] as const;
+
+const MAY_LOAD = new Set([
+  "packages/testing/src/process.ts > node:child_process",
+  "packages/checker/src/thread.ts > node:worker_threads",
+  "packages/checker/src/worker.ts > node:worker_threads",
+]);
+
 const LOADERS = /^(?:node:)?(?:module|child_process|worker_threads|cluster|vm)$/u;
 const OTHER_FOLDER = /^(?:workspace:(?![\w.~^*-]*$)|link:|file:|portal:)/u;
 const MODULE = /\.[cm]?[jt]sx?$/u;
@@ -107,12 +121,14 @@ const readPackage = (root: string, path: string): Package => {
 interface Imports {
   readonly followed: ReadonlyArray<string>;
   readonly hidden: ReadonlyArray<string>;
+  readonly findsCore: boolean;
 }
 
 const importsOf = (path: string, source: string): Imports => {
   const followed: Array<string> = [];
   const hidden: Array<string> = [];
   const known = new Set<number>();
+  const beside: Array<readonly [from: number, to: number]> = [];
   const { program, comments, errors } = parseSync(path, source);
 
   const follow = (from: ESTree.Node | null | undefined): void => {
@@ -143,8 +159,22 @@ const importsOf = (path: string, source: string): Imports => {
         hidden.push("a use of require that is no call");
       }
     },
-    MetaProperty: ({ meta }) => {
-      if (meta.name === "import") {
+    NewExpression: ({ start, end }) => {
+      if (source.slice(start, end) === BESIDE_CORE) {
+        beside.push([start, end]);
+        followed.push("../core.wasm");
+      }
+    },
+    MetaProperty: ({ meta, start }) => {
+      if (beside.some(([from, to]) => from < start && start < to)) {
+        return;
+      }
+
+      if (source.startsWith(FINDS_CORE, start)) {
+        followed.push(CORE_ENTRY);
+      } else if (source.startsWith(FINDS_CHECKER, start)) {
+        followed.push(CHECKER_ENTRY);
+      } else if (meta.name === "import") {
         hidden.push("import.meta");
       }
     },
@@ -158,14 +188,23 @@ const importsOf = (path: string, source: string): Imports => {
     hidden.push("a reference in a comment");
   }
 
-  return { followed, hidden };
+  return { followed, hidden, findsCore: followed.includes(CORE_ENTRY) };
 };
+
+const packageIn = (specifier: string): string => /^(?:@[^/]+\/)?[^/]+/u.exec(specifier)?.[0] ?? "";
+
+const isLinkToNothing = (path: string, to: string): boolean =>
+  lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true &&
+  resolve(realpathSync(dirname(path)), readlinkSync(path)) === to &&
+  lstatSync(to, { throwIfNoEntry: false }) === undefined;
 
 const isFile = (path: string): boolean =>
   statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 
 export interface Shipped {
   readonly reached: ReadonlySet<string>;
+  /** What a page loads: all files behind the entries of the client. */
+  readonly onPage: ReadonlySet<string>;
   readonly problems: ReadonlyArray<string>;
 }
 
@@ -174,6 +213,8 @@ export const followShipped = (folder: string): Shipped => {
   const root = realpathSync(folder);
   const reached = new Set<string>();
   const problems: Array<string> = [];
+  const loads = new Map<string, ReadonlyArray<string>>();
+  const findCore = new Set<string>();
 
   const packages = globSync("**/package.json", {
     cwd: root,
@@ -194,9 +235,27 @@ export const followShipped = (folder: string): Shipped => {
       .filter(({ folder: at }) => path.startsWith(`${at}/`))
       .toSorted((a, b) => b.folder.length - a.folder.length)[0];
 
+  const placeOf = (path: string): string =>
+    relative(root, isFile(path) ? realpathSync(path) : path);
+
+  const entriesOf = (name: string): ReadonlyArray<string> =>
+    shipped
+      .filter((one) => one.name === name)
+      .flatMap(({ folder: at, entries }) =>
+        entries.map((entry) => placeOf(resolve(root, at, entry))),
+      );
+
   const visit = (path: string, trail: ReadonlyArray<string>, from: Package | undefined): void => {
     const steps = [...trail, relative(root, path)];
     const refuse = (why: string): void => void problems.push(`${steps.join(" > ")}: ${why}`);
+
+    const isOfCore = from?.folder === CORE.folder;
+
+    if (isOfCore && isLinkToNothing(path, join(root, CORE.file))) {
+      reached.add(CORE.file);
+
+      return;
+    }
 
     if (!isFile(path)) {
       refuse("is not there");
@@ -209,6 +268,12 @@ export const followShipped = (folder: string): Shipped => {
 
     if (NEVER_SHIPS.test(at) || at.startsWith("..")) {
       refuse("never ships");
+
+      return;
+    }
+
+    if (isOfCore && at === CORE.file) {
+      reached.add(at);
 
       return;
     }
@@ -237,7 +302,20 @@ export const followShipped = (folder: string): Shipped => {
       return;
     }
 
-    const { followed, hidden } = importsOf(at, readFileSync(real, "utf8"));
+    const { followed, hidden, findsCore } = importsOf(at, readFileSync(real, "utf8"));
+
+    loads.set(
+      at,
+      followed.flatMap((specifier) =>
+        /^\.\.?(?:\/|$)/u.test(specifier)
+          ? [placeOf(resolve(dirname(real), specifier))]
+          : entriesOf(packageIn(specifier)),
+      ),
+    );
+
+    if (findsCore) {
+      findCore.add(at);
+    }
 
     for (const what of hidden) {
       refuse(`cannot be followed, it has ${what}`);
@@ -249,12 +327,12 @@ export const followShipped = (folder: string): Shipped => {
         continue;
       }
 
-      if (LOADERS.test(specifier)) {
+      if (LOADERS.test(specifier) && !MAY_LOAD.has(`${at} > ${specifier}`)) {
         refuse(`cannot be followed, ${specifier} loads code by name`);
         continue;
       }
 
-      const name = /^(?:@[^/]+\/)?[^/]+/u.exec(specifier)?.[0] ?? "";
+      const name = packageIn(specifier);
 
       if (kept.has(name)) {
         refuse(`imports ${specifier}, which never ships`);
@@ -287,5 +365,29 @@ export const followShipped = (folder: string): Shipped => {
     }
   }
 
-  return { reached, problems };
+  const onPage = new Set<string>();
+
+  const loadInPage = (at: string, trail: ReadonlyArray<string>): void => {
+    if (onPage.has(at)) {
+      return;
+    }
+
+    const steps = [...trail, at];
+
+    onPage.add(at);
+
+    if (findCore.has(at)) {
+      problems.push(`${steps.join(" > ")}: names core.wasm, and a page loads it`);
+    }
+
+    for (const next of loads.get(at) ?? []) {
+      loadInPage(next, steps);
+    }
+  };
+
+  for (const entry of entriesOf(PAGE)) {
+    loadInPage(entry, [PAGE]);
+  }
+
+  return { reached, onPage, problems };
 };

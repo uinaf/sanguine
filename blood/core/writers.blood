@@ -1,0 +1,121 @@
+/// Who wrote what. A message names each writer by its place in one list: section 1 of the
+/// specification.
+namespace core.writers
+
+/// More than an author takes in a message without its ids.
+const AUTHOR_SIZE: u64 = 24
+
+/// Two are the same only if every part is equal. Somebody who works by hand has run 0 and no person.
+@derive(Eq)
+pub struct Writer { pub id: str, pub run: u64, pub person: str }
+
+/// The writers of one entry or one page, in the order of the first use. The first place is 1.
+pub struct Listing {
+    priv writers: Vec<Writer>
+    /// Indexes into `writers`, in the order of `Writer.cmp`.
+    priv sorted: Vec<u32>
+    /// The place of each writer of one object, or 0 until a field needs it.
+    priv known: Vec<u32>
+}
+
+pub fn Writer.from_schema(author: schema.v1.Author) -> Writer {
+    let id = author.id.clone()
+    match author.agent {
+        .Some(agent) => Writer { id: move id, run: agent.run, person: agent.person_id.clone() }
+        .None => Writer { id: move id, run: 0, person: "" }
+    }
+}
+
+priv fn Writer.to_schema(writer: Writer) -> schema.v1.Author {
+    let agent: Option<schema.v1.Agent> = if writer.run == 0 { .None } else {
+        .Some(schema.v1.Agent { run: writer.run, person_id: writer.person.clone() })
+    }
+    schema.v1.Author { id: writer.id.clone(), agent: move agent }
+}
+
+priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
+    let by_id = writer.id.cmp(other.id)
+    if by_id != .Equal { return by_id }
+    let by_run = writer.run.cmp(other.run)
+    if by_run != .Equal { return by_run }
+    writer.person.cmp(other.person)
+}
+
+/// The core makes the author of an edit from its sender. A person has no run.
+pub fn Writer.from_sender(sender: schema.v1.Sender, run: u64) -> Writer {
+    let id = sender.id.clone()
+    match sender.agent {
+        .Some(agent) => Writer { id: move id, run, person: agent.person_id.clone() }
+        .None => Writer { id: move id, run: 0, person: "" }
+    }
+}
+
+pub fn Listing.new() -> Listing { Listing { writers: [], sorted: [], known: [] } }
+
+/// The place of a writer, or 0 and where the list in order needs him.
+priv fn Listing.find(listing: Listing, writer: Writer) -> (u32, u64) {
+    let low: u64 = 0
+    let high = listing.sorted.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        let at = listing.sorted[middle]
+        match listing.writers[at.to_u64()].cmp(writer) {
+            .Equal => return (at + 1, middle)
+            .Less => { low = middle + 1 }
+            _ => { high = middle }
+        }
+    }
+    (0, low)
+}
+
+/// More than the list grows in a message when this writer is used.
+pub fn Listing.more_for(listing: Listing, writer: Writer) -> u64 {
+    let (place, _) = listing.find(writer)
+    if place != 0 || writer.id == "" { 0 } else { AUTHOR_SIZE + writer.id.len() + writer.person.len() }
+}
+
+/// The place of a writer, who comes on the list with the first use.
+pub fn Listing.place_of(mut listing: Listing, writer: Writer) -> u32 {
+    let (place, low) = listing.find(writer)
+    if place != 0 { return place }
+    let at = listing.writers.len().to_u32()
+    listing.writers.push(writer.clone())
+    let placed = try { listing.sorted.insert_copy(low, at)?; true } catch { std.NotFound {} => false }
+    assert placed
+    at + 1
+}
+
+/// The first place is 1.
+pub fn Listing.at(listing: Listing, place: u32) -> view Writer { listing.writers[place.to_u64() - 1] }
+
+/// Forgets the object before. The next one has so many writers.
+pub fn Listing.next_object(mut listing: Listing, writers: u64) {
+    listing.known.clear()
+    for _ in 0..writers { listing.known.push(0) }
+}
+
+/// The place of a writer, whom the object knows by an index.
+pub fn Listing.place_in_object(mut listing: Listing, index: u64, writer: Writer) -> u32 {
+    if listing.known[index] == 0 {
+        let place = listing.place_of(writer)
+        listing.known[index] = place
+    }
+    listing.known[index]
+}
+
+pub fn Listing.to_schema(listing: Listing) -> Vec<schema.v1.Author> {
+    let authors: Vec<schema.v1.Author> = Vec.with_capacity<schema.v1.Author>(listing.writers.len())
+    for writer in listing.writers {
+        let author = writer.to_schema()
+        authors.push(move author)
+    }
+    authors
+}
+
+pub fn Listing.is_equal(listing: Listing, authors: Vec<schema.v1.Author>) -> bool {
+    if listing.writers.len() != authors.len() { return false }
+    for at in 0..authors.len() {
+        if listing.writers[at] != Writer.from_schema(authors[at]) { return false }
+    }
+    true
+}

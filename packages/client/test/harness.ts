@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { afterEach, expect, vi } from "vite-plus/test";
 import {
   type Answer,
+  type Change,
   type ClientMessage,
   decodeClientMessage,
   encodeServerMessage,
@@ -18,11 +19,13 @@ import { type ClosedTabs, openPage } from "../src/page.ts";
 import {
   type Client,
   type Device,
+  type Difference,
   type Item,
   type Kept,
   type Listener,
   openClient,
   type Tab,
+  type Work,
 } from "../src/client.ts";
 
 export type Line = {
@@ -34,6 +37,8 @@ export type Line = {
   isBroken: boolean;
   state: "open" | "closed";
 };
+
+export const work = (changes: ReadonlyArray<Change>): Work => ({ kind: "changes", changes });
 
 type Shown = Pick<Client, "picture" | "close">;
 
@@ -58,8 +63,12 @@ export type Store = {
   records: Map<string, Kept>;
   locks: Set<string>;
   isFull?: boolean;
+  /** Hears when a page gives its records back. */
+  frees?: () => void;
   /** Each step of a device begins only when this ends. */
-  before?: (name: string, step: "load" | "keep") => Promise<void>;
+  before?: (name: string, step: "load" | "keep" | "take" | "look") => Promise<void>;
+  /** Who has work in a closed tab that this version cannot read. */
+  unreadableOf?: ReadonlySet<string>;
 };
 
 export function newDevice(
@@ -69,23 +78,24 @@ export function newDevice(
 ): TestDevice {
   const { records, locks } = store;
   const events: Array<string> = [];
+  let current = name;
 
-  locks.add(name);
+  locks.add(current);
 
   if (kept !== undefined) {
-    records.set(name, kept);
+    records.set(current, kept);
   }
 
   const device: TestDevice = {
     get kept() {
-      return records.get(name);
+      return records.get(current);
     },
     isFull: false,
     slow: undefined,
     asked: 0,
     events,
     load: async () => {
-      await store.before?.(name, "load");
+      await store.before?.(current, "load");
 
       return device.kept;
     },
@@ -97,8 +107,8 @@ export function newDevice(
       }
 
       await device.slow;
-      await store.before?.(name, "keep");
-      records.set(name, next);
+      await store.before?.(current, "keep");
+      records.set(current, next);
 
       if (closed?.kept !== undefined) {
         records.set(closed.name, closed.kept);
@@ -113,27 +123,67 @@ export function newDevice(
 
       events.push(`kept ${open} and ${ended} unseen`);
     },
+    startAnew: async () => {
+      locks.delete(current);
+      current = `${current} again`;
+      locks.add(current);
+    },
   };
 
   return device;
 }
 
-const closedIn = ({ records, locks }: Store): Array<string> =>
-  [...records.keys()].filter((name) => !locks.has(name));
+const closedIn = ({ records, locks }: Store, person?: string): Array<string> =>
+  [...records].flatMap(([name, kept]) =>
+    !locks.has(name) && (person === undefined || kept.person === person) ? [name] : [],
+  );
 
-export const closedTabsOf = (store: Store): ClosedTabs => ({
-  areWaiting: async () => closedIn(store).length > 0,
-  take: async () => {
-    const [name] = closedIn(store);
+export function closedTabsOf(store: Store): ClosedTabs {
+  const taken: Array<string> = [];
+  let unreadableOf = new Set<string>();
 
-    return name === undefined ? undefined : { name, device: newDevice(undefined, store, name) };
-  },
-});
+  return {
+    areWaiting: async (person) => {
+      await store.before?.("", "look");
+      unreadableOf = new Set(store.unreadableOf);
 
-async function newShown<S extends Shown>(
-  open: (tab: Tab, onChange: () => void) => Promise<S>,
-  device: TestDevice,
-  openCore: Tab["openCore"],
+      return closedIn(store, person).length > 0;
+    },
+    areUnreadable: (person) => unreadableOf.has(person),
+    take: async (person) => {
+      const [name] = closedIn(store, person);
+
+      if (name === undefined) {
+        return undefined;
+      }
+
+      store.locks.add(name);
+      taken.push(name);
+      await store.before?.(name, "take");
+
+      return {
+        name,
+        device: newDevice(undefined, store, name),
+        free: async () => {
+          store.locks.delete(name);
+        },
+      };
+    },
+    free: async (written) => {
+      await written;
+      store.frees?.();
+
+      for (const name of taken) {
+        store.locks.delete(name);
+      }
+    },
+  };
+}
+
+/** A tab with nothing on it yet, and the server at the other end of its lines. */
+export function newWires(
+  device: TestDevice = newDevice(),
+  openCore: Tab["openCore"] = newCore,
   random = () => 0.5,
 ) {
   const clock = newClock();
@@ -201,16 +251,6 @@ async function newShown<S extends Shown>(
     },
   };
 
-  const watchers: Array<() => void> = [];
-
-  const client = await open(tab, () => {
-    for (const watcher of watchers) {
-      watcher();
-    }
-  });
-
-  clients.push(client);
-
   const line = async (index: number): Promise<Line> => {
     await vi.waitFor(() => {
       if ((lines[index]?.said.length ?? 0) === 0) {
@@ -227,9 +267,29 @@ async function newShown<S extends Shown>(
     return found;
   };
 
+  return { tab, clock, device, lines, line, network, problems };
+}
+
+async function newShown<S extends Shown>(
+  open: (tab: Tab, onChange: (difference: Difference) => void) => Promise<S>,
+  device: TestDevice,
+  openCore: Tab["openCore"],
+  random?: Tab["random"],
+) {
+  const { tab, ...wires } = newWires(device, openCore, random);
+  const watchers: Array<(difference: Difference) => void> = [];
+
+  const client = await open(tab, (difference) => {
+    for (const watcher of watchers) {
+      watcher(difference);
+    }
+  });
+
+  clients.push(client);
+
   return {
-    ...{ client, clock, device, lines, line, network, problems, watchers },
-    shows: () => Object.fromEntries(client.picture().objects.map(plainFields)),
+    ...{ ...wires, client, watchers },
+    shows: () => Object.fromEntries([...client.picture().objects.values()].map(plainFields)),
   };
 }
 
@@ -254,9 +314,10 @@ export const welcome = (
   position = 0,
   clientId = "A",
   historyId = "history",
+  person = "ann",
 ): ServerMessageKind => ({
   case: "welcome",
-  value: { you: { id: "ann" }, clientId, historyId, position },
+  value: { you: { id: person }, clientId, historyId, position },
 });
 
 export const answer = (editNumber: number, outcome: Answer["outcome"]): ServerMessageKind => ({
@@ -302,9 +363,11 @@ export function digestIn({ said }: Line): Uint8Array {
   return sent.value.digest;
 }
 
-const numberOf = ({ key }: Item): number => Number(key.split("/")[1]);
+export const numberIn = (key: string): number => Number(key.split("/")[1]);
 
-/** What the list says of one edit, without its content. */
+const numberOf = ({ key }: Item): number => numberIn(key);
+
+/** What the list says of one edit, without its content. `isFromBefore` is there when it is true. */
 export function edit({ picture }: Shown, number: number) {
   const item = picture().list.find((each) => numberOf(each) === number);
 
@@ -312,10 +375,34 @@ export function edit({ picture }: Shown, number: number) {
     return undefined;
   }
 
-  const { key: _, changes: __, ...how } = item;
+  const { key: _, work: __, isFromBefore, ...how } = { isFromBefore: false, ...item };
 
-  return how.state === "waiting" ? { state: how.step === "kept" ? "open" : how.step } : how;
+  if (how.state === "waiting") {
+    return { state: how.step === "kept" ? "open" : how.step };
+  }
+
+  return isFromBefore ? { ...how, isFromBefore } : how;
 }
+
+/** Who a tab says that it is, on this line. */
+export const clientOn = ({ said }: Line): string | undefined =>
+  said[0]?.kind.case === "hello" ? said[0].kind.value.clientId : undefined;
+
+/** The newest line on which this client said hello. */
+export const lineOf = (
+  { lines }: { lines: ReadonlyArray<Line> },
+  clientId: string,
+  after = 0,
+): Promise<Line> =>
+  vi.waitFor(() => {
+    const line = lines.slice(after).findLast((each) => clientOn(each) === clientId);
+
+    if (line === undefined) {
+      throw new Error(`${clientId} did not say hello`);
+    }
+
+    return line;
+  });
 
 /** The edits of the list that nothing more happens to without the person. */
 export const unseen = ({ picture }: Shown): Array<Item> =>
@@ -349,7 +436,10 @@ export const listOf = ({ client }: { client: Pick<Shown, "picture"> }): Array<st
   client.picture().list.map(({ key, state }) => `${key} ${state}`);
 
 /** The list as the page saw it each time that it heard of a change. */
-export function sightsOf(tab: { client: Shown; watchers: Array<() => void> }): Array<string> {
+export function sightsOf(tab: {
+  client: Shown;
+  watchers: Array<(difference: Difference) => void>;
+}): Array<string> {
   const sights: Array<string> = [];
 
   tab.watchers.push(() => {

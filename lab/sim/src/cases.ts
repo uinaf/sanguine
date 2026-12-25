@@ -9,6 +9,8 @@ import {
   effects,
   moments,
   pageMoments,
+  questionTroubles,
+  runActs,
   strikesAt,
   tampers,
   troubles,
@@ -55,11 +57,16 @@ const rooms: Cases<ReturnType<Rooms["state"]> | "down"> = {
 
 const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   ...{ noChanges: "often", objectDeleted: "often", objectExists: "often", objectMissing: "often" },
-  ...{ fieldTwice: "often", trapped: "often", unavailable: "often", tooLarge: "often" },
+  ...{ fieldTwice: "often", trapped: "often", tooLarge: "often" },
   numberReused: "often",
+  unavailable: { never: "the server sends the same batch again" },
   canvasFull: { never: "a story has five cards. The tests of the core fill a canvas" },
   objectTooLarge: { never: "a story has small cards. The tests of the core have large ones" },
   editTooLarge: { never: "a story has small edits. The tests of the core have large ones" },
+  changed: "often",
+  runEnded: "often",
+  runMissing: { never: "a page asks only for a run that it shows. The tests of the core do" },
+  fieldsOnly: "often",
   unknownKind: { never: "the page and the server have the same version" },
 };
 
@@ -73,6 +80,7 @@ const answers: Cases<string> = {
   ...{ "answer late: fenced": "rare", "answer lost: fenced": "rare" },
   "answer: fenced": { never: "it needs a second server that lives (#38)" },
   "answer: conflict": { never: "it needs a second server that lives (#38)" },
+  ...allOften(["question: held", "question: lost"]),
 };
 
 const others: Cases<string> = allOften([
@@ -87,6 +95,11 @@ const others: Cases<string> = allOften([
   ],
   ...["two rooms open in one server", "room ended beside another", "server closed with two rooms"],
   "author stored from two devices",
+  ...runActs.map((how) => `asked to ${how} a run`),
+  ...["agent crashed after its start", "no run to change"],
+  ...["answer undone", "done by somebody else", "a second click on a run"],
+  ...["undo has to wait: saving first", "undo has to wait: no connection"],
+  "refused again on one connection",
   ...["message of a silent server", "page left with a silent server"],
   ...["server died after it closed", "tab closed for good", "tab closed for good with open edits"],
   ...["device went back", "device went back to older numbers"],
@@ -124,7 +137,7 @@ const oneServer: Cases<string> = {
   ...allOften(cuts.map((how) => `cut ${how}`)),
   ...allOften(tampers.flatMap((how) => [`message ${how} up`, `message ${how} down`])),
   ...allOften(moments.map((when) => `killed ${when}`)),
-  ...allOften(troubles.map((how) => `journal: ${how}`)),
+  ...allOften([...troubles, ...questionTroubles].map((how) => `journal: ${how}`)),
   ...allOften(moments.map((when) => `stopped ${when}`)),
   ...allOf(onPages(pairs), "often"),
   ...allOf(onPages(triples), "rare"),

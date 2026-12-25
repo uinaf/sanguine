@@ -1,7 +1,9 @@
 import { valueSize } from "./document.ts";
 import { signatureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
-import type { Change, Field, Proposal, Value } from "./messages.ts";
+import type { Change, Edit, Field, Proposal, Value } from "./messages.ts";
+import { openModel } from "./model.ts";
+import { entriesOf, Run } from "./run.ts";
 import type { Op } from "./run.ts";
 import { valueOf } from "./values.ts";
 
@@ -13,10 +15,10 @@ export interface Shrunk {
   readonly trouble: Error | null;
 }
 
-export type Check = (ops: ReadonlyArray<Op>) => Failure | null;
+export type Check = (ops: ReadonlyArray<Op>) => Promise<Failure | null>;
 
 /** Removes and simplifies as long as the failure keeps its signature. */
-export const shrink = (
+export const shrink = async (
   ops: ReadonlyArray<Op>,
   first: Failure,
   check: Check,
@@ -29,22 +31,23 @@ export const shrink = (
     passes?: ReadonlyArray<Pass>;
     signature?: (failure: Failure) => string;
   } = {},
-): Shrunk => {
+): Promise<Shrunk> => {
   const wanted = signature(first);
   let best = { ops: ops.slice(0, first.step + 1), failure: first };
   let trouble: Error | null = null;
   let left = work;
 
-  const next = (pass: Pass, at: number): "end" | "same" | "shorter" => {
+  const next = async (pass: Pass, at: number): Promise<"end" | "same" | "shorter"> => {
     try {
-      const candidate = pass(best.ops, at);
+      const wantedOps = pass(best.ops, at);
 
-      if (!candidate) {
+      if (!wantedOps) {
         return "end";
       }
 
+      const candidate = withSameRuns(best.ops, wantedOps);
       left -= workOf(candidate);
-      const failure = check(candidate);
+      const failure = await check(candidate);
 
       if (!failure || signature(failure) !== wanted) {
         return "same";
@@ -70,7 +73,7 @@ export const shrink = (
       let at = 0;
 
       while (left > 0) {
-        const result = next(pass, at);
+        const result = await next(pass, at);
 
         if (result === "end") {
           break;
@@ -156,9 +159,16 @@ const eachProposal = (simpler: (proposal: Proposal) => ReadonlyArray<Proposal>):
 const proposalsOf = (ops: ReadonlyArray<Op>): ReadonlyArray<Proposal> =>
   ops.flatMap((op) => ("proposals" in op ? op.proposals : []));
 
+const withoutTime = (op: Extract<Op, { tag: "decide" | "load" }>): ReadonlyArray<Op> =>
+  op.savedAt === undefined ? [] : [{ ...op, savedAt: undefined }];
+
 const simplerOps = (op: Op): ReadonlyArray<Op> => {
   switch (op.tag) {
     case "decide":
+      return [
+        ...withoutTime(op),
+        ...without(op.proposals).map((proposals) => ({ ...op, proposals })),
+      ];
     case "preview":
       return without(op.proposals).map((proposals) => ({ ...op, proposals }));
     case "load": {
@@ -167,6 +177,7 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
       return [
         ...(op.damage === "none" ? [] : [{ ...op, damage: "none" as const }]),
         ...(op.afterOff === 0 ? [] : [{ ...op, afterOff: 0 }]),
+        ...withoutTime(op),
         ...fewer,
       ];
     }
@@ -190,8 +201,26 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
         ...(op.isLost ? [{ ...op, isLost: false }] : []),
         ...(op.after === "own" ? [] : [{ ...op, after: "own" as const }]),
       ];
+    case "open": {
+      const { cut, ...whole } = op;
+
+      return [
+        ...(cut ? [whole] : []),
+        ...(op.misfit === "none" ? [] : [{ ...op, misfit: "none" as const }]),
+        ...(op.after === 0 ? [] : [{ ...op, after: 0 }]),
+        ...(op.landed ? [{ ...op, landed: false }] : []),
+      ];
+    }
+
+    case "check":
+      return [
+        ...(op.wrong.tag === "nothing" ? [] : [{ ...op, wrong: { tag: "nothing" as const } }]),
+        ...(op.by === "itself" ? [] : [{ ...op, by: "itself" as const }]),
+      ];
     case "strange":
     case "read":
+    case "part":
+    case "late_part":
       return [];
     case "interrupt":
       return [op.by];
@@ -240,10 +269,11 @@ const simplerFields = (field: Field): ReadonlyArray<Field> => [
   ...simplerValues(field.value).map((value) => ({ ...field, value })),
 ];
 
-const simplerChanges = ({ kind }: Change): ReadonlyArray<Change> => {
+const simplerChanges = ({ kind, ...rest }: Change): ReadonlyArray<Change> => {
   if (kind.case === "setField") {
     return simplerFields(kind.value.field).map((field) => ({
       kind: { case: "setField", value: { ...kind.value, field } },
+      ...rest,
     }));
   }
 
@@ -261,7 +291,7 @@ const simplerChanges = ({ kind }: Change): ReadonlyArray<Change> => {
   return [
     ...(type === "t" ? [] : [{ ...kind.value, type: "t" }]),
     ...simpler.map((next) => ({ ...kind.value, fields: next })),
-  ].map((value) => ({ kind: { case: "create", value } }));
+  ].map((value) => ({ kind: { case: "create", value }, ...rest }));
 };
 
 const withChanges = (proposal: Proposal, changes: ReadonlyArray<Change>): Proposal => ({
@@ -309,7 +339,7 @@ const renameClient: Rename = (proposal, from, clientId) =>
     : proposal;
 
 const renameAuthor: Rename = (proposal, from, id) =>
-  proposal.author.id === from ? { ...proposal, author: { id } } : proposal;
+  proposal.sender.id === from ? { ...proposal, sender: { ...proposal.sender, id } } : proposal;
 
 const renameIn = (change: Change, from: string, objectId: string): Change => {
   const { kind } = change;
@@ -382,6 +412,102 @@ const mapProposals = (
 ): ReadonlyArray<Op> =>
   ops.map((op) => ("proposals" in op ? { ...op, proposals: op.proposals.map(change) } : op));
 
+const runsIn = ({ run, request }: Edit): ReadonlyArray<number> => {
+  const kind = request?.kind;
+  const target = kind?.case === "endRun" || kind?.case === "undoRun" ? [kind.value.run] : [];
+
+  return [run, ...target].filter((number) => number !== 0);
+};
+
+const startsIn = (ops: ReadonlyArray<Op>): ReadonlyMap<number, string> => {
+  const run = new Run(openModel());
+  const starts = new Map<number, string>();
+
+  for (const op of ops) {
+    const { fresh, inputs } = run.plan(op, openModel());
+
+    if (fresh) {
+      run.restart(openModel());
+    }
+
+    for (const sent of inputs) {
+      const from = run.log.length;
+      const { fault } = run.send(sent).output;
+
+      if (fault !== null) {
+        continue;
+      }
+
+      const next = [...run.log.slice(from), ...run.open];
+
+      for (const [at, { kind }] of entriesOf(next).entries()) {
+        if (kind.case === "runStarted") {
+          const start = JSON.stringify([kind.value.clientId, kind.value.number]);
+          starts.set(from + at + 1, start);
+        }
+      }
+    }
+  }
+
+  return starts;
+};
+
+const moveRuns = (edit: Edit, to: (run: number) => number): Edit => {
+  const { request } = edit;
+  const next = { ...edit, run: to(edit.run) };
+
+  if (request?.kind.case === "endRun") {
+    const value = { ...request.kind.value, run: to(request.kind.value.run) };
+
+    return { ...next, request: { ...request, kind: { case: "endRun", value } } };
+  }
+
+  if (request?.kind.case === "undoRun") {
+    const value = { ...request.kind.value, run: to(request.kind.value.run) };
+
+    return { ...next, request: { ...request, kind: { case: "undoRun", value } } };
+  }
+
+  return next;
+};
+
+const withSameRuns = (before: ReadonlyArray<Op>, after: ReadonlyArray<Op>): ReadonlyArray<Op> => {
+  if (!proposalsOf(after).some(({ edit }) => runsIn(edit).length > 0)) {
+    return after;
+  }
+
+  const old = startsIn(before);
+  const places = new Map([...startsIn(after)].map(([place, start]) => [start, place]));
+  const to = (run: number): number => places.get(old.get(run) ?? "") ?? run;
+
+  return mapProposals(after, (proposal) => ({ ...proposal, edit: moveRuns(proposal.edit, to) }));
+};
+
+const byHand = ({ sender, edit, ...rest }: Proposal): ReadonlyArray<Proposal> =>
+  sender.agent && edit.request?.kind.case !== "startRun"
+    ? [{ ...rest, sender: { id: sender.id }, edit: { ...edit, run: 0 } }]
+    : [];
+
+const simplerRequests = (proposal: Proposal): ReadonlyArray<Proposal> => {
+  const { request, ...edit } = proposal.edit;
+
+  if (!request) {
+    return [];
+  }
+
+  const { kind } = request;
+
+  const isSimple =
+    kind.case !== "startRun" || (kind.value.name === "a" && !kind.value.plannedObjects);
+
+  const simple = { kind: { case: "startRun", value: { name: "a", plannedObjects: 0 } } } as const;
+
+  return [
+    ...(edit.changes.length > 0 ? [{ ...proposal, edit }] : []),
+    ...(isSimple ? [] : [{ ...proposal, edit: { ...edit, request: simple } }]),
+  ];
+};
+
 const withoutQuestions: Pass = (ops, at) => {
   const inputs = ops.filter(({ tag }) => tag !== "changes");
 
@@ -397,11 +523,18 @@ const allPasses: ReadonlyArray<Pass> = [
   eachOp(simplerOps),
   eachProposal(simplerEdits),
   renamed(({ edit }) => [edit.clientId], renameClient, ["A", "B", "C"]),
-  renamed(({ author }) => [author.id], renameAuthor, ["ann", "bot"]),
+  renamed(({ sender }) => [sender.id], renameAuthor, ["ann", "bot"]),
   renamed(objectIdsOf, renameObject, ["card", "note", "box"]),
   renumbered,
+  eachProposal(byHand),
+  eachProposal(simplerRequests),
   eachProposal((proposal) =>
     proposal.oldestOpenEdit === 1 ? [] : [{ ...proposal, oldestOpenEdit: 1 }],
+  ),
+  eachProposal(({ sender, edit, ...rest }) =>
+    sender.agent || edit.countsIn === ""
+      ? []
+      : [{ ...rest, sender, seenCountsTo: 0, edit: { ...edit, countsIn: "" } }],
   ),
   redigested,
 ];

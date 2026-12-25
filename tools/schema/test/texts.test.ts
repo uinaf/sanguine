@@ -5,6 +5,7 @@ import {
   encodeEditContent,
   maxBytes,
 } from "../../../proto/gen/v1.ts";
+import { encode, Writer } from "../../../proto/ts/wire.ts";
 import { inOtherLibrary } from "./schema.ts";
 import { refusalOf } from "./values.ts";
 
@@ -16,7 +17,10 @@ const editOf = (texts: ReadonlyArray<string>): EditContent => ({
       case: "setField",
       value: { objectId: "o", field: { name: "n", value: { kind: { case: "text", value } } } },
     },
+    seenUpTo: 0,
   })),
+  run: 0,
+  countsIn: "",
 });
 
 const inOther = (texts: ReadonlyArray<string>): Buffer => {
@@ -107,4 +111,115 @@ test("long texts fill a message to its limit and not one byte more", () => {
     reason: "message_too_large",
     field: "EditContent",
   });
+});
+
+type SetText = { readonly objectId: string; readonly name: string; readonly text: string };
+
+const bytesOf = (sets: ReadonlyArray<SetText>): Buffer => {
+  const type = inOtherLibrary("EditContent");
+
+  const changes = sets.map(({ objectId, name, text }) => ({
+    setField: { objectId, field: { name, value: { text } } },
+  }));
+
+  return Buffer.from(type.encode({ changes }).finish());
+};
+
+const written = (sets: ReadonlyArray<SetText>) =>
+  encodeEditContent({
+    changes: sets.map(({ objectId, name, text }) => ({
+      kind: {
+        case: "setField",
+        value: { objectId, field: { name, value: { kind: { case: "text", value: text } } } },
+      },
+      seenUpTo: 0,
+    })),
+    run: 0,
+    countsIn: "",
+  });
+
+const filler = (length: number): SetText => ({
+  objectId: "o",
+  name: "n",
+  text: "x".repeat(length),
+});
+
+const upToTheLimit = (first: Partial<SetText>): ReadonlyArray<SetText> => {
+  const sets = [{ ...filler(1), ...first }];
+
+  while (bytesOf(sets).length < maxBytes.editContent - 61_000) {
+    sets.push(filler(40_000));
+  }
+
+  const left = maxBytes.editContent - bytesOf([...sets, filler(20_000)]).length;
+
+  return [...sets, filler(20_000 + left)];
+};
+
+for (const text of ["Straße und Öl", "Мы вместе. ".repeat(40), "a漢 é🩸".repeat(3000)]) {
+  test(`a text of ${text.length} characters at the limit of the message keeps its bytes`, () => {
+    const sets = upToTheLimit({ text });
+    const result = written(sets);
+
+    expect(bytesOf(sets).length).toBe(maxBytes.editContent);
+    expect(result.ok && bytesOf(sets).equals(result.bytes)).toBe(true);
+  });
+}
+
+const tooLong = [
+  { field: "Value.text", first: { text: `${"é".repeat(MOST_BYTES / 2)}x` } },
+  { field: "Field.name", first: { name: `${"é".repeat(32)}x` } },
+  { field: "SetField.objectId", first: { objectId: `${"é".repeat(32)}x` } },
+];
+
+for (const { field, first } of tooLong) {
+  test(`at the limit of the message, one byte too many is still refused: ${field}`, () => {
+    expect(refusalOf(written(upToTheLimit(first)))).toEqual({ reason: "too_long", field });
+  });
+}
+
+const withHalf = [
+  { field: "Value.text", first: { text: `${"é".repeat(30)}\ud800` } },
+  { field: "Field.name", first: { name: `${"é".repeat(30)}\ud800` } },
+  { field: "SetField.objectId", first: { objectId: `${"é".repeat(30)}\ud800` } },
+];
+
+for (const { field, first } of withHalf) {
+  test(`at the limit of the message, half of a pair is still refused: ${field}`, () => {
+    expect(refusalOf(written(upToTheLimit(first)))).toEqual({ reason: "bad_text", field });
+  });
+}
+
+test("a text that is too long and has half of a pair is refused as too long", () => {
+  const text = `\ud800${"x".repeat(MOST_BYTES)}`;
+
+  expect(refusalOf(encodeEditContent(editOf([text])))).toEqual({
+    reason: "too_long",
+    field: "Value.text",
+  });
+});
+
+test("a text takes a buffer of three bytes for each of its characters and no more", () => {
+  const writer = new Writer();
+  writer.reset(16 * MOST_BYTES, "Test");
+  writer.text(10, "x".repeat(MOST_BYTES), 0, MOST_BYTES, "Test.text");
+
+  expect(writer.data.length).toBeLessThanOrEqual(3 * MOST_BYTES);
+});
+
+test("the buffer of a large message is not kept for the next one", () => {
+  const sizeAfter = (length: number): number => {
+    let size = 0;
+    encode("x".repeat(length), 16 * MOST_BYTES, "Test", (writer, text) => {
+      writer.text(10, text, 0, MOST_BYTES, "Test.text");
+    });
+    encode("", MOST_BYTES, "Test", (writer) => {
+      size = writer.data.length;
+    });
+
+    return size;
+  };
+
+  expect(sizeAfter(10_000)).toBeGreaterThan(10_000);
+  expect(sizeAfter(MOST_BYTES)).toBeLessThanOrEqual(MOST_BYTES);
 });

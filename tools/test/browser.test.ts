@@ -1,10 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
+import { bloodSource, sourceFolder } from "../blood-source.ts";
 import { toolFolder, tools } from "../toolchain.ts";
 
 const source = join(import.meta.dirname, "../..");
@@ -13,13 +24,14 @@ let root = "";
 
 const standIn = `
 import { readFileSync } from "node:fs";
-export const chromium = {
+const type = {
   launch: async () => {
     const state = readFileSync(new URL("./state", import.meta.url), "utf8");
     if (state.startsWith("error")) throw new Error(state);
     return { version: () => state, close: async () => {} };
   },
 };
+export const [chromium, firefox, webkit] = [type, type, type];
 `;
 
 const cli = `
@@ -40,10 +52,12 @@ async function setBrowser(state: string): Promise<void> {
   await writeFile(join(root, "node_modules/playwright/state"), state);
 }
 
-function start(script: string, env: Record<string, string> = {}) {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [join(root, "tools", script)], {
+function start(script: string, env: Record<string, string> = {}, ...args: Array<string>) {
+  const program = join(root, "tools", script);
+
+  const { status, stdout, stderr } = spawnSync(process.execPath, [program, ...args], {
     encoding: "utf8",
-    env: { ...process.env, ...env },
+    env: { ...process.env, SANGUINE_BROWSER: "chromium", ...env },
   });
 
   return { code: status, output: stdout + stderr };
@@ -78,9 +92,14 @@ beforeEach(async () => {
       browsers: [
         { name: "chromium", browserVersion: "1.0" },
         { name: "chromium-headless-shell", browserVersion: pinned },
+        { name: "firefox", browserVersion: pinned },
       ],
     }),
   );
+
+  for (const folder of Object.keys(bloodSource.folders)) {
+    await mkdir(join(sourceFolder(root), folder), { recursive: true });
+  }
 
   for (const tool of Object.values(tools)) {
     for (const { path, reports } of tool.programs) {
@@ -120,6 +139,52 @@ test.each([
   expect(start("doctor.ts").code).toBe(0);
 });
 
+test("a test whose browser is missing says the same as the doctor", async () => {
+  await setBrowser("error: Executable doesn't exist at /x. Run: npx playwright install");
+  await writeFile(
+    join(root, "tools/one-test.ts"),
+    'import { launchBrowser } from "./launch.ts"; await launchBrowser().catch((error) => console.log(error.message));',
+  );
+  expect(start("one-test.ts").output).toBe("chromium: it does not start. Run: pnpm run setup\n");
+});
+
+test("what builds the core installs no browser and none of the tools for tests", async () => {
+  await setBrowser("error: Executable doesn't exist at /x");
+  await rm(toolFolder(root, tools.postgres), { recursive: true });
+
+  const old = `${toolFolder(root, tools.blood)}-old`;
+
+  await mkdir(old);
+  expect(start("setup.ts", {}, "--build")).toEqual({ code: 0, output: "" });
+  await expect(access(old), "the old Blood").rejects.toThrow("ENOENT");
+  expect(await installs()).toBe("");
+  expect(start("setup.ts", {}, "--bild")).toMatchObject({
+    code: 2,
+    output: expect.stringContaining("--bild is unknown"),
+  });
+});
+
+test("another browser is installed only when somebody asks for it", async () => {
+  const env = { SANGUINE_BROWSER: "firefox" };
+
+  await setBrowser("148.0");
+  expect(start("doctor.ts", env)).toMatchObject({
+    code: 1,
+    output: expect.stringContaining(`WRONG  firefox: it is version 148.0, need ${pinned}`),
+  });
+  expect(start("setup.ts", env).code).toBe(0);
+  expect(await installs()).toBe("install --force firefox\n");
+});
+
+test("a browser that no test knows is refused by name", async () => {
+  expect(start("doctor.ts", { SANGUINE_BROWSER: "netscape" })).toMatchObject({
+    code: 2,
+    output: expect.stringContaining(
+      'SANGUINE_BROWSER is "netscape". It can be chromium, firefox, webkit',
+    ),
+  });
+});
+
 test("a missing system package has its own advice and starts no download", async () => {
   await setBrowser("error: x: error while loading shared libraries: libnspr4.so: cannot open");
 
@@ -146,5 +211,5 @@ test("setup shows why the browser could not be installed", async () => {
 
   expect(code).toBe(2);
   expect(output).toContain("no space left on the disk");
-  expect(output).toContain("could not install Chromium");
+  expect(output).toContain("could not install chromium");
 });

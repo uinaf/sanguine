@@ -3,7 +3,7 @@ import { type Edit as Asked, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, hex, keyOf, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
-import { say } from "./canvas.ts";
+import { sayTask } from "./canvas.ts";
 import type { Stage } from "./stage.ts";
 import { nameOf } from "./story.ts";
 
@@ -16,6 +16,8 @@ type Known = {
   records: Records;
   held: ReadonlyMap<Edit, Held>;
   readonly mine: Map<string, Edit>;
+  readUpTo: number;
+  readonly answered: Set<Edit>;
 };
 
 export type Devices = {
@@ -48,19 +50,22 @@ const saidOfKept = (how: Problem): Said =>
     ? { state: how.state, reason: nameOfReason(how.reason) }
     : { state: how.state };
 
-const isSame = (edit: Edit, { changes, digest }: Asked): boolean =>
-  say(edit.changes) === say(changes) && edit.digest === hex(digest);
+const isSame = ({ task, digest }: Edit, held: Asked): boolean =>
+  sayTask(task) === sayTask(held) && digest === hex(held.digest);
 
 export const lineOf = (edit: Edit | undefined): ReadonlyArray<Edit> =>
   edit === undefined ? [] : [edit, ...lineOf(edit.replaces)];
 
 export function watchDevices({ fail }: Stage, books: Books): Devices {
-  const { edits, entries, editsOf, placeOf, who } = books;
+  const { edits, entries, editsOf, placeOf, donePlacesOf, who } = books;
   const devices = new Map<number, Known>();
   const sharers = new Map<string, Set<string>>();
 
   const of = (tab: number): Known => {
-    const known = devices.get(tab) ?? { records: new Map(), held: new Map(), mine: new Map() };
+    const known = devices.get(tab) ?? {
+      ...{ records: new Map(), held: new Map(), mine: new Map() },
+      ...{ readUpTo: 0, answered: new Set() },
+    };
 
     devices.set(tab, known);
 
@@ -119,7 +124,7 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
         if (edit === undefined) {
           fail(
             "the device holds another edit",
-            `the device of ${nameOf(tab)} holds "${say(each.changes)}" as number ${each.number}`,
+            `the device of ${nameOf(tab)} holds "${sayTask(each)}" as number ${each.number}`,
             { tab, about: `number ${each.number}` },
           );
         } else if (held.has(edit)) {
@@ -158,7 +163,9 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
         before.has(edit) &&
         edit.state !== "gone" &&
         edit.choice === undefined &&
-        !edit.isKnownSaved
+        !edit.isKnownSaved &&
+        !device.answered.has(edit) &&
+        !donePlacesOf(edit).some((place) => place <= device.readUpTo)
       ) {
         fail(
           "the device lost an edit",
@@ -175,7 +182,7 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
       .slice(0, position)
       .some(
         ({ entry }) =>
-          entry.clientId === client && entry.editNumber === number && hex(entry.digest) !== digest,
+          entry.clientId === client && entry.number === number && hex(entry.digest) !== digest,
       );
 
   const saidOf = (tab: number, edit: Edit): Said | undefined => {

@@ -1,0 +1,69 @@
+# @sanguine.build/server
+
+Runs canvases on your own computer: one process, one file, and one port for each person. For trying things out and for the starter, and not for the internet.
+
+**Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)).
+
+```ts
+import { startLocalServer } from "@sanguine.build/server";
+import { createServer } from "vite";
+import { Plan } from "./plan.ts";
+
+await startLocalServer({
+  canvases: [Plan],
+  page: (server) =>
+    createServer({ appType: "mpa", server: { middlewareMode: true, ws: { server } } }),
+});
+```
+
+- **`page` answers everything that does not begin with `/sanguine/`.** It gets a server that hands it only the WebSockets for the page. Without that, Vite opens a second port, on all addresses of your computer. Without `appType: "mpa"`, Vite answers a missing file with your page.
+- **The canvas `plan` is at `/sanguine/canvas/plan`,** as a WebSocket. The name is written with `encodeURIComponent`.
+- **`port` is 4000, and `file` is `.sanguine/canvas.db`,** when you name no other. Put `.sanguine/` in your `.gitignore`.
+- **Ctrl+C stops it.** Pages keep what is not saved yet and send it to the next server. A second Ctrl+C ends it at once, and what is saved stays too.
+- **`/inside` is for our own packages.** It has `openLocalServer`, which prints nothing, handles no signals and can save in Postgres instead of a file, `Refusal` for what the person can put right, and the words that the command prints.
+- **`/agents` is for a host of our own that is not this server.** It runs agents beside a room, with their tabs, and loads neither `ws` nor the HTTP server or SQLite of Node.
+
+## Agents
+
+```ts
+const planner = defineAgent(Plan, {
+  name: "Planner",
+  task: "Move every task one week later",
+  run: async (canvas, stopped) => {
+    for (const task of canvas.list(Task)) {
+      stopped.throwIfAborted();
+      await canvas.edit(Task.update(task, { week: task.week + 1 }));
+    }
+  },
+});
+
+await startLocalServer({ canvases: [Plan], agents: [planner] });
+```
+
+- **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has `name`, `task`, `canvas`, `isWorking` and `run` of each agent, for your buttons and for a page that was loaded again. `run` is the number of the run that it works on, or `null`. A run that is open and that no agent has there was cut off, by a crash for example. It lists the agents of all canvases, so show only those of yours. After a crash, no agent goes on by itself.
+- **It works in this process, on the same canvas as the pages.** Its edits carry its name, and `you` as the person behind it. The command prints how it ended, what was refused and what it returned.
+- **Let the person start it only when `saveState().waiting` is 0.** Otherwise the agent does not see the newest edits of that page.
+- **An agent cannot overwrite what it has not seen.** When somebody else has changed a field after the agent read the node, `edit` refuses with the code `changed`. Read the node again with `get`, and make a new edit from it.
+- **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
+- **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, `failed` after an error, or `stopped` after Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
+- **A person stops or undoes a run on the page,** and the server needs no call for it. `stopped` ends then too, and `edit` fails from then on. After two seconds the agent counts as ended, also when it does not listen, so the person can ask again.
+- **An undo puts back every field that the run changed and nobody changed later.** A run that made or removed a node cannot be undone yet ([#46](https://github.com/uinaf/sanguine/issues/46)).
+
+## Who can come in
+
+**There is no login. Everybody who opens the page is one person, `you`.** To try things out as several people, name them:
+
+```ts
+await startLocalServer({ canvases: [Plan], people: [{ name: "Ada" }, { name: "Ben" }] });
+```
+
+- **Each person has a port:** Ada 4000, Ben 4001. Open both pages in one browser. If one port is taken, the server does not start.
+- **The name is the author of what this person changes.** An agent works for the person whose page asked for it. While it works for Ada, Ben cannot start it.
+- **The names protect nothing.** Everybody at this computer can open every page.
+- **You can change the names and their order.** The browser keeps the unsaved edits of whoever had the port before. It does not show or send them, until that person has the port again.
+
+The server listens only on `127.0.0.1` and `::1`. It answers only when the browser asks for `localhost` or one of these two addresses, and it takes a WebSocket only from a page of its own, for a canvas and for Vite. Do not put a proxy or a tunnel in front of it.
+
+## The file
+
+**Only one server can have a file open.** A second one is refused with a sentence. While the server runs, other programs such as `sqlite3` cannot read the file either.

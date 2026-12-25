@@ -4,7 +4,6 @@ import { join, relative } from "node:path";
 import {
   array,
   type InferOutput,
-  number,
   object,
   optional,
   parse,
@@ -14,16 +13,12 @@ import {
 } from "valibot";
 
 import { exit } from "../../tools/exit.ts";
-import { onePath } from "./one-path.ts";
 import { Result } from "./result.ts";
 import { type Finished, run } from "./run.ts";
-import { onlyDifferent, type Values } from "./values.ts";
 
 const Failure = object({
   name: string(),
   message: string(),
-  expected: optional(string()),
-  actual: optional(string()),
   code: optional(unknown()),
   thrownIn: optional(string()),
 });
@@ -36,10 +31,6 @@ const Report = object({
       file: string(),
       name: string(),
       state: string(),
-      meta: object({
-        failedAssertion: optional(number()),
-        order: optional(picklist(["in turn", "at once", "unknown", "unknown runner"])),
-      }),
       errors: array(Failure),
     }),
   ),
@@ -51,89 +42,27 @@ export type Check =
 
 export type Outcome =
   | { tag: "passed" }
-  | { tag: "refuted"; values: Values; from: string }
+  | { tag: "refuted"; why: string; from: string }
   | { tag: "broke"; why: string }
-  | { tag: "could not run"; why: string; from: string }
   | { tag: "too slow"; why: string };
 
 export type Copy = { root: string; env: NodeJS.ProcessEnv };
-
-const noProof = {
-  "at once":
-    "assertions of this test run at once, so nobody knows which one fails first. Collect the results first, then expect them one after the other in the test",
-  unknown:
-    "the stack of an assertion does not lead back to the test, so nothing proves when it ran. Await each helper at once, and expect nothing in a timer or an event. If the first await of the test has nothing to wait for, write await expect(promise).resolves",
-  "unknown runner":
-    "the guard does not find the test runner of Vitest in the stack, so it has no proof for any test. A new version may have renamed the module: see lab/guard/order.ts",
-};
 
 function broke(why: string): Outcome {
   return { tag: "broke", why };
 }
 
-function readFailure(
-  root: string,
-  errors: Array<InferOutput<typeof Failure>>,
-  { failedAssertion: assertion, order }: InferOutput<typeof Report>["tests"][number]["meta"],
-): Outcome {
+function readFailure(root: string, errors: Array<InferOutput<typeof Failure>>): Outcome {
+  const crash = errors.find(({ name, code }) => name !== "AssertionError" || code !== undefined);
   const [error] = errors;
 
-  if (error === undefined || errors.length > 1) {
-    return broke(
-      `the test must fail once, and it failed ${errors.length} times: ${errors.map(({ message }) => message).join("; ")}`,
-    );
+  if (crash !== undefined) {
+    return broke(`no assertion failed, but the code threw ${crash.name}: ${crash.message}`);
   }
 
-  const { name, message, expected, actual, code, thrownIn } = error;
-
-  if (name !== "AssertionError" || code !== undefined) {
-    return broke(`no assertion failed, but the code threw ${name}: ${message}`);
-  }
-
-  if (thrownIn === undefined) {
-    return broke(`nobody knows where the assertion failed: ${message}`);
-  }
-
-  const from = onePath(relative(root, thrownIn));
-
-  if (assertion === undefined) {
-    return {
-      from,
-      tag: "could not run",
-      why: `the assertion is not in the test itself, or it is an expect.soft. Write a plain expect(...) in the body of the test, not in a hook: ${message}`,
-    };
-  }
-
-  if (assertion === 0) {
-    return {
-      from,
-      tag: "could not run",
-      why: `the assertion has no number, so another one could fail in its place. Write it with expect, not with assert: ${message}`,
-    };
-  }
-
-  if (order !== "in turn") {
-    return { from, tag: "could not run", why: `${noProof[order ?? "unknown"]}: ${message}` };
-  }
-
-  if (expected === undefined || actual === undefined) {
-    return broke(`the assertion has no two values to compare: ${message}`);
-  }
-
-  if ([expected, actual].some((each) => /\[(?:Array|Object)\]/u.test(each))) {
-    return broke(`the test runner left out a part of the value. Compare a smaller one: ${message}`);
-  }
-
-  const { expected: wanted, got } =
-    expected === actual && message.includes(" not ")
-      ? { expected: `not ${expected}`, got: actual }
-      : onlyDifferent(expected, actual);
-
-  return {
-    tag: "refuted",
-    values: { expected: `assertion ${assertion}, ${wanted}`, got },
-    from,
-  };
+  return error?.thrownIn === undefined
+    ? broke(`nobody knows where the assertion failed: ${error?.message}`)
+    : { tag: "refuted", why: error.message, from: relative(root, error.thrownIn) };
 }
 
 function readTest(
@@ -148,7 +77,7 @@ function readTest(
     return broke(`${tests.length} tests ran for the name "${name}"`);
   }
 
-  if (onePath(relative(root, test.file)) !== file || test.name !== name) {
+  if (relative(root, test.file) !== file || test.name !== name) {
     return broke(`another test ran: ${relative(root, test.file)} > ${test.name}`);
   }
 
@@ -157,7 +86,7 @@ function readTest(
   }
 
   if (test.state === "failed" && reason === "failed") {
-    return readFailure(root, test.errors, test.meta);
+    return readFailure(root, test.errors);
   }
 
   return test.state === "passed" && reason === "passed" && finished.code === exit.ok
@@ -189,7 +118,7 @@ function readScript(
 
   return result.passed
     ? { tag: "passed" }
-    : { tag: "refuted", values: onlyDifferent(result.expected, result.got), from: file };
+    : { tag: "refuted", why: `expected ${result.expected}, got ${result.got}`, from: file };
 }
 
 export async function runCheck(
@@ -224,7 +153,7 @@ export async function runCheck(
     });
 
     if (finished.tooSlow) {
-      return { tag: "too slow", why: `the check ran longer than ${limitMs / 1000} s` };
+      return { tag: "too slow", why: finished.output };
     }
 
     const written = await readFile(file, "utf8").catch(() => "");

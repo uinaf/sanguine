@@ -1,0 +1,16 @@
+Break: The journal starts on a Postgres that confirms before the disk has the data
+Promise: saved-stays-saved
+Rule: J6
+Test: packages/journal/test/postgres.test.ts > a database that may lose a confirmed batch, or reads old rows, is refused
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -55,7 +55,7 @@
+ BEGIN
+   PERFORM sanguine.require_primary();
+ 
+-  IF current_setting('synchronous_commit') = 'off' THEN
++  IF current_setting('synchronous_commit') = 'never' THEN
+     RAISE EXCEPTION 'Postgres may confirm a save before the disk has it, because synchronous_commit is off. Turn it on';
+   END IF;
+ 

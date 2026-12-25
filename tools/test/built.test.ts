@@ -132,8 +132,7 @@ test.each([
   },
   {
     what: "another recipe",
-    edit: () =>
-      change("tools/built.ts", 'entry: "wasm.open"', 'entry: "wasm.open", options: ["-g"]'),
+    edit: () => change("tools/built.ts", 'options: ["--opt=2"]', 'options: ["--opt=3"]'),
     says: otherSources,
   },
   {

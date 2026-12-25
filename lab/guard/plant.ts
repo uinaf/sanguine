@@ -6,8 +6,7 @@ import { programs } from "../../blood/vite.config.ts";
 import { CouldNotRun } from "../../tools/exit.ts";
 import type { Break } from "./break.ts";
 import { type Check, type Copy, type Outcome, runCheck } from "./check.ts";
-import { type Base, compilerSource, fingerprint, withCopy } from "./copy.ts";
-import { onePath } from "./one-path.ts";
+import { type Base, fingerprint, withCopy } from "./copy.ts";
 import { notPlain, placeAll, readPatch } from "./place.ts";
 import { findPrograms } from "./programs.ts";
 import { mayBreak } from "./promises.ts";
@@ -16,7 +15,7 @@ import { judge, type Verdict } from "./verdict.ts";
 
 const limitMs = 180_000;
 
-type Build = {
+export type Build = {
   task: string;
   parts: Record<string, { output: string }>;
   sources: string;
@@ -52,27 +51,34 @@ async function remove(root: string, paths: Array<string>): Promise<void> {
   await Promise.all(paths.map((path) => rm(join(root, path), { recursive: true, force: true })));
 }
 
-async function buildCold(
+export async function buildCold(
   { root, env }: Copy,
   { task, parts, sources, output, stores }: Build,
   only: Array<string> = [],
+  togetherMs = limitMs,
 ): Promise<Finished> {
   const old = only.map((name) => join(sources, parts[name]?.output ?? "dist"));
   const tasks = only.length === 0 ? [task] : only.map((name) => `${task}-${name}`);
 
   await remove(root, [...(only.length === 0 ? [output] : old), ...stores]);
 
-  const deadline = performance.now() + limitMs;
+  const start = performance.now();
   let built: Finished | undefined;
 
   for (const each of tasks) {
     built = await run(
       join(root, "node_modules/.bin/vp"),
       ["run", "--ignore-depends-on", "--no-cache", each],
-      { cwd: root, env, limitMs: Math.max(1, deadline - performance.now()) },
+      {
+        cwd: root,
+        env,
+        limitMs: togetherMs,
+        spentMs: built === undefined ? 0 : performance.now() - start,
+      },
     );
 
     if (!built.ok) {
+      built = { ...built, output: `${each}: ${built.output}` };
       break;
     }
   }
@@ -86,7 +92,7 @@ async function buildCold(
   return built;
 }
 
-async function buildAll(copied: Copy): Promise<Array<string>> {
+export async function buildAll(copied: Copy): Promise<Array<string>> {
   const prints: Array<string> = [];
 
   for (const build of builds) {
@@ -117,12 +123,11 @@ export async function buildGood(base: Base): Promise<void> {
       );
     }
   });
-  await remove(base.tree, [compilerSource]);
 }
 
 async function apply(
   root: string,
-  { file, promise, check }: Break,
+  { file, promise }: Break,
 ): Promise<{ touched: Array<string> } | { problem: string }> {
   const changes = readPatch(await readFile(file, "utf8"));
 
@@ -130,12 +135,12 @@ async function apply(
     return { problem: notPlain };
   }
 
-  const touched = changes.map(({ path }) => onePath(path));
-  const forbidden = touched.find((path) => path === check.file || !mayBreak(promise, path));
+  const touched = changes.map(({ path }) => path);
+  const forbidden = touched.find((path) => !mayBreak(promise, path));
 
   if (forbidden !== undefined) {
     return {
-      problem: `a break may only change code that we ship, and not its own check: ${forbidden}`,
+      problem: `a break may only change code that we ship: ${forbidden}`,
     };
   }
 
@@ -164,12 +169,8 @@ async function rebuild(
 ): Promise<Verdict | undefined> {
   const { ok, tooSlow, output } = await buildCold(copied, build, only);
 
-  if (tooSlow) {
-    return { tag: "too slow", why: `the build ran longer than ${limitMs / 1000} s` };
-  }
-
   if (!ok) {
-    return { tag: "does not build", why: output };
+    return { tag: tooSlow ? "too slow" : "does not build", why: output };
   }
 
   const [broken, good] = await Promise.all(
@@ -238,9 +239,7 @@ export async function tryBreak(base: Base, good: Good, planted: Break): Promise<
   const before = await good.check(planted.check);
 
   if (before.tag !== "passed") {
-    const why = before.tag === "refuted" ? `it got ${before.values.got}` : before.why;
-
-    return { tag: "could not run", why: `the same check fails without the break: ${why}` };
+    return { tag: "could not run", why: `the same check fails without the break: ${before.why}` };
   }
 
   return withCopy(base, async (copied) => {
@@ -284,8 +283,8 @@ export async function tryBreak(base: Base, good: Good, planted: Break): Promise<
 
     const outcome = await runCheck(copied, planted.check, limitMs);
 
-    return "from" in outcome && mayBreak(planted.promise, outcome.from)
+    return outcome.tag === "refuted" && mayBreak(planted.promise, outcome.from)
       ? { tag: "another reason", why: `the assertion comes from ${outcome.from}, not from a check` }
-      : judge(outcome, planted.values);
+      : judge(outcome);
   });
 }

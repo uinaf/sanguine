@@ -3,12 +3,23 @@ import { test } from "vite-plus/test";
 import {
   decodeEntry,
   encodeEntry,
+  itemsInEntry,
   type Entry,
   maxSize,
+  maxItems,
   type StoredChange,
   type Value,
 } from "../../../proto/gen/v1.ts";
-import { deletion, entrySize, fill, fullObjects, largestEntry } from "./entries.ts";
+import {
+  changesOf,
+  deletion,
+  entrySize,
+  fill,
+  fullObjects,
+  largestEntry,
+  longAuthor,
+  mostWriters,
+} from "./entries.ts";
 import { below, pick, seeded, type Random } from "./random.ts";
 
 const longest = (random: Random, limit: number): string =>
@@ -30,8 +41,7 @@ const value = (random: Random): Value =>
     },
   ]);
 
-const change = (random: Random): StoredChange => {
-  const writer = { id: longest(random, 128) };
+const change = (random: Random, writer: () => number): StoredChange => {
   const objectId = longest(random, 64);
 
   const fields = Array.from({ length: below(random, 4) }, () => ({
@@ -39,32 +49,32 @@ const change = (random: Random): StoredChange => {
     value: value(random),
   }));
 
-  return pick<StoredChange>(random, [
-    { kind: { case: "created", value: { objectId, type: longest(random, 64), fields } } },
-    {
+  return pick<() => StoredChange>(random, [
+    () => ({ kind: { case: "created", value: { objectId, type: longest(random, 64), fields } } }),
+    () => ({
       kind: {
         case: "deleted",
         value: {
           object: {
             id: objectId,
             type: longest(random, 64),
-            fields: fields.map((field) => ({ ...field, writer })),
+            fields: fields.map((field) => ({ ...field, writer: writer() })),
           },
         },
       },
-    },
-    {
+    }),
+    () => ({
       kind: {
         case: "fieldSet",
         value: {
           objectId,
           field: { name: longest(random, 64), value: value(random) },
           replaced: value(random),
-          replacedWriter: writer,
+          replacedWriter: writer(),
         },
       },
-    },
-  ]);
+    }),
+  ])();
 };
 
 test("one full object always fits in an entry, twice", () => {
@@ -79,18 +89,42 @@ test("an entry of the largest size can be encoded", () => {
   assert.ok(written.ok, written.ok ? "" : `${written.refusal.reason} ${written.refusal.field}`);
 });
 
+test("an entry with the most different writers can be saved", () => {
+  const entry = mostWriters();
+  assert.ok(entrySize(entry) + 258 > maxSize.entry, "one more change would fit");
+  assert.ok(itemsInEntry(entry) <= maxItems.entry);
+
+  const written = encodeEntry(entry);
+  assert.ok(written.ok, written.ok ? "" : `${written.refusal.reason} ${written.refusal.field}`);
+  assert.ok(written.bytes.length <= entrySize(entry));
+  assert.ok(decodeEntry(written.bytes).ok);
+});
+
 test("a new encoded entry is never longer than its size", () => {
   const random = seeded(25);
   let closest = 0;
 
   for (let round = 0; round < 3000; round += 1) {
+    const writers = [longAuthor(0)];
+
+    const changes = Array.from({ length: 1 + below(random, 6) }, () =>
+      change(random, () => writers.push(longAuthor(writers.length))),
+    );
+
     const entry: Entry = {
       format: 0xff_ff_ff_ff,
-      author: { id: longest(random, 128) },
-      clientId: longest(random, 64),
-      editNumber: Number.MAX_SAFE_INTEGER,
-      digest: new Uint8Array(32),
-      changes: Array.from({ length: 1 + below(random, 6) }, () => change(random)),
+      writers,
+      savedAt: Number.MAX_SAFE_INTEGER,
+      kind: {
+        case: "edit",
+        value: {
+          clientId: longest(random, 64),
+          number: Number.MAX_SAFE_INTEGER,
+          digest: new Uint8Array(32),
+          oldestOpenEdit: Number.MAX_SAFE_INTEGER,
+          changes,
+        },
+      },
     };
 
     const result = encodeEntry(entry);
@@ -108,7 +142,7 @@ test("a new encoded entry is never longer than its size", () => {
 for (const [what, value, count] of fullObjects) {
   test(`an object with ${what} can be deleted`, () => {
     const entry = deletion(fill(value));
-    const [change] = entry.changes;
+    const [change] = changesOf(entry);
     assert.ok(change?.kind.case === "deleted");
     assert.equal(change.kind.value.object.fields.length, count);
 

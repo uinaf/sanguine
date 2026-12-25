@@ -16,6 +16,7 @@ const roots = [
   "Edit",
   "EditContent",
   "Entry",
+  "SnapshotPart",
   "CoreInput",
   "CoreOutput",
   "ClientMessage",
@@ -147,17 +148,26 @@ test("the paths reach every message, and every root and list of bytes is here", 
   assert.deepEqual(bytes, [
     "Value.data: not a message",
     "Edit.digest: not a message",
-    "Entry.digest: not a message",
+    "SavedEdit.digest: not a message",
+    "RunStarted.digest: not a message",
+    "RunEnded.digest: not a message",
+    "Undo.digest: not a message",
     "Entries.entries: Entry",
+    "SavedNumber.digest: not a message",
+    "Mark.bytes: not a message",
+    "EntryPart.bytes: not a message",
     "Compressed.deflate: ServerMessage",
+    "LoadPart.part: SnapshotPart",
+    "ComparePart.part: SnapshotPart",
     "Batch.entries: Entry",
     "SettledNumber.digest: not a message",
+    "Part.part: SnapshotPart",
   ]);
 });
 
 const store = (bytes: Uint8Array): Uint8Array => {
   const written = encodeCoreOutput({
-    kind: { case: "toStore", value: { expectedHead: 0, entries: [bytes] } },
+    kind: { case: "toStore", value: { expectedHead: 0, entries: [bytes], decided: [] } },
   });
 
   assert.ok(written.ok);
@@ -167,23 +177,30 @@ const store = (bytes: Uint8Array): Uint8Array => {
 
 test("a field that a core adds to a new entry is seen, though decodeEntry drops it", () => {
   const entry = encodeEntry({
-    format: 1,
-    author: { id: "a" },
-    clientId: "c",
-    editNumber: 1,
-    digest: new Uint8Array(32),
-    changes: [{ kind: { case: "created", value: { objectId: "o", type: "t", fields: [] } } }],
+    format: 4,
+    writers: [{ id: "a" }],
+    savedAt: 1,
+    kind: {
+      case: "edit",
+      value: {
+        clientId: "c",
+        number: 1,
+        digest: new Uint8Array(32),
+        oldestOpenEdit: 1,
+        changes: [{ kind: { case: "created", value: { objectId: "o", type: "t", fields: [] } } }],
+      },
+    },
   });
 
   assert.ok(entry.ok);
 
   assert.deepEqual(findUnknown("CoreOutput", store(entry.bytes)), []);
 
-  const added = joined(entry.bytes, Uint8Array.of(0x38, 1));
+  const added = joined(entry.bytes, Uint8Array.of(0x40, 1));
   assert.deepEqual(rootOf("Entry").recode(added), rootOf("Entry").recode(entry.bytes));
 
   assert.deepEqual(findUnknown("CoreOutput", store(added)), [
-    { path: "CoreOutput.toStore.entries[0]", what: "field", number: 7 },
+    { path: "CoreOutput.toStore.entries[0]", what: "field", number: 8 },
   ]);
 });
 

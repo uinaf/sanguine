@@ -26,9 +26,9 @@ const words = ["canvas", "agent", "person", "card", "saved", "hold", "undo", "é
 const whole = (value: number): Value => ({ kind: { case: "whole", value } });
 const text = (value: string): Value => ({ kind: { case: "text", value } });
 
-export type Random = (below: number) => number;
+type Random = (below: number) => number;
 
-export function newRandom(): Random {
+function newRandom(): Random {
   let state = seed;
 
   return (below) => {
@@ -44,6 +44,7 @@ const write = (random: Random, length: number): string =>
   Array.from({ length }, () => words[random(words.length)]).join(" ");
 
 const create = (random: Random, index: number): Change => ({
+  seenUpTo: 0,
   kind: {
     case: "create",
     value: {
@@ -62,6 +63,7 @@ const create = (random: Random, index: number): Change => ({
 });
 
 const set = (index: number, name: string, value: Value): Change => ({
+  seenUpTo: 0,
   kind: { case: "setField", value: { objectId: idOf(index), field: { name, value } } },
 });
 
@@ -71,25 +73,9 @@ const move = (random: Random, index: number): Array<Change> => [
 ];
 
 const remove = (index: number): Change => ({
+  seenUpTo: 0,
   kind: { case: "delete", value: { objectId: idOf(index) } },
 });
-
-export type Kind = {
-  name: "create" | "move" | "set" | "text" | "delete";
-  /** One edit. All kinds but "create" change an object that is there. */
-  changes: (random: Random, index: number) => Array<Change>;
-};
-
-export const kinds: ReadonlyArray<Kind> = [
-  { name: "create", changes: (random, index) => [create(random, index)] },
-  { name: "move", changes: move },
-  {
-    name: "set",
-    changes: (random, index) => [set(index, "x", whole(random(20_000 * unit)))],
-  },
-  { name: "text", changes: (random, index) => [set(index, "title", text(write(random, 40)))] },
-  { name: "delete", changes: (_, index) => [remove(index)] },
-];
 
 const count = (length: number): Array<number> => Array.from({ length }, (_, index) => index);
 
@@ -104,6 +90,10 @@ async function fill(
       tab,
       count(Math.min(perEdit, objects - start)).map((index) => create(random, start + index)),
     );
+
+    if (start + perEdit < objects) {
+      await world.pass(perEdit * 10);
+    }
   }
 }
 
@@ -227,6 +217,23 @@ function moveTogether(
   return world.together([{ tab: ann, changes: move(random, 0) }, ...others]);
 }
 
+function setTogether(
+  world: World,
+  { random, ann, tabs }: Crowd,
+  edits: number,
+  changes: (random: Random) => Array<Change>,
+  refused?: RefusalReason,
+): Promise<void> {
+  const others = count(Math.ceil(edits / tabs.length)).flatMap(() => tabs);
+
+  return world.together([
+    { tab: ann, changes: [set(0, "f000", whole(1))] },
+    ...others
+      .slice(0, edits)
+      .map((tab) => ({ tab, changes: changes(random), ...(refused && { refused }) })),
+  ]);
+}
+
 const batch = define({
   name: "batch",
   start: { objects: 400, tabs: 4 },
@@ -255,6 +262,73 @@ const batch = define({
     {
       name: "move 1 object, and 6 around 3 refusals in the batch after it",
       run: (world, crowd) => moveTogether(world, crowd, 9, (index) => index % 3 === 1),
+    },
+  ],
+});
+
+const crowded = define({
+  name: "crowded",
+  start: { objects: 40, tabs: 2 },
+  prepare: async (world): Promise<Crowd> => {
+    const names = count(1000).map((index) => `f${String(index).padStart(3, "0")}`);
+    const fields = names.map((name) => ({ name, value: whole(0) }));
+
+    await world.write([
+      ...count(40).map((index) => ({
+        author: "visitor",
+        changes: [
+          {
+            seenUpTo: 0,
+            kind: {
+              case: "create" as const,
+              value: { objectId: idOf(index), type: "card", fields },
+            },
+          },
+        ],
+      })),
+      ...names.slice(1).map((name) => ({
+        author: `the person of ${name}`,
+        changes: count(40).map((index) => set(index, name, whole(1))),
+      })),
+    ]);
+    await world.startServer();
+
+    const ann = await world.openTab();
+
+    return { random: newRandom(), ann, tabs: [await world.openTab()] };
+  },
+  steps: [
+    {
+      name: "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers",
+      run: (world, crowd) =>
+        setTogether(world, crowd, 2, (random) =>
+          count(3800).map(() => set(0, "f000", whole(random(20_000 * unit)))),
+        ),
+    },
+    {
+      name: "refuse 8 edits that each add 900 fields to a new card",
+      run: (world, crowd) =>
+        setTogether(
+          world,
+          crowd,
+          8,
+          () => [
+            {
+              seenUpTo: 0,
+              kind: { case: "create", value: { objectId: idOf(40), type: "card", fields: [] } },
+            },
+            ...count(900).map((index) => set(40, `f${String(999 - index)}`, whole(1))),
+            ...move(crowd.random, missing),
+          ],
+          RefusalReason.objectMissing,
+        ),
+    },
+    {
+      name: "change 40 cards of 1,000 writers in each of 32 edits",
+      run: (world, crowd) =>
+        setTogether(world, crowd, 32, (random) =>
+          count(40).map((index) => set(index, "f001", whole(random(20_000 * unit)))),
+        ),
     },
   ],
 });
@@ -297,6 +371,30 @@ const restart = define({
     {
       name: "move one object",
       run: (world, { ann, random }) => world.change(ann, move(random, 0)),
+    },
+  ],
+});
+
+const small = define({
+  name: "small",
+  start: { objects: 0, tabs: 2 },
+  prepare: async (world): Promise<Room> => {
+    await world.startServer();
+
+    return { random: newRandom(), ann: await world.openTab(), bob: await world.openTab() };
+  },
+  steps: [
+    {
+      name: "create 400 objects in one edit",
+      run: (world, { ann, random }) => fill(world, ann, random, { objects: 400, perEdit: 400 }),
+    },
+    {
+      name: "move 10 objects, one by one",
+      run: async (world, { bob, random }) => {
+        for (const index of count(10)) {
+          await world.change(bob, move(random, index * 40));
+        }
+      },
     },
   ],
 });
@@ -375,7 +473,9 @@ export const workloads = [
   pack(open),
   pack(edit),
   pack(batch),
+  pack(crowded),
   pack(idle),
   pack(restart),
+  pack(small),
   pack(largest),
 ];

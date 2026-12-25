@@ -25,6 +25,7 @@ import {
   set,
   stored,
   tell,
+  withNames,
 } from "./words.ts";
 
 function pagesAfter(core: Core, after: number): Array<Changes> {
@@ -51,7 +52,7 @@ const changedAfter = (core: Core, after: number) => {
   return {
     number: pages[0]?.number,
     whole: pages[0]?.whole,
-    objects: Object.fromEntries(pages.flatMap(({ objects }) => objects.map(plainFields))),
+    objects: Object.fromEntries(pages.flatMap((page) => withNames(page).map(plainFields))),
     removed: pages.flatMap(({ removedIds }) => removedIds),
   };
 };
@@ -257,3 +258,37 @@ test("65,536 listed ids are a part, and 1 more makes the next answer whole", asy
     [2, true, 0, undefined],
   ]);
 });
+
+const longIds = (first: string, count: number) =>
+  Array.from({ length: count }, (_, index) => first + String(index).padStart(63, "0"));
+
+test("removed ids that find no room behind large objects come on the next page", async () => {
+  const core = await newCore();
+  const objects = longIds("o", 60);
+  const removed = longIds("x", 40_000);
+  let head = 0;
+
+  const save = (list: Parameters<typeof edit>[2]) => {
+    head += 1;
+    ask(core, decide(edit(`A${head}/x`, "ann", list)));
+    ask(core, stored(head));
+  };
+
+  changedAfter(core, 0);
+
+  for (const id of objects) {
+    save([create(id, { text: "a".repeat(60_000) })]);
+  }
+
+  for (let from = 0; from < removed.length; from += 1000) {
+    save(removed.slice(from, from + 1000).flatMap((id) => [create(id), remove(id)]));
+  }
+
+  const pages = pagesAfter(core, 1);
+
+  expect(pages.map(({ whole: isWhole }) => isWhole)).toEqual([false, false]);
+  expect(pages.map((page) => page.objects.length)).toEqual([60, 0]);
+  expect(pages.flatMap((page) => page.objects.map(({ id }) => id))).toEqual(objects);
+  expect(pages.flatMap(({ removedIds }) => removedIds)).toEqual(removed);
+  expect(pages[0]?.removedIds.length, "the first page has some of them").toBeGreaterThan(0);
+}, 60_000);

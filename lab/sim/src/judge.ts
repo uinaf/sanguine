@@ -1,6 +1,5 @@
-import type { Change } from "@sanguine.build/proto/v1";
-
 import { openBooks } from "./books.ts";
+import type { Task } from "./canvas.ts";
 import { type Devices, watchDevices } from "./devices.ts";
 import { sayError } from "./errors.ts";
 import type { Caller, Mail } from "./network.ts";
@@ -18,12 +17,7 @@ export type Judge = Omit<
   Pick<Talks, "hears"> &
   Omit<Owners, "arrived"> & {
     /** `replaces` is the key of the item that the person sends again. */
-    readonly asks: (
-      tab: number,
-      id: number,
-      changes: ReadonlyArray<Change>,
-      replaces?: string,
-    ) => void;
+    readonly asks: (tab: number, id: number, task: Task, replaces?: string) => void;
     readonly doesNotTake: (id: number, error: Error) => void;
     readonly leavesPage: (mail: Omit<Mail, "server">) => void;
     readonly arrives: (mail: Mail) => void;
@@ -69,9 +63,9 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       talks.opens(tab);
     },
     stored: () => books.entries.length,
-    asks: (tab, id, changes, replaces) => {
+    asks: (tab, id, task, replaces) => {
       saw("edit asked");
-      books.add(tab, id, changes, people.listedAs(tab, replaces));
+      books.add(tab, id, task, people.listedAs(tab, replaces));
 
       if (!people.wasLive(tab)) {
         early.add(id);
@@ -87,7 +81,12 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       edit.state = "not taken";
       saw("edit not taken");
 
-      if (!early.has(id) && !isPlanted(error)) {
+      const isHeldBack =
+        edit.task.request?.kind.case === "undoRun" && sayError(error).includes("are saved first");
+
+      if (isHeldBack) {
+        saw("undo turned away at the click");
+      } else if (!early.has(id) && !isPlanted(error)) {
         object("crashed", `${books.who(edit)}: ${sayError(error)}`);
       }
     },

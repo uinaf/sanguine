@@ -4,7 +4,7 @@ import type { Device, Kept } from "@sanguine.build/client";
 import type { ClosedTabs } from "@sanguine.build/client/page";
 import { IDBFactory } from "fake-indexeddb";
 
-import { openDevice } from "../../page/device.ts";
+import { newOpener } from "../../../packages/client/src/browser/device.ts";
 
 /** What each tab of one browser left on the device, by the name of the tab. */
 export type Records = ReadonlyMap<string, Kept>;
@@ -26,6 +26,8 @@ export type Browser = {
 };
 
 const nameOfTab = (count: number): string => `tab-${String(count).padStart(4, "0")}`;
+
+const hasWork = ({ edits, unseen }: Kept): boolean => edits.length + unseen.length > 0;
 
 export function memoryBrowser(): Browser {
   const held = new Set<string>();
@@ -58,12 +60,17 @@ export function memoryBrowser(): Browser {
       return {
         ...{ name, device: deviceOf(name) },
         closedTabs: {
-          areWaiting: async () =>
+          areWaiting: async (person) =>
             [...records].some(
-              ([each, { edits, unseen }]) => isFree(each) && edits.length + unseen.length > 0,
+              ([each, kept]) =>
+                isFree(each) && hasWork(kept) && (person === undefined || kept.person === person),
             ),
-          take: async () => {
-            const next = [...records.keys()].toSorted().find(isFree);
+          take: async (person) => {
+            const next = [...records]
+              .toSorted(([one], [other]) => (one < other ? -1 : 1))
+              .find(
+                ([each, kept]) => isFree(each) && (kept.person === person || !hasWork(kept)),
+              )?.[0];
 
             if (next === undefined) {
               return undefined;
@@ -71,7 +78,17 @@ export function memoryBrowser(): Browser {
 
             held.add(next);
 
-            return { name: next, device: deviceOf(next) };
+            return {
+              name: next,
+              device: deviceOf(next),
+              free: async () => {
+                held.delete(next);
+              },
+            };
+          },
+          free: async (written) => {
+            await written;
+            held.clear();
           },
         },
       };
@@ -118,8 +135,14 @@ for (const name of ["indexedDB", "sessionStorage", "navigator", "crypto", "perfo
   });
 }
 
+const tabKey = "sanguine sim";
+
+const raise = (problem: Error): void => {
+  throw problem;
+};
+
 function newSession(tab?: string): Globals["sessionStorage"] {
-  const items = new Map<string, string>(tab === undefined ? [] : [["tab", tab]]);
+  const items = new Map<string, string>(tab === undefined ? [] : [[tabKey, tab]]);
 
   return {
     getItem: (key) => items.get(key) ?? null,
@@ -146,13 +169,17 @@ function newLocks(): Locks {
 
       held.add(name);
 
-      return await act({ name, mode: "exclusive" });
+      try {
+        return await act({ name, mode: "exclusive" });
+      } finally {
+        held.delete(name);
+      }
     },
     query: async () => ({ held: [...held].map((name) => ({ name })) }),
   };
 }
 
-/** The device of the lab page, with an IndexedDB, a session and locks of this person. */
+/** The device that a page ships with, with an IndexedDB, a session and locks of this person. */
 export function shippedBrowser(): Browser {
   let [indexedDB, sessionStorage] = [new IDBFactory(), newSession()];
   let count = 0;
@@ -164,7 +191,7 @@ export function shippedBrowser(): Browser {
     const navigator = { locks: newLocks() };
     const globals = { indexedDB, sessionStorage: session, navigator, crypto, performance };
     const run = <T>(act: () => Promise<T>): Promise<T> => running.run(globals, act);
-    const { device, closedTabs } = await run(openDevice);
+    const { device, closedTabs } = await run(() => newOpener()("sim", raise));
 
     const inside = (each: Device): Device => ({
       load: () => run(each.load),
@@ -172,13 +199,20 @@ export function shippedBrowser(): Browser {
     });
 
     return {
-      ...{ name: session.getItem("tab") ?? "", device: inside(device) },
+      ...{ name: session.getItem(tabKey) ?? "", device: inside(device) },
       closedTabs: {
-        areWaiting: () => run(closedTabs.areWaiting),
-        take: async () => {
-          const closed = await run(closedTabs.take);
+        areWaiting: (person) => run(() => closedTabs.areWaiting(person)),
+        free: (written) => run(() => closedTabs.free(written)),
+        take: async (person) => {
+          const closed = await run(() => closedTabs.take(person));
 
-          return closed && { name: closed.name, device: inside(closed.device) };
+          return (
+            closed && {
+              name: closed.name,
+              device: inside(closed.device),
+              free: () => run(closed.free),
+            }
+          );
         },
       },
     };

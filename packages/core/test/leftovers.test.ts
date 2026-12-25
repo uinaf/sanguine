@@ -1,4 +1,4 @@
-import { decodeEntry, encodeEntry } from "@sanguine.build/proto/v1";
+import { type Change, decodeEntry, encodeEntry } from "@sanguine.build/proto/v1";
 import { bigint, function_ as callable, instance, object, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 
@@ -84,7 +84,7 @@ test("an answer after a refused edit holds nothing of the one before it", async 
 test("an answer after a fault or a dropped group holds nothing of the one before it", async () => {
   const core = await openCore(module);
   const [group = new Uint8Array()] = save("A1/x", large, 1);
-  const drop = bytesOf(dropped(1, "unavailable"));
+  const drop = bytesOf(dropped(1, "tooLarge"));
   const outputs = give(core, group, group, drop, Uint8Array.of(255), ...save("A2/x", "a", 1));
 
   expect(outputs.map(compareWithOtherCodec)).toEqual([
@@ -171,7 +171,7 @@ test.for([
   ["a large answer", huge],
   ["an answer that needs a little more than it may keep", "a".repeat(keptSize - 200)],
 ])("a canvas gives the room of %s back", async ([, text = ""]) => {
-  const drop = bytesOf(dropped(1, "unavailable"));
+  const drop = bytesOf(dropped(1, "tooLarge"));
   const unreadable = Uint8Array.of(255);
   const [group = new Uint8Array()] = save("A1/x", text, 1);
   const [small = new Uint8Array()] = save("A1/x", "a", 1);
@@ -206,6 +206,54 @@ test("a client with one settled number takes less than 400 bytes", async () => {
   const bytes = ((rest.at(-1) ?? 0) - first) / (groups * size);
 
   expect(bytes < 400 ? "takes less" : "takes 400 bytes or more").toBe("takes less");
+});
+
+test("a writer whose last field has a new writer leaves nothing behind", async () => {
+  const count = 6000;
+
+  const sizes = await memoryAfterEach(
+    ...save("A1/x", "a", 1),
+    ...Array.from({ length: count }, (_, at) => {
+      const number = at + 2;
+      const author = String(at).padStart(64, "p");
+
+      return [
+        bytesOf(decide(edit(`A${number}/x`, author, [set("A1/x", "text", at)], number))),
+        bytesOf(stored(number)),
+      ];
+    }).flat(),
+  );
+
+  const kib = ((sizes.at(-1) ?? 0) - (sizes[200] ?? 0)) / 1024;
+
+  expect(kib < 128 ? "nothing" : "128 KiB or more").toBe("nothing");
+});
+
+test("a refused edit leaves its author nowhere, also on an object that its group changed", async () => {
+  const [groups, size] = [40, 250];
+
+  const sizes = await memoryAfterEach(
+    ...save("A1/x", "a", 1),
+    ...Array.from({ length: groups }, (_, group) => {
+      const saved = edit(`B${group + 1}/y`, "ann", [set("A1/x", "text", group)], group + 1);
+
+      const refused = Array.from({ length: size }, (_unused, at) => {
+        const number = group * (size + 1) + at + 1;
+        const changes = [set("A1/x", "text", "b"), set("none", "text", "b")];
+
+        return edit(`C${number}/z`, String(number).padStart(64, "p"), changes, number);
+      });
+
+      const last = (group + 1) * (size + 1);
+      const forgets = edit(`C${last}/z`, "ann", [set("A1/x", "text", group)], last);
+
+      return [bytesOf(decide(saved, ...refused, forgets)), bytesOf(stored(2 * group + 3))];
+    }).flat(),
+  );
+
+  const kib = ((sizes.at(-1) ?? 0) - (sizes[10] ?? 0)) / 1024;
+
+  expect(kib < 128 ? "nothing" : "128 KiB or more").toBe("nothing");
 });
 
 test("a reading takes room for one page of deleted ids, not for all of them", async () => {
@@ -243,4 +291,39 @@ test("a core that trapped gives no answer any more, not even the last one", asyn
   expect(() => core.sanguine_output(canvas, at, length + 1)).toThrow(WebAssembly.RuntimeError);
   expect(() => core.sanguine_output(canvas, at, length)).toThrow(WebAssembly.RuntimeError);
   expect(() => core.sanguine_step(canvas, at, 0)).toThrow(WebAssembly.RuntimeError);
+});
+
+const write = (at: number, changes: ReadonlyArray<Change>): Array<Uint8Array> => [
+  bytesOf(decide(edit(`A${at}/x`, "ann", changes, at))),
+  bytesOf(stored(at)),
+];
+
+test("a core gives a snapshot of 8 MB without holding it, also while edits go on", async () => {
+  const [groups, cards] = [200, 40];
+  const ids = Array.from({ length: groups * cards }, (_, at) => `card ${at}`);
+
+  const canvas = Array.from({ length: groups }, (_, group) =>
+    write(
+      group + 1,
+      ids
+        .slice(group * cards, (group + 1) * cards)
+        .map((id) => create(id, { x: 0, y: "y".repeat(1000) })),
+    ),
+  ).flat();
+
+  const reading = Array.from({ length: 34 }, (_, part) => [
+    bytesOf({ case: "snapshot", value: { part } }),
+    ...write(
+      groups + part + 1,
+      ids.filter((_id, at) => at % 100 === part).map((id) => set(id, "x", part)),
+    ),
+  ]).flat();
+
+  const sizes = await memoryAfterEach(...canvas, ...reading);
+  const before = sizes[canvas.length - 1] ?? 0;
+  const grownMiB = ((sizes.at(-1) ?? 0) - before) / 2 ** 20;
+
+  expect(grownMiB < 3 ? "less than 3 MiB more" : `${grownMiB} MiB more`).toBe(
+    "less than 3 MiB more",
+  );
 });

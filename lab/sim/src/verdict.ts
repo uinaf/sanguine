@@ -4,6 +4,7 @@ const findings = {
   "left before it was stored": ["saved-stays-saved", "a server sends only what the log holds"],
   "saved for another edit": ["saved-stays-saved", '"saved" is about the edit in the log'],
   "stored something else": ["saved-stays-saved", "the log holds the edit that the person made"],
+  "the time went back": ["saved-stays-saved", "no entry is older than the one before it"],
   "the log is damaged": ["saved-stays-saved", "every stored entry stays as it is"],
   "refused but stored": ["every-edit-ends", "an edit that is refused is never in the log"],
   "wrong position": ["every-edit-ends", "the answer names the position in the log"],
@@ -17,6 +18,10 @@ const findings = {
   "an answer that nobody gave": ["every-edit-ends", "the page says what the server said"],
   "two answers for one edit": ["every-edit-ends", "the list has each edit of the person once"],
   "refused a good edit": ["every-edit-ends", "a refusal is true"],
+  "refused without asking": [
+    "every-edit-ends",
+    "a server refuses only after the journal says that its claim still holds (J8)",
+  ],
   "the device holds another edit": [
     "every-edit-ends",
     "the device holds exactly what the person asked for",
@@ -29,7 +34,14 @@ const findings = {
     "every-edit-ends",
     "an edit that a closed tab never sent waits for the person",
   ],
-  "sent out of order": ["every-edit-ends", "a page sends its open edits in their own order"],
+  "sent out of order": [
+    "every-edit-ends",
+    "a page sends its open edits in their own order, and only a stop goes before them",
+  ],
+  "an undo went first": [
+    "every-edit-ends",
+    "an undo is stored after what the person changed before it (E14)",
+  ],
   "sent too soon after a trap": [
     "every-edit-ends",
     "a client whose edit trapped sends nothing for a minute (R3)",
@@ -57,7 +69,10 @@ const findings = {
     "a person hears an end after the device has it",
   ],
   "live without a core": ["every-edit-ends", "a page whose core stopped gets a new one"],
-  "saved before its entry": ["same-canvas", "the entry of an edit leaves before its answer"],
+  "saved before its entry": [
+    "same-canvas",
+    "the entry of an edit leaves before its answer, unless the reader has to confirm something first",
+  ],
   "sent after it closed": [
     "no-claim-no-sending",
     "a server that gave up its claim sends nothing more",
@@ -97,6 +112,12 @@ const findings = {
     "a page shows stored work with its own open edits on top",
   ],
   "a change was not announced": ["same-canvas", "the page is told about each new picture"],
+  "hears of other changes": [
+    "same-canvas",
+    "the page is told exactly which objects changed, appeared and went",
+  ],
+  "changed in place": ["same-canvas", "an object that changes is a new value"],
+  "reads everything again": ["same-canvas", "only the first answer of a core has the whole canvas"],
   "shows what is not stored": [
     "a-guess-stays-a-guess",
     "a page shows only stored work and its own open edits",

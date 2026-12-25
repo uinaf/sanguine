@@ -1,0 +1,16 @@
+Break: The core answers a caller of another version
+Promise: two-versions-do-not-mix
+Rule: #56
+Test: packages/core/test/version.test.ts > a core of another version gets no input, and the error says what to do
+
+--- a/packages/core/src/messages.ts
++++ b/packages/core/src/messages.ts
+@@ -18,8 +18,6 @@ export function requireSameVersion(core: Opened): void {
+ }
+ 
+ export function encoded(core: Opened, kind: CoreInputKind): Uint8Array {
+-  requireSameVersion(core);
+-
+   const input = encodeCoreInput({ kind });
+ 
+   if (!input.ok) {

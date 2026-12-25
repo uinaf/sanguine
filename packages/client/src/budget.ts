@@ -2,10 +2,35 @@
  * `pingMs`: on a link of 40 ms that loses 1% of the packets, 95 of 100 edits had their answer within
  * 73 ms. An edit that lost its packet was then saved after about 160 ms, and without a ping after
  * about 290 ms. `trappedMs`: R3.
+ * `otherPersonMs`: a record of somebody else, on a device that cannot start a new one, asks again after
+ * this time whether its person is back.
  */
 export const patience = {
   ...{ answerMs: 10_000, longestPauseMs: 2000, coreTries: 5, pingMs: 80 },
   trappedMs: 60_000,
+  otherPersonMs: 60_000,
 };
 
+/**
+ * What a page has on its way without an answer. A stop and the undo of a run have places of their own,
+ * so a person can end the work of an agent while 64 changes wait (W4). The room decides as many ahead
+ * of a page that confirms nothing.
+ */
+export const places = { edits: 64, requests: 4 };
+
 export const lookMs = 1000;
+
+/**
+ * Edits of one page that are not saved, also the refused ones. The device writes all of them again up
+ * to four times for each new edit. With a full list, one write blocked Chromium for 3 ms, and for
+ * 12 ms on a page slowed four times. With 2 MiB it was 13 and 59 ms, and a person who types feels that.
+ *
+ * One edit larger than `bytes` is taken when nothing else is there. So what a page
+ * sends again after an outage is never more than the largest edit, 1 MiB. That fits into the half of `backlog` that the pages of a canvas share in
+ * the room, so a room can take back what a page held during an outage.
+ *
+ * The work of a closed tab waits on the device until it fits, also what that tab has sent. Edits that
+ * never reached the device count too, but not at that moment. So the list can become about twice as
+ * long.
+ */
+export const unsaved = { edits: 500, bytes: 512 * 1024 };

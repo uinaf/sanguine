@@ -1,19 +1,10 @@
-import { type CoreInputKind, CoreTrapped, type Proposal } from "@sanguine.build/core";
+import type { CoreInputKind, Proposal } from "@sanguine.build/core";
 import type { Answer } from "@sanguine.build/journal";
+import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { decodeCoreInput } from "../../core/gen/core.ts";
-import {
-  bytesOf,
-  create,
-  created,
-  edit,
-  entry,
-  newCore,
-  remove,
-  set,
-} from "../../core/test/words.ts";
-import { patience } from "../src/budget.ts";
+import { bytesOf, create, created, edit, entry, remove, set } from "../../core/test/words.ts";
+import { helloBytes, maxConnections, patience, silenceMs } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import {
   becomes,
@@ -25,8 +16,10 @@ import {
   passUntil,
   pauses,
   reacts,
+  trappingCore,
   until,
   type World,
+  settle,
 } from "./harness.ts";
 
 const worlds: Array<World> = [];
@@ -53,9 +46,9 @@ test("a new client gets an id that is stored first, and everyone hears a saved e
   const here = world();
   const stranger = newTab(here);
 
-  stranger.say({ case: "hello", value: { protocol: 1, clientId: "", historyId: "", position: 0 } });
+  stranger.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
   await until(stranger.heard, "welcome ann as id-1 at 0");
-  expect(here.clients).toEqual(new Set(["id-1"]));
+  expect(here.clients).toEqual(new Map([["id-1", "ann"]]));
 
   const ann = await joined(here, "A");
 
@@ -65,12 +58,102 @@ test("a new client gets an id that is stored first, and everyone hears a saved e
   expect(stranger.heard).toEqual(["welcome ann as id-1 at 0", "entry 1 is A1"]);
 });
 
+test("an edit is saved when each save waits for the real disk, as in the shipped server", async () => {
+  const here = world();
+
+  here.database.exec("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");
+
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await hears(ann, "A1 saved", 60_000);
+  expect(here.database.prepare("PRAGMA synchronous").get()).toEqual({ synchronous: 2 });
+  expect(here.database.prepare("SELECT count(*) AS entries FROM entry").get()).toEqual({
+    entries: 1,
+  });
+});
+
 test("a client id that the server never gave out is not used", async () => {
   const here = world();
   const tab = newTab(here);
 
-  tab.say({ case: "hello", value: { protocol: 1, clientId: "Z", historyId: "", position: 0 } });
+  tab.say({ case: "hello", value: { protocol: 4, clientId: "Z", historyId: "", position: 0 } });
   await until(tab.heard, "welcome ann as id-1 at 0");
+});
+
+test("nobody takes the connection of another person with the id of its client", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+
+  const says = async (author: string, clientId: string): Promise<string | undefined> => {
+    const tab = newTab(here, author);
+
+    tab.say({ case: "hello", value: { protocol: 4, clientId, historyId: "", position: 0 } });
+    await eventually("a welcome", () => tab.heard.length > 0);
+
+    return tab.heard[0];
+  };
+
+  expect(await says("bob", "A"), "another person").toBe("welcome bob as id-1 at 0");
+  expect(await says("ann 7/bob", "A"), "an agent with the name of the person").toBe(
+    "welcome ann for bob as id-2 at 0",
+  );
+  expect(ann.connection()).toBe("open");
+  ann.edit(card);
+  await until(ann.heard, "A1 saved");
+  expect(await says("ann 8/bob", "id-2"), "the same agent in its next run").toBe(
+    "welcome ann for bob as id-2 at 1",
+  );
+  expect(await says("ann 8/carol", "id-2"), "the agent of another person").toBe(
+    "welcome ann for carol as id-4 at 1",
+  );
+});
+
+const far = (number: number, oldestOpenEdit: number) =>
+  edit(`A${number}/x`, "ann", [create(`card ${number}`, {})], oldestOpenEdit);
+
+test("a client keeps its connection only while its numbers stay near its oldest open edit", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+
+  ann.edit(far(2000, 1));
+  await until(ann.heard, "A2000 saved");
+  ann.edit(far(2001, 2));
+  await until(ann.heard, "A2001 saved");
+  expect(ann.connection()).toBe("open");
+
+  ann.edit(far(2003, 3));
+  expect(ann.connection()).toBe("closed");
+  expect(here.database.prepare("SELECT count(*) AS entries FROM entry").get()).toEqual({
+    entries: 2,
+  });
+
+  const again = await joined(here, "A", { position: 2 });
+
+  again.edit(far(2003, 2003));
+  await until(again.heard, "A2003 saved");
+});
+
+test("a client with too many open edits gets further each time that it connects", async () => {
+  const here = world();
+
+  const count = () =>
+    Number(here.database.prepare("SELECT count(*) AS entries FROM entry").get()?.["entries"]);
+
+  const sendsAll = async (saved: number) => {
+    const ann = await joined(here, "A", { position: saved });
+
+    for (let number = saved + 1; number <= saved + 2100; number += 1) {
+      ann.edit(far(number, saved + 1));
+    }
+
+    await eventually("the connection closes", () => ann.connection() === "closed");
+    await eventually("more is saved", () => count() > saved);
+  };
+
+  await sendsAll(0);
+  here.clock.pass(10_000);
+  await sendsAll(count());
 });
 
 test("nobody hears anything before the batch is stored", async () => {
@@ -130,10 +213,10 @@ test("edits that arrive while a batch is open go together into the next one", as
     [1, 2],
   ]);
   expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(2);
-  expect(ann.heard.slice(3), "entries and refusals keep the order of the decisions").toEqual([
+  expect(ann.heard.slice(3), "the refusal comes after the entries before its decision").toEqual([
     "entry 2 is B1",
-    "A2 refused objectMissing",
     "entry 3 is B2",
+    "A2 refused objectMissing",
   ]);
   expect(
     bot.heard.filter((line) => line.endsWith("saved")),
@@ -183,7 +266,7 @@ test("an edit is never refused while the journal does not answer at all", async 
   here.answer(() => new Promise(() => {}));
   ann.edit(card);
 
-  for (let round = 0; round < 2 * patience.attempts; round += 1) {
+  for (let round = 0; round < 10; round += 1) {
     await pauses(here, ann);
     here.clock.pass(patience.answerMs);
     await pauses(here, ann);
@@ -192,7 +275,7 @@ test("an edit is never refused while the journal does not answer at all", async 
 
   await pauses(here, ann);
   expect(ann.heard).toEqual(["welcome ann as A at 0"]);
-  expect(here.batches.length, "the times that the batch went").toBeGreaterThan(patience.attempts);
+  expect(here.batches.length, "the times that the batch went").toBeGreaterThan(5);
 });
 
 test("after one unknown, no number of failed answers refuses the edit", async () => {
@@ -216,32 +299,18 @@ test("after one unknown, no number of failed answers refuses the edit", async ()
   expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(1);
 });
 
-test("an edit is refused only when every attempt failed, and hears the same again", async () => {
+test("an edit is never refused while the journal cannot be reached, and is saved after it", async () => {
   const here = world();
   const ann = await joined(here, "A");
 
-  here.answer(async () => failed);
+  here.answer((batch, really) =>
+    here.batches.length <= 30 ? Promise.resolve(failed) : really(batch),
+  );
   ann.edit(card);
-
-  for (let attempt = 1; attempt < patience.attempts; attempt += 1) {
-    await pauses(here, ann);
-    expect(here.batches).toHaveLength(attempt);
-    expect(ann.heard).toEqual(["welcome ann as A at 0"]);
-    here.clock.pass(patience.longestBetweenMs);
-  }
-
-  await until(ann.heard, "A1 refused unavailable");
-  expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(1);
-  here.answer((batch, really) => really(batch));
-  ann.edit(card);
-  ann.edit(edit("A2/x", "ann", [create("card")]));
-  await until(ann.heard, "A2 saved");
-  expect(ann.heard.slice(1)).toEqual([
-    "A1 refused unavailable",
-    "A1 refused unavailable",
-    "entry 1 is A2",
-    "A2 saved",
-  ]);
+  await passUntil(here, ann, "A1 saved");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
+  expect(here.batches, "the times that the batch went").toHaveLength(31);
+  expect(new Set(here.batches.map(({ batchId }) => batchId)).size, "its ids").toBe(1);
 });
 
 test("a group that is too large is decided again, one edit at a time", async () => {
@@ -353,25 +422,8 @@ test("a room that lost its claim refuses nothing, and the next one knows what wa
   expect(here.batches).toHaveLength(1);
 });
 
-function worldWithTraps(isPoison: (input: CoreInputKind) => boolean): World {
-  return world({
-    openCore: async () => {
-      const core = await newCore();
-
-      return {
-        step: (bytes) => {
-          const input = decodeCoreInput(bytes);
-
-          if (input.ok && isPoison(input.value.kind)) {
-            throw new CoreTrapped("planted");
-          }
-
-          return core.step(bytes);
-        },
-      };
-    },
-  });
-}
+const worldWithTraps = (isPoison: (input: CoreInputKind) => boolean): World =>
+  world({ openCore: () => trappingCore(isPoison) });
 
 const nameOf = ({ edit: { clientId, number } }: Proposal): string => `${clientId}${number}`;
 
@@ -427,9 +479,11 @@ test("an edit that traps the core is refused alone, and the room stops at most t
     "A2 refused numberReused",
   ]);
   last.edit(poison);
+  await hears(other, "B1 saved");
+  here.clock.pass(60_000);
+  await becomes(here.clock.sleeping, []);
   last.edit(edit("A3/x", "ann", [set("card", "y", 1)]));
   await until(last.heard, "A3 saved");
-  await hears(other, "B1 saved");
   expect(last.heard.filter((line) => line.startsWith("A"))).toEqual([
     "A2 refused trapped",
     "A2 refused numberReused",
@@ -438,6 +492,123 @@ test("an edit that traps the core is refused alone, and the room stops at most t
   ]);
   expect(other.heard).toContain("B1 saved");
   expect(here.problems).toHaveLength(2);
+});
+
+test("for a minute after a trap, only the new edits of its sender get no answer", async () => {
+  let isPoison = true;
+  const here = worldWithTraps((kind) => isPoison && kind.case === "decide");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  isPoison = false;
+
+  const [again, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+  const later = edit("A2/x", "ann", [create("later")]);
+
+  again.edit(later);
+  again.edit(card);
+  await hears(again, "A1 refused trapped");
+  bot.edit(edit("B1/x", "bot", [create("card")]));
+  await hears(bot, "B1 saved");
+  here.clock.pass(59_999);
+  again.edit(later);
+  bot.edit(edit("B2/x", "bot", [set("card", "x", 1)]));
+  await hears(bot, "B2 saved");
+  expect(again.heard.filter((line) => line.startsWith("A"))).toEqual(["A1 refused trapped"]);
+  expect(again.connection(), "the sender still sees everybody").toBe("open");
+  here.clock.pass(1);
+  await becomes(here.clock.sleeping, []);
+  again.edit(later);
+  expect(again.connection(), "after the minute").toBe("closed");
+
+  const next = await joined(here, "A");
+
+  next.edit(later);
+  await hears(next, "A2 saved");
+  expect(next.savedAt).toEqual(["A2 at 3"]);
+  expect(here.problems, "the times that the room stopped").toHaveLength(1);
+});
+
+const later = (number: number) => edit(`A${number}/x`, "ann", [create(`card ${number}`)]);
+
+test.each([
+  { name: "the oldest of them again", first: 2 },
+  { name: "a later one again", first: 4 },
+  { name: "only a new one", first: 5 },
+])(
+  "after the minute, a connection with dropped edits ends when its client sends $name, and the next one saves all in order",
+  async ({ first }) => {
+    let isPoison = true;
+    const here = worldWithTraps((kind) => isPoison && kind.case === "decide");
+    const ann = await joined(here, "A");
+
+    ann.edit(card);
+    await until(ann.heard, "reconnect");
+    isPoison = false;
+
+    const again = await joined(here, "A");
+
+    for (const number of [2, 3, 4]) {
+      again.edit(later(number));
+    }
+
+    here.clock.pass(60_000);
+    await becomes(here.clock.sleeping, []);
+    expect(again.connection(), "before it sends something").toBe("open");
+    again.edit(later(first));
+    again.edit(later(5));
+    expect(again.connection(), "after it").toBe("closed");
+
+    const next = await joined(here, "A");
+
+    for (const number of [2, 3, 4, 5]) {
+      next.edit(later(number));
+    }
+
+    await hears(next, "A5 saved");
+    expect(next.savedAt).toEqual(["A2 at 1", "A3 at 2", "A4 at 3", "A5 at 4"]);
+    expect(next.connection(), "the next one").toBe("open");
+  },
+);
+
+test("a stored edit that comes again in the minute does not hold back a new one after it", async () => {
+  const here = worldWithTraps(
+    (kind) => kind.case === "decide" && kind.value.proposals.some((each) => each.edit.number === 2),
+  );
+
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await hears(ann, "A1 saved");
+  ann.edit(later(2));
+  await until(ann.heard, "reconnect");
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(card);
+  here.clock.pass(60_000);
+  await becomes(here.clock.sleeping, []);
+  again.edit(later(3));
+  expect(again.connection()).toBe("closed");
+
+  const next = await joined(here, "A", { position: 1 });
+
+  next.edit(later(3));
+  next.edit(card);
+  await hears(next, "A1 saved");
+  expect(next.savedAt).toEqual(["A3 at 2", "A1 at 1"]);
+});
+
+test("the minute after a trap ends with the server", async () => {
+  const here = worldWithTraps((kind) => kind.case === "decide");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  expect(here.clock.sleeping()).toEqual([60_000]);
+  here.rooms.close();
+  await becomes(here.clock.sleeping, []);
 });
 
 test("edits that trapped together are decided one at a time", async () => {
@@ -592,6 +763,7 @@ test("after a trap, a number still belongs to the edit that is stored under it",
   const again = await joined(here, "A", { position: 2 });
 
   again.edit(other);
+  await hears(again, "A1 refused numberReused");
   again.edit(card);
   await hears(again, "A1 saved");
   expect(again.heard).toEqual(["welcome ann as A at 2", "A1 refused numberReused", "A1 saved"]);
@@ -699,7 +871,7 @@ test("a ping before the welcome closes its connection", async () => {
   early.say({ case: "ping", value: {} });
   joining.say({
     case: "hello",
-    value: { protocol: 1, clientId: "", historyId: "", position: 0 },
+    value: { protocol: 4, clientId: "", historyId: "", position: 0 },
   });
   joining.say({ case: "ping", value: {} });
   await becomes(
@@ -720,7 +892,7 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   });
 
   const early = newTab(here);
-  const hello = { protocol: 1, clientId: "", historyId: "", position: 0 };
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
 
   early.say({ case: "hello", value: hello });
   await becomes(() => claims, 1);
@@ -737,6 +909,79 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   await reacts(late);
   expect(late.connection()).toBe("closed");
   expect(claims).toBe(1);
+});
+
+test("while a room opens, a connection can leave one hello there and no more", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+
+  here.beforeClaim(() => opened.promise);
+
+  const [ann, large, second, other] = [newTab(here), newTab(here), newTab(here), newTab(here)];
+
+  for (const tab of [ann, second]) {
+    tab.say({ case: "hello", value: hello });
+  }
+
+  large.sayBytes(new Uint8Array(helloBytes + 1));
+  other.say({ case: "ping", value: {} });
+  second.say({ case: "hello", value: hello });
+  expect([ann, large, second, other].map((tab) => tab.connection())).toEqual([
+    "open",
+    "closed",
+    "closed",
+    "closed",
+  ]);
+  opened.resolve();
+  await becomes(() => ann.heard.length, 1);
+  await settle();
+  expect([ann, large, second, other].map(({ heard }) => heard.length)).toEqual([1, 0, 0, 0]);
+});
+
+test("while a room opens, 512 connections wait for it, and one more hears that the canvas is full", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+
+  here.beforeClaim(() => opened.promise);
+
+  const [gone = expect.fail(), ...others] = Array.from({ length: maxConnections }, () =>
+    newTab(here),
+  );
+
+  const more = newTab(here);
+
+  await becomes(more.connection, "closed");
+  expect(more.reason()).toBe(ReconnectReason.full);
+  gone.leaves();
+
+  const waiting = [...others, newTab(here)];
+
+  for (const tab of waiting) {
+    tab.say({ case: "hello", value: hello });
+  }
+
+  opened.resolve();
+  await becomes(() => waiting.filter(({ heard }) => heard.length === 1).length, maxConnections);
+  expect(waiting.every((tab) => tab.connection() === "open")).toBe(true);
+});
+
+test("while a room opens, a connection that says no hello for 10 seconds ends", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+
+  here.beforeClaim(() => opened.promise);
+
+  const [ann, silent] = [newTab(here), newTab(here)];
+
+  ann.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  await settle();
+  here.clock.pass(silenceMs);
+  await becomes(silent.connection, "closed");
+  expect(ann.connection()).toBe("open");
+  opened.resolve();
+  await becomes(() => ann.heard.length, 1);
 });
 
 test("the newest connection of a client counts, and the older one is closed", async () => {
@@ -765,9 +1010,9 @@ test("a message that a client may not send closes its connection and changes not
   early.edit(card);
   ahead.say({
     case: "hello",
-    value: { protocol: 1, clientId: "A", historyId: "history", position: 9 },
+    value: { protocol: 4, clientId: "A", historyId: "history", position: 9 },
   });
-  newer.say({ case: "hello", value: { protocol: 2, clientId: "", historyId: "", position: 0 } });
+  newer.say({ case: "hello", value: { protocol: 1, clientId: "", historyId: "", position: 0 } });
   await becomes(
     () => ({
       ...{ impostor: impostor.connection(), garbage: garbage.connection() },

@@ -14,13 +14,21 @@ import {
 } from "../gen/core.ts";
 import {
   type Answer,
+  type Author,
   type CanvasObject,
   type Change,
   decodeEntry,
   encodeEntry,
   type Entry,
+  type EntryKind,
+  KeptReason,
+  RunEnd,
+  type RunRequestKind,
+  type Sender,
+  type UndoneObject,
   type Field,
   RefusalReason,
+  type SavedEdit,
   type StoredChange,
   type Value,
 } from "@sanguine.build/proto/v1";
@@ -53,26 +61,99 @@ const module = await WebAssembly.compile(
 /** For a clock, which must not count what `newCore` does with an output. */
 export const bareCore = (): Promise<Core> => openCore(module);
 
-/**
- * Looks at the bytes of each output, because decoding drops what the schema does not know. A good
- * output is no assertion, or the guard's numbers of the assertions would change with every step.
- */
+/** Looks at the bytes of each output, because decoding drops what the schema does not know. */
 export async function newCore(): Promise<Core> {
   const core = await bareCore();
 
   return {
+    ...core,
     step: (input) => {
       const output = core.step(input);
 
-      const unknown = findUnknown("CoreOutput", output);
-
-      if (unknown.length > 0) {
-        expect(unknown, "what the schema does not know").toEqual([]);
-      }
+      expect(findUnknown("CoreOutput", output), "what the schema does not know").toEqual([]);
 
       return output;
     },
   };
+}
+
+/** `ann` works by hand. `bot 7/ann` is the agent bot in run 7, and ann is responsible for it. */
+export function authorOf(name: string): Author {
+  const [, id = "", run, personId = ""] = /^(\S+)(?: (\d+)\/(.+))?$/u.exec(name) ?? [];
+
+  return { id, ...(run === undefined ? null : { agent: { run: Number(run), personId } }) };
+}
+
+export function senderOf(name: string): { sender: Sender; run: number } {
+  const [, bot = "", person = ""] = /^(\S+) for (.+)$/u.exec(name) ?? [];
+
+  if (bot !== "") {
+    return { sender: { id: bot, agent: { personId: person } }, run: 0 };
+  }
+
+  const { id, agent } = authorOf(name);
+
+  return {
+    sender: { id, ...(agent && { agent: { personId: agent.personId } }) },
+    run: agent?.run ?? 0,
+  };
+}
+
+export const nameOfAuthor = ({ id, agent }: Author): string =>
+  agent === undefined ? id : `${id} ${agent.run}/${agent.personId}`;
+
+export const nameOfSender = ({ id, agent }: Sender): string =>
+  agent === undefined ? id : `${id} for ${agent.personId}`;
+
+function newList(): { place: (writer: string) => number; writers: () => Array<Author> } {
+  const names: Array<string> = [];
+
+  return {
+    place: (writer) => {
+      if (!names.includes(writer)) {
+        names.push(writer);
+      }
+
+      return names.indexOf(writer) + 1;
+    },
+    writers: () => names.map(authorOf),
+  };
+}
+
+/** An object with the names of its writers. */
+export type NamedObject = Omit<CanvasObject, "fields"> & {
+  readonly fields: ReadonlyArray<{ name: string; value: Value; writer: string }>;
+};
+
+/** A copy of all pages, with the names of the writers. */
+export type Whole = Omit<View, "objects" | "writers"> & {
+  readonly objects: ReadonlyArray<NamedObject>;
+};
+
+type Page = { objects: ReadonlyArray<CanvasObject>; writers: ReadonlyArray<Author> };
+
+const numbered = (named: NamedObject, place: (writer: string) => number): CanvasObject => ({
+  ...named,
+  fields: named.fields.map((field) => ({ ...field, writer: place(field.writer) })),
+});
+
+export function onePage({ objects, ...rest }: Whole): View {
+  const list = newList();
+  const all = objects.map((each) => numbered(each, list.place));
+
+  return { ...rest, objects: all, writers: list.writers() };
+}
+
+export function withNames({ objects, writers }: Page): Array<NamedObject> {
+  const names = writers.map(nameOfAuthor);
+
+  return objects.map((each) => ({
+    ...each,
+    fields: each.fields.map((field) => ({
+      ...field,
+      writer: names[field.writer - 1] ?? `nobody has number ${field.writer}`,
+    })),
+  }));
 }
 
 export function digestOf(name: string): Uint8Array {
@@ -97,7 +178,7 @@ function value(plain: Plain): Value {
     : { kind: { case: "data", value: plain } };
 }
 
-function plain({ kind }: Value): Plain {
+export function plain({ kind }: Value): Plain {
   if (kind.case === "nothing") {
     return null;
   }
@@ -113,14 +194,17 @@ const listed = (fields: Fields): Array<Field> =>
   Object.entries(fields).map(([name, content]) => ({ name, value: value(content) }));
 
 export const create = (objectId: string, fields: Fields = {}, type = "card"): Change => ({
+  seenUpTo: 0,
   kind: { case: "create", value: { objectId, type, fields: listed(fields) } },
 });
 
 export const set = (objectId: string, name: string, content: Plain): Change => ({
+  seenUpTo: 0,
   kind: { case: "setField", value: { objectId, field: { name, value: value(content) } } },
 });
 
 export const remove = (objectId: string): Change => ({
+  seenUpTo: 0,
   kind: { case: "delete", value: { objectId } },
 });
 
@@ -133,17 +217,64 @@ export function edit(
 ): Proposal {
   const [, clientId = "", number = "", digest = ""] = /^(\D+)(\d+)\/(.)$/u.exec(name) ?? [];
 
+  const { sender, run } = senderOf(author);
+
   return {
-    author: { id: author },
+    sender,
     oldestOpenEdit,
-    edit: { clientId, number: Number(number), digest: digestOf(digest), changes },
+    edit: {
+      ...{ clientId, number: Number(number), digest: digestOf(digest), changes, run },
+      countsIn: run === 0 ? "" : "history",
+    },
+    seenCountsTo: Number.MAX_SAFE_INTEGER,
   };
 }
 
-export const decide = (...proposals: ReadonlyArray<Proposal>): CoreInputKind => ({
-  case: "decide",
-  value: { proposals },
+/** The same edit, with its numbers from another history. */
+export const from = (countsIn: string, asked: Proposal): Proposal => ({
+  ...asked,
+  edit: { ...asked.edit, countsIn },
 });
+
+/** The same edit, of an agent that had seen the canvas up to a position of a history. */
+export const seenUpTo = (position: number, asked: Proposal, countsIn = "history"): Proposal => ({
+  ...asked,
+  edit: {
+    ...asked.edit,
+    countsIn,
+    changes: asked.edit.changes.map((change) => ({ ...change, seenUpTo: position })),
+  },
+});
+
+/** An edit with a request about a run in place of changes. */
+export function asks(name: string, author: string, kind: RunRequestKind, oldestOpenEdit = 1) {
+  const { edit: empty, ...rest } = edit(name, author, [], oldestOpenEdit);
+
+  return { ...rest, edit: { ...empty, countsIn: "history", request: { kind } } } satisfies Proposal;
+}
+
+export const startRun = (name = "work", plannedObjects = 0): RunRequestKind => ({
+  case: "startRun",
+  value: { name, plannedObjects },
+});
+
+export const endRun = (run: number, reason: keyof typeof RunEnd = "finished"): RunRequestKind => ({
+  case: "endRun",
+  value: { run, reason: RunEnd[reason] },
+});
+
+export const undoRun = (run: number): RunRequestKind => ({ case: "undoRun", value: { run } });
+
+/** The time of each group, unless a test says another one. */
+export const usualTime = 1000;
+
+export const decideAt = (
+  savedAt: number,
+  ...proposals: ReadonlyArray<Proposal>
+): CoreInputKind => ({ case: "decide", value: { proposals, savedAt } });
+
+export const decide = (...proposals: ReadonlyArray<Proposal>): CoreInputKind =>
+  decideAt(usualTime, ...proposals);
 
 export const preview = (...proposals: ReadonlyArray<Proposal>): CoreInputKind => ({
   case: "preview",
@@ -172,62 +303,154 @@ export const changes = (after: number, page = 0): CoreInputKind => ({
   value: { after, page },
 });
 
-export const created = (objectId: string, fields: Fields = {}, type = "card"): StoredChange => ({
-  kind: { case: "created", value: { objectId, type, fields: listed(fields) } },
-});
+/** A stored change with the names of its writers, until its entry gives them numbers. */
+export type NamedChange = (place: (writer: string) => number) => StoredChange;
 
-export const fieldSet = (
-  objectId: string,
-  name: string,
-  content: Plain,
-  replaced: Plain,
-  writer?: string,
-): StoredChange => ({
-  kind: {
-    case: "fieldSet",
-    value: {
-      objectId,
-      field: { name, value: value(content) },
-      replaced: value(replaced),
-      ...(writer === undefined ? null : { replacedWriter: { id: writer } }),
+export const created =
+  (objectId: string, fields: Fields = {}, type = "card"): NamedChange =>
+  () => ({ kind: { case: "created", value: { objectId, type, fields: listed(fields) } } });
+
+export const fieldSet =
+  (objectId: string, name: string, content: Plain, replaced: Plain, writer?: string): NamedChange =>
+  (place) => ({
+    kind: {
+      case: "fieldSet",
+      value: {
+        objectId,
+        field: { name, value: value(content) },
+        replaced: value(replaced),
+        replacedWriter: writer === undefined ? 0 : place(writer),
+      },
     },
-  },
-});
+  });
 
 export const object = (
   id: string,
   fields: Readonly<Record<string, readonly [Plain, string]>> = {},
   type = "card",
-): CanvasObject => ({
+): NamedObject => ({
   id,
   type,
   fields: Object.entries(fields).map(([name, [content, writer]]) => ({
     name,
     value: value(content),
-    writer: { id: writer },
+    writer,
   })),
 });
 
-export const deleted = (whole: CanvasObject): StoredChange => ({
-  kind: { case: "deleted", value: { object: whole } },
-});
+export const deleted =
+  (whole: NamedObject): NamedChange =>
+  (place) => ({ kind: { case: "deleted", value: { object: numbered(whole, place) } } });
+
+/** An entry about a run, in place of a saved edit. */
+export function entryOf(
+  name: string,
+  author: string,
+  kind: (
+    asked: Pick<SavedEdit, "clientId" | "number" | "digest" | "oldestOpenEdit">,
+    place: (writer: string) => number,
+  ) => EntryKind,
+): Entry {
+  const { clientId, number, digest } = edit(name, author, []).edit;
+  const list = newList();
+
+  list.place(author);
+
+  const made = kind({ clientId, number, digest, oldestOpenEdit: 1 }, list.place);
+
+  return { format: 4, writers: list.writers(), savedAt: usualTime, kind: made };
+}
+
+export const started = (name: string, author: string, called = "work", plannedObjects = 0): Entry =>
+  entryOf(name, author, (asked) => ({
+    case: "runStarted",
+    value: { ...asked, name: called, plannedObjects },
+  }));
+
+export const ended = (
+  name: string,
+  author: string,
+  run: number,
+  reason: keyof typeof RunEnd = "finished",
+): Entry =>
+  entryOf(name, author, (asked) => ({
+    case: "runEnded",
+    value: { ...asked, run, reason: RunEnd[reason] },
+  }));
+
+/** What an undo says about one object, with the names of the writers. */
+export type NamedLine = (place: (writer: string) => number) => UndoneObject;
+
+/** `back` has the earlier value with its writer, or nothing when the field goes away. */
+export const line =
+  (
+    objectId: string,
+    back: Readonly<Record<string, readonly [replaced: Plain, ...([] | [Plain, string])]>>,
+    kept: Readonly<Record<string, string>> = {},
+  ): NamedLine =>
+  (place) => ({
+    objectId,
+    back: Object.entries(back).map(([name, [replaced, earlier, writer]]) => ({
+      name,
+      replaced: value(replaced),
+      ...(earlier === undefined || writer === undefined
+        ? { writer: 0 }
+        : { value: value(earlier), writer: place(writer) }),
+    })),
+    keptParts: Object.entries(kept).map(([field, writer]) => ({
+      field,
+      reason: KeptReason.changed,
+      writer: place(writer),
+    })),
+  });
+
+export const goneLine =
+  (objectId: string): NamedLine =>
+  () => ({
+    objectId,
+    back: [],
+    keptParts: [{ field: "", reason: KeptReason.deleted, writer: 0 }],
+  });
+
+export const undone = (
+  name: string,
+  author: string,
+  run: number,
+  ...lines: ReadonlyArray<NamedLine>
+): Entry =>
+  entryOf(name, author, (asked, place) => ({
+    case: "undo",
+    value: { ...asked, run, objects: lines.map((each) => each(place)) },
+  }));
 
 export function entry(
   name: string,
   author: string,
-  changes: ReadonlyArray<StoredChange>,
-  format = 1,
+  changes: ReadonlyArray<NamedChange>,
+  format = 4,
 ): Entry {
-  const { edit: asked } = edit(name, author, []);
+  const { clientId, number, digest } = edit(name, author, []).edit;
+  const list = newList();
+
+  list.place(author);
+
+  const all = changes.map((change) => change(list.place));
 
   return {
     format,
-    author: { id: author },
-    clientId: asked.clientId,
-    editNumber: asked.number,
-    digest: asked.digest,
-    changes,
+    writers: list.writers(),
+    savedAt: usualTime,
+    kind: { case: "edit", value: { clientId, number, digest, oldestOpenEdit: 1, changes: all } },
   };
+}
+
+/** The same entry with something else in its edit. */
+export function withEdit(whole: Entry, other: Partial<SavedEdit>): Entry {
+  if (whole.kind.case !== "edit") {
+    throw new Error("the entry is of another kind");
+  }
+
+  return { ...whole, kind: { case: "edit", value: { ...whole.kind.value, ...other } } };
 }
 
 export function bytesOf(whole: Entry): Uint8Array {
@@ -251,6 +474,8 @@ function sayAnswer({ clientId, editNumber, outcome }: Answer): string {
       return `${who} saved at ${outcome.value.position}`;
     case "refused":
       return `${who} refused ${nameOf(RefusalReason, outcome.value.reason)}`;
+    case "undone":
+      return `${who} undone at ${outcome.value.position}`;
     default:
       return `${who} ${outcome.case}`;
   }
@@ -267,6 +492,15 @@ export function readEntries(entries: ReadonlyArray<Uint8Array>): Array<Entry> {
     return decoded.value;
   });
 }
+
+export const readEdits = (entries: ReadonlyArray<Uint8Array>): Array<SavedEdit> =>
+  readEntries(entries).map(({ kind }) => {
+    if (kind.case !== "edit") {
+      throw new Error("the core made an entry of another kind");
+    }
+
+    return kind.value;
+  });
 
 type Said =
   | string
@@ -302,7 +536,13 @@ export function say(output: CoreOutputKind): Said {
 export const tell = (core: Core, input: CoreInputKind): Said => say(ask(core, input));
 
 /** An object as an id and its values. */
-export const plainFields = ({ id, fields }: CanvasObject): [string, Record<string, Plain>] => [
+export const plainFields = ({
+  id,
+  fields,
+}: {
+  readonly id: string;
+  readonly fields: ReadonlyArray<{ readonly name: string; readonly value: Value }>;
+}): [string, Record<string, Plain>] => [
   id,
   Object.fromEntries(fields.map((field) => [field.name, plain(field.value)])),
 ];
@@ -326,7 +566,8 @@ export function brief(core: Core, input: CoreInputKind): string {
   return said.case;
 }
 
-export const idsOf = ({ objects }: View): Array<string> => objects.map(({ id }) => id);
+export const idsOf = ({ objects }: Pick<Whole, "objects">): Array<string> =>
+  objects.map(({ id }) => id);
 
 /** Whether each page of a copy is within the limit of a page. */
 export function measure(core: Core, copy: "confirmed" | "decided"): Array<string> {
@@ -360,8 +601,8 @@ export function measure(core: Core, copy: "confirmed" | "decided"): Array<string
   }
 }
 
-export function shownObjects(core: Core): Array<CanvasObject> {
-  const objects: Array<CanvasObject> = [];
+export function shownObjects(core: Core): Array<NamedObject> {
+  const objects: Array<NamedObject> = [];
 
   for (let page = 0; ; page += 1) {
     const output = ask(core, read("shown", page));
@@ -370,7 +611,7 @@ export function shownObjects(core: Core): Array<CanvasObject> {
       throw new Error(`the core gave ${JSON.stringify(say(output))} and not page ${page}`);
     }
 
-    objects.push(...output.value.objects);
+    objects.push(...withNames(output.value));
 
     if (!output.value.more) {
       return objects;
@@ -400,11 +641,12 @@ export function pagesOf(core: Core, copy: "confirmed" | "decided"): Array<View> 
 }
 
 /** All pages of one copy, put together. */
-export function view(core: Core, copy: "confirmed" | "decided"): { pages: number; whole: View } {
+export function view(core: Core, copy: "confirmed" | "decided"): { pages: number; whole: Whole } {
   const pages = pagesOf(core, copy);
-  let whole: View = { head: 0, objects: [], deletedIds: [], clients: [], more: false };
+  let whole: Whole = { head: 0, objects: [], deletedIds: [], clients: [], more: false };
 
-  for (const { head, objects, deletedIds, clients } of pages) {
+  for (const page of pages) {
+    const { head, deletedIds, clients } = page;
     const last = whole.clients.at(-1);
     const [first, ...others] = clients;
 
@@ -419,7 +661,7 @@ export function view(core: Core, copy: "confirmed" | "decided"): { pages: number
 
     whole = {
       head,
-      objects: [...whole.objects, ...objects],
+      objects: [...whole.objects, ...withNames(page)],
       deletedIds: [...whole.deletedIds, ...deletedIds],
       clients: joined,
       more: false,

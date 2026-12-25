@@ -1,8 +1,8 @@
-export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
+export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**
- * One group for the core. Each edit fits alone. To read a group, the core needs up to three times
- * its bytes and 1 KiB for each item, so less than 56 MiB.
+ * One group for the core. Each edit fits alone. To read a group, the core needs less than 56 MiB: the
+ * heaviest one that we could make took 41 MiB. Three undos of the largest kind took 7 MiB.
  */
 export const limits = { proposals: 256, items: 32_000, bytes: 8 * 1024 * 1024 };
 
@@ -19,3 +19,145 @@ export const loadedCoreBytes = 16 * 1024 * 1024;
 
 /** More than the core gets with each edit: the longest name of an author and what is around it. */
 export const proposalBytes = 256;
+
+/**
+ * The number of an edit is less than this above the oldest open one of its client. The core keeps the
+ * answer to each saved edit from there on, so this is also how many answers one client can make it
+ * keep. Our page has at most about 1,000 open changes, after it took over the work of a closed tab.
+ * Its starts, ends and undos of runs have no limit. A client that goes further loses its connection,
+ * and gets further each time, as fast as `rate` lets its author save.
+ */
+export const openNumbers = 2000;
+
+/** How long the room answers no new edit of a client whose edit stopped a core (R3). */
+export const blockedMs = 60_000;
+
+/** An edit that the core gives back wrongly counts for this long. */
+export const heldMs = 60_000;
+
+/**
+ * So many people with such an edit mean that the server is broken. Not so many clients, because one
+ * person can open many tabs, and would then close the canvas for everybody.
+ */
+export const heldPeople = 3;
+
+/**
+ * How many edits that trapped, clients that wait, edits to decide alone and edits that are held a
+ * canvas remembers. All together take less than 1 MB. An edit that is forgotten can stop the room
+ * again, and a client that is forgotten waits no longer.
+ */
+export const maxTraps = 1000;
+
+/**
+ * What a room keeps of edits and refusals without an answer, for example while the database is away:
+ * at most 32 MiB. Half of it is one small place for each client. What does not fit there goes into
+ * the half that all share. So nobody's small edits wait for the large ones of others, and an edit of
+ * 1 MiB still fits. Each edit counts with its message and `eachBytes` around it.
+ */
+export const backlog = {
+  sharedBytes: 16 * 1024 * 1024,
+  ...{ places: 512, placeBytes: 32 * 1024 },
+  eachBytes: 1536,
+};
+
+/**
+ * What the room reads of one connection before all others have their turn. In the trial for #42, one
+ * client with 1,000 edits on their way then made less than 1% of the edits of the others late, and 86%
+ * without turns. Nobody has tried another number.
+ */
+export const turnBytes = 16 * 1024;
+
+/**
+ * What one author may save. `bytes` a second: in the trial for #42, 250 small edits a second of one
+ * more client made 0.4% of the edits of the others late, and 1,000 made 25% late. An agent of the crowd
+ * needs about 5 KiB. `saved` is what somebody who saves less may use at once. Nobody measured that.
+ *
+ * `waitingBytes` for each author takes a minute to save, and leaves room in `backlog` for the large
+ * edits of the others. `tellMs` is half of the time after which a client hangs up.
+ */
+export const rate = {
+  ...{ bytes: 32 * 1024, saved: 256 * 1024 },
+  ...{ waitingBytes: 2 * 1024 * 1024, tellMs: 5000 },
+};
+
+/** How often the newest place of each dragged object goes out. In the trial for #40 it was the same. */
+export const dragsMs = 60;
+
+/**
+ * What one client may send to each reader in one round. A drag counts as `leastMessageBytes` or more, so
+ * this is 64 objects. Together with what is on its way before the first mark it fits into the window.
+ */
+export const dragBytes = 16 * 1024;
+
+/**
+ * The same for all readers together, and with more than 56 readers it is the smaller one. An honest
+ * page drags one object. For 270 readers this is 13 objects, or 3,500 messages and about 20 ms of work.
+ * A larger group still moves, but not in each round. #89 decides how it should.
+ */
+export const dragRoomBytes = 896 * 1024;
+
+/** How many objects of one client can move at the same time. The others jump when they are dropped. */
+export const dragObjects = 100;
+
+/** What may be on its way to the readers of one room. A host with less memory can give smaller numbers. */
+export type Windows = {
+  /**
+   * For one reader without a confirmation, so what the server holds for one that reads nothing. On a
+   * round trip of 40 ms, 32 KiB let 800 KB/s through. #9 needs a smaller one.
+   */
+  readonly bytes: number;
+  /**
+   * For a page that opens the canvas, until it has the whole log. 10,000 objects are 1.4 MB. On a round
+   * trip of 40 ms they took 1.7 s with 32 KiB, and 0.13 s with 1 MiB and with no window at all.
+   */
+  readonly openingBytes: number;
+  /** So many pages have the larger one at once. The others open with the usual one until one is free. */
+  readonly openingPlaces: number;
+};
+
+/** With 512 connections this is 32 MiB, half of it for pages that open. */
+export const usualWindows: Windows = {
+  ...{ bytes: 32 * 1024, openingBytes: 1024 * 1024, openingPlaces: 16 },
+};
+
+/**
+ * What a message counts at least. While it waits in the socket, `ws` holds about 400 bytes more than the
+ * message has. So the smallest ones that fit into a window take 58 KB.
+ */
+export const leastMessageBytes = 256;
+
+/** Entries that go together, and the bytes of one part of a larger entry, as `EntryPart` allows. */
+export const pieceBytes = 8 * 1024;
+
+/**
+ * When a mark goes out. One must always be on its way before a piece no longer fits, so this and a piece
+ * with its frame stay below the window. So does this with a round of drags, or drags stop now and then.
+ */
+export const markEach = { bytes: 12 * 1024, answers: 32 };
+
+/** A round of drags: its places, the end of some, and the frames. */
+export const roundBytes = dragBytes + 4 * leastMessageBytes;
+
+/** In a smaller window, a round of drags would wait for ever behind messages that have no mark yet. */
+export const leastWindowBytes = markEach.bytes + roundBytes + leastMessageBytes;
+
+/** A page that sends no mark back for this long is gone. The client waits as long for a message. */
+export const silenceMs = 10_000;
+
+/**
+ * What a page may send while its room still opens. It is one message, its hello, and that has less than
+ * 200 bytes. The rest is for the fields of a newer page.
+ */
+export const helloBytes = 1024;
+
+/** How many edits of one connection the room decides before their answers are confirmed. */
+export const openEdits = 64;
+
+/** As many more for a Stop, as the page has for it. So it never waits for a confirmation (W4). */
+export const stopPlaces = 4;
+
+/** As many more may wait for their welcome. */
+export const maxConnections = 512;
+
+/** Encoded pieces that the room keeps for the readers that are behind. */
+export const keptPieceBytes = 8 * 1024 * 1024;

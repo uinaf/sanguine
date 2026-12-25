@@ -1,0 +1,20 @@
+Break: The room stores an entry that has another text than the edit
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > an edit that reaches the core damaged is not stored: another text
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -615,10 +615,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+     const wrong = findWrongBatch(output.value, proposals, savedAt);
+ 
+-    if (wrong !== undefined) {
++    if (entries.length > proposals.length) {
+       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
+ 
+-      return setAside(group, wrong);
++      return setAside(group, wrong ?? "");
+     }
+ 
+     const outcome = await store(

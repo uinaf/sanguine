@@ -68,19 +68,3 @@ export const tokensOf = (source: string): ReadonlyArray<Token> => {
 
   return tokens;
 };
-
-/** The first place where the files differ in more than comments and white space. */
-export const firstChange = (before: string, after: string): string | undefined => {
-  const old = tokensOf(before);
-  const now = tokensOf(after);
-  const at = old.findIndex(({ text }, index) => text !== now[index]?.text);
-  const index = at === -1 ? old.length : at;
-
-  if (index === old.length && index === now.length) {
-    return undefined;
-  }
-
-  const has = now[index] ?? { text: "nothing more", line: now.at(-1)?.line ?? 1 };
-
-  return `line ${has.line} has ${has.text} and had ${old[index]?.text ?? "nothing more"}`;
-};

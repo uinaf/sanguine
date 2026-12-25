@@ -5,6 +5,8 @@ import {
   effects,
   moments,
   pageMoments,
+  questionTroubles,
+  type runActs,
   type Step,
   type Story,
   strikesAt,
@@ -12,9 +14,9 @@ import {
   troubles,
 } from "./story.ts";
 
-const isBuilt = { openWhenFull: false, seenInClosedTab: false, droppedWhenFull: false };
+const isBuilt = { openWhenFull: false };
 
-type Fault = Exclude<Step["do"], "edit" | "old copy" | "decide">;
+type Fault = Exclude<Step["do"], "edit" | "run" | "old copy" | "decide">;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
   "cut",
@@ -169,6 +171,113 @@ function newAuthors(seed: number, tabs: number): Array<number> | undefined {
   return Array.from({ length: tabs }, (_, index) => (index + 1 === second ? first : index + 1));
 }
 
+function newQuestionFaults(seed: number, lengthMs: number, servers: number): Array<Step> {
+  if (luckOf(seed, "questions") >= 0.25) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, name) * most);
+  const [first, ...others] = questionTroubles;
+
+  return [
+    {
+      ...{ do: "journal", at: upTo(lengthMs, "question at"), times: 1 + upTo(3, "question times") },
+      server: 1 + upTo(servers, "question server"),
+      how: others[upTo(questionTroubles.length, "question how") - 1] ?? first,
+    },
+  ];
+}
+
+type Around = {
+  readonly tabs: number;
+  readonly authors: ReadonlyArray<number> | undefined;
+  readonly lengthMs: number;
+  readonly firstId: number;
+};
+
+type Agent = {
+  readonly agents: Array<number>;
+  readonly steps: Array<Step>;
+  readonly onlyMoves: boolean;
+};
+
+function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): Agent | undefined {
+  if (luckOf(seed, "agent") >= 0.3) {
+    return undefined;
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `agent ${name}`) * most);
+  const tab = 1 + upTo(tabs, "tab");
+  const owner = authors?.[tab - 1] ?? tab;
+  const other = 1 + upTo(tabs, "stops");
+  const started = 100 + upTo(300, "starts");
+  const over = started + upTo(lengthMs, "ends");
+  const isStopped = other !== tab && luckOf(seed, "agent stopped") < 0.6;
+  let id = firstId;
+
+  const run = (how: (typeof runActs)[number], at: number, by = tab): Step => ({
+    ...{ do: "run", at, tab: by, how, of: tab, id: id++ },
+  });
+
+  const steps = [run("start", started), isStopped ? run("stop", over, other) : run("finish", over)];
+
+  if (luckOf(seed, "agent ended twice") < 0.4) {
+    const again = over + upTo(400, "ends again");
+
+    steps.push(isStopped ? run("stop", again, other) : run("finish", again));
+  }
+
+  if (luckOf(seed, "agent again") < 0.5) {
+    steps.push(run("start", over + upTo(2000, "again")));
+  }
+
+  if (luckOf(seed, "agent crashes") < 0.3) {
+    steps.push({
+      ...{ do: "close", at: started + upTo(lengthMs, "crash"), tab, crashes: true },
+      ...{ lasts: upTo(3000, "is away"), forGood: false },
+    });
+  }
+
+  const people = Array.from({ length: tabs }, (_, index) => index + 1).filter(
+    (each) => (authors?.[each - 1] ?? each) !== owner,
+  );
+
+  if (people.length > 0 && luckOf(seed, "agent undone") < 0.7) {
+    const undone = started + upTo(lengthMs + 3000, "undone");
+    const who = () => people[upTo(people.length, `undone by ${id}`)];
+    const later = [0, upTo(300, "undone again"), upTo(4000, "late undo")];
+
+    if (luckOf(seed, "agent undone after a reload") < 0.4) {
+      const by = who() ?? tab;
+      const lasts = upTo(300, "reload lasts");
+
+      steps.push(
+        { do: "cut", at: undone, tab: by, how: "half-open" },
+        {
+          ...{ do: "edit", at: undone + 10, tab: by, id: id++ },
+          ...{ act: "create", card: 1 + upTo(5, "card") },
+        },
+        { do: "close", at: undone + 60, tab: by, crashes: true, lasts, forGood: true },
+        {
+          ...{ do: "slow", at: undone + 60 + lasts + upTo(200, "slow again"), tab: by },
+          ...{ ms: 500 + upTo(1500, "how slow again"), lasts: 100 },
+        },
+        ...[100, 200, 300, 500, 1000].map((ms) => run("undo", undone + 60 + lasts + ms, by)),
+      );
+    } else {
+      steps.push(...later.map((ms) => run("undo", undone + ms, who())));
+    }
+  }
+
+  return {
+    onlyMoves: luckOf(seed, "agent only moves") < 0.7,
+    agents: Array.from({ length: tabs }, (_, index) =>
+      index + 1 === owner ? 1 + (owner % Math.max(tabs, 2)) : 0,
+    ),
+    steps,
+  };
+}
+
 /** The same seed always gives the same story. */
 export function newStory(seed: number, servers: number): Story {
   const random = newRandom(seed);
@@ -281,28 +390,27 @@ export function newStory(seed: number, servers: number): Story {
     steps.push(newDecision(random, between(500, lengthMs + 3000), between(1, tabs)));
   }
 
+  const spoil = (edit: Extract<Step, { do: "edit" }>): Step => {
+    if (
+      agent?.onlyMoves === true &&
+      agent.agents[(authors?.[edit.tab - 1] ?? edit.tab) - 1] !== 0
+    ) {
+      return { ...edit, act: "move" };
+    }
+
+    return edit.act === "move" && luckOf(seed, `spoil ${edit.id}`) < 0.1
+      ? { ...edit, act: "spoil good changes" }
+      : edit;
+  };
+
   const lasts = Math.max(lengthMs, ...steps.map(({ at }) => at)) + between(1, 3000);
-
-  const closing = new Set(
-    steps.flatMap((step) => (step.do === "close" && step.forGood ? [step.tab] : [])),
-  );
-
-  const full = new Set(
-    steps.flatMap((step) =>
-      step.do === "full" || (step.do === "moment" && step.how === "device full") ? [step.tab] : [],
-    ),
-  );
+  const agent = newAgent(seed, { tabs, authors, lengthMs, firstId: editCount + steps.length + 1 });
 
   const canHaveOpenEdits = ({ at, tab }: { at: number; tab: number }) =>
     [...edits, ...steps].some(
       (step) =>
         (step.do === "old copy" && step.tab === tab) ||
         (step.do === "edit" && step.tab === tab && step.at <= at),
-    );
-
-  const isAfterSend = ({ at, tab }: { at: number; tab: number }) =>
-    steps.some(
-      (step) => step.do === "decide" && step.how === "send" && step.tab === tab && step.at <= at,
     );
 
   const decided = steps.map((step, index): Step => {
@@ -318,22 +426,20 @@ export function newStory(seed: number, servers: number): Story {
       return step;
     }
 
-    const canSee = isBuilt.seenInClosedTab || !closing.has(step.tab);
-
-    const how = step.how === "see" && !canSee ? "drop" : step.how;
-    const canDrop = isBuilt.droppedWhenFull || !full.has(step.tab) || !isAfterSend(step);
-
-    return {
-      ...{ ...step, id: editCount + 1 + index },
-      how: how === "drop" && !canDrop ? "send" : how,
-    };
+    return { ...step, id: editCount + 1 + index };
   });
 
   return {
     ...{ seed, calm: false, tabs, servers, last: between(1, servers) },
     ...(homes && { homes }),
     ...(authors && { authors }),
-    lasts,
-    steps: [...edits, ...decided].toSorted((one, other) => one.at - other.at),
+    ...(agent && { agents: agent.agents }),
+    lasts: Math.max(lasts, ...(agent?.steps ?? []).map(({ at }) => at + 1)),
+    steps: [
+      ...edits.map(spoil),
+      ...decided,
+      ...newQuestionFaults(seed, lengthMs, servers),
+      ...(agent?.steps ?? []),
+    ].toSorted((one, other) => one.at - other.at),
   };
 }

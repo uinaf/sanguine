@@ -18,32 +18,20 @@ import {
 import { Steps } from "./reading.ts";
 
 const Pair = tuple([Steps, Steps]);
-const Two = tuple([number(), number()]);
 
 /** `ended` is missing while an attempt runs, and for ever when somebody stopped it. */
 export const Attempt = object({
   comparison: object({
     old: string(),
     new: string(),
-    bench: string(),
+    judge: string(),
     plant: optional(string()),
   }),
   machine: string(),
   started: string(),
   blocks: number(),
-  ended: optional(
-    picklist([
-      "worse",
-      "not worse",
-      "cannot tell",
-      "wrong canvas",
-      "under",
-      "over",
-      "does not count",
-    ]),
-  ),
+  ended: optional(picklist(["worse", "not worse", "cannot tell", "wrong canvas"])),
   readings: record(string(), array(object({ old: Pair, new: Pair }))),
-  codec: optional(record(string(), array(object({ core: Two, share: Two })))),
 });
 
 export type Attempt = InferOutput<typeof Attempt>;
@@ -54,7 +42,7 @@ export type Kept = {
   readonly earlier: ReadonlyArray<string>;
   /** Returns where the readings are, and their SHA-256. */
   readonly end: (
-    result: Pick<Attempt, "ended" | "readings" | "codec">,
+    result: Pick<Attempt, "ended" | "readings">,
   ) => Promise<{ file: string; digest: string }>;
 };
 
@@ -64,12 +52,12 @@ const sha256 = (content: string): string => createHash("sha256").update(content)
 export async function keepAttempt(
   root: string,
   folder: string,
-  attempt: Omit<Attempt, "ended" | "readings" | "codec">,
+  attempt: Omit<Attempt, "ended" | "readings">,
 ): Promise<Kept> {
   const { comparison } = attempt;
 
   const key = sha256(
-    [comparison.old, comparison.new, comparison.bench, comparison.plant ?? "none"].join("\n"),
+    [comparison.old, comparison.new, comparison.judge, comparison.plant ?? "none"].join("\n"),
   );
 
   const mine = join(folder, key.slice(0, 16));

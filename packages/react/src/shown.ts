@@ -1,0 +1,224 @@
+import type { SaveState } from "@sanguine.build/client/inside";
+import type { AnyCanvas, AnyNode, NodeOf, NodesIn } from "@sanguine.build/core/define";
+import {
+  type ComponentType,
+  createElement,
+  memo,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useState,
+} from "react";
+
+import { offlineAfterMs } from "./budget.ts";
+import { Around, type Opened, useNodes, useRead } from "./hooks.ts";
+import type { Use } from "./share.ts";
+
+export type NodeProps<N extends AnyNode> = { readonly node: NodeOf<N> };
+
+export type Views<C extends AnyCanvas> = {
+  readonly [N in NodesIn<C> as N["name"]]: ComponentType<NodeProps<N>>;
+};
+
+type State =
+  | { readonly name: "opening" }
+  | { readonly name: "loading"; readonly open: Opened }
+  | { readonly name: "live"; readonly open: Opened }
+  | { readonly name: "failed"; readonly keepsNothing: boolean };
+
+type Opening = {
+  readonly use: () => Use<Opened>;
+  readonly report: (problem: Error) => void;
+};
+
+const toError = (cause: unknown): Error =>
+  Error.isError(cause) ? cause : new Error("the canvas did not open", { cause });
+
+function useOpened({ use, report }: Opening): State {
+  const [state, setState] = useState<State>({ name: "opening" });
+  const begin = useEffectEvent(use);
+  const fail = useEffectEvent(report);
+
+  useEffect(() => {
+    let isOver = false;
+    const { opened: opening, leave } = begin();
+
+    const show = (next: State): void => {
+      if (!isOver) {
+        setState(next);
+      }
+    };
+
+    async function follow(): Promise<void> {
+      const opened = await opening;
+
+      show({ name: "loading", open: opened });
+      await opened.loaded;
+      show({ name: "live", open: opened });
+    }
+
+    follow().catch((cause: unknown) => {
+      if (!isOver) {
+        const error = toError(cause);
+
+        fail(error);
+        show({ name: "failed", keepsNothing: error.name === "DeviceUnavailable" });
+      }
+    });
+
+    return () => {
+      isOver = true;
+      leave().catch((cause: unknown) => {
+        fail(toError(cause));
+      });
+    };
+  }, []);
+
+  return state;
+}
+
+const useIsLate = (ms: number): boolean => {
+  const [isLate, setIsLate] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsLate(true);
+    }, ms);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [ms]);
+
+  return isLate;
+};
+
+const say = (text: string): ReactNode => createElement("p", { role: "status" }, text);
+
+function Loading({ open }: { readonly open: Opened }): ReactNode {
+  const { why }: SaveState = useRead(open, open.saveState);
+  const isLate = useIsLate(offlineAfterMs);
+
+  if (why === "page_too_old") {
+    return say("This page is too old for its server. Load it again.");
+  }
+
+  if (why === "too_many_people") {
+    return say("Too many people are on this canvas. It opens as soon as somebody leaves.");
+  }
+
+  return say(
+    isLate && why === "offline"
+      ? "No connection. The canvas opens as soon as there is one."
+      : "Opening the canvas",
+  );
+}
+
+const isView = <N extends AnyNode>(view: unknown, _: N): view is ComponentType<NodeProps<N>> =>
+  view !== undefined;
+
+type FrameProps = {
+  readonly node: NodeOf<AnyNode>;
+  readonly View: ComponentType<NodeProps<AnyNode>>;
+};
+
+const Frame = memo(function Frame({ node, View }: FrameProps): ReactNode {
+  const { x: left, y: top, width, height } = node;
+
+  return createElement(
+    "div",
+    { style: { position: "absolute", left, top, width, height } },
+    createElement(View, { node }),
+  );
+});
+
+type OfTypeProps = { readonly type: AnyNode; readonly view: unknown };
+
+function NodesOfType({ type, view }: OfTypeProps): ReactNode {
+  const nodes = useNodes(type);
+
+  if (!isView(view, type)) {
+    throw new Error(`views has no component for ${type.name}.`);
+  }
+
+  return nodes.map((node) => createElement(Frame, { key: node.id, node, View: view }));
+}
+
+type Edges = {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+function edgesOf(open: Opened): Edges {
+  const nodes = open.canvas.nodes.flatMap((type) => open.list(type));
+
+  const { left, top, right, bottom } = nodes.reduce(
+    (all, { x, y, width, height }) => ({
+      left: Math.min(all.left, x),
+      top: Math.min(all.top, y),
+      right: Math.max(all.right, x + width),
+      bottom: Math.max(all.bottom, y + height),
+    }),
+    { left: 0, top: 0, right: 0, bottom: 0 },
+  );
+
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+function useEdges(open: Opened): Edges {
+  const text = useRead(open, () => {
+    const { left, top, width, height } = edgesOf(open);
+
+    return [left, top, width, height].join(" ");
+  });
+
+  const [left = 0, top = 0, width = 0, height = 0] = text.split(" ").map(Number);
+
+  return { left, top, width, height };
+}
+
+type BoardProps = { readonly open: Opened; readonly views: ReadonlyMap<string, unknown> };
+
+function Board({ open, views }: BoardProps): ReactNode {
+  const { left, top, width, height } = useEdges(open);
+
+  return createElement(
+    "div",
+    { style: { position: "relative", width, height } },
+    createElement(
+      "div",
+      { style: { position: "absolute", left: -left, top: -top } },
+      open.canvas.nodes.map((type) =>
+        createElement(NodesOfType, { key: type.name, type, view: views.get(type.name) }),
+      ),
+    ),
+  );
+}
+
+export type ShownProps = Opening & Pick<BoardProps, "views"> & { readonly children?: ReactNode };
+
+export function Shown({ use, report, views, children }: ShownProps): ReactNode {
+  const state = useOpened({ use, report });
+
+  switch (state.name) {
+    case "opening":
+      return say("Opening the canvas");
+    case "loading":
+      return createElement(Loading, { open: state.open });
+    case "failed":
+      return say(
+        state.keepsNothing
+          ? "This browser does not let the page keep your work, for example in a private window. So the canvas does not open."
+          : "The canvas did not open. Load the page again.",
+      );
+    case "live":
+      return createElement(
+        Around,
+        { value: state.open },
+        children,
+        createElement(Board, { open: state.open, views }),
+      );
+  }
+}

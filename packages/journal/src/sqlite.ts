@@ -1,53 +1,16 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { maxBytes } from "@sanguine.build/proto/v1";
-import {
-  array,
-  type InferOutput,
-  instance,
-  is,
-  literal,
-  nullable,
-  number,
-  object,
-  optional,
-  parse,
-  string,
-} from "valibot";
+import { is, literal, number, object, parse, string } from "valibot";
 
-import { partBytes, rowBytes } from "./budget.ts";
-import type {
-  Answer,
-  Batch,
-  Claim,
-  EditId,
-  Elsewhere,
-  Finding,
-  Journal,
-  Owner,
-  Place,
-  Reading,
-} from "./journal.ts";
+import { rowBytes } from "./budget.ts";
+import type { ClaimingJournal, ClientIds, Snapshots } from "./journal.ts";
+import type { Database, NotStored } from "./sqlite-database.ts";
+import { openClients, openJournal } from "./sqlite-statements.ts";
 
 const full = 2;
 const tooBig = 18;
 const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
-
-const Canvas = object({ history: string(), fence: number() });
-
-const Claimed = object({ history: string(), fence: number(), head: number() });
-
-const Log = object({ head: number(), batch: string() });
-
-const Row = object({ position: number(), entry: instance(Uint8Array) });
-
-const First = object({ position: nullable(number()) });
-
-const Known = object({ position: number(), digest: instance(Uint8Array) });
-
-type NotDone = Exclude<Answer, { tag: "stored" | "conflict" }>;
-
-type Canvas = { history: string; fence: number };
 
 function requireDurable(database: DatabaseSync, platform: string): void {
   const { synchronous } = parse(
@@ -90,112 +53,24 @@ function requireDurable(database: DatabaseSync, platform: string): void {
   }
 }
 
-function requireLogs(database: DatabaseSync): void {
-  const columns = parse(
-    array(object({ name: string() })),
-    database.prepare("SELECT name FROM pragma_table_info('entry')").all(),
-  );
-
-  if (columns.length > 0 && !columns.some(({ name }) => name === "log")) {
+function requireLimits(database: Partial<Pick<DatabaseSync, "limits">>): void {
+  if (database.limits === undefined) {
     throw new Error(
-      "this file is from an older version, which had one log for each canvas. Move it away to start with a new one",
+      `the journal needs Node 24.15 or newer, but not 25.0 to 25.7. This is Node ${process.versions.node}`,
     );
   }
 }
 
 const TooBig = object({ errcode: literal(tooBig) });
 
-const owns = (canvas: Canvas | undefined, { history, fence }: Owner): boolean =>
-  canvas?.history === history && canvas.fence === fence;
-
-/** Refuses a database that may confirm before the disk has the data (J6). */
-export function openSqliteJournal(
-  database: DatabaseSync,
-  newHistory: () => string,
-  platform: string = process.platform,
-): Journal {
-  requireDurable(database, platform);
-  requireLogs(database);
-  database.exec(`
-    CREATE TABLE IF NOT EXISTS canvas (
-      id TEXT PRIMARY KEY,
-      history TEXT NOT NULL,
-      fence INTEGER NOT NULL
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS log (
-      canvas TEXT NOT NULL REFERENCES canvas (id),
-      log TEXT NOT NULL,
-      head INTEGER NOT NULL,
-      batch TEXT NOT NULL,
-      PRIMARY KEY (canvas, log)
-    ) STRICT, WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS entry (
-      canvas TEXT NOT NULL REFERENCES canvas (id),
-      log TEXT NOT NULL,
-      position INTEGER NOT NULL,
-      entry BLOB NOT NULL,
-      PRIMARY KEY (canvas, log, position)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS edit (
-      canvas TEXT NOT NULL REFERENCES canvas (id),
-      log TEXT NOT NULL,
-      made_at INTEGER NOT NULL,
-      random BLOB NOT NULL,
-      position INTEGER NOT NULL,
-      digest BLOB NOT NULL,
-      PRIMARY KEY (canvas, log, made_at, random)
-    ) STRICT, WITHOUT ROWID;
-  `);
-
-  const find = database.prepare("SELECT history, fence FROM canvas WHERE id = ?");
-  const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND log = ?");
-
-  const claim = database.prepare(`
-    INSERT INTO canvas (id, history, fence) VALUES (?, ?, 1)
-    ON CONFLICT (id) DO UPDATE SET fence = fence + 1
-    RETURNING history, fence,
-      coalesce((SELECT head FROM log WHERE log.canvas = canvas.id AND log.log = ''), 0) AS head
-  `);
-
-  const insert = database.prepare(
-    "INSERT INTO entry (canvas, log, position, entry) VALUES (?, ?, ?, ?)",
-  );
-
-  const insertEdit = database.prepare(
-    "INSERT INTO edit (canvas, log, made_at, random, position, digest) VALUES (?, ?, ?, ?, ?, ?)",
-  );
-
-  const findEdit = database.prepare(
-    "SELECT position, digest FROM edit WHERE canvas = ? AND log = ? AND made_at = ? AND random = ?",
-  );
-
-  const move = database.prepare(`
-    INSERT INTO log (canvas, log, head, batch) VALUES (?, ?, ?, ?)
-    ON CONFLICT (canvas, log) DO UPDATE SET head = excluded.head, batch = excluded.batch
-  `);
-
-  const list = database.prepare(
-    "SELECT position, entry FROM entry WHERE canvas = ? AND log = ? AND position > ? ORDER BY position",
-  );
-
-  const findFirst = database.prepare(
-    "SELECT min(position) AS position FROM entry WHERE canvas = ? AND log = ?",
-  );
-
-  const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
-
-  const logOf = ({ canvas, log }: Pick<Place, "canvas" | "log">) =>
-    parse(optional(Log), findLog.get(canvas, log));
-
-  function asOwner<Done>(owner: Owner, work: () => Done): Done | NotDone {
-    let done: Done | NotDone;
+function databaseOf(database: DatabaseSync): Database {
+  function inOneWrite<Done>(work: () => Done): Done | NotStored {
+    let done: Done;
 
     try {
       database.exec("BEGIN IMMEDIATE");
 
-      const canvas = canvasOf(owner.canvas);
-
-      done = owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
+      done = work();
     } catch (error) {
       if (database.isTransaction) {
         database.exec("ROLLBACK");
@@ -217,53 +92,15 @@ export function openSqliteJournal(
     return done;
   }
 
-  const commit = (batch: Batch): Answer =>
-    asOwner(batch, (): Answer => {
-      const log = logOf(batch);
-
-      if (log?.batch === batch.batchId) {
-        return { tag: "stored", head: log.head };
-      }
-
-      if ((log?.head ?? 0) !== batch.expectedHead) {
-        return { tag: "conflict", head: log?.head ?? 0 };
-      }
-
-      const head = batch.expectedHead + batch.entries.length;
-
-      for (const [index, entry] of batch.entries.entries()) {
-        insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
-      }
-
-      for (const { madeAt, random, position, digest } of batch.edits ?? []) {
-        insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
-      }
-
-      move.run(batch.canvas, batch.log, head, batch.batchId);
-
-      return { tag: "stored", head };
-    });
-
-  function inPlace<Done>(
-    { canvas: id, history, fence }: Place,
-    work: () => Done,
-  ): Done | Elsewhere {
-    database.exec("BEGIN");
+  function inTransaction<Done>(work: () => Done): Done {
+    database.exec("BEGIN IMMEDIATE");
 
     try {
-      const canvas = canvasOf(id);
+      const done = work();
 
-      if (canvas === undefined) {
-        throw new Error(`nobody has claimed the canvas "${id}"`);
-      }
+      database.exec("COMMIT");
 
-      if (canvas.history !== history) {
-        return { tag: "restored", history: canvas.history };
-      }
-
-      return fence === undefined || canvas.fence === fence
-        ? work()
-        : { tag: "other_fence", fence: canvas.fence };
+      return done;
     } finally {
       if (database.isTransaction) {
         database.exec("ROLLBACK");
@@ -271,58 +108,46 @@ export function openSqliteJournal(
     }
   }
 
-  const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
-    inPlace(from, () => ({
-      tag: "found",
-      edits: ids.map(({ madeAt, random }) =>
-        parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
-      ),
-    }));
+  function inOneMoment<Done>(work: () => Done): Done {
+    database.exec("BEGIN");
 
-  const read = (from: Place, after: number): Reading =>
-    inPlace(from, (): Reading => {
-      const { canvas, log } = from;
-      const head = logOf(from)?.head ?? 0;
-      const { position: first } = parse(First, findFirst.get(canvas, log));
-
-      if (first !== null && first > after + 1 && first <= head) {
-        return { tag: "starts_at", position: first };
+    try {
+      return work();
+    } finally {
+      if (database.isTransaction) {
+        database.exec("ROLLBACK");
       }
-
-      const entries: Array<InferOutput<typeof Row>> = [];
-      let last = after;
-      let size = 0;
-
-      for (const row of list.iterate(canvas, log, after)) {
-        const { position, entry } = parse(Row, row);
-
-        if (position !== last + 1 || position > head) {
-          throw new Error(`the log "${log}" of "${canvas}" has a gap after position ${last}`);
-        }
-
-        entries.push({ position, entry });
-        last = position;
-        size += entry.length;
-
-        if (size >= partBytes) {
-          break;
-        }
-      }
-
-      if (last === after && after < head) {
-        throw new Error(
-          `the log "${log}" of "${canvas}" ends at ${after}, and its head is ${head}`,
-        );
-      }
-
-      return { tag: "entries", head, entries };
-    });
+    }
+  }
 
   return {
-    claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
-    commit: async (batch) => commit(batch),
-    read: async (from, after) => read(from, after),
-    find: async (from, ids) => findEdits(from, ids),
-    renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
+    prepare: (sql) => database.prepare(sql),
+    exec: (sql) => {
+      database.exec(sql);
+    },
+    ...{ inOneWrite, inTransaction, inOneMoment },
   };
 }
+
+/**
+ * Creates its tables in this file when they are not there. The file is for the journal alone.
+ *
+ * It refuses an old Node, a file whose tables have another version or none, and a database that may
+ * confirm before the disk has the data (J6): `synchronous` has to be FULL or more, `fullfsync` has to
+ * be on under macOS, and `journal_mode` has to be WAL, DELETE, TRUNCATE or PERSIST. It also refuses a
+ * limit for a row that is too small for the largest entry.
+ */
+export const openSqliteJournal = (
+  database: DatabaseSync,
+  newHistory: () => string,
+  platform: string = process.platform,
+): ClaimingJournal & Snapshots => {
+  requireLimits(database);
+  requireDurable(database, platform);
+
+  return openJournal(databaseOf(database), newHistory);
+};
+
+/** The client ids in the file of a journal that is open. */
+export const openSqliteClients = (database: DatabaseSync): ClientIds =>
+  openClients(databaseOf(database));

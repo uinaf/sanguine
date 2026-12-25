@@ -1,0 +1,16 @@
+Break: The core refuses an id that is a web address, and so brings all the tables of domain names
+Promise: the-core-stays-small
+Rule: #132
+Script: lab/bench/main.ts size
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -209,6 +209,8 @@ priv fn is_within(size: u64) -> bool { size <= schema.v1.MAX_CANVAS_OBJECT_SIZE
+ /// A refusal of a change leaves the layer as it was before this change.
+ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
+     let id = change.object_id.clone()
++    let is_link = try { let _ = std.url.parse(id)?; true } catch { std.Malformed { .. } => false }
++    if is_link { fail refusal(.ObjectMissing) }
+     if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
+     if top.objects.contains(id) || base.objects.contains(id) { fail refusal(.ObjectExists) }
+     let fields: Vec<WrittenField> = []

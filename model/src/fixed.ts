@@ -1,4 +1,9 @@
 import { changesCases, guess, longId } from "./fixed-changes.ts";
+import { frameCases } from "./fixed-frame.ts";
+import { floorCases } from "./fixed-floor.ts";
+import { partCases } from "./fixed-parts.ts";
+import { runCases } from "./fixed-runs.ts";
+import { seenCases } from "./fixed-seen.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
 import { repeatedWrites } from "./generate.ts";
 import { objectSize } from "./document.ts";
@@ -8,6 +13,7 @@ import { aboveCounts } from "./raw.ts";
 import { badTurns, changesTurns } from "./run.ts";
 import type { BadTurn, InputOp, Op, Target } from "./run.ts";
 import type { CopyName } from "./core.ts";
+import { seeing } from "./seen.ts";
 import { nothing, valueOf } from "./values.ts";
 
 const id = "o";
@@ -17,26 +23,36 @@ export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp 
   tag: "decide",
   proposals: [
     {
-      author: { id: "ann" },
+      sender: { id: "ann" },
       oldestOpenEdit: 1,
-      edit: { clientId: "A", number, digest: new Uint8Array(32).with(31, number), changes },
+      seenCountsTo: 0,
+      edit: {
+        clientId: "A",
+        number,
+        digest: new Uint8Array(32).with(31, number),
+        changes,
+        run: 0,
+        countsIn: "",
+      },
     },
   ],
 });
 
 const create: Change = {
   kind: { case: "create", value: { objectId: id, type: "t", fields: [field] } },
+  seenUpTo: 0,
 };
 
 const missing: Change = {
   kind: { case: "setField", value: { objectId: "missing", field: { name: "x", value: nothing } } },
+  seenUpTo: 0,
 };
 
 export const stored: InputOp = { tag: "stored", headOff: 0 };
 
 const reloaded: Op = { tag: "restart", landed: false, chunk: 0 };
 
-export const wholeObject = (
+const wholeObject = (
   objectId: string,
   size: number,
   names: ReadonlyArray<string> = ["a", "b", "c", "名"],
@@ -51,10 +67,13 @@ export const wholeObject = (
     return { name, value: valueOf({ case: "text", value: "x".repeat(length) }) };
   });
 
-  return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+  return { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 };
 };
 
-const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
+const remove = (objectId: string): Change => ({
+  kind: { case: "delete", value: { objectId } },
+  seenUpTo: 0,
+});
 
 const { canvasObject, entry } = maxSize;
 
@@ -67,7 +86,7 @@ const largeObject = (objectId: string): Change => {
   const value = valueOf({ case: "data", value: new Uint8Array(65_000).fill(1) });
   const fields = ["a", "b", "c", "d"].map((name) => ({ name, value }));
 
-  return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+  return { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 };
 };
 
 const longText = (first: string): string => first.padEnd(idLimit, "-");
@@ -75,7 +94,7 @@ const longText = (first: string): string => first.padEnd(idLimit, "-");
 export const set = (objectId: string, name: string, size: number): Change => {
   const value = valueOf({ case: "text", value: "x".repeat(size) });
 
-  return { kind: { case: "setField", value: { objectId, field: { name, value } } } };
+  return { kind: { case: "setField", value: { objectId, field: { name, value } } }, seenUpTo: 0 };
 };
 
 const longNames = ["a", "b", "c", "d"].map(longText);
@@ -93,7 +112,7 @@ const longObject = (first: string, size: number): Change => {
     return { name, value: valueOf({ case: "text", value: "x".repeat(length) }) };
   });
 
-  return { kind: { case: "create", value: { objectId, type, fields } } };
+  return { kind: { case: "create", value: { objectId, type, fields } }, seenUpTo: 0 };
 };
 
 const deletes = (over: number): ReadonlyArray<Op> => {
@@ -129,13 +148,16 @@ const groupLimit = 256;
 const refusedGroup = (client: number): Op => ({
   tag: "decide",
   proposals: Array.from({ length: groupLimit }, (_, at) => ({
-    author: { id: "ann" },
+    sender: { id: "ann" },
     oldestOpenEdit: 1,
+    seenCountsTo: 0,
     edit: {
       clientId: `many${client}`,
       number: at + 1,
       digest: new Uint8Array(32).fill(client),
       changes: [],
+      run: 0,
+      countsIn: "",
     },
   })),
 });
@@ -176,9 +198,10 @@ const proposal = (
   changes: ReadonlyArray<Change>,
   { oldestOpenEdit = 1, digest = new Uint8Array(32).with(31, number & 255) } = {},
 ): Proposal => ({
-  author: { id: "ann" },
+  sender: { id: "ann" },
   oldestOpenEdit,
-  edit: { clientId: "A", number, digest, changes },
+  seenCountsTo: 0,
+  edit: { clientId: "A", number, digest, changes, run: 0, countsIn: "" },
 });
 
 const group = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });
@@ -207,6 +230,7 @@ const largeHeads = (): ReadonlyArray<Op> => {
 
 const setNothing: Change = {
   kind: { case: "setField", value: { objectId: id, field: { name: "y", value: nothing } } },
+  seenUpTo: 0,
 };
 
 const digests = (): ReadonlyArray<Op> => {
@@ -219,9 +243,17 @@ const digests = (): ReadonlyArray<Op> => {
 };
 
 const refusedOf = (clientId: string): Proposal => ({
-  author: { id: "ann" },
+  sender: { id: "ann" },
   oldestOpenEdit: 1,
-  edit: { clientId, number: 1, digest: new Uint8Array(32).fill(1), changes: [] },
+  seenCountsTo: 0,
+  edit: {
+    clientId,
+    number: 1,
+    digest: new Uint8Array(32).fill(1),
+    changes: [],
+    run: 0,
+    countsIn: "",
+  },
 });
 
 const manyNumbers: ReadonlyArray<Op> = [
@@ -241,6 +273,7 @@ const setText: Change = {
     case: "setField",
     value: { objectId: id, field: { name: "y", value: valueOf({ case: "text", value: "a" }) } },
   },
+  seenUpTo: 0,
 };
 
 const { changes: mostChanges, entries: mostEntries, fields: mostFields } = maxCount;
@@ -279,6 +312,7 @@ const objectWithFields = (names: ReadonlyArray<string>): Change => ({
     case: "create",
     value: { objectId: id, type: "t", fields: names.map((name) => ({ name, value: nothing })) },
   },
+  seenUpTo: 0,
 });
 
 const manyFields = (): ReadonlyArray<Op> => {
@@ -301,6 +335,7 @@ const manyObjects = (): ReadonlyArray<Op> => {
 
   const creates = ids.map((objectId): Change => ({
     kind: { case: "create", value: { objectId, type: "t", fields: [] } },
+    seenUpTo: 0,
   }));
 
   return [
@@ -321,7 +356,7 @@ const manyItems = (value: Value): ReadonlyArray<Op> => {
     const names = shortNames.slice(0, Math.max(0, Math.min(shortNames.length, left)));
     const fields = names.map((name) => ({ name, value }));
 
-    return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+    return { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 };
   });
 
   return [group([proposal(1, objects)])];
@@ -472,7 +507,7 @@ const deletedOverPages: ReadonlyArray<Op> = [
       const objectId = longText(`${at}`);
 
       return [
-        { kind: { case: "create", value: { objectId, type: "t", fields: [] } } },
+        { kind: { case: "create", value: { objectId, type: "t", fields: [] } }, seenUpTo: 0 },
         remove(objectId),
       ];
     }),
@@ -481,10 +516,14 @@ const deletedOverPages: ReadonlyArray<Op> = [
   ...nearlyFullPage,
 ];
 
-/** Sequences that the generator could miss. They are large, so they run last. */
-export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
+const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...placeCases,
   ...changesCases,
+  ...frameCases,
+  ...runCases,
+  ...floorCases,
+  ...partCases,
+  ...seenCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
     stored,
@@ -549,7 +588,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ],
   "an object that was created and deleted in a group that got lost": [
     decide(1, [
-      { kind: { case: "create", value: { objectId: "lost", type: "t", fields: [] } } },
+      { kind: { case: "create", value: { objectId: "lost", type: "t", fields: [] } }, seenUpTo: 0 },
       remove("lost"),
     ]),
     reloaded,
@@ -561,3 +600,16 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     { tag: "read", copy: "confirmed", turn: "other_started" },
   ],
 };
+
+/** Each is made when somebody first asks for it, because three of them take seconds. */
+export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = Object.defineProperties(
+  {},
+  Object.fromEntries(
+    Object.entries(cases).map(([name, ops]) => {
+      let seen: ReadonlyArray<Op> | null = null;
+      const get = (): ReadonlyArray<Op> => (seen ??= seeing(ops));
+
+      return [name, { enumerable: true, get }];
+    }),
+  ),
+);

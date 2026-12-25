@@ -26,6 +26,7 @@ export const recipes = {
   core: {
     output: "blood/dist/core.wasm",
     entry: "wasm.open",
+    options: ["--opt=2"],
     packages: ["blood/core", "blood/schema", "blood/wasm"],
   },
   codec: {
@@ -45,6 +46,7 @@ export const recipes = {
     packages: ["tools/blood-lint/parser"],
     scripts: [
       "tools/blood-lint/parser/build.ts",
+      "tools/blood-source.ts",
       "tools/blood-lint/src/parser.ts",
       "tools/blood-lint/src/tree.ts",
     ],

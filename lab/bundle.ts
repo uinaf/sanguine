@@ -6,17 +6,25 @@ const types = new Map([
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
   [".css", "text/css; charset=utf-8"],
+  [".wasm", "application/wasm"],
 ]);
 
 export type File = { type: string; body: string | Uint8Array };
 
-/** Builds the page in memory. The keys are the paths that a browser asks for. */
-export async function bundlePage(): Promise<Map<string, File>> {
+/** Builds the pages in memory. The keys are the paths that a browser asks for. */
+export async function bundlePages(): Promise<Map<string, File>> {
+  const root = join(import.meta.dirname, "page");
+
   const built = await build({
-    root: join(import.meta.dirname, "page"),
+    root,
     configFile: false,
     logLevel: "warn",
-    build: { write: false, target: "esnext" },
+    build: {
+      ...{ write: false, target: "esnext" },
+      rolldownOptions: {
+        input: ["index.html", "board.html", "leave.html"].map((name) => join(root, name)),
+      },
+    },
   });
 
   if (!("output" in built)) {
@@ -37,7 +45,19 @@ export async function bundlePage(): Promise<Map<string, File>> {
     }),
   );
 
-  const index = files.get("/index.html");
+  for (const [path, name] of [
+    ["/", "/index.html"],
+    ["/board", "/board.html"],
+    ["/leave", "/leave.html"],
+  ] as const) {
+    const page = files.get(name);
 
-  return index === undefined ? files : files.set("/", index);
+    if (page === undefined) {
+      throw new Error(`the build has no ${name}`);
+    }
+
+    files.set(path, page);
+  }
+
+  return files;
 }

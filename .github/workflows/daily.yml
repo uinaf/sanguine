@@ -13,10 +13,6 @@ concurrency:
 
 jobs:
   model:
-    strategy:
-      fail-fast: false
-      matrix:
-        task: [wide-compare, wide-cases, wide-test]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
@@ -39,11 +35,9 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
-      - name: Run it
-        env:
-          TASK: ${{ matrix.task }}
-        run: pnpm exec vp run "@sanguine.build/model#$TASK"
-        # wide-test took 5 to 24 minutes. wide-compare and wide-cases took 19 to 34 as one job
+      - name: Compare new sequences
+        run: pnpm exec vp run "@sanguine.build/model#wide"
+        # it took 24 minutes
         timeout-minutes: 50
 
   protocol:
@@ -68,6 +62,95 @@ jobs:
         run: node --max-old-space-size=11000 model/protocol/main.ts --wide
         # it took 37 and 42 minutes and up to 6.6 GB of memory
         timeout-minutes: 75
+
+  time:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Compare with the day before
+        shell: bash
+        run: |
+          old=$(git rev-list -1 --before="24 hours ago" HEAD)
+          if [ "$old" = "$(git rev-parse HEAD)" ]; then
+            echo "No new commit since yesterday" | tee "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          pnpm install --frozen-lockfile
+          pnpm run setup
+          node lab/bench/time/main.ts "$old" | tee "$GITHUB_STEP_SUMMARY"
+        timeout-minutes: 50
+
+  browsers:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Install what the browser needs from the system
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install-deps "$BROWSER"
+
+      - name: Play the tests in the browser
+        id: play
+        env:
+          SANGUINE_BROWSER: ${{ matrix.browser }}
+        run: |
+          pnpm run verify:tests
+          pnpm run verify:browser
+          pnpm run verify:tools
+
+      - name: Keep what the browser test saw, sent and stored
+        if: failure() && steps.play.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-evidence-${{ matrix.browser }}
+          path: .sanguine/evidence/
+          include-hidden-files: true
+          if-no-files-found: ignore
 
   simulator:
     runs-on: ubuntu-26.04
@@ -107,13 +190,9 @@ jobs:
           path: simulator.txt
           if-no-files-found: error
 
-  simulator-breaks:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5]
+  demo:
     runs-on: ubuntu-26.04
-    timeout-minutes: 70
+    timeout-minutes: 50
     permissions:
       contents: read
 
@@ -134,12 +213,59 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
-      - name: Say which processor this machine has
-        run: lscpu | grep -E "^CPU\(s\)|Model name" || true
+      - name: Install the tools and build the core
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run setup
+          pnpm exec vp run "@sanguine.build/blood#build"
 
-      - name: Plant every break in the simulator
+      - name: Kill the server of the main demo in new stories
+        run: node examples/main-demo/test/seeds.ts
+        timeout-minutes: 40
+
+  tell:
+    needs: [model, protocol, time, browsers, simulator, demo]
+    # whoever cancels the whole run knows it
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+
+    steps:
+      - name: Tell it in one issue
         env:
-          PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
-        run: timeout 60m pnpm exec vp run "@sanguine.build/sim#breaks" --part "$PART"
-        # 50 breaks took 21 minutes on an Intel Xeon 6975P-C, and 31 to 35 on an AMD EPYC 7763
-        timeout-minutes: 65
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+          TITLE: The daily run is red
+        shell: bash
+        run: |
+          {
+            echo "[This daily run]($GITHUB_SERVER_URL/$GH_REPO/$RUN) of \`${GITHUB_SHA:0:8}\` is red."
+            gh api --paginate "repos/$GH_REPO/$RUN/jobs" --jq '.jobs[]
+              | select(.conclusion | IN(null, "success", "skipped") | not)
+              | [.id, .conclusion, .html_url, .name] | @tsv' |
+              sed 's/\tcancelled\t/\tout of time, or stopped by hand\t/' > jobs.tsv
+            while IFS=$'\t' read -r id conclusion url name; do
+              printf '\n**[%s](%s): %s**\n\n' "$name" "$url" "$conclusion"
+              # gh refuses a log with colors
+              if curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o log.txt \
+                "$GITHUB_API_URL/repos/$GH_REPO/actions/jobs/$id/logs"; then
+                sed 's/\x1b\[[0-9;]*m//g' log.txt | grep -oE '(Replay|Again): .*|node .* --seed .*' |
+                  sort -u | head -5 | cut -c1-500 | sed 's/^/    /' || echo "Its log names no seed."
+              else
+                echo "It has no log."
+              fi
+            done < jobs.tsv
+          } > told.md
+          cat told.md
+
+          issue=$(gh api "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq 'map(select(.title == env.TITLE))[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body-file told.md
+          else
+            gh issue create --title "$TITLE" --body-file told.md
+          fi

@@ -2,25 +2,30 @@ Break: The server confirms before it stores, seen in the browser
 Promise: saved-stays-saved
 Rule: R2
 Test: lab/test/browser.test.ts > a tab says saved only when the file has the move
-Expected: assertion 2, "edit": "in the file", "file": "280 180",
-Got: "edit": "not in the file", "file": "80 80",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -247,6 +247,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-     const { expectedHead, entries } = output.value;
-     const head = expectedHead + entries.length;
+@@ -621,6 +621,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       return setAside(group, wrong);
+     }
  
-+    releaseFrom(ask(core, { case: "stored", value: { head } }), group);
++    release(releasedFrom(ask(core, { case: "stored", value: { head } })), group, []);
 +
      const outcome = await store(
        journal,
-       {
-@@ -266,7 +268,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       { ...owner, log: "", expectedHead, batchId: newId(), entries },
+@@ -640,13 +642,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     state = "serving";
  
-     switch (outcome.tag) {
-       case "stored":
--        releaseFrom(ask(core, { case: "stored", value: { head: outcome.head } }), group);
-         state = "serving";
-         break;
-       case "stepped down":
+     if (outcome.tag === "stored") {
+-      const output = ask(core, { case: "stored", value: { head: outcome.head } });
+-
+-      return {
+-        released: releasedFrom(output),
+-        isOwner: true,
+-        positions: decidedEdits.map(({ position }) => position),
+-      };
++      return nothing;
+     }
+ 
+     if (group.length > 1) {

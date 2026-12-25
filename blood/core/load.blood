@@ -9,47 +9,137 @@ priv fn fits(ok: bool) fails { BadEntry } {
 }
 
 /// Makes a stored change again and compares what it replaced with what the log says.
-priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.State, author: str, stored: schema.v1.StoredChange) fails { core.document.Refusal, BadEntry } {
+priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, author: core.writers.Writer, stored: schema.v1.StoredChange, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
     match stored.kind {
-        .Created(create) => d.create(base.document, top.document, author, create)?
+        .Created(create) => d.create(base.document, mut top.document, author, create)?
         .FieldSet(set) => {
             let value = core.document.value_from(set.field.value)
-            let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
-            fits(replaced.value == core.document.value_from(set.replaced))?
-            match set.replaced_writer {
-                .Some(writer) => {
-                    let .Some(before) = replaced.writer else { fail BadEntry {} }
-                    fits(before == writer.id)?
-                }
-                .None => fits(replaced.writer is .None)?
-            }
+            let place = d.set(base.document, mut top.document, author, set.object_id, set.field.name, move value, mut writers)?
+            fits(place == set.replaced_writer)?
+            let .Replaced(old, _, _) = d.last() else { fail BadEntry {} }
+            fits(old == core.document.value_from(set.replaced))?
         }
         .Deleted(delete) => {
-            let object = d.delete(base.document, top.document, delete.object.id)?
-            fits(object.is_equal(delete.object))?
+            d.delete(base.document, mut top.document, delete.object.id)?
+            let .Deleted(object) = d.last() else { fail BadEntry {} }
+            fits(object.is_equal(delete.object, mut writers))?
         }
         .Unknown => fail BadEntry {}
     }
 }
 
-pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>) fails { BadEntry } {
+/// Whoever the entry names by this number comes on the list that is made again.
+priv fn named(authors: Vec<schema.v1.Author>, place: u32, mut writers: core.writers.Listing) -> core.writers.Writer fails { BadEntry } {
+    fits(place > 0 && place.to_u64() <= authors.len())?
+    let writer = core.writers.Writer.from_schema(authors[place.to_u64() - 1])
+    fits(writers.place_of(writer) == place)?
+    writer
+}
+
+/// Makes one line of an undo again. It checks what the log says, and not what else could go back.
+priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, run: u64, line: schema.v1.UndoneObject, authors: Vec<schema.v1.Author>, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
+    let id = line.object_id
+    d.size += core.runs.LINE_BASE + id.len()
+    if core.document.is_deleted(base.document, top.document, id) {
+        fits(line.back.len() == 0 && line.kept_parts.len() == 1)?
+        let whole = line.kept_parts[0]
+        return fits(whole.field == "" && whole.reason == .Deleted && whole.writer == 0)?
+    }
+    fits(line.back.len() + line.kept_parts.len() > 0)?
+    let object = d.take(base.document, mut top.document, id)?
+    let last = ""
+    for part in line.back {
+        fits(last.cmp(part.name) == .Less)?
+        last = part.name.clone()
+        let (found, at) = object.find(part.name)
+        fits(found && object.writer_at(at).run == run)?
+        let old = match part.value {
+            .Some(value) => {
+                let writer = named(authors, part.writer, mut writers)?
+                fits(writer.run != run)?
+                let new = core.document.value_from(value)
+                d.size += new.size()
+                object.write(writer, d.position, part.name, move new).value
+            }
+            .None => {
+                fits(part.writer == 0)?
+                object.take_out(at, d.position)
+            }
+        }
+        fits(old == core.document.value_from(part.replaced))?
+        d.size += core.runs.PART_BASE + part.name.len() + old.size()
+    }
+    last = ""
+    let next: u64 = 0
+    for part in line.kept_parts {
+        fits(part.reason == .Changed && last.cmp(part.field) == .Less)?
+        last = part.field.clone()
+        while next < line.back.len() && line.back[next].name.cmp(part.field) == .Less { next += 1 }
+        fits(next == line.back.len() || line.back[next].name != part.field)?
+        let (found, at) = object.find(part.field)
+        fits(found)?
+        let writer = named(authors, part.writer, mut writers)?
+        fits(writer.run != run && object.writer_at(at) == writer)?
+        d.size += core.runs.PART_BASE + part.field.len()
+    }
+    fits(core.document.is_within(object.size))?
+    if line.back.len() > 0 { top.document.objects.insert(id.clone(), move object) } else { d.leave(mut top.document, move object) }
+}
+
+/// The caller throws the layer away when an entry does not fit. Makes the list of writers again, too. The entry fits only if it has the same list.
+pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) fails { BadEntry } {
     let entry = try { schema.v1.Entry.decode(bytes)? } catch {
         schema.wire.ReadRefused { .. } => fail BadEntry {}
     }
-    fits(entry.format == 1 && entry.changes.len() > 0 && !entry.has_unknown_kind())?
-    fits(entry.edit_number >= core.state.floor_of(base, top, entry.client_id))?
-    fits(core.state.settled_of(base, top, entry.client_id, entry.edit_number) is .None)?
-    let d = core.document.Draft.new()
-    for each in entry.changes {
-        try { change(mut d, base, top, entry.author.id, each)? } catch {
-            core.document.Refusal { .. } => fail BadEntry {}
-            BadEntry {} => fail BadEntry {}
+    fits(entry.format == core.FORMAT && !entry.has_unknown_kind() && entry.writers.len() > 0)?
+    let author = core.writers.Writer.from_schema(entry.writers[0])
+    let writers = core.writers.Listing.new()
+    let _ = writers.place_of(author)
+    let d = core.document.Draft.new(top.head + 1)
+    let is_start = false
+    let (id, number, floor, digest) = match entry.kind {
+        .Edit(edit) => {
+            fits(edit.changes.len() > 0)?
+            for each in edit.changes {
+                try { change(mut d, base, mut top, author, each, mut writers)? } catch {
+                    core.document.Refusal { .. } => fail BadEntry {}
+                    BadEntry {} => fail BadEntry {}
+                }
+            }
+            (edit.client_id.clone(), edit.number, edit.oldest_open_edit, core.state.digest_from(edit.digest))
         }
+        .RunStarted(start) => {
+            is_start = true
+            fits(author.run == top.head + 1)?
+            (start.client_id.clone(), start.number, start.oldest_open_edit, core.state.digest_from(start.digest))
+        }
+        .RunEnded(end) => {
+            fits(core.runs.stage_of(base, top, end.run) == .Some(core.runs.Stage.Open))?
+            fits(core.runs.is_reason(end.reason))?
+            (end.client_id.clone(), end.number, end.oldest_open_edit, core.state.digest_from(end.digest))
+        }
+        .Undo(undo) => {
+            let .Some(stage) = core.runs.stage_of(base, top, undo.run) else { fail BadEntry {} }
+            fits(stage == .Open || stage == .Ended)?
+            let last = ""
+            for line in undo.objects {
+                fits(last.cmp(line.object_id) == .Less)?
+                last = line.object_id.clone()
+                try { put_back(mut d, base, mut top, undo.run, line, entry.writers, mut writers)? } catch {
+                    core.document.Refusal { .. } => fail BadEntry {}
+                    BadEntry {} => fail BadEntry {}
+                }
+            }
+            (undo.client_id.clone(), undo.number, undo.oldest_open_edit, core.state.digest_from(undo.digest))
+        }
+        .Unknown => fail BadEntry {}
     }
-    fits(!d.is_too_large())?
-    top.document.absorb(move d.document)
+    fits(is_start || author.run == 0 || core.runs.is_open(base, top, author))?
+    fits(core.state.floor_of(base, top, id) <= floor && floor <= number)?
+    fits(core.state.settled_of(base, top, id, number) is .None)?
+    fits(!d.is_too_large() && writers.is_equal(entry.writers))?
     top.head += 1
-    let digest = core.state.digest_from(entry.digest)
-    let saved = core.state.Settled { digest, outcome: .Saved(top.head) }
-    top.settle(base, entry.client_id, entry.edit_number, saved)
+    core.runs.follow(base, mut top, entry.kind, writers)
+    top.raise_floor(base, id, floor)
+    top.settle(base, id, number, core.state.Settled { digest, outcome: .Saved(top.head) })
 }

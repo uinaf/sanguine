@@ -1,17 +1,19 @@
 import type { Kept } from "@sanguine.build/client";
+import { settledIn } from "@sanguine.build/core";
 import {
   type Answer,
   decodeClientMessage,
-  decodeEntry,
   decodeServerMessage,
   type Edit as Asked,
   type Entries,
+  type EntryPart,
   type Hello,
   RefusalReason,
+  RunEnd,
 } from "@sanguine.build/proto/v1";
 
 import { type Books, hex } from "./books.ts";
-import { say } from "./canvas.ts";
+import { sayTask } from "./canvas.ts";
 import { chainOf } from "./errors.ts";
 import type { Devices } from "./devices.ts";
 import type { Caller, Mail } from "./network.ts";
@@ -23,14 +25,20 @@ type From = Pick<Caller, "tab" | "client">;
 
 const pauseMs = 60_000;
 
+const isStop = ({ request }: Asked): boolean =>
+  request?.kind.case === "endRun" && request.kind.value.reason === RunEnd.stopped;
+
+type Trapped = { clientId: string; number: number; line: string; at: number };
+
 type Speaker = {
   readonly reached: Set<number>;
   clientId: string;
   history: string;
   position: number;
   sent: ReadonlyArray<number>;
-  readonly trapped: Map<number, number>;
+  readonly trapped: Map<string, Trapped>;
   isLost: boolean;
+  unfinished: { position: number; size: number; bytes: ReadonlyArray<number> } | undefined;
   complaint: string | undefined;
 };
 
@@ -54,7 +62,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     const speaker = speakers.get(key) ?? {
       ...{ reached: new Set([0]), clientId: "", history: "", position: 0, sent: [] },
-      ...{ isLost: false, complaint: undefined, trapped: new Map() },
+      ...{ isLost: false, unfinished: undefined, complaint: undefined, trapped: new Map() },
     };
 
     speakers.set(key, speaker);
@@ -68,8 +76,11 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     return client === 1 ? own : closed.find(({ clientId }) => clientId === user);
   }
 
-  const isOpen = (from: From, user: string, number: number): boolean =>
-    recordOf(from, user)?.edits.some(({ edit }) => edit.number === number) === true;
+  const isOpen = (from: From, user: string, number: number): boolean => {
+    const record = recordOf(from, user);
+
+    return record?.clientId === user && record.edits.some(({ edit }) => edit.number === number);
+  };
 
   function checkOldest(from: From, user: string | undefined, named: number): void {
     const { tab } = from;
@@ -114,11 +125,14 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       );
     }
 
-    Object.assign(speaker, { clientId, position, sent: [], isLost: false, complaint: undefined });
+    Object.assign(speaker, {
+      ...{ clientId, position, sent: [] },
+      ...{ isLost: false, unfinished: undefined, complaint: undefined },
+    });
   }
 
-  function sendsEdit({ tab, client }: From, sent: Asked): void {
-    const { number, digest, changes, clientId } = sent;
+  function sendsEdit({ tab, client }: From, line: string, sent: Asked): void {
+    const { number, digest, clientId } = sent;
     const { own, closed } = people.recordsOf(tab);
     const edit = devices.own(tab, sent);
 
@@ -133,7 +147,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     if (edit === undefined) {
       fail(
         "the device holds another edit",
-        `${nameOf(tab)} sends "${say(changes)}" as number ${number}, with the digest ${hex(digest).slice(0, 8)}`,
+        `${nameOf(tab)} sends "${sayTask(sent)}" as number ${number}, with the digest ${hex(digest).slice(0, 8)}`,
         about,
       );
     } else if (edit.wasLeft || edit.choice === "done") {
@@ -154,7 +168,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     const later = speaker.sent.find((each) => each > number);
 
-    if (later !== undefined && !speaker.sent.includes(number)) {
+    if (later !== undefined && !isStop(sent) && !speaker.sent.includes(number)) {
       fail(
         "sent out of order",
         `${nameOf(tab)} sends number ${number} after number ${later}, on one connection`,
@@ -162,15 +176,23 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       );
     }
 
-    speaker.sent = [...speaker.sent, number];
+    if (!isStop(sent)) {
+      speaker.sent = [...speaker.sent, number];
+    }
 
-    for (const [trapped, at] of speaker.trapped) {
-      const since = now() - at;
+    const sameEdit = `${clientId} ${number}`;
 
-      if (since < pauseMs && !isOpen({ tab, client }, clientId, trapped)) {
+    if (speaker.trapped.get(sameEdit)?.line !== line && isOpen({ tab, client }, clientId, number)) {
+      speaker.trapped.delete(sameEdit);
+    }
+
+    for (const trapped of speaker.trapped.values()) {
+      const since = now() - trapped.at;
+
+      if (since < pauseMs && !isOpen({ tab, client }, trapped.clientId, trapped.number)) {
         fail(
           "sent too soon after a trap",
-          `${nameOf(tab)} sends number ${number} ${since} ms after it heard that number ${trapped} trapped`,
+          `${nameOf(tab)} sends number ${number} ${since} ms after it heard that number ${trapped.number} trapped`,
           about,
         );
       }
@@ -188,27 +210,69 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     speaker.position += entries.length;
     speaker.reached.add(speaker.position);
 
-    for (const bytes of entries) {
-      const entry = decodeEntry(bytes);
-      const edit = entry.ok && people.editAt(tab, entry.value.clientId, entry.value.editNumber);
+    const device = devices.of(tab);
 
-      if (entry.ok && edit && edit.digest === hex(entry.value.digest)) {
+    device.readUpTo = Math.max(device.readUpTo, speaker.position);
+
+    for (const bytes of entries) {
+      const saved = settledIn(bytes);
+      const edit = saved && people.editAt(tab, saved.clientId, saved.number);
+
+      if (edit !== undefined && edit.digest === hex(saved?.digest ?? new Uint8Array())) {
         edit.isKnownSaved = true;
       }
     }
   }
 
-  function hearsAnswer(from: From, { clientId, editNumber, outcome }: Answer): void {
+  function hearsPart(
+    from: From,
+    speaker: Speaker,
+    { position, offset, size, bytes }: EntryPart,
+  ): void {
+    const known = speaker.unfinished;
+
+    const follows =
+      known === undefined
+        ? offset === 0
+        : known.position === position && known.size === size && known.bytes.length === offset;
+
+    if (!follows) {
+      speaker.isLost = true;
+      speaker.complaint = `a part of entry ${position} does not follow the one before it`;
+
+      return;
+    }
+
+    const all = [...(known?.bytes ?? []), ...bytes];
+
+    speaker.unfinished = all.length < size ? { position, size, bytes: all } : undefined;
+
+    if (all.length === size) {
+      hearsEntries(from, speaker, { after: position - 1, entries: [new Uint8Array(all)] });
+    }
+  }
+
+  function hearsAnswer(from: From, line: string, { clientId, editNumber, outcome }: Answer): void {
+    const { trapped } = speakerOf(from);
+    const key = `${clientId} ${editNumber}`;
     const edit = people.editAt(from.tab, clientId, editNumber);
 
     const isTrap = outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped;
 
-    if (isTrap && isOpen(from, clientId, editNumber)) {
-      speakerOf(from).trapped.set(editNumber, now());
+    if (isTrap && trapped.get(key)?.line !== line && isOpen(from, clientId, editNumber)) {
+      trapped.set(key, { ...{ clientId, number: editNumber }, line, at: now() });
     }
 
     if (edit !== undefined && outcome.case === "saved") {
       edit.isKnownSaved = true;
+    }
+
+    const isDone =
+      outcome.case === "undone" ||
+      (outcome.case === "refused" && outcome.value.reason === RefusalReason.runEnded);
+
+    if (edit !== undefined && isDone) {
+      devices.of(from.tab).answered.add(edit);
     }
   }
 
@@ -220,7 +284,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
         }
       }
     },
-    sends: ({ tab, client, bytes }) => {
+    sends: ({ tab, client, line, bytes }) => {
       const message = decodeClientMessage(bytes);
 
       if (!message.ok) {
@@ -238,10 +302,10 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       if (kind.case === "hello") {
         greets({ tab, client }, kind.value);
       } else if (kind.case === "edit") {
-        sendsEdit({ tab, client }, kind.value);
+        sendsEdit({ tab, client }, line, kind.value);
       }
     },
-    hears: ({ tab, client, bytes }) => {
+    hears: ({ tab, client, line, bytes }) => {
       const message = decodeServerMessage(bytes);
       const speaker = speakerOf({ tab, client });
 
@@ -260,8 +324,10 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
         }
       } else if (kind.case === "entries") {
         hearsEntries({ tab, client }, speaker, kind.value);
+      } else if (kind.case === "part") {
+        hearsPart({ tab, client }, speaker, kind.value);
       } else if (kind.case === "answer") {
-        hearsAnswer({ tab, client }, kind.value);
+        hearsAnswer({ tab, client }, line, kind.value);
       }
     },
     explains: (from, error) => {

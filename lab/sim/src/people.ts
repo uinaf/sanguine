@@ -1,13 +1,24 @@
-import type { Item, Kept } from "@sanguine.build/client";
+import type { Difference, Item, Kept, WrittenObject } from "@sanguine.build/client";
 import type { Page as Client, PagePicture } from "@sanguine.build/client/page";
 import { RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, keyOf, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
-import { compare, decide, idIn, objectIn, sayCanvas, say, shown } from "./canvas.ts";
+import {
+  authorIn,
+  compare,
+  decide,
+  empty,
+  objectIn,
+  sayCanvas,
+  sayTask,
+  shown,
+  taskOf,
+} from "./canvas.ts";
 import { about, type Devices, lineOf, nameOfReason, sayEnd } from "./devices.ts";
 import type { Stage } from "./stage.ts";
 import { nameOf } from "./story.ts";
+import { idIn } from "./texts.ts";
 
 export type Watched = {
   readonly page: () => Pick<Client, "picture"> | undefined;
@@ -27,6 +38,8 @@ type Page = {
   wasLive: boolean;
   isBlank: boolean;
   isAnnounced: boolean;
+  readonly copy: Map<string, { object: WrittenObject; said: string }>;
+  unread: ReadonlyArray<Difference>;
   drawn: string | undefined;
   judged: string;
   seen: string;
@@ -41,12 +54,15 @@ export type People = {
   /** The page has its record, and the device has these. */
   readonly finds: (tab: number, own: string, records: Records) => void;
   readonly closes: (tab: number) => void;
-  readonly takes: (id: number, number: number) => void;
+  readonly takes: (id: number, key: string) => void;
   /** The device tried to write this record. */
   readonly tries: (tab: number, record: string, isKept: boolean) => void;
   /** The person takes an item off the list. */
   readonly drops: (tab: number, key: string) => (isDone: boolean) => void;
-  readonly announces: (tab: number) => void;
+  /** The page hears which objects differ since it heard so last. */
+  readonly announces: (tab: number, news: Difference, picture: PagePicture | undefined) => void;
+  /** The core of a page, or of a closed tab in it, says what changed since the last time. */
+  readonly readsNews: (tab: number, news: { isFirst: boolean; isWhole: boolean }) => void;
   /** The page is told how many entries it needs to be live. */
   readonly isWelcome: (tab: number, position: number) => void;
   /** What the device has: the record of this page, and those of closed tabs. */
@@ -100,9 +116,16 @@ const encoder = new TextEncoder();
 
 const coreFailures = 5;
 
+const goesByItself = ({ task }: Edit): boolean => task.request?.kind.case === "endRun";
+
+const isSameRequest = (other: Edit, edit: Edit): boolean =>
+  other !== edit &&
+  other.number !== undefined &&
+  sayTask({ ...other.task, run: 0 }) === sayTask({ ...edit.task, run: 0 });
+
 export function watchPeople(stage: Stage, books: Books, devices: Devices): People {
   const { fail, saw } = stage;
-  const { edits, entries, canvases, editsOf, placeOf, who } = books;
+  const { edits, entries, canvases, editsOf, placeOf, donePlacesOf, who, floorOf } = books;
   const { isUsed, saidOf, twinsOf } = devices;
   const pages = new Map<number, Page>();
 
@@ -116,6 +139,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     const next: Page = {
       ...{ own: "", listed: new Map() },
       ...{ position: 0, goal: 0, isBlank: true, wasLive: false, isAnnounced: false },
+      ...{ copy: new Map(), unread: [] },
       ...{
         drawn: undefined,
         judged: "",
@@ -132,14 +156,22 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     return next;
   };
 
+  const isDone = (edit: Edit, { state, position }: Said): boolean =>
+    state === "saved" &&
+    (position === undefined
+      ? donePlacesOf(edit).length > 0
+      : donePlacesOf(edit).includes(position));
+
   function hearSaved(page: Page, edit: Edit, said: Said): void {
     const place = placeOf(edit);
 
     page.saved.add(edit);
 
-    if (place === undefined) {
+    if (place === undefined && isDone(edit, said)) {
+      saw("done by somebody else");
+    } else if (place === undefined) {
       const other = entries.findIndex(
-        ({ entry }) => entry.clientId === edit.client && entry.editNumber === edit.number,
+        ({ entry }) => entry.clientId === edit.client && entry.number === edit.number,
       );
 
       fail(
@@ -201,6 +233,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   function isKeptAs(page: Page, edit: Edit, said: Said): boolean {
     const now = saidOf(edit.tab, edit);
 
+    if (now === undefined && isDone(edit, said)) {
+      return true;
+    }
+
     if (now === undefined) {
       return said.state === "keeping" || edit.isKnownSaved;
     }
@@ -209,11 +245,15 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       return stepOf(now) >= steps.indexOf("sent");
     }
 
+    if (said.state === "sent" && goesByItself(edit)) {
+      return devices.of(edit.tab).held.get(edit)?.tab !== page.own || stepOf(now) >= stepOf(said);
+    }
+
     return isEnd(said) ? sayEnd(now) === sayEnd(said) : stepOf(now) >= stepOf(said);
   }
 
   function hear(page: Page, edit: Edit, said: Said): void {
-    const isNotTaken = edit.state === "not taken";
+    const isNotTaken = edit.state === "not taken" && !isDone(edit, said);
 
     saw(`edit ${said.reason === "not kept" ? "not kept" : said.state}`);
 
@@ -270,6 +310,11 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         (other.state === "asking" || other.state === "not taken" || isReplaced(all, other)),
     );
 
+  const isJoined = (all: ReadonlyArray<Edit>, edit: Edit): boolean =>
+    edit.task.request !== undefined &&
+    edit.number === undefined &&
+    (donePlacesOf(edit).length > 0 || all.some((other) => isSameRequest(other, edit)));
+
   function isAway(page: Page, all: ReadonlyArray<Edit>, edit: Edit, hasMore: boolean): boolean {
     const where = devices.of(edit.tab).held.get(edit)?.tab;
 
@@ -277,6 +322,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       edit.state === "gone" ||
       edit.choice !== undefined ||
       (edit.state === "saved" && !page.saved.has(edit)) ||
+      (edit.state === "asking" && isJoined(all, edit)) ||
       (hasMore && where !== undefined && where !== page.own) ||
       isReplaced(all, edit)
     );
@@ -299,7 +345,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     for (const item of list) {
       const same = all.filter(
-        (edit) => edit.state !== "gone" && say(edit.changes) === say(item.changes),
+        (edit) => edit.state !== "gone" && sayTask(edit.task) === sayTask(taskOf(item.work)),
       );
 
       const free = same.filter((edit) => !items.has(edit));
@@ -318,6 +364,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       const edit = isNew
         ? (fresh.find((each) => each === page.listed.get(item.key)) ?? fresh[0])
         : (free.find((each) => each.number !== undefined && keyInList(each) === item.key) ??
+          free.find((each) => each === page.listed.get(item.key)) ??
           free.find((each) => each.number === undefined && each.state === "asking"));
 
       if (edit === undefined) {
@@ -325,7 +372,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
         fail(
           "two answers for one edit",
-          `the list of ${nameOf(tab)} has "${say(item.changes)}" as ${sayEnd(said)}, and ${known === undefined ? "nobody made it" : sayOther(known, items)}`,
+          `the list of ${nameOf(tab)} has "${sayTask(taskOf(item.work))}" as ${sayEnd(said)}, and ${known === undefined ? "nobody made it" : sayOther(known, items)}`,
           { tab, about: known === undefined ? item.key : `edit ${known.id}` },
         );
       } else {
@@ -342,6 +389,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       const isKnown = before !== undefined && (page.told.has(edit) || isEnd(before));
 
       if (item === undefined) {
+        if (edit.state === "asking" && isKnown && isJoined(all, edit)) {
+          edit.state = "gone";
+        }
+
         if (!isAway(page, all, edit, hasMore)) {
           fail(
             "the page forgot an edit",
@@ -376,7 +427,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         !(
           isProblem(before) &&
           said.state === "saved" &&
-          (edit.isRestored || before.state === "unknown")
+          (edit.isRestored || before.state === "unknown" || isDone(edit, said))
         ) &&
         (isEnd(before) || stepOf(said) < stepOf(before))
       ) {
@@ -424,18 +475,23 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     return [...next.keys(), next.length].map((count) => [...sure, ...next.slice(0, count)]);
   }
 
+  const isBelowFloor = ({ client, number }: Edit, position: number): boolean =>
+    number !== undefined && number < floorOf(client, position);
+
   function expected(position: number, layer: ReadonlyArray<Edit>) {
     return layer
-      .filter((edit) => (placeOf(edit) ?? Infinity) > position && !isUsed(edit, position))
+      .filter(
+        (edit) =>
+          (placeOf(edit) ?? Infinity) > position &&
+          !isUsed(edit, position) &&
+          !isBelowFloor(edit, position),
+      )
       .toSorted(inOrder)
-      .reduce(
-        (canvas, { author, changes }) => {
-          const decision = decide(canvas, author, changes);
+      .reduce((canvas, edit) => {
+        const decision = decide(canvas, edit);
 
-          return decision.ok ? decision.canvas : canvas;
-        },
-        canvases[position] ?? { cards: new Map(), deleted: new Set<string>() },
-      );
+        return decision.ok && edit.task.request === undefined ? decision.canvas : canvas;
+      }, canvases[position] ?? empty);
   }
 
   function judge(
@@ -447,13 +503,13 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   ): void {
     const isEarly = connection !== "live" || !isDrawn;
 
-    if (page.isBlank && objects.length === 0 && isEarly) {
+    if (page.isBlank && objects.size === 0 && isEarly) {
       return;
     }
 
     page.isBlank = false;
 
-    const seen = shown(objects);
+    const seen = shown([...objects.values()]);
     const text = sayCanvas(seen);
     const layers = layersOf(tab, page, items, isWithoutCore);
 
@@ -520,13 +576,13 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   }
 
   function sawChoice(what: string, edit: Edit): void {
-    const cards = new Set(edit.changes.map(objectIn));
+    const cards = new Set(edit.task.changes.map(objectIn));
 
     const isLate = entries
       .slice(edit.askedAt)
       .some(
         ({ entry }) =>
-          entry.author.id !== edit.author &&
+          entry.author !== authorIn(edit.sender, edit.task.run) &&
           entry.changes.some((change) => cards.has(objectIn(change))),
       );
 
@@ -537,7 +593,82 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     }
   }
 
+  function followNews(tab: number, page: Page, { objects }: PagePicture): void {
+    const { copy, unread } = page;
+    const has = (id: string) => copy.get(id)?.object;
+    const wrong = new Set<string>();
+
+    const isAsBefore = (id: string) => {
+      const now = objects.get(id);
+
+      return now !== undefined && copy.get(id)?.said === sayCanvas(shown([now]));
+    };
+
+    const put = (id: string, object: WrittenObject | undefined) => {
+      if (object === undefined) {
+        copy.delete(id);
+      } else {
+        copy.set(id, { object, said: sayCanvas(shown([object])) });
+      }
+    };
+
+    for (const [id, { object, said }] of copy) {
+      if (sayCanvas(shown([object])) !== said) {
+        fail("changed in place", `${nameOf(tab)}'s page wrote over ${said}`, { tab });
+        put(id, object);
+      }
+    }
+
+    page.unread = [];
+
+    for (const { changed, appeared, went } of unread) {
+      if (unread.length === 1) {
+        const lies = [
+          ...[...changed].filter((id) => !copy.has(id) || !objects.has(id) || isAsBefore(id)),
+          ...[...appeared].filter((id) => copy.has(id) || !objects.has(id)),
+          ...[...went].filter((id) => !copy.has(id)),
+        ];
+
+        for (const id of lies) {
+          wrong.add(id);
+        }
+      }
+
+      for (const id of [...changed, ...appeared]) {
+        put(id, objects.get(id));
+      }
+
+      for (const id of went) {
+        put(id, undefined);
+      }
+    }
+
+    for (const id of new Set([...copy.keys(), ...objects.keys()])) {
+      if (has(id) !== objects.get(id)) {
+        wrong.add(id);
+        put(id, objects.get(id));
+      }
+    }
+
+    if (wrong.size > 0) {
+      fail(
+        "hears of other changes",
+        `${nameOf(tab)}'s page hears something wrong about ${[...wrong].toSorted().join(", ")}`,
+        { tab },
+      );
+    }
+  }
+
   return {
+    readsNews: (tab, { isFirst, isWhole }) => {
+      saw(isWhole ? "a page reads everything" : "a page reads what changed");
+
+      if (isWhole && !isFirst) {
+        fail("reads everything again", `${nameOf(tab)}'s core gives its whole canvas again`, {
+          tab,
+        });
+      }
+    },
     recordsOf: (tab) => {
       const { own: name } = pageOf(tab);
       const { records } = devices.of(tab);
@@ -556,6 +687,8 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       page.wasLive = false;
       page.isBlank = true;
       page.isAnnounced = false;
+      page.copy.clear();
+      page.unread = [];
       page.drawn = undefined;
       page.judged = "";
       page.shown.clear();
@@ -579,7 +712,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       devices.keeps(tab, records);
 
       for (const [edit, { tab: owner, state }] of devices.of(tab).held) {
-        edit.wasLeft ||= owner !== name && state === "open";
+        edit.wasLeft ||= owner !== name && state === "open" && !goesByItself(edit);
 
         if (edit.state === "saved") {
           page.saved.add(edit);
@@ -616,16 +749,45 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         if (edit.number === undefined) {
           edit.state = "gone";
         } else if (edit.state === "asking" || edit.state === "waiting") {
-          edit.state = held.has(edit) || placeOf(edit) === undefined ? "waiting" : "saved";
+          edit.state =
+            held.has(edit) || (placeOf(edit) === undefined && donePlacesOf(edit).length === 0)
+              ? "waiting"
+              : "saved";
         } else if (hasLeft && edit.state !== "gone") {
           edit.state = "saved";
         }
       }
     },
-    takes: (id, number) => {
+    takes: (id, key) => {
       const edit = edits.get(id);
 
       if (edit === undefined) {
+        return;
+      }
+
+      const all = editsOf(edit.tab);
+
+      if (edit.number === undefined && isJoined(all, edit)) {
+        const { listed } = pageOf(edit.tab);
+
+        const hasJoined = all.some(
+          (other) => isSameRequest(other, edit) && keyInList(other) === key,
+        );
+
+        if (!hasJoined && donePlacesOf(edit).length === 0) {
+          fail(
+            "the device lost an edit",
+            `the page took ${who(edit)} as ${key}, and no edit with that name asks for it`,
+            about(edit),
+          );
+        }
+
+        saw("a second click on a run");
+
+        if (hasJoined && edit.state === "asking" && ![...listed.values()].includes(edit)) {
+          edit.state = "gone";
+        }
+
         return;
       }
 
@@ -633,10 +795,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         edit.state = "waiting";
       }
 
-      if (edit.number !== number) {
+      if (keyInList(edit) !== key) {
         fail(
           "the device lost an edit",
-          `the page took ${who(edit)} as number ${number}, and the device has it as ${edit.number}`,
+          `the page took ${who(edit)} as ${key}, and the device has it as ${keyInList(edit)}`,
           about(edit),
         );
       }
@@ -671,8 +833,15 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         }
       };
     },
-    announces: (tab) => {
-      pageOf(tab).isAnnounced = true;
+    announces: (tab, news, picture) => {
+      const page = pageOf(tab);
+
+      page.isAnnounced = true;
+      page.unread = [...page.unread, news];
+
+      if (picture !== undefined) {
+        followNews(tab, page, picture);
+      }
     },
     isWelcome: (tab, position) => {
       const page = pageOf(tab);
@@ -701,9 +870,9 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       const text = [
         `${picture.connection} ${picture.isStuck} ${picture.hasMore}`,
         `${picture.isPaused} ${picture.isClosedTabPaused}`,
-        sayCanvas(shown(picture.objects)),
+        sayCanvas(shown([...picture.objects.values()])),
         ...picture.list.map(
-          (item) => `${item.key} is ${sayEnd(saidIn(item))}: ${say(item.changes)}`,
+          (item) => `${item.key} is ${sayEnd(saidIn(item))}: ${sayTask(taskOf(item.work))}`,
         ),
       ].join("\n");
 
@@ -804,6 +973,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         }
       }
 
+      if (picture?.connection === "live" && picture.mayUndo !== "yes") {
+        fail("never ended", `${nameOf(tab)} still cannot undo: ${picture.mayUndo}`, { tab });
+      }
+
       if (picture?.hasMore === true) {
         fail("never ended", `the work of a closed tab of ${nameOf(tab)} is not on the list`, {
           tab,
@@ -815,7 +988,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           tab,
         });
       } else if (last !== undefined) {
-        const seen = shown(picture.objects);
+        const seen = shown([...picture.objects.values()]);
         const [first, ...more] = compare(seen, last);
 
         if (first !== undefined) {

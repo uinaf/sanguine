@@ -1,7 +1,7 @@
 import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, readEntries, set } from "../../core/test/words.ts";
+import { create, edit, newCore, readEdits, set } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import {
   becomes,
@@ -14,6 +14,8 @@ import {
   reacts,
   waits,
   type World,
+  settle,
+  type Tab,
 } from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
@@ -27,7 +29,7 @@ async function storedIn(here: World): Promise<Array<string>> {
   const reading = await here.journal.read({ canvas: "canvas", log: "", history: "history" }, 0);
   const entries = reading.tag === "entries" ? reading.entries.map(({ entry }) => entry) : [];
 
-  return readEntries(entries).map(({ clientId, editNumber }) => `${clientId}${editNumber}`);
+  return readEdits(entries).map(({ clientId, number }) => `${clientId}${number}`);
 }
 
 const answersIn = (heard: ReadonlyArray<string>): Array<string> =>
@@ -50,11 +52,18 @@ test("a group that is too large keeps its place before the edits that came later
   const here = openWorld();
   const ann = await joined(here, "A");
   const first = Promise.withResolvers<undefined>();
+  const last = Promise.withResolvers<undefined>();
 
   here.answer(async (batch, really) => {
     await first.promise;
 
-    return batch.entries.length > 1 ? tooLarge : really(batch);
+    if (batch.entries.length === 1) {
+      return really(batch);
+    }
+
+    await last.promise;
+
+    return tooLarge;
   });
   ann.edit(card);
   ann.edit(edit("A2/x", "ann", [create("note")]));
@@ -62,6 +71,7 @@ test("a group that is too large keeps its place before the edits that came later
   first.resolve(undefined);
   await eventually("a batch with two entries", () => hasSentGroup(here));
   ann.edit(edit("A4/x", "ann", [set("note", "x", 2)]));
+  last.resolve(undefined);
   await passUntil(here, ann, "A4 saved");
   expect(answersIn(ann.heard)).toEqual(["A1 saved", "A2 saved", "A3 saved", "A4 saved"]);
 });
@@ -91,6 +101,18 @@ test("a group that was too large once is split, also when the journal then fails
   expect(answersIn(ann.heard)).toEqual(["A1 saved", "A2 saved", "A3 saved"]);
 });
 
+test("an edit that is too large does not turn away the next one", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  here.answer(async (batch, really) => (here.batches.length === 1 ? tooLarge : really(batch)));
+  ann.edit(card);
+  await hears(ann, "A1 refused tooLarge");
+  ann.edit(edit("A2/x", "ann", [create("card")]));
+  await hears(ann, "A2 saved");
+  expect(answersIn(ann.heard)).toEqual(["A1 refused tooLarge", "A2 saved"]);
+});
+
 test("an edit is not refused when another owner has written, because it may be stored", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
@@ -99,6 +121,22 @@ test("an edit is not refused when another owner has written, because it may be s
   ann.edit(card);
   await passUntil(here, ann, "reconnect");
   expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
+});
+
+test("a batch with an edit that the log has is not sent again, and nothing is refused", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  let sent = 0;
+
+  here.answer(async () => {
+    sent += 1;
+
+    return { tag: "known", edits: [{ position: 1, digest: new Uint8Array(32) }] };
+  });
+  ann.edit(card);
+  await passUntil(here, ann, "reconnect");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
+  expect(sent).toBe(1);
 });
 
 test.for(["fenced", "conflict"] as const)(
@@ -243,12 +281,33 @@ test("an edit that arrived is stored, also when its sender left before its turn"
   await becomes(() => storedIn(here), ["A1", "A2"]);
 });
 
-test("many large edits at once do not stop the room", async () => {
-  const here = openWorld();
+test("many large edits at once reach the core in groups of at most 8 MiB", async () => {
+  const groups: Array<number> = [];
+
+  const here = openWorld({
+    openCore: async () => {
+      const core = await newCore();
+
+      return {
+        ...core,
+        step: (bytes) => {
+          groups.push(bytes.length);
+
+          return core.step(bytes);
+        },
+      };
+    },
+  });
+
   const ann = await joined(here, "A");
+  const others: Array<Tab> = [];
   const first = Promise.withResolvers<undefined>();
   const text = "t".repeat(65_536);
   const large = Array.from({ length: 15 }, (_, index) => set("none", `f${index}`, text));
+
+  for (const name of "BCDEFGHIJKLMNOP") {
+    others.push(await joined(here, name, { author: `person-${name}` }));
+  }
 
   here.answer(async (batch, really) => {
     await first.promise;
@@ -257,12 +316,19 @@ test("many large edits at once do not stop the room", async () => {
   });
   ann.edit(card);
 
-  for (let number = 2; number <= 36; number += 1) {
-    ann.edit(edit(`A${number}/x`, "ann", large));
+  for (const [index, name] of Array.from("BCDEFGHIJKLMNOP").entries()) {
+    others[index]?.edit(edit(`${name}1/x`, `person-${name}`, large));
   }
 
+  await settle();
   first.resolve(undefined);
-  await hears(ann, "A36 refused objectMissing");
-  expect(ann.heard.at(-1)).toBe("A36 refused objectMissing");
+
+  for (const [index, name] of Array.from("BCDEFGHIJKLMNOP").entries()) {
+    await becomes(() => others[index]?.heard.includes(`${name}1 refused objectMissing`), true);
+  }
+
+  const largest = Math.max(...groups) / 1024 ** 2;
+
+  expect(largest <= 8 ? "at most 8 MiB" : `${Math.round(largest)} MiB`).toBe("at most 8 MiB");
   expect(here.problems).toEqual([]);
 });

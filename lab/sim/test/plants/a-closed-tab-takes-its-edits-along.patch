@@ -1,12 +1,11 @@
-diff --git a/lab/page/device.ts b/lab/page/device.ts
---- a/lab/page/device.ts
-+++ b/lab/page/device.ts
-@@ -176,7 +176,7 @@ export async function openDevice(): Promise<{ device: Device; closedTabs: Closed
-         const records = await Promise.all(closed.map((name) => deviceOf(store, name).load()));
+--- a/packages/client/src/browser/device.ts
++++ b/packages/client/src/browser/device.ts
+@@ -330,7 +330,7 @@
  
-         return records.some(
--          (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 0,
-+          (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 99,
-         );
-       },
-       take: async () => {
+           for (const name of closed) {
+             const left = await readLeft(store, name);
+-            const isWork = left.kept !== undefined && hasWork(left.kept);
++            const isWork = left.kept !== undefined && !hasWork(left.kept);
+ 
+             areOurs ||= isWork && (person === undefined || left.person === person);
+ 

@@ -3,9 +3,6 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "scripts": {
-    "verify": "node main.ts --stories 1500 && node main.ts --known && node main.ts --breaks --since origin/main"
-  },
   "dependencies": {
     "@sanguine.build/client": "workspace:*",
     "@sanguine.build/core": "workspace:*",

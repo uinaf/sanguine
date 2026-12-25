@@ -1,0 +1,17 @@
+Break: A dropped group answers only the edits that it refuses
+Promise: every-edit-ends
+Rule: SPEC 3
+Script: model/src/guard.ts every-edit-ends 3496
+
+diff --git a/blood/core/core.blood b/blood/core/core.blood
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -144,7 +144,7 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
+     if always is .Some(_) {
+         for proposal in group.proposals {
+             let decided = core.decide.decide(c.confirmed, mut layer, proposal, always)
+-            answers.push(answer_to(proposal, decided.outcome))
++            if decided.outcome is .Refused(_) { answers.push(answer_to(proposal, decided.outcome)) }
+         }
+     }
+     c.confirm(move layer)

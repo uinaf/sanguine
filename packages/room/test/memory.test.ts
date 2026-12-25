@@ -1,18 +1,22 @@
 import { setImmediate } from "node:timers/promises";
+import { queryObjects } from "node:v8";
 
+import type { Proposal } from "@sanguine.build/core";
 import type { Answer } from "@sanguine.build/journal";
+import { type ClientMessageKind, encodeClientMessage } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
-import { patience } from "../src/budget.ts";
+import { dragsMs, patience, silenceMs } from "../src/budget.ts";
 import {
   becomes,
   hears,
   joined,
-  joinedUnproven,
   newTab,
   openWorld,
   reacts,
+  settle,
+  trappingCore,
   type World,
 } from "./harness.ts";
 import { keptEachTime } from "./kept.ts";
@@ -32,7 +36,7 @@ test.each<[string, Step]>([
   [
     "was welcomed",
     async (here, time) => {
-      const tab = await joinedUnproven(here, `P${time}`, { position: 1 });
+      const tab = await joined(here, `P${time}`, { position: 1 });
 
       tab.leaves();
     },
@@ -40,7 +44,7 @@ test.each<[string, Step]>([
   [
     "had old entries to catch up",
     async (here, time) => {
-      const tab = await joinedUnproven(here, `P${time}`);
+      const tab = await joined(here, `P${time}`);
 
       tab.leaves();
     },
@@ -53,7 +57,7 @@ test.each<[string, Step]>([
       await setImmediate();
       tab.say({
         case: "hello",
-        value: { protocol: 1, clientId: "A", historyId: "", position: 0 },
+        value: { protocol: 4, clientId: "A", historyId: "", position: 0 },
       });
       tab.leaves();
     },
@@ -83,9 +87,50 @@ test.each<[string, Step]>([
     },
   ],
   [
+    "dragged a card",
+    async (here, time) => {
+      const tab = await joined(here, `P${time}`, { position: 1 });
+
+      const fields = [{ name: "x", value: { kind: { case: "whole", value: 1 } } }] as const;
+
+      tab.say({ case: "drag", value: { objectId: `card ${time}`, fields: [...fields] } });
+      tab.say({ case: "drag", value: { objectId: `other ${time}`, fields: [...fields] } });
+      tab.leaves();
+      here.clock.pass(dragsMs);
+      await setImmediate();
+      here.clock.pass(dragsMs);
+    },
+  ],
+  [
+    "read nothing of what it missed",
+    async (here, time) => {
+      const tab = newTab(here);
+
+      here.clients.set(`P${time}`, "ann");
+      tab.isDeaf(true);
+      tab.say({
+        case: "hello",
+        value: { protocol: 4, clientId: `P${time}`, historyId: "", position: 0 },
+      });
+      await reacts(tab);
+      tab.say({ case: "ping", value: {} });
+      tab.leaves();
+    },
+  ],
+  [
+    "never said hello",
+    async (here) => {
+      const tab = newTab(here);
+
+      await setImmediate();
+      here.clock.pass(silenceMs);
+      await reacts(tab);
+    },
+  ],
+  [
     "came back on a new connection",
     async (here) => {
-      await joinedUnproven(here, "P");
+      await joined(here, "P");
     },
   ],
   [
@@ -96,7 +141,7 @@ test.each<[string, Step]>([
       tab.breaks();
       tab.say({
         case: "hello",
-        value: { protocol: 1, clientId: "", historyId: "", position: 0 },
+        value: { protocol: 4, clientId: "", historyId: "", position: 0 },
       });
       await reacts(tab);
     },
@@ -116,7 +161,7 @@ const bytesAndBuffer = 2;
 
 test("an open room keeps only the edit of a page that left while it was stored", async () => {
   const stays = await staysEachTime(openWorld(), async (here, time) => {
-    const tab = await joinedUnproven(here, "P", { position: time });
+    const tab = await joined(here, "P", { position: time });
 
     tab.edit(edit(`P${time + 1}/x`, "ann", [create(`card ${time}`)]));
     tab.leaves();
@@ -124,6 +169,64 @@ test("an open room keeps only the edit of a page that left while it was stored",
   });
 
   expect(stays, "objects for each page").toBe(bytesAndBuffer);
+});
+
+test("while the journal says nothing, an open room forgets the connection of each page that left", async () => {
+  class Page {
+    readonly sender = { id: "ann" };
+    readonly send = () => {};
+    readonly close = () => {};
+  }
+
+  const poison = edit("A1/x", "ann", [create("poison")]);
+
+  const here = openWorld({
+    openCore: () =>
+      trappingCore(
+        (kind) =>
+          kind.case === "decide" &&
+          kind.value.proposals.some(({ edit: { clientId } }) => clientId === "A"),
+      ),
+  });
+
+  const first = await joined(here, "A");
+
+  first.edit(poison);
+  await hears(first, "reconnect");
+
+  const comes = async (client: string, proposal: Proposal) => {
+    const seat = here.rooms.join("canvas", new Page());
+
+    const say = (kind: ClientMessageKind) => {
+      const message = encodeClientMessage({ kind, oldestOpenEdit: 1 });
+
+      seat.receive(message.ok ? message.bytes : new Uint8Array());
+    };
+
+    here.clients.set(client, "ann");
+    say({
+      case: "hello",
+      value: { protocol: 4, clientId: client, historyId: "history", position: 0 },
+    });
+    await settle();
+    say({ case: "edit", value: proposal.edit });
+    await settle();
+    seat.leave();
+  };
+
+  const silent = Promise.withResolvers<undefined>();
+
+  here.confirm(async (really) => {
+    await silent.promise;
+
+    return really();
+  });
+  await comes("A", poison);
+  expect(here.questions(), "the room asks before it refuses again").toBe(1);
+  await comes("B", edit("B1/x", "ann", [create("card")]));
+  await setImmediate();
+  expect(queryObjects(Page, { format: "count" }), "connections of pages that left").toBe(0);
+  silent.resolve(undefined);
 });
 
 test("an open room keeps nothing of a wait between two attempts", async () => {
@@ -156,7 +259,7 @@ test.each<[string, Step]>([
 
       here.answer(async () => ({ tag: "fenced", fence: 2 }));
 
-      const tab = await joinedUnproven(here, "A", { canvas });
+      const tab = await joined(here, "A", { canvas });
 
       tab.edit(card);
       await becomes(tab.connection, "closed");

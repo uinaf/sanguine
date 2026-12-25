@@ -1,27 +1,122 @@
-import type {
-  CanvasObject,
-  Change,
-  Entry,
-  RefusalReason,
-  StoredChange,
-  Value,
+import type { Work } from "@sanguine.build/client";
+import { type WrittenObject, withWriters } from "@sanguine.build/core";
+import {
+  type Author,
+  type Change,
+  decodeEntry,
+  type EditContent,
+  KeptReason,
+  type RefusalReason,
+  RunEnd,
+  type SavedEdit,
+  type Sender,
+  type StoredChange,
+  type Undo,
+  type Value,
 } from "@sanguine.build/proto/v1";
 
-type Field = { readonly value: string; readonly writer: string };
+import { idIn, sayText } from "./texts.ts";
 
-type Card = { readonly type: string; readonly fields: ReadonlyMap<string, Field> };
+/** What somebody asks for: changes, or one request about a run. */
+export type Task = Pick<EditContent, "changes" | "run" | "request" | "countsIn">;
+
+/** An entry as the journal has it. Its first writer made it. */
+export type Stored = SavedEdit & {
+  /** What it says about a run. */
+  readonly about: string | undefined;
+  /** What an undo did to each field. */
+  readonly did?: string;
+  /** The name of the run that it starts. */
+  readonly name: string | undefined;
+  readonly author: string;
+  readonly writers: ReadonlyArray<Author>;
+  readonly savedAt: number;
+};
+
+export function readStored(bytes: Uint8Array): Stored | undefined {
+  const entry = decodeEntry(bytes);
+
+  if (!entry.ok) {
+    return undefined;
+  }
+
+  const { writers, savedAt, kind } = entry.value;
+  const rest = { author: sayWriter(writers[0]), writers, savedAt };
+
+  switch (kind.case) {
+    case "edit":
+      return { ...kind.value, ...rest, about: undefined, name: undefined };
+    case "runStarted":
+      return { ...kind.value, ...rest, changes: [], about: sayStart(kind.value.name) };
+    case "runEnded":
+      return { ...kind.value, ...rest, changes: [], about: sayRunEnd(kind.value), name: undefined };
+    case "undo":
+      return {
+        ...{ ...kind.value, ...rest, changes: [], about: sayUndo(kind.value.run), name: undefined },
+        did: sayUndone(kind.value, writers),
+      };
+    default:
+      return undefined;
+  }
+}
+
+const sayStart = (name: string): string => `start the run "${name}"`;
+
+const sayRunEnd = ({ run, reason }: { run: number; reason: number }): string =>
+  `end run ${run}, which is ${Object.entries(RunEnd).find(([, known]) => known === reason)?.[0] ?? "in an unknown way over"}`;
+
+const sayUndo = (run: number): string => `undo run ${run}`;
+
+export const sayAuthor = ({ id, agent }: Author): string =>
+  agent === undefined ? id : `${id} in run ${agent.run} for ${agent.personId}`;
+
+const sayWriter = (writer: Author | undefined): string =>
+  writer === undefined ? "nobody" : sayAuthor(writer);
+
+type Field = { readonly value: string; readonly writer: string; readonly position: number };
+
+type Card = {
+  readonly type: string;
+  readonly fields: ReadonlyMap<string, Field>;
+  readonly goneAt?: number;
+};
+
+type Write = { readonly id: string; readonly name: string; readonly before: Field | undefined };
+
+type Past = {
+  readonly author: string;
+  readonly writes: ReadonlyArray<Write>;
+  readonly hasOnlyFields: boolean;
+  readonly undoneAt: number | undefined;
+};
 
 /** The judge's own copy of a canvas after some entries. It is never changed. */
 export type Canvas = {
   readonly cards: ReadonlyMap<string, Card>;
   readonly deleted: ReadonlySet<string>;
+  /** The author of each run that is open. */
+  readonly runs: ReadonlyMap<number, string>;
+  readonly pasts: ReadonlyMap<number, Past>;
+  /** How many entries it has. */
+  readonly head: number;
 };
 
 export type Reason = keyof typeof RefusalReason;
 
+type Asked = { readonly sender: Sender; readonly task: Task };
+
 type Decision =
-  | { readonly ok: true; readonly canvas: Canvas; readonly stored: ReadonlyArray<string> }
-  | { readonly ok: false; readonly reasons: ReadonlySet<Reason> };
+  | {
+      readonly ok: true;
+      readonly canvas: Canvas;
+      readonly stored: ReadonlyArray<string>;
+      readonly author: string;
+    }
+  | {
+      readonly ok: false;
+      readonly reasons: ReadonlySet<Reason>;
+      readonly undoneAt?: number;
+    };
 
 export type Difference = {
   readonly how: "missing" | "extra" | "changed";
@@ -30,13 +125,46 @@ export type Difference = {
   readonly value: string;
 };
 
-export const empty: Canvas = { cards: new Map(), deleted: new Set() };
+export const empty: Canvas = {
+  ...{ cards: new Map(), deleted: new Set(), runs: new Map(), pasts: new Map() },
+  head: 0,
+};
 
 const plain = (value: Value | undefined): string =>
-  value?.kind.case === "text" ? value.kind.value : `a value of the kind ${value?.kind.case}`;
+  value?.kind.case === "text"
+    ? sayText(value.kind.value)
+    : `a value of the kind ${value?.kind.case}`;
 
 const sayField = (name: string, { value, writer }: Field): string =>
   `${name}: ${value} by ${writer}`;
+
+const sayBack = (id: string, name: string, from: string, to: Omit<Field, "position"> | undefined) =>
+  `${name} of ${id} goes from ${from} back to ${to === undefined ? "nothing" : `${to.value} by ${to.writer}`}`;
+
+const sayStays = (id: string, name: string, writer: string): string =>
+  `${name} of ${id} stays by ${writer}`;
+
+const sayIsDeleted = (id: string): string => `${id} stays deleted`;
+
+const sayUndone = ({ objects }: Undo, writers: ReadonlyArray<Author>): string =>
+  objects
+    .flatMap(({ objectId: id, back, keptParts }) => [
+      ...back.map(({ name, value, writer, replaced }) =>
+        sayBack(
+          ...([id, name, plain(replaced)] as const),
+          writer === 0
+            ? undefined
+            : { value: plain(value), writer: sayWriter(writers[writer - 1]) },
+        ),
+      ),
+      ...keptParts.map(({ field, reason, writer }) =>
+        reason === KeptReason.deleted
+          ? sayIsDeleted(id)
+          : sayStays(id, field, sayWriter(writers[writer - 1])),
+      ),
+    ])
+    .toSorted()
+    .join("; ");
 
 const sayCard = (id: string, { type, fields }: Card): string =>
   `${type} ${id} { ${[...fields]
@@ -50,10 +178,13 @@ export const sayCanvas = ({ cards }: Canvas): string =>
     .toSorted()
     .join("\n") || "nothing";
 
-const cardOf = ({ type, fields }: Omit<CanvasObject, "id">): Card => ({
+const cardOf = ({ type, fields }: Omit<WrittenObject, "id">): Card => ({
   type,
   fields: new Map(
-    fields.map(({ name, value, writer }) => [name, { value: plain(value), writer: writer.id }]),
+    fields.map(({ name, value, writer }) => [
+      name,
+      { value: plain(value), writer: sayAuthor(writer), position: 0 },
+    ]),
   ),
 });
 
@@ -101,8 +232,81 @@ export const objectIn = ({ kind }: Change | StoredChange): string => {
 export const say = (changes: ReadonlyArray<Change | StoredChange>): string =>
   changes.map(sayChange).join("; ");
 
+const sayRequest = ({ kind }: NonNullable<Task["request"]>): string => {
+  switch (kind.case) {
+    case "startRun":
+      return sayStart(kind.value.name);
+    case "endRun":
+      return sayRunEnd(kind.value);
+    case "undoRun":
+      return sayUndo(kind.value.run);
+    default:
+      return "a request that no story makes";
+  }
+};
+
+/** Two tasks that say the same are the same. */
+export const sayTask = ({ changes, run, request }: Task): string =>
+  `${run === 0 ? "" : `in run ${run}: `}${request === undefined ? say(changes) : sayRequest(request)}`;
+
+/** An undo or an end of a run is done by whoever did it first (E14). */
+export function isDoneBy({ request }: Task, { about }: Stored): boolean {
+  switch (request?.kind.case) {
+    case "undoRun":
+      return about === sayUndo(request.kind.value.run);
+    case "endRun": {
+      const { run } = request.kind.value;
+
+      return about === sayUndo(run) || about?.startsWith(`end run ${run},`) === true;
+    }
+
+    default:
+      return false;
+  }
+}
+
+/** What an item of a page is about. Whatever names a run also names the history of that number (E11). */
+export function taskOf(work: Work, history = ""): Task {
+  switch (work.kind) {
+    case "changes":
+      return {
+        ...{ changes: work.changes, run: work.run ?? 0 },
+        countsIn: work.countsIn ?? (work.run === undefined ? "" : history),
+      };
+    case "start": {
+      const { name, plannedObjects } = work;
+
+      return {
+        ...{ changes: [], run: 0, countsIn: "" },
+        request: { kind: { case: "startRun", value: { name, plannedObjects } } },
+      };
+    }
+
+    case "end": {
+      const { target, reason } = work;
+
+      return {
+        ...{ changes: [], run: work.run ?? 0, countsIn: history },
+        request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
+      };
+    }
+
+    case "undo":
+      return {
+        ...{ changes: [], run: work.run ?? 0, countsIn: history },
+        request: { kind: { case: "undoRun", value: { run: work.target } } },
+      };
+  }
+}
+
+/** An agent is another author in each run. */
+export const authorIn = ({ id, agent }: Sender, run: number): string =>
+  sayAuthor(agent === undefined ? { id } : { id, agent: { ...agent, run } });
+
 /** What an entry says, with the work that it replaced (E13). */
-export const sayEntry = ({ changes }: Entry): string =>
+export const sayEntry = ({ changes, writers, about, did }: Stored): string =>
+  did ??
+  about ??
   changes
     .map((change) => {
       const { kind } = change;
@@ -110,12 +314,16 @@ export const sayEntry = ({ changes }: Entry): string =>
       if (kind.case === "fieldSet") {
         const { replaced, replacedWriter } = kind.value;
 
-        return `${sayChange(change)}, before: ${replacedWriter === undefined ? "nothing" : `${plain(replaced)} by ${replacedWriter.id}`}`;
+        return `${sayChange(change)}, before: ${replacedWriter === 0 ? "nothing" : `${plain(replaced)} by ${sayWriter(writers[replacedWriter - 1])}`}`;
       }
 
-      return kind.case === "deleted"
-        ? `${sayChange(change)}, before: ${sayCard(kind.value.object.id, cardOf(kind.value.object))}`
-        : sayChange(change);
+      if (kind.case === "deleted") {
+        const whole = withWriters({ objects: [kind.value.object], writers });
+
+        return `${sayChange(change)}, before: ${whole.map((each) => sayCard(each.id, cardOf(each))).join()}`;
+      }
+
+      return sayChange(change);
     })
     .join("; ");
 
@@ -124,14 +332,166 @@ const no = (...reasons: ReadonlyArray<Reason>): Decision => ({
   reasons: new Set(reasons),
 });
 
+const isRightEnd = ({ kind }: NonNullable<Task["request"]>): boolean =>
+  kind.case !== "endRun" ||
+  [RunEnd.finished, RunEnd.stopped, RunEnd.failed].some((known) => known === kind.value.reason);
+
+function decideUndo(canvas: Canvas, target: number, author: string): Decision {
+  const past = canvas.pasts.get(target);
+  const position = canvas.head + 1;
+
+  if (past === undefined) {
+    return no("runMissing");
+  }
+
+  if (!past.hasOnlyFields) {
+    return no("fieldsOnly");
+  }
+
+  const cards = new Map(canvas.cards);
+  const stored = new Set<string>();
+
+  for (const { id, name } of past.writes) {
+    const card = canvas.cards.get(id);
+    const now = card?.fields.get(name);
+
+    if (card === undefined) {
+      stored.add(sayIsDeleted(id));
+    } else if (now?.writer !== past.author) {
+      stored.add(sayStays(id, name, now?.writer ?? "nobody"));
+    } else {
+      const to = past.writes.findLast(
+        (write) => write.id === id && write.name === name && write.before?.writer !== past.author,
+      )?.before;
+
+      const { fields, ...rest } = cards.get(id) ?? card;
+      const next = new Map(fields);
+
+      if (to === undefined) {
+        next.delete(name);
+      } else {
+        next.set(name, { ...to, position });
+      }
+
+      cards.set(id, { ...rest, fields: next, ...(to === undefined && { goneAt: position }) });
+      stored.add(sayBack(id, name, now.value, to));
+    }
+  }
+
+  const runs = new Map(canvas.runs);
+
+  runs.delete(target);
+
+  return {
+    ...{ ok: true, stored: [...stored].toSorted(), author },
+    canvas: {
+      ...{ ...canvas, cards, runs, head: position },
+      pasts: new Map(canvas.pasts).set(target, { ...past, undoneAt: position }),
+    },
+  };
+}
+
+function decideRequest(
+  canvas: Canvas,
+  { sender, task }: Asked,
+  { kind }: NonNullable<Task["request"]>,
+): Decision {
+  const head = canvas.head + 1;
+  const runs = new Map(canvas.runs);
+
+  if (kind.case === "startRun" && sender.agent !== undefined && task.run === 0) {
+    const author = authorIn(sender, head);
+
+    const past = { author, writes: [], hasOnlyFields: true, undoneAt: undefined };
+
+    runs.set(head, author);
+
+    return {
+      ...{ ok: true, stored: [sayRequest({ kind })], author },
+      canvas: { ...canvas, runs, head, pasts: new Map(canvas.pasts).set(head, past) },
+    };
+  }
+
+  if (kind.case === "undoRun") {
+    return decideUndo(canvas, kind.value.run, authorIn(sender, task.run));
+  }
+
+  if (kind.case !== "endRun") {
+    return no("unknownKind");
+  }
+
+  return runs.delete(kind.value.run)
+    ? {
+        ...{ ok: true, canvas: { ...canvas, runs, head }, stored: [sayRequest({ kind })] },
+        author: authorIn(sender, task.run),
+      }
+    : no("runEnded");
+}
+
+const isUnseen = ({ cards, head }: Canvas, { changes, countsIn }: Task, author: string): boolean =>
+  changes.some(({ kind, seenUpTo }) => {
+    const card =
+      kind.case === "setField" || kind.case === "delete"
+        ? cards.get(kind.value.objectId)
+        : undefined;
+
+    const seen = countsIn === "" ? 0 : seenUpTo;
+
+    return (
+      card !== undefined &&
+      (seen > head ||
+        ((card.goneAt ?? 0) > seen &&
+          (kind.case === "delete" ||
+            (kind.case === "setField" && !card.fields.has(kind.value.field.name)))) ||
+        [...card.fields].some(
+          ([name, { writer, position }]) =>
+            (kind.case === "delete" ||
+              (kind.case === "setField" && kind.value.field.name === name)) &&
+            writer !== author &&
+            position > seen,
+        ))
+    );
+  });
+
 /** Decides one edit by the rules, without the product: all of it or nothing. */
-export function decide(canvas: Canvas, author: string, changes: ReadonlyArray<Change>): Decision {
+export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
+  const { changes, run, request } = task;
   const cards = new Map(canvas.cards);
   const deleted = new Set(canvas.deleted);
   const stored: Array<string> = [];
+  const author = authorIn(sender, run);
+  const position = canvas.head + 1;
+  const writes: Array<Write> = [];
 
-  if (changes.length === 0) {
+  const undoneAt =
+    request?.kind.case === "undoRun"
+      ? canvas.pasts.get(request.kind.value.run)?.undoneAt
+      : undefined;
+
+  if (undoneAt !== undefined) {
+    return { ok: false, reasons: new Set(), undoneAt };
+  }
+
+  if (changes.length === 0 && request === undefined) {
     return no("noChanges");
+  }
+
+  if (request !== undefined && (changes.length > 0 || !isRightEnd(request))) {
+    return no("unknownKind");
+  }
+
+  const mayAct = sender.agent === undefined ? run === 0 : canvas.runs.get(run) === author;
+
+  if (request?.kind.case !== "startRun" && !mayAct) {
+    return no("runEnded");
+  }
+
+  if (request !== undefined) {
+    return decideRequest(canvas, { sender, task }, request);
+  }
+
+  if (sender.agent !== undefined && isUnseen(canvas, task, author)) {
+    return no("changed");
   }
 
   for (const change of changes) {
@@ -155,7 +515,10 @@ export function decide(canvas: Canvas, author: string, changes: ReadonlyArray<Ch
       cards.set(objectId, {
         type,
         fields: new Map(
-          fields.map(({ name, value }) => [name, { value: plain(value), writer: author }]),
+          fields.map(({ name, value }) => [
+            name,
+            { value: plain(value), writer: author, position },
+          ]),
         ),
       });
       stored.push(sayChange(change));
@@ -175,9 +538,10 @@ export function decide(canvas: Canvas, author: string, changes: ReadonlyArray<Ch
         const { name, value } = kind.value.field;
         const before = card.fields.get(name);
 
+        writes.push({ id: objectId, name, before });
         cards.set(objectId, {
           ...card,
-          fields: new Map(card.fields).set(name, { value: plain(value), writer: author }),
+          fields: new Map(card.fields).set(name, { value: plain(value), writer: author, position }),
         });
         stored.push(
           `${sayChange(change)}, before: ${before === undefined ? "nothing" : `${before.value} by ${before.writer}`}`,
@@ -188,11 +552,25 @@ export function decide(canvas: Canvas, author: string, changes: ReadonlyArray<Ch
     }
   }
 
-  return { ok: true, canvas: { cards, deleted }, stored };
+  const past = canvas.pasts.get(run);
+  const pasts = new Map(canvas.pasts);
+
+  if (past !== undefined) {
+    pasts.set(run, {
+      ...past,
+      writes: [...past.writes, ...writes],
+      hasOnlyFields: past.hasOnlyFields && writes.length === changes.length,
+    });
+  }
+
+  return {
+    ...{ ok: true, canvas: { ...canvas, cards, deleted, pasts, head: position } },
+    ...{ stored, author },
+  };
 }
 
 /** What a page shows. An object or a field that is listed twice gets a name of its own. */
-export function shown(objects: ReadonlyArray<CanvasObject>): Canvas {
+export function shown(objects: ReadonlyArray<WrittenObject>): Canvas {
   const cards = new Map<string, Card>();
 
   for (const { id, ...rest } of objects) {
@@ -204,7 +582,7 @@ export function shown(objects: ReadonlyArray<CanvasObject>): Canvas {
     });
   }
 
-  return { cards, deleted: new Set() };
+  return { ...empty, cards };
 }
 
 export function compare(seen: Canvas, expected: Canvas): Array<Difference> {
@@ -242,8 +620,8 @@ export function compare(seen: Canvas, expected: Canvas): Array<Difference> {
   return found;
 }
 
-/** Every change of a story carries the id of its edit in its values. */
-export const marksOf = ({ changes }: Entry): Set<number> =>
+/** Every change of a story carries the id of its edit in its values, and a run in its name. */
+export const marksOf = ({ changes, name }: Pick<Stored, "changes" | "name">): Set<number> =>
   new Set(
     changes
       .flatMap(({ kind }) => {
@@ -256,7 +634,6 @@ export const marksOf = ({ changes }: Entry): Set<number> =>
             return [];
         }
       })
+      .concat(name ?? [])
       .map(idIn),
   );
-
-export const idIn = (text: string): number => Number(/^edit (\d+)$/u.exec(text)?.[1] ?? Number.NaN);

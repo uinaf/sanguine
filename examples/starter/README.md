@@ -1,0 +1,29 @@
+# Sanguine starter
+
+A canvas with cards that you and an agent change at the same time. The agent is a script, so you need no account, no key and no Docker.
+
+**The packages are not on npm yet,** so for now it starts only inside our repository. You need [Node](https://nodejs.org) and [pnpm](https://pnpm.io/installation):
+
+```sh
+git clone https://github.com/uinaf/sanguine
+cd sanguine
+pnpm starter
+```
+
+The first start takes longer, because it installs and builds everything. Later, a copy of this folder will need only `npm install` and `npm start`.
+
+Open <http://localhost:4000>, add the cards and press **Move every task one week later**. Change a week while the agent works, and then press **Undo**: your change stays. Open a second tab to see both.
+
+## Where to begin
+
+| You want to                               | Change                                   |
+| ----------------------------------------- | ---------------------------------------- |
+| Give a card another field                 | `plan.ts`, then `page/TaskCard.tsx`      |
+| Let the agent do something else           | `planner.ts`, also with a model of yours |
+| Change what stands above the cards        | `page/Bar.tsx`                           |
+| Show the work of the agent in another way | `page/Runs.tsx`                          |
+
+- **Ctrl+C stops it.** Your cards are in `.sanguine/canvas.db`, and they are there at the next start. Delete the folder `.sanguine` to begin with an empty canvas.
+- **Give a new field a value in `defaults`.** Without it, the cards that you have do not fit any more and are not shown.
+- **An undo is final.** You cannot take it back. It leaves alone what somebody changed after the agent.
+- **It is for your own computer.** There is no login, and the server answers only to this computer.

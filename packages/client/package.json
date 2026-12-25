@@ -3,14 +3,22 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
+  "files": [
+    "src"
+  ],
   "type": "module",
   "exports": {
     ".": "./src/client.ts",
+    "./agent": "./src/agent.ts",
+    "./browser": "./src/browser/browser.ts",
+    "./canvas": "./src/canvas.ts",
+    "./inside": "./src/inside.ts",
     "./page": "./src/page.ts"
   },
   "dependencies": {
     "@sanguine.build/core": "workspace:*",
-    "@sanguine.build/proto": "workspace:*"
+    "@sanguine.build/proto": "workspace:*",
+    "valibot": "catalog:"
   },
   "devDependencies": {
     "vite-plus": "catalog:"

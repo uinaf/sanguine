@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import {
-  type Author,
   type Change,
   decodeEdit,
   decodeEditContent,
@@ -41,7 +40,9 @@ const anEdit: Edit = {
   clientId: "c1",
   number: 1,
   digest,
-  changes: [{ kind: { case: "delete", value: { objectId: "o1" } } }],
+  changes: [{ kind: { case: "delete", value: { objectId: "o1" } }, seenUpTo: 0 }],
+  run: 0,
+  countsIn: "",
 };
 
 test("every root has a codec in this test", () => {
@@ -106,9 +107,10 @@ test("the five kinds of value stay different", () => {
   const seen = kinds.map((kind) => {
     const change: Change = {
       kind: { case: "setField", value: { objectId: "o", field: { name: "n", value: { kind } } } },
+      seenUpTo: 0,
     };
 
-    const data = encoded(encodeEditContent({ changes: [change] }));
+    const data = encoded(encodeEditContent({ changes: [change], run: 0, countsIn: "" }));
     const back = decodeEditContent(data);
     assert.ok(back.ok);
     const [first] = back.value.changes;
@@ -121,38 +123,49 @@ test("the five kinds of value stay different", () => {
   assert.equal(new Set(seen).size, 5);
 });
 
-const entry = (replacedWriter: Author | undefined): Entry => ({
-  format: 1,
-  author: { id: "ann" },
-  clientId: "c1",
-  editNumber: 1,
-  digest,
-  changes: [
-    {
-      kind: {
-        case: "fieldSet",
-        value: {
-          objectId: "o",
-          field: { name: "n", value: { kind: { case: "whole", value: 64 } } },
-          replaced: { kind: { case: "nothing", value: {} } },
-          replacedWriter,
+const entry = (replacedWriter: number): Entry => ({
+  format: 4,
+  writers: [{ id: "ann" }, { id: "bot", agent: { run: 7, personId: "ann" } }],
+  savedAt: 1,
+  kind: {
+    case: "edit",
+    value: {
+      clientId: "c1",
+      number: 1,
+      digest,
+      oldestOpenEdit: 1,
+      changes: [
+        {
+          kind: {
+            case: "fieldSet",
+            value: {
+              objectId: "o",
+              field: { name: "n", value: { kind: { case: "whole", value: 64 } } },
+              replaced: { kind: { case: "nothing", value: {} } },
+              replacedWriter,
+            },
+          },
         },
-      },
+      ],
     },
-  ],
+  },
 });
 
 test("a field nobody wrote differs from a field set to nothing", () => {
-  const writers = [undefined, { id: "bot" }].map((writer) => {
+  const writers = [0, 2].map((writer) => {
     const back = decodeEntry(encoded(encodeEntry(entry(writer))));
     assert.ok(back.ok);
-    const [change] = back.value.changes;
+    assert.ok(back.value.kind.case === "edit");
+    const [change] = back.value.kind.value.changes;
     assert.ok(change?.kind.case === "fieldSet");
 
-    return change.kind.value.replacedWriter?.id;
+    return back.value.writers[change.kind.value.replacedWriter - 1];
   });
 
-  assert.deepEqual(writers, [undefined, "bot"]);
+  assert.partialDeepStrictEqual(writers, [
+    undefined,
+    { id: "bot", agent: { run: 7, personId: "ann" } },
+  ]);
 });
 
 test("what a newer peer sends is kept", () => {
@@ -203,7 +216,7 @@ const reads: ReadonlyArray<readonly [string, Uint8Array, ReadRefusal]> = [
   ["text that is not UTF-8", bytes(10, 2, 0xc3, 0x28), { reason: "bad_text", at: 2 }],
   ["half a surrogate pair", bytes(10, 3, 0xed, 0xa0, 0x80), { reason: "bad_text", at: 2 }],
   ["field number 0", bytes(2, 0), { reason: "bad_key", at: 0 }],
-  ["a group", bytes(0x33, 0x34), { reason: "bad_key", at: 0 }],
+  ["a group", bytes(0x43, 0x44), { reason: "bad_key", at: 0 }],
   [
     "65 bytes of client id",
     join(bytes(10, 65), text("x".repeat(65))),
@@ -256,7 +269,10 @@ const writes: ReadonlyArray<readonly [string, Edit, WriteRefusal]> = [
   ],
   [
     "4,061 changes",
-    { ...anEdit, changes: Array.from({ length: 4061 }, () => ({ kind: { case: "unknown" } })) },
+    {
+      ...anEdit,
+      changes: Array.from({ length: 4061 }, () => ({ kind: { case: "unknown" }, seenUpTo: 0 })),
+    },
     { reason: "too_many", field: "Edit.changes" },
   ],
 ];

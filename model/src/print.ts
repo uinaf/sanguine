@@ -1,7 +1,8 @@
 import type { Failure } from "./failure.ts";
 import type { Question } from "./host.ts";
-import type { Change, Field, Proposal, Value } from "./messages.ts";
-import type { Op, Target } from "./run.ts";
+import { lastNumber, RunEnd } from "./messages.ts";
+import type { Change, Edit, Field, Proposal, Sender, Value } from "./messages.ts";
+import type { Op, Target, Wrong } from "./run.ts";
 import { isBytes } from "./values.ts";
 import type { Part } from "./values.ts";
 
@@ -18,13 +19,14 @@ export const printFailure = ({ step, how, where, expected, got }: Failure): stri
 export const printOp = (op: Op): string => {
   switch (op.tag) {
     case "decide":
+      return `decide${printTime(op.savedAt)}: ${printProposals(op.proposals)}`;
     case "preview":
-      return `${op.tag}: ${printProposals(op.proposals)}`;
+      return `preview: ${printProposals(op.proposals)}`;
     case "load": {
       const damage = op.damage === "none" ? "" : `, damaged: ${op.damage}`;
       const after = op.afterOff === 0 ? "" : `, ${printOff("position", op.afterOff)}`;
 
-      return `load the entries of${damage}${after}: ${printProposals(op.proposals)}`;
+      return `load the entries of${damage}${after}${printTime(op.savedAt)}: ${printProposals(op.proposals)}`;
     }
 
     case "stored":
@@ -49,12 +51,58 @@ export const printOp = (op: Op): string => {
       return `read a page of ${printTarget(op.copy)} out of turn: ${op.turn}`;
     case "interrupt":
       return `between two pages of ${printTarget(op.copy)}, ${printOp(op.by)}`;
+    case "late_part":
+      return "the first part of a snapshot, for a core that is open already";
+    case "part":
+      return {
+        start: "begin a snapshot",
+        next: "the next part of the snapshot",
+        rest: "all other parts of the snapshot",
+        skipped: "a part of the snapshot out of turn",
+        stopped: "stop the snapshot",
+      }[op.turn];
+    case "open": {
+      const wrong = op.misfit === "none" ? "" : `, first from a wrong one: ${op.misfit}`;
+      const cut = op.cut ? `, cut: ${op.cut}` : "";
+      const last = op.after === 0 ? "" : `, and loads the last ${op.after} entries`;
+
+      return `new core opens from a snapshot${wrong}${cut}${last}${op.landed ? ", with the last group" : ""}`;
+    }
+
+    case "check":
+      return `${op.by === "replay" ? "a core with the log" : "the core itself"} compares a snapshot${printWrong(op.wrong)}`;
     case "changes": {
       const lost = op.isLost ? ". The answer gets lost" : "";
 
       return `read what changed after ${printNumber(op.after)}${lost}`;
     }
   }
+};
+
+const printWrong = (wrong: Wrong): string => {
+  switch (wrong.tag) {
+    case "nothing":
+      return "";
+    case "cut":
+      return `, cut: ${wrong.cut}`;
+    case "misfit":
+      return ` with a mistake: ${wrong.misfit}`;
+    case "other":
+      return ` with one other thing: ${wrong.at}`;
+    case "behind":
+      return ", without the last entry";
+    case "turn":
+      return `, out of turn: ${wrong.turn}`;
+  }
+};
+
+const printTime = (savedAt: number | undefined): string =>
+  savedAt === undefined ? "" : ` at ${savedAt}`;
+
+const printSender = ({ id, agent }: Sender, run: number): string => {
+  const person = agent ? ` for ${short(agent.personId)}` : "";
+
+  return `${short(id)}${person}${run === 0 ? "" : ` in run ${run}`}`;
 };
 
 const printNumber = (after: Question["after"]): string => {
@@ -82,16 +130,52 @@ const printProposals = (proposals: ReadonlyArray<Proposal>): string => {
     : [...printed, ...(left > 0 ? [`${left} more edits`] : [])].join(" | ");
 };
 
-const printProposal = ({ author, oldestOpenEdit, edit }: Proposal): string => {
+const printProposal = ({ sender, oldestOpenEdit, seenCountsTo, edit }: Proposal): string => {
   const digest = Buffer.from(edit.digest)
     .toString("hex")
     .replace(/^(00)+(?=..)/, "");
 
   const open = oldestOpenEdit === 1 ? "" : ` (oldest open ${oldestOpenEdit})`;
   const extra = edit.unknown ? " with an unknown field" : "";
-  const changes = edit.changes.length === 0 ? "no changes" : printChanges(edit.changes);
+  const seen = [...new Set(edit.changes.map(({ seenUpTo }) => seenUpTo))].join(", ");
+  const most = seenCountsTo === lastNumber ? "" : `, of which ${seenCountsTo} counts`;
+  const saw = sender.agent && edit.changes.length > 0 ? ` that has seen ${seen}${most}` : "";
 
-  return `${edit.clientId}${edit.number}/${digest}${open} by ${short(author.id)}${extra}: ${changes}`;
+  return `${edit.clientId}${edit.number}/${digest}${open} by ${printSender(sender, edit.run)}${saw}${extra}: ${printWork(edit)}`;
+};
+
+const printWork = ({ changes, request }: Edit): string => {
+  const parts = [
+    ...(changes.length > 0 ? [printChanges(changes)] : []),
+    ...(request ? [printRequest(request)] : []),
+  ];
+
+  return parts.length === 0 ? "no changes" : parts.join(", and ");
+};
+
+const printRequest = ({ kind, unknown }: NonNullable<Edit["request"]>): string => {
+  const extra = unknown ? " with an unknown field" : "";
+
+  switch (kind.case) {
+    case "startRun": {
+      const { name, plannedObjects } = kind.value;
+      const planned = plannedObjects === 0 ? "" : `, planned ${plannedObjects}`;
+
+      return `start ${short(name)}${planned}${extra}`;
+    }
+
+    case "endRun": {
+      const { run, reason } = kind.value;
+      const known = Object.entries(RunEnd).find(([, number]) => number === reason)?.[0];
+
+      return `end run ${run}, ${known ?? `reason ${reason}`}${extra}`;
+    }
+
+    case "undoRun":
+      return `undo run ${kind.value.run}${extra}`;
+    case "unknown":
+      return "an unknown request";
+  }
 };
 
 const printChanges = (changes: ReadonlyArray<Change>): string => {
