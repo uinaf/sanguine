@@ -18,10 +18,25 @@ export class CanvasClient extends Context.Service<
   }
 >()("@sanguine.build/effect/CanvasClient") {}
 
+type Leaving = Map<string, Promise<void>>;
+
+const leavingOf = new WeakMap<object, Leaving>();
+
+function leavingIn(client: object): Leaving {
+  const leaving = leavingOf.get(client) ?? new Map<string, Promise<void>>();
+
+  leavingOf.set(client, leaving);
+
+  return leaving;
+}
+
 function begin<Canvas extends AsyncDisposable>(
+  id: string,
+  leaving: Leaving,
   open: () => Promise<Canvas>,
   report: (problem: Error) => void,
 ) {
+  const before = leaving.get(id);
   let opened: Canvas | undefined;
   let closing: Promise<void> | undefined;
   let isUnwanted = false;
@@ -35,21 +50,46 @@ function begin<Canvas extends AsyncDisposable>(
     }
   };
 
-  const canvas = Promise.try(open).then((live) => {
-    opened = live;
+  async function openAfter(): Promise<Canvas> {
+    await before;
 
     if (isUnwanted) {
-      close().catch((cause: unknown) => {
+      throw new Error("nobody waits for this canvas any more");
+    }
+
+    opened = await open();
+
+    return opened;
+  }
+
+  const canvas = openAfter();
+
+  async function closeLate(): Promise<void> {
+    const [late] = await Promise.allSettled([canvas]);
+
+    if (late.status === "fulfilled") {
+      await close().catch((cause: unknown) => {
         report(new Error("a canvas that nobody waited for did not close", { cause }));
       });
     }
-
-    return live;
-  });
+  }
 
   canvas.catch(() => {});
 
-  return { canvas, close };
+  return {
+    ...{ canvas, close },
+    letGo: (): void => {
+      isUnwanted = true;
+
+      const gone = closeLate().finally(() => {
+        if (leaving.get(id) === gone) {
+          leaving.delete(id);
+        }
+      });
+
+      leaving.set(id, gone);
+    },
+  };
 }
 
 /**
@@ -71,7 +111,9 @@ export const openCanvas = <C extends AnyCanvas>(
     const closed = yield* Deferred.make<void>();
 
     const opening = yield* Effect.acquireRelease(
-      Effect.sync(() => begin(() => client.open(canvas, id, report), report)),
+      Effect.sync(() =>
+        begin(id, leavingIn(client), () => client.open(canvas, id, report), report),
+      ),
       ({ close }) =>
         Effect.promise(close).pipe(Effect.ensuring(Deferred.succeed(closed, undefined))),
     );
@@ -83,7 +125,7 @@ export const openCanvas = <C extends AnyCanvas>(
           message: `The canvas ${id} did not open: ${Error.isError(cause) ? cause.message : String(cause)}`,
           cause,
         }),
-    }).pipe(Effect.onInterrupt(() => Effect.promise(opening.close)));
+    }).pipe(Effect.onInterrupt(() => Effect.sync(opening.letGo)));
 
     return toLiveCanvas(live, Deferred.await(closed));
   });

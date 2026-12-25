@@ -266,6 +266,46 @@ test("a canvas that nobody waits for any more closes when it comes", async () =>
   await sees(() => server.state, "closed");
 });
 
+test("a new try after a time limit opens when the first one is gone, and saves", async () => {
+  const loads = Promise.withResolvers<void>();
+  let tries = 0;
+
+  const before = (_: string, step: string) =>
+    step === "load" && (tries += 1) === 1 ? loads.promise : Promise.resolve();
+
+  const device = newDevice(undefined, { records: new Map(), locks: new Set(), before });
+  const { layer, line, opened } = newClient(device);
+
+  const saved = runPromise(
+    Effect.gen(function* () {
+      const plan = yield* openCanvas(Plan).pipe(
+        Effect.timeout("20 millis"),
+        Effect.catchTag("TimeoutError", () => openCanvas(Plan)),
+      );
+
+      yield* plan.loaded;
+
+      return yield* plan.edit(Task.create({ title: "Ship", week: 1 }));
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  await new Promise((resolve) => {
+    setTimeout(resolve, 60);
+  });
+  expect(opened).toEqual(["plan"]);
+  loads.resolve();
+
+  const [first, second] = [await line(0), await line(1)];
+
+  expect(opened).toEqual(["plan", "plan"]);
+  await sees(() => first.state, "closed");
+  greet(second, []);
+  await arrives(second, 1);
+  saves(second, 1);
+  expect(await saved).toMatchObject({ status: "saved" });
+  expect([sent(first), sent(second)]).toEqual([0, 1]);
+});
+
 test("a canvas that cannot open says why", async () => {
   const cause = new Error("this browser keeps nothing");
 
