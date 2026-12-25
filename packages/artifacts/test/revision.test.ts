@@ -138,7 +138,11 @@ test.for([
   ["a digest in capital letters", stored.replace("e2c6", "E2C6"), "not a digest"],
   ["a size below 0", stored.replace('"size":14', '"size":-1'), ">=0"],
   ["half of a byte", stored.replace('"size":14', '"size":1.5'), "safe integer"],
-  ["a file with a field that it does not know", stored.replace('{"path"', '{"mode":7,"path"'), "mode"],
+  [
+    "a file with a field that it does not know",
+    stored.replace('{"path"', '{"mode":7,"path"'),
+    "mode",
+  ],
   ["no author", stored.replace('"ann"', '""'), "!0"],
   ["a base before the first", stored.replace('"6-', '"0-'), "not a revision"],
   ["half of a file", stored.slice(0, 300), "JSON"],
