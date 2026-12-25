@@ -381,7 +381,7 @@ export const promises: Array<Promised> = [
   {
     id: "only-the-sent-edit-is-stored",
     promise:
-      "A room stores an entry only when its changes are those of the edit that it got. Until then the edit stays not saved, and three people with such an edit close the canvas",
+      "A room stores an entry only when its changes are those of the edit that it received. Until then the edit stays not saved, and three people with such an edit close the canvas",
     planned: [],
   },
   {

@@ -7,6 +7,8 @@ import {
 
 import { blockedMs, heldMs, maxTraps } from "./budget.ts";
 
+type Held = { readonly name: string; readonly clientId: string; readonly number: number };
+
 /** The newest edits that stopped a core, for the next rooms of the canvas (R3). */
 export type Traps = {
   /** They were together in a group that trapped. The next room decides each one alone. */
@@ -18,7 +20,7 @@ export type Traps = {
   /** The edits that the core gave back wrongly. The operator knows them, and none is stored. */
   readonly held: Set<string>;
   /** The newest of them for each person, from the last minute. */
-  readonly heldBy: Map<string, Edit>;
+  readonly heldBy: Map<string, Held>;
   /** Too many people have one, so no room of this canvas opens until the server starts again. */
   isClosed: boolean;
   readonly sleep: (ms: number) => Promise<void>;
@@ -60,20 +62,36 @@ async function block({ blocked, sleep }: Traps, clientId: string): Promise<void>
 }
 
 /** Says whether the operator hears of this edit for the first time. */
-export function hold(traps: Traps, person: string, edit: Edit): boolean {
-  const { held, heldBy, sleep } = traps;
-  const isNew = !held.has(nameOf(edit));
+export function hold({ held, heldBy, sleep }: Traps, person: string, edit: Edit): boolean {
+  const name = nameOf(edit);
+  const isNew = !held.has(name);
+  const newest = { name, clientId: edit.clientId, number: edit.number };
 
-  held.add(nameOf(edit));
+  held.add(name);
   forgetOldest(held);
-  heldBy.set(person, edit);
+  heldBy.set(person, newest);
   void sleep(heldMs).then(() => {
-    if (heldBy.get(person) === edit) {
+    if (heldBy.get(person) === newest) {
       heldBy.delete(person);
     }
   });
 
   return isNew;
+}
+
+/** An edit that got its answer is not held any more, and counts no longer. */
+export function letGo({ held, heldBy }: Traps, edit: Edit): void {
+  const name = nameOf(edit);
+
+  if (!held.delete(name)) {
+    return;
+  }
+
+  for (const [person, newest] of heldBy) {
+    if (newest.name === name) {
+      heldBy.delete(person);
+    }
+  }
 }
 
 export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {

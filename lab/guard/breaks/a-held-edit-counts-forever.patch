@@ -1,6 +1,6 @@
 Break: Held edits from long ago close the canvas
 Promise: only-the-sent-edit-is-stored
-Rule: R2
+Rule: R5
 Test: packages/room/test/held.test.ts > a held edit counts for a minute
 Expected: assertion 5, pong
 Got: welcome cy as C at 1, entry 1 is O1, reconnect

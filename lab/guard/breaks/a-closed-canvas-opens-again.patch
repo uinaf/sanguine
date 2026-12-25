@@ -1,6 +1,6 @@
 Break: A canvas that a broken server closed opens again there
 Promise: only-the-sent-edit-is-stored
-Rule: R2
+Rule: R5
 Test: packages/room/test/held.test.ts > three people with a held edit close the canvas until the server starts again
 Expected: assertion 8, 1
 Got: 0

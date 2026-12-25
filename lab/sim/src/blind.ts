@@ -391,6 +391,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-new-edit-overtakes-a-held-one", "later-edits-overtake-a-held-one"],
       ...["a-held-edit-hangs-up", "a-held-edit-counts-forever", "three-tabs-close-a-canvas"],
       ...["a-broken-server-goes-on", "a-closed-canvas-opens-again"],
+      ...["a-saved-edit-still-counts", "a-wrong-number-stops-the-room"],
     ],
     ["not seen", "no input", "no story has a server that damages an edit"],
   ),

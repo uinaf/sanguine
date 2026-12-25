@@ -24,7 +24,7 @@ import { type Clock, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { areOf } from "./match.ts";
-import { answerFromLog, blame, findInLog, hold, nameOf, type Traps } from "./traps.ts";
+import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./clock.ts";
 
@@ -88,8 +88,16 @@ class Broken extends Error {
   override readonly name = "Broken";
 }
 
-const nameForOperator = ({ clientId, number }: Edit): string =>
+const nameForOperator = ({ clientId, number }: Pick<Edit, "clientId" | "number">): string =>
   `edit ${number} of client "${clientId}"`;
+
+const areFor = (answers: ReadonlyArray<Answer>, group: ReadonlyArray<Submission>): boolean =>
+  answers.length === group.length &&
+  group.every(({ proposal: { edit } }, index) => {
+    const answer = answers[index];
+
+    return answer?.clientId === edit.clientId && answer.editNumber === edit.number;
+  });
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
@@ -255,8 +263,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function release({ answers, toSend }: Released, group: ReadonlyArray<Submission>): void {
-    if (answers.length !== group.length) {
-      throw new Broken(`the core gave ${answers.length} answers to ${group.length} edits`);
+    if (!areFor(answers, group)) {
+      throw new Broken(`the core gave ${answers.length} answers to ${group.length} other edits`);
+    }
+
+    for (const { proposal } of group) {
+      letGo(traps, proposal.edit);
     }
 
     const before = log.length;
@@ -297,6 +309,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const known = findInLog(edit, log);
 
     if (known !== undefined) {
+      letGo(traps, edit);
+
       if (from.state === "live") {
         answer(from, edit, known);
       }
@@ -364,7 +378,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     if (output.case !== "toStore") {
-      return { released: releasedFrom(output), isOwner: false };
+      const released = releasedFrom(output);
+
+      return areFor(released.answers, group)
+        ? { released, isOwner: false }
+        : setAside(group, "the core answered another edit");
     }
 
     const { expectedHead, entries } = output.value;

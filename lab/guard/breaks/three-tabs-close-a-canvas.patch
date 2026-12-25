@@ -1,6 +1,6 @@
 Break: Three tabs of one person close the canvas for everybody
 Promise: only-the-sent-edit-is-stored
-Rule: R2
+Rule: R5
 Test: packages/room/test/held.test.ts > three tabs of one person do not close the canvas
 Expected: assertion 5, as D at
 Got: (nothing)

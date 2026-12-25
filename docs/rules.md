@@ -146,6 +146,7 @@ type Answer =
 - R2. "Saved" and the new entries leave the server only after `stored`. Cloudflare does not enforce this. In the test it delivered "saved" and then failed the write, 20 times out of 20. Write first, then send.
 - R3. After a trap, the server claims again, reads the journal and rebuilds the room. It claims first, because the last batch can still be on its way. An edit that is already stored is never refused. The rest of the group then runs one input at a time, so that only the input that traps is refused. Its sender is blocked for a minute.
 - R4. If a stored entry traps during a rebuild, the canvas opens read-only from the newest good snapshot and raises an alert. A sender cannot cause this with an input that was refused.
+- R5. A room stores an entry only when its changes are those of the edit that it received. Otherwise it stores nothing of that edit and answers nothing, so the person still sees "not saved", and the operator hears of it once.
 
 ## 4. Edits and reconnecting
 

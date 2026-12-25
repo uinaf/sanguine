@@ -1,0 +1,18 @@
+Break: One damaged number of an edit stops the room for everybody
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > an edit whose number arrives wrong at the core hears no answer of another edit
+Expected: assertion 1, 1
+Got: 0
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -380,7 +380,7 @@
+     if (output.case !== "toStore") {
+       const released = releasedFrom(output);
+ 
+-      return areFor(released.answers, group)
++      return released.answers.length === group.length
+         ? { released, isOwner: false }
+         : setAside(group, "the core answered another edit");
+     }

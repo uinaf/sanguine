@@ -7,12 +7,14 @@ Got: welcome ann as A at 2, A1 saved
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -89,7 +89,7 @@ export function answerFromLog(
-       entry.value.clientId === edit.clientId &&
-       entry.value.editNumber === edit.number
-     ) {
--      return entry.value.digest.join() === digest
-+      return trapped === digest
-         ? { case: "saved", value: { position: index + 1 } }
-         : reused;
-     }
+@@ -147,6 +147,10 @@
+ 
+   const found = findInLog(edit, log);
+ 
++  if (found !== undefined && trapped === edit.digest.join()) {
++    return { case: "saved", value: { position: 1 } };
++  }
++
+   if (found !== undefined) {
+     return found;
+   }

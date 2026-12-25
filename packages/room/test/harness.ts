@@ -89,7 +89,7 @@ export async function trappingCore(isPoison: (input: CoreInputKind) => boolean):
   };
 }
 
-export type Damage = "another text" | "unreadable" | undefined;
+export type Damage = "another text" | "the number before" | "unreadable" | undefined;
 
 /** A real core that gets some edits damaged, as a broken encoder of the server would send them. */
 export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Promise<Core> {
@@ -109,26 +109,35 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
         return core.step(new Uint8Array([255]));
       }
 
-      const damaged = encodeCoreInput({
+      const wrong = encodeCoreInput({
         kind: {
           case: "decide",
           value: {
-            proposals: proposals.map((each) =>
-              damageOf(each) === undefined
-                ? each
-                : { ...each, edit: { ...each.edit, changes: each.edit.changes.map(withoutEnd) } },
-            ),
+            proposals: proposals.map((each) => damaged(each, damageOf(each))),
           },
         },
       });
 
-      if (!damaged.ok) {
-        throw new Error(`the test made a wrong input: ${damaged.refusal.field}`);
+      if (!wrong.ok) {
+        throw new Error(`the test made a wrong input: ${wrong.refusal.field}`);
       }
 
-      return core.step(damaged.bytes);
+      return core.step(wrong.bytes);
     },
   };
+}
+
+function damaged(proposal: Proposal, damage: Damage): Proposal {
+  const { edit } = proposal;
+
+  switch (damage) {
+    case "another text":
+      return { ...proposal, edit: { ...edit, changes: edit.changes.map(withoutEnd) } };
+    case "the number before":
+      return { ...proposal, edit: { ...edit, number: edit.number - 1 } };
+    default:
+      return proposal;
+  }
 }
 
 function withoutEnd({ kind }: Change): Change {

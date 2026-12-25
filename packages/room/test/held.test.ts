@@ -261,7 +261,7 @@ test("a held edit counts for a minute", async () => {
 
   await holdsFor(here, "A", "ann");
   await holdsFor(here, "B", "bob");
-  here.clock.pass(heldMs);
+  here.clock.pass(60_000);
   await settle();
 
   const cy = await holdsFor(here, "C", "cy");
@@ -269,4 +269,90 @@ test("a held edit counts for a minute", async () => {
   cy.say({ case: "ping", value: {} });
   await hears(cy, "pong");
   expect(here.rooms.state("canvas")).toBe("serving");
+});
+
+test("a held edit that comes again counts for a minute from then on", async () => {
+  const { here } = await brokenWorld("another text");
+  const ann = await holdsFor(here, "A", "ann");
+
+  await holdsFor(here, "B", "bob");
+  here.clock.pass(30_000);
+  await settle();
+  ann.leaves();
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(writes("A1", "Мы вместе"));
+  await settle();
+
+  const bob = await joined(here, "B", { author: "bob", position: 1 });
+
+  bob.edit(writes("B1", "Мы вместе", "bob"));
+  await settle();
+  here.clock.pass(59_999);
+  await settle();
+
+  const cy = await joined(here, "C", { author: "cy" });
+
+  cy.edit(writes("C1", "Мы вместе", "cy"));
+  await hears(cy, "reconnect");
+  expect(messagesOf(here).at(-1)).toContain("3 people have edits");
+});
+
+test("a held edit that is saved later does not count any more", async () => {
+  const { here, server } = await brokenWorld("another text");
+
+  await holdsFor(here, "A", "ann");
+  server.damage = undefined;
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(writes("A1", "Мы вместе"));
+  await hears(again, "A1 saved");
+  server.damage = "another text";
+  await holdsFor(here, "B", "bob");
+
+  const cy = await holdsFor(here, "C", "cy");
+
+  cy.say({ case: "ping", value: {} });
+  await hears(cy, "pong");
+  expect(here.rooms.state("canvas")).toBe("serving");
+});
+
+test("an edit whose number arrives wrong at the core hears no answer of another edit", async () => {
+  const { here, server } = await brokenWorld(undefined);
+  const ann = await joined(here, "A");
+  const bob = await joined(here, "B", { author: "bob" });
+
+  ann.edit(writes("A1", "one"));
+  await hears(ann, "A1 saved");
+  server.damage = "the number before";
+  ann.edit(writes("A2", "Мы вместе"));
+  bob.edit(writes("B1", "two", "bob"));
+  await hears(bob, "B1 saved");
+  expect(answersOf(ann)).toEqual(["A1 saved"]);
+  expect(messagesOf(here)).toEqual([
+    'canvas: "canvas" does not store edit 2 of client "A": the core answered another edit',
+  ]);
+});
+
+test("the operator hears of a held edit once, also when the room opens again", async () => {
+  const { here } = await brokenWorld("another text");
+  const ann = await holdsFor(here, "A", "ann");
+
+  here.answer(async () => ({ tag: "fenced", fence: 2 }));
+
+  const bob = await joined(here, "B", { author: "bob" });
+
+  bob.edit(writes("B1", "one", "bob"));
+  await hears(ann, "reconnect");
+  here.answer((batch, really) => really(batch));
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(writes("A1", "Мы вместе"));
+  again.say({ case: "ping", value: {} });
+  await hears(again, "pong");
+  await settle();
+  expect(here.problems).toHaveLength(1);
 });
