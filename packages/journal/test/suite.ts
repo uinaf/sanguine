@@ -1,12 +1,25 @@
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, type TestContext } from "vite-plus/test";
 
-import type { Answer, Batch, Claim, EditId, Journal, Known, Place } from "../src/journal.ts";
+import { claimTimes, mostOwners } from "../src/budget.ts";
+import type {
+  Answer,
+  Batch,
+  Claim,
+  ClaimingJournal,
+  EditId,
+  Extension,
+  Journal,
+  Known,
+  Owner,
+  Place,
+  Why,
+} from "../src/journal.ts";
 import { type Step, steps } from "./steps.ts";
 
 export type Store = {
   /** The journal that has this canvas. A store may keep each canvas in a place of its own. */
-  open: (canvas: string) => Promise<Journal>;
+  open: (canvas: string) => Promise<ClaimingJournal>;
   close: () => Promise<void>;
 };
 
@@ -33,6 +46,9 @@ export type Damage = {
 /** Restores a canvas without the journal, which has no call for it yet (#41). */
 export type Restoring = (canvas: string, history: string, backTo: number) => Promise<void>;
 
+/** Lets time pass for the claim of one canvas. Less than 0 is a clock that somebody set back. */
+export type Time = (canvas: string, ms: number) => Promise<void>;
+
 /** What a store cannot do, and where the suite says so. */
 export type LeftOut = { leftOut: string; tell: (line: string) => void };
 
@@ -40,10 +56,11 @@ export type Adapter<Given extends Store> = {
   newStore: () => Promise<Given>;
   secondProcess: ((store: Given) => Promise<Writer>) | LeftOut;
   damage: ((store: Given) => Damage) | LeftOut;
+  time: ((store: Given) => Time) | LeftOut;
   restore: ((store: Given) => Restoring) | LeftOut;
 };
 
-export type Claimed = { journal: Journal; batch: Batch };
+export type Claimed = { journal: ClaimingJournal; batch: Batch };
 
 export const bytes = (...content: Array<number>): Uint8Array => new Uint8Array(content);
 
@@ -58,7 +75,7 @@ export const isTaken = (answer: Promise<unknown>): Promise<boolean> =>
   );
 
 /** A canvas that this test owns, and its first batch, which is not stored yet. */
-export async function claimed(journal: Journal, canvas = "canvas"): Promise<Claimed> {
+export async function claimed(journal: ClaimingJournal, canvas = "canvas"): Promise<Claimed> {
   const { history, fence, head } = await journal.claim(canvas);
 
   return {
@@ -202,6 +219,27 @@ function whatItSays(answer: Answer | undefined, head: number): string {
     : answer.tag;
 }
 
+type Asked = Awaited<ReturnType<ClaimingJournal["claimFor"]>>;
+
+const sayAsked = (asked: Asked, first: number): string =>
+  asked.tag === "held"
+    ? `held by ${asked.address || "nobody"} with ${asked.attempt || "nothing"}`
+    : `claimed, ${asked.fence === first ? "the same fence" : asked.fence > first ? "a higher fence" : "a lower fence"}`;
+
+function ownerOf(canvas: string, asked: Asked): Owner {
+  if (asked.tag === "held") {
+    throw new Error(`the canvas is held by "${asked.address}"`);
+  }
+
+  return { canvas, history: asked.history, fence: asked.fence };
+}
+
+const leftOf = (asked: Asked): number => (asked.tag === "held" ? asked.leftMs : 0);
+
+const firstBatch = (owner: Owner): Batch => ({
+  ...{ ...owner, log: "", expectedHead: 0, batchId: newDecision(), entries: [bytes(1), bytes(2)] },
+});
+
 const inOneLine = (start: number, entries: ReadonlyArray<Uint8Array>): string =>
   entries.map((entry, index) => `${start + index}: ${entry.join()}`).join("; ");
 
@@ -318,8 +356,18 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       said.push(await isTaken(journal.commit({ ...batch, batchId: name })));
       said.push(await isTaken(journal.renew({ canvas: name, history, fence })));
       said.push(await isTaken(journal.renew({ canvas, history: name, fence })));
+
+      for (const wrong of [{ canvas: name }, { history: name }]) {
+        const owner = { canvas, history, fence, ...wrong };
+
+        said.push(await isTaken(journal.extend([owner])), await isTaken(journal.giveBack(owner)));
+        said.push(await isTaken(journal.claimFor(owner.canvas, "a", "1", { tag: "again", owner })));
+      }
+
+      said.push(await isTaken(journal.claimFor(canvas, name, "1")));
+      said.push(await isTaken(journal.claimFor(canvas, "a", name)));
       expect(`${said.filter(Boolean).length} of ${said.length} calls take it`, what).toBe(
-        "0 of 13 calls take it",
+        "0 of 21 calls take it",
       );
     }
 
@@ -1359,5 +1407,213 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     await loses(batch, 2);
     expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
+  });
+
+  async function owned() {
+    const store = await newStore();
+    const journal = await store.open("canvas");
+    const owner = ownerOf("canvas", await journal.claimFor("canvas", "a", "a 1"));
+
+    const ask = async (...question: [address: string, attempt: string, why?: Why]) =>
+      sayAsked(await journal.claimFor("canvas", ...question), owner.fence);
+
+    return { store, journal, owner, ask };
+  }
+
+  test("a canvas that somebody owns is held, and the question changes nothing", async () => {
+    const { journal, owner, ask } = await owned();
+    const first = leftOf(await journal.claimFor("canvas", "b", "b 1"));
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 200);
+    });
+
+    const second = leftOf(await journal.claimFor("canvas", "b", "b 2"));
+
+    expect(first).toBeLessThanOrEqual(claimTimes.lastsMs);
+    expect(second, "it counts milliseconds").toBeLessThanOrEqual(first - 150);
+    expect(second).toBeGreaterThan(0);
+    expect(await ask("a", "a 2"), "the same address").toBe("held by a with a 1");
+    expect(await journal.renew(owner)).toBe("held");
+    expect(await journal.commit(firstBatch(owner))).toEqual({ tag: "stored", head: 2 });
+  });
+
+  test("of many servers that ask together, one gets the canvas", async () => {
+    const store = await newStore();
+    const journal = await store.open("canvas");
+
+    const asked = await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        journal.claimFor("canvas", `server ${index}`, `attempt ${index}`),
+      ),
+    );
+
+    const winners = asked.flatMap((each, index) => (each.tag === "claimed" ? [index] : []));
+
+    expect(winners).toHaveLength(1);
+    expect(new Set(asked.flatMap((each) => (each.tag === "held" ? [each.address] : [])))).toEqual(
+      new Set([`server ${winners[0]}`]),
+    );
+  });
+
+  test("an attempt gets its own claim again, and nothing after it was given back", async () => {
+    const { journal, owner, ask } = await owned();
+
+    expect(await ask("a", "a 1"), "no answer came").toBe("claimed, the same fence");
+    await journal.giveBack(owner);
+    expect(await journal.claimFor("canvas", "a", "a 1"), "a late copy").toEqual({
+      ...{ tag: "held", address: "", attempt: "", leftMs: 0 },
+    });
+    expect(await journal.commit(firstBatch(owner)), "a late batch").toMatchObject({
+      tag: "fenced",
+    });
+    expect(await journal.extend([owner]), "a late timer").toEqual(["lost"]);
+    expect(await ask("b", "b 1"), "the next server").toBe("claimed, a higher fence");
+    await journal.giveBack(owner);
+    expect(await ask("c", "c 1"), "a late copy of giving back").toBe("held by b with b 1");
+  });
+
+  test("only the newest owner of the present history gives a canvas back", async () => {
+    const { journal, owner, ask } = await owned();
+
+    await journal.giveBack({ ...owner, history: `not ${owner.history}` });
+    await journal.giveBack({ ...owner, fence: owner.fence + 1 });
+    expect(await journal.renew(owner)).toBe("held");
+    expect(await ask("b", "b 1")).toBe("held by a with a 1");
+  });
+
+  test("an owner that claims again gets a new fence, and only with its newest one", async () => {
+    const { journal, owner, ask } = await owned();
+    const next = await journal.claimFor("canvas", "a", "a 2", { tag: "again", owner });
+
+    expect(sayAsked(next, owner.fence)).toBe("claimed, a higher fence");
+    expect(await journal.commit(firstBatch(owner)), "a batch from before").toMatchObject({
+      tag: "fenced",
+    });
+    expect(await ask("a", "a 3", { tag: "again", owner }), "the old fence").toBe(
+      "held by a with a 2",
+    );
+    expect(
+      await isTaken(
+        journal.claimFor("canvas", "a", "a 4", {
+          tag: "again",
+          owner: { ...ownerOf("canvas", next), canvas: "other" },
+        }),
+      ),
+      "the owner of another canvas",
+    ).toBe(false);
+    expect(await isTaken(journal.claimFor("canvas", "a", "")), "no attempt").toBe(false);
+  });
+
+  test("a claim for a Stop takes a canvas at once, and loses it only when it is stored", async () => {
+    const { journal, owner, ask } = await owned();
+    const asked = await journal.claimFor("canvas", "b", "b 1", { tag: "stop" });
+
+    expect(sayAsked(asked, owner.fence)).toBe("claimed, a higher fence");
+    expect(await ask("c", "c 1", { tag: "stop" }), "another Stop").toBe("held by b with b 1");
+
+    const again = await journal.claimFor("canvas", "b", "b 2", {
+      ...{ tag: "again", owner: ownerOf("canvas", asked) },
+    });
+
+    expect(await ask("c", "c 2", { tag: "stop" }), "after its owner claimed again").toBe(
+      "held by b with b 2",
+    );
+    await journal.commit(firstBatch(ownerOf("canvas", again)));
+    expect(await ask("c", "c 3", { tag: "stop" }), "when it is stored").toBe(
+      "claimed, a higher fence",
+    );
+  });
+
+  test("many claims are extended in one question, each with an answer of its own", async () => {
+    const store = await newStore();
+    const journal = await store.open("canvas");
+    const owner = ownerOf("canvas", await journal.claimFor("canvas", "a", "a 1"));
+    const old = { ...owner, fence: owner.fence - 1 };
+    const other = { ...owner, history: `not ${owner.history}` };
+    const nobodys = { ...owner, canvas: "nobody's" };
+
+    expect(await journal.extend([old, owner, other, owner, nobodys])).toEqual([
+      ...["lost", "held", "lost", "held", "lost"],
+    ]);
+    expect(await journal.extend([])).toEqual([]);
+
+    const many = Array.from({ length: mostOwners }, () => owner);
+
+    expect(new Set(await journal.extend(many))).toEqual(new Set(["held"]));
+    expect(await isTaken(journal.extend([...many, owner])), "one more").toBe(false);
+  });
+
+  testWith(
+    "a claim runs out after 5 seconds without a save or a timer",
+    adapter.time,
+    async (time) => {
+      const { store, journal, owner, ask } = await owned();
+      const batch = firstBatch(owner);
+      const wait = () => time(store)("canvas", 3000);
+
+      const extending: ReadonlyArray<
+        [what: string, act: () => Promise<Answer | Asked | ReadonlyArray<Extension>>]
+      > = [
+        ["a save", () => journal.commit(batch)],
+        ["the same save again", () => journal.commit(batch)],
+        ["the timer", () => journal.extend([owner])],
+        ["the same attempt", () => journal.claimFor("canvas", "a", "a 1")],
+      ];
+
+      for (const [what, act] of extending) {
+        await wait();
+        await act();
+        await wait();
+        expect(await ask("b", "b 1"), what).toBe("held by a with a 1");
+      }
+
+      await wait();
+      expect(await journal.extend([owner]), "it ran out, and nobody took it").toEqual(["held"]);
+      await wait();
+      await journal.renew(owner);
+      await wait();
+      expect(await ask("b", "b 2"), "it ran out").toBe("claimed, a higher fence");
+      expect(await journal.extend([owner])).toEqual(["lost"]);
+      expect(await journal.commit({ ...batch, batchId: newDecision() })).toMatchObject({
+        tag: "fenced",
+      });
+    },
+  );
+
+  testWith("a server that is gone loses its canvas after 2 seconds", adapter.time, async (time) => {
+    const { store, journal, owner, ask } = await owned();
+    const why = { tag: "no_owner_there" } as const;
+
+    expect(await ask("b", "b 1", why), "at once").toBe("held by a with a 1");
+    await time(store)("canvas", 2500);
+    expect(await ask("b", "b 2"), "without that reason").toBe("held by a with a 1");
+    expect(await ask("b", "b 3", why)).toBe("claimed, a higher fence");
+    expect(await ask("c", "c 1", { tag: "stop" })).toBe("claimed, a higher fence");
+    await time(store)("canvas", 2500);
+    expect(await ask("d", "d 1", why), "a Stop that is not stored yet").toBe("held by c with c 1");
+    await time(store)("canvas", 2500);
+    expect(await ask("d", "d 2", { tag: "stop" }), "it ran out").toBe("claimed, a higher fence");
+    expect(await journal.renew(owner)).toBe("lost");
+  });
+
+  testWith("a clock that somebody sets back costs nobody a minute", adapter.time, async (time) => {
+    const { store, ask } = await owned();
+
+    await time(store)("canvas", -50);
+    expect(await ask("b", "b 1"), "a small step").toBe("held by a with a 1");
+    await time(store)("canvas", -60_000);
+    expect(await ask("b", "b 2"), "a minute").toBe("claimed, a higher fence");
+  });
+
+  testWith("a restore ends the claim", adapter.restore, async (restore) => {
+    const { store, journal, owner, ask } = await owned();
+
+    await restore(store)("canvas", "second", 0);
+    await journal.giveBack(owner);
+    expect(await journal.extend([owner])).toEqual(["lost"]);
+    expect(await ask("a", "a 1"), "a late copy").toBe("held by nobody with nothing");
+    expect(await ask("a", "a 2", { tag: "again", owner })).toBe("claimed, a higher fence");
+    expect(await ask("b", "b 1")).toBe("held by a with a 2");
   });
 }

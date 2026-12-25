@@ -7,11 +7,11 @@ Got: "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -241,6 +241,7 @@
+@@ -424,6 +424,7 @@
        }
  
        move.run(batch.canvas, batch.log, head, batch.batchId);
 +      database.prepare("UPDATE log SET batch = ? WHERE canvas = ?").run(batch.batchId, batch.canvas);
+       extendClaim(batch);
+       endStop.run(batch.canvas);
  
-       return { tag: "stored", head };
-     });

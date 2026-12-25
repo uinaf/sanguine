@@ -7,40 +7,40 @@ Got: 1, 3, none
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -275,10 +275,6 @@
- 
-       if (log?.batch === batch.batchId) {
+@@ -402,25 +402,25 @@
          return { tag: "stored", head: log.head };
--      }
--
--      if ((log?.head ?? 0) !== batch.expectedHead) {
--        return { tag: "conflict", head: log?.head ?? 0 };
        }
  
-       const edits = batch.edits ?? [];
-@@ -286,6 +282,14 @@
- 
-       if (places.some((place) => place !== undefined) || hasTwice(edits)) {
-         return { tag: "known", edits: places };
++      const edits = batch.edits ?? [];
++      const places = placesOf(batch, edits);
++
++      if (places.some((place) => place !== undefined) || hasTwice(edits)) {
++        return { tag: "known", edits: places };
 +      }
 +
 +      for (const { madeAt, random, position, digest } of edits) {
 +        insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
 +      }
 +
-+      if ((log?.head ?? 0) !== batch.expectedHead) {
-+        return { tag: "conflict", head: log?.head ?? 0 };
+       if ((log?.head ?? 0) !== batch.expectedHead) {
+         return { tag: "conflict", head: log?.head ?? 0 };
        }
  
-       const head = batch.expectedHead + batch.entries.length;
-@@ -294,10 +298,6 @@
-         insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
-       }
- 
--      for (const { madeAt, random, position, digest } of edits) {
--        insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
+-      const edits = batch.edits ?? [];
+-      const places = placesOf(batch, edits);
+-
+-      if (places.some((place) => place !== undefined) || hasTwice(edits)) {
+-        return { tag: "known", edits: places };
 -      }
 -
-       move.run(batch.canvas, batch.log, head, batch.batchId);
+       const head = batch.expectedHead + batch.entries.length;
  
-       return { tag: "stored", head };
+       for (const [index, entry] of batch.entries.entries()) {
+         insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
+-      }
+-
+-      for (const { madeAt, random, position, digest } of edits) {
+-        insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
+       }
+ 
+       move.run(batch.canvas, batch.log, head, batch.batchId);

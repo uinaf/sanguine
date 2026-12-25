@@ -7,13 +7,13 @@ Got: 3328 edits, wrong: none
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -299,6 +299,9 @@
+@@ -424,6 +424,9 @@
        }
  
        move.run(batch.canvas, batch.log, head, batch.batchId);
 +      database
 +        .prepare("DELETE FROM edit WHERE canvas = ? AND log = ? AND position <= ?")
 +        .run(batch.canvas, batch.log, batch.expectedHead);
+       extendClaim(batch);
+       endStop.run(batch.canvas);
  
-       return { tag: "stored", head };
-     });

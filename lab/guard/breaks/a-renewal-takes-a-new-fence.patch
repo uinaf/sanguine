@@ -7,7 +7,7 @@ Got: "fence": 3, "tag": "fenced",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -323,6 +323,12 @@
+@@ -515,7 +515,13 @@
      commit: async (batch) => commit(batch),
      read: async (from, after) => read(from, after),
      find: async (from, ids) => findEdits(from, ids),
@@ -19,5 +19,6 @@ Got: "fence": 3, "tag": "fenced",
 +
 +      return isHeld ? "held" : "lost";
 +    },
-   };
- }
+     claimFor: async (...question) => inOneWrite(() => ask(...question)),
+     extend: async (owners) => inOneWrite(() => owners.map(extendClaim)),
+     giveBack: async ({ canvas, history, fence }) => {

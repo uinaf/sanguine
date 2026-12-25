@@ -2,8 +2,8 @@ Break: The journal counts the letters of a name and not its bytes
 Promise: every-edit-ends
 Rule: rules 1
 Test: packages/journal/test/sqlite.test.ts > a name that a database cannot keep is refused by every call
-Expected: assertion 3, 0 of 13 calls take it
-Got: 13 of 13 calls take it
+Expected: assertion 3, 0 of 21 calls take it
+Got: 21 of 21 calls take it
 
 --- a/packages/journal/src/names.ts
 +++ b/packages/journal/src/names.ts

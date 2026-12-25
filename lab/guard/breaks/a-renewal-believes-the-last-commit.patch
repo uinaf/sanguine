@@ -7,16 +7,16 @@ Got: held
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -182,6 +182,8 @@
-   const findFirst = database.prepare(
+@@ -293,6 +293,8 @@
      "SELECT min(position) AS position FROM entry WHERE canvas = ? AND log = ?",
    );
-+
-+  const confirmed = new Map<string, number>();
  
++  const confirmed = new Map<string, number>();
++
    const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
  
-@@ -325,10 +327,21 @@
+   const placesOf = (
+@@ -512,10 +514,21 @@
  
    return {
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
@@ -37,6 +37,6 @@ Got: held
 +      confirmed.get(owner.canvas) === owner.fence || owns(canvasOf(owner.canvas), owner)
 +        ? "held"
 +        : "lost",
-   };
- }
- 
+     claimFor: async (...question) => inOneWrite(() => ask(...question)),
+     extend: async (owners) => inOneWrite(() => owners.map(extendClaim)),
+     giveBack: async ({ canvas, history, fence }) => {

@@ -2,7 +2,7 @@ Break: The journal opens a file whose tables have a newer version
 Promise: saved-stays-saved
 Rule: #244
 Test: packages/journal/test/sqlite.test.ts > a file with tables of another version is refused, and stays as it was
-Expected: assertion 4, have the version 2, and this server needs 1
+Expected: assertion 4, have the version 3, and this server needs 2
 Got: Error: no such column: earlier
 
 --- a/packages/journal/src/sqlite.ts

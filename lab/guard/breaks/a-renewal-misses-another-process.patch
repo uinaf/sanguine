@@ -7,7 +7,7 @@ Got: held
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -226,6 +226,8 @@
+@@ -293,6 +293,8 @@
      "SELECT min(position) AS position FROM entry WHERE canvas = ? AND log = ?",
    );
  
@@ -16,7 +16,7 @@ Got: held
    const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
  
    const placesOf = (
-@@ -388,7 +390,15 @@
+@@ -515,7 +517,15 @@
      commit: async (batch) => commit(batch),
      read: async (from, after) => read(from, after),
      find: async (from, ids) => findEdits(from, ids),
@@ -30,6 +30,6 @@ Got: held
 +
 +      return owns(last, owner) ? "held" : "lost";
 +    },
-   };
- }
- 
+     claimFor: async (...question) => inOneWrite(() => ask(...question)),
+     extend: async (owners) => inOneWrite(() => owners.map(extendClaim)),
+     giveBack: async ({ canvas, history, fence }) => {

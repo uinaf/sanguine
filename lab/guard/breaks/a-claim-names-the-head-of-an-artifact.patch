@@ -7,12 +7,12 @@ Got: 3
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -198,7 +198,7 @@
-     INSERT INTO canvas (id, history, fence) VALUES (?, ?, 1)
-     ON CONFLICT (id) DO UPDATE SET fence = fence + 1
+@@ -236,7 +236,7 @@
+     ON CONFLICT (id) DO UPDATE SET fence = fence + 1, address = '', attempt = '', for_stop = 0,
+       extended = excluded.extended
      RETURNING history, fence, earlier,
 -      coalesce((SELECT head FROM log WHERE log.canvas = canvas.id AND log.log = ''), 0) AS head
 +      coalesce((SELECT max(head) FROM log WHERE log.canvas = canvas.id), 0) AS head
    `);
  
-   const insert = database.prepare(
+   const take = database.prepare(`

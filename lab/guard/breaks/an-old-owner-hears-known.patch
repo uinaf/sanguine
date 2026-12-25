@@ -7,7 +7,7 @@ Got: known: none, 2, none
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -385,7 +385,16 @@
+@@ -512,7 +512,16 @@
  
    return {
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),

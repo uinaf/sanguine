@@ -7,7 +7,7 @@ Got: "head": 2, "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -192,7 +192,7 @@
+@@ -229,7 +229,7 @@
    requireTables(database);
  
    const find = database.prepare("SELECT history, fence, earlier FROM canvas WHERE id = ?");
@@ -15,4 +15,4 @@ Got: "head": 2, "tag": "conflict",
 +  const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND ? IS NOT NULL ORDER BY log");
  
    const claim = database.prepare(`
-     INSERT INTO canvas (id, history, fence) VALUES (?, ?, 1)
+     INSERT INTO canvas (id, history, fence, extended) VALUES (?, ?, 1, ${clock})

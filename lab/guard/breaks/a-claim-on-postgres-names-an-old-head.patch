@@ -7,10 +7,10 @@ Got: "head": 0,
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts
-@@ -125,10 +125,8 @@
- 
-   INSERT INTO sanguine.canvas AS c (id, history, fence) VALUES (in_canvas, in_history, 1)
-   ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1
+@@ -144,10 +144,8 @@
+   VALUES (in_canvas, in_history, 1, clock_timestamp())
+   ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1, address = '', attempt = '',
+     for_stop = false, extended = clock_timestamp()
 -  RETURNING c.history, c.fence, c.earlier, c.back_to
 -  INTO claim.history, claim.fence, claim.earlier, claim.back_to;
 -
@@ -19,4 +19,4 @@ Got: "head": 0,
 +  INTO claim.history, claim.fence, claim.earlier, claim.back_to, claim.head;
  END $$;
  
- CREATE OR REPLACE FUNCTION sanguine.commit(
+ CREATE OR REPLACE FUNCTION sanguine.claim_for(

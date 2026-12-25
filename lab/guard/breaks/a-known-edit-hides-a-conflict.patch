@@ -7,25 +7,26 @@ Got: known: none, 2, none
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -275,10 +275,6 @@
- 
-       if (log?.batch === batch.batchId) {
+@@ -402,15 +402,15 @@
          return { tag: "stored", head: log.head };
--      }
--
--      if ((log?.head ?? 0) !== batch.expectedHead) {
--        return { tag: "conflict", head: log?.head ?? 0 };
        }
  
-       const edits = batch.edits ?? [];
-@@ -288,6 +284,10 @@
-         return { tag: "known", edits: places };
-       }
- 
-+      if ((log?.head ?? 0) !== batch.expectedHead) {
-+        return { tag: "conflict", head: log?.head ?? 0 };
++      const edits = batch.edits ?? [];
++      const places = placesOf(batch, edits);
++
++      if (places.some((place) => place !== undefined) || hasTwice(edits)) {
++        return { tag: "known", edits: places };
 +      }
 +
-       const head = batch.expectedHead + batch.entries.length;
+       if ((log?.head ?? 0) !== batch.expectedHead) {
+         return { tag: "conflict", head: log?.head ?? 0 };
+-      }
+-
+-      const edits = batch.edits ?? [];
+-      const places = placesOf(batch, edits);
+-
+-      if (places.some((place) => place !== undefined) || hasTwice(edits)) {
+-        return { tag: "known", edits: places };
+       }
  
-       for (const [index, entry] of batch.entries.entries()) {
+       const head = batch.expectedHead + batch.entries.length;

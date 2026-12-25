@@ -2,8 +2,8 @@ Break: The journal takes half of a surrogate pair in a name, so two canvases bec
 Promise: same-canvas
 Rule: rules 1
 Test: packages/journal/test/sqlite.test.ts > a name that a database cannot keep is refused by every call
-Expected: assertion 2, 0 of 13 calls take it
-Got: 13 of 13 calls take it
+Expected: assertion 2, 0 of 21 calls take it
+Got: 21 of 21 calls take it
 
 --- a/packages/journal/src/names.ts
 +++ b/packages/journal/src/names.ts

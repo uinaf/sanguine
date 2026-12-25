@@ -7,7 +7,7 @@ Got: it reads ""
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -328,7 +328,13 @@
+@@ -515,7 +515,13 @@
      commit: async (batch) => commit(batch),
      read: async (from, after) => read(from, after),
      find: async (from, ids) => findEdits(from, ids),
@@ -19,6 +19,6 @@ Got: it reads ""
 +
 +      return owns(canvasOf(owner.canvas), owner) ? "held" : "lost";
 +    },
-   };
- }
- 
+     claimFor: async (...question) => inOneWrite(() => ask(...question)),
+     extend: async (owners) => inOneWrite(() => owners.map(extendClaim)),
+     giveBack: async ({ canvas, history, fence }) => {

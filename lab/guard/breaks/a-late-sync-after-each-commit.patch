@@ -12,7 +12,7 @@ Got: restart, move one object: disk syncs 2
  import type { DatabaseSync } from "node:sqlite";
  
  import { maxBytes } from "@sanguine.build/proto/v1";
-@@ -320,7 +321,19 @@
+@@ -512,7 +513,19 @@
  
    return {
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),

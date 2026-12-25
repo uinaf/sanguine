@@ -7,7 +7,7 @@ Got: (nothing)
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -344,8 +344,12 @@
+@@ -471,8 +471,12 @@
        return { tag: "found", head, start: startOf(from, head), edits: placesOf(from, ids) };
      });
  
@@ -22,7 +22,7 @@ Got: (nothing)
        const { canvas, log } = from;
        const head = logOf(from)?.head ?? 0;
        const start = startOf(from, head);
-@@ -382,6 +386,7 @@
+@@ -509,6 +513,7 @@
  
        return { tag: "entries", head, entries };
      });

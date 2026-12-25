@@ -7,11 +7,11 @@ Got: "claim": "claimed",
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts
-@@ -135,6 +135,7 @@
+@@ -139,6 +139,7 @@
  ) LANGUAGE plpgsql AS $$
  BEGIN
    PERFORM sanguine.require_safe();
 +  PERFORM set_config('synchronous_commit', 'local', true);
  
-   INSERT INTO sanguine.canvas AS c (id, history, fence) VALUES (in_canvas, in_history, 1)
-   ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1
+   INSERT INTO sanguine.canvas AS c (id, history, fence, extended)
+   VALUES (in_canvas, in_history, 1, clock_timestamp())

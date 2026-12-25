@@ -7,7 +7,7 @@ Got: batch, move 1 object, and 8 in the batch after it: disk syncs 3
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -320,7 +320,15 @@
+@@ -512,7 +512,15 @@
  
    return {
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),

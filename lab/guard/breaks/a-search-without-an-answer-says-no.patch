@@ -7,7 +7,7 @@ Got: { "edits": [ undefined, ], "head": 0, "start": 1, "tag": "found", }
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -387,7 +387,13 @@
+@@ -514,7 +514,13 @@
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
      commit: async (batch) => commit(batch),
      read: async (from, after) => read(from, after),
@@ -20,5 +20,5 @@ Got: { "edits": [ undefined, ], "head": 0, "start": 1, "tag": "found", }
 +      }
 +    },
      renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
-   };
- }
+     claimFor: async (...question) => inOneWrite(() => ask(...question)),
+     extend: async (owners) => inOneWrite(() => owners.map(extendClaim)),

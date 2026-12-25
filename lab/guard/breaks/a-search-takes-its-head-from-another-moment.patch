@@ -7,7 +7,7 @@ Got: 5,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -387,7 +387,11 @@
+@@ -514,7 +514,11 @@
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
      commit: async (batch) => commit(batch),
      read: async (from, after) => read(from, after),
@@ -18,5 +18,5 @@ Got: 5,
 +      return finding.tag === "found" ? { ...finding, head: logOf(from)?.head ?? 0 } : finding;
 +    },
      renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
-   };
- }
+     claimFor: async (...question) => inOneWrite(() => ask(...question)),
+     extend: async (owners) => inOneWrite(() => owners.map(extendClaim)),
