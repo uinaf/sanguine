@@ -2,8 +2,8 @@ Break: A page that closes says so only after its last write
 Promise: every-edit-ends
 Rule: E1
 Test: lab/test/leave.test.ts > who leaves and comes back in one moment goes on with one record
-Expected: assertion 1, x
-Got: y
+Expected: assertion 6, (nothing)
+Got: This page has the canvas leave open already. Use that one, or close it first.
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
