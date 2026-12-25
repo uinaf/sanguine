@@ -25,6 +25,8 @@ const FINDS_CORE = `import.meta.resolve("${CORE_ENTRY}")`;
 const BESIDE_CORE = 'new URL("../core.wasm", import.meta.url)';
 const PAGE = "@sanguine.build/client";
 const RUNS_AT_INSTALL = ["preinstall", "install", "postinstall"] as const;
+/** Starts the server file that a user names, and nothing of ours. */
+const STARTS_AN_APP = "packages/testing/src/process.ts";
 const LOADERS = /^(?:node:)?(?:module|child_process|worker_threads|cluster|vm)$/u;
 const OTHER_FOLDER = /^(?:workspace:(?![\w.~^*-]*$)|link:|file:|portal:)/u;
 const MODULE = /\.[cm]?[jt]sx?$/u;
@@ -316,7 +318,9 @@ export const followShipped = (folder: string): Shipped => {
         continue;
       }
 
-      if (LOADERS.test(specifier)) {
+      const startsAnApp = at === STARTS_AN_APP && specifier === "node:child_process";
+
+      if (LOADERS.test(specifier) && !startsAnApp) {
         refuse(`cannot be followed, ${specifier} loads code by name`);
         continue;
       }
