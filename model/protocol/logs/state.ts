@@ -16,7 +16,7 @@ export type Entry = "removal" | Person;
 
 export type Logs = Readonly<Record<LogName, ReadonlyArray<Entry>>>;
 
-/** Each guard is a sentence of the rules. A case takes some of them out. */
+/** Each guard is a sentence of the rules, but not the one about a lower head: it is not needed. */
 export const guards = [
   "every log checks the fence of the canvas",
   "every log checks the history of the canvas",

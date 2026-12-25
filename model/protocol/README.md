@@ -28,7 +28,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 
 - A removal closes the door, waits for the open batch of the person, and only then is it decided. In the canvas it waits anyway, because a log has one open batch (J1). So the person has only saves here, and no edits of the canvas.
 - A server that loses its claim drops what it decided, a save or a removal, and never sends it with a new fence.
-- A save names the history in which it was started. After a restore nobody decides it any more, also when it arrives for the first time.
+- A save names the history in which it was started. After a restore the new owner does not decide it any more, also when it arrives for the first time. A server that has not learned of the restore can still say "saved" about a save that the restore took back. That was true in the old history, so the model allows it.
 - `commit` checks the history and the fence of the canvas for each log, under the lock.
 - **An owner needs the fence of a read, and not only its head.** `claim` names the head of the canvas, so a server can see that the canvas comes from an older copy. It knows no head of an artifact. In the case "an owner looks only at the head", it takes an artifact without the save of Ann, and tells Ann "not saved" although the save is stored. A lower fence is an older copy, so the server reads again. A higher one is a lost claim, so it steps down.
 - What an owner reads comes from one snapshot with the checks. Otherwise a restore between the two makes it say "not saved" about a stored save.
@@ -36,7 +36,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - A read checks the history before the fence. After a restore the fence can be lower for good, and an owner that looks at the fence first reads again for ever.
 - A long log comes in parts. Each part is checked like the first one, and the server reads on until the head. Otherwise it takes a part of the log for the whole, and says "not saved" about a stored save.
 - A follower that gets a lower head than its own position keeps the position and reads again. Going back makes it hear an entry twice.
-- Only the newest copy can say that a canvas was restored. An older one names the old history.
+- Only the newest copy can say that a canvas was restored. An older one names the old history. A follower that believes it starts again in the wrong history. An owner loses only one more claim, as "an owner reads an older copy with an older history" shows, but J11 forbids that answer for both.
 
 `owner` asks if a canvas comes to rest at one owner ([#152](https://github.com/uinaf/sanguine/issues/152)). Every story must end there. A story that goes round in a circle is a broken promise. What the cases show:
 
@@ -51,7 +51,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 
 A **hold** counts while the owner counts it, while its grant is on its way to Ann, or while Ann's client relies on it. No agent and no undo may change the card then. A server that lost its claim can count a hold a little longer, because it adds the clock margin (H6). Nobody relies on that rest, so it does not count.
 
-In `room`, a **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a person. A batch has the name `fence.head.decision`, so `2.1.0` is the first decision of the server with fence 2 on a log with one entry.
+In `room`, a **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a person. A batch has the name `fence.head.decision`, so `2.1.0` is the first decision of the server with fence 2 on a log with one entry. In `logs` the name is `log history.fence.head`, such as `page 1.2.0`.
 
 **`renew`** asks the journal if a server still owns the canvas, and stores nothing. In a story it is a request without entries. A server that wants to refuse an edit asks first, because an older owner can not know that the newer one stored this edit. The case "a refusal leaves at once" has the story: Ann reaches the new owner, loses the connection and comes back to the old one ([#120](https://github.com/uinaf/sanguine/issues/120)). What the cases show:
 
