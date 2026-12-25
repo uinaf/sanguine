@@ -231,10 +231,16 @@ export async function openClient(
     return turn;
   }
 
-  function inOpenTurn<T>(work: () => Promise<T>): Promise<T> {
-    return stopped.signal.aborted
-      ? Promise.reject(new Broken("the canvas is closed"))
-      : inTurn(work);
+  function requireOpen(): void {
+    if (stopped.signal.aborted) {
+      throw new Broken("the canvas is closed");
+    }
+  }
+
+  async function inOpenTurn<T>(work: () => Promise<T>): Promise<T> {
+    requireOpen();
+
+    return inTurn(work);
   }
 
   const announce = () => {
@@ -915,6 +921,8 @@ export async function openClient(
       list: listAll(),
     }),
     add: async (work, replaces) => {
+      requireOpen();
+
       const key = `new/${(lastKey += 1)}`;
       const item = { key, work, state: "waiting", step: "keeping", replaces } as const;
       const clickedIn = historyId;
@@ -923,7 +931,7 @@ export async function openClient(
       announce();
 
       try {
-        return await inOpenTurn(() => take(item, replaces));
+        return await inTurn(() => take(item, replaces));
       } catch (error) {
         const failed = replaces ?? key;
 

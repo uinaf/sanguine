@@ -18,6 +18,7 @@ import {
 import type { Device, Kept } from "../client.ts";
 import type { ClosedTabs } from "../page.ts";
 import { answerMs, reloadMs } from "./budget.ts";
+import { type Leave, newDoor } from "./door.ts";
 
 const Stored = object({
   clientId: string(),
@@ -170,13 +171,14 @@ async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
   }
 
   const name = crypto.randomUUID();
+
+  sessionStorage.setItem(key, name);
+
   const free = await hold(name, {});
 
   if (free === undefined) {
     throw new Error("this page cannot hold its record alone");
   }
-
-  sessionStorage.setItem(key, name);
 
   return { name, free };
 }
@@ -185,43 +187,26 @@ class DeviceUnavailable extends Error {
   override readonly name = "DeviceUnavailable";
 }
 
-const inTime = (work: Promise<void>): Promise<void> =>
-  new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error("the canvas takes too long to close"));
-    }, answerMs);
-
-    void work.then(() => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
-
 export type Opened = { readonly device: Device; readonly closedTabs: ClosedTabs };
-
-type Here = { closing: Promise<void> | undefined; isOver: boolean };
 
 /**
  * Opens the records of one page. A record does not name its canvas, so each canvas has a database of
  * its own.
  */
 export function newOpener(): (id: string) => Promise<Opened> {
-  const open = new Map<string, Here>();
+  const enter = newDoor();
   const wereOpen = new Set<string>();
 
-  function leave(id: string, here: Here): void {
-    if (open.get(id) === here) {
-      open.delete(id);
-    }
-  }
-
-  async function openRecords(id: string, here: Here, before: Here | undefined): Promise<Opened> {
+  async function openRecords(id: string, leave: Leave): Promise<Opened> {
     const place = `sanguine ${id}`;
-
-    await inTime(before?.closing ?? Promise.resolve());
-
     const store = await openStore(place);
-    const own = await claimOwn(place, wereOpen.has(id));
+
+    const own = await claimOwn(place, wereOpen.has(id)).catch((error: unknown) => {
+      store.close();
+      throw error;
+    });
+
+    let isOver = false;
     const held = [own.free];
     const writes = new Set<Promise<void>>();
 
@@ -230,7 +215,7 @@ export function newOpener(): (id: string) => Promise<Opened> {
     const guarded = ({ load, keep }: Device): Device => ({
       load,
       keep: async (...record) => {
-        if (here.isOver) {
+        if (isOver) {
           throw new Error("the canvas is closed");
         }
 
@@ -248,11 +233,10 @@ export function newOpener(): (id: string) => Promise<Opened> {
 
     async function freeAll(written: Promise<void>): Promise<void> {
       await Promise.allSettled([written]);
-      here.isOver = true;
+      isOver = true;
       await Promise.allSettled(writes);
       await Promise.all(held.map((free) => free()));
       store.close();
-      leave(id, here);
     }
 
     return {
@@ -282,27 +266,18 @@ export function newOpener(): (id: string) => Promise<Opened> {
 
           return undefined;
         },
-        free: (written) => (here.closing ??= freeAll(written)),
+        free: (written) => leave(freeAll(written)),
       },
     };
   }
 
   return async (id) => {
-    const before = open.get(id);
-    const here: Here = { closing: undefined, isOver: false };
-
-    if (before !== undefined && before.closing === undefined) {
-      throw new Error(
-        `This page has the canvas ${id} open already. Use that one, or close it first.`,
-      );
-    }
-
-    open.set(id, here);
+    const leave = await enter(id);
 
     try {
-      return await openRecords(id, here, before);
+      return await openRecords(id, leave);
     } catch (cause) {
-      leave(id, here);
+      await leave(Promise.resolve());
       throw new DeviceUnavailable("the browser does not let this page keep its work", { cause });
     }
   };

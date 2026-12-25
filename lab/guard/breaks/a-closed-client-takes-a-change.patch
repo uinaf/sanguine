@@ -5,14 +5,15 @@ Test: packages/client/test/close.test.ts > a closed client takes nothing more, a
 Expected: assertion 1, [0]: "the canvas is closed", 0,
 Got: "taken", 1,
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -922,7 +922,7 @@ export async function openClient(
-       announce();
- 
-       try {
--        return await inOpenTurn(() => take(item, replaces));
-+        return await inTurn(() => take(item, replaces));
-       } catch (error) {
-         const failed = replaces ?? key;
- 
+@@ -921,8 +921,6 @@
+       list: listAll(),
+     }),
+     add: async (work, replaces) => {
+-      requireOpen();
+-
+       const key = `new/${(lastKey += 1)}`;
+       const item = { key, work, state: "waiting", step: "keeping", replaces } as const;
+       const clickedIn = historyId;
