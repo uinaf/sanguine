@@ -1,0 +1,18 @@
+Break: A page that waited too long for a close does not wait the next time
+Promise: every-edit-ends
+Rule: E1
+Test: packages/client/test/door.test.ts > a close that takes too long still holds back everybody who comes later
+Expected: assertion 1, x
+Got: y
+
+diff --git a/packages/client/src/browser/door.ts b/packages/client/src/browser/door.ts
+--- a/packages/client/src/browser/door.ts
++++ b/packages/client/src/browser/door.ts
+@@ -38,6 +38,7 @@
+       await inTime(endings.get(id) ?? Promise.resolve(), id);
+     } catch (error) {
+       inUse.delete(id);
++      endings.delete(id);
+       throw error;
+     }
+ 

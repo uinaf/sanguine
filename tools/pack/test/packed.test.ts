@@ -440,6 +440,7 @@ test("only the browser entry of the client loads what only a browser has", async
       "src/browser/browser.js",
       "src/browser/budget.js",
       "src/browser/device.js",
+      "src/browser/door.js",
     ],
   });
 });

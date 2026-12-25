@@ -1,0 +1,24 @@
+Break: A page that cannot open a canvas keeps the lock of its record
+Promise: every-edit-ends
+Rule: E1
+Test: lab/test/leave.test.ts > a page that cannot keep its name holds no lock, and opens once it can
+Expected: assertion 1, x
+Got: y
+
+diff --git a/packages/client/src/browser/device.ts b/packages/client/src/browser/device.ts
+--- a/packages/client/src/browser/device.ts
++++ b/packages/client/src/browser/device.ts
+@@ -171,11 +171,11 @@
+   }
+ 
+   const name = crypto.randomUUID();
+-
+-  sessionStorage.setItem(key, name);
+ 
+   const free = await hold(name, {});
+ 
++  sessionStorage.setItem(key, name);
++
+   if (free === undefined) {
+     throw new Error("this page cannot hold its record alone");
+   }

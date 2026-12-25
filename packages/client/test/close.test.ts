@@ -29,6 +29,21 @@ test("a closed client takes nothing more, and does not touch the record", async 
   expect([said, device.asked - asked]).toEqual(["the canvas is closed", 0]);
 });
 
+test("a change that comes while the client closes is turned away, and not called lost", async () => {
+  const { client, device, problems } = await liveTab();
+  const writing = Promise.withResolvers<void>();
+
+  device.slow = writing.promise;
+
+  const first = client.add(move(64));
+  const closing = client.close();
+
+  await expect(client.add(move(128))).rejects.toThrow("the canvas is closed");
+  writing.resolve();
+  await Promise.all([first, closing]);
+  expect(problems).toEqual([]);
+});
+
 test("a client that closes reports each change that the device did not keep", async () => {
   const { client, device, problems } = await liveTab();
 

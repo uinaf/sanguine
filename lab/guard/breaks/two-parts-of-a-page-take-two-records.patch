@@ -5,14 +5,15 @@ Test: lab/test/leave.test.ts > a second part of the page cannot open the same ca
 Expected: assertion 4, This page has the canvas leave open already. Use that one, or close it first.
 Got: (nothing)
 
---- a/packages/client/src/browser/device.ts
-+++ b/packages/client/src/browser/device.ts
-@@ -291,7 +291,7 @@ export function newOpener(): (id: string) => Promise<Opened> {
-     const before = open.get(id);
-     const here: Here = { closing: undefined, isOver: false };
+diff --git a/packages/client/src/browser/door.ts b/packages/client/src/browser/door.ts
+--- a/packages/client/src/browser/door.ts
++++ b/packages/client/src/browser/door.ts
+@@ -26,7 +26,7 @@
+   }
  
--    if (before !== undefined && before.closing === undefined) {
-+    if (before !== undefined && id === "") {
+   return async (id) => {
+-    if (inUse.has(id)) {
++    if (inUse.has(id) && id === "") {
        throw new Error(
          `This page has the canvas ${id} open already. Use that one, or close it first.`,
        );

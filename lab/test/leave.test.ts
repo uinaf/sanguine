@@ -95,6 +95,28 @@ test(
 );
 
 test(
+  "a page that cannot keep its name holds no lock, and opens once it can",
+  async () => {
+    const { page } = await openLab();
+
+    await page.evaluate(() => {
+      const { setItem } = Storage.prototype;
+
+      Storage.prototype.setItem = () => {
+        Storage.prototype.setItem = setItem;
+        throw new Error("the session is full");
+      };
+    });
+    await clicks(page, "open");
+    expect(await read(page, "problem")).toBe("the browser does not let this page keep its work");
+    expect(await page.evaluate(async () => (await navigator.locks.query()).held?.length)).toBe(0);
+    await clicks(page, "open");
+    await says(page, "live");
+  },
+  limitMs,
+);
+
+test(
   "a second part of the page cannot open the same canvas, and hears why",
   async () => {
     const { page } = await openLab();
