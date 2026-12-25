@@ -1,5 +1,5 @@
 Break: A refused edit deletes its object for good
-Promise: wrong-edits-change-nothing
+Promise: same-canvas
 Rule: SPEC 4
 Test: packages/core/test/refused.test.ts > nothing stays of a refused edit that deletes the card, when nobody changed the card before
 Expected: assertion 1, [0].kind.value.changes[0].kind: "case": "fieldSet", "value": { "field": { "name": "d", "value": { "kind": { "case": "text", "value": "a text of 63987 letters", }, }, }, "objectId": "card", "replaced": { "kind": { "case": "text", "va … sha256:111de0473c46a749

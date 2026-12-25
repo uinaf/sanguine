@@ -2,8 +2,8 @@ Break: Each edit of a group copies the cards that the edits before it changed
 Promise: work-is-counted
 Rule: #248
 Script: lab/bench/main.ts check crowded
-Expected: crowded, change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers: allocations in the server's core 504
-Got: crowded, change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers: allocations in the server's core 61318
+Expected: crowded, change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers: allocations in the server's core 505
+Got: crowded, change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers: allocations in the server's core 61315
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood

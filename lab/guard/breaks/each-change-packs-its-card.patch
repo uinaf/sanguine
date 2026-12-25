@@ -7,7 +7,7 @@ Got: again and again
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -259,7 +259,8 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
+@@ -268,7 +268,8 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
          let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
          assert placed
      }
@@ -15,5 +15,5 @@ Got: again and again
 +    let packed = core.pack.pack(object)
 +    top.objects.insert(id.clone(), packed.open(id))
      d.size += SET_BASE + id.len() + name.len() + after + before
-     d.notes.push(.Replaced(move old, writer))
+     d.notes.push(.Replaced(move old, writer, is_new))
      place

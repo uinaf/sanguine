@@ -11,7 +11,7 @@ Got: nothing
              let value = core.document.value_from(set.field.value)
              let place = d.set(base.document, mut top.document, author, set.object_id, set.field.name, move value, mut writers)?
              fits(place == set.replaced_writer)?
--            let .Replaced(old, _) = d.last() else { fail BadEntry {} }
+-            let .Replaced(old, _, _) = d.last() else { fail BadEntry {} }
 -            fits(old == core.document.value_from(set.replaced))?
          }
          .Deleted(delete) => {

@@ -1,5 +1,5 @@
 Break: A refused edit leaves the object that it created
-Promise: wrong-edits-change-nothing
+Promise: every-edit-ends
 Rule: SPEC 4
 Test: packages/core/test/refused.test.ts > nothing stays of a refused edit that creates an object, when nobody changed the card before
 Expected: assertion 1, [2].kind.value.changes[0].kind: "case": "created", "value": { "fields": [ { "name": "y", "value": { "kind": { "case": "whole", "value": 1, }, }, }, ], "objectId": "new", "type": "card", }, }, }, ], "clientId": "O", "digest": { "0": … sha256:9634059e540ec8ce

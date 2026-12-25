@@ -2,8 +2,8 @@ Break: The core puts the number of each answer in a list first
 Promise: work-is-counted
 Rule: #27
 Script: lab/bench/main.ts check edit
-Expected: edit, create 50 objects, one by one: allocations in the server's core 2504
-Got: edit, create 50 objects, one by one: allocations in the server's core 2554
+Expected: edit, create 50 objects, one by one: allocations in the server's core 2492
+Got: edit, create 50 objects, one by one: allocations in the server's core 2548
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood

@@ -32,6 +32,9 @@ pub struct Object {
     pub fields: Vec<WrittenField>
     /// Who wrote last, as a place in `writers`. An object that was just opened says 0.
     pub newest: u64
+    /// The last writer has no field, because the edit that brought it was refused. The next new writer
+    /// takes its place, so refused edits never make the list longer than by one.
+    pub has_spare: bool
     pub size: u64
 }
 
@@ -56,8 +59,8 @@ pub struct Layer {
 pub enum Note {
     Created
     /// The value before, and its writer as a place in the list of the object. Without a writer there
-    /// was no field.
-    Replaced(Value, Option<u64>)
+    /// was no field. At the end: whether the last writer in the list had no field before.
+    Replaced(Value, Option<u64>, bool)
     Deleted(Object)
 }
 
@@ -147,9 +150,10 @@ priv fn Object.place_of(mut object: Object, writer: core.writers.Writer) -> u64 
             return at
         }
     }
-    object.writers.push(writer.clone())
-    object.newest = count
-    count
+    let place = if object.has_spare { count - 1 } else { count }
+    if object.has_spare { object.writers[place] = writer.clone() } else { object.writers.push(writer.clone()) }
+    object.newest = place
+    place
 }
 
 pub fn Object.to_schema(object: Object, mut listing: core.writers.Listing) -> schema.v1.CanvasObject {
@@ -229,7 +233,7 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
     }
     if !is_within(size) { fail refusal(.ObjectTooLarge) }
     d.size += size
-    let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, newest: 0, size }
+    let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, newest: 0, has_spare: false, size }
     top.objects.insert(move id, move object)
     d.notes.push(.Created)
 }
@@ -247,7 +251,10 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
         fail refusal(.ObjectTooLarge)
     }
     object.size = size
+    let used = if object.has_spare { object.writers.len() - 1 } else { object.writers.len() }
     let by = object.place_of(author)
+    let is_new = by == used
+    if is_new { object.has_spare = false }
     let old: Value = .Nothing
     let writer: Option<u64> = .None
     let place: u32 = 0
@@ -263,7 +270,7 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
     }
     top.objects.insert(id.clone(), move object)
     d.size += SET_BASE + id.len() + name.len() + after + before
-    d.notes.push(.Replaced(move old, writer))
+    d.notes.push(.Replaced(move old, writer, is_new))
     place
 }
 
@@ -314,12 +321,13 @@ pub fn Draft.take_back(mut d: Draft, mut top: Layer, changes: Vec<schema.v1.Chan
                     assert false
                     continue
                 }
-                let .Replaced(old, writer) = move note else {
+                let .Replaced(old, writer, is_new) = move note else {
                     assert false
                     continue
                 }
                 if writer is .None && !thinner.contains(set.object_id) { let _ = thinner.insert(set.object_id.clone()) }
                 object.put_back(set.field.name, move old, writer)
+                if is_new { object.has_spare = true }
                 top.objects.insert(set.object_id.clone(), move object)
             }
             .Delete(delete) => {

@@ -7,8 +7,8 @@ Got: "replaced null by 1",
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -248,7 +248,7 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
-     let by = object.place_of(author)
+@@ -257,7 +257,7 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
+     if is_new { object.has_spare = false }
      let old: Value = .Nothing
      let writer: Option<u64> = .None
 -    let place: u32 = 0
