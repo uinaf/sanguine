@@ -7,7 +7,7 @@ Got: lost
 
 --- a/packages/journal/src/names.ts
 +++ b/packages/journal/src/names.ts
-@@ -35,7 +35,7 @@
+@@ -37,7 +37,7 @@ export function withNames(
    const journal = open(() => requireName(newHistory()));
  
    return {

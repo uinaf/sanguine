@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./src/journal.ts",
+    "./names": "./src/names.ts",
     "./postgres": "./src/postgres.ts",
     "./sqlite": "./src/sqlite.ts"
   },
