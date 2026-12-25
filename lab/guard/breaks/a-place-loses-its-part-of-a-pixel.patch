@@ -1,0 +1,20 @@
+Break: A place on the canvas loses its part of a pixel
+Promise: a-node-reads-as-written
+Rule: #49
+Test: packages/core/test/define.test.ts > a node that is written and read again > stands where it was put, in steps of 1/64 pixel
+Expected: assertion 1, kind: "value": -672,
+Got: "value": -640,
+
+diff --git a/packages/core/src/define/translate.ts b/packages/core/src/define/translate.ts
+index 4e55e98e..a8330db9 100644
+--- a/packages/core/src/define/translate.ts
++++ b/packages/core/src/define/translate.ts
+@@ -138,7 +138,7 @@ function writePlace({ name: type, "~definition": { size } }: AnyNode, at: Place
+   const place = { x: 0, y: 0, ...size, ...at };
+ 
+   return placeNames.map((name): Field => {
+-    const value = Math.round(place[name] * partsOfAPixel);
++    const value = Math.round(place[name]) * partsOfAPixel;
+ 
+     const isLength = name === "width" || name === "height";
+ 
