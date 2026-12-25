@@ -46,6 +46,24 @@ export const tooEarly = refused(
   "Wait until it has loaded. Then try again.",
 );
 
+export const noSuchRun = refused(
+  "missing",
+  "This page does not know that run.",
+  "Wait until the canvas has loaded, and choose one of its runs.",
+);
+
+export const savingFirst = refused(
+  "unavailable",
+  "A closed tab left changes that are saved first.",
+  "Wait a moment. Then try again.",
+);
+
+export const noConnection = refused(
+  "unavailable",
+  "A closed tab left changes that are saved first, and there is no connection.",
+  "Try again when the connection is back.",
+);
+
 function readRefusal(reason: RefusalReason): End {
   switch (reason) {
     case RefusalReason.objectDeleted:
@@ -113,15 +131,49 @@ function readRefusal(reason: RefusalReason): End {
 export function readEnd(item: Item): End | undefined {
   const end = readAny(item);
 
-  return end !== undefined &&
-    item.work.kind !== "changes" &&
-    "isFromBefore" in item &&
-    item.isFromBefore
-    ? {
-        ...{ ...end, canSendAgain: false },
-        next: "The canvas was restored since then. Look at the runs that it has now.",
-      }
-    : end;
+  return end === undefined || item.work.kind === "changes" ? end : readRequest(item, end);
+}
+
+function readRequest(item: Item, end: End): End {
+  if ("isFromBefore" in item && item.isFromBefore) {
+    return {
+      ...{ ...end, canSendAgain: false },
+      next: "The canvas was restored since then. Look at the runs that it has now.",
+    };
+  }
+
+  if (item.state === "unknown") {
+    return { ...end, next: "Look at the run first. If nothing happened to it, send this again." };
+  }
+
+  if (item.state === "left") {
+    return { ...end, next: "Send it now, or drop it." };
+  }
+
+  if (item.state === "refused") {
+    switch (item.reason) {
+      case RefusalReason.fieldsOnly:
+        return refused(
+          "other",
+          "This run made or removed nodes, and an undo puts back only changed fields.",
+          "Put it back by hand.",
+        );
+      case RefusalReason.runMissing:
+        return noSuchRun;
+      case RefusalReason.objectTooLarge:
+      case RefusalReason.editTooLarge:
+      case RefusalReason.tooLarge:
+        return refused(
+          "too_large",
+          "This run changed too much to be put back in one step.",
+          "Put it back by hand.",
+        );
+      default:
+        return end;
+    }
+  }
+
+  return end;
 }
 
 function readAny(item: Item): End | undefined {

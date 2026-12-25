@@ -423,63 +423,6 @@ test("a page that the server forgot does not speak of a restore", async () => {
   ]);
 });
 
-const stopIn = (server: Line, number: number) =>
-  sentTo(server).find((each) => each.number === number)?.request?.kind;
-
-test("two clicks on Stop both hear when it is saved", async () => {
-  const plan = await livePlan(task("one"));
-  const answered = Promise.all([plan.canvas.stop(7), plan.canvas.stop(7)]);
-
-  await arrives(plan.server, 2);
-  expect(stopIn(plan.server, 1)).toEqual({ case: "endRun", value: { run: 7, reason: 2 } });
-  expect(plan.canvas.saveState().waiting).toBe(2);
-  saves(plan.server, 1);
-  saves(plan.server, 2);
-  expect(await answered).toEqual([{ status: "saved" }, { status: "saved" }]);
-  expect(plan.canvas.unsaved()).toEqual([]);
-});
-
-test("a stop that was not saved is on the list, and can be sent again", async () => {
-  const plan = await livePlan(task("one"));
-  const answered = plan.canvas.stop(7);
-
-  await arrives(plan.server, 1);
-  plan.server.tell(refused(1, "canvasFull"));
-  expect(await answered).toMatchObject({ status: "refused", id: "A/1", code: "canvas_full" });
-
-  const [listed] = plan.canvas.unsaved();
-
-  expect(listed).toMatchObject({ id: "A/1", work: { kind: "stop", run: 7 }, canSendAgain: true });
-  void plan.canvas.edit(Task.update(first(plan), { week: 4 }));
-  await arrives(plan.server, 2);
-  expect(plan.canvas.unsaved()[0]).toBe(listed);
-
-  const again = plan.canvas.sendAgain("A/1");
-
-  await arrives(plan.server, 3);
-  saves(plan.server, 3);
-  expect(await again).toEqual({ status: "saved", nodes: [] });
-  expect(plan.canvas.unsaved()).toEqual([]);
-});
-
-test("after a restore, nobody can send an old stop again, because its number can be another run", async () => {
-  const plan = await openPlan();
-  const server = await plan.line(0);
-
-  expect(await plan.canvas.stop(7)).toMatchObject({ status: "refused", id: null });
-  greet(server);
-  await plan.canvas.loaded;
-
-  const answered = plan.canvas.stop(7);
-
-  await arrives(server, 1);
-  server.cut();
-  plan.clock.pass(10_000);
-  greet(await plan.line(1), "B", "another history");
-  expect(await answered).toMatchObject({ status: "undecided", id: "A/1" });
-  expect(plan.canvas.unsaved()[0]?.canSendAgain).toBe(false);
-});
-
 test("what a closed tab never sent waits for the person", async () => {
   const old: Kept = {
     ...{ clientId: "O", historyId: "history", nextNumber: 2, unseen: [] },

@@ -9,6 +9,7 @@ import {
   decodeClientMessage,
   encodeServerMessage,
   RefusalReason,
+  type Sender,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
@@ -289,9 +290,10 @@ export const welcome = (
   position = 0,
   clientId = "A",
   historyId = "history",
+  you: Sender = { id: "ann" },
 ): ServerMessageKind => ({
   case: "welcome",
-  value: { you: { id: "ann" }, clientId, historyId, position },
+  value: { you, clientId, historyId, position },
 });
 
 export const answer = (editNumber: number, outcome: Answer["outcome"]): ServerMessageKind => ({
