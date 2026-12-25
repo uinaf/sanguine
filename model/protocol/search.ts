@@ -16,6 +16,8 @@ export interface Model<S> {
   readonly broken: (state: S) => ReadonlyArray<string>;
   /** Everything that somebody waits for has come. Only then may a story end. */
   readonly isDone: (state: S) => boolean;
+  /** A story may go round for ever when it comes to a state again and again where nobody waits. */
+  readonly isWaiting?: (state: S) => boolean;
   readonly openBook: () => Book<S>;
 }
 
@@ -84,7 +86,7 @@ const breaks = (promises: ReadonlyArray<string>, story: ReadonlyArray<string>): 
 
 /** Visits every state, the nearest first, so the first broken promise comes with a shortest story. */
 export const search = <S>(
-  { start, steps, broken, isDone, openBook }: Model<S>,
+  { start, steps, broken, isDone, isWaiting = () => true, openBook }: Model<S>,
   { maxStates = 60_000_000, mustEnd = false }: { maxStates?: number; mustEnd?: boolean } = {},
 ): Outcome => {
   const book = openBook();
@@ -117,31 +119,36 @@ export const search = <S>(
     const isLeft = new Uint8Array(keys.length);
 
     const open = (place: number, name: string) => {
+      const state = book.read(at(keys, place));
       isOnPath[place] = 1;
 
-      const ahead = steps(book.read(at(keys, place))).map((step) => ({
-        name: step.name,
-        place: places.get(book.write(step.next)) ?? 0,
-      }));
+      const ahead = isWaiting(state)
+        ? steps(state).map((step) => ({
+            name: step.name,
+            place: places.get(book.write(step.next)) ?? 0,
+          }))
+        : [];
 
       return { place, name, ahead };
     };
 
-    const path = [open(0, "")];
+    for (const root of keys.keys()) {
+      const path = isLeft[root] ? [] : [open(root, "")];
 
-    for (let last = path.at(-1); last; last = path.at(-1)) {
-      const step = last.ahead.pop();
+      for (let last = path.at(-1); last; last = path.at(-1)) {
+        const step = last.ahead.pop();
 
-      if (!step) {
-        isOnPath[last.place] = 0;
-        isLeft[last.place] = 1;
-        path.pop();
-      } else if (isOnPath[step.place]) {
-        const circle = path.slice(path.findIndex(({ place }) => place === step.place) + 1);
+        if (!step) {
+          isOnPath[last.place] = 0;
+          isLeft[last.place] = 1;
+          path.pop();
+        } else if (isOnPath[step.place]) {
+          const circle = path.slice(path.findIndex(({ place }) => place === step.place) + 1);
 
-        return [...storyTo(step.place), ...circle.map(({ name }) => name), step.name];
-      } else if (!isLeft[step.place]) {
-        path.push(open(step.place, step.name));
+          return [...storyTo(step.place), ...circle.map(({ name }) => name), step.name];
+        } else if (!isLeft[step.place]) {
+          path.push(open(step.place, step.name));
+        }
       }
     }
 
@@ -206,12 +213,12 @@ export type Replay =
 
 /** Plays one story step by step, and says where it breaks a promise or can not go on. */
 export const replay = <S>(
-  { start, steps, broken, isDone, openBook }: Model<S>,
+  { start, steps, broken, isDone, isWaiting = () => true, openBook }: Model<S>,
   story: ReadonlyArray<string>,
   { mustEnd = false }: { mustEnd?: boolean } = {},
 ): Replay => {
   const book = openBook();
-  const before = new Set<string>();
+  const before: Array<{ readonly key: string; readonly isWaiting: boolean }> = [];
   let state = start;
 
   for (const [done, name] of story.entries()) {
@@ -225,7 +232,7 @@ export const replay = <S>(
       return { tag: "impossible", step: name };
     }
 
-    before.add(book.write(state));
+    before.push({ key: book.write(state), isWaiting: isWaiting(state) });
     state = step.next;
     const promises = broken(state);
 
@@ -234,7 +241,10 @@ export const replay = <S>(
     }
   }
 
-  if (mustEnd && before.has(book.write(state))) {
+  const last = book.write(state);
+  const again = before.findIndex(({ key }) => key === last);
+
+  if (mustEnd && again !== -1 && before.slice(again).every((one) => one.isWaiting)) {
     return { tag: "breaks", promises: [endless], after: story.length };
   }
 
