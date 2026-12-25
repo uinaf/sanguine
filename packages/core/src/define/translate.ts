@@ -227,7 +227,7 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
 }
 
 function requireSendable(changes: ReadonlyArray<SavedChange>): void {
-  if (encodeEditContent({ run: 0, seenIn: "", changes }).ok) {
+  if (encodeEditContent({ run: 0, countsIn: "", changes }).ok) {
     return;
   }
 
@@ -242,7 +242,7 @@ function requireSendable(changes: ReadonlyArray<SavedChange>): void {
     for (const each of fields) {
       const alone = encodeEditContent({
         run: 0,
-        seenIn: "",
+        countsIn: "",
         changes: [
           { seenUpTo: 0, kind: { case: "setField", value: { objectId: "any", field: each } } },
         ],

@@ -13,6 +13,6 @@ index b7754147..c2eae1c8 100644
        const proposal = {
 -        ...{ sender: connection.peer.sender, oldestOpenEdit, edit: kind.value },
 +        ...{ sender: { id: connection.peer.sender.id }, oldestOpenEdit, edit: kind.value },
-         seenCountsTo: countsTo(claim, kind.value.seenIn),
+         seenCountsTo: countsTo(claim, kind.value.countsIn),
        };
  

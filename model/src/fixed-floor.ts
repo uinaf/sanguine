@@ -31,7 +31,7 @@ const by =
       number,
       digest: new Uint8Array(32).fill(number % 251),
       run: author.agent?.run ?? 0,
-      seenIn: "",
+      countsIn: "",
       ...(work && "kind" in work ? { changes: [], request: work } : { changes: work ?? [] }),
     },
   });

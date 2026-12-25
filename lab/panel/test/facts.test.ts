@@ -73,7 +73,7 @@ const edit = bytesOf(
     oldestOpenEdit: 1,
     kind: {
       case: "edit",
-      value: { clientId, number: 1, digest, changes: [setX(5)], run: 0, seenIn: "" },
+      value: { clientId, number: 1, digest, changes: [setX(5)], run: 0, countsIn: "" },
     },
   }),
 );
@@ -89,7 +89,7 @@ const secondTry = bytesOf(
         digest: new Uint8Array(32).fill(2),
         changes: [setX(9)],
         run: 0,
-        seenIn: "",
+        countsIn: "",
       },
     },
   }),

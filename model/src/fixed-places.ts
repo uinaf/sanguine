@@ -38,7 +38,7 @@ const proposal = (
     digest: new Uint8Array(32).with(31, number),
     changes,
     run: 0,
-    seenIn: "",
+    countsIn: "",
     ...edit,
   },
 });
