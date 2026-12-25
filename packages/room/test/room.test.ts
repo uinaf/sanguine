@@ -107,12 +107,12 @@ test("nobody takes the connection of another person with the id of its client", 
   );
 });
 
+const far = (number: number, oldestOpenEdit: number) =>
+  edit(`A${number}/x`, "ann", [create(`card ${number}`, {})], oldestOpenEdit);
+
 test("a client keeps its connection only while its numbers stay near its oldest open edit", async () => {
   const here = world();
   const ann = await joined(here, "A");
-
-  const far = (number: number, oldestOpenEdit: number) =>
-    edit(`A${number}/x`, "ann", [create(`card ${number}`, {})], oldestOpenEdit);
 
   ann.edit(far(2000, 1));
   await until(ann.heard, "A2000 saved");
