@@ -7,12 +7,12 @@ Got: undefined,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -208,8 +208,6 @@
-   }
- 
-   function inOneSnapshot<Done>(work: () => Done): Done {
+@@ -248,8 +248,6 @@
+     { canvas: id, history, fence }: Place,
+     work: () => Done,
+   ): Done | Elsewhere {
 -    database.exec("BEGIN");
 -
      try {
-       return work();
-     } finally {
+       const canvas = canvasOf(id);
+ 

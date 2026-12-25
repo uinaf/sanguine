@@ -7,12 +7,12 @@ Got: 2, none, 3
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -188,7 +188,7 @@
-         insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
+@@ -235,7 +235,7 @@
+         insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
        }
  
 -      for (const { madeAt, random, position, digest } of batch.edits ?? []) {
 +      for (const { madeAt, random, position, digest } of (batch.edits ?? []).slice(1)) {
-         insertEdit.run(batch.canvas, madeAt, random, position, digest);
+         insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
        }
  

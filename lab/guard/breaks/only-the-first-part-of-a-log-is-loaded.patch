@@ -5,10 +5,9 @@ Test: packages/room/test/opening.test.ts > a log that needs two messages opens w
 Expected: assertion 41, [2]: "entry 10002 is A1", "A1 saved",
 Got: "reconnect",
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -93,6 +93,8 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+@@ -119,6 +119,8 @@
      if (output.case !== "done") {
        throw new Broken(`the core does not take the log of "${canvas}" after ${value.after}`);
      }
@@ -16,4 +15,4 @@ diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 +    break;
    }
  
-   return runRoom({ canvas, claim, core, log, host, traps });
+   const room = runRoom({ canvas, claim, core, log, host, traps });

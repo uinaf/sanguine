@@ -7,12 +7,12 @@ Got: "head": 3, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -148,7 +148,7 @@
+@@ -195,7 +195,7 @@
+ 
        const canvas = canvasOf(owner.canvas);
  
-       done =
--        canvas !== undefined && owns(canvas, owner)
-+        canvas?.history === owner.history
-           ? work(canvas)
-           : { tag: "fenced", fence: canvas?.fence ?? 0 };
+-      done = owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
++      done = canvas?.history === owner.history ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
      } catch (error) {
+       if (database.isTransaction) {
+         database.exec("ROLLBACK");
