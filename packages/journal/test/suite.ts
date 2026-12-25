@@ -736,7 +736,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     const ids = [newEditId(0), newEditId(0)];
 
     await journal.commit({ ...batch, edits: ids.map((id, index) => at(index + 1, id)) });
-    await damage(store).loses(batch, 1);
+    await damage(store).loses(batch.canvas, 1);
     expect(await whereItFinds(journal, batch, ids)).toBe("1, 2");
   });
 
