@@ -1,0 +1,40 @@
+# The model of the protocol
+
+[The rules](../../docs/rules.md) say what servers, clients and the journal do when they lose a claim, an answer or a connection. This model visits every order in which that can happen, up to a number of faults, and looks for a broken promise. It is a program of its own and shares no code with the room, the client or the journal. It never ships.
+
+```sh
+node model/protocol/main.ts                                    # the short cases, under a minute
+node model/protocol/main.ts --only "room: no fence"            # one case, or all with this text in their name
+node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
+```
+
+`pnpm verify` runs the short cases. Every case has an expected result, and another result is a failure:
+
+- **With every guard,** all promises hold, and the number of states is the expected one. A mistake that hides a part of the search changes this number.
+- **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard, and then nothing breaks.
+
+## The two halves
+
+| Folder           | Who is in it                                                                                             | Rules                                            |
+| ---------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| [`room`](room)   | Two servers, two people and a journal. Messages and batches arrive as late as they like                  | Sections 1, 4 and 5, O1, O3 and R2               |
+| [`lease`](lease) | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks | H1 to H7, O3, S3, S4, and an undo against a hold |
+
+`room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
+
+A **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a person. A batch has the name `fence.head.decision`, so `2.1.0` is the first decision of the server with fence 2 on a log with one entry.
+
+Two designs are here that the rules do not use, because they show the reason: a door in the journal that `commit` checks (J7), and holds that the journal stores.
+
+## What it does not show
+
+- **Larger cases.** It is a search of small ones and no proof. The journal takes a batch only from the newest owner, on the head that it was decided on, so more servers or edits add more refused batches. That is an argument, and the model does not check it.
+- **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
+- **What an entry does to the document.** That is in [the other model](../README.md).
+- `renew`, more than one log, snapshots, history, forgetting a client and restoring a backup. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
+
+## When you change it
+
+- **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no case.
+- **A number of states changes** when you add a step or a field. Say in the pull request why. A smaller number can mean that the search does not reach something any more.
+- `forget` in [`room/change.ts`](room/change.ts) drops what can not matter any more, so that equal states become one. A mistake there can hide a broken promise. The numbers of states come from an older program in Blood. Another one in TypeScript, which stored states in another way, agreed on every case that both had.
