@@ -83,7 +83,11 @@ export const blind: Readonly<Record<string, Blind>> = {
   ],
   ...all(
     ["a-lost-edit-waits-for-tcp", "a-ping-has-no-answer"],
-    ["not seen", "no check", "a story loses no packets, so an edit is only late, and no judge times it"],
+    [
+      "not seen",
+      "no check",
+      "a story loses no packets, so an edit is only late, and no judge times it",
+    ],
   ),
   "pings-pile-up": [
     "not seen",
