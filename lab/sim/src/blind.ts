@@ -176,6 +176,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "the lab always opens SQLite with the right setting"],
   ),
   ...all(
+    ["the-lab-stops-syncing"],
+    ["not seen", "no input", "a story kills processes, and never cuts the power of a computer"],
+  ),
+  ...all(
     ["an-entry-replaces-the-one-at-its-position", "an-entry-is-skipped-at-a-taken-position"],
     ["not seen", "no input", "the log of a story is never damaged, so the next position is free"],
   ),
@@ -351,7 +355,8 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["a-renewal-forgets-the-fence", "a-renewal-forgets-the-history"],
       ...["a-renewal-holds-a-canvas-without-an-owner", "a-renewal-takes-a-new-fence"],
-      "a-renewal-misses-another-process",
+      ...["a-renewal-misses-another-process", "a-renewal-believes-the-last-commit"],
+      ...["a-renewal-creates-the-canvas", "a-renewal-without-an-answer-holds"],
     ],
     ["not seen", "no effect", "no room asks if its claim still holds yet (#37)"],
   ),

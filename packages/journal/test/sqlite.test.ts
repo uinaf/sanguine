@@ -93,6 +93,17 @@ test("another process that holds the database makes a commit fail, not vanish", 
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 1 });
 });
 
+test("a store that does not answer neither keeps a claim nor ends it", async () => {
+  const open = newFile();
+  const [ours, theirs] = [open("DELETE"), open("DELETE")];
+  const { journal, batch } = await claimed(openSqliteJournal(ours, () => "history"));
+
+  theirs.exec("BEGIN EXCLUSIVE");
+  expect(await journal.renew(batch).catch(() => "no answer")).toBe("no answer");
+  theirs.exec("ROLLBACK");
+  expect(await journal.renew(batch)).toBe("held");
+});
+
 test("an entry above the limit of SQLite is too large", async () => {
   const { journal, batch, database } = await opened();
 
