@@ -8,7 +8,7 @@ node model/src/main.ts --core model/src/blood.ts               # 300 sequences a
 node model/src/main.ts --core model/src/blood.ts --seed 5000001 --sequences 3000
 ```
 
-`pnpm verify` runs every fixed case and [30 sequences](./src/verify-range.ts) against [the Blood core](./src/blood.ts). It fails when a listed case does not occur in them. [The guard](../lab/guard/README.md#a-check-that-is-not-a-test) plants mistakes in the Blood core that this comparison has to catch. After a change of the generator, choose a new range, and new seeds for these breaks.
+`pnpm verify` runs every fixed case and [30 sequences](./src/verify-range.ts) against [the Blood core](./src/blood.ts). It fails when a listed case does not occur in them. [The guard](../lab/guard/README.md) plants mistakes in the Blood core that this comparison has to catch. After a change of the generator, choose a new range, and new seeds for these breaks.
 
 The wide run takes 4,000 new sequences. [A workflow](../.github/workflows/daily.yml) runs it once a day. After every change of the core, run `pnpm exec vp run @sanguine.build/model#verify`. For a risky one, start the wide run by hand too. It takes about 24 minutes on 4 cores:
 
