@@ -5,18 +5,17 @@ Test: packages/room/test/memory.test.ts > an open room keeps nothing of a page t
 Expected: assertion 2, 0
 Got: 11
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -111,6 +111,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-   const { journal, clients, newId } = host;
+@@ -124,6 +124,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+   const owner = { canvas, history: claim.history, fence: claim.fence };
    const clock = withOwnSignals(host.clock);
    const connections = new Set<Connection>();
 +  const gone: Array<Connection> = [];
    const waiting: Array<Submission> = [];
+   const refusals: Array<{ to: Connection; value: Answer }> = [];
    const stopped = new AbortController();
-   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
-@@ -125,6 +126,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -139,6 +140,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
    function drop(connection: Connection): void {
      connection.state = "offline";
      connections.delete(connection);

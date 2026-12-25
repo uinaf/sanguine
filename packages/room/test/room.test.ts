@@ -174,7 +174,7 @@ test("an edit is never refused while the journal does not answer at all", async 
   here.answer(() => new Promise(() => {}));
   ann.edit(card);
 
-  for (let round = 0; round < 2 * patience.attempts; round += 1) {
+  for (let round = 0; round < 10; round += 1) {
     await pauses(here, ann);
     here.clock.pass(patience.answerMs);
     await pauses(here, ann);
@@ -183,7 +183,7 @@ test("an edit is never refused while the journal does not answer at all", async 
 
   await pauses(here, ann);
   expect(ann.heard).toEqual(["welcome ann as A at 0"]);
-  expect(here.batches.length, "the times that the batch went").toBeGreaterThan(patience.attempts);
+  expect(here.batches.length, "the times that the batch went").toBeGreaterThan(5);
 });
 
 test("after one unknown, no number of failed answers refuses the edit", async () => {
@@ -207,32 +207,18 @@ test("after one unknown, no number of failed answers refuses the edit", async ()
   expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(1);
 });
 
-test("an edit is refused only when every attempt failed, and hears the same again", async () => {
+test("an edit is never refused while the journal cannot be reached, and is saved after it", async () => {
   const here = world();
   const ann = await joined(here, "A");
 
-  here.answer(async () => failed);
+  here.answer((batch, really) =>
+    here.batches.length <= 30 ? Promise.resolve(failed) : really(batch),
+  );
   ann.edit(card);
-
-  for (let attempt = 1; attempt < patience.attempts; attempt += 1) {
-    await pauses(here, ann);
-    expect(here.batches).toHaveLength(attempt);
-    expect(ann.heard).toEqual(["welcome ann as A at 0"]);
-    here.clock.pass(patience.longestBetweenMs);
-  }
-
-  await until(ann.heard, "A1 refused unavailable");
-  expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(1);
-  here.answer((batch, really) => really(batch));
-  ann.edit(card);
-  ann.edit(edit("A2/x", "ann", [create("card")]));
-  await until(ann.heard, "A2 saved");
-  expect(ann.heard.slice(1)).toEqual([
-    "A1 refused unavailable",
-    "A1 refused unavailable",
-    "entry 1 is A2",
-    "A2 saved",
-  ]);
+  await passUntil(here, ann, "A1 saved");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
+  expect(here.batches, "the times that the batch went").toHaveLength(31);
+  expect(new Set(here.batches.map(({ batchId }) => batchId)).size, "its ids").toBe(1);
 });
 
 test("a group that is too large is decided again, one edit at a time", async () => {
@@ -685,6 +671,7 @@ test("after a trap, a number still belongs to the edit that is stored under it",
   const again = await joined(here, "A", { position: 2 });
 
   again.edit(other);
+  await hears(again, "A1 refused numberReused");
   again.edit(card);
   await hears(again, "A1 saved");
   expect(again.heard).toEqual(["welcome ann as A at 2", "A1 refused numberReused", "A1 saved"]);
