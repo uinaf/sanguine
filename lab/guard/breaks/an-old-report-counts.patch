@@ -3,12 +3,12 @@ Promise: nothing-gets-slower-unseen
 Rule: #28
 Test: tools/test/review.test.ts > a report counts until a file changes that can cost time
 Expected: assertion 2, "code": 1, "output": StringContaining "and these files changed after that",
-Got: "code": 0, "output": "**Not worse.** Timed a4674e847950f16e8e83ec69376277e2fdf365d7 against 0f2eaeb61662e4f6803222c03d365edbce642bc7: https://github.com/uinaf/sanguine/pull/7#issuecomment-1 No guarded … sha256:d523f68145557d99
+Got: "code": 0, "output": "**Not worse.** Timed a4674e847950f16e8e83ec69376277e2fdf365d7 against 0f2eaeb61662e4f6803222c03d365edbce642bc7: https://github.com/uinaf/sanguine/pull/7#issuecomment-1 ",
 
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -363,7 +363,7 @@ async function checkReport(link: Link, change: Change): Promise<string | undefin
+@@ -259,7 +259,7 @@ async function checkReport(link: Link, change: Change): Promise<string | undefin
    const { tree, paths } = await listLater(timed, change);
    const later = await listCostly(tree, head, paths);
  
