@@ -42,7 +42,7 @@ test("a log of an older format does not open, says why, and keeps every byte", a
   });
 
   await reacts(ann);
-  expect(here.problems.map(({ cause }) => cause)).toEqual([
+  expect(here.problems.map(({ error }) => error.cause)).toEqual([
     expect.objectContaining({
       message:
         "This canvas was saved in format 1. This version needs format 2. If it is only data of the lab, you can delete it.",
