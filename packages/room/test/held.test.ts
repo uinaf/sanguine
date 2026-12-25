@@ -154,6 +154,7 @@ test("a held edit that comes again is tried again, and the operator hears of it 
 
   await hears(third, "A2 saved");
   expect(storedIn(here), "in their order, each once").toEqual(["O1", "A1", "A2"]);
+  expect(here.clock.sleeping(), "what still runs").toEqual([]);
   expect(here.problems).toHaveLength(1);
 });
 
@@ -311,7 +312,6 @@ test("a held edit that is saved later does not count any more", async () => {
 
   again.edit(writes("A1", "Мы вместе"));
   await hears(again, "A1 saved");
-  expect(here.clock.sleeping(), "what still runs").toEqual([]);
   server.damage = "another text";
   await holdsFor(here, "B", "bob");
 
