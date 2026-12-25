@@ -54,4 +54,4 @@ In the first way, every standby in the list has to confirm, and no other standby
 
 ## Test an adapter
 
-Every adapter passes [the same suite](test/suite.ts). `pnpm run setup` downloads the newest and the oldest Postgres that we support, only for these tests. A test starts its own server with a Unix socket and without a port, and stops it at the end.
+Every adapter passes [the same suite](../testing/README.md#test-a-journal), and yours can too. `pnpm run setup` downloads the newest and the oldest Postgres that we support, only for these tests. A test starts its own server with a Unix socket and without a port, and stops it at the end.

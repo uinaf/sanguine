@@ -19,7 +19,7 @@ import { type Cluster, startCluster } from "./cluster.ts";
 import { fail, holdAt, pidOf, postgresIn } from "./postgres-store.ts";
 import { startNetwork } from "./silent.ts";
 import { digestOf } from "./digest.ts";
-import { bytes, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
+import { bytes, claimed, isTaken, testJournal, whatItReads } from "../../testing/src/suite.ts";
 
 let cluster: Cluster;
 

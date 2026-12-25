@@ -8,6 +8,7 @@
   "@sanguine.build/react": 26820,
   "@sanguine.build/room": 63833,
   "@sanguine.build/server": 43401,
+  "@sanguine.build/testing": 81875,
   "@sanguine.build/proto": 241905,
   "@sanguine.build/proto-effect": 43859
 }
