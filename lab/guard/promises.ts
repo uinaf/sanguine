@@ -275,6 +275,11 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "the-core-stays-small",
+    promise: "The core that every page downloads stays below its limit",
+    planned: [],
+  },
+  {
     id: "what-is-gone-is-forgotten",
     promise:
       "A page that left and a room that ended stay in no memory, except for edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",

@@ -1,4 +1,8 @@
 {
+  "mostBytesOfTheCore": {
+    "plain": 400000,
+    "brotli": 100000
+  },
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
