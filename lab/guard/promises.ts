@@ -288,7 +288,13 @@ export const promises: Array<Promised> = [
   {
     id: "what-is-gone-is-forgotten",
     promise:
-      "A page that left and a room that ended stay in no memory, except for edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",
+      "A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",
+    planned: [],
+  },
+  {
+    id: "a-trap-holds-back-its-sender",
+    promise:
+      "After an edit stopped the core, the other edits of its sender wait for a minute. Everybody else goes on, and no edit is lost",
     planned: [],
   },
   {

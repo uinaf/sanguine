@@ -3,7 +3,7 @@ Promise: what-is-gone-is-forgotten
 Rule: R3
 Test: packages/room/test/memory.test.ts > a server keeps nothing of a canvas whose room lost its claim
 Expected: assertion 1, 0
-Got: 3
+Got: 4
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts

@@ -1,0 +1,19 @@
+Break: The room never answers a client again after its edit trapped
+Promise: every-edit-ends
+Rule: R3
+Test: packages/room/test/room.test.ts > for a minute after a trap, only the new edits of its sender get no answer
+Expected: assertion 7, closed
+Got: open
+
+--- a/packages/room/src/traps.ts
++++ b/packages/room/src/traps.ts
+@@ -44,9 +44,6 @@ async function block({ blocked, minute }: Traps, clientId: string): Promise<void
+   forgetOldest(blocked);
+   await minute();
+ 
+-  if (blocked.get(clientId) === pause) {
+-    blocked.delete(clientId);
+-  }
+ }
+ 
+ export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {

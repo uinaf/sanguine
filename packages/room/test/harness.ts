@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
-import type { Proposal } from "@sanguine.build/core";
+import { type Core, type CoreInputKind, CoreTrapped, type Proposal } from "@sanguine.build/core";
 import {
   type ClientMessageKind,
   decodeServerMessage,
@@ -17,6 +17,7 @@ import {
 } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished } from "vite-plus/test";
 
+import { decodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { authorOf, nameOfAuthor, newCore, readEdits } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
@@ -73,6 +74,23 @@ export function newClock(): TestClock {
       for (const { wake } of awake) {
         wake();
       }
+    },
+  };
+}
+
+/** A real core that stops at some inputs. */
+export async function trappingCore(isPoison: (input: CoreInputKind) => boolean): Promise<Core> {
+  const core = await newCore();
+
+  return {
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (input.ok && isPoison(input.value.kind)) {
+        throw new CoreTrapped("planted");
+      }
+
+      return core.step(bytes);
     },
   };
 }

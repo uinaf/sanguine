@@ -5,12 +5,10 @@ Script: lab/sim/main.ts --promise same-canvas --replay sim1_bY_NCoMwEITfZc45RC0e
 Expected: each page shows what the log gives
 Got: canvases differ: Bo sees: nothing The log gives: card card 2 { mark: edit 4 by Bo in run 2 for Ann, place: edit 4 by Bo in run 2 for Ann }
 
-diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
-index 5c3ddf3..42d71de 100644
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -27,8 +27,8 @@ export function openRooms(host: Host): Rooms {
-     const remembered = traps.get(canvas) ?? newTraps();
+@@ -31,8 +31,8 @@ export function openRooms(host: Host): Rooms {
+     const remembered = traps.get(canvas) ?? newTraps(minute);
  
      const forget = () => {
 -      opening.delete(canvas);
