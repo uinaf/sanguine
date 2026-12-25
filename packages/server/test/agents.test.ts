@@ -258,7 +258,7 @@ test("agents that a page could not tell apart, or that have no canvas, are refus
     await expect(open({ canvases: [Weeks], agents })).rejects.toThrow("no page could ask for it");
   }
 
-  await expect(
-    open({ canvases: [Weeks], agents: [{ ...maker, name: "a\0b" }] }),
-  ).rejects.toThrow("U+0000");
+  await expect(open({ canvases: [Weeks], agents: [{ ...maker, name: "a\0b" }] })).rejects.toThrow(
+    "U+0000",
+  );
 });
