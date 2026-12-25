@@ -37,7 +37,8 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - A read checks the history before the fence. After a restore the fence can be lower for good, and an owner that looks at the fence first reads again for ever.
 - A long log comes in parts. Each part is checked like the first one, and the server reads on until the head. Otherwise it takes a part of the log for the whole, and says "not saved" about a stored save.
 - A follower that gets a lower head than its own position keeps the position and reads again. Going back makes it hear an entry twice.
-- Only the newest copy can say that a canvas was restored. An older one names the old history. A follower that believes it starts again in the wrong history. An owner loses only one more claim, as "an owner reads an older copy with an older history" shows, but J11 forbids that answer for both.
+- **A follower believes in a restore only when it finds its own history among the earlier ones.** An older copy, or an old primary that still runs, can name a history from before the one of the follower. A follower that believes it goes back to a history that was given up. When an older copy names a later history, the follower goes on there, and hears of the newest one later. An owner loses only one more claim, as "an owner reads an older copy with an older history" shows. J11 does not say this yet. It asks that `restored` comes from the primary database, and an old primary cannot know that it is none. [#36](https://github.com/uinaf/sanguine/issues/36) brings the new text.
+- **A restore keeps the histories of the database that it replaces.** When the same backup comes back twice, it does not know the history between the two. A follower from there never finds itself, and waits for ever.
 
 `owner` asks if a canvas comes to rest at one owner ([#152](https://github.com/uinaf/sanguine/issues/152)). Every story must end there. A story that goes round in a circle is a broken promise. What the cases show:
 
@@ -54,9 +55,10 @@ A **hold** counts while the owner counts it, while its grant is on its way to An
 
 In `room`, a **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a person. A batch has the name `fence.head.decision`, so `2.1.0` is the first decision of the server with fence 2 on a log with one entry. In `logs` a name is such as `page 1.2.0 (save of Ann)`: the log, the history, the fence and the head, and then the entry.
 
-**`renew`** asks the journal if a server still owns the canvas, and stores nothing. In a story it is a request without entries. A server that wants to refuse an edit asks first, because an older owner can not know that the newer one stored this edit. The case "a refusal leaves at once" has the story: Ann reaches the new owner, loses the connection and comes back to the old one ([#120](https://github.com/uinaf/sanguine/issues/120)). What the cases show:
+**`renew`** asks the journal if a server still owns the canvas, and stores no entry. In a story it is a request without entries. A server that wants to refuse an edit asks first, because an older owner can not know that the newer one stored this edit. The case "a refusal leaves at once" has the story: Ann reaches the new owner, loses the connection and comes back to the old one ([#120](https://github.com/uinaf/sanguine/issues/120)). What the cases show:
 
 - A refusal leaves only after the journal has said that the claim holds. It goes only to a connection that was there when the server asked.
+- **An old primary cannot answer `renew`.** After a failover it can still run, and it knows only the old claim. If it says that the claim holds, a server refuses an edit that the new owner then stores. So `renew` has to write to the row of the claim, because an old primary cannot confirm a write alone. The guard only takes the wrong answer away. The model has no write that waits for a confirmation. J8 does not say this yet, and [#36](https://github.com/uinaf/sanguine/issues/36) brings the text.
 - A refusal that the server remembers waits again when it is repeated.
 - The server keeps a refusal after the client has heard it, because the same edit can still be on its way.
 - `unavailable` refuses nothing. The edit stays open, and the same batch goes out again.
