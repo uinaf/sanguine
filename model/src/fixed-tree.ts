@@ -520,18 +520,18 @@ export const treeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
       reloaded,
     ];
   }),
-  "tree: an entry with seven writers": saved(
-    [ann, ...["a", "b", "c", "d", "e"].map((id) => make(id))],
+  "tree: an entry with eight writers": saved(
+    [ann, ...["a", "b", "c", "d", "e", "f"].map((id) => make(id))],
     [ben, drag("a", "", 1)],
     [cat, reorder("b", "", "70")],
     [dan, drag("c", "", 1)],
-    [eve, reorder("d", "", "70")],
+    [eve, reorder("d", "", "70"), reorder("f", "", "70")],
     [fay, reorder("e", "", "70")],
     [gus, drag("e", "", 1)],
     [
       bot,
       ...[drag("a", "", 2), reorder("b", "", "60"), drag("c", "", 2), reorder("d", "", "60")],
-      move("e", "", "a"),
+      ...[move("e", "", "a"), move("f", "", "a")],
     ],
   ),
   "tree: objects without fields": told(({ save, edit }) => [
