@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { gzipSync } from "node:zlib";
 
 import {
   type SnapshotPart,
@@ -12,6 +13,7 @@ import {
 import { ask, type Core, openCore, type Proposal } from "@sanguine.build/core";
 import type { Place, SnapshotPlace } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
+import { packPart } from "@sanguine.build/proto/v1/pack";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
@@ -104,13 +106,14 @@ async function newCanvas() {
     snapshot: async (
       name: string,
       change: (parts: Array<Uint8Array>) => Array<Uint8Array> = (parts) => parts,
+      pack = packPart,
     ): Promise<void> => {
       const parts = change(takeParts(core));
 
       await journal.beginSnapshot(owner, name, head);
 
       for (const [number, bytes] of parts.entries()) {
-        await journal.writePart({ canvas: "canvas", name, number, bytes });
+        await journal.writePart({ canvas: "canvas", name, number, bytes: await pack(bytes) });
       }
 
       expect(await journal.publishSnapshot(owner, name, parts.length)).toEqual({ tag: "done" });
@@ -201,6 +204,7 @@ test.each<[string, (parts: Array<Uint8Array>) => Array<Uint8Array>, string]>([
     ([, ...others]) => [new Uint8Array([8, 1, 255]), ...others],
     "cannot read part 0",
   ],
+  ["its parts in another order", (parts) => parts.toReversed(), "has the number of another part"],
 ])("a snapshot with %s is wrong", async (_, change, why) => {
   const canvas = await newCanvas();
 
@@ -210,6 +214,16 @@ test.each<[string, (parts: Array<Uint8Array>) => Array<Uint8Array>, string]>([
   const { outcome } = await canvas.check("a");
 
   expect(outcome).toEqual({ tag: "wrong", message: expect.stringContaining(why) });
+});
+
+test("a part that unpacks to more than 256 KiB is damaged, and so is one that was never packed", async () => {
+  for (const bytes of [gzipSync(new Uint8Array(2 ** 24)), new Uint8Array(100)]) {
+    const canvas = await newCanvas();
+
+    await addCards(canvas, 1);
+    await canvas.snapshot("a", undefined, async () => bytes);
+    expect((await canvas.check("a")).outcome).toEqual({ tag: "damaged" });
+  }
 });
 
 test("a damaged snapshot gets no verdict, and nobody starts from one", async () => {

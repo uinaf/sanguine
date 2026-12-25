@@ -7,6 +7,7 @@ import type {
   SnapshotPlace,
   Snapshots,
 } from "@sanguine.build/journal";
+import { unpackPart } from "@sanguine.build/proto/v1/pack";
 
 import { attempts } from "./budget.ts";
 import { type AwayCore, isLost } from "./lost.ts";
@@ -116,7 +117,13 @@ async function partOf(
     return reading.tag;
   }
 
-  const format = formatIn(reading.bytes);
+  const unpacked = await unpackPart(reading.bytes);
+
+  if (!unpacked.ok) {
+    return "damaged";
+  }
+
+  const format = formatIn(unpacked.bytes);
 
   if (format !== undefined && format !== snapshotFormat) {
     throw failed(
@@ -125,7 +132,7 @@ async function partOf(
     );
   }
 
-  return reading.bytes;
+  return unpacked.bytes;
 }
 
 async function opensFrom(check: Check, core: AwayCore, start: Snapshot): Promise<boolean> {
@@ -205,6 +212,10 @@ async function compare(check: Check, core: AwayCore, snapshot: Snapshot): Promis
 
     if (output.case === "fault" && output.value === Fault.badPart) {
       return wrong(`the core cannot read part ${number}`);
+    }
+
+    if (output.case === "fault" && output.value === Fault.readInterrupted) {
+      return wrong(`part ${number} has the number of another part`);
     }
 
     if (output.case !== "compared") {

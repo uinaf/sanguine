@@ -586,13 +586,13 @@ importers:
       '@sanguine.build/journal':
         specifier: workspace:*
         version: link:../journal
+      '@sanguine.build/proto':
+        specifier: workspace:*
+        version: link:../../proto
       valibot:
         specifier: 'catalog:'
         version: 1.6.0(typescript@7.1.2)
     devDependencies:
-      '@sanguine.build/proto':
-        specifier: workspace:*
-        version: link:../../proto
       vite-plus:
         specifier: 'catalog:'
         version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(playwright@1.66.1)(typescript@7.1.2)
