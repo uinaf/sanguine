@@ -14,7 +14,7 @@ let server: Server;
 
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "sanguine-lost-"));
-  server = await newServer(folder, await countSyncs(folder));
+  server = await newServer(folder, await countSyncs(folder), false);
   await server.start();
 });
 

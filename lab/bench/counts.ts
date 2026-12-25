@@ -10,6 +10,8 @@ export const wholeWorkload = "the whole workload";
 /** The counts of each step of each workload. Peaks belong to the whole workload. */
 export type Measured = Record<string, Record<string, Counts>>;
 
+const coreCount = "allocations in the server's core";
+
 const subtract = (before: Work, after: Work): Counts => ({
   "messages to the server": after.traffic.messagesToServer - before.traffic.messagesToServer,
   "bytes to the server": after.traffic.bytesToServer - before.traffic.bytesToServer,
@@ -18,9 +20,14 @@ const subtract = (before: Work, after: Work): Counts => ({
   "writes to the devices": after.traffic.deviceWrites - before.traffic.deviceWrites,
   "disk syncs": after.syncs - before.syncs,
   "database rows written": after.server.rows - before.server.rows,
-  "allocations in the server's core": after.server.allocations - before.server.allocations,
+  [coreCount]: after.server.allocations - before.server.allocations,
   "allocations in the tabs' cores": after.tabs.allocations - before.tabs.allocations,
 });
+
+const withoutRace = ({ takesSnapshots }: AnyWorkload, counts: Counts): Counts =>
+  Object.fromEntries(
+    Object.entries(counts).filter(([name]) => !takesSnapshots || name !== coreCount),
+  );
 
 const checkCounts: CheckReading<Counts> = (counts, isQuiet) =>
   isQuiet || Object.values(counts).some((count) => count !== 0)
@@ -47,7 +54,7 @@ export async function countAll(workloads: ReadonlyArray<AnyWorkload>): Promise<C
       server = Math.max(server, after.server.peakKiB);
       tabs = Math.max(tabs, after.tabs.peakKiB);
 
-      return subtract(before, after);
+      return withoutRace(workload, subtract(before, after));
     };
 
     const played = await play(workload, restMs.counted, measure, checkCounts);

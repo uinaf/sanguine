@@ -36,12 +36,15 @@ import { type Clock, later, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
 import { explainFormat } from "./format.ts";
+import { newGaps } from "./gaps.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { findWrongBatch } from "./match.ts";
 import { countsTo, forgetOldRuns } from "./restored.ts";
+import type { Place } from "./place.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
 import { newShares } from "./shares.ts";
+import { keepSnapshots, type SnapshotHost } from "./snapshots.ts";
 import { newTimes } from "./times.ts";
 import {
   answerFromLog,
@@ -57,6 +60,8 @@ import { type Line, newTurns } from "./turns.ts";
 import { openReader, type Reader, windowsOf } from "./window.ts";
 
 export type { Clock } from "./clock.ts";
+
+export type { CheckSnapshot, Finding, SnapshotHost } from "./snapshots.ts";
 
 const protocol = 4;
 
@@ -90,6 +95,8 @@ export type Host = {
    */
   readonly nextTurn: () => Promise<void>;
   readonly report: (problem: Problem) => void;
+  /** Without it, the canvas gets no snapshots. */
+  readonly snapshots?: SnapshotHost | undefined;
 };
 
 /** One connection, as the network gives it. `close` can be called more than once. */
@@ -282,8 +289,14 @@ async function readLog(
   }
 }
 
+type Shared = { readonly traps: Traps; readonly place: Place };
+
 /** Claims first and reads second (O1). */
-export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
+export async function openRoom(
+  canvas: string,
+  host: Host,
+  { traps, place }: Shared,
+): Promise<Room> {
   const claim = await host.journal.claim(canvas);
   const known = await readLog(host, canvas, claim);
   const core = await host.openCore();
@@ -300,7 +313,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
     }
   }
 
-  const room = runRoom({ canvas, claim, core, log, host, traps });
+  const room = runRoom({ canvas, claim, core, log, host, traps, place });
 
   if (known === undefined) {
     room.stepDown();
@@ -315,10 +328,9 @@ type Start = {
   core: Core;
   log: Array<Uint8Array>;
   host: Host;
-  traps: Traps;
-};
+} & Shared;
 
-function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room {
   const { journal, clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
   const clock = withOwnSignals(host.clock);
@@ -331,6 +343,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const shares = newShares();
   const inThisHistory = forgetOldRuns(claim);
   const stopped = new AbortController();
+  const gaps = newGaps(host.nextTurn);
 
   const turns = newTurns(host.nextTurn, shares, (problem) => {
     report(problem);
@@ -352,6 +365,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const report = (error: Error) => {
     host.report({ canvas, error });
   };
+
+  function blameSnapshot(cause: unknown): void {
+    traps.hasLostSnapshots = true;
+    report(
+      new Broken(
+        `a core stopped while it gave a snapshot, so the canvas "${canvas}" gets no more until the server starts again`,
+        { cause },
+      ),
+    );
+  }
 
   function forgetRefusals(connection: Connection): void {
     for (const list of [refusals, refusalsInQuestion]) {
@@ -461,6 +484,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const before = log.length;
 
     log.push(...(toSend?.entries ?? []));
+    keeper?.grow(toSend?.entries ?? []);
 
     const wrong = findWrong(answers, group, log, positions);
 
@@ -637,7 +661,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       return output;
     } catch (error) {
-      blame(traps, edits);
+      if (keeper?.isTaking() === true) {
+        blameSnapshot(error);
+      } else {
+        blame(traps, edits);
+      }
+
       throw error;
     }
   }
@@ -795,16 +824,19 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     isDeciding = true;
+    gaps.begin();
 
     try {
       while (waiting.length > 0 || refusals.size > 0) {
         await answerNext();
+        gaps.pass();
       }
     } catch (error) {
       report(new Broken(`the room "${canvas}" stopped`, { cause: error }));
       stepDown();
     } finally {
       isDeciding = false;
+      gaps.end();
     }
   }
 
@@ -1116,6 +1148,29 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       drop(connection);
     }
   }
+
+  const keeper =
+    host.snapshots === undefined || traps.hasLostSnapshots
+      ? undefined
+      : keepSnapshots({
+          ...{
+            host: host.snapshots,
+            owner,
+            core,
+            log,
+            gaps,
+            place,
+            clock,
+            newId,
+            report,
+            stepDown,
+          },
+          stopped: stopped.signal,
+          trapped: (cause) => {
+            blameSnapshot(cause);
+            stepDown();
+          },
+        });
 
   return {
     state: () => state,
