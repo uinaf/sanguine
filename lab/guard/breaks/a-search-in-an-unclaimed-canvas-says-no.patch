@@ -2,8 +2,8 @@ Break: Nobody owns the canvas, and the journal says that it does not have the ed
 Promise: every-edit-ends
 Rule: O1, #36
 Test: packages/journal/test/sqlite.test.ts > a question with another history finds nothing, and names the present one
-Expected: assertion 3, no answer
-Got: a no
+Expected: assertion 3, an error
+Got: none
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

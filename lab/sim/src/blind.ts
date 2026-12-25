@@ -389,6 +389,8 @@ export const blind: Readonly<Record<string, Blind>> = {
       ],
       ...["an-edit-goes-in-without-its-bytes", "an-edit-is-stored-a-second-time"],
       ...["a-conflict-leaves-its-edits", "a-search-without-an-answer-says-no"],
+      ...["a-search-checks-the-history-too-early", "a-failed-search-keeps-its-transaction"],
+      ...["a-lonely-edit-is-not-found", "an-edit-is-stored-twice-in-one-batch"],
     ],
     ["not seen", "no effect", "no room gives the journal an edit to find yet (#39)"],
   ),

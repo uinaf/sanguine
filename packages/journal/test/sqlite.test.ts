@@ -142,38 +142,43 @@ test("a log is read in order, also when SQLite finds it with another index", asy
 });
 
 test("a question about edits is answered from one moment, also when the canvas is restored", async () => {
-  const open = newFile();
-  const [ours, theirs] = [open(), open()];
-  const { journal, batch } = await claimed(openSqliteJournal(ours, () => "history"));
-  const [first, second] = [new Uint8Array(16).fill(1), new Uint8Array(16).fill(2)];
   const digest = new Uint8Array(32);
+  const names = [new Uint8Array(16).fill(1), new Uint8Array(16).fill(2)];
 
-  await journal.commit({
-    ...batch,
-    edits: [first, second].map((random, index) => ({
-      ...{ madeAt: 0, random, position: index + 1, digest },
-    })),
-  });
+  for (const restoredAt of [1, 0]) {
+    const open = newFile();
+    const [ours, theirs] = [open(), open()];
+    const { journal, batch } = await claimed(openSqliteJournal(ours, () => "history"));
 
-  const finding = await journal.find("canvas", "history", [
-    { madeAt: 0, random: first },
-    {
-      get madeAt() {
-        theirs.exec("DELETE FROM edit; UPDATE canvas SET history = 'restored', head = 0");
+    await journal.commit({
+      ...batch,
+      edits: names.map((random, index) => ({ madeAt: 0, random, position: index + 1, digest })),
+    });
 
-        return 0;
-      },
-      random: second,
-    },
-  ]);
+    const finding = await journal.find(
+      "canvas",
+      "history",
+      names.map((random, index) => ({
+        random,
+        get madeAt() {
+          if (index === restoredAt) {
+            theirs.exec("DELETE FROM edit; UPDATE canvas SET history = 'restored', head = 0");
+          }
 
-  expect(finding.tag === "found" ? finding.edits.map((edit) => edit?.position) : finding).toEqual([
-    1, 2,
-  ]);
-  expect(await journal.find("canvas", "history", [])).toEqual({
-    tag: "restored",
-    history: "restored",
-  });
+          return 0;
+        },
+      })),
+    );
+
+    expect(
+      finding.tag === "found" ? finding.edits.map((edit) => edit?.position) : finding,
+      `restored just before edit ${restoredAt + 1}`,
+    ).toEqual([1, 2]);
+    expect(await journal.find("canvas", "history", [])).toEqual({
+      tag: "restored",
+      history: "restored",
+    });
+  }
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {

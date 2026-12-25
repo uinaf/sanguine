@@ -319,6 +319,14 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
   });
 
+  test("an edit that is alone in its batch is found", async () => {
+    const { journal, batch } = await opened();
+    const id = newEditId(0);
+
+    await journal.commit({ ...batch, entries: [bytes(1)], edits: [at(1, id)] });
+    expect(await whereItFinds(journal, batch, [id])).toBe("1");
+  });
+
   test("only a batch that is stored leaves edits, and a new owner finds them", async () => {
     const { journal, batch } = await opened();
     const [stored, late, old] = [newEditId(0), newEditId(2), newEditId(2)];
@@ -357,6 +365,18 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       tag: "stored",
       head: 4,
     });
+
+    const twin = newEditId(4);
+
+    const twice = await journal.commit({
+      ...{ ...batch, batchId: newDecision(), expectedHead: 4 },
+      edits: [at(5, twin), at(6, twin)],
+    });
+
+    expect(twice.tag === "stored" ? "stored" : "not stored", "twice in one batch").toBe(
+      "not stored",
+    );
+    expect(await whereItFinds(journal, batch, [twin])).toBe("none");
   });
 
   test("the same edit on two canvases is two edits", async () => {
@@ -393,11 +413,18 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     const nobodys = await store.open("nobody's");
 
-    const places = await whereItFinds(nobodys, { ...batch, canvas: "nobody's" }, [id]);
+    expect(
+      await whereItFinds(nobodys, { ...batch, canvas: "nobody's" }, [id]),
+      "a canvas that nobody claimed",
+    ).toBe("an error");
 
-    expect(places === "none" ? "a no" : "no answer", "a canvas that nobody claimed").toBe(
-      "no answer",
-    );
+    const next = await claimed(nobodys, "nobody's");
+
+    expect(
+      await nobodys.commit({ ...next.batch, edits: [at(1, id)] }),
+      "the store goes on after the error",
+    ).toEqual({ tag: "stored", head: 2 });
+    expect(await whereItFinds(nobodys, next.batch, [id])).toBe("1");
   });
 
   test("thousands of edits are found with one question", async () => {
@@ -545,6 +572,50 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
           ),
         );
       }
+    },
+  );
+
+  testWith(
+    "a question is answered from one moment, also while another process stores edits",
+    adapter.secondProcess,
+    async (secondProcess) => {
+      const { store, journal, batch } = await opened();
+      const writer = await secondProcess(store);
+      const ids = Array.from({ length: 300 }, (_, index) => newEditId(index));
+
+      const batches = ids.map((id, index) => ({
+        ...{ ...batch, batchId: newDecision(), expectedHead: index },
+        ...{ entries: [bytes(index % 256)], edits: [at(index + 1, id)] },
+      }));
+
+      const wrong: Array<string> = [];
+      let isWriting = true;
+
+      const asking = (async () => {
+        while (isWriting && wrong.length === 0) {
+          const places = (await whereItFinds(journal, batch, ids)).split(", ");
+          const stored = places.filter((place) => place !== "none").length;
+
+          if (places.some((place, index) => place !== (index < stored ? `${index + 1}` : "none"))) {
+            wrong.push(places.join());
+          }
+
+          await new Promise((resolve) => {
+            setTimeout(resolve);
+          });
+        }
+      })();
+
+      await writer.commits(batches).finally(() => {
+        isWriting = false;
+      });
+      await asking;
+      expect(wrong.at(0) ?? "each edit up to the head, and no other").toBe(
+        "each edit up to the head, and no other",
+      );
+      expect(await whereItFinds(journal, batch, ids)).toBe(
+        ids.map((_, index) => index + 1).join(", "),
+      );
     },
   );
 
