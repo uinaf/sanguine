@@ -4,7 +4,7 @@ import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { bytesOf, create, created, edit, entry, remove, set } from "../../core/test/words.ts";
-import { helloBytes, maxConnections, patience } from "../src/budget.ts";
+import { helloBytes, maxConnections, patience, silenceMs } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import {
   becomes,
@@ -912,6 +912,23 @@ test("while a room opens, 512 connections wait for it, and one more hears that t
   opened.resolve();
   await becomes(() => waiting.filter(({ heard }) => heard.length === 1).length, maxConnections);
   expect(waiting.every((tab) => tab.connection() === "open")).toBe(true);
+});
+
+test("while a room opens, a connection that says no hello for 10 seconds ends", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+
+  here.beforeClaim(() => opened.promise);
+
+  const [ann, silent] = [newTab(here), newTab(here)];
+
+  ann.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  await settle();
+  here.clock.pass(silenceMs);
+  await becomes(silent.connection, "closed");
+  expect(ann.connection()).toBe("open");
+  opened.resolve();
+  await becomes(() => ann.heard.length, 1);
 });
 
 test("the newest connection of a client counts, and the older one is closed", async () => {

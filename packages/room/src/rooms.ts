@@ -1,7 +1,7 @@
 import { ReconnectReason } from "@sanguine.build/proto/v1";
 
-import { helloBytes, maxConnections } from "./budget.ts";
-import { withOwnSignals } from "./clock.ts";
+import { helloBytes, maxConnections, silenceMs } from "./budget.ts";
+import { later, withOwnSignals } from "./clock.ts";
 import {
   type Door,
   type Host,
@@ -144,6 +144,7 @@ export function openRooms(host: Host): Rooms {
     join: (canvas, peer) => {
       let hello: Uint8Array | undefined;
       let seat: Seat | "left" | undefined;
+      let stopWaiting: (() => void) | undefined;
 
       const leave = () => {
         if (seat !== undefined && seat !== "left") {
@@ -153,6 +154,7 @@ export function openRooms(host: Host): Rooms {
         seat = "left";
         hello = undefined;
         waitsNoMore(canvas, peer);
+        stopWaiting?.();
       };
 
       const turnAway = () => {
@@ -174,9 +176,12 @@ export function openRooms(host: Host): Rooms {
           return;
         }
 
+        stopWaiting = later(clock, silenceMs, turnAway);
+
         const room = await roomOf(canvas);
 
         waitsNoMore(canvas, peer);
+        stopWaiting?.();
 
         if (seat !== "left") {
           seat = room.join(peer);
@@ -202,6 +207,7 @@ export function openRooms(host: Host): Rooms {
             turnAway();
           } else if (seat === undefined) {
             hello = message.slice();
+            stopWaiting?.();
           } else if (seat !== "left") {
             seat.receive(message);
           }
