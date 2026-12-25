@@ -31,7 +31,13 @@ export function listenToThePage(): void {
 
       for (const node of news) {
         if (!isQuiet(node) && (isLoud(node) || isAlert(node))) {
-          sayAloud(node.textContent ?? "").catch(reportError);
+          const heard = document.createElement("p");
+
+          heard.append(node.cloneNode(true));
+          heard.querySelectorAll(off).forEach((quiet) => {
+            quiet.remove();
+          });
+          sayAloud(heard.textContent).catch(reportError);
         }
       }
     }
