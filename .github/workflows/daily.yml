@@ -216,3 +216,47 @@ jobs:
       - name: Kill the server of the main demo in new stories
         run: node examples/main-demo/test/seeds.ts
         timeout-minutes: 40
+
+  tell:
+    needs: [model, protocol, time, browsers, simulator, demo]
+    # whoever cancels the whole run knows it
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+
+    steps:
+      - name: Tell it in one issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+          TITLE: The daily run is red
+        shell: bash
+        run: |
+          {
+            echo "[This daily run]($GITHUB_SERVER_URL/$GH_REPO/$RUN) of \`${GITHUB_SHA:0:8}\` is red."
+            gh api --paginate "repos/$GH_REPO/$RUN/jobs" --jq '.jobs[]
+              | select(.conclusion | IN(null, "success", "skipped") | not)
+              | [.id, .conclusion, .html_url, .name] | @tsv' > jobs.tsv
+            while IFS=$'\t' read -r id conclusion url name; do
+              printf '\n**[%s](%s): %s**\n\n' "$name" "$url" "$conclusion"
+              if gh api "repos/$GH_REPO/actions/jobs/$id/logs" > log.txt; then
+                sed 's/\x1b\[[0-9;]*m//g' log.txt | grep -oE '(Replay|Again): .*|node .* --seed .*' |
+                  sort -u | head -5 | cut -c1-500 | sed 's/^/    /' || echo "Its log names no seed."
+              else
+                echo "It has no log."
+              fi
+            done < jobs.tsv
+          } > told.md
+          cat told.md
+
+          issue=$(gh issue list --state open --author "app/github-actions" --limit 100 \
+            --json number,title --jq 'map(select(.title == env.TITLE))[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body-file told.md
+          else
+            gh issue create --title "$TITLE" --body-file told.md
+          fi
