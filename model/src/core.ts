@@ -1,7 +1,7 @@
 import { findUnknown } from "@sanguine.build/schema-tool/strict/core";
 
 import { CoreStopped, RuleBroken } from "./failure.ts";
-import { decodeCoreOutput, decodeEntry, encodeCoreInput, StateCopy } from "./messages.ts";
+import { decodeCoreOutput, decodeEntry, encodeCoreInput, Fault, StateCopy } from "./messages.ts";
 import type {
   Answer,
   Author,
@@ -11,7 +11,6 @@ import type {
   CoreInputKind,
   CoreOutputKind,
   Entry,
-  Fault,
   SettledNumber,
 } from "./messages.ts";
 import { findDifference } from "./values.ts";
@@ -52,6 +51,8 @@ export interface Output {
   readonly changes: Changed | null;
   readonly toSend: Entries | null;
   readonly fault: Fault | null;
+  /** What another core or this one said to each part of a snapshot. */
+  readonly compared: ReadonlyArray<PartVerdict> | null;
 }
 
 /** Two correct cores can encode an entry in two ways, so its bytes are not part of the output. */
@@ -124,6 +125,7 @@ export const quiet: Output = {
   toSend: null,
   known: [],
   changes: null,
+  compared: null,
 };
 
 export const send = (core: Core, input: Uint8Array): Reply => {
@@ -167,10 +169,76 @@ export const send = (core: Core, input: Uint8Array): Reply => {
     case "view":
     case "shown":
     case "changes":
+    case "part":
+    case "compared":
     case "unknown":
       throw new RuleBroken("output: the kind for this input", "no page", output.case);
   }
 };
+
+export type PartReply =
+  | { readonly tag: "part"; readonly part: Uint8Array; readonly more: boolean }
+  | { readonly tag: "fault"; readonly fault: Fault };
+
+export const askPart = (core: Core, number: number): PartReply => {
+  const output = ask(core, encodeInput({ case: "snapshot", value: { part: number } }));
+
+  if (output.case === "fault") {
+    return { tag: "fault", fault: output.value };
+  }
+
+  if (output.case !== "part") {
+    throw new RuleBroken("snapshot: the kind for this input", "a part", output.case);
+  }
+
+  return { tag: "part", part: output.value.part, more: output.value.more };
+};
+
+/** All parts of a snapshot of the confirmed copy as it is now. */
+export const askAllParts = (core: Core): ReadonlyArray<Uint8Array> => {
+  const parts: Array<Uint8Array> = [];
+
+  for (;;) {
+    const reply = askPart(core, parts.length);
+
+    if (reply.tag === "fault") {
+      throw new RuleBroken("snapshot: the part that follows", "a part", reply.fault);
+    }
+
+    parts.push(reply.part);
+
+    if (!reply.more) {
+      return parts;
+    }
+  }
+};
+
+/** What a core says about one part of a snapshot. With a fault it says nothing else. */
+export interface PartVerdict {
+  readonly equal: boolean;
+  readonly more: boolean;
+  readonly fault: Fault | null;
+}
+
+export const comparePart = (core: Core, part: Uint8Array): PartVerdict => {
+  const output = ask(core, encodeInput({ case: "comparePart", value: { part } }));
+
+  if (output.case === "fault") {
+    return { equal: false, more: false, fault: output.value };
+  }
+
+  if (output.case !== "compared") {
+    throw new RuleBroken("compared: the kind for this input", "compared", output.case);
+  }
+
+  const { equal, more } = output.value;
+
+  return { equal, more, fault: null };
+};
+
+/** Each part is equal, and the last answer says that no other part follows. */
+export const isRightSnapshot = (verdicts: ReadonlyArray<PartVerdict>): boolean =>
+  verdicts.every(({ equal }) => equal) && verdicts.at(-1)?.more === false;
 
 const readEntries = (after: number, entries: ReadonlyArray<Uint8Array>): Entries => ({
   after,
@@ -484,6 +552,10 @@ const readCopy = (core: Core, copy: CopyName, watcher?: ReadWatcher): Omit<Page,
   for (let number = 0; ; number += 1) {
     const reply = readPage(core, copy, number);
 
+    if (reply.tag === "fault" && reply.fault === Fault.opening && number === 0) {
+      return whileOpening;
+    }
+
     if (reply.tag === "fault") {
       throw new RuleBroken(`pages.${copy}: the page that follows`, "a page", reply.fault);
     }
@@ -495,6 +567,8 @@ const readCopy = (core: Core, copy: CopyName, watcher?: ReadWatcher): Omit<Page,
     }
   }
 };
+
+const whileOpening: Omit<Page, "more"> = { head: -1, objects: [], deletedIds: [], clients: [] };
 
 export interface CopyView {
   readonly head: number;

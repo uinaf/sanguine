@@ -1,0 +1,608 @@
+/// A snapshot in parts, and how a part is compared: section 8a of the specification.
+namespace core.snapshot
+
+/// The meaning of a snapshot. No other one is read.
+pub const FORMAT: u32 = 1
+
+/// A part of the schema holds 256 KiB. The rest is room for what is around the items.
+const PART_SIZE: u64 = 262_000
+/// More than one saved number takes: a number, a digest and a position.
+const SAVED_SIZE: u64 = 56
+/// More than a client or a run takes without what is in it.
+const RECORD_SIZE: u64 = 24
+/// More than an earlier value takes without its texts and its content.
+const EARLIER_SIZE: u64 = 32
+/// So many ids are copied at once. The walk to them goes over all ids that follow.
+const IDS: u64 = 512
+const NO_LIMIT: u64 = 18446744073709551615
+
+@derive(Copy, Eq)
+enum Stage {
+    Objects
+    Deleted
+    Clients
+    Runs
+    End
+}
+
+/// Where a snapshot goes on. Every id up to `last` is given.
+pub struct Place {
+    priv stage: Stage
+    priv last: Option<str>
+    /// The next ids, the first one at the end. Among the runs, they are the objects of the run.
+    priv ready: Vec<str>
+    /// The last number of a client that is cut, or 0.
+    priv number: u64
+    /// The last run, and whether something of it is left.
+    priv run: u64
+    priv is_cut: bool
+    /// The next field of the first object in `ready`, among the runs.
+    priv field: u64
+}
+
+/// What was there under an id, or that nothing was.
+struct Forms { there: std.BTreeMap<str, core.pack.Packed>, missing: std.BTreeSet<str> }
+
+/// A run as it was, with what its undo gave back in each object that has changed since.
+struct OldRun { stage: core.runs.Stage, is_final: bool, before: Forms }
+
+@derive(Copy)
+struct RunAt { run: u64, at: u64 }
+
+/// The confirmed copy as it was at a position: only what has changed since, and is not given yet. Blood
+/// makes the whole code of a map again for each type of value, about 24 KB. So these maps have only types
+/// that the core has anyway.
+pub struct Old {
+    pub position: u64
+    priv objects: Forms
+    /// Ids that were deleted since.
+    priv deleted: std.BTreeSet<str>
+    /// The floor that a client had, and only the saved numbers that it has forgotten since.
+    priv clients: std.BTreeMap<str, core.state.Client>
+    /// In the order in which they changed.
+    priv runs: Vec<OldRun>
+    /// Where each of them is, with the first one to give at the end.
+    priv order: Vec<RunAt>
+}
+
+priv fn Forms.new() -> Forms { Forms { there: std.BTreeMap.new(), missing: std.BTreeSet.new() } }
+
+priv fn Forms.has(f: Forms, id: str) -> bool { f.there.contains(id) || f.missing.contains(id) }
+
+priv fn Forms.keep(mut f: Forms, move id: str, move was: Option<core.pack.Packed>) {
+    match move was {
+        .Some(packed) => f.there.insert(move id, move packed)
+        .None => { let _ = f.missing.insert(move id) }
+    }
+}
+
+priv fn Forms.drop(mut f: Forms, id: str) {
+    let _ = f.there.remove(id)
+    let _ = f.missing.remove(id)
+}
+
+/// The place in `order`, or where a run that has not changed belongs.
+priv fn Old.find_run(old: Old, run: u64) -> (bool, u64) {
+    let low: u64 = 0
+    let high = old.order.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        let here = old.order[middle].run
+        if here == run { return (true, middle) }
+        if here > run { low = middle + 1 } else { high = middle }
+    }
+    (false, low)
+}
+
+/// The snapshot that is being read, or none.
+pub struct Snapshot {
+    pub is_going: bool
+    pub next: u32
+    priv place: Place
+    priv old: Old
+}
+
+/// What still fits: bytes and items.
+@derive(Copy)
+struct Room { left: u64, items: u64 }
+
+priv fn Room.takes(mut room: Room, size: u64) -> bool {
+    if room.items == 0 || size > room.left { return false }
+    room.items -= 1
+    room.left -= size
+    true
+}
+
+pub fn Place.new() -> Place {
+    Place { stage: .Objects, last: .None, ready: [], number: 0, run: 0, is_cut: false, field: 0 }
+}
+
+/// The runs are given in order, so this one is at the end if it has changed.
+priv fn Old.drop_run(mut old: Old, run: u64) {
+    let (found, place) = old.find_run(run)
+    if !found { return }
+    let at = old.order[place].at
+    old.runs[at].before = Forms.new()
+    old.order.truncate(place)
+}
+
+pub fn Old.new(position: u64) -> Old {
+    Old { position, objects: Forms.new(), deleted: std.BTreeSet.new(), clients: std.BTreeMap.new(), runs: [], order: [] }
+}
+
+pub fn Snapshot.none() -> Snapshot { Snapshot { is_going: false, next: 0, place: Place.new(), old: Old.new(0) } }
+
+pub fn Snapshot.start(position: u64) -> Snapshot { Snapshot { is_going: true, next: 0, place: Place.new(), old: Old.new(position) } }
+
+/// Whether an id of this stage is still to come.
+priv fn Place.is_before(p: Place, stage: Stage, id: str) -> bool {
+    if p.stage != stage { return p.stage.number() < stage.number() }
+    match p.last {
+        .Some(last) => last.cmp(id) == .Less
+        .None => true
+    }
+}
+
+priv fn Stage.number(stage: Stage) -> u32 {
+    match stage {
+        .Objects => 0
+        .Deleted => 1
+        .Clients => 2
+        .Runs => 3
+        .End => 4
+    }
+}
+
+/// Whether the old form of an object must stay when it changes now.
+pub fn Snapshot.wants_object(s: Snapshot, id: str) -> bool {
+    s.is_going && s.place.is_before(.Objects, id) && !s.old.objects.has(id)
+}
+
+pub fn Snapshot.keep_object(mut s: Snapshot, move id: str, move was: Option<core.pack.Packed>) { s.old.objects.keep(move id, move was) }
+
+pub fn Snapshot.keep_deleted(mut s: Snapshot, id: str) {
+    if s.is_going && s.place.is_before(.Deleted, id) { let _ = s.old.deleted.insert(id.clone()) }
+}
+
+/// The client forgets every number below `floor`.
+pub fn Snapshot.keep_client(mut s: Snapshot, id: str, client: core.state.Client, floor: u64) {
+    if !s.is_going || floor <= client.floor || !s.place.is_before(.Clients, id) { return }
+    let kept = match s.old.clients.remove(id) {
+        .Some(known) => move known
+        .None => core.state.Client { floor: client.floor, settled: [] }
+    }
+    for index in 0..core.state.place_of(client.settled, floor) {
+        let settled = client.settled[index]
+        if is_saved(settled, s.old.position) { kept.settled.push(settled) }
+    }
+    s.old.clients.insert(id.clone(), move kept)
+}
+
+/// Whether a change of this run must keep what was there.
+pub fn Snapshot.wants_run(s: Snapshot, number: u64) -> bool {
+    if !s.is_going || number > s.old.position || s.place.stage == .End { return false }
+    s.place.stage != .Runs || number > s.place.run || (number == s.place.run && s.place.is_cut)
+}
+
+pub fn Snapshot.keep_run(mut s: Snapshot, run: core.runs.Run) {
+    let number = run.author.run
+    let (found, place) = s.old.find_run(number)
+    if found { return }
+    let at = s.old.runs.len()
+    try { s.old.order.insert(place, RunAt { run: number, at })? } catch { std.NotFound { .. } => assert false }
+    s.old.runs.push(OldRun { stage: run.stage, is_final: run.is_final, before: Forms.new() })
+}
+
+/// What an undo of the run gave back in this object. The caller has kept the run.
+pub fn Snapshot.keep_before(mut s: Snapshot, number: u64, move id: str, move was: Option<core.pack.Packed>) {
+    let (found, place) = s.old.find_run(number)
+    assert found
+    let at = s.old.order[place].at
+    if !s.old.runs[at].before.has(id) { s.old.runs[at].before.keep(move id, move was) }
+}
+
+priv fn is_saved(settled: core.state.Numbered, position: u64) -> bool {
+    match settled.first.outcome {
+        .Saved(at) => at <= position
+        _ => false
+    }
+}
+
+/// The first ids behind the last one, in order.
+priv fn keys_behind<V>(map: std.BTreeMap<str, V>, last: Option<str>) -> Vec<str> {
+    let found: Vec<str> = []
+    let from: std.Bound<str> = match last {
+        .Some(id) => .Excluded { value: id.clone() }
+        .None => .Unbounded
+    }
+    map.for_each_range(from, std.Bound<str>.Unbounded, |id: str, _: V| {
+        if found.len() < IDS { found.push(id.clone()) }
+    })
+    found
+}
+
+/// Both lists have their first ids, so the first ones of both together are right.
+priv fn Place.fill(mut p: Place, move below: Vec<str>, kept: Vec<str>) {
+    let ids = core.view.merged(move below, kept)
+    ids.truncate(IDS)
+    ids.reverse()
+    p.ready = move ids
+}
+
+priv fn Place.first(p: Place) -> str { p.ready[p.ready.len() - 1].clone() }
+
+/// The first id is done.
+priv fn Place.pass(mut p: Place) {
+    let done = p.ready.try_pop()
+    p.last = move done
+    p.number = 0
+    p.field = 0
+}
+
+priv fn Old.has_object(old: Old, base: core.state.State, id: str) -> bool {
+    old.objects.there.contains(id) || (!old.objects.missing.contains(id) && base.document.objects.contains(id))
+}
+
+priv fn Old.object(old: Old, base: core.state.State, id: str) -> Option<core.document.Object> {
+    if old.objects.there.get_view(id) is .Some(packed) { return .Some(packed.open(id)) }
+    if old.objects.missing.contains(id) { return .None }
+    match base.document.objects.get_view(id) {
+        .Some(packed) => .Some(packed.open(id))
+        .None => .None
+    }
+}
+
+/// The first saved number of the list above another one.
+priv fn next_saved(settled: Vec<core.state.Numbered>, above: u64, position: u64) -> Option<core.state.Numbered> {
+    for index in core.state.place_of(settled, above + 1)..settled.len() {
+        if is_saved(settled[index], position) { return .Some(settled[index]) }
+    }
+    .None
+}
+
+/// The forgotten numbers are all below the ones that the client still has.
+priv fn Old.next_saved(old: Old, base: core.state.State, id: str, above: u64) -> Option<core.state.Numbered> {
+    if old.clients.get_view(id) is .Some(kept) {
+        if next_saved(kept.settled, above, old.position) is .Some(found) { return .Some(found) }
+    }
+    let .Some(client) = base.clients.get_view(id) else { return .None }
+    next_saved(client.settled, above, old.position)
+}
+
+priv fn Old.floor(old: Old, base: core.state.State, id: str) -> u64 {
+    if old.clients.get_view(id) is .Some(kept) { return kept.floor }
+    match base.clients.get_view(id) {
+        .Some(client) => client.floor
+        .None => 1
+    }
+}
+
+/// Goes to the next thing that the snapshot has. False means that it is at the end.
+priv fn Place.seek(mut p: Place, base: core.state.State, old: Old) -> bool {
+    while p.stage != .Runs && p.stage != .End {
+        if p.ready.len() == 0 {
+            let last = p.last.clone()
+            let kept: Vec<str> = if p.stage == .Objects { keys_behind(old.objects.there, last) } else { [] }
+            let below = match p.stage {
+                .Objects => keys_behind(base.document.objects, last)
+                .Deleted => core.view.ids_behind(base.document.deleted, last, IDS)
+                _ => keys_behind(base.clients, last)
+            }
+            p.fill(move below, kept)
+        }
+        if p.ready.len() == 0 {
+            p.stage = match p.stage {
+                .Objects => .Deleted
+                .Deleted => .Clients
+                _ => .Runs
+            }
+            p.last = .None
+            continue
+        }
+        let id = p.first()
+        let is_there = match p.stage {
+            .Objects => old.has_object(base, id)
+            .Deleted => !old.deleted.contains(id)
+            _ => old.next_saved(base, id, p.number) is .Some(_)
+        }
+        if is_there { return true }
+        p.pass()
+    }
+    if p.stage == .End { return false }
+    if p.is_cut { return true }
+    let (_, at) = core.runs.place_of(base.runs, p.run + 1)
+    if at < base.runs.len() && base.runs[at].author.run <= old.position { return true }
+    p.stage = .End
+    false
+}
+
+/// As many saved numbers as there is room for, and at least one place for them.
+priv fn Place.take_client(mut p: Place, base: core.state.State, old: Old, mut room: Room) -> schema.v1.SnapshotClient {
+    let client_id = p.first()
+    let floor = old.floor(base, client_id)
+    let saved: Vec<schema.v1.SavedNumber> = []
+    let next = old.next_saved(base, client_id, p.number)
+    while next is .Some(found) {
+        if !room.takes(SAVED_SIZE) { return schema.v1.SnapshotClient { client_id: move client_id, floor, saved: move saved } }
+        let position: u64 = match found.first.outcome {
+            .Saved(at) => at
+            _ => 0
+        }
+        saved.push(schema.v1.SavedNumber { number: found.number, digest: found.first.digest[0..32].to_vec(), position })
+        p.number = found.number
+        next = old.next_saved(base, client_id, p.number)
+    }
+    p.pass()
+    schema.v1.SnapshotClient { client_id: move client_id, floor, saved: move saved }
+}
+
+priv fn Old.earlier(old: Old, run: core.runs.Run, id: str) -> Option<core.document.Object> {
+    let (found, place) = old.find_run(run.author.run)
+    if found {
+        let at = old.order[place].at
+        if old.runs[at].before.there.get_view(id) is .Some(packed) { return .Some(packed.open(id)) }
+        if old.runs[at].before.missing.contains(id) { return .None }
+    }
+    match run.before.get_view(id) {
+        .Some(packed) => .Some(packed.open(id))
+        .None => .None
+    }
+}
+
+priv fn Old.kept_ids(old: Old, number: u64, last: Option<str>) -> Vec<str> {
+    let (found, place) = old.find_run(number)
+    if !found { return [] }
+    let at = old.order[place].at
+    keys_behind(old.runs[at].before.there, last)
+}
+
+/// The next run, or as many of its earlier values as there is room for. Nothing means that the first one
+/// does not fit. Then nobody is on the list for it.
+priv fn Place.take_run(mut p: Place, base: core.state.State, old: Old, mut room: Room, mut writers: core.writers.Listing) -> Option<schema.v1.SnapshotRun> {
+    if !p.is_cut {
+        let (_, next) = core.runs.place_of(base.runs, p.run + 1)
+        p.run = base.runs[next].author.run
+        p.is_cut = true
+        p.last = .None
+        p.ready = []
+        p.field = 0
+    }
+    let (_, at) = core.runs.place_of(base.runs, p.run)
+    let run = base.runs[at]
+    let stage = run.stage
+    let is_final = run.is_final
+    let (has_changed, place) = old.find_run(p.run)
+    if has_changed {
+        let kept = old.order[place].at
+        stage = old.runs[kept].stage
+        is_final = old.runs[kept].is_final
+    }
+    let size = RECORD_SIZE + writers.more_for(run.author)
+    if size > room.left { return .None }
+    room.left -= size
+    let author: u32 = 0
+    let earlier: Vec<schema.v1.EarlierField> = []
+    while true {
+        if p.ready.len() == 0 {
+            let last = p.last.clone()
+            let below = keys_behind(run.before, last)
+            let kept = old.kept_ids(p.run, last)
+            p.fill(move below, kept)
+        }
+        if p.ready.len() == 0 { break }
+        let id = p.first()
+        let .Some(object) = old.earlier(run, id) else {
+            p.pass()
+            continue
+        }
+        while p.field < object.fields.len() {
+            let writer = object.writer_at(p.field)
+            let content = object.fields[p.field].value.size()
+            let size = EARLIER_SIZE + id.len() + object.fields[p.field].name.len() + content + writers.more_for(writer)
+            if !room.takes(size) {
+                if earlier.len() == 0 {
+                    if room.items > 0 { return .None }
+                    author = writers.place_of(run.author)
+                }
+                return .Some(record_of(author, stage, is_final, move earlier))
+            }
+            if author == 0 { author = writers.place_of(run.author) }
+            let name = object.fields[p.field].name.clone()
+            if writer.id == "" {
+                earlier.push(schema.v1.EarlierField { object_id: id.clone(), name: move name, value: .None, writer: 0 })
+            } else {
+                let value = object.fields[p.field].value.to_schema()
+                earlier.push(schema.v1.EarlierField { object_id: id.clone(), name: move name, value: .Some(move value), writer: writers.place_of(writer) })
+            }
+            p.field += 1
+        }
+        p.pass()
+    }
+    if author == 0 { author = writers.place_of(run.author) }
+    p.is_cut = false
+    .Some(record_of(author, stage, is_final, move earlier))
+}
+
+priv fn record_of(author: u32, stage: core.runs.Stage, is_final: bool, move earlier: Vec<schema.v1.EarlierField>) -> schema.v1.SnapshotRun {
+    let undone_at: u64 = 0
+    let said: schema.v1.RunStage = match stage {
+        .Open => .Open
+        .Ended => .Ended
+        .Undone(at) => {
+            undone_at = at
+            .Undone
+        }
+    }
+    schema.v1.SnapshotRun { author, stage: said, undone_at, has_objects: is_final && undone_at == 0, earlier: move earlier }
+}
+
+priv fn empty_part(position: u64, number: u32) -> schema.v1.SnapshotPart {
+    schema.v1.SnapshotPart { format: FORMAT, position, number, more: false, writers: [], objects: [], deleted_ids: [], clients: [], runs: [] }
+}
+
+/// The next part. After the last one, no snapshot is being read.
+pub fn Snapshot.next_part(mut s: Snapshot, base: core.state.State) -> schema.v1.SnapshotPart {
+    let part = empty_part(s.old.position, s.next)
+    let writers = core.writers.Listing.new()
+    let left = PART_SIZE
+    let is_empty = true
+    let is_full = false
+    while !is_full && s.place.seek(base, s.old) {
+        match s.place.stage {
+            .Objects => {
+                let id = s.place.first()
+                let .Some(object) = s.old.object(base, id) else {
+                    assert false
+                    break
+                }
+                let size = object.part_size()
+                for writer in object.writers { size += writers.more_for(writer) }
+                if !is_empty && size > left {
+                    is_full = true
+                    continue
+                }
+                part.objects.push(object.to_part(mut writers))
+                left = if size < left { left - size } else { 0 }
+                s.place.pass()
+                s.old.objects.drop(id)
+            }
+            .Deleted => {
+                let id = s.place.first()
+                let size = id.len() + 4
+                if size > left {
+                    is_full = true
+                    continue
+                }
+                left -= size
+                part.deleted_ids.push(move id)
+                s.place.pass()
+            }
+            .Clients => {
+                let id = s.place.first()
+                let size = RECORD_SIZE + id.len()
+                if size + SAVED_SIZE > left {
+                    is_full = true
+                    continue
+                }
+                let room = Room { left: left - size, items: NO_LIMIT }
+                part.clients.push(s.place.take_client(base, s.old, mut room))
+                left = room.left
+                if s.place.number == 0 { let _ = s.old.clients.remove(id) }
+            }
+            _ => {
+                let room = Room { left, items: NO_LIMIT }
+                let .Some(run) = s.place.take_run(base, s.old, mut room, mut writers) else {
+                    is_full = true
+                    continue
+                }
+                left = room.left
+                part.runs.push(move run)
+                if !s.place.is_cut { s.old.drop_run(s.place.run) }
+            }
+        }
+        is_empty = false
+    }
+    part.more = is_full
+    part.writers = writers.to_schema()
+    s.next += 1
+    part
+}
+
+/// Whether a list has every author once, and every number on the list in the order of the first use.
+@derive(Copy)
+struct Use { authors: u32, used: u32 }
+
+priv fn Use.is_right(mut u: Use, place: u32) -> bool {
+    if place == u.used + 1 && place <= u.authors {
+        u.used = place
+        return true
+    }
+    place >= 1 && place <= u.used
+}
+
+priv fn has_right_writers(part: schema.v1.SnapshotPart) -> bool {
+    let listing = core.writers.Listing.new()
+    let u = Use { authors: part.writers.len().to_u32(), used: 0 }
+    for index in 0..part.writers.len() {
+        let author = core.writers.Writer.from_schema(part.writers[index])
+        if listing.place_of(author) != index.to_u32() + 1 { return false }
+    }
+    for object in part.objects {
+        for field in object.fields { if !u.is_right(field.writer) { return false } }
+    }
+    for run in part.runs {
+        if !u.is_right(run.author) { return false }
+        for field in run.earlier {
+            if field.value is .None {
+                if field.writer != 0 { return false }
+                continue
+            }
+            if !u.is_right(field.writer) { return false }
+        }
+    }
+    u.used == u.authors
+}
+
+/// Nothing means that this is no part, or one that this core cannot read.
+pub fn read_part(bytes: Vec<u8>) -> Option<schema.v1.SnapshotPart> {
+    let count = bytes.len()
+    let part = try { schema.v1.SnapshotPart.decode(bytes[0..count])? } catch {
+        schema.wire.ReadRefused { .. } => return .None
+    }
+    if part.format != FORMAT || part.has_unknown() || !has_right_writers(part) { return .None }
+    let items = part.objects.len() + part.deleted_ids.len() + part.clients.len() + part.runs.len()
+    if items == 0 && (part.number != 0 || part.more) { return .None }
+    for client in part.clients { if client.saved.len() == 0 { return .None } }
+    .Some(move part)
+}
+
+/// What the snapshot of this copy has next, with as many items as the other part. Nothing means that it
+/// cannot be the same.
+priv fn Place.mirror(mut p: Place, base: core.state.State, old: Old, other: schema.v1.SnapshotPart) -> Option<schema.v1.SnapshotPart> {
+    let part = empty_part(old.position, other.number)
+    let writers = core.writers.Listing.new()
+    for _ in other.objects {
+        if !p.seek(base, old) || p.stage != .Objects { return .None }
+        let id = p.first()
+        let .Some(object) = old.object(base, id) else { return .None }
+        part.objects.push(object.to_part(mut writers))
+        p.pass()
+    }
+    for _ in other.deleted_ids {
+        if !p.seek(base, old) || p.stage != .Deleted { return .None }
+        part.deleted_ids.push(p.first())
+        p.pass()
+    }
+    for client in other.clients {
+        if !p.seek(base, old) || p.stage != .Clients || is_inside(p, part) { return .None }
+        let room = Room { left: NO_LIMIT, items: client.saved.len() }
+        part.clients.push(p.take_client(base, old, mut room))
+    }
+    for run in other.runs {
+        if !p.seek(base, old) || p.stage != .Runs { return .None }
+        if p.is_cut && (part.runs.len() > 0 || run.earlier.len() == 0) { return .None }
+        let room = Room { left: NO_LIMIT, items: run.earlier.len() }
+        let .Some(mine) = p.take_run(base, old, mut room, mut writers) else { return .None }
+        part.runs.push(move mine)
+    }
+    part.more = p.seek(base, old)
+    part.writers = writers.to_schema()
+    .Some(move part)
+}
+
+/// Whether a client was cut in this part already.
+priv fn is_inside(p: Place, part: schema.v1.SnapshotPart) -> bool { p.number != 0 && part.clients.len() > 0 }
+
+/// Whether the part has what comes next in the snapshot of this copy.
+pub fn Place.is_equal(mut p: Place, base: core.state.State, part: schema.v1.SnapshotPart) -> bool {
+    if part.position != base.head { return false }
+    let old = Old.new(base.head)
+    let .Some(mine) = p.mirror(base, old, part) else { return false }
+    let own = try { schema.v1.SnapshotPart.encode(mine)? } catch {
+        schema.wire.WriteRefused { .. } => return false
+    }
+    let other = try { schema.v1.SnapshotPart.encode(part)? } catch {
+        schema.wire.WriteRefused { .. } => return false
+    }
+    own == other
+}

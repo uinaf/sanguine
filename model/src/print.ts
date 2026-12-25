@@ -2,7 +2,7 @@ import type { Failure } from "./failure.ts";
 import type { Question } from "./host.ts";
 import { lastNumber, RunEnd } from "./messages.ts";
 import type { Change, Edit, Field, Proposal, Sender, Value } from "./messages.ts";
-import type { Op, Target } from "./run.ts";
+import type { Op, Target, Wrong } from "./run.ts";
 import { isBytes } from "./values.ts";
 import type { Part } from "./values.ts";
 
@@ -51,11 +51,48 @@ export const printOp = (op: Op): string => {
       return `read a page of ${printTarget(op.copy)} out of turn: ${op.turn}`;
     case "interrupt":
       return `between two pages of ${printTarget(op.copy)}, ${printOp(op.by)}`;
+    case "late_part":
+      return "the first part of a snapshot, for a core that is open already";
+    case "part":
+      return {
+        start: "begin a snapshot",
+        next: "the next part of the snapshot",
+        rest: "all other parts of the snapshot",
+        skipped: "a part of the snapshot out of turn",
+        stopped: "stop the snapshot",
+      }[op.turn];
+    case "open": {
+      const wrong = op.misfit === "none" ? "" : `, first from a wrong one: ${op.misfit}`;
+      const cut = op.cut ? `, cut: ${op.cut}` : "";
+      const last = op.after === 0 ? "" : `, and loads the last ${op.after} entries`;
+
+      return `new core opens from a snapshot${wrong}${cut}${last}${op.landed ? ", with the last group" : ""}`;
+    }
+
+    case "check":
+      return `${op.by === "replay" ? "a core with the log" : "the core itself"} compares a snapshot${printWrong(op.wrong)}`;
     case "changes": {
       const lost = op.isLost ? ". The answer gets lost" : "";
 
       return `read what changed after ${printNumber(op.after)}${lost}`;
     }
+  }
+};
+
+const printWrong = (wrong: Wrong): string => {
+  switch (wrong.tag) {
+    case "nothing":
+      return "";
+    case "cut":
+      return `, cut: ${wrong.cut}`;
+    case "misfit":
+      return ` with a mistake: ${wrong.misfit}`;
+    case "other":
+      return ` with one other thing: ${wrong.at}`;
+    case "behind":
+      return ", without the last entry";
+    case "turn":
+      return `, out of turn: ${wrong.turn}`;
   }
 };
 

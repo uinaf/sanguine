@@ -78,8 +78,30 @@ message ReadChanges {
   uint32 page = 2;
 }
 
+// Asks for one part of a snapshot. Part 0 begins one of the confirmed copy as it is now. Then the host
+// asks for the next number while a part says more. Other inputs can come in between, and the snapshot
+// does not change. Any other number is the fault READ_INTERRUPTED and ends the snapshot.
+message ReadSnapshot {
+  uint32 part = 1;
+}
+
+// The host needs no more parts. The core lets go of what it kept for them.
+message StopSnapshot {}
+
+// Opens a new core from a snapshot, part by part. Until the last part fits, every other input is the
+// fault OPENING.
+message LoadPart {
+  bytes part = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 262144, encodes: "sanguine.v1.SnapshotPart"}];
+}
+
+// Compares one part of a snapshot with the confirmed copy. It shares one reading with Read and
+// ReadChanges.
+message ComparePart {
+  bytes part = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 262144, encodes: "sanguine.v1.SnapshotPart"}];
+}
+
 // The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
-// is refused alone, and the encoded entries.
+// is refused alone, and the encoded entries and parts.
 //
 // Its items are the proposals and everything that counts for the edits in them, or the entries to
 // load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
@@ -100,6 +122,10 @@ message CoreInput {
     ShowOpenEdits preview = 5;
     Read read = 6;
     ReadChanges changes = 7;
+    ReadSnapshot snapshot = 8;
+    StopSnapshot stop_snapshot = 9;
+    LoadPart load_part = 10;
+    ComparePart compare_part = 11;
   }
 }
 
@@ -115,8 +141,13 @@ enum Fault {
   FAULT_WRONG_HEAD = 5;
   // The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry.
   FAULT_UNREADABLE = 6;
-  // The page does not follow the last one. See Read and ReadChanges.
+  // The page or part does not follow the last one. See Read, ReadChanges, ReadSnapshot and ComparePart.
   FAULT_READ_INTERRUPTED = 7;
+  // A part that cannot be read, has another format or something unknown, or does not fit the parts
+  // before it.
+  FAULT_BAD_PART = 8;
+  // The core has got a part of a snapshot, and not yet all of them.
+  FAULT_OPENING = 9;
 }
 
 // The core did what the input asked and has nothing to say, also after a Decide without proposals.
@@ -212,6 +243,20 @@ message Changes {
   repeated sanguine.v1.Author writers = 6 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
+message Part {
+  bytes part = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 262144, encodes: "sanguine.v1.SnapshotPart"}];
+  // The same as in the part, so that the host never has to read it.
+  bool more = 2;
+}
+
+message Compared {
+  // False when anything in this part is different, or missing before it.
+  bool equal = 1;
+  // The same as in the part, also when it is not equal. Without it, a host cannot see that the last
+  // parts are missing, because all parts before them are equal.
+  bool more = 2;
+}
+
 message CoreOutput {
   option (sanguine.limits.message) = {root: true, max_bytes: 301989888, max_depth: 8};
   oneof kind {
@@ -223,5 +268,7 @@ message CoreOutput {
     Fault fault = 6 [(sanguine.limits.field) = {min: 1}];
     Known known = 7;
     Changes changes = 8;
+    Part part = 9;
+    Compared compared = 10;
   }
 }

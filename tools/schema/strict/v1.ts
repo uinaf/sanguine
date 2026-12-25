@@ -256,6 +256,73 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [2, {"name":"entries","wire":2,"many":true,"message":"Entry"}],
     ]),
   }],
+  ["SnapshotField", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"name","wire":2}],
+      [2, {"name":"value","wire":2,"message":"Value"}],
+      [3, {"name":"writer","wire":0}],
+      [4, {"name":"position","wire":0}],
+    ]),
+  }],
+  ["SnapshotObject", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"id","wire":2}],
+      [2, {"name":"type","wire":2}],
+      [3, {"name":"fields","wire":2,"many":true,"message":"SnapshotField"}],
+      [4, {"name":"gonePosition","wire":0}],
+    ]),
+  }],
+  ["SavedNumber", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"number","wire":0}],
+      [2, {"name":"digest","wire":2}],
+      [3, {"name":"position","wire":0}],
+    ]),
+  }],
+  ["SnapshotClient", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"clientId","wire":2}],
+      [2, {"name":"floor","wire":0}],
+      [3, {"name":"saved","wire":2,"many":true,"message":"SavedNumber"}],
+    ]),
+  }],
+  ["EarlierField", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"objectId","wire":2}],
+      [2, {"name":"name","wire":2}],
+      [3, {"name":"value","wire":2,"message":"Value"}],
+      [4, {"name":"writer","wire":0}],
+    ]),
+  }],
+  ["SnapshotRun", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"author","wire":0}],
+      [2, {"name":"stage","wire":0,"values":[0,1,2,3]}],
+      [3, {"name":"undoneAt","wire":0}],
+      [4, {"name":"hasObjects","wire":0}],
+      [5, {"name":"earlier","wire":2,"many":true,"message":"EarlierField"}],
+    ]),
+  }],
+  ["SnapshotPart", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"format","wire":0}],
+      [2, {"name":"position","wire":0}],
+      [3, {"name":"number","wire":0}],
+      [4, {"name":"more","wire":0}],
+      [5, {"name":"writers","wire":2,"many":true,"message":"Author"}],
+      [6, {"name":"objects","wire":2,"many":true,"message":"SnapshotObject"}],
+      [7, {"name":"deletedIds","wire":2,"many":true}],
+      [8, {"name":"clients","wire":2,"many":true,"message":"SnapshotClient"}],
+      [9, {"name":"runs","wire":2,"many":true,"message":"SnapshotRun"}],
+    ]),
+  }],
   ["Saved", {
     kinds: [],
     fields: new Map([
@@ -374,7 +441,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   }],
 ]);
 
-export type Root = "Edit" | "EditContent" | "Entry" | "ClientMessage" | "ServerMessage";
+export type Root = "Edit" | "EditContent" | "Entry" | "SnapshotPart" | "ClientMessage" | "ServerMessage";
 
 /** Every field, kind and enum value in these bytes that the schema does not have. Only for tests. */
 export const findUnknown = (root: Root, bytes: Uint8Array): ReadonlyArray<Unknown> =>
