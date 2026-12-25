@@ -117,8 +117,8 @@ export function watchOwners(
       return entry.ok && hex(entry.value.digest) === edit.digest;
     });
 
-  const isFailed = ({ attempts }: Open): boolean =>
-    attempts.every(({ heard }) => heard === "failed");
+  const isTurnedDown = ({ attempts, isTooLarge }: Open): boolean =>
+    isTooLarge && attempts.every(({ heard }) => heard === "failed");
 
   function lieAboutJournal(
     { claim, tries }: Owner,
@@ -127,7 +127,7 @@ export function watchOwners(
   ): string | undefined {
     const last = triesOf.get(edit.digest);
 
-    if (last !== undefined && last.batch.fence > claim.fence && !isFailed(last)) {
+    if (last !== undefined && last.batch.fence > claim.fence && !isTurnedDown(last)) {
       return "the batch of a newer server can still be stored";
     }
 
@@ -138,7 +138,7 @@ export function watchOwners(
       return "it was in no batch";
     }
 
-    if (!isFailed(mine)) {
+    if (!isTurnedDown(mine)) {
       return "its batch can still be stored";
     }
 
@@ -538,11 +538,11 @@ export function watchOwners(
         );
         open.attempts.push(attempt);
       } else {
-        const heard = new Set(open?.attempts.map((each) => each.heard));
+        const isStored = open?.attempts.some(({ heard }) => heard === "stored") === true;
 
         expect(!batches.has(batch.batchId), `${server} uses ${batch.batchId} for a new batch (J2)`);
         expect(
-          open === undefined || heard.has("stored") || (heard.size === 1 && heard.has("failed")),
+          open === undefined || isStored || isTurnedDown(open),
           `${server} sends ${batch.batchId} while nobody knows about ${open?.batch.batchId} (J1)`,
         );
         batches.add(batch.batchId);

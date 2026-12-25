@@ -2,14 +2,14 @@ Break: The room asks about its claim once, and then waits for ever
 Promise: every-edit-ends
 Rule: J8, E5
 Test: packages/room/test/refusals.test.ts > the room asks again until the journal answers, and says refused once
-Expected: assertion 2, [ 100, ]
+Expected: assertion 2, [ "asks again in 100 ms", ]
 Got: []
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -83,7 +83,9 @@ export async function stillOwns(
+@@ -93,7 +93,9 @@ export async function stillOwns(
    for (let attempt = 1; !stopped.aborted; attempt += 1) {
-     const answer = await answerTo(() => journal.renew(owner), clock);
+     const answer = await answerTo(() => journal.renew(owner), clock, stopped);
  
 -    if (answer !== undefined) {
 +    if (answer === undefined) {

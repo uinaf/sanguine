@@ -7,7 +7,7 @@ Got: 65535
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -51,7 +51,7 @@ pub fn value_from(value: schema.v1.Value) -> Value {
+@@ -71,7 +71,7 @@ pub fn value_from(value: schema.v1.Value) -> Value {
          .Flag(flag) => .Flag(flag)
          .Whole(whole) => .Whole(whole)
          .Text(text) => .Text(text.clone())

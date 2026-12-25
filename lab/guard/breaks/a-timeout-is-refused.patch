@@ -7,15 +7,13 @@ Got: only heard: welcome ann as A at 0, A1 refused tooLarge
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -47,7 +47,10 @@ export async function store(
-   onState("waiting");
+@@ -56,7 +56,8 @@ export async function store(
  
    for (let attempt = 1; !stopped.aborted; attempt += 1) {
--    const answer = (await answerTo(() => journal.commit(batch), clock)) ?? { tag: "unknown" };
-+    const answer = (await answerTo(() => journal.commit(batch), clock)) ?? {
-+        tag: "failed",
-+        reason: "too_large",
-+      };
+     const answer = (await answerTo(() => journal.commit(batch), clock, stopped)) ?? {
+-      tag: "unknown",
++      tag: "failed",
++      reason: "too_large",
+     };
  
      switch (answer.tag) {
-       case "stored":

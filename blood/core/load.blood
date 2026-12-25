@@ -9,7 +9,7 @@ priv fn fits(ok: bool) fails { BadEntry } {
 }
 
 /// Makes a stored change again and compares what it replaced with what the log says.
-priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.State, author: str, stored: schema.v1.StoredChange) fails { core.document.Refusal, BadEntry } {
+priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, author: str, stored: schema.v1.StoredChange) fails { core.document.Refusal, BadEntry } {
     match stored.kind {
         .Created(create) => d.create(base.document, top.document, author, create)?
         .FieldSet(set) => {
@@ -32,7 +32,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
     }
 }
 
-pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>) fails { BadEntry } {
+pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) fails { BadEntry } {
     let entry = try { schema.v1.Entry.decode(bytes)? } catch {
         schema.wire.ReadRefused { .. } => fail BadEntry {}
     }
@@ -47,7 +47,7 @@ pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>) 
         }
     }
     fits(!d.is_too_large())?
-    top.document.absorb(move d.document)
+    top.document.absorb(move d.layer)
     top.head += 1
     let digest = core.state.digest_from(entry.digest)
     let saved = core.state.Settled { digest, outcome: .Saved(top.head) }

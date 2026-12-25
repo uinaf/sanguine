@@ -94,7 +94,11 @@ test.each(refused)(
     ann.edit(editFor(reason));
     await hears(ann, `A1 refused ${reason}`);
     await here.journal.claim("canvas");
+
+    const asked = here.questions();
+
     ann.edit(editFor(reason));
+    await becomes(() => here.questions() - asked, 1);
     await hears(ann, "reconnect");
     expect(ann.heard).toEqual(["welcome ann as A at 0", `A1 refused ${reason}`, "reconnect"]);
     expect(ann.connection()).toBe("closed");
@@ -115,7 +119,10 @@ test("the room asks again until the journal answers, and says refused once", asy
   ann.edit(wrong);
   await pauses(here, ann);
   here.clock.pass(patience.answerMs);
-  await becomes(() => here.clock.sleeping(), [patience.betweenMs]);
+  await becomes(
+    () => [...refusalsIn(ann), ...here.clock.sleeping().map((ms) => `asks again in ${ms} ms`)],
+    [`asks again in ${patience.betweenMs} ms`],
+  );
   await passUntil(here, ann, "A1 refused objectMissing");
   expect(ann.heard).toEqual(["welcome ann as A at 0", "A1 refused objectMissing"]);
   expect(here.questions()).toBe(12);
@@ -134,6 +141,22 @@ test("a server that closes asks no more", async () => {
   expect(here.clock.sleeping()).toEqual([]);
   expect(here.questions()).toBe(1);
   expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
+});
+
+test.each<[string, typeof card]>([
+  ["a batch", card],
+  ["a question", wrong],
+])("a server that closes does not wait for the answer to %s", async (_, sent) => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  here.answer(() => new Promise(() => {}));
+  here.confirm(() => new Promise(() => {}));
+  ann.edit(sent);
+  await pauses(here, ann);
+  expect(here.clock.sleeping(), "the longest wait for an answer").toEqual([patience.answerMs]);
+  here.rooms.close();
+  await becomes(here.clock.sleeping, []);
 });
 
 test("one question is enough for all refusals that wait, also in several groups", async () => {

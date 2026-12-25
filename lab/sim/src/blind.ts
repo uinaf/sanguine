@@ -22,10 +22,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "no story saves an artifact"],
   ),
-  "a-refusal-goes-to-a-later-connection": [
-    "another promise",
-    "the same code sends saved, and then a page hears of an edit that another page sent",
-  ],
   ...all(
     [
       ...["a-repeated-refusal-leaves-at-once", "a-refusal-for-its-size-leaves-at-once"],
@@ -159,11 +155,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["a-long-log-is-one-message", "a-log-loads-in-large-pieces"],
     ["not seen", "no input", "no story has a log of more than 64 KiB"],
   ),
-  "a-long-text-loses-its-end": [
-    "not seen",
-    "no input",
-    "every text of a story is short and in ASCII (#227)",
-  ],
   ...all(
     ["a-silent-storage-is-waited-for"],
     ["not seen", "no input", "the IndexedDB of a story always answers"],
@@ -263,7 +254,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["the-room-does-not-count-bytes", "only-the-first-part-of-a-log-is-loaded"],
       ...["a-group-is-as-large-as-one-message", "the-fields-of-a-new-object-do-not-count"],
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
-      "a-page-repeats-the-last-deleted-id",
+      ...["a-page-repeats-the-last-deleted-id", "a-text-at-the-limit-has-no-limit"],
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -365,7 +356,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "the room sends the same batch again, and the journal knows it"],
   ),
   ...all(
-    ["a-room-that-ended-waits-on"],
+    ["a-room-that-ended-waits-on", "a-stopped-room-waits-for-an-answer"],
     ["not seen", "no check", "the ended room sleeps to the end of its wait and then saves nothing"],
   ),
   ...all(
@@ -583,6 +574,28 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no effect", "no page asks yet for only what changed"],
   ),
+  ...all(
+    [
+      ...["a-grown-text-loses-its-length", "an-empty-text-becomes-nothing"],
+      ...["a-missing-value-becomes-an-empty-text", "a-negative-number-moves-up"],
+    ],
+    ["not seen", "no input", "a story writes only short texts, none of them empty"],
+  ),
+  "an-edit-forgets-what-it-made": [
+    "not seen",
+    "no input",
+    "a story never creates one card twice in one edit",
+  ],
+  "an-id-is-read-as-a-web-address": [
+    "not seen",
+    "no effect",
+    "it only makes the core larger. No id in a story is a web address",
+  ],
+  "an-edit-sees-the-card-before-its-group": [
+    "not seen",
+    "no input",
+    "no refused edit of a story changes a saved object before the change that is refused",
+  ],
   "a-preview-knows-its-own-edits": [
     "not seen",
     "no effect",

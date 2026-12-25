@@ -8,13 +8,13 @@ Got: decided.objects[0].fields[0].writer.id "Ann"
 diff --git a/blood/core/document.blood b/blood/core/document.blood
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -187,7 +187,8 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
-     let (found, at) = object.find(name)
+@@ -244,7 +244,8 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str,
+     let by = object.place_of(author)
      let replaced = if found {
          let old = std.mem.replace(mut object.fields[at].value, move value)
--        let writer = std.mem.replace(mut object.fields[at].writer, author.clone())
+-        let writer = std.mem.replace(mut object.fields[at].writer, by)
 +        let same = old == object.fields[at].value
-+        let writer = if same { object.fields[at].writer.clone() } else { std.mem.replace(mut object.fields[at].writer, author.clone()) }
-         Replaced { value: move old, writer: .Some(move writer) }
++        let writer = if same { object.fields[at].writer.clone() } else { std.mem.replace(mut object.fields[at].writer, by) }
+         Replaced { value: move old, writer: .Some(object.writers[writer].clone()) }
      } else {
-         let field = WrittenField { name: name.clone(), value: move value, writer: author.clone() }
+         let field = WrittenField { name: name.clone(), value: move value, writer: by }

@@ -11,17 +11,25 @@ export type Outcome = { tag: "stored"; head: number } | { tag: "stepped down" | 
 async function answerTo<Answer>(
   call: () => Promise<Answer>,
   clock: Clock,
+  stopped: AbortSignal,
 ): Promise<Answer | undefined> {
-  const answered = new AbortController();
+  const over = new AbortController();
+
+  const end = () => {
+    over.abort();
+  };
 
   const late = async (): Promise<undefined> => {
-    await clock.sleep(patience.answerMs, answered.signal);
+    await clock.sleep(patience.answerMs, over.signal);
   };
+
+  stopped.addEventListener("abort", end, { once: true });
 
   try {
     return await Promise.race([call().catch(() => undefined), late()]);
   } finally {
-    answered.abort();
+    stopped.removeEventListener("abort", end);
+    end();
   }
 }
 
@@ -47,7 +55,9 @@ export async function store(
   onState("waiting");
 
   for (let attempt = 1; !stopped.aborted; attempt += 1) {
-    const answer = (await answerTo(() => journal.commit(batch), clock)) ?? { tag: "unknown" };
+    const answer = (await answerTo(() => journal.commit(batch), clock, stopped)) ?? {
+      tag: "unknown",
+    };
 
     switch (answer.tag) {
       case "stored":
@@ -81,7 +91,7 @@ export async function stillOwns(
   stopped: AbortSignal,
 ): Promise<boolean> {
   for (let attempt = 1; !stopped.aborted; attempt += 1) {
-    const answer = await answerTo(() => journal.renew(owner), clock);
+    const answer = await answerTo(() => journal.renew(owner), clock, stopped);
 
     if (answer !== undefined) {
       return answer === "held" && !stopped.aborted;
