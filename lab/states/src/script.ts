@@ -1,12 +1,26 @@
 import {
+  type AnswerOutcome,
   type ClientMessageKind,
   encodeServerMessage,
+  type Entry,
   ReconnectReason,
   RefusalReason,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
-import { bytesOf, created, entry } from "../../../packages/core/test/words.ts";
+import {
+  bytesOf,
+  created,
+  deleted,
+  ended,
+  entry,
+  fieldSet,
+  goneLine,
+  line as undoneLine,
+  object,
+  started,
+  undone,
+} from "../../../packages/core/test/words.ts";
 
 export type Line = {
   readonly tell: (kind: ServerMessageKind) => void;
@@ -21,7 +35,12 @@ export type Script = (message: ClientMessageKind, line: Line, connection: number
 /** Whether the server takes the connection with this number at all. */
 export type Door = (connection: number) => boolean;
 
-export type Server = { readonly door?: Door; readonly script: Script };
+export type Server = {
+  readonly door?: Door;
+  readonly script: Script;
+  /** What it says about its agent. Without it, it has none. */
+  readonly agent?: { readonly isWorking: boolean };
+};
 
 export function encode(kind: ServerMessageKind): Uint8Array {
   const message = encodeServerMessage({ kind });
@@ -48,20 +67,35 @@ const cards = titles.map((title, index) =>
   ),
 );
 
+const run = cards.length + 1;
+export const planner = `Planner ${run}/you`;
+
+/** The planner has moved two of the three cards that it wanted to move. */
+export const openRun = [
+  ...cards,
+  bytesOf(started("P1/p", planner, "Move every task one week later", 3)),
+  bytesOf(
+    entry("P2/p", planner, [
+      fieldSet("card-1", "week", 11, 10, "you"),
+      fieldSet("card-2", "week", 11, 10, "you"),
+    ]),
+  ),
+];
+
 const stranger = bytesOf(entry("S4/s", "you", [created("stranger", { title: "No week" }, "task")]));
 
-const welcome = (position: number): ServerMessageKind => ({
+const welcome = (position: number, clientId = "", historyId = "history"): ServerMessageKind => ({
   case: "welcome",
-  value: { you: { id: "you" }, clientId: "page", historyId: "history", position },
+  value: { you: { id: "you" }, clientId: clientId || "page", historyId, position },
 });
 
-const refuse = (editNumber: number, reason: RefusalReason): ServerMessageKind => ({
+const answer = (editNumber: number, outcome: AnswerOutcome): ServerMessageKind => ({
   case: "answer",
-  value: {
-    ...{ clientId: "page", editNumber },
-    outcome: { case: "refused", value: { reason } },
-  },
+  value: { clientId: "page", editNumber, outcome },
 });
+
+const refuse = (editNumber: number, reason: RefusalReason): ServerMessageKind =>
+  answer(editNumber, { case: "refused", value: { reason } });
 
 type OnEdit = (editNumber: number, line: Line) => void;
 
@@ -69,7 +103,7 @@ const serves =
   (log: ReadonlyArray<Uint8Array>, onEdit: OnEdit = () => {}): Script =>
   (message, line) => {
     if (message.case === "hello") {
-      line.tell(welcome(log.length));
+      line.tell(welcome(log.length, message.value.clientId));
 
       if (log.length > 0 && message.value.position === 0) {
         line.tell({ case: "entries", value: { after: 0, entries: [...log] } });
@@ -89,8 +123,8 @@ const turnsAway =
     }
   };
 
-const thenLoses = (next: Script): Script => {
-  const first = serves(cards);
+const thenLoses = (next: Script, log: ReadonlyArray<Uint8Array> = cards): Script => {
+  const first = serves(log);
 
   return (message, line, connection) => {
     if (connection > 1) {
@@ -137,4 +171,79 @@ export const servers = {
       line.repeat({ case: "later", value: { editNumber: number } });
     }),
   },
+  /** Its connection ends, and the canvas comes back from an older copy. */
+  restored: {
+    door: (connection) => connection !== 2,
+    script: thenLoses((message, line) => {
+      if (message.case === "hello") {
+        line.tell(welcome(openRun.length, "", "restored"));
+        line.tell({ case: "entries", value: { after: 0, entries: [...openRun] } });
+      }
+    }, openRun),
+  },
+  forgets: {
+    script: serves(cards, (number, line) => {
+      line.tell(answer(number, { case: "forgotten", value: {} }));
+    }),
+  },
+  agent: { script: serves(cards), agent: { isWorking: false } },
+  agentAtWork: { script: serves(openRun), agent: { isWorking: true } },
+  run: { script: serves(openRun) },
+  agentThenLoses: {
+    door: (connection) => connection === 1,
+    script: thenLoses(() => {}),
+    agent: { isWorking: false },
+  },
+  runThenLoses: { door: (connection) => connection === 1, script: thenLoses(() => {}, openRun) },
 } satisfies Record<string, Server>;
+
+/** It refuses the first edit of a page, and is silent after that. */
+export const refuses = (reason: RefusalReason, log: ReadonlyArray<Uint8Array> = cards): Server => ({
+  script: serves(log, (number, line) => {
+    if (number === 1) {
+      line.tell(refuse(number, reason));
+    }
+  }),
+});
+
+/** The page has the run first, and hears these entries a moment later. */
+export const thenHears = (...news: ReadonlyArray<Entry>): Server => {
+  const first = serves(openRun);
+
+  return {
+    script: (message, line, connection) => {
+      first(message, line, connection);
+
+      if (message.case === "hello" && message.value.position === 0) {
+        setTimeout(() => {
+          line.tell({
+            case: "entries",
+            value: { after: openRun.length, entries: news.map(bytesOf) },
+          });
+        }, 300);
+      }
+    },
+  };
+};
+
+export const ends = (by: string, reason: "finished" | "stopped" | "failed"): Entry =>
+  ended("E1/e", by, run, reason);
+
+export const bensWeek = entry("B1/b", "Ben", [fieldSet("card-2", "week", 20, 11, planner)]);
+
+export const bensRemoval = entry("B2/b", "Ben", [
+  deleted(object("card-1", { title: ["Choose the date", "you"], week: [11, planner] }, "task")),
+]);
+
+const back = undoneLine("card-1", { week: [11, 10, "you"] });
+
+export const undoneBy = (who: string): Entry =>
+  undone("E1/e", who, run, back, undoneLine("card-2", { week: [11, 10, "you"] }));
+
+export const undoneInPart = undone(
+  "E1/e",
+  "you",
+  run,
+  goneLine("card-1"),
+  undoneLine("card-2", {}, { week: "Ben" }),
+);

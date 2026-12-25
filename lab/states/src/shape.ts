@@ -4,9 +4,11 @@ export const wirePath = "/states/wire/";
 export const listPath = "/states/list";
 
 const Setup = object({
-  device: optional(picklist(["refuses", "full", "unreadable"])),
+  device: optional(
+    picklist(["refuses", "full", "tiny", "unreadable", "change", "stop", "undo", "others"]),
+  ),
   isWithoutCore: optional(picklist(["yes"])),
-  change: optional(picklist(["move", "flood"])),
+  change: optional(picklist(["move", "flood", "wrong", "stop", "undo"])),
   changesOnce: optional(nullable(string())),
 });
 

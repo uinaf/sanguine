@@ -12,6 +12,8 @@ import { type List, listPath, wirePath } from "./shape.ts";
 import { type State, states } from "./states.ts";
 
 const repeatMs = 2000;
+const agentsPath = "/sanguine/agents";
+const planner = { name: "Planner", task: "Move every task one week later" };
 const root = join(import.meta.dirname, "../../..");
 
 const proofOf = ({ proof }: State): string =>
@@ -30,6 +32,9 @@ function findState(url: string): { state: State; visit: string } | undefined {
   return state === undefined ? undefined : { state, visit };
 }
 
+const findByPage = (page = "http://localhost"): State | undefined =>
+  states.find(({ name }) => name === new URL(page).searchParams.get("state"));
+
 export async function startStates(port: number): Promise<AsyncDisposable & { url: string }> {
   const vite = await createServer({
     ...{ root, configFile: false, appType: "mpa", logLevel: "error" },
@@ -46,8 +51,13 @@ export async function startStates(port: number): Promise<AsyncDisposable & { url
 
     if (pathname === listPath) {
       response.setHeader("content-type", "application/json").end(JSON.stringify(list()));
-    } else if (pathname === "/sanguine/agents") {
-      response.setHeader("content-type", "application/json").end("[]");
+    } else if (pathname === agentsPath) {
+      const agent = findByPage(request.headers.referer)?.server.agent;
+      const known = agent === undefined ? [] : [{ canvas: "street-party", ...planner, ...agent }];
+
+      response.setHeader("content-type", "application/json").end(JSON.stringify(known));
+    } else if (pathname === `${agentsPath}/${planner.name}`) {
+      response.writeHead(409).end(`${planner.name} still works.`);
     } else {
       request.url = pathname === "/" ? "/lab/states/index.html" : (request.url ?? "/");
       vite.middlewares(request, response);
