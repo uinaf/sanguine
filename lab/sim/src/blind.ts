@@ -478,6 +478,43 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "no story damages the file"],
   ),
+  ...all(
+    [
+      ...["a-cancelled-wait-is-stored", "a-claim-on-postgres-names-an-old-head"],
+      ...["a-commit-on-postgres-checks-without-a-lock", "a-lost-connection-is-a-failure"],
+      ...["a-copy-that-need-not-confirm-is-not-named", "one-of-two-copies-is-enough"],
+      ...["a-read-on-postgres-sees-two-moments", "a-restored-postgres-hides-its-past"],
+      ...["a-search-on-postgres-hides-the-start", "an-ended-connection-is-a-failure"],
+      ...["postgres-may-answer-from-old-rows", "postgres-may-be-late"],
+      "a-refused-database-keeps-the-tables",
+      ...["a-copy-of-postgres-answers", "a-commit-on-postgres-trusts-the-opening"],
+      ...["a-read-on-postgres-has-no-order", "a-read-on-postgres-never-stops"],
+      ...["postgres-may-never-flush", "two-servers-open-a-new-postgres-at-once"],
+      "a-report-hides-a-refusal",
+      ...[
+        "a-renewal-on-postgres-only-reads",
+        "a-repeated-batch-on-postgres-is-stored-without-a-lock",
+      ],
+    ],
+    ["not seen", "no input", "every story keeps its canvas in SQLite"],
+  ),
+  ...all(
+    ["a-search-hides-where-the-log-begins", "a-search-names-a-later-start"],
+    ["not seen", "no effect", "no room asks the journal for an edit yet (#39)"],
+  ),
+  ...all(
+    [
+      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero", "a-strange-name-is-refused"],
+      ...["small-and-large-letters-are-one-canvas", "two-forms-of-a-letter-are-one-canvas"],
+      ...["two-odd-names-are-one-canvas", "a-new-history-may-have-any-name"],
+    ],
+    ["not seen", "no input", "a story has one canvas, and its names are short and plain"],
+  ),
+  "a-restored-canvas-hides-its-past": [
+    "not seen",
+    "no input",
+    "nothing restores a canvas yet (E11)",
+  ],
   "a-file-from-an-older-version-is-changed": [
     "not seen",
     "no input",

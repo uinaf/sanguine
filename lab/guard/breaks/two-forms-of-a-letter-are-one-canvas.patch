@@ -1,0 +1,18 @@
+Break: The journal writes a name in one form, so two canvases become one
+Promise: same-canvas
+Rule: rules 1
+Test: packages/journal/test/sqlite.test.ts > a strange name is a name, and each one stays its own
+Expected: assertion 14, held
+Got: lost
+
+--- a/packages/journal/src/names.ts
++++ b/packages/journal/src/names.ts
+@@ -35,7 +35,7 @@
+   const journal = open(() => requireName(newHistory()));
+ 
+   return {
+-    claim: async (canvas) => journal.claim(requireName(canvas)),
++    claim: async (canvas) => journal.claim(requireName(canvas).normalize()),
+     commit: async (batch) => {
+       requirePlace(batch);
+       requireName(batch.batchId);

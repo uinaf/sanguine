@@ -135,7 +135,9 @@ function readLog(file: string): InferOutput<typeof Rows> {
     return parse(
       Rows,
       database
-        .prepare("SELECT position, entry FROM entry WHERE canvas = ? ORDER BY position")
+        .prepare(
+          "SELECT position, entry FROM entry WHERE canvas = ? AND log = '' ORDER BY position",
+        )
         .all(lab.canvas),
     );
   } finally {
