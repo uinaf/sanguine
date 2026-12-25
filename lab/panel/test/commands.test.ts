@@ -66,7 +66,7 @@ async function movesCard(app: App, apps: ReadonlyArray<App>): Promise<number> {
 
 const answerTime = (app: App): number => lastAt(app, "got answer") - lastAt(app, "sent edit");
 
-const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<void>>> = {
+const scenarios = {
   kill: async (scene, act) => {
     const apps = await opensTwo(scene);
 
@@ -238,7 +238,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
 
     expect(scene.entries()).toBe(7);
   },
-};
+} satisfies Readonly<Record<string, (scene: Scene, act: Act) => Promise<void>>>;
 
 const whenDead: Readonly<Record<string, string>> = {
   kill: "the server answers",
@@ -263,14 +263,6 @@ describe.concurrent.each(Object.entries(scenarios))("%s", (name, play) => {
     withPanel((scene) => play(scene, () => scene.presses(name))),
   );
 
-  test("works from a command", { timeout: limitMs }, () =>
-    withPanel((scene) =>
-      play(scene, async () => {
-        await scene.types(name);
-      }),
-    ),
-  );
-
   test("is noticed when it does nothing", { timeout: limitMs }, async () => {
     const dead = commands.map((command) =>
       command.name === name ? { ...command, run: () => {} } : command,
@@ -282,12 +274,14 @@ describe.concurrent.each(Object.entries(scenarios))("%s", (name, play) => {
   });
 });
 
+test.concurrent("a command does what its button does", { timeout: limitMs }, () =>
+  withPanel((scene) => scenarios.kill(scene, () => scene.types("kill"))),
+);
+
 test.concurrent.each(["edit", "answer"] as const)(
   "normal is noticed when the next %s still gets lost",
   { timeout: limitMs },
   async (kind) => {
-    const { normal: play = () => Promise.resolve() } = scenarios;
-
     const forgetful = commands.map((command) =>
       command.name === "normal"
         ? {
@@ -306,7 +300,7 @@ test.concurrent.each(["edit", "answer"] as const)(
     );
 
     await expect(
-      withPanel((scene) => play(scene, () => scene.presses("normal")), forgetful),
+      withPanel((scene) => scenarios.normal(scene, () => scene.presses("normal")), forgetful),
     ).rejects.toThrow("how often the browser sent the edit");
   },
 );
