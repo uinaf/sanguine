@@ -52,16 +52,25 @@ enum StateCopy {
   STATE_COPY_SHOWN = 3;
 }
 
-// Asks for one page of a copy. Page 0 starts a reading, also while another one goes on. While a page
-// says more, the host asks for the next number of the same copy. Any other page number or copy is
-// the fault READ_INTERRUPTED. Every input other than read ends the reading, also one that gives a
-// fault, and so does a read that gives a fault.
+// Asks for one page of a copy. While a page says more, the host asks for the next number of the same
+// copy. Any other page number or copy is the fault READ_INTERRUPTED.
+//
+// Read and ReadChanges share one reading at a time. Page 0 of either starts a new one, also while
+// another one goes on. Everything other than its next page ends it, also an input that gives a fault.
 //
 // All pages of one reading, put together in order, are the copy. Where the core cuts it is free, but
 // a page that says more always goes on: it has an object, a deleted id, a client that was not there
 // yet, or the next settled number of one. An object is never cut. An empty copy has one empty page.
 message Read {
   StateCopy copy = 1 [(sanguine.limits.field) = {min: 1}];
+  uint32 page = 2;
+}
+
+// Asks for one page of what changed in the shown copy, as Read does for a copy. While a page says
+// more, the host asks for the next number with the same after.
+message ReadChanges {
+  // The number of the last answer that the host applied completely, or 0.
+  uint64 after = 1;
   uint32 page = 2;
 }
 
@@ -86,6 +95,7 @@ message CoreInput {
     Dropped dropped = 4;
     ShowOpenEdits preview = 5;
     Read read = 6;
+    ReadChanges changes = 7;
   }
 }
 
@@ -101,7 +111,7 @@ enum Fault {
   FAULT_WRONG_HEAD = 5;
   // The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry.
   FAULT_UNREADABLE = 6;
-  // The page does not follow the last one. See Read.
+  // The page does not follow the last one. See Read and ReadChanges.
   FAULT_READ_INTERRUPTED = 7;
 }
 
@@ -120,6 +130,12 @@ message Released {
   repeated sanguine.v1.Answer answers = 1 [(sanguine.limits.field) = {max_count: 256}];
   // Absent when nothing new was confirmed.
   sanguine.v1.Entries to_send = 2;
+}
+
+// What the confirmed copy already knows about the open edits of a preview. Always has at least one
+// answer: a preview with none gives Done.
+message Known {
+  repeated sanguine.v1.Answer answers = 1 [(sanguine.limits.field) = {max_count: 100000}];
 }
 
 message SettledNumber {
@@ -157,6 +173,23 @@ message Shown {
   bool more = 2;
 }
 
+// One page of what changed in the shown copy: the objects, then the ids of objects that are not there
+// any more, each in the order of model/SPEC.md. Every page has the same number and the same whole.
+// Where the core cuts it is free, but it never cuts an object. A page that says more always goes on:
+// the next one starts where it ended. No page is empty except the only page of an answer without
+// changes. An object of the largest size always fits.
+message Changes {
+  option (sanguine.limits.message) = {max_bytes: 4194304};
+  uint64 number = 1 [(sanguine.limits.field) = {min: 1}];
+  // The answer has every object, and replaces what the host has.
+  bool whole = 2;
+  repeated sanguine.v1.CanvasObject objects = 3 [(sanguine.limits.field) = {max_count: 1000000}];
+  // The core keeps at most this many listed ids. Above that it forgets them, and the next answer is
+  // whole.
+  repeated string removed_ids = 4 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 65536, core_counts: true}];
+  bool more = 5;
+}
+
 message CoreOutput {
   option (sanguine.limits.message) = {root: true, max_bytes: 301989888, max_depth: 8};
   oneof kind {
@@ -166,5 +199,7 @@ message CoreOutput {
     View view = 4;
     Shown shown = 5;
     Fault fault = 6 [(sanguine.limits.field) = {min: 1}];
+    Known known = 7;
+    Changes changes = 8;
   }
 }

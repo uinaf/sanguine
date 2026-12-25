@@ -7,7 +7,7 @@ Got: nothing
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -147,7 +147,7 @@ export async function openPage(
+@@ -149,7 +149,7 @@ export async function openPage(
      const before = hasMore;
  
      try {

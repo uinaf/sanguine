@@ -7,10 +7,10 @@ Got: 1000
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -55,6 +55,7 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
-     for id in merged(move below, above) {
-         if !top.document.deleted.contains(id) { objects.push(id.clone()) }
-     }
+@@ -61,6 +61,7 @@ pub fn ids_of(base: core.document.Document, top: core.document.Document) -> Vec<
+ 
+ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: core.state.State) -> Reading {
+     let objects = ids_of(base.document, top.document)
 +    while objects.len() > 1000 { let _ = try { objects.pop()? } catch { std.NotFound {} => break } }
      let deleted_left: u64 = 0
      let clients: Vec<str> = []

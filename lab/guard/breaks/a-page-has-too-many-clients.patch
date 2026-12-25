@@ -7,12 +7,12 @@ Got: [ "the core stopped on it", ]
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -6,7 +6,7 @@ const PAGE_SIZE: u64 = 4_000_000
+@@ -6,7 +6,7 @@ pub const PAGE_SIZE: u64 = 4_000_000
  /// More than one settled number takes: a number, a digest and an answer.
  const SETTLED_SIZE: u64 = 80
  /// More than a client takes without its settled numbers.
 -const CLIENT_SIZE: u64 = 100
 +const CLIENT_SIZE: u64 = 40
- const DELETED_SIZE: u64 = 70
+ pub const ID_SIZE: u64 = 70
  
  /// Where a reading goes on. No other input can come between two pages, so the ids stay right.
