@@ -5,14 +5,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { openSqliteJournal } from "../src/sqlite.ts";
+import { patience } from "./budget.ts";
 import { startProcess } from "./second-process.ts";
 import type { Adapter, Store, Writer } from "./suite.ts";
 
-const waitMs = 30_000;
-
 /** What a file needs so that the journal takes it, and so that a second process waits for its turn. */
 export const settings = `
-  PRAGMA busy_timeout = ${waitMs};
+  PRAGMA busy_timeout = ${patience.lockMs};
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = FULL;
   PRAGMA fullfsync = ON;

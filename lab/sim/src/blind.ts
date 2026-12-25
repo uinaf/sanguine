@@ -454,6 +454,9 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-search-on-postgres-hides-the-start", "an-ended-connection-is-a-failure"],
       ...["postgres-may-answer-from-old-rows", "postgres-may-be-late"],
       "a-refused-database-keeps-the-tables",
+      ...["a-copy-of-postgres-answers", "a-commit-on-postgres-trusts-the-opening"],
+      ...["a-read-on-postgres-has-no-order", "a-read-on-postgres-never-stops"],
+      "postgres-may-never-flush",
       ...[
         "a-renewal-on-postgres-only-reads",
         "a-repeated-batch-on-postgres-is-stored-without-a-lock",

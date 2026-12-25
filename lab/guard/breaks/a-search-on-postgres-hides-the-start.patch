@@ -7,7 +7,7 @@ Got: 1, 1, none
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts
-@@ -258,7 +258,7 @@
+@@ -254,7 +254,7 @@
  
    return {
      tag: "found",

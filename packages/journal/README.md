@@ -21,7 +21,7 @@ const journal = await openPostgresJournal(
 ```
 
 - **Versions 15 to 19.** We follow the [support of the Postgres project](https://www.postgresql.org/support/versioning/): when it drops a version, we drop it too.
-- **You bring `pg` and its pool.** The journal keeps its tables and functions in the schema `sanguine` and creates them when it opens, so its user must be allowed to create a schema.
+- **You bring `pg` and its pool.** The journal keeps its tables and functions in the schema `sanguine` and creates them when it opens, so its user must be allowed to create a schema. Open it with the same user on every server, because Postgres lets only the owner of a function write it again.
 - **It refuses a database that may lose a confirmed save:** one with `synchronous_commit = off` or `fsync = off`, and a copy of another database. Some hosts, [Neon](https://neon.com/docs/reference/compatibility) for example, turn `fsync` off because their own storage keeps the data. The journal cannot check that, so it refuses them too.
 - **It needs the isolation level `read committed`,** which is what Postgres does when you change nothing.
 
@@ -32,9 +32,9 @@ After a failover, the old primary may still run. It must not be able to confirm 
 - **This keeps the promise:** `synchronous_standby_names = 'ANY 2 (a, b)'` with the two standbys `a` and `b`. After one of them became the primary, the old one waits for it for ever.
 - **This alone does not:** `synchronous_standby_names = 'ANY 1 (a, b)'`. The standby that still follows the old primary confirms for it.
 
-In the first way, every standby in the list has to confirm, and only one from the list may become the primary. The price is that no save is confirmed while one of them is away.
+In the first way, every standby in the list has to confirm, and no other standby may become the primary. The price is that no save is confirmed while one of them is away.
 
-`ANY 1` is enough when a failover tool makes two things sure: it promotes only a standby that has every confirmed save, and it stops the old primary first. Patroni 5.0 does the first with [`synchronous_mode: quorum`](https://patroni.readthedocs.io/en/latest/replication_modes.html#quorum-commit-mode). It also stops the old primary, but when Patroni itself crashes, only [a watchdog with the mode `required`](https://patroni.readthedocs.io/en/latest/watchdog.html) does. The journal sees none of this, so it reports there too. It also reports a copy that follows and is not in the list, because it cannot know that this one never becomes the primary. A failover by hand can skip both.
+`ANY 1` is enough when a failover tool makes two things sure: it promotes only a standby that has every confirmed save, and it stops the old primary first. Patroni 5.0 does the first with [`synchronous_mode: quorum`](https://patroni.readthedocs.io/en/latest/replication_modes.html#quorum-commit-mode). It also stops the old primary. When Patroni itself crashes, only [a watchdog](https://patroni.readthedocs.io/en/latest/watchdog.html) does, and the mode `required` makes sure that there is one. The journal sees none of this, so it reports there too. It also reports a copy that follows and is not in the list, because it cannot know that this one never becomes the primary. A failover by hand can skip both.
 
 ## Test an adapter
 

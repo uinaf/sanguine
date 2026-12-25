@@ -5,7 +5,6 @@ import {
   type InferOutput,
   instance,
   is,
-  literal,
   nullable,
   number,
   object,
@@ -24,7 +23,6 @@ import { withNames } from "./names.ts";
 import { Copies, copiesQuestion, riskOfCopies } from "./postgres-copies.ts";
 import { schema } from "./postgres-schema.ts";
 
-const programLimitExceeded = "54000";
 const warningClass = "01";
 
 const Whole = pipe(union([string(), number()]), transform(Number));
@@ -57,8 +55,6 @@ const Found = object({
 });
 
 const FromServer = object({ code: string(), severity: string() });
-
-const TooLarge = object({ code: literal(programLimitExceeded) });
 
 type Rows = { rows: ReadonlyArray<unknown> };
 
@@ -175,7 +171,7 @@ async function commit(pool: PostgresPool, batch: Batch): Promise<Answer> {
     }
 
     case "refused":
-      return { tag: "failed", reason: is(TooLarge, heard.error) ? "too_large" : "unavailable" };
+      return { tag: "failed", reason: "unavailable" };
     case "unheard":
       return { tag: "unknown" };
   }
@@ -270,6 +266,9 @@ async function find(
 /**
  * Creates what is missing in the schema `sanguine`. Refuses a database that may confirm before the
  * disk has the data (J6), and one that is a copy.
+ *
+ * Every server has to open it with the same user, because only the owner of the functions may write
+ * them again.
  *
  * `report` hears once when the settings of this database alone do not stop an old primary from
  * confirming saves (J11). The journal opens all the same, because the host may take care of that.

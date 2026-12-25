@@ -14,9 +14,10 @@ export interface Journal {
    * Asks which of these edits this log has. The answers have the order of the question, one for each
    * id, also when it stands there twice. `undefined` means that the log does not have the edit.
    *
-   * - `start` is the position where the log begins, from the same moment as the answers. An edit that
-   *   the log does not have may still have been saved, if it can be from before that start.
-   * - It stores nothing, and neither waits for a commit nor holds one up.
+   * - `start` is the position where the log begins, from the same moment as the answers. It is the
+   *   head and one more when no entry is there. An edit that the log does not have may still have been
+   *   saved, if it can be from before that start: exactly when `madeAt < start - 1`.
+   * - It stores nothing. It should not wait for a commit or hold one up. In SQLite that needs WAL.
    * - It answers from what `commit` stored, also when the entry has left the hot log.
    * - In the log of an artifact, it never forgets an edit while that log exists.
    * - The history id is checked first. If it is not the present one, the answer is `restored`, also
@@ -88,6 +89,7 @@ export type Batch = Owner & {
   edits?: ReadonlyArray<EditId & Known>;
 };
 
+/** An adapter says `too_large` only when a smaller batch could be stored. */
 export type Answer =
   | { tag: "stored"; head: number }
   | { tag: "fenced"; fence: number }

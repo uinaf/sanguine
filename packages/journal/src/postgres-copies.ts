@@ -26,7 +26,8 @@ const oneName = /"(?:[^"]|"")*"|[^\s,]+/g;
 /**
  * Says what the settings leave open. When every copy that may take the place of the primary has to
  * confirm, the old primary cannot confirm alone: after one of them left, too few remain. Otherwise it
- * depends on the host, and the journal cannot see that.
+ * depends on the host, and the journal cannot see that. It says nothing when `synchronous_commit` is
+ * off, because the journal refuses that database.
  */
 export function riskOfCopies(
   confirms: string,
@@ -36,6 +37,11 @@ export function riskOfCopies(
   const [, count = "1", list = setting] = counted.exec(setting) ?? [];
   const names: ReadonlyArray<string> = list.match(oneName) ?? [];
   const mayFollow = Math.max(copies, names.includes("*") ? 0 : names.length);
+
+  if (confirms === "off") {
+    return undefined;
+  }
+
   const mustConfirm = names.length === 0 || confirms === "local" ? 0 : Number(count);
 
   return mustConfirm >= mayFollow

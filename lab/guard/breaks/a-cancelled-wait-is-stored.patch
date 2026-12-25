@@ -1,4 +1,4 @@
-Break: A commit counts as stored when its wait for a copy was cancelled
+Break: A warning of Postgres counts as its confirmation, so a save is stored although its wait for a copy was cancelled
 Promise: saved-stays-saved
 Rule: J6, J11
 Test: packages/journal/test/postgres.test.ts > somebody cancels the wait for a copy of the database: the answer is unknown
@@ -7,7 +7,7 @@ Got: "head": 2, "tag": "stored",
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts
-@@ -123,7 +123,7 @@
+@@ -119,7 +119,7 @@
  
      giveBack(false);
  

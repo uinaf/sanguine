@@ -1,5 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { chown, cp, mkdtemp, rm } from "node:fs/promises";
+import { once } from "node:events";
+import { chown, cp, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -8,11 +9,22 @@ import pg from "pg";
 
 import { thisCheckout } from "../../../tools/checkout.ts";
 import { type Tool, toolFolder } from "../../../tools/toolchain.ts";
+import { patience } from "./budget.ts";
 
 const run = promisify(execFile);
 const user = "sanguine";
 const nobody = 65_534;
-const startMs = 60_000;
+
+const cleanUp = `
+  trap '' INT TERM HUP
+  read -r _
+  server=$(head -n 1 "$1/data/postmaster.pid" 2>/dev/null)
+  if [ -n "$server" ]; then
+    kill -QUIT "$server"
+    while kill -0 "$server" 2>/dev/null; do sleep 0.05; done
+  fi
+  rm -rf "$1"
+`;
 
 export type Cluster = {
   /** Where a client finds a database of this server. */
@@ -22,6 +34,8 @@ export type Cluster = {
   drop: (database: string) => Promise<void>;
   /** Waits until the server takes questions again. */
   isBack: () => Promise<void>;
+  /** Starts the server again as a copy, which only answers questions. It follows nobody. */
+  becomeCopy: () => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -33,6 +47,27 @@ const asUser = process.getuid?.() === 0 ? { uid: nobody, gid: nobody } : undefin
  */
 export async function startCluster(tool: Tool): Promise<Cluster> {
   const folder = await mkdtemp("/tmp/sanguine-pg-");
+
+  const cleaner = spawn("/bin/sh", ["-c", cleanUp, "sh", folder], {
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+
+  const stop = async (): Promise<void> => {
+    const isDone = once(cleaner, "exit");
+
+    cleaner.stdin.end();
+    await isDone;
+  };
+
+  try {
+    return { ...(await startIn(folder, tool)), stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+async function startIn(folder: string, tool: Tool): Promise<Omit<Cluster, "stop">> {
   const data = join(folder, "data");
   const installed = toolFolder(thisCheckout().root, tool);
   const own = join(folder, "postgres");
@@ -52,25 +87,19 @@ export async function startCluster(tool: Tool): Promise<Cluster> {
 
   const said: Array<string> = [];
 
-  const server: ChildProcess = spawn(
-    join(programs, "postgres"),
-    ["-D", data, "-k", folder, "-c", "listen_addresses="],
-    { ...asUser, stdio: ["ignore", "ignore", "pipe"] },
-  );
+  const startServer = (): ChildProcess => {
+    const server = spawn(
+      join(programs, "postgres"),
+      ["-D", data, "-k", folder, "-c", "listen_addresses="],
+      { ...asUser, stdio: ["ignore", "ignore", "pipe"] },
+    );
 
-  server.stderr?.on("data", (chunk: Buffer) => said.push(chunk.toString()));
+    server.stderr.on("data", (chunk: Buffer) => said.push(chunk.toString()));
 
-  const hasEnded = new Promise<void>((resolve) => {
-    server.once("exit", () => {
-      resolve();
-    });
-  });
-
-  const kill = (): void => {
-    server.kill("SIGQUIT");
+    return server;
   };
 
-  process.once("exit", kill);
+  let server = startServer();
 
   const ask = async (sql: string): Promise<void> => {
     const client = new pg.Client(at("postgres"));
@@ -86,7 +115,7 @@ export async function startCluster(tool: Tool): Promise<Cluster> {
   };
 
   const isBack = async (): Promise<void> => {
-    const end = Date.now() + startMs;
+    const end = Date.now() + patience.startMs;
 
     for (;;) {
       try {
@@ -98,7 +127,7 @@ export async function startCluster(tool: Tool): Promise<Cluster> {
           throw new Error(`Postgres did not start:\n${said.join("")}`, { cause: error });
         }
 
-        await sleep(20);
+        await sleep(patience.betweenMs);
       }
     }
   };
@@ -110,6 +139,15 @@ export async function startCluster(tool: Tool): Promise<Cluster> {
   return {
     at,
     isBack,
+    becomeCopy: async () => {
+      const isDown = once(server, "exit");
+
+      server.kill("SIGINT");
+      await isDown;
+      await writeFile(join(data, "standby.signal"), "");
+      server = startServer();
+      await isBack();
+    },
     newDatabase: async () => {
       const name = `store_${(databases += 1)}`;
 
@@ -118,11 +156,5 @@ export async function startCluster(tool: Tool): Promise<Cluster> {
       return name;
     },
     drop: (database) => ask(`DROP DATABASE ${database} WITH (FORCE)`),
-    stop: async () => {
-      kill();
-      await hasEnded;
-      process.off("exit", kill);
-      await rm(folder, { recursive: true, force: true });
-    },
   };
 }

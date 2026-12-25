@@ -1,18 +1,18 @@
-Break: The journal says nothing of a copy that follows and need not confirm a save
+Break: The journal counts only the names in the settings, and no copy that follows without one
 Promise: saved-stays-saved
 Rule: J11
 Test: packages/journal/test/postgres.test.ts > a journal says once when the settings alone do not stop an old primary
-Expected: assertion 29, 0 of 1
+Expected: assertion 36, 0 of 1
 Got: (nothing)
 
 --- a/packages/journal/src/postgres-copies.ts
 +++ b/packages/journal/src/postgres-copies.ts
-@@ -35,7 +35,7 @@
+@@ -36,7 +36,7 @@
  ): string | undefined {
    const [, count = "1", list = setting] = counted.exec(setting) ?? [];
    const names: ReadonlyArray<string> = list.match(oneName) ?? [];
 -  const mayFollow = Math.max(copies, names.includes("*") ? 0 : names.length);
 +  const mayFollow = names.length;
-   const mustConfirm = names.length === 0 || confirms === "local" ? 0 : Number(count);
  
-   return mustConfirm >= mayFollow
+   if (confirms === "off") {
+     return undefined;

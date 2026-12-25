@@ -295,6 +295,10 @@ function startWith(database: DatabaseSync, platform?: string): string {
   }
 }
 
+test.for(["WAL", "DELETE", "TRUNCATE", "PERSIST"])("a journal in mode %s starts", (mode) => {
+  expect(startWith(newFile()(mode))).toBe("the journal starts");
+});
+
 test.for([
   ["WAL", "NORMAL", "synchronous is 1"],
   ["WAL", "OFF", "synchronous is 0"],

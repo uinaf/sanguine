@@ -332,7 +332,14 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
   };
 }
 
-/** Refuses a database that may confirm before the disk has the data (J6). */
+/**
+ * Creates its tables in this file when they are not there. The file is for the journal alone.
+ *
+ * It refuses a file with the tables of an older version, and a database that may confirm before the
+ * disk has the data (J6): `synchronous` has to be FULL or more, `fullfsync` has to be on under macOS,
+ * and `journal_mode` has to be WAL, DELETE, TRUNCATE or PERSIST. It also refuses a limit for a row
+ * that is too small for the largest entry.
+ */
 export const openSqliteJournal = (
   database: DatabaseSync,
   newHistory: () => string,

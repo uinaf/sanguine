@@ -6,13 +6,13 @@ import { array, number, object, parse } from "valibot";
 import { expect } from "vite-plus/test";
 
 import { openPostgresJournal } from "../src/postgres.ts";
+import { patience } from "./budget.ts";
 import type { Cluster } from "./cluster.ts";
 import { startProcess } from "./second-process.ts";
 import type { Step } from "./steps.ts";
 import type { Adapter, Store, Writer } from "./suite.ts";
 
 const gate = 36;
-const waitMs = 30_000;
 const writerName = "the second process";
 
 export type PostgresStore = Store & {
@@ -31,7 +31,7 @@ const Pids = array(object({ pid: number() }));
 
 /** The process in the server that works for a client with this name, and what it waits for. */
 export async function pidOf(client: pg.Client, name: string, isHeld: boolean): Promise<number> {
-  for (let left = waitMs; left > 0; left -= 10) {
+  for (let left = patience.lockMs; left > 0; left -= patience.betweenMs) {
     const { rows } = await client.query(
       `SELECT pid FROM pg_stat_activity WHERE application_name = $1 AND ($2 = false OR wait_event_type = 'Lock')`,
       [name, isHeld],
@@ -43,7 +43,7 @@ export async function pidOf(client: pg.Client, name: string, isHeld: boolean): P
       return found.pid;
     }
 
-    await sleep(10);
+    await sleep(patience.betweenMs);
   }
 
   throw new Error(`nobody in the server ${isHeld ? "waits" : "works"} for "${name}"`);

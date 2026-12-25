@@ -1,14 +1,14 @@
-Break: The journal says nothing when only one of two copies must confirm a save
+Break: The journal says nothing when only some of the copies must confirm a save
 Promise: saved-stays-saved
 Rule: J11
 Test: packages/journal/test/postgres.test.ts > a journal says once when the settings alone do not stop an old primary
-Expected: assertion 16, 1 of 2
+Expected: assertion 19, 1 of 2
 Got: (nothing)
 
 --- a/packages/journal/src/postgres-copies.ts
 +++ b/packages/journal/src/postgres-copies.ts
-@@ -38,7 +38,7 @@
-   const mayFollow = Math.max(copies, names.includes("*") ? 0 : names.length);
+@@ -44,7 +44,7 @@
+ 
    const mustConfirm = names.length === 0 || confirms === "local" ? 0 : Number(count);
  
 -  return mustConfirm >= mayFollow

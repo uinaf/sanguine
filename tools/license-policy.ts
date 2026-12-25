@@ -38,7 +38,8 @@ const developmentExceptions = [
   {
     packages: ["postgresql"],
     license: "PostgreSQL",
-    reason: "The server that tests the Postgres journal. We never ship it",
+    reason:
+      "The server that tests the Postgres journal. Its archive also has libraries with licenses of their own. We ship none of it",
   },
 ];
 
