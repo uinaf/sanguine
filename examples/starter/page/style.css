@@ -1,0 +1,123 @@
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#f4f4f4, #161616);
+  --card: light-dark(#fff, #202020);
+  --line: light-dark(#d4d4d4, #3a3a3a);
+  --text: light-dark(#1a1a1a, #ededed);
+  --quiet: light-dark(#5c5c5c, #a6a6a6);
+
+  background: var(--ground);
+  color: var(--text);
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  width: max-content;
+  min-width: calc(100vw - 48px);
+  padding: 24px;
+}
+
+h1,
+p {
+  margin: 0;
+  font-size: inherit;
+}
+
+header {
+  display: grid;
+  gap: 8px;
+  position: sticky;
+  left: 24px;
+  width: calc(100vw - 48px);
+  margin-bottom: 24px;
+}
+
+header p {
+  color: var(--quiet);
+}
+
+.bar,
+.unsaved,
+.empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.bar {
+  min-height: 34px;
+}
+
+.bar [role="status"] {
+  margin-right: auto;
+}
+
+.unsaved {
+  width: calc(100vw - 48px);
+  margin-bottom: 16px;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+button:disabled {
+  color: var(--quiet);
+  opacity: 0.6;
+}
+
+.card {
+  box-sizing: border-box;
+  display: grid;
+  align-content: space-between;
+  height: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.card input {
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 4px;
+  text-overflow: ellipsis;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+}
+
+.week {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.week span {
+  min-width: 62px;
+  text-align: center;
+}
+
+.week button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
