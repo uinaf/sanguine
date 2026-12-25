@@ -66,17 +66,7 @@ The guard compares with no earlier commit. So when one pull request takes away t
 
 ## Take protection away
 
-The guard cannot miss a file that is gone. So `pnpm run review`, which CI runs for each pull request, compares the breaks with those that the branch started from. It fails until the text of the pull request has one line for each loss, with a reason:
-
-```
-Removed break: NAME, because REASON
-Moved break: NAME, because REASON
-```
-
-- A deleted or renamed break or control is removed. A break with another `Promise` than before is moved.
-- The lines must stand before any HTML or code block. After that, they do not count.
-
-The guard also refuses a promise without a break, unless [`promises.ts`](promises.ts) says `isPlanned: true` for it. A promise that has a break must not say so. When a pull request deletes a whole promise, only the `Removed break:` lines and the diff of `promises.ts` show it, so a reviewer must look there.
+The guard also refuses a promise without a break, unless [`promises.ts`](promises.ts) says `isPlanned: true` for it. A promise that has a break must not say so.
 
 ## A check that is not a test
 
