@@ -44,7 +44,8 @@ export default defineConfig({
         dependsOn: ["@sanguine.build/blood#build"],
       },
       "test-browser": {
-        command: "vp test run --dir lab/test",
+        command:
+          "vp test run --dir lab --exclude 'bench/**' --exclude 'panel/**' --exclude 'sim/**'",
         cache: false,
         dependsOn: builds,
       },
@@ -57,7 +58,9 @@ export default defineConfig({
         command: [
           "vp test run --dir tools/blood-lint",
           "vp test run --dir tools/test",
-          "vp test run --dir lab --exclude 'test/**'",
+          "vp test run --dir lab/bench",
+          "vp test run --dir lab/panel",
+          "vp test run --dir lab/sim",
         ],
         cache: false,
         dependsOn: builds,
