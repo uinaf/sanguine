@@ -7,7 +7,7 @@ Got: "status": "Not saved",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -122,7 +122,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+@@ -130,7 +130,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
    if (isAsked || has("keeping")) {
      const warning = has("keeping") ? ". Do not close this tab" : "";
  

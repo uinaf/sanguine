@@ -9,7 +9,7 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
 index ff92755..a2437e8 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -141,10 +141,6 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen):
+@@ -149,10 +149,6 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen):
      return "Checking the work of a closed tab";
    }
  

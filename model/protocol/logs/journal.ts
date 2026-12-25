@@ -95,6 +95,10 @@ const store = (state: State, { log, entry, ...batch }: Request): State => {
   const isLate = saves[entry].history !== journal.history;
   const late = isLate ? slip(next, "a save from before a restore is stored") : next;
 
+  if (saves[entry].hasOldPass) {
+    return slip(late, "what was removed or stopped before a restore saves after it");
+  }
+
   return entry === "Ann" && journal.logs.canvas.includes("removal")
     ? slip(late, "a save of a removed person is stored")
     : late;

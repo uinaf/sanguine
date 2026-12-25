@@ -9,7 +9,7 @@ diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
 index ea5a6af..37d4a78 100644
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -41,7 +41,7 @@ const isWaiting = (item: Item): boolean =>
+@@ -43,7 +43,7 @@ const isWaiting = (item: Item): boolean =>
  const itemOfHelper = (item: Item): Item =>
    item.state === "saved"
      ? item
