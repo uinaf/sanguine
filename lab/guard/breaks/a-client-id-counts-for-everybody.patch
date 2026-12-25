@@ -3,8 +3,8 @@ Promise: a-client-id-has-one-owner
 Rule: E1
 Test: packages/journal/test/sqlite.test.ts > a client id belongs to one author, in every run of an agent
 
---- a/packages/journal/src/sqlite.ts
-+++ b/packages/journal/src/sqlite.ts
+--- a/packages/journal/src/sqlite-statements.ts
++++ b/packages/journal/src/sqlite-statements.ts
 @@ -565,7 +565,7 @@
    );
  

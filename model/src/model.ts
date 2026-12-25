@@ -51,6 +51,8 @@ import {
 import type { Runs } from "./runs.ts";
 import { cutPages, partsOf, viewOfPart } from "./pages.ts";
 import type { NamedView, Part } from "./pages.ts";
+import { compareWith, itemsIn, openWith, partsOfCopy, readPart } from "./snapshot.ts";
+import type { Comparing, GivenPart, Opening } from "./snapshot.ts";
 import { hasUnknownKind, hasUnknownOutsideEdits, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same } from "./values.ts";
 import { plainAuthor } from "./writers.ts";
@@ -89,11 +91,21 @@ type Reading =
       readonly after: number;
       readonly page: number;
       readonly pages: ReadonlyArray<ReadonlyArray<Part>>;
-    } & Omit<Answered, "parts">);
+    } & Omit<Answered, "parts">)
+  | ({ readonly of: "parts" } & Comparing);
 
 export interface State extends Copies {
   readonly watched: Watched;
   readonly nextPage: Reading | null;
+  /** The snapshot that is being read, with the parts that are left. */
+  readonly giving: Giving | null;
+  /** Not null while the core opens from a snapshot. */
+  readonly opening: Opening | "nothing yet" | null;
+}
+
+interface Giving {
+  readonly parts: ReadonlyArray<GivenPart>;
+  readonly next: number;
 }
 
 export interface Step {
@@ -112,6 +124,8 @@ export const newState: State = {
   ...settledOn({ head: 0, document: emptyDocument, clients: new Map(), runs: noRuns }),
   watched: newWatched,
   nextPage: null,
+  giving: null,
+  opening: null,
 };
 
 const done: CoreOutputKind = { case: "done", value: {} };
@@ -127,6 +141,26 @@ const faultIn = (state: State, value: Fault): Step => ({
 export const step = (state: State, input: CoreInput | null): Step => {
   if (!input || hasUnknownOutsideEdits(input)) {
     return faultIn(state, Fault.unreadable);
+  }
+
+  if (input.kind.case === "loadPart") {
+    return loadPart(state, input.kind.value.part);
+  }
+
+  if (state.opening) {
+    return faultIn(state, Fault.opening);
+  }
+
+  if (input.kind.case === "snapshot") {
+    return givePart(state, input.kind.value.part);
+  }
+
+  if (input.kind.case === "stopSnapshot") {
+    return { state: { ...state, giving: null, nextPage: null }, output: done };
+  }
+
+  if (input.kind.case === "comparePart") {
+    return comparePart(state, input.kind.value.part);
   }
 
   if (input.kind.case === "read") {
@@ -146,7 +180,7 @@ export const step = (state: State, input: CoreInput | null): Step => {
   const { copies, output, ids = [], previewed } = next;
   const watched = listIds(state.watched, ids, previewed);
 
-  return { state: { ...copies, watched, nextPage: null }, output };
+  return { state: { ...state, ...copies, watched, nextPage: null }, output };
 };
 
 type Next =
@@ -272,6 +306,10 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
 
     case "read":
     case "changes":
+    case "snapshot":
+    case "stopSnapshot":
+    case "loadPart":
+    case "comparePart":
     case "unknown":
       return fault(Fault.unreadable);
   }
@@ -746,6 +784,67 @@ const readPage = (state: State, { copy, page }: Read): Step => {
   return {
     state: { ...state, nextPage: more ? { of: "copy", copy, page: page + 1 } : null },
     output,
+  };
+};
+
+const givePart = (state: State, part: number): Step => {
+  const giving = part === 0 ? { parts: partsOfCopy(state.confirmed), next: 0 } : state.giving;
+  const given = giving?.next === part ? giving.parts[part] : undefined;
+
+  if (!giving || !given) {
+    return faultIn({ ...state, giving: null }, Fault.readInterrupted);
+  }
+
+  return {
+    state: { ...state, giving: given.more ? { ...giving, next: part + 1 } : null, nextPage: null },
+    output: { case: "part", value: given },
+  };
+};
+
+const loadPart = (state: State, bytes: Uint8Array): Step => {
+  if (state.open) {
+    return faultIn(state, Fault.batchOpen);
+  }
+
+  if (state.confirmed.head !== 0) {
+    return faultIn(state, Fault.wrongPosition);
+  }
+
+  const part = readPart(bytes);
+  const before = state.opening === "nothing yet" ? null : state.opening;
+  const next = part && openWith(before, part);
+
+  if (!next) {
+    return faultIn({ ...state, opening: "nothing yet" }, Fault.badPart);
+  }
+
+  return "head" in next
+    ? { state: { ...newState, ...settledOn(next) }, output: done }
+    : { state: { ...state, opening: next, nextPage: null }, output: done };
+};
+
+const comparePart = (state: State, bytes: Uint8Array): Step => {
+  const { confirmed, nextPage } = state;
+  const part = readPart(bytes);
+
+  if (!part) {
+    return faultIn(state, Fault.badPart);
+  }
+
+  const goesOn = nextPage?.of === "parts" && nextPage.next === part.number ? nextPage : null;
+
+  const comparing =
+    part.number === 0 ? { expected: itemsIn(confirmed), next: 0, passed: 0 } : goesOn;
+
+  if (!comparing) {
+    return faultIn(state, Fault.readInterrupted);
+  }
+
+  const next = compareWith(comparing, confirmed.head, part);
+
+  return {
+    state: { ...state, nextPage: next && part.more ? { of: "parts", ...next } : null },
+    output: { case: "compared", value: { equal: next !== null, more: part.more } },
   };
 };
 

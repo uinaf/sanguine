@@ -576,6 +576,13 @@ test("only its own entry loads what only a browser or only a server has", async 
       "./server": ["@sanguine.build/server/inside", "src/server.js"],
     },
   );
+
+  const ofServer = await findLoaded("@sanguine.build/server", /^(?:ws|node:http|node:sqlite)$/u);
+
+  expect(ofServer).toEqual({
+    ".": ["node:http", "node:sqlite", "ws"],
+    "./inside": ["node:http", "node:sqlite", "ws"],
+  });
 });
 
 const compile = (project: string) => run(join(root, "node_modules/.bin/tsc"), ["-p", "."], project);

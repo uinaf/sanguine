@@ -11,7 +11,7 @@ import {
 import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
-import { type Client, type Item, personOf, type Picture, type Work } from "./client.ts";
+import { type Client, type Item, personOf, type Picture, runIn, type Work } from "./client.ts";
 import {
   type End,
   invalid,
@@ -119,7 +119,7 @@ const askedIn = ({ work }: Item): Asked | undefined => (work.kind === "changes" 
 type Request = Extract<Work, { target: number }>;
 
 const requestIn = ({ work }: Item): UnsavedWork | undefined =>
-  (work.kind === "end" || work.kind === "undo") && work.run === undefined
+  (work.kind === "end" || work.kind === "undo") && runIn(work) === undefined
     ? { kind: work.kind === "end" ? "stop" : "undo", run: work.target }
     : undefined;
 
@@ -167,9 +167,21 @@ function watched<T>(answered: Promise<T>): Promise<T> {
   return answered;
 }
 
+type Settled = {
+  readonly key: string;
+  readonly item: Item | undefined;
+  readonly history: string;
+};
+
+function again(work: Work, replaces: string | undefined) {
+  return runIn(work) === undefined || work.kind === "start" || !work.countsIn
+    ? { replaces }
+    : { replaces, runOf: work.countsIn };
+}
+
 /** Turns what an app asks for into work of the client, and each end of that work into an answer. */
 export function newEdits({ canvas, client, find, report, announce }: Parts) {
-  const waiting = new Map<string, Array<(item: Item | undefined) => void>>();
+  const waiting = new Map<string, Array<(item: Item | undefined, history: string) => void>>();
   const leaving = new Set<string>();
   const works = new WeakMap<ReadonlyArray<SavedChange>, { types: string; work: UnsavedChanges }>();
   let untaken: ReadonlyArray<Untaken> = [];
@@ -201,7 +213,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   function letGo(): void {
     for (const resolve of [...waiting.values()].flat()) {
-      resolve(undefined);
+      resolve(undefined, "");
     }
 
     waiting.clear();
@@ -237,7 +249,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       waiting.delete(key);
 
       for (const resolve of heard) {
-        resolve(item);
+        resolve(item, client.confirmed().historyId);
       }
 
       if (state === "saved" && item.position !== undefined && adding === 0 && !leaving.has(key)) {
@@ -280,7 +292,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   async function settle(
     work: Work,
     { replaces, runOf }: { readonly replaces?: string | undefined; readonly runOf?: string } = {},
-  ): Promise<{ readonly key: string; readonly item: Item | undefined }> {
+  ): Promise<Settled> {
     let key = "";
 
     adding += 1;
@@ -296,21 +308,23 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
       report(new Error("an edit was not kept", { cause: error }));
 
-      return { key: item.key, item };
+      return { key: item.key, item, history: "" };
     } finally {
       adding -= 1;
     }
 
-    const item = await new Promise<Item | undefined>((resolve) => {
+    return new Promise((resolve) => {
+      const hear = (item: Item | undefined, history: string) => {
+        resolve({ key, item, history });
+      };
+
       if (isClosed) {
-        resolve(undefined);
+        hear(undefined, "");
       } else {
-        waiting.set(key, [...(waiting.get(key) ?? []), resolve]);
+        waiting.set(key, [...(waiting.get(key) ?? []), hear]);
         look();
       }
     });
-
-    return { key, item };
   }
 
   async function send(
@@ -350,7 +364,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         ? { kind: "changes", changes: written.changes }
         : {
             ...{ kind: "changes", changes: agent.seen.sign(written.changes) },
-            ...{ run: agent.run, seenIn: agent.runOf },
+            ...{ run: agent.run, countsIn: agent.runOf },
           };
 
     if (!hasRoomFor(held(), [weigh(work)])) {
@@ -414,25 +428,22 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     untaken = untaken.filter((each) => each !== own);
 
-    if (work.kind !== "changes") {
-      const refusal = work.kind === "start" ? undefined : whyNot(work);
+    const refusal = work.kind === "end" || work.kind === "undo" ? whyNot(work) : undefined;
 
-      if (refusal !== undefined) {
-        return answer(id, refusal);
-      }
-
-      const { key, item: settled } = await settle(work, { replaces: id });
-
-      return readFailure(key, settled) ?? { status: "saved", nodes: [] };
+    if (refusal !== undefined) {
+      return answer(id, refusal);
     }
 
     const replaces = own === undefined ? id : undefined;
 
     try {
-      const ended = await send(
-        work,
-        work.run === undefined ? { replaces } : { replaces, runOf: client.history() },
-      );
+      if (work.kind !== "changes") {
+        const { key, item: settled } = await settle(work, again(work, replaces));
+
+        return readFailure(key, settled) ?? { status: "saved", nodes: [] };
+      }
+
+      const ended = await send(work, again(work, replaces));
 
       return ended.status === "saved"
         ? { status: "saved", nodes: ended.nodes.map((each) => find(each) ?? null) }
@@ -517,15 +528,18 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     return readFailure(key, item) ?? { status: "saved" };
   }
 
-  async function request(work: Exclude<Work, Asked>, runOf?: string): Promise<number | undefined> {
-    const { key, item } = await settle(work, runOf === undefined ? {} : { runOf });
+  async function request(
+    work: Exclude<Work, Asked>,
+    runOf?: string,
+  ): Promise<{ readonly position: number | undefined; readonly history: string }> {
+    const { key, item, history } = await settle(work, runOf === undefined ? {} : { runOf });
     const failure = readFailure(key, item);
 
     if (failure !== undefined && failure.status !== "saved") {
       throw new Error(`${failure.message} ${failure.next}`);
     }
 
-    return item?.state === "saved" ? item.position : undefined;
+    return { position: item?.state === "saved" ? item.position : undefined, history };
   }
 
   return {

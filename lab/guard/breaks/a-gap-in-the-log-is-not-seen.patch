@@ -3,8 +3,8 @@ Promise: bad-log-is-refused
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a log with a hole is never read as if it were whole
 
---- a/packages/journal/src/sqlite.ts
-+++ b/packages/journal/src/sqlite.ts
+--- a/packages/journal/src/sqlite-statements.ts
++++ b/packages/journal/src/sqlite-statements.ts
 @@ -301,7 +301,7 @@
        for (const row of list.iterate(canvas, log, after)) {
          const { position, entry } = parse(Row, row);

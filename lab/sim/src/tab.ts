@@ -213,7 +213,7 @@ export function newTab(number: number, room: Room): Tab {
     const { historyId, position } = read;
 
     return {
-      ...{ kind: "changes", seenIn: historyId, ...acting() },
+      ...{ kind: "changes", ...acting(), ...(historyId !== "" && { countsIn: historyId }) },
       changes: asked.map((each) => ({ ...each, seenUpTo: position })),
     };
   }
@@ -448,6 +448,7 @@ export function newTab(number: number, room: Room): Tab {
               () => closed,
               async () => structuredClone(await closed.device.load()),
             ),
+            free: closed.free,
           };
         }),
     };
@@ -550,8 +551,11 @@ export function newTab(number: number, room: Room): Tab {
   function change(work: Work, id: number, now: Page, replaces?: string): void {
     const me = process;
 
-    judge.asks(number, id, taskOf(work), replaces);
-    now.add(work, replaces).then(
+    const history = now.history();
+    const isInRun = work.kind !== "start" && work.run !== undefined;
+
+    judge.asks(number, id, taskOf(work, history), replaces);
+    now.add(work, replaces, isInRun ? history : undefined).then(
       (given) => {
         if (me.isAlive) {
           judge.takes(id, given);

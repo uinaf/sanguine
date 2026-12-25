@@ -37,12 +37,17 @@ type Refusal = {
   readonly on: ReadonlyArray<Canvas>;
 };
 
+type Trusted = Pick<Refusal, "tab" | "edit" | "reason"> & {
+  readonly refusedBefore: ReadonlyArray<Edit>;
+};
+
 type Owner = {
   readonly claim: Claim;
   readonly tries: Array<Open>;
   readonly arrivals: Map<string, Arrival>;
   readonly questions: Array<Question>;
   refusals: ReadonlyArray<Refusal>;
+  trusted: ReadonlyArray<Trusted>;
   arrived: number;
   open: Open | undefined;
   knows: number;
@@ -87,6 +92,13 @@ const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
   );
 };
 
+const playedOn = (start: Canvas, edits: ReadonlyArray<Edit>): Canvas =>
+  edits.reduce((now, edit) => {
+    const decision = decide(now, edit);
+
+    return decision.ok ? decision.canvas : now;
+  }, start);
+
 export function watchOwners(
   { fail, object, saw, now: time }: Stage,
   { entries, canvases, readNew, who, placeOf, floorOf }: Books,
@@ -101,6 +113,8 @@ export function watchOwners(
   const clientOf = new Map<string, string>();
   const lineOf = new Map<string, string>();
   const reachOf = new Map<string, number>();
+  const partOf = new Map<string, { position: number; bytes: number }>();
+  const marksOn = new Map<string, Array<string>>();
   const arrivals = new Map<string, string>();
   const answered = new Set<string>();
   const cameAt = new Map<string, Array<number>>();
@@ -216,6 +230,13 @@ export function watchOwners(
   }
 
   function checkOrder(owner: Owner, open: Open): void {
+    for (const trust of owner.trusted) {
+      if (trust.refusedBefore.some((each) => holds(open, each))) {
+        owner.trusted = owner.trusted.filter((other) => other !== trust);
+        failRefusal("refused a good edit", trust.tab, trust.edit, trust.reason, passedOver);
+      }
+    }
+
     for (const refusal of owner.refusals) {
       const { tab, edit, reason, first, on } = refusal;
 
@@ -223,15 +244,7 @@ export function watchOwners(
         each !== undefined && holds(open, each) ? [each] : [],
       );
 
-      const isTrue = on.some((each) => {
-        const now = waited.reduce((canvasNow, next) => {
-          const decision = decide(canvasNow, next);
-
-          return decision.ok ? decision.canvas : canvasNow;
-        }, each);
-
-        return breaks(now, edit, reason);
-      });
+      const isTrue = on.some((each) => breaks(playedOn(each, waited), edit, reason));
 
       if (!isTrue) {
         owner.refusals = owner.refusals.filter((other) => other !== refusal);
@@ -287,29 +300,60 @@ export function watchOwners(
     }
   }
 
-  function isPassedOver({ line, tab, server }: Mail, edit: Edit, reason: string): boolean {
+  function olderOf({ line, tab, server }: Mail, edit: Edit): Array<Edit> {
     const since = (each: Edit) => owners.get(server)?.arrivals.get(each.digest)?.waitsSince ?? 0;
-    const newest = canvases.at(-1) ?? empty;
-    let now = newest;
-
     const came = cameOn.get(line) ?? [];
 
-    for (const number of came.slice(0, came.indexOf(edit.number ?? 0))) {
+    return came.slice(0, came.indexOf(edit.number ?? 0)).flatMap((number) => {
       const older = people.editAt(tab, edit.client, number);
 
-      if (
-        !answered.has(`${line} ${number}`) &&
+      return !answered.has(`${line} ${number}`) &&
         older !== undefined &&
         since(older) < since(edit) &&
         placeOf(older) === undefined
-      ) {
-        const decision = decide(now, older);
+        ? [older]
+        : [];
+    });
+  }
 
-        now = decision.ok ? decision.canvas : now;
-      }
+  function canHaveRefused(server: string, owner: Owner, edit: Edit): boolean {
+    const arrival = owner.arrivals.get(edit.digest);
+
+    if (
+      arrival === undefined ||
+      owner.tries.some((open) => holds(open, edit) && !isTurnedDown(open))
+    ) {
+      return false;
     }
 
-    return breaks(newest, edit, reason) && !breaks(now, edit, reason);
+    return (
+      isReused(server, edit) ||
+      lieAboutJournal(owner, arrival, edit) === undefined ||
+      canvases.slice(arrival.entries).some((each) => breaks(each, edit))
+    );
+  }
+
+  function isPassedOver(mail: Mail, edit: Edit, reason: string): boolean {
+    const newest = canvases.at(-1) ?? empty;
+    const owner = owners.get(mail.server);
+    const older = olderOf(mail, edit);
+
+    const isGoodAfter = (tried: ReadonlyArray<Edit>) =>
+      breaks(newest, edit, reason) && !breaks(playedOn(newest, tried), edit, reason);
+
+    if (owner === undefined || !isGoodAfter(older)) {
+      return false;
+    }
+
+    const refusedBefore = older.filter((each) => canHaveRefused(mail.server, owner, each));
+
+    if (isGoodAfter(older.filter((each) => !refusedBefore.includes(each)))) {
+      return true;
+    }
+
+    owner.trusted = [...owner.trusted, { ...{ tab: mail.tab, edit, reason }, refusedBefore }];
+
+    return false;
   }
 
   function refuse(mail: Mail, edit: Edit, value: number): void {
@@ -424,6 +468,43 @@ export function watchOwners(
         }
 
         break;
+      case "part": {
+        const { position, offset, size, bytes: piece } = kind.value;
+        const before = partOf.get(line);
+        const last = before?.position === position ? before.bytes : 0;
+        const whole = entries[position - 1]?.bytes;
+        const end = offset + piece.length;
+
+        expect(
+          position === (reachOf.get(line) ?? 0) + 1 && offset === last,
+          `${server} sends the bytes of entry ${position} from ${offset} on ${line}, and it only sent those up to ${last} of entry ${(reachOf.get(line) ?? 0) + 1} (W3)`,
+        );
+
+        if (
+          position > knows ||
+          whole?.length !== size ||
+          !isEqual(piece, whole.slice(offset, end))
+        ) {
+          early(
+            `${nameOf(tab)} is sent a part of entry ${position}, and ${position > knows ? `the server knows of ${knows} stored entries` : "the log has another one there"}`,
+            position,
+          );
+        }
+
+        partOf.set(line, { position, bytes: end });
+        shows(position);
+
+        if (end === size) {
+          partOf.delete(line);
+          reachOf.set(line, position);
+        }
+
+        break;
+      }
+
+      case "mark":
+        marksOn.set(line, [...(marksOn.get(line) ?? []), hex(kind.value.bytes)]);
+        break;
       case "answer": {
         const { clientId, editNumber, outcome } = kind.value;
         const edit = people.editAt(tab, clientId, editNumber);
@@ -474,7 +555,10 @@ export function watchOwners(
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and that entry is another edit`,
               { tab, about: `number ${editNumber}` },
             );
-          } else if (position > (reachOf.get(line) ?? 0)) {
+          } else if (
+            position > (reachOf.get(line) ?? 0) &&
+            (marksOn.get(line) ?? []).length === 0
+          ) {
             fail(
               "saved before its entry",
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and ${line} only has the entries up to ${reachOf.get(line) ?? 0}`,
@@ -528,8 +612,8 @@ export function watchOwners(
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
-        ...{ claim, tries: [], arrivals: new Map(), questions: [], refusals: [], arrived: 0 },
-        ...{ open: undefined, knows: read, surely: read },
+        ...{ claim, tries: [], arrivals: new Map(), questions: [], arrived: 0 },
+        ...{ refusals: [], trusted: [], open: undefined, knows: read, surely: read },
       });
     },
     asksToRead: (server, wanted, history, after) => {
@@ -716,6 +800,14 @@ export function watchOwners(
         const { historyId, position } = message.value.kind.value;
 
         reachOf.set(line, historyId === newest?.history ? position : 0);
+        partOf.delete(line);
+        marksOn.delete(line);
+      }
+
+      if (message.ok && message.value.kind.case === "mark") {
+        const marks = marksOn.get(line) ?? [];
+
+        marksOn.set(line, marks.slice(marks.indexOf(hex(message.value.kind.value.bytes)) + 1));
       }
 
       if (message.ok && message.value.kind.case === "edit") {

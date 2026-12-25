@@ -159,6 +159,19 @@ test.each<[string, typeof card]>([
   await becomes(here.clock.sleeping, []);
 });
 
+async function askForRefusals(here: World): Promise<ReadonlyArray<Tab>> {
+  const names = Array.from("ABCDEFGHIJ", (letter) => `P${letter}`);
+  const tabs = await Promise.all(names.map((name) => joined(here, name, { author: "bot" })));
+
+  for (const [index, tab] of tabs.entries()) {
+    for (let number = 1; number <= 60; number += 1) {
+      tab.edit(edit(`${names[index]}${number}/x`, "bot", [remove("none")]));
+    }
+  }
+
+  return tabs;
+}
+
 test("one question is enough for all refusals that wait, also in several groups", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
@@ -170,17 +183,14 @@ test("one question is enough for all refusals that wait, also in several groups"
     return really();
   });
 
-  ann.edit(wrongOf(1));
+  ann.edit(wrong);
   await becomes(here.questions, 1);
 
-  for (let number = 2; number <= 600; number += 1) {
-    ann.edit(wrongOf(number));
-  }
+  const tabs = await askForRefusals(here);
 
   await settle();
   first.resolve(undefined);
-  await hears(ann, "A600 refused objectMissing");
-  expect(refusalsIn(ann)).toHaveLength(600);
+  await becomes(() => tabs.flatMap(refusalsIn).length, 600);
   expect(here.questions(), "one for the first edit, and one for all that came meanwhile").toBe(2);
 });
 
@@ -251,6 +261,62 @@ test("a client that came back while the room asked hears refused only after a ne
   expect(refusalsIn(ann)).toEqual([]);
 });
 
+test.each<[string, (here: World, wait: Promise<undefined>) => Promise<void>]>([
+  [
+    "the question about the first one is open",
+    async (here, wait) => {
+      here.confirm(async (really) => {
+        await wait;
+
+        return really();
+      });
+    },
+  ],
+  [
+    "all of them wait behind the batch of somebody else",
+    async (here, wait) => {
+      const bo = await joined(here, "B", { author: "bo" });
+
+      here.answer(async (batch, really) => {
+        await wait;
+
+        return really(batch);
+      });
+      bo.edit(edit("B1/x", "bo", [create("another")]));
+      await becomes(() => here.batches.length, 1);
+    },
+  ],
+])("a page that comes again keeps the order of its edits while %s", async (_, holds) => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const said = Promise.withResolvers<undefined>();
+
+  const sent = [
+    edit("A1/x", "ann", [remove("card")]),
+    edit("A2/x", "ann", [create("card")]),
+    edit("A3/x", "ann", [create("card")]),
+  ];
+
+  await holds(here, said.promise);
+
+  for (const each of sent) {
+    ann.edit(each);
+    await settle();
+  }
+
+  const again = await joined(here, "A");
+
+  for (const each of sent) {
+    again.edit(each);
+  }
+
+  await settle();
+  said.resolve(undefined);
+  await hears(again, "A2 saved");
+  await hears(again, "A1 refused objectMissing");
+  await hears(again, "A3 refused objectExists");
+});
+
 test("an edit behind 600 refused ones is saved after one question", async () => {
   const here = openWorld();
   const bot = await joined(here, "A", { author: "bot" });
@@ -266,15 +332,12 @@ test("an edit behind 600 refused ones is saved after one question", async () => 
   bot.edit(wrongOfBot(1));
   await becomes(here.questions, 1);
 
-  for (let number = 2; number <= 600; number += 1) {
-    bot.edit(wrongOfBot(number));
-  }
+  const tabs = await askForRefusals(here);
 
   await settle();
   ann.edit(edit("B1/x", "ann", [create("card")]));
   first.resolve(undefined);
   await hears(ann, "B1 saved");
-  await hears(bot, "A600 refused objectMissing");
-  expect(refusalsIn(bot)).toHaveLength(600);
+  await becomes(() => tabs.flatMap(refusalsIn).length, 600);
   expect(here.questions()).toBe(1);
 });

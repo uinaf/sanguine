@@ -250,7 +250,7 @@ test("Blood stops reading at the item that is too many", () => {
   const entry = encodeEntry(mostInEntry);
   assert.ok(entry.ok);
   const edit = encodeEdit(full);
-  const content = encodeEditContent({ changes: full.changes, run: 0, seenIn: "" });
+  const content = encodeEditContent({ changes: full.changes, run: 0, countsIn: "" });
   assert.ok(edit.ok);
   assert.ok(content.ok);
 

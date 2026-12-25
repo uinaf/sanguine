@@ -727,10 +727,10 @@
           "$ref": "#/$defs/RunRequest",
           "description": "Absent in an edit with changes."
         },
-        "seenIn": {
+        "countsIn": {
           "type": "string",
           "maxLength": 64,
-          "description": "The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. At most 64 bytes in UTF-8."
+          "description": "The history of every position in the edit: each seen_up_to, the run in which it acts, and the run that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one for an unknown history. At most 64 bytes in UTF-8."
         },
         "unknown": {
           "type": "string",
@@ -745,7 +745,7 @@
         "digest",
         "changes",
         "run",
-        "seenIn"
+        "countsIn"
       ],
       "additionalProperties": false
     },
@@ -770,7 +770,7 @@
           "$ref": "#/$defs/RunRequest",
           "description": "Absent in an edit with changes."
         },
-        "seenIn": {
+        "countsIn": {
           "type": "string",
           "maxLength": 64,
           "description": "As in Edit. It is not the history in which the edit was made. At most 64 bytes in UTF-8."
@@ -785,7 +785,7 @@
       "required": [
         "changes",
         "run",
-        "seenIn"
+        "countsIn"
       ],
       "additionalProperties": false
     },
@@ -1440,6 +1440,348 @@
       ],
       "additionalProperties": false
     },
+    "SnapshotField": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        },
+        "writer": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "As in StoredField."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The entry that last wrote it."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "writer",
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "SnapshotObject": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotField"
+          },
+          "maxItems": 1015
+        },
+        "gonePosition": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The last undo that took a field of this object away, or 0."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "fields",
+        "gonePosition"
+      ],
+      "additionalProperties": false
+    },
+    "SavedNumber": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
+          "description": "32 bytes."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "number",
+        "digest",
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "SnapshotClient": {
+      "description": "Only a client with a saved edit. A refusal is in no entry, so it is not here either.",
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "floor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "saved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SavedNumber"
+          },
+          "maxItems": 1000000
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "clientId",
+        "floor",
+        "saved"
+      ],
+      "additionalProperties": false
+    },
+    "EarlierField": {
+      "description": "What an undo puts back.",
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "value": {
+          "$ref": "#/$defs/Value",
+          "description": "Absent when the field was not there before the run."
+        },
+        "writer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "As in StoredField. 0 without an earlier value."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "name",
+        "writer"
+      ],
+      "additionalProperties": false
+    },
+    "SnapshotRun": {
+      "description": "The number of the run is in its author.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "As in StoredField."
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "const": 1,
+              "title": "open"
+            },
+            {
+              "const": 2,
+              "title": "ended"
+            },
+            {
+              "const": 3,
+              "title": "undone"
+            },
+            {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "undoneAt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The entry of the undo. 0 in every other stage."
+        },
+        "hasObjects": {
+          "type": "boolean",
+          "description": "It created or deleted an object, so its undo is refused."
+        },
+        "earlier": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EarlierField"
+          },
+          "maxItems": 1000000,
+          "description": "Sorted by the object id and then by the name. None when no undo needs them."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "author",
+        "stage",
+        "undoneAt",
+        "hasObjects",
+        "earlier"
+      ],
+      "additionalProperties": false
+    },
+    "SnapshotPart": {
+      "description": "One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. At most 262144 bytes in the binary form.",
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The head of the copy. The same in all parts."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The first part is 0."
+        },
+        "more": {
+          "type": "boolean",
+          "description": "Another part follows."
+        },
+        "writers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Author"
+          },
+          "maxItems": 1000000,
+          "description": "Everybody whom this part names, each once, in the order of the first use."
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotObject"
+          },
+          "maxItems": 1000000
+        },
+        "deletedIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 1000000,
+          "description": "1 to 64 bytes in UTF-8 in each item."
+        },
+        "clients": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotClient"
+          },
+          "maxItems": 1000000
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotRun"
+          },
+          "maxItems": 1000000
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "format",
+        "position",
+        "number",
+        "more",
+        "writers",
+        "objects",
+        "deletedIds",
+        "clients",
+        "runs"
+      ],
+      "additionalProperties": false
+    },
     "Saved": {
       "type": "object",
       "properties": {
@@ -1775,6 +2117,28 @@
       ],
       "additionalProperties": false
     },
+    "Mark": {
+      "description": "Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{8}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
+          "description": "8 bytes."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
     "Ping": {
       "description": "An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored.",
       "type": "object",
@@ -1857,6 +2221,22 @@
                 },
                 "value": {
                   "$ref": "#/$defs/Ping"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "mark"
+                },
+                "value": {
+                  "$ref": "#/$defs/Mark"
                 }
               },
               "required": [
@@ -1961,6 +2341,74 @@
       ],
       "additionalProperties": false
     },
+    "DragsOver": {
+      "description": "Every drag that this page shows is over. The ones that go on come again with their next place.",
+      "type": "object",
+      "properties": {
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "EntryPart": {
+      "description": "A piece of one entry that is too large for one message. The pieces come in order, and no other entry comes between them. After a new connection the entry begins again.",
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Where this piece begins in the entry."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "The size of the whole entry."
+        },
+        "bytes": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "minLength": 4,
+          "maxLength": 10924,
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 10920
+            },
+            {
+              "type": "string",
+              "pattern": "=$"
+            }
+          ],
+          "description": "1 to 8192 bytes."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "position",
+        "offset",
+        "size",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
     "Reconnect": {
       "type": "object",
       "properties": {
@@ -1985,8 +2433,13 @@
               "description": "The server speaks an older protocol than the page."
             },
             {
+              "const": 5,
+              "title": "full",
+              "description": "The room has as many connections as it can take."
+            },
+            {
               "type": "integer",
-              "minimum": 5,
+              "minimum": 6,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -2206,6 +2659,54 @@
                 },
                 "value": {
                   "$ref": "#/$defs/Later"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "part"
+                },
+                "value": {
+                  "$ref": "#/$defs/EntryPart"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "dragsOver"
+                },
+                "value": {
+                  "$ref": "#/$defs/DragsOver"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "mark"
+                },
+                "value": {
+                  "$ref": "#/$defs/Mark"
                 }
               },
               "required": [
