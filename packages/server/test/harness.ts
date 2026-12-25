@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
@@ -37,22 +37,38 @@ export function newFolder(): string {
   return folder;
 }
 
-export async function freePort(): Promise<number> {
+export async function isFree(port: number): Promise<boolean> {
   const gate = createServer();
-  const { promise, resolve } = Promise.withResolvers<void>();
+  const { promise, resolve } = Promise.withResolvers<boolean>();
 
-  gate.listen(0, "127.0.0.1", resolve);
-  await promise;
-
-  const { port } = parse(object({ port: number() }), gate.address());
-  const closed = Promise.withResolvers<void>();
-
-  gate.close(() => {
-    closed.resolve();
+  gate.once("error", () => {
+    resolve(false);
   });
-  await closed.promise;
+  gate.listen(port, "127.0.0.1", () => {
+    gate.close(() => {
+      resolve(true);
+    });
+  });
 
-  return port;
+  return promise;
+}
+
+const given = new Set<number>();
+
+/**
+ * Nobody else gets one of these before the test opens it: the lab and the bench take ports above 9,000, and a
+ * system gives higher ones to programs that ask for any.
+ */
+export async function freePort(): Promise<number> {
+  for (;;) {
+    const port = randomInt(7000, 9000);
+
+    if (!given.has(port) && (await isFree(port))) {
+      given.add(port);
+
+      return port;
+    }
+  }
 }
 
 export const deadlineMs = 10_000;
