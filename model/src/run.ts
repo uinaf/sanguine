@@ -11,7 +11,7 @@ import {
   readView,
   send,
 } from "./core.ts";
-import type { Core, CopyName, CopyView, Output, Page } from "./core.ts";
+import type { Changed, Core, CopyName, CopyView, Output, Page } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { RuleBroken } from "./failure.ts";
@@ -87,6 +87,13 @@ export type BadTurn = (typeof badTurns)[number] | (typeof changesTurns)[number];
 /** What a reading in pages reads. */
 export type Target = CopyName | "changes";
 
+/** What a reading of `changes` had given when it was left. */
+export interface Begun {
+  readonly after: number;
+  readonly answer: Changed;
+  readonly more: boolean;
+}
+
 interface Long {
   readonly isLong?: boolean;
 }
@@ -158,6 +165,8 @@ export class Run<C extends Core> {
   open: ReadonlyArray<Uint8Array> = [];
   forgotten: ReadonlyArray<Uint8Array> = [];
   readonly host = new Host();
+  /** The readings of `changes` that the last input or the last reading out of turn left. */
+  begun: ReadonlyArray<Begun> = [];
 
   readonly #watcher: PageWatcher | undefined;
 
@@ -231,6 +240,7 @@ export class Run<C extends Core> {
 
   send(sent: Sent): Seen {
     const { bytes, kind, during, isLong = false } = sent;
+    this.begun = [];
     const reading = during && this.#read(during, 1, isLong);
     const { output, entries } = send(this.core, bytes);
 
@@ -278,6 +288,7 @@ export class Run<C extends Core> {
    */
   readOutOfTurn(copy: Target, turn: BadTurn, isLong = false): OutOfTurn {
     const other = copy === "shown" ? "confirmed" : "shown";
+    this.begun = [];
     const readings: Array<Reading> = [];
     const after = this.host.after();
     const otherNumber = after === 0 ? 1 : 0;
@@ -392,6 +403,8 @@ export class Run<C extends Core> {
     if (isLong && pages === 1 && !more) {
       throw new RuleBroken("pages.changes: more when a part is left", true, false);
     }
+
+    this.begun = [...this.begun, { after, answer: reader.answer(), more }];
 
     return { copy: target, more, pages };
   }

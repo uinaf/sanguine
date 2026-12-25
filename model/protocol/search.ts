@@ -206,9 +206,12 @@ export type Replay =
 
 /** Plays one story step by step, and says where it breaks a promise or can not go on. */
 export const replay = <S>(
-  { start, steps, broken, isDone }: Model<S>,
+  { start, steps, broken, isDone, openBook }: Model<S>,
   story: ReadonlyArray<string>,
+  { mustEnd = false }: { mustEnd?: boolean } = {},
 ): Replay => {
+  const book = openBook();
+  const before = new Set<string>();
   let state = start;
 
   for (const [done, name] of story.entries()) {
@@ -222,12 +225,17 @@ export const replay = <S>(
       return { tag: "impossible", step: name };
     }
 
+    before.add(book.write(state));
     state = step.next;
     const promises = broken(state);
 
     if (promises.length > 0) {
       return { tag: "breaks", promises, after: done + 1 };
     }
+  }
+
+  if (mustEnd && before.has(book.write(state))) {
+    return { tag: "breaks", promises: [endless], after: story.length };
   }
 
   return steps(state).length === 0 && !isDone(state)
