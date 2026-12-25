@@ -14,14 +14,29 @@ pub struct Reading {
     pub copy: schema.v1.StateCopy
     pub page: u32
     priv objects: Vec<str>
-    priv deleted: Vec<str>
     priv clients: Vec<str>
     priv next_object: u64
-    priv next_deleted: u64
+    /// How many deleted ids are left, all behind the last one.
+    priv deleted_left: u64
+    priv last_deleted: Option<str>
     priv next_client: u64
     /// The settled numbers of the next client, once a page has begun with it.
     priv numbers: Option<Vec<u64>>
     priv next_number: u64
+}
+
+/// The first ids behind the last one, and no more than fit. It walks over the rest without a copy,
+/// because Blood refuses a closure that ends the walk.
+priv fn ids_behind(ids: std.BTreeSet<str>, last: Option<str>, most: u64) -> Vec<str> {
+    let found: Vec<str> = []
+    let from: std.Bound<str> = match last {
+        .Some(id) => .Excluded { value: id.clone() }
+        .None => .Unbounded
+    }
+    ids.for_each_range(from, std.Bound<str>.Unbounded, |id: str| {
+        if found.len() < most { found.push(id.clone()) }
+    })
+    found
 }
 
 /// Both lists in order. An id that both have comes once.
@@ -40,12 +55,10 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
     for id in merged(move below, above) {
         if !top.document.deleted.contains(id) { objects.push(id.clone()) }
     }
-    let deleted: Vec<str> = []
+    let deleted_left: u64 = 0
     let clients: Vec<str> = []
     if copy != .Shown {
-        let deleted_below = base.document.deleted.to_vec_cloned()
-        let deleted_above = top.document.deleted.to_vec_cloned()
-        deleted = merged(move deleted_below, deleted_above)
+        deleted_left = base.document.deleted.len() + top.document.deleted.len()
         let clients_below = base.clients.keys_cloned()
         let clients_above = top.clients.keys_cloned()
         clients = merged(move clients_below, clients_above)
@@ -54,10 +67,10 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
         copy
         page: 0
         objects: move objects
-        deleted: move deleted
         clients: move clients
         next_object: 0
-        next_deleted: 0
+        deleted_left
+        last_deleted: .None
         next_client: 0
         numbers: .None
         next_number: 0
@@ -65,7 +78,7 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
 }
 
 pub fn Reading.is_done(r: Reading) -> bool {
-    r.next_object == r.objects.len() && r.next_deleted == r.deleted.len() && r.next_client == r.clients.len()
+    r.next_object == r.objects.len() && r.deleted_left == 0 && r.next_client == r.clients.len()
 }
 
 priv fn outcome_of(outcome: core.state.Outcome) -> schema.v1.SettledNumberOutcome {
@@ -77,6 +90,21 @@ priv fn outcome_of(outcome: core.state.Outcome) -> schema.v1.SettledNumberOutcom
             .Unknown
         }
     }
+}
+
+/// As many of the next deleted ids as fit. No id is in both copies, because an id is deleted once.
+priv fn Reading.deleted(mut r: Reading, base: core.state.State, top: core.state.State, mut left: u64) -> Vec<str> {
+    let most = left / DELETED_SIZE
+    let below = ids_behind(base.document.deleted, r.last_deleted, most)
+    let above = ids_behind(top.document.deleted, r.last_deleted, most)
+    let ids = merged(move below, above)
+    ids.truncate(most)
+    let count = ids.len()
+    if count == 0 { return move ids }
+    left -= count * DELETED_SIZE
+    r.deleted_left -= count
+    r.last_deleted = .Some(ids[count - 1].clone())
+    ids
 }
 
 /// The next client, or as many of its settled numbers as fit. Nothing means that the page is full.
@@ -133,13 +161,9 @@ pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.Stat
         r.next_object += 1
     }
     let deleted_ids: Vec<str> = []
-    while r.next_object == r.objects.len() && r.next_deleted < r.deleted.len() && left >= DELETED_SIZE {
-        deleted_ids.push(r.deleted[r.next_deleted].clone())
-        left -= DELETED_SIZE
-        r.next_deleted += 1
-    }
+    if r.next_object == r.objects.len() && r.deleted_left > 0 { deleted_ids = r.deleted(base, top, mut left) }
     let clients: Vec<schema.v1.ClientRecord> = []
-    while r.next_object == r.objects.len() && r.next_deleted == r.deleted.len() && r.next_client < r.clients.len() {
+    while r.next_object == r.objects.len() && r.deleted_left == 0 && r.next_client < r.clients.len() {
         let .Some(record) = r.client(base, top, mut left) else { break }
         clients.push(move record)
     }
