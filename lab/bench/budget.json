@@ -20,17 +20,17 @@
         }
       },
       "a new person opens 200 objects": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 1,
-          "bytes to the server": 6,
-          "messages to the tabs": 2,
-          "bytes to the tabs": 28950,
+          "messages to the server": 3,
+          "bytes to the server": 34,
+          "messages to the tabs": 7,
+          "bytes to the tabs": 29014,
           "writes to the devices": 2,
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 3017
+          "allocations in the tabs' cores": 3103
         }
       },
       "the server stops at the end": {
@@ -57,12 +57,12 @@
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 50,
-          "bytes to the server": 11104,
-          "messages to the tabs": 150,
-          "bytes to the tabs": 27108,
+          "messages to the server": 53,
+          "bytes to the server": 11146,
+          "messages to the tabs": 153,
+          "bytes to the tabs": 27144,
           "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 150,
@@ -71,12 +71,12 @@
         }
       },
       "move 100 objects, one by one": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 100,
-          "bytes to the server": 13380,
-          "messages to the tabs": 300,
-          "bytes to the tabs": 39868,
+          "messages to the server": 106,
+          "bytes to the server": 13465,
+          "messages to the tabs": 306,
+          "bytes to the tabs": 39940,
           "writes to the devices": 400,
           "disk syncs": 100,
           "database rows written": 300,
@@ -85,12 +85,12 @@
         }
       },
       "write 50 texts, one by one": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 50,
-          "bytes to the server": 16801,
-          "messages to the tabs": 150,
-          "bytes to the tabs": 42548,
+          "messages to the server": 53,
+          "bytes to the server": 16844,
+          "messages to the tabs": 153,
+          "bytes to the tabs": 42584,
           "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 150,
@@ -99,12 +99,12 @@
         }
       },
       "delete 20 objects, one by one": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 20,
-          "bytes to the server": 1880,
-          "messages to the tabs": 60,
-          "bytes to the tabs": 19256,
+          "messages to the server": 22,
+          "bytes to the server": 1909,
+          "messages to the tabs": 62,
+          "bytes to the tabs": 19280,
           "writes to the devices": 80,
           "disk syncs": 20,
           "database rows written": 60,
@@ -113,12 +113,12 @@
         }
       },
       "change 40 objects in one edit": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 1,
-          "bytes to the server": 1171,
-          "messages to the tabs": 3,
-          "bytes to the tabs": 3102,
+          "messages to the server": 2,
+          "bytes to the server": 1185,
+          "messages to the tabs": 4,
+          "bytes to the tabs": 3114,
           "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 3,
@@ -150,7 +150,7 @@
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1199,
@@ -160,25 +160,25 @@
           "disk syncs": 2,
           "database rows written": 13,
           "allocations in the server's core": 281,
-          "allocations in the tabs' cores": 2398
+          "allocations in the tabs' cores": 2395
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 65,
-          "bytes to the server": 8664,
-          "messages to the tabs": 73,
-          "bytes to the tabs": 47406,
-          "writes to the devices": 138,
+          "messages to the server": 69,
+          "bytes to the server": 8720,
+          "messages to the tabs": 81,
+          "bytes to the tabs": 47474,
+          "writes to the devices": 142,
           "disk syncs": 2,
           "database rows written": 69,
           "allocations in the server's core": 1680,
-          "allocations in the tabs' cores": 33335
+          "allocations in the tabs' cores": 33994
         }
       },
       "refuse 10 edits on 400 objects": {
-        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1772,
@@ -188,11 +188,11 @@
           "disk syncs": 0,
           "database rows written": 0,
           "allocations in the server's core": 216,
-          "allocations in the tabs' cores": 451
+          "allocations in the tabs' cores": 450
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 403,
@@ -202,21 +202,21 @@
           "disk syncs": 2,
           "database rows written": 7,
           "allocations in the server's core": 119,
-          "allocations in the tabs' cores": 904
+          "allocations in the tabs' cores": 897
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 10,
-          "bytes to the server": 1334,
-          "messages to the tabs": 21,
-          "bytes to the tabs": 5303,
-          "writes to the devices": 37,
+          "messages to the server": 11,
+          "bytes to the server": 1348,
+          "messages to the tabs": 19,
+          "bytes to the tabs": 5300,
+          "writes to the devices": 34,
           "disk syncs": 2,
           "database rows written": 11,
           "allocations in the server's core": 258,
-          "allocations in the tabs' cores": 2518
+          "allocations in the tabs' cores": 2283
         }
       },
       "the server stops at the end": {
@@ -234,54 +234,54 @@
         }
       },
       "the whole workload": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
           "peak KiB of the server's core": 1600,
-          "peak KiB of the largest tab's core": 1856
+          "peak KiB of the largest tab's core": 1728
         }
       }
     },
     "crowded": {
       "change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "Only one tab sends the flood now, because the server reads tabs in turns (E3) and the order between tabs is not known. A flood of more than 16 KiB is read in several turns, so it is saved in several groups.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 9,
-          "bytes to the server": 918076,
-          "messages to the tabs": 27,
-          "bytes to the tabs": 2334161,
-          "writes to the devices": 36,
+          "messages to the server": 153,
+          "bytes to the server": 920092,
+          "messages to the tabs": 443,
+          "bytes to the tabs": 2340529,
+          "writes to the devices": 44,
           "disk syncs": 9,
           "database rows written": 27,
           "allocations in the server's core": 725,
-          "allocations in the tabs' cores": 6547
+          "allocations in the tabs' cores": 9490
         }
       },
       "refuse 32 edits that each add 900 fields to a new card": {
-        "why": "Only one tab sends the flood now, because the server reads tabs in turns (E3) and the order between tabs is not known. A flood of more than 16 KiB is read in several turns, so it is saved in several groups.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 33,
-          "bytes to the server": 811506,
-          "messages to the tabs": 35,
-          "bytes to the tabs": 1801,
+          "messages to the server": 34,
+          "bytes to the server": 811520,
+          "messages to the tabs": 36,
+          "bytes to the tabs": 1813,
           "writes to the devices": 132,
           "disk syncs": 1,
           "database rows written": 3,
           "allocations in the server's core": 2125,
-          "allocations in the tabs' cores": 73385
+          "allocations in the tabs' cores": 74088
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "Only one tab sends the flood now, because the server reads tabs in turns (E3) and the order between tabs is not known. A flood of more than 16 KiB is read in several turns, so it is saved in several groups.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 33,
-          "bytes to the server": 41269,
-          "messages to the tabs": 45,
-          "bytes to the tabs": 106391,
-          "writes to the devices": 78,
+          "messages to the server": 40,
+          "bytes to the server": 41367,
+          "messages to the tabs": 58,
+          "bytes to the tabs": 106507,
+          "writes to the devices": 102,
           "disk syncs": 6,
           "database rows written": 45,
           "allocations in the server's core": 2364,
-          "allocations in the tabs' cores": 49413
+          "allocations in the tabs' cores": 69465
         }
       },
       "the server stops at the end": {
@@ -299,10 +299,10 @@
         }
       },
       "the whole workload": {
-        "why": "Only one tab sends the flood now, because the server reads tabs in turns (E3) and the order between tabs is not known. A flood of more than 16 KiB is read in several turns, so it is saved in several groups.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
           "peak KiB of the server's core": 9920,
-          "peak KiB of the largest tab's core": 14272
+          "peak KiB of the largest tab's core": 14656
         }
       }
     },
@@ -410,31 +410,31 @@
     },
     "small": {
       "create 400 objects in one edit": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 1,
-          "bytes to the server": 57284,
-          "messages to the tabs": 3,
-          "bytes to the tabs": 114666,
-          "writes to the devices": 4,
+          "messages to the server": 7,
+          "bytes to the server": 57368,
+          "messages to the tabs": 21,
+          "bytes to the tabs": 114936,
+          "writes to the devices": 5,
           "disk syncs": 1,
           "database rows written": 3,
           "allocations in the server's core": 4609,
-          "allocations in the tabs' cores": 20457
+          "allocations in the tabs' cores": 25994
         }
       },
       "move 10 objects, one by one": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 10,
-          "bytes to the server": 1332,
-          "messages to the tabs": 30,
-          "bytes to the tabs": 3968,
+          "messages to the server": 11,
+          "bytes to the server": 1346,
+          "messages to the tabs": 31,
+          "bytes to the tabs": 3980,
           "writes to the devices": 40,
           "disk syncs": 10,
           "database rows written": 30,
           "allocations in the server's core": 452,
-          "allocations in the tabs' cores": 1915
+          "allocations in the tabs' cores": 1916
         }
       },
       "the server stops at the end": {
@@ -461,26 +461,26 @@
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 25,
-          "bytes to the server": 1431400,
-          "messages to the tabs": 75,
-          "bytes to the tabs": 2865346,
-          "writes to the devices": 100,
+          "messages to the server": 199,
+          "bytes to the server": 1433836,
+          "messages to the tabs": 555,
+          "bytes to the tabs": 2872372,
+          "writes to the devices": 125,
           "disk syncs": 25,
           "database rows written": 75,
           "allocations in the server's core": 124856,
-          "allocations in the tabs' cores": 544856
+          "allocations in the tabs' cores": 679100
         }
       },
       "move 10 objects, one by one": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 10,
-          "bytes to the server": 1336,
-          "messages to the tabs": 30,
-          "bytes to the tabs": 3976,
+          "messages to the server": 11,
+          "bytes to the server": 1350,
+          "messages to the tabs": 31,
+          "bytes to the tabs": 3988,
           "writes to the devices": 40,
           "disk syncs": 10,
           "database rows written": 30,
@@ -489,17 +489,17 @@
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
+        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "messages to the server": 1,
-          "bytes to the server": 6,
-          "messages to the tabs": 26,
-          "bytes to the tabs": 1433897,
+          "messages to the server": 88,
+          "bytes to the server": 1224,
+          "messages to the tabs": 267,
+          "bytes to the tabs": 1437415,
           "writes to the devices": 2,
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 153784
+          "allocations in the tabs' cores": 153814
         }
       },
       "restart the server, and three people come back": {
