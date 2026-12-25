@@ -1,0 +1,34 @@
+import type { Code } from "@sanguine.build/client/canvas";
+import type { NodeId } from "@sanguine.build/core/define";
+import { Data } from "effect";
+
+/** The canvas shows no such node. Somebody can have removed it, or it does not fit the definition. */
+export class NodeMissing extends Data.TaggedError("NodeMissing")<{
+  readonly type: string;
+  readonly id: NodeId;
+  readonly message: string;
+}> {}
+
+/** The canvas did not open. `cause` is what the client said. */
+export class CanvasNotOpened extends Data.TaggedError("CanvasNotOpened")<{
+  readonly message: string;
+  readonly cause: unknown;
+}> {}
+
+/**
+ * Nothing of the edit was saved. `next` says what a person can do now. `id` finds the edit in the
+ * list of unsaved work. It is null when that list is full.
+ */
+export class EditRefused extends Data.TaggedError("EditRefused")<{
+  readonly id: string | null;
+  readonly code: Code;
+  readonly message: string;
+  readonly next: string;
+}> {}
+
+/** Nobody knows yet whether the edit is saved. Do not retry it: then it can be saved twice. */
+export class EditUndecided extends Data.TaggedError("EditUndecided")<{
+  readonly id: string;
+  readonly message: string;
+  readonly next: string;
+}> {}
