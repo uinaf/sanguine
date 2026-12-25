@@ -123,10 +123,12 @@ const welcomeTo = (position: number): ServerMessageKind => ({
   value: { clientId: "id", historyId: "history", position, you: Ann },
 });
 
-function court() {
+function court(authors?: Array<number>) {
+  const counts = new Map<string, number>();
+
   const run = newRun(
-    { seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 1, steps: [] },
-    new Map(),
+    { seed: 1, calm: true, tabs: 2, authors, servers: 1, last: 1, lasts: 1, steps: [] },
+    counts,
     { keepLines: false, isLenient: false },
   );
 
@@ -214,7 +216,7 @@ function court() {
   };
 
   const now = {
-    ...{ judge, log, keeps, draws, slips, hears, greets, welcomes, run, listed, recordOf },
+    ...{ judge, log, keeps, draws, slips, hears, greets, welcomes, run, listed, recordOf, counts },
     asks: (number: number, act: Act, on = 1) => {
       const changes = changesOf(act, on, number);
       const edit = { clientId: "id", number, digest: digestOf(changes), changes };
@@ -988,6 +990,22 @@ test("a drop that worked counts, also when sending the same edit again failed", 
   now.draws({ list: [] });
 
   expect(whats(now)).toEqual([]);
+});
+
+test.each([
+  { who: "somebody else", authors: [1, 2], times: 1 },
+  { who: "the author's other device", authors: [2, 2], times: undefined },
+])("a drop after $who changed the card is counted: $times", ({ authors, times }) => {
+  const now = court(authors);
+
+  now.asks(1, "create");
+  now.judge.asks(2, 2, changesOf("create", 1, 2));
+  now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
+  now.ends(1, { state: "left" });
+  now.judge.drops(1, "id/1");
+
+  expect(now.counts.get("person dropped: left")).toBe(1);
+  expect(now.counts.get("person dropped after someone else changed the card")).toBe(times);
 });
 
 test("an edit that nobody could drop stays on the device", () => {
