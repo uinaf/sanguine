@@ -1,0 +1,20 @@
+Break: The page does not say that the edits of a closed tab wait
+Promise: every-edit-ends
+Rule: R3
+Test: packages/client/test/page.test.ts > an edit of a closed tab that trapped holds back that tab, and not the page
+Expected: assertion 2, the closed tab waits
+Got: sends
+
+diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
+index acac642..c511cc5 100644
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -194,7 +194,7 @@ export async function openPage(
+             .filter(({ key }) => !known.has(key)),
+         ],
+         hasMore,
+-        isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
++        isClosedTabPaused: false,
+       };
+     },
+     change: own.change,

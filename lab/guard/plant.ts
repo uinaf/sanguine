@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { programs } from "../../blood/vite.config.ts";
@@ -8,6 +8,7 @@ import type { Break } from "./break.ts";
 import { type Check, type Copy, type Outcome, runCheck } from "./check.ts";
 import { type Base, compilerSource, fingerprint, withCopy } from "./copy.ts";
 import { onePath } from "./one-path.ts";
+import { notPlain, placeAll, readPatch } from "./place.ts";
 import { findPrograms } from "./programs.ts";
 import { mayBreak } from "./promises.ts";
 import { type Finished, run } from "./run.ts";
@@ -120,23 +121,16 @@ export async function buildGood(base: Base): Promise<void> {
 }
 
 async function apply(
-  { root, env }: Copy,
-  { tree }: Base,
+  root: string,
   { file, promise, check }: Break,
 ): Promise<{ touched: Array<string> } | { problem: string }> {
-  const patch = await readFile(file, "utf8");
-  const listed = await run("git", ["apply", "--numstat", file], { cwd: root, env, limitMs });
-  const named = listed.output.split("\n").map((line) => line.split("\t")[2] ?? "");
+  const changes = readPatch(await readFile(file, "utf8"));
 
-  if (!listed.ok || named.includes("")) {
-    return { problem: `git cannot read the patch: ${listed.output}` };
+  if (changes === undefined) {
+    return { problem: notPlain };
   }
 
-  if (/^(?:rename|copy) from /mu.test(patch)) {
-    return { problem: "a break must not rename a file" };
-  }
-
-  const touched = named.map((path) => onePath(path));
+  const touched = changes.map(({ path }) => onePath(path));
   const forbidden = touched.find((path) => path === check.file || !mayBreak(promise, path));
 
   if (forbidden !== undefined) {
@@ -145,24 +139,14 @@ async function apply(
     };
   }
 
-  const applied = await run("git", ["apply", "--verbose", file], { cwd: root, env, limitMs });
+  const placed = await placeAll(root, changes);
 
-  if (!applied.ok) {
-    return { problem: `the patch does not apply: ${applied.output}` };
+  if (placed.tag === "refused") {
+    return { problem: placed.why };
   }
 
-  if (/\b(?:offset|fuzz|reduced)\b/u.test(applied.output)) {
-    return { problem: `the patch is for other lines, so make it again: ${applied.output}` };
-  }
-
-  for (const path of touched) {
-    const [before, after] = await Promise.all(
-      [tree, root].map((each) => readFile(join(each, path), "utf8").catch(() => undefined)),
-    );
-
-    if (before === after) {
-      return { problem: `the patch did not change ${path}` };
-    }
+  for (const [path, source] of placed.sources) {
+    await writeFile(join(root, path), source);
   }
 
   return { touched };
@@ -260,7 +244,7 @@ export async function tryBreak(base: Base, good: Good, planted: Break): Promise<
   }
 
   return withCopy(base, async (copied) => {
-    const applied = await apply(copied, base, planted);
+    const applied = await apply(copied.root, planted);
 
     if ("problem" in applied) {
       return { tag: "could not run", why: applied.problem };
