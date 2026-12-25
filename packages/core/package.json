@@ -11,7 +11,8 @@
   "type": "module",
   "exports": {
     ".": "./src/core.ts",
-    "./core.wasm": "./core.wasm"
+    "./core.wasm": "./core.wasm",
+    "./define": "./src/define/define.ts"
   },
   "dependencies": {
     "@sanguine.build/proto": "workspace:*",

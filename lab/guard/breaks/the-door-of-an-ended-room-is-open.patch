@@ -1,0 +1,18 @@
+Break: The door still says open after the room has ended
+Promise: old-server-writes-nothing
+Rule: O8
+Test: packages/room/test/door.test.ts > a room that lost its canvas ends when it asks for its claim
+Expected: assertion 3, the door is closed, and its room has ended
+Got: the door is open, and its room has ended
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -617,7 +617,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     stepDown,
+     door: {
+       ...{ owner, ended: stopped.signal, renew: confirmClaim, send: sendSave },
+-      isOpen: () => !stopped.signal.aborted,
++      isOpen: () => true,
+     },
+     join: (peer) => {
+       const connection: Connection = {

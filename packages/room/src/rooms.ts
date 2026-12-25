@@ -1,12 +1,33 @@
 import { withOwnSignals } from "./clock.ts";
-import { type Host, openRoom, type Peer, type Room, type RoomState, type Seat } from "./room.ts";
+import {
+  type Door,
+  type Host,
+  openRoom,
+  type Peer,
+  type Room,
+  type RoomState,
+  type Seat,
+} from "./room.ts";
 import { mustStay, newTraps, type Traps } from "./traps.ts";
 
-export type { Clients, Clock, Host, Peer, Problem, Room, RoomState, Seat } from "./room.ts";
+export type {
+  Clients,
+  Clock,
+  Door,
+  Host,
+  Peer,
+  Problem,
+  Room,
+  RoomState,
+  Seat,
+  Sending,
+} from "./room.ts";
 
 export interface Rooms {
   /** Messages that arrive while the room opens wait for it. */
   readonly join: (canvas: string, peer: Peer) => Seat;
+  /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
+  readonly door: (canvas: string) => Promise<Door>;
   readonly state: (canvas: string) => RoomState | "closed";
   readonly close: () => void;
 }
@@ -58,6 +79,21 @@ export function openRooms(host: Host): Rooms {
   }
 
   return {
+    door: async (canvas) => {
+      if (!closed.signal.aborted) {
+        const { door } = await roomOf(canvas);
+
+        if (!door.ended.aborted) {
+          return door;
+        }
+      }
+
+      throw new Error(
+        closed.signal.aborted
+          ? "the server is closed"
+          : `the room "${canvas}" ended while it opened`,
+      );
+    },
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     close: () => {
       closed.abort();

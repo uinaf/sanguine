@@ -16,6 +16,7 @@ const why =
   "Take out what no user needs. Change this list only for something that we promise to users";
 
 const oldNode = toolFolder(root, tools.oldNode);
+const bun = join(toolFolder(root, tools.bun), "bin/bun");
 let folder = "";
 let packed: Array<Packed> = [];
 let registry: Registry = { url: "", close: () => {} };
@@ -136,6 +137,7 @@ const lists = [
     exports: {
       ".": { types: "./src/core.d.ts", default: "./src/core.js" },
       "./core.wasm": "./core.wasm",
+      "./define": { types: "./src/define/define.d.ts", default: "./src/define/define.js" },
     },
     files: [
       "LICENSE",
@@ -145,6 +147,9 @@ const lists = [
       "package.json",
       ...module("src/core"),
       ...module("src/entries"),
+      ...["canvas", "change", "define", "field", "node", "translate"].flatMap((name) =>
+        module(`src/define/${name}`),
+      ),
     ],
   },
 ];
@@ -190,6 +195,18 @@ test("the package of the core gives out no codec of its messages", async () => {
   ]);
 });
 
+async function startTwice(project: string, program: string, args: Array<string>) {
+  await copyFile(join(import.meta.dirname, "app.ts"), join(project, "app.ts"));
+
+  return [await run(program, args, project), await run(program, args, project)];
+}
+
+const bothStarts = ["[]", '["card-1"]'].map((before) => ({
+  code: 0,
+  output: `{"before":${before},"states":["saved"]}\n`,
+  problems: "",
+}));
+
 test("npm installs all packages in an empty folder, and an edit is still there after a new start", async () => {
   const project = await newProject("oldest");
   const node = join(oldNode, "bin/node");
@@ -197,17 +214,21 @@ test("npm installs all packages in an empty folder, and an edit is still there a
   const installed = await runNpm(project, "install", "--no-audit", "--no-fund", ...names());
 
   expect(installed).toMatchObject({ code: 0, problems: "" });
-  await copyFile(join(import.meta.dirname, "app.ts"), join(project, "app.ts"));
+  expect(await startTwice(project, node, ["--no-warnings", "app.ts"])).toEqual(bothStarts);
+});
 
-  const first = await run(node, ["--no-warnings", "app.ts"], project);
-  const second = await run(node, ["--no-warnings", "app.ts"], project);
+test("Bun installs all packages in an empty folder, and an edit is still there after a new start", async () => {
+  const project = await newProject("bun");
 
-  expect(first).toEqual({ code: 0, output: '{"before":[],"states":["saved"]}\n', problems: "" });
-  expect(second).toEqual({
-    code: 0,
-    output: '{"before":["card-1"],"states":["saved"]}\n',
-    problems: "",
+  const installed = await run(bun, ["add", ...names()], project, {
+    HOME: project,
+    XDG_CONFIG_HOME: project,
+    BUN_CONFIG_REGISTRY: registry.url,
+    BUN_INSTALL_CACHE_DIR: join(project, ".bun"),
   });
+
+  expect(installed.code, installed.problems).toBe(0);
+  expect(await startTwice(project, bun, ["app.ts"])).toEqual(bothStarts);
 });
 
 const load = `
@@ -295,6 +316,40 @@ test("the types of every entry fit a strict project, and a wrong use is found", 
   expect((await compile()).output).toContain(
     "wrong.ts(2,14): error TS2322: Type 'number' is not assignable to type 'string'.",
   );
+});
+
+const nodeTypes = Array.from({ length: 50 }, (_, at) => `N${at}`);
+
+const fiftyTypes = [
+  'import { defineCanvas, defineNode, field, type AnyNodeOf } from "@sanguine.build/core/define";',
+  ...nodeTypes.map(
+    (name) =>
+      `const ${name} = defineNode("${name}", { fields: { title: field.string(), week${name}: field.whole(), color: field.oneOf("red", "blue") }, defaults: { color: "red" }, label: "title", size: { width: 1, height: 1 } });`,
+  ),
+  `export const Plan = defineCanvas("plan", { nodes: [${nodeTypes.join(", ")}] });`,
+  'export const next = (node: AnyNodeOf<typeof Plan>) => node.type === "N7" ? N7.update(node, { weekN7: node.weekN7 + 1 }) : undefined;',
+].join("\n");
+
+test("a canvas with 50 types of node stays cheap to compile", async () => {
+  const project = await newProject("fifty");
+
+  await installStrictly(project, ["@sanguine.build/core"]);
+  await writeFile(join(project, "fifty.ts"), fiftyTypes);
+
+  const { code, output } = await run(
+    join(root, "node_modules/.bin/tsc"),
+    [
+      ...["--strict", "--noEmit", "--module", "nodenext", "--target", "es2025", "--types", ""],
+      ...["--singleThreaded", "--extendedDiagnostics", "fifty.ts"],
+    ],
+    project,
+  );
+
+  const work = Number(/^Instantiations:\s+(?<count>\d+)$/mu.exec(output)?.groups?.["count"]);
+
+  expect(code, output).toBe(0);
+  expect(work).toBeGreaterThan(0);
+  expect(work, "The types of `define` became much more work").toBeLessThan(200_000);
 });
 
 test("an older Node hears which version the packages need", async () => {
