@@ -239,30 +239,25 @@ const holdsFor = async (here: World, name: string, author: string): Promise<Tab>
 
 test.each([
   ["three tabs of a person", ["ann", "ann", "ann"]],
-  ["a person and two agents of theirs", ["ann", "bot 7/ann", "cat 8/ann"]],
+  ["a person and two agents of theirs", ["ann", "bot for ann", "cat for ann"]],
 ] as const)("%s do not close the canvas", async (who, authors) => {
   const { here } = await brokenWorld("another text");
 
-<<<<<<< HEAD
-  await holdsFor(here, "A", "ann");
-
-  for (const [name, author] of [
-    ["B", "bot for ann"],
-    ["C", "cat for ann"],
-  ] as const) {
-    const agent = await joined(here, name, { author });
-    const before = here.problems.length;
-
-    agent.edit(asks(`${name}1/x`, author, startRun("Мы вместе")));
-    await becomes(() => here.problems.length > before, true);
-  }
-=======
   for (const [index, author] of authors.entries()) {
-    await holdsFor(here, ["A", "B", "C"][index] ?? "", author);
+    const name = ["A", "B", "C"][index] ?? "";
+
+    if (author === "ann") {
+      await holdsFor(here, name, author);
+    } else {
+      const agent = await joined(here, name, { author });
+      const before = here.problems.length;
+
+      agent.edit(asks(`${name}1/x`, author, startRun("Мы вместе")));
+      await becomes(() => here.problems.length > before, true);
+    }
   }
 
   expect(`${who}: ${here.rooms.state("canvas")}`).toBe(`${who}: serving`);
->>>>>>> a5ac737a562267e635219eded7f99337be68d011
 
   const bob = await joined(here, "D", { author: "bob" });
 

@@ -141,13 +141,8 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
           case: "decide",
           value: {
             savedAt,
-<<<<<<< HEAD
-            proposals: proposals.map((each) =>
-              damageOf(each) === undefined ? each : { ...each, edit: damagedEdit(each.edit) },
-=======
             proposals: swapped(proposals, damageOf).flatMap((each) =>
               damaged(each, damageOf(each)),
->>>>>>> a5ac737a562267e635219eded7f99337be68d011
             ),
           },
         },
@@ -162,7 +157,6 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
   };
 }
 
-<<<<<<< HEAD
 function damagedEdit({ request, ...edit }: Edit): Edit {
   const changes = edit.changes.map(withoutEnd);
 
@@ -181,7 +175,9 @@ function damagedRequest(kind: RunRequestKind): RunRequestKind {
       return { ...kind, value: { run: kind.value.run + 1 } };
     default:
       return kind;
-=======
+  }
+}
+
 function swapped(
   proposals: ReadonlyArray<Proposal>,
   damageOf: (proposal: Proposal) => Damage,
@@ -196,7 +192,7 @@ function damaged(proposal: Proposal, damage: Damage): Array<Proposal> {
 
   switch (damage) {
     case "another text":
-      return [{ ...proposal, edit: { ...edit, changes: edit.changes.map(withoutEnd) } }];
+      return [{ ...proposal, edit: damagedEdit(edit) }];
     case "the number before":
       return [{ ...proposal, edit: { ...edit, number: edit.number - 1 } }];
     case "doubled":
@@ -205,7 +201,6 @@ function damaged(proposal: Proposal, damage: Damage): Array<Proposal> {
       return [];
     default:
       return [proposal];
->>>>>>> a5ac737a562267e635219eded7f99337be68d011
   }
 }
 

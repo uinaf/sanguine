@@ -3,13 +3,7 @@
   "@sanguine.build/client": 43279,
   "@sanguine.build/core": 93024,
   "@sanguine.build/journal": 50415,
-<<<<<<< HEAD
-  "@sanguine.build/room": 43077,
-  "@sanguine.build/proto": 241809,
-  "@sanguine.build/proto-effect": 43463
-=======
   "@sanguine.build/room": 46106,
   "@sanguine.build/proto": 181475,
   "@sanguine.build/proto-effect": 34453
->>>>>>> a5ac737a562267e635219eded7f99337be68d011
 }
