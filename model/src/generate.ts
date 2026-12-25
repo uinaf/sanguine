@@ -40,7 +40,7 @@ import type { Op, Wrong } from "./run.ts";
 import { byBytes, nothing, same, sortedIds, textSize, valueOf } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
 
-type Kind = "plain" | "deep" | "pages" | "crowd" | "large";
+type Kind = "plain" | "deep" | "pages" | "crowd" | "large" | "work";
 
 const strangeTexts = [
   "Card",
@@ -112,7 +112,9 @@ const commonNumbers = [
 
 export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
   const random = new Random(seed);
-  const kind = random.weighted({ plain: 74, deep: 5, pages: 3, crowd: 9, large: 9 });
+  const first = random.weighted({ plain: 74, deep: 5, pages: 3, crowd: 9, large: 9 });
+  const isWork = first === "plain" && new Random(seed ^ 0x4d_4d_4d_4d).chance(45);
+  const kind = isWork ? "work" : first;
 
   const world = new World(
     random,
@@ -124,7 +126,7 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
     kind,
   );
 
-  const most = { plain: steps, deep: steps, pages: 30, crowd: steps, large: 14 }[kind];
+  const most = { plain: steps, work: steps, deep: steps, pages: 30, crowd: steps, large: 14 }[kind];
 
   return Array.from({ length: Math.min(steps, most) }, () => [
     world.nextOp(),
@@ -747,7 +749,15 @@ class World {
         before: Math.max(0, last - 1),
         any: random.between(0, head),
         above: head + random.between(1, 2),
-      }[random.weighted({ head: 78, last: 8, before: 6, any: 6, above: 2 })];
+      }[
+        random.weighted({
+          head: this.#kind === "work" ? 700 : 78,
+          last: 8,
+          before: 6,
+          any: 6,
+          above: 2,
+        })
+      ];
 
       return { ...change, seenUpTo };
     });
@@ -764,17 +774,26 @@ class World {
     const random = this.#random;
     const { decided } = this.#run.core.state();
     const open = [...decided.runs].filter(([run]) => isOpen(decided.runs, run)).length;
-    const start = open < 2 ? 9 : 2;
+    const isWork = this.#kind === "work";
+    const start = open < 2 ? (isWork ? 25 : 9) : 2;
 
     const next = random.weighted({
       changes: 100,
       start,
       end: 3,
-      undo: decided.runs.size > 0 ? 9 : 1,
+      undo: decided.runs.size > 0 ? (isWork ? 5 : 9) : 1,
     });
 
     if (next === "changes") {
+      if (isWork) {
+        const isEmpty = this.#parents(before).size < 4;
+        const actor = isEmpty ? byHand : this.#actor(before);
+
+        return { ...actor, changes: this.#sharedWork(before, client) };
+      }
+
       const actor = this.#actor(before);
+
       const isLarge = this.#kind === "large";
 
       return {
@@ -815,7 +834,10 @@ class World {
 
   #actor(before: ReadonlyArray<Proposal> = []): Actor {
     const random = this.#random;
-    const next = random.weighted({ person: 45, open: 45, any: 10 });
+
+    const next = random.weighted(
+      this.#kind === "work" ? { person: 37, open: 60, any: 3 } : { person: 45, open: 45, any: 10 },
+    );
 
     if (next === "any") {
       const sender = random.pick([random.pick(this.#people), ...this.#agents, ...this.#agents]);
@@ -1180,6 +1202,50 @@ class World {
     }
 
     return changes;
+  }
+
+  #sharedWork(before: ReadonlyArray<Proposal>, client: Client): ReadonlyArray<Change> {
+    const random = this.#random;
+    const sight = { parents: this.#parents(before), screen: this.#screenOf(client) };
+
+    return Array.from({ length: random.pick([1, 1, 1, 2, 3]) }, () => {
+      const change = this.#sharedChange(sight);
+      follow(sight.parents, change);
+
+      return change;
+    });
+  }
+
+  #sharedChange(sight: Sight): Change {
+    const random = this.#random;
+    const ids = [...sight.parents.keys()].slice(0, 6);
+    const id = random.pickFrom(ids);
+
+    const next = random.weighted({
+      ...{ move: 30, drag: 20, order: 14, set: 14, delete: 7 },
+      create: ids.length < 4 ? 300 : 5,
+    });
+
+    if (id === undefined || next === "create") {
+      const objectId = this.#newId();
+
+      return create({ objectId, type: "t", ...this.#placed(objectId, sight), fields: [] });
+    }
+
+    const from = this.#from(id, sight);
+
+    switch (next) {
+      case "move":
+        return move(id, from, this.#parentFor(id, sight), this.#where());
+      case "drag":
+        return this.#dragOf(id, from);
+      case "order":
+        return this.#orderOf(id, from);
+      case "delete":
+        return remove(id, from);
+      case "set":
+        return set(id, random.pick(["x", "y"]), this.#value());
+    }
   }
 
   #story(): ReadonlyArray<Change> {
