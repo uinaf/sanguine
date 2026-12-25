@@ -4,7 +4,9 @@ import {
   type Author,
   type Change,
   decodeEntry,
+  type Edit,
   type Entry,
+  type EntryKind,
   type Field,
   type StoredChange,
   type Value,
@@ -58,49 +60,83 @@ function isResultOf({ kind: stored }: StoredChange, { kind: asked }: Change): bo
   );
 }
 
-const isSameAuthor = (one: Author, other: Author): boolean =>
-  one.id === other.id &&
-  one.agent?.run === other.agent?.run &&
-  one.agent?.personId === other.agent?.personId;
+type Given = { readonly savedAt: number; readonly head: number };
 
-function isEntryOf(entry: Entry, asked: Proposal, at: number): boolean {
-  const { kind, writers, savedAt } = entry;
-  const { author, edit } = asked;
-  const [first] = writers;
+function isAuthor(author: Author, { sender, edit }: Proposal, position: number): boolean {
+  const { id, agent } = sender;
+  const run = edit.request?.kind.case === "startRun" ? position : edit.run;
+
+  return (
+    author.id === id &&
+    author.agent?.personId === agent?.personId &&
+    (author.agent?.run ?? 0) === run
+  );
+}
+
+function isContentOf(stored: EntryKind, { changes, request }: Edit): boolean {
+  if (request === undefined) {
+    return (
+      stored.case === "edit" &&
+      stored.value.changes.length === changes.length &&
+      changes.every((change, index) => {
+        const other = stored.value.changes[index];
+
+        return other !== undefined && isResultOf(other, change);
+      })
+    );
+  }
+
+  const { kind: asked } = request;
+
+  if (stored.case === "runStarted" && asked.case === "startRun") {
+    const { name, plannedObjects } = asked.value;
+
+    return stored.value.name === name && stored.value.plannedObjects === plannedObjects;
+  }
+
+  if (stored.case === "runEnded" && asked.case === "endRun") {
+    return stored.value.run === asked.value.run && stored.value.reason === asked.value.reason;
+  }
+
+  return stored.case === "undo" && asked.case === "undoRun" && stored.value.run === asked.value.run;
+}
+
+function isEntryOf(entry: Entry, asked: Proposal, savedAt: number, position: number): boolean {
+  const { kind, writers } = entry;
+  const { edit } = asked;
+  const [author] = writers;
 
   return (
     entry.format === format &&
-    kind.case === "edit" &&
-    first !== undefined &&
-    isSameAuthor(first, author) &&
-    savedAt === at &&
+    kind.case !== "unknown" &&
+    author !== undefined &&
+    isAuthor(author, asked, position) &&
+    entry.savedAt === savedAt &&
     kind.value.clientId === edit.clientId &&
     kind.value.number === edit.number &&
     isSameBytes(kind.value.digest, edit.digest) &&
-    kind.value.changes.length === edit.changes.length &&
-    edit.changes.every((change, index) => {
-      const stored = kind.value.changes[index];
-
-      return stored !== undefined && isResultOf(stored, change);
-    })
+    isContentOf(kind, edit)
   );
 }
 
 /**
- * Whether each entry has the changes, the author and the time of its own edit, in the order of the
+ * Whether each entry has the changes or the request, the author and the time of its own edit, in the order of the
  * group. An edit without an entry was refused or saved before. Earlier writers, replaced values and
- * the content of a deleted object come from the core alone, so nobody can compare them here.
+ * the content of a deleted object come from the core alone, so nobody can compare them here. Nor can
+ * they compare what an undo puts back.
  */
 export function areOf(
   entries: ReadonlyArray<Uint8Array>,
   proposals: ReadonlyArray<Proposal>,
-  savedAt: number,
+  { savedAt, head }: Given,
 ): boolean {
   const left = proposals.values();
 
-  return entries.every((bytes) => {
+  return entries.every((bytes, index) => {
     const entry = decodeEntry(bytes);
 
-    return entry.ok && left.some((proposal) => isEntryOf(entry.value, proposal, savedAt));
+    return (
+      entry.ok && left.some((asked) => isEntryOf(entry.value, asked, savedAt, head + index + 1))
+    );
   });
 }

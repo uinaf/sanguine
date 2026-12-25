@@ -10,9 +10,9 @@ diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
        kind.value.clientId === connection.client
      ) {
        const { clientId, number } = kind.value;
--      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
-+      const { id } = connection.peer.author;
-+      const proposal = { author: { id }, oldestOpenEdit, edit: kind.value };
+-      const proposal = { sender: connection.peer.sender, oldestOpenEdit, edit: kind.value };
++      const { id } = connection.peer.sender;
++      const proposal = { sender: { id }, oldestOpenEdit, edit: kind.value };
  
        const name = nameOf(kind.value);
        const outcome = answerFromLog(traps, kind.value, log);

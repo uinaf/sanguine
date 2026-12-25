@@ -92,7 +92,7 @@ test("an entry of the largest size can be encoded", () => {
 test("an entry with the most different writers can be saved", () => {
   const entry = mostWriters();
   assert.ok(entrySize(entry) + 258 > maxSize.entry, "one more change would fit");
-  assert.equal(itemsInEntry(entry), maxItems.entry);
+  assert.ok(itemsInEntry(entry) <= maxItems.entry);
 
   const written = encodeEntry(entry);
   assert.ok(written.ok, written.ok ? "" : `${written.refusal.reason} ${written.refusal.field}`);

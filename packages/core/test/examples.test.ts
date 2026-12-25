@@ -101,18 +101,18 @@ test("a refusal that depended on an entry that was dropped and forgotten", async
   expect(view(core, "confirmed").whole.clients.map(({ clientId }) => clientId)).toEqual(["C"]);
 });
 
-test("a refusal that depended on an entry that was dropped as unavailable", async () => {
+test("a refusal that depended on an entry that was dropped as too large", async () => {
   const core = await withDroppedDelete();
 
-  expect(tell(core, dropped(2, "unavailable"))).toEqual({
-    answers: ["A5 refused unavailable", "B7 refused unavailable"],
+  expect(tell(core, dropped(2, "tooLarge"))).toEqual({
+    answers: ["A5 refused tooLarge", "B7 refused tooLarge"],
   });
   expect(view(core, "confirmed").whole).toMatchObject({ head: 1, objects: [card], deletedIds: [] });
   expect(tell(core, decide(edit("A5/x", "ann", [remove("card")])))).toEqual({
-    answers: ["A5 refused unavailable"],
+    answers: ["A5 refused tooLarge"],
   });
   expect(tell(core, decide(edit("B7/y", "bot", [set("card", "x", 1)])))).toEqual({
-    answers: ["B7 refused unavailable"],
+    answers: ["B7 refused tooLarge"],
   });
 });
 

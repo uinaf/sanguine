@@ -28,7 +28,7 @@ export const pad = (size: number): Uint8Array => {
 
 const digest = new Uint8Array(32);
 const author = { id: "a" };
-const edit = { clientId: "c", number: 1, digest, changes: [] };
+const edit = { clientId: "c", number: 1, digest, changes: [], run: 0 };
 
 const noChanges = {
   number: 1,
@@ -40,10 +40,10 @@ const noChanges = {
 };
 
 const entry = {
-  format: 2,
+  format: 3,
   writers: [author],
   savedAt: 1,
-  kind: { case: "edit", value: edit },
+  kind: { case: "edit", value: { clientId: "c", number: 1, digest, changes: [] } },
 } as const;
 
 export type RootMessage =
@@ -92,7 +92,7 @@ const nested = (
 
 export const limited: ReadonlyArray<Limited> = [
   alone("Edit", 1_048_576, (unknown): Edit => ({ ...edit, unknown })),
-  alone("EditContent", 1_048_576, (unknown): EditContent => ({ changes: [], unknown })),
+  alone("EditContent", 1_048_576, (unknown): EditContent => ({ changes: [], run: 0, unknown })),
   alone("Entry", 4_194_304, (unknown): Entry => ({ ...entry, unknown })),
   alone("CoreInput", 33_555_456, (unknown): CoreInput => ({
     kind: { case: "unknown" },
@@ -114,7 +114,10 @@ export const limited: ReadonlyArray<Limited> = [
   nested("Edit", "Proposal", "CoreInput", 1_048_576, "Proposal.edit", (unknown): CoreInput => ({
     kind: {
       case: "decide",
-      value: { proposals: [{ author, oldestOpenEdit: 1, edit: { ...edit, unknown } }], savedAt: 1 },
+      value: {
+        proposals: [{ sender: author, oldestOpenEdit: 1, edit: { ...edit, unknown } }],
+        savedAt: 1,
+      },
     },
   })),
   nested(

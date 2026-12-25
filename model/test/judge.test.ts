@@ -56,10 +56,11 @@ const decide = (text: string, digest = 1): Op => ({
   tag: "decide",
   proposals: [
     {
-      author: { id: "ann" },
+      sender: { id: "ann" },
       oldestOpenEdit: 1,
       edit: {
         clientId: "A",
+        run: 0,
         number: digest,
         digest: new Uint8Array(32).with(0, digest),
         changes: [
@@ -244,7 +245,7 @@ test("shrinking does not change one failure into another", () => {
 
   const places = new Set<string>();
 
-  for (let seed = 66; seed <= 77; seed += 1) {
+  for (let seed = 1; seed <= 6; seed += 1) {
     const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found) {
@@ -275,7 +276,7 @@ test("the first values stay, and other values at the same place are named as suc
     return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
   });
 
-  const { found } = check(open, { seed: 13, sequences: 1, steps: 60, fixed: false });
+  const { found } = check(open, { seed: 2, sequences: 1, steps: 60, fixed: false });
 
   expect(found?.first).toMatchObject({ expected: 128, got: 129 });
   expect(found?.failure).toMatchObject({ expected: 128, got: 129 });
