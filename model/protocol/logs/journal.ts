@@ -16,29 +16,38 @@ import type { Batch, Request, Rules, ServerName, State } from "./state.ts";
 
 export const journalSteps = (rules: Rules, state: State): Steps => [
   ...state.journal.requests.flatMap((request) => runs(rules, state, request)),
-  ...copies(state),
+  ...copies(rules, state),
 ];
 
-const copies = (state: State): Steps => {
+const copies = (rules: Rules, state: State): Steps => {
   const { journal, story } = state;
-  const { history, fence, logs } = journal;
+  const { history, earlier, fence, logs } = journal;
   const steps: Array<Steps[number]> = [];
 
   if (story.left.oldCopy > 0) {
     steps.push({
       name: "a copy of the database stays behind",
-      next: withStory(spend(state, "oldCopy"), { oldCopy: { history, fence, logs } }),
+      next: withStory(spend(state, "oldCopy"), { oldCopy: { history, earlier, fence, logs } }),
     });
   }
 
   if (story.left.restore > 0 && story.oldCopy) {
+    const { oldCopy } = story;
+
+    const kept = rules.has("a restore keeps the histories of the database that it replaces")
+      ? [...earlier, history]
+      : [];
+
+    const before = new Set([...oldCopy.earlier, oldCopy.history, ...kept]);
+
     steps.push({
       name: "somebody restores the older copy",
       next: withJournal(spend(state, "restore"), {
-        ...story.oldCopy,
+        ...oldCopy,
         history: history + 1,
+        earlier: [...before].toSorted((one, other) => one - other),
         last: { canvas: null, page: null },
-        before: logs.page,
+        replaced: [...journal.replaced, logs.page],
       }),
     });
   }

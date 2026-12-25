@@ -305,7 +305,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     const output = ask(core, { case: "preview", value: { proposals } });
 
-    if (output.case !== "done") {
+    if (output.case !== "done" && output.case !== "known") {
       throw new Broken(`the core does not show the open edits: ${output.case}`);
     }
   }

@@ -24,7 +24,8 @@ const promises = {
   "a follower hears an entry twice": ({ follower: { heard } }) =>
     new Set(heard).size < heard.length,
   "a follower mixes two histories": ({ follower: { history, heard }, journal }) => {
-    const log = history === journal.history ? journal.logs.page : (journal.before ?? []);
+    const log =
+      history === journal.history ? journal.logs.page : (journal.replaced[history - 1] ?? []);
 
     return heard.some((entry, at) => log[at] !== entry);
   },
@@ -33,7 +34,7 @@ const promises = {
 } satisfies Record<string, (state: State) => boolean>;
 
 const isStored = ({ journal }: State, person: (typeof people)[number]): boolean =>
-  journal.logs.page.includes(person) || journal.before?.includes(person) === true;
+  journal.logs.page.includes(person) || journal.replaced.some((page) => page.includes(person));
 
 export const brokenBy = (state: State): ReadonlyArray<string> =>
   Object.entries(promises).flatMap(([name, isBroken]) => (isBroken(state) ? [name] : []));

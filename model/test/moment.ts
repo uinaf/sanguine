@@ -38,7 +38,13 @@ export interface Moment {
 
 const take = (run: Run<Model>, op: Op): ReadonlyArray<Input> => {
   if (op.tag === "read") {
-    run.readOutOfTurn(op.copy, op.turn);
+    run.readOutOfTurn(op.copy, op.turn, op.isLong);
+
+    return [];
+  }
+
+  if (op.tag === "changes") {
+    run.ask(op);
 
     return [];
   }

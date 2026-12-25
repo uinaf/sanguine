@@ -27,6 +27,11 @@ export interface Document {
 
 export const emptyDocument: Document = { objects: new Map(), deleted: new Set() };
 
+interface Draft extends Document {
+  readonly objects: Map<string, HeldObject>;
+  readonly deleted: Set<string>;
+}
+
 export interface RefusedChange {
   readonly tag: "refused";
   readonly reason: RefusalReason;
@@ -34,7 +39,6 @@ export interface RefusedChange {
 
 interface Changed {
   readonly tag: "changed";
-  readonly document: Document;
   readonly stored: StoredChange;
 }
 
@@ -49,7 +53,7 @@ export const applyChanges = (
   changes: ReadonlyArray<Change>,
   author: string,
 ): ChangedAll | RefusedChange => {
-  let document = before;
+  const document: Draft = { objects: new Map(before.objects), deleted: new Set(before.deleted) };
   const stored: Array<StoredChange> = [];
 
   for (const change of changes) {
@@ -59,7 +63,6 @@ export const applyChanges = (
       return result;
     }
 
-    document = result.document;
     stored.push(result.stored);
   }
 
@@ -67,7 +70,7 @@ export const applyChanges = (
 };
 
 const applyChange = (
-  document: Document,
+  document: Draft,
   { kind }: Change,
   author: string,
 ): Changed | RefusedChange => {
@@ -117,21 +120,22 @@ const applyChange = (
       },
     };
 
-    return { tag: "changed", document: withObject(document, objectId, next), stored };
+    document.objects.set(objectId, next);
+
+    return { tag: "changed", stored };
   }
 
-  const objects = new Map(document.objects);
-  objects.delete(objectId);
+  document.objects.delete(objectId);
+  document.deleted.add(objectId);
 
   return {
     tag: "changed",
-    document: { objects, deleted: new Set(document.deleted).add(objectId) },
     stored: { kind: { case: "deleted", value: { object: viewObject(objectId, object) } } },
   };
 };
 
 const create = (
-  document: Document,
+  document: Draft,
   { objectId, type, fields }: Create,
   author: string,
 ): Changed | RefusedChange => {
@@ -145,10 +149,10 @@ const create = (
 
   const plain = fields.map(({ name, value }) => ({ name, value: plainValue(value) }));
   const held = new Map(plain.map(({ name, value }) => [name, { value, writer: author }] as const));
+  document.objects.set(objectId, { type, fields: held });
 
   return {
     tag: "changed",
-    document: withObject(document, objectId, { type, fields: held }),
     stored: { kind: { case: "created", value: { objectId, type, fields: plain } } },
   };
 };
@@ -273,17 +277,18 @@ export const viewObjects = (document: Document): ReadonlyArray<CanvasObject> =>
     .toSorted(([a], [b]) => byBytes(a, b))
     .map(([id, object]) => viewObject(id, object));
 
+export const findObject = (document: Document, id: string): CanvasObject | null => {
+  const object = document.objects.get(id);
+
+  return object ? viewObject(id, object) : null;
+};
+
 const viewObject = (id: string, { type, fields }: HeldObject): CanvasObject => ({
   id,
   type,
   fields: [...fields]
     .toSorted(([a], [b]) => byBytes(a, b))
     .map(([name, { value, writer }]) => ({ name, value, writer: { id: writer } })),
-});
-
-const withObject = (document: Document, id: string, object: HeldObject): Document => ({
-  ...document,
-  objects: new Map(document.objects).set(id, object),
 });
 
 const refused = (reason: RefusalReason): RefusedChange => ({ tag: "refused", reason });

@@ -20,14 +20,14 @@ export type Tool = {
 
 const bloodVersion = "0.0.22";
 const wasiVersion = "35";
-const actionlintVersion = "1.7.12";
+const arbitreVersion = "3.1.0";
 const zizmorVersion = "1.33.1";
 const newestPostgres = "19.0.0";
 const oldestPostgres = "15.20.0";
 
 const bloodRelease = `https://github.com/anomalyco/blood/releases/download/v${bloodVersion}/blood-${bloodVersion}`;
 const wasiRelease = `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${wasiVersion}/wasi-sdk-${wasiVersion}.0`;
-const actionlintRelease = `https://github.com/rhysd/actionlint/releases/download/v${actionlintVersion}/actionlint_${actionlintVersion}`;
+const arbitreRelease = `https://github.com/jdx/arbitre/releases/download/v${arbitreVersion}/arbitre_${arbitreVersion}`;
 const zizmorRelease = `https://github.com/zizmorcore/zizmor/releases/download/v${zizmorVersion}/zizmor`;
 
 const wasiPlatform: Record<Platform, string> = {
@@ -104,27 +104,27 @@ export const tools = {
       { path: "bin/wasm-ld", reports: "LLD 23.1.6 " },
     ],
   },
-  actionlint: {
-    name: "actionlint",
-    version: actionlintVersion,
+  arbitre: {
+    name: "arbitre",
+    version: arbitreVersion,
     license: "MIT",
     archives: {
       "darwin-arm64": {
-        url: `${actionlintRelease}_darwin_arm64.tar.gz`,
-        sha256: "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f",
+        url: `${arbitreRelease}_darwin_arm64.tar.gz`,
+        sha256: "930459d98e3006c5d1db3758971975f080d2e49600415a48c856d95f023f52e4",
       },
       "linux-x64": {
-        url: `${actionlintRelease}_linux_amd64.tar.gz`,
-        sha256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8",
+        url: `${arbitreRelease}_linux_amd64.tar.gz`,
+        sha256: "158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9",
       },
       "linux-arm64": {
-        url: `${actionlintRelease}_linux_arm64.tar.gz`,
-        sha256: "325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6",
+        url: `${arbitreRelease}_linux_arm64.tar.gz`,
+        sha256: "e0adaa491c40591e6220c27c305124bcf9dde8d0c8dfd9264965a92e7b893156",
       },
     },
     strip: 0,
     members: () => [],
-    programs: [{ path: "actionlint", reports: actionlintVersion }],
+    programs: [{ path: "arbitre", reports: arbitreVersion }],
   },
   zizmor: {
     name: "zizmor",

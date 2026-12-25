@@ -1,6 +1,7 @@
 import type { Failure } from "./failure.ts";
+import type { Question } from "./host.ts";
 import type { Change, Field, Proposal, Value } from "./messages.ts";
-import type { Op } from "./run.ts";
+import type { Op, Target } from "./run.ts";
 import { isBytes } from "./values.ts";
 import type { Part } from "./values.ts";
 
@@ -45,11 +46,27 @@ export const printOp = (op: Op): string => {
     case "strange":
       return `an input that cannot be read: ${op.what}`;
     case "read":
-      return `read a page of the ${op.copy} copy out of turn: ${op.turn}`;
+      return `read a page of ${printTarget(op.copy)} out of turn: ${op.turn}`;
     case "interrupt":
-      return `between two pages of the ${op.copy} copy, ${printOp(op.by)}`;
+      return `between two pages of ${printTarget(op.copy)}, ${printOp(op.by)}`;
+    case "changes": {
+      const lost = op.isLost ? ". The answer gets lost" : "";
+
+      return `read what changed after ${printNumber(op.after)}${lost}`;
+    }
   }
 };
+
+const printNumber = (after: Question["after"]): string => {
+  if (after === "own") {
+    return "its own number";
+  }
+
+  return after === "zero" ? "0, and drop the old number" : String(after);
+};
+
+const printTarget = (target: Target): string =>
+  target === "changes" ? "the changes" : `the ${target} copy`;
 
 const printOff = (what: string, off: number): string =>
   `${what} ${Math.abs(off)} too ${off > 0 ? "high" : "low"}`;

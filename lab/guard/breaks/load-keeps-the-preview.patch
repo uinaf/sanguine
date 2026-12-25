@@ -7,10 +7,10 @@ Got: {}
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -82,7 +82,7 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
-             core.load.BadEntry {} => fail Failed { fault: .BadEntry }
-         }
-     }
+@@ -94,7 +94,7 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
+     c.listed.add(c.layer.document)
+     c.listed.add(layer.document)
+     c.listed.keep_limit()
 -    c.confirm(move layer)
 +    c.confirmed.absorb(move layer)
      done()

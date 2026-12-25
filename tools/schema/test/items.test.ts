@@ -125,6 +125,13 @@ const shownOf = (count: number): CoreOutput => ({
   kind: { case: "shown", value: { objects: times(count, object), more: false } },
 });
 
+const changesOf = (count: number): CoreOutput => ({
+  kind: {
+    case: "changes",
+    value: { number: 1, whole: true, objects: times(count, object), removedIds: [], more: false },
+  },
+});
+
 const pages: ReadonlyArray<readonly [string, string, string, (count: number) => CoreOutput]> = [
   ["View", "View", "objects", (count) => viewOf({ objects: times(count, object) })],
   ["View", "View", "deleted_ids", (count) => viewOf({ deletedIds: times(count, "o") })],
@@ -136,6 +143,7 @@ const pages: ReadonlyArray<readonly [string, string, string, (count: number) => 
     (count) => viewOf({ clients: [{ ...client, settled: times(count, settled) }] }),
   ],
   ["Shown", "Shown", "objects", shownOf],
+  ["Changes", "Changes", "objects", changesOf],
 ];
 
 const sizeOf = (output: CoreOutput): number => {

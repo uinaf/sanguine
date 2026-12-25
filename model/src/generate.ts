@@ -7,7 +7,8 @@ import type { CanvasObject, Change, Create, Edit, Field, Proposal, Value } from 
 import { clientOf, openModel } from "./model.ts";
 import type { Model } from "./model.ts";
 import { Random } from "./random.ts";
-import { generatedTurns, Run, strangeInputs } from "./run.ts";
+import { changesTurns, generatedTurns, Run, strangeInputs } from "./run.ts";
+import type { Question } from "./host.ts";
 import type { Op } from "./run.ts";
 import { byBytes, nothing, same, textSize, valueOf } from "./values.ts";
 
@@ -72,7 +73,10 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
   const world = new World(random, kind);
   const most = { plain: steps, pages: 30, crowd: steps, large: 14 }[kind];
 
-  return Array.from({ length: Math.min(steps, most) }, () => world.nextOp());
+  return Array.from({ length: Math.min(steps, most) }, () => [
+    world.nextOp(),
+    ...world.questions(),
+  ]).flat();
 };
 
 interface Client {
@@ -90,11 +94,13 @@ class World {
   readonly #authors: readonly [string, ...Array<string>];
   readonly #ids: Array<string>;
   readonly #names: readonly [string, ...Array<string>];
+  readonly #asksAlways: boolean;
   #made = 0;
 
   constructor(random: Random, kind: Kind) {
     this.#random = random;
     this.#kind = kind;
+    this.#asksAlways = random.chance(50);
     const clients = kind === "crowd" ? random.between(20, 45) : random.between(1, 4);
     const areAlike = random.chance(35);
     this.#clients = Array.from({ length: clients }, (_, at) => {
@@ -121,6 +127,10 @@ class World {
     const op = this.#kind === "pages" ? this.#opOverPages() : this.#chooseOp();
     const work = this.#run.plan(op);
 
+    if (op.tag === "read" && (op.copy === "changes" || op.turn === "changes_started")) {
+      this.#run.readOutOfTurn(op.copy, op.turn);
+    }
+
     if (work.fresh) {
       this.#run.restart();
     }
@@ -130,6 +140,31 @@ class World {
     }
 
     return op;
+  }
+
+  questions(): ReadonlyArray<Op> {
+    const random = this.#random;
+
+    if (!this.#asksAlways && random.chance(70)) {
+      return [];
+    }
+
+    const next = random.weighted({ own: 87, lost: 6, zero: 4, other: 3 });
+    const { number } = this.#run.host;
+
+    const question: Question = {
+      after:
+        next === "zero"
+          ? "zero"
+          : next === "other"
+            ? random.pick([number + 1, number + 2, Math.max(0, number - 1), lastNumber])
+            : "own",
+      isLost: next === "lost" || (next !== "own" && random.chance(50)),
+    };
+
+    this.#run.ask(question);
+
+    return [{ tag: "changes", ...question }];
   }
 
   #opOverPages(): Op {
@@ -146,9 +181,10 @@ class World {
 
   #readOutOfTurn(): Op {
     const random = this.#random;
-    const copy = random.pick(["confirmed", "decided", "shown"] as const);
+    const copy = random.pick(["confirmed", "decided", "shown", "changes"] as const);
+    const turn = copy === "changes" ? random.pick(changesTurns) : random.pick(generatedTurns);
 
-    return { tag: "read", copy, turn: random.pick(generatedTurns) };
+    return { tag: "read", copy, turn };
   }
 
   #chooseOp(): Op {

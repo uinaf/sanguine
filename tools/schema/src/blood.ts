@@ -498,6 +498,19 @@ const sizesOf = (messages: ReadonlyArray<Message>): string =>
     )
     .join("\n");
 
+const countsOf = (messages: ReadonlyArray<Message>): string =>
+  messages
+    .flatMap(({ name, fields }) =>
+      fields.flatMap((field) =>
+        field.coreCounts
+          ? [
+              `/// Most items in ${name}.${field.name}. The core counts them itself.\npub const MAX_${snake(name).toUpperCase()}_${field.name.toUpperCase()}: u64 = ${field.maxCount}\n`,
+            ]
+          : [],
+      ),
+    )
+    .join("\n");
+
 /** An internal file gets the namespace of its protocol, so that readers and writers stay private. */
 export const blood = (schema: Schema, source: string, version: string): string => {
   const messages = schema.messages.filter(({ from }) => from === undefined);
@@ -508,6 +521,7 @@ export const blood = (schema: Schema, source: string, version: string): string =
     `namespace schema.${version}`,
     "",
     sizesOf(messages),
+    ...[countsOf(messages)].filter((text) => text !== ""),
     ...enums.map(enumOf),
     ...messages.map(structOf),
     ...messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
