@@ -13,7 +13,7 @@ import {
   troubles,
 } from "./story.ts";
 
-const isBuilt = { openWhenFull: false, seenInClosedTab: false, droppedWhenFull: false };
+const isBuilt = { openWhenFull: false };
 
 type Fault = Exclude<Step["do"], "edit" | "run" | "old copy" | "decide">;
 
@@ -355,26 +355,11 @@ export function newStory(seed: number, servers: number): Story {
   const lasts = Math.max(lengthMs, ...steps.map(({ at }) => at)) + between(1, 3000);
   const agent = newAgent(seed, { tabs, authors, lengthMs, firstId: editCount + steps.length + 1 });
 
-  const closing = new Set(
-    steps.flatMap((step) => (step.do === "close" && step.forGood ? [step.tab] : [])),
-  );
-
-  const full = new Set(
-    steps.flatMap((step) =>
-      step.do === "full" || (step.do === "moment" && step.how === "device full") ? [step.tab] : [],
-    ),
-  );
-
   const canHaveOpenEdits = ({ at, tab }: { at: number; tab: number }) =>
     [...edits, ...steps].some(
       (step) =>
         (step.do === "old copy" && step.tab === tab) ||
         (step.do === "edit" && step.tab === tab && step.at <= at),
-    );
-
-  const isAfterSend = ({ at, tab }: { at: number; tab: number }) =>
-    steps.some(
-      (step) => step.do === "decide" && step.how === "send" && step.tab === tab && step.at <= at,
     );
 
   const decided = steps.map((step, index): Step => {
@@ -390,15 +375,7 @@ export function newStory(seed: number, servers: number): Story {
       return step;
     }
 
-    const canSee = isBuilt.seenInClosedTab || !closing.has(step.tab);
-
-    const how = step.how === "see" && !canSee ? "drop" : step.how;
-    const canDrop = isBuilt.droppedWhenFull || !full.has(step.tab) || !isAfterSend(step);
-
-    return {
-      ...{ ...step, id: editCount + 1 + index },
-      how: how === "drop" && !canDrop ? "send" : how,
-    };
+    return { ...step, id: editCount + 1 + index };
   });
 
   return {

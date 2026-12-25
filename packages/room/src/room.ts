@@ -27,6 +27,7 @@ import {
   heldPeople,
   leastMessageBytes,
   maxConnections,
+  openNumbers,
   silenceMs,
   type Windows,
 } from "./budget.ts";
@@ -1083,7 +1084,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     } else if (
       kind.case === "edit" &&
       connection.state === "live" &&
-      kind.value.clientId === connection.client
+      kind.value.clientId === connection.client &&
+      kind.value.number - oldestOpenEdit < openNumbers
     ) {
       const proposal = {
         ...{ sender: connection.peer.sender, oldestOpenEdit, edit: kind.value },

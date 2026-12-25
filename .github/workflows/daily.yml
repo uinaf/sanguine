@@ -210,8 +210,11 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
-      - name: Build the core
-        run: pnpm exec vp run "@sanguine.build/blood#build"
+      - name: Install the tools and build the core
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run setup
+          pnpm exec vp run "@sanguine.build/blood#build"
 
       - name: Kill the server of the main demo in new stories
         run: node examples/main-demo/test/seeds.ts
