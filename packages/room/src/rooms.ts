@@ -246,7 +246,7 @@ export function openRooms(host: Host): Rooms {
 
         const peer = visitor.sender === undefined ? await readPass() : visitor;
 
-        if (peer === undefined || hasLeft()) {
+        if (peer === undefined) {
           return;
         }
 
