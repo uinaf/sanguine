@@ -109,9 +109,9 @@ export const RefusalReason = {
   changed: 17,
   /** Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it. */
   held: 18,
-  /** The pass of the sender does not allow this. It is final. A pass that has ended never gives it. */
+  /** The pass of the sender does not allow this. Only the core gives it, after it has looked if the edit has an answer already (S12). It is final. A pass that has ended never gives it. */
   notAllowed: 19,
-  /** Somebody stopped this agent of this person after its pass was signed. A new start needs a pass that was signed later (S13). */
+  /** Somebody stopped this agent of this person, or undid a run of it that was open. A new start needs a pass whose position is at or above that entry (S13). The time of the signature does not count. */
   startNeedsNewPass: 20,
 } as const;
 
@@ -131,7 +131,7 @@ export const ReconnectReason = {
   serverTooOld: 4,
   /** The room has as many connections as it can take. */
   full: 5,
-  /** The pass has ended, or it is not good, or a removal or a Stop came after it. The edits stay open. The page asks its app for a new pass and connects again. The operator hears the exact reason. */
+  /** The pass has ended, or it is not good, or a removal came after it. A Stop is no reason: it only keeps a new run from starting. The edits stay open. The page asks its app for a new pass and connects again. The operator hears the exact reason. */
   passNeeded: 6,
 } as const;
 
@@ -569,7 +569,7 @@ export interface Hello {
   readonly historyId: string;
   /** Last entry that the client has. */
   readonly position: number;
-  /** The signed pass (S10). Empty only where the host of the server signs for its people itself. */
+  /** The signed pass (S10). A server takes an empty one only when its host says who is on the connection, and never because the page left it out. */
   readonly pass: string;
   readonly unknown?: Uint8Array | undefined;
 }

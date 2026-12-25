@@ -436,7 +436,7 @@ export interface HelloJson {
   readonly historyId: string;
   /** Last entry that the client has. */
   readonly position: number;
-  /** The signed pass (S10). Empty only where the host of the server signs for its people itself. */
+  /** The signed pass (S10). A server takes an empty one only when its host says who is on the connection, and never because the page left it out. */
   readonly pass: string;
   readonly unknown?: string;
 }
