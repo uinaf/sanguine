@@ -1,10 +1,10 @@
 import { boolean, type InferOutput, number, object, optional } from "valibot";
 
 /**
- * How often a server says that it still has its canvases. It never stops, and no step causes it, so
- * the bench does not wait for the end of this timer.
+ * Two timers never end: a page looks for closed tabs, and a server says that it still has its
+ * canvases. No step causes them, so the bench does not wait for a timer of this length.
  */
-export const keepsEveryMs = 1000;
+export const endlessMs = 1000;
 
 /** What the bench tells the server: let this much time pass, then say what you have done so far. */
 export const Order = object({

@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
 import { claims, patience } from "../src/budget.ts";
-import { becomes, hears, joined, openWorld, passesMs, settle, type World } from "./harness.ts";
+import { becomes, hears, joined, newTab, openWorld, passesMs, settle, type World } from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 const later = edit("A2/x", "ann", [create("other")]);
@@ -45,6 +45,22 @@ test("a server that stood still for 10 seconds goes on when nobody took its canv
   await passesMs(here, 5000);
   expect(ann.connection()).toBe("open");
   expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
+});
+
+test("a page that says hello while another server has the canvas waits, and opens when that one is gone", async () => {
+  const here = openWorld();
+
+  await here.journal.claim("canvas", "a server that is gone", "its last");
+
+  const ann = newTab(here);
+
+  ann.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  await passesMs(here, claims.lastsMs - 1000);
+  expect([ann.connection(), ann.heard.length], "while the claim lives").toEqual(["open", 0]);
+  await passesMs(here, 1000 + claims.askMs);
+  await becomes(() => ann.heard.length, 1);
+  expect(ann.connection()).toBe("open");
+  expect(here.problems).toEqual([]);
 });
 
 test("a planned stop saves what is on its way, says so, and the next server need not wait", async () => {

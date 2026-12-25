@@ -11,7 +11,7 @@ import { WebSocket } from "ws";
 
 import { watchCores } from "./allocations.ts";
 import { readLoad, settleMemory } from "./load.ts";
-import { type Inside, keepsEveryMs, Order } from "./orders.ts";
+import { endlessMs, type Inside, Order } from "./orders.ts";
 import { takeTimers } from "./timers.ts";
 
 const cores = watchCores();
@@ -161,7 +161,7 @@ const look = (): Inside => {
     ...cores.look(),
     rows: [...open].reduce((sum, database) => sum + rowsIn(database), rowsOfClosed),
     clockMs: Date.now(),
-    nextMs: clock.next(keepsEveryMs),
+    nextMs: clock.next(endlessMs),
     held: held.length,
     load,
   };

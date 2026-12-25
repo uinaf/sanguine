@@ -22,7 +22,7 @@ import { type CoreWork, watchCores } from "./allocations.ts";
 import { apply, type Canvas, compare, inByteOrder, type Difference } from "./canvas.ts";
 import { runOut } from "./clock.ts";
 import { readLoad, settleMemory } from "./load.ts";
-import type { Inside, Load } from "./orders.ts";
+import { endlessMs, type Inside, type Load } from "./orders.ts";
 import { newServer } from "./server.ts";
 import { countSyncs } from "./syncs.ts";
 import { newTabs, type Tab, type Traffic } from "./tabs.ts";
@@ -364,7 +364,7 @@ export async function openWorld(): Promise<Watched> {
         next: async () => {
           await settle();
 
-          return areAway ? undefined : tabs.clock.next();
+          return areAway ? undefined : tabs.clock.next(endlessMs);
         },
         pass: async (ms) => {
           if (!areAway) {

@@ -971,7 +971,11 @@ test("while a room opens, a connection that says no hello for 10 seconds ends", 
   const here = world();
   const opened = Promise.withResolvers<void>();
 
-  here.beforeClaim(() => opened.promise);
+  here.reads(async (from, after, really) => {
+    await opened.promise;
+
+    return really(from, after);
+  });
 
   const [ann, silent] = [newTab(here), newTab(here)];
 
