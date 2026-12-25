@@ -23,10 +23,16 @@ const CORE = { file: "blood/dist/core.wasm", folder: "packages/core" };
 const CORE_ENTRY = "@sanguine.build/core/core.wasm";
 const FINDS_CORE = `import.meta.resolve("${CORE_ENTRY}")`;
 const BESIDE_CORE = 'new URL("../core.wasm", import.meta.url)';
+const CHECKER_ENTRY = "@sanguine.build/checker/worker";
+const FINDS_CHECKER = `import.meta.resolve("${CHECKER_ENTRY}")`;
 const PAGE = "@sanguine.build/client";
 const RUNS_AT_INSTALL = ["preinstall", "install", "postinstall"] as const;
 
-const STARTS_AN_APP = "packages/testing/src/process.ts";
+const MAY_LOAD = new Set([
+  "packages/testing/src/process.ts > node:child_process",
+  "packages/checker/src/thread.ts > node:worker_threads",
+  "packages/checker/src/worker.ts > node:worker_threads",
+]);
 const LOADERS = /^(?:node:)?(?:module|child_process|worker_threads|cluster|vm)$/u;
 const OTHER_FOLDER = /^(?:workspace:(?![\w.~^*-]*$)|link:|file:|portal:)/u;
 const MODULE = /\.[cm]?[jt]sx?$/u;
@@ -165,6 +171,8 @@ const importsOf = (path: string, source: string): Imports => {
 
       if (source.startsWith(FINDS_CORE, start)) {
         followed.push(CORE_ENTRY);
+      } else if (source.startsWith(FINDS_CHECKER, start)) {
+        followed.push(CHECKER_ENTRY);
       } else if (meta.name === "import") {
         hidden.push("import.meta");
       }
@@ -318,9 +326,7 @@ export const followShipped = (folder: string): Shipped => {
         continue;
       }
 
-      const startsAnApp = at === STARTS_AN_APP && specifier === "node:child_process";
-
-      if (LOADERS.test(specifier) && !startsAnApp) {
+      if (LOADERS.test(specifier) && !MAY_LOAD.has(`${at} > ${specifier}`)) {
         refuse(`cannot be followed, ${specifier} loads code by name`);
         continue;
       }
