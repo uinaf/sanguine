@@ -379,6 +379,24 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no effect", "no room asks if its claim still holds yet (#37)"],
   ),
   ...all(
+    [
+      ...["a-search-looks-only-at-the-bytes", "a-search-looks-only-at-the-position"],
+      ...["a-search-finds-edits-of-other-canvases", "a-search-forgets-a-restore"],
+      ...[
+        "a-search-sees-two-moments",
+        "a-search-in-an-unclaimed-canvas-says-no",
+        "the-index-comes-after-the-transaction",
+      ],
+      ...["an-edit-goes-in-without-its-bytes", "an-edit-is-stored-a-second-time"],
+      ...["a-conflict-leaves-its-edits", "a-search-without-an-answer-says-no"],
+      ...["a-search-checks-the-history-too-early", "a-failed-search-keeps-its-transaction"],
+      ...["a-lonely-edit-is-not-found", "an-edit-is-stored-twice-in-one-batch"],
+      ...["a-refused-batch-keeps-its-entries", "an-edit-without-its-entry-is-not-found"],
+      ...["an-edit-asked-twice-is-answered-once", "a-search-waits-for-a-writer"],
+    ],
+    ["not seen", "no effect", "no room gives the journal an edit to find yet (#39)"],
+  ),
+  ...all(
     ["an-unclaimed-canvas-reads-as-empty", "a-read-beyond-the-head-is-an-error"],
     ["not seen", "no effect", "a room claims before it reads (O1), and reads from the beginning"],
   ),

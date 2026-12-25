@@ -7,10 +7,10 @@ Got: held
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -211,6 +211,7 @@
-     },
+@@ -269,6 +269,7 @@
      commit: async (batch) => commit(batch),
      read: async (canvas, history, after) => read(canvas, history, after),
+     find: async (canvas, history, ids) => findEdits(canvas, history, ids),
 -    renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
 +    renew: async (owner) =>
 +      canvasOf(owner.canvas)?.history === owner.history ? "held" : "lost",
