@@ -1,8 +1,10 @@
 import { setImmediate } from "node:timers/promises";
 
+import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
+import { patience } from "../src/budget.ts";
 import {
   becomes,
   hears,
@@ -122,6 +124,28 @@ test("an open room keeps only the edit of a page that left while it was stored",
   });
 
   expect(stays, "objects for each page").toBe(bytesAndBuffer);
+});
+
+test("an open room keeps nothing of a wait between two attempts", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const failed: Answer = { tag: "failed", reason: "unavailable" };
+  const isWaiting = (): boolean => here.clock.sleeping().includes(patience.betweenMs);
+
+  const stays = await staysEachTime(here, async (_, time) => {
+    let isFailing = true;
+
+    here.answer(async (batch, really) => (isFailing ? failed : really(batch)));
+    ann.edit(edit(`A${time + 1}/x`, "ann", [create(`card ${time}`)]));
+    await becomes(isWaiting, true);
+    isFailing = false;
+    here.clock.pass(patience.betweenMs);
+    await hears(ann, `A${time + 1} saved`);
+    ann.heard.length = 0;
+    ann.savedAt.length = 0;
+  });
+
+  expect(stays, "objects for each edit, which stays in the log").toBe(bytesAndBuffer);
 });
 
 test.each<[string, Step]>([
