@@ -27,7 +27,7 @@ export type Options = {
   readonly module: WebAssembly.Module;
   readonly counts?: Map<string, number>;
   readonly keepLines?: boolean;
-  /** Real SQLite, a real socket and the device of the lab page in place of the fakes. */
+  /** Real SQLite, a real socket and the device of a browser in place of the fakes. */
   readonly real?: boolean;
   /** Go on after a forbidden call and after a problem that the product reported. */
   readonly lenient?: boolean;

@@ -1,0 +1,17 @@
+Break: Each change of an edit looks through all writers of its card
+Promise: work-is-counted
+Rule: #248
+Test: packages/core/test/packed.test.ts > an edit looks for its author once among all who wrote a card
+Expected: assertion 61, once
+Got: for each change
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -136,7 +136,6 @@ priv fn Object.find(object: Object, name: str) -> (bool, u64) {
+ /// All changes of an edit have one writer, so it looks through the list once for each edit.
+ priv fn Object.place_of(mut object: Object, writer: core.writers.Writer) -> u64 {
+     let count = object.writers.len()
+-    if object.newest < count && object.writers[object.newest] == writer { return object.newest }
+     let at = count
+     while at > 0 {
+         at -= 1

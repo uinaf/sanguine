@@ -7,9 +7,9 @@ Got: "answers": [ "A1 refused editTooLarge", "A2 refused objectMissing", "A3 ref
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -62,7 +62,7 @@ pub fn Layer.new() -> Layer { Layer { objects: std.BTreeMap.new(), deleted: std.
+@@ -77,7 +77,7 @@ pub fn Layer.new() -> Layer { Layer { objects: std.BTreeMap.new(), deleted: std.
  
- pub fn Draft.new() -> Draft { Draft { layer: Layer.new(), opened: [], size: ENTRY_BASE } }
+ pub fn Draft.new() -> Draft { Draft { notes: [], fresh: [], size: ENTRY_BASE } }
  
 -pub fn Draft.is_too_large(d: Draft) -> bool { d.size > schema.v1.MAX_ENTRY_SIZE }
 +pub fn Draft.is_too_large(d: Draft) -> bool { d.size >= schema.v1.MAX_ENTRY_SIZE }

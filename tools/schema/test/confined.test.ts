@@ -111,6 +111,11 @@ const sources: ReadonlyArray<readonly [source: string, problem: string]> = [
   ['import.meta.resolve("valibot");', `${HIDDEN} it has import.meta`],
   [`import.meta.resolve("${CORE_FILE}" + "");`, `${HIDDEN} it has import.meta`],
   [`import.meta.resolve(\`${CORE_FILE}\`);`, `${HIDDEN} it has import.meta`],
+  [
+    'new URL("../core.wasm", import.meta.url);',
+    `${A} > ${INDEX} > packages/a/core.wasm: is not there`,
+  ],
+  ['new URL("../core.wasm" + "", import.meta.url);', `${HIDDEN} it has import.meta`],
   [FINDS_CORE, `${HIDDEN} ${CORE_FILE} is no dependency of its package`],
   ['import { createRequire } from "node:module";', `${HIDDEN} node:module loads code by name`],
   ['import { fork } from "child_process";', `${HIDDEN} child_process loads code by name`],
@@ -265,6 +270,22 @@ test("a file that a page loads may not find the core, also in another package", 
   assert.deepEqual((await follow(inCore)).problems, [
     `${page} > packages/core/src/index.ts: ${why}`,
   ]);
+});
+
+test("a page may load the file of the core that names the one beside it", async () => {
+  const core = "packages/core/core.wasm";
+  const built = "blood/dist/core.wasm";
+
+  const files = {
+    ...withServer,
+    [built]: "",
+    "packages/core/src/index.ts": 'export const url = new URL("../core.wasm", import.meta.url);',
+  };
+
+  const { reached, problems } = await follow(files, [core, built]);
+
+  assert.deepEqual(problems, []);
+  assert.ok(reached.has(built));
 });
 
 describe("the core links to its built file", () => {

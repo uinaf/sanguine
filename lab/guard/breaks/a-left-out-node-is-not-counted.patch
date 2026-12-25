@@ -7,12 +7,12 @@ Got: 0,
 
 --- a/packages/client/src/nodes.ts
 +++ b/packages/client/src/nodes.ts
-@@ -58,7 +58,7 @@ export function newNodes<C extends AnyCanvas>(canvas: C): Nodes<C> {
+@@ -68,7 +68,7 @@
      leftOut: (type) =>
        [...seen.values()].filter(
          ({ object, node }) =>
 -          node === undefined && (type === undefined || object.type === type.name),
 +          node === undefined && (type === undefined || object.id === type.name),
        ).length,
+     find: (id) => seen.get(id)?.node,
      follow: (objects, ids) => {
-       for (const id of ids) {

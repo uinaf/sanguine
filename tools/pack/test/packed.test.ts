@@ -2,8 +2,9 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-import { array, is, parse, record, string, unknown } from "valibot";
-import { afterAll, beforeAll, expect, test } from "vite-plus/test";
+import { array, is, parse, record, string, tuple, unknown } from "valibot";
+import { build, createServer } from "vite";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
 import { root } from "../../built.ts";
 import { toolFolder, tools } from "../../toolchain.ts";
@@ -11,6 +12,7 @@ import { packAll, type Packed } from "../src/pack.ts";
 import { openRegistry, type Registry } from "../src/registry.ts";
 import { type Ended, run } from "../src/run.ts";
 import { compareSizes, measure, readSizes } from "../src/sizes.ts";
+import { readTitle, serveFolder } from "./page.ts";
 
 const why =
   "Take out what no user needs. Change this list only for something that we promise to users";
@@ -173,6 +175,7 @@ const lists = [
       ".": { types: "./src/core.d.ts", default: "./src/core.js" },
       "./core.wasm": "./core.wasm",
       "./define": { types: "./src/define/define.d.ts", default: "./src/define/define.js" },
+      "./url": { types: "./src/url.d.ts", default: "./src/url.js" },
     },
     files: [
       "LICENSE",
@@ -181,10 +184,11 @@ const lists = [
       ...module("gen/core"),
       "package.json",
       ...module("src/core"),
-      ...module("src/entries"),
       ...["canvas", "change", "define", "field", "node", "translate"].flatMap((name) =>
         module(`src/define/${name}`),
       ),
+      ...module("src/entries"),
+      ...module("src/url"),
       ...module("src/version"),
     ],
   },
@@ -243,7 +247,20 @@ const bothStarts = ["[]", '["card-1"]'].map((before) => ({
   problems: "",
 }));
 
-test("npm installs all packages in an empty folder, and an edit is still there after a new start", async () => {
+async function startServer(project: string, program: string, args: Array<string>) {
+  await copyFile(join(import.meta.dirname, "server.ts"), join(project, "server.ts"));
+
+  const { output, ...ended } = await run(program, [...args, "server.ts"], project);
+
+  return { ...ended, output: output.trim().split("\n").slice(-3) };
+}
+
+const answersOnlyItsPage = {
+  ...{ code: 0, problems: "" },
+  output: ["127.0.0.1 404", "[::1] 404", "refused without a page"],
+};
+
+test("npm installs all packages in an empty folder, an edit is still there after a new start, and the server starts", async () => {
   const project = await newProject("oldest");
   const node = join(oldNode, "bin/node");
 
@@ -251,9 +268,10 @@ test("npm installs all packages in an empty folder, and an edit is still there a
 
   expect(installed).toMatchObject({ code: 0, problems: "" });
   expect(await startTwice(project, node, ["--no-warnings", "app.ts"])).toEqual(bothStarts);
+  expect(await startServer(project, node, ["--no-warnings"])).toEqual(answersOnlyItsPage);
 });
 
-test("Bun installs all packages in an empty folder, and an edit is still there after a new start", async () => {
+test("Bun installs all packages in an empty folder, an edit is still there after a new start, and the server starts", async () => {
   const project = await newProject("bun");
 
   const installed = await run(bun, ["add", ...names()], project, {
@@ -265,6 +283,7 @@ test("Bun installs all packages in an empty folder, and an edit is still there a
 
   expect(installed.code, installed.problems).toBe(0);
   expect(await startTwice(project, bun, ["app.ts"])).toEqual(bothStarts);
+  expect(await startServer(project, bun, [])).toEqual(answersOnlyItsPage);
 });
 
 test.each([
@@ -352,6 +371,163 @@ test("every entry of a package loads when the project has no other package of ou
   const problems = await Promise.all(packed.map(loadAlone));
 
   expect(problems.flat()).toEqual([]);
+});
+
+describe("a page finds core.wasm by itself", () => {
+  const client = "@sanguine.build/client";
+
+  const main = `
+import { openTab } from "${client}/browser";
+const coreUrl = new URLSearchParams(location.search).get("core") ?? undefined;
+try {
+  const tab = await openTab({ url: "/canvas", id: "one", report: console.error, coreUrl });
+  const core = await tab.openCore();
+  document.title = "the core opened, and it is a " + typeof core.step;
+} catch (error) {
+  document.title = error.message;
+}
+`;
+
+  const opened = "the core opened, and it is a function";
+  let project = "";
+
+  beforeAll(async () => {
+    project = await newProject("page");
+
+    const installed = await runNpm(project, "install", "--no-audit", "--no-fund", client, core);
+
+    expect(installed).toMatchObject({ code: 0 });
+    await writeFile(join(project, "main.js"), main);
+    await writeFile(
+      join(project, "index.html"),
+      '<!doctype html><script type="module" src="/main.js"></script>',
+    );
+  });
+
+  test("on the dev server of Vite", async () => {
+    const server = await createServer({
+      ...{ root: project, configFile: false, logLevel: "error" },
+      server: { host: "127.0.0.1", port: 0 },
+    });
+
+    try {
+      await server.listen();
+
+      expect(await readTitle(server.resolvedUrls?.local[0] ?? "")).toBe(opened);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test("in a build of Vite, also at another address, and a wrong one is named", async () => {
+    await build({
+      ...{ root: project, configFile: false, logLevel: "error" },
+      build: { target: "esnext" },
+    });
+    await copyFile(join(project, `node_modules/${core}/core.wasm`), join(project, "dist/my.wasm"));
+
+    const site = await serveFolder(join(project, "dist"));
+
+    try {
+      expect(await readTitle(site.url)).toBe(opened);
+      expect(await readTitle(`${site.url}?core=/my.wasm`)).toBe(opened);
+      expect(await readTitle(`${site.url}?core=/none.wasm`)).toBe(
+        "core.wasm did not load from /none.wasm. Give its address as coreUrl.",
+      );
+    } finally {
+      await site.close();
+    }
+  });
+
+  test("without a bundler", async () => {
+    const installed = packed.filter(({ manifest }) =>
+      [client, core, "@sanguine.build/proto"].includes(manifest.name),
+    );
+
+    const { output } = await run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        "console.log(JSON.stringify(process.argv.slice(1).map((name) => [name, import.meta.resolve(name)])))",
+        ...installed.flatMap(entriesOf),
+        "valibot",
+      ],
+      project,
+    );
+
+    const places = parse(array(tuple([string(), string()])), JSON.parse(output));
+
+    const imports = Object.fromEntries(
+      places.map(([name, url]) => [name, url.slice(url.indexOf("/node_modules/"))]),
+    );
+
+    await writeFile(
+      join(project, "plain.html"),
+      `<!doctype html><script type="importmap">${JSON.stringify({ imports })}</script><script type="module" src="/main.js"></script>`,
+    );
+
+    const site = await serveFolder(project);
+
+    try {
+      expect(await readTitle(`${site.url}plain.html`)).toBe(opened);
+    } finally {
+      await site.close();
+    }
+  });
+});
+
+async function loadedBy(at: string, path: string, seen = new Set<string>()): Promise<Set<string>> {
+  if (seen.has(path)) {
+    return seen;
+  }
+
+  seen.add(path);
+
+  const code = await readFile(join(at, path), "utf8");
+
+  for (const [, name = ""] of code.matchAll(/(?:from|import)\s*\(?\s*"(?<name>[^"]+)"/gu)) {
+    if (name.startsWith(".")) {
+      await loadedBy(at, join(path, "..", name), seen);
+    } else {
+      seen.add(name);
+    }
+  }
+
+  return seen;
+}
+
+test("only the browser entry of the client loads what only a browser has", async () => {
+  const name = "@sanguine.build/client";
+  const project = await newProject("entries");
+  const { exports } = packed.find(({ manifest }) => manifest.name === name)?.manifest ?? {};
+
+  expect(await runNpm(project, "install", "--no-audit", name)).toMatchObject({ code: 0 });
+
+  const forBrowser = await Promise.all(
+    Object.entries(exports ?? {}).map(async ([entry, to]) => {
+      const loaded = await loadedBy(
+        join(project, "node_modules", name),
+        join(is(string(), to) ? to : to.default),
+      );
+
+      return [
+        entry,
+        [...loaded]
+          .filter((each) => /(?:browser\/|core\/url$|^(?:react|effect)\b)/u.test(each))
+          .toSorted(),
+      ];
+    }),
+  );
+
+  expect(Object.fromEntries(forBrowser.filter(([, found]) => found?.length !== 0))).toEqual({
+    "./browser": [
+      "@sanguine.build/core/url",
+      "src/browser/browser.js",
+      "src/browser/budget.js",
+      "src/browser/device.js",
+    ],
+  });
 });
 
 test("the types of every entry fit a strict project, and a wrong use is found", async () => {

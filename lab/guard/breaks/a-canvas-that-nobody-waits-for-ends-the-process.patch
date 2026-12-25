@@ -7,9 +7,9 @@ Got: "code": 1, "output": "",
 
 --- a/packages/client/src/inside.ts
 +++ b/packages/client/src/inside.ts
-@@ -63,8 +63,6 @@ export async function openOn<C extends AnyCanvas>(
+@@ -84,8 +84,6 @@
    const listeners = new Set<{ readonly hear: (difference: Difference) => void }>();
-   let opened: Shown | null = null;
+   let opened: { client: Shown; edits: ReturnType<typeof newEdits> } | null = null;
  
 -  loaded.promise.catch(() => {});
 -

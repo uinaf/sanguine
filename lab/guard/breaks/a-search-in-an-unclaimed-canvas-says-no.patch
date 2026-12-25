@@ -7,24 +7,22 @@ Got: none
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -275,14 +275,19 @@
+@@ -337,12 +337,17 @@
    const startOf = (from: Place, head: number): number =>
      parse(First, findFirst.get(from.canvas, from.log)).position ?? head + 1;
  
 -  const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
--    inPlace(from, () => ({
+-    inPlace(from, () => {
 +  const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding => {
 +    if (canvasOf(from.canvas) === undefined) {
-+      return { tag: "found", start: 1, edits: ids.map(() => undefined) };
++      return { tag: "found", head: 0, start: 1, edits: ids.map(() => undefined) };
 +    }
 +
-+    return inPlace(from, () => ({
-       tag: "found",
-       start: startOf(from, logOf(from)?.head ?? 0),
-       edits: ids.map(({ madeAt, random }) =>
-         parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
-       ),
-     }));
++    return inPlace(from, () => {
+       const head = logOf(from)?.head ?? 0;
+ 
+       return { tag: "found", head, start: startOf(from, head), edits: placesOf(from, ids) };
+     });
 +  };
  
    const read = (from: Place, after: number): Reading =>
