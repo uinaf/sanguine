@@ -172,6 +172,22 @@ describe("an object that does not fit is no node", () => {
   });
 });
 
+const planWith = (fields: Parameters<typeof defineNode>[1]["fields"]) =>
+  defineCanvas("plan", {
+    nodes: [defineNode("note", { fields, size: { width: 100, height: 100 } })],
+  });
+
+test("a node that is left out stays as it is, and comes back when the definition fits again", () => {
+  const before = planWith({ text: field.string() });
+  const stricter = planWith({ text: field.string(), author: field.string() });
+  const object = objectFrom(saved(Note.create({ text: "keep me" })));
+  const asSaved = structuredClone(object);
+
+  expect(readNode(stricter, object)).toBeUndefined();
+  expect(object).toEqual(asSaved);
+  expect(readNode(before, object)).toMatchObject({ id: "node-1", text: "keep me" });
+});
+
 describe("a wrong value is an answer that names the field", () => {
   const late = pipe(string(), toLowerCase());
   const Shout = defineNode("shout", { fields: { text: late }, size: { width: 1, height: 1 } });
