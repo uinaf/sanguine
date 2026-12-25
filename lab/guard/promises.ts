@@ -329,6 +329,11 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "only-our-own-page-comes-in",
+    promise: "The local server has no login, so it answers only this computer and its own page",
+    planned: [],
+  },
+  {
     id: "an-empty-list-is-true",
     promise:
       "A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out",
