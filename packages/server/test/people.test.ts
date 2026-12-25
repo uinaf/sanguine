@@ -13,6 +13,7 @@ import {
   ask,
   comeIn,
   freePort,
+  isFree,
   isSaved,
   newDevice,
   newFolder,
@@ -80,27 +81,11 @@ test("a page of one person cannot come in as another", async () => {
   expect(notes).toEqual([]);
 });
 
-async function isFree(port: number): Promise<boolean> {
-  const gate = createGate();
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-
-  gate.once("error", () => {
-    resolve(false);
-  });
-  gate.listen(port, "127.0.0.1", () => {
-    gate.close(() => {
-      resolve(true);
-    });
-  });
-
-  return promise;
-}
-
 async function freePair(): Promise<number> {
   for (;;) {
     const port = await freePort();
 
-    if (port < 65_535 && (await isFree(port + 1))) {
+    if (await isFree(port + 1)) {
       return port;
     }
   }

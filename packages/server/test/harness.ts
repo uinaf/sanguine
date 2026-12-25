@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
@@ -37,22 +37,31 @@ export function newFolder(): string {
   return folder;
 }
 
-export async function freePort(): Promise<number> {
+export async function isFree(port: number): Promise<boolean> {
   const gate = createServer();
-  const { promise, resolve } = Promise.withResolvers<void>();
+  const { promise, resolve } = Promise.withResolvers<boolean>();
 
-  gate.listen(0, "127.0.0.1", resolve);
-  await promise;
-
-  const { port } = parse(object({ port: number() }), gate.address());
-  const closed = Promise.withResolvers<void>();
-
-  gate.close(() => {
-    closed.resolve();
+  gate.once("error", () => {
+    resolve(false);
   });
-  await closed.promise;
+  gate.listen(port, "127.0.0.1", () => {
+    gate.close(() => {
+      resolve(true);
+    });
+  });
 
-  return port;
+  return promise;
+}
+
+/** Below the ports that a system gives to programs that ask for any, so nobody gets it before the test. */
+export async function freePort(): Promise<number> {
+  for (;;) {
+    const port = randomInt(20_000, 30_000);
+
+    if (await isFree(port)) {
+      return port;
+    }
+  }
 }
 
 export const deadlineMs = 10_000;
