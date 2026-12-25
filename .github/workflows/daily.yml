@@ -96,9 +96,14 @@ jobs:
       - name: Compare with the day before
         shell: bash
         run: |
+          old=$(git rev-list -1 --before="24 hours ago" HEAD)
+          if [ "$old" = "$(git rev-parse HEAD)" ]; then
+            echo "No new commit since yesterday" | tee "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           pnpm install --frozen-lockfile
           pnpm run setup
-          node lab/bench/time/main.ts "$(git rev-list -1 --before="24 hours ago" HEAD)" | tee "$GITHUB_STEP_SUMMARY"
+          node lab/bench/time/main.ts "$old" | tee "$GITHUB_STEP_SUMMARY"
         timeout-minutes: 50
 
   simulator:

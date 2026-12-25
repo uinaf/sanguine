@@ -54,7 +54,7 @@ A break has its place by its lines. The line numbers in the patch decide nothing
 - When the lines stand nowhere, or more than once, the break is refused with the reason, also when its number fits. A mistake that the code already has is refused too.
 - `verify` looks for the place of every break: `pnpm exec vp test lab/guard/test/place.test.ts` names all that have none.
 
-Then a person decides: make the patch again when the mistake still makes sense, or remove it as described below. For a place that looks like another one, use `git diff -U10`, which keeps more lines around it.
+Then a person decides: make the patch again when the mistake still makes sense, or delete it. For a place that looks like another one, use `git diff -U10`, which keeps more lines around it.
 
 The guard compares with no earlier commit. So when one pull request takes away the old place of a break and adds the same lines elsewhere in that file, the break goes there, and no line of a patch shows it. It must still fail its check with the same two values. Over several pull requests this cannot happen while each one passes the guard: the break has two places after one of them, or none.
 
