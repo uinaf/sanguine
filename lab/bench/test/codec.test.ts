@@ -53,13 +53,11 @@ test("a codec below the limit is under it, and one above is over it", () => {
   expect(measure({ codecUs: 2.2 }).us).toBeCloseTo(2.2, 1);
 });
 
-test("up to 6 fields have one limit, and each further field adds to it", () => {
-  const more = limitUs(7) - limit;
-
-  expect([limitUs(0), limitUs(1)]).toEqual([limit, limit]);
-  expect(more).toBeGreaterThan(0);
-  expect(limitUs(16)).toBeCloseTo(limit + 10 * more);
-  expect(limitRule).toMatch(new RegExp(`^${limit} µs .* up to 6 fields, and [.0-9]+ µs more`, "u"));
+test("the limit is the one that the owner chose on #23", () => {
+  expect([0, 1, 6, 7, 16].map(limitUs)).toEqual([5, 5, 5, 5.25, 7.5]);
+  expect(limitRule).toBe(
+    "5 µs for an edit with up to 6 fields, and 0.25 µs more for each further field",
+  );
   expect(wide.changes(() => 0, 0)).toMatchObject([
     { kind: { value: { fields: Array.from({ length: 16 }, () => ({})) } } },
   ]);

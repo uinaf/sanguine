@@ -134,7 +134,7 @@ Post the report as a comment of the pull request, link the file with the reading
 
 ## Time the messages of one edit
 
-Reading and writing the messages of one edit has a limit in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)): one time for a small edit, and a little more for each further field. The numbers stand in one place, `limit` in [`codec-judge.ts`](time/codec-judge.ts), and every report names them. The check takes about 12 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
+Reading and writing the messages of one edit has a limit in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)): one time for a small edit, and a little more for each further field. The numbers are `limit` in [`codec-judge.ts`](time/codec-judge.ts), and every report names them. A test repeats the choice of the owner, so a change needs both. The check takes about 12 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
 
 ```sh
 node lab/bench/time/codec.ts                                              # HEAD
