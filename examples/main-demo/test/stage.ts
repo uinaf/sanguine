@@ -1,9 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { startApp } from "@sanguine.build/testing";
-import { chromium, type Page, type WebSocketRoute } from "playwright";
+import type { Page, WebSocketRoute } from "playwright";
 import { onTestFinished } from "vite-plus/test";
 
+import { launchBrowser } from "../../../tools/launch.ts";
 import type { Log, Weeks } from "./log.ts";
 import type { Way } from "./places.ts";
 
@@ -126,7 +127,7 @@ async function tabOf(page: Page): Promise<Tab> {
 
 /** The demo in two real tabs of one browser, with a real server and a real database. */
 export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
-  const { program, settings, readLog, slowDown, speedUp } = await openPlace();
+  const { program, settings, readLog, settle, slowDown, speedUp } = await openPlace();
 
   const app = await startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), {
     env: settings,
@@ -134,7 +135,7 @@ export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
 
   onTestFinished(() => app[Symbol.asyncDispose]());
 
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   onTestFinished(() => browser.close());
 
@@ -151,7 +152,11 @@ export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
   };
 
   return {
-    log: () => readLog(app.folder),
+    log: async () => {
+      await settle();
+
+      return readLog(app.folder);
+    },
     cutOff: sdk.cutOff,
     printed: app.output,
     ann: await open(),

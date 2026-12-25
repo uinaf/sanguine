@@ -44,6 +44,30 @@ export type Place = {
   readonly remove: () => Promise<void>;
 };
 
+const deadlineMs = 10_000;
+
+async function waitForLastWrites(
+  ask: (text: string) => Promise<{ readonly rowCount: number | null }>,
+): Promise<void> {
+  const deadline = performance.now() + deadlineMs;
+
+  for (;;) {
+    const { rowCount } = await ask(
+      "SELECT FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()",
+    );
+
+    if (rowCount === 0) {
+      return;
+    }
+
+    if (performance.now() > deadline) {
+      throw new Error("Postgres still has sessions of the killed server.");
+    }
+
+    await sleep(10);
+  }
+}
+
 const Rows = array(object({ entry: instance(Uint8Array) }));
 
 function change(folder: string, text: string): void {
@@ -130,19 +154,7 @@ export async function onCluster(cluster: Cluster): Promise<Place> {
 
       return rowCount === 1;
     },
-    settle: async () => {
-      for (;;) {
-        const { rowCount } = await ask(
-          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'",
-        );
-
-        if (rowCount === 0) {
-          return;
-        }
-
-        await sleep(5);
-      }
-    },
+    settle: () => waitForLastWrites(ask),
     remove: () => cluster.drop(name).then(() => {}),
     rollBack: async () => {
       await ask(
