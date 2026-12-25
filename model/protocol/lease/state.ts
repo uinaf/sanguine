@@ -101,7 +101,7 @@ export interface Card {
 export type LeasePromise =
   | "an agent overwrites a held card"
   | "an undo overwrites a held card"
-  | "a card changes after its owner granted a hold"
+  | "a card changes after a hold on it was granted"
   | "a removed person gets something after the removal returned"
   | "a hold outlives its holder";
 

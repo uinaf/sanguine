@@ -21,6 +21,8 @@ export interface Case {
   readonly expected: Expected;
   readonly run: () => Outcome;
   readonly replay: (story: ReadonlyArray<string>) => Replay;
+  /** The same story when a case watches every promise, as the cases with every guard do. */
+  readonly replayWatchingAll: (story: ReadonlyArray<string>) => Replay;
   /** The same story when every guard is there. */
   readonly replayWithGuards: (story: ReadonlyArray<string>) => Replay;
 }
@@ -29,6 +31,7 @@ export const caseOf = <S>({
   name,
   model,
   guarded,
+  watchedWhole = model,
   expected,
   without = [],
   isWide = false,
@@ -37,6 +40,7 @@ export const caseOf = <S>({
   name: string;
   model: Model<S>;
   guarded: Model<S>;
+  watchedWhole?: Model<S>;
   expected: Expected;
   without?: ReadonlyArray<string>;
   isWide?: boolean;
@@ -48,6 +52,7 @@ export const caseOf = <S>({
   expected,
   run: () => search(model, { mustEnd }),
   replay: (story) => replay(model, story, { mustEnd }),
+  replayWatchingAll: (story) => replay(watchedWhole, story, { mustEnd }),
   replayWithGuards: (story) => replay(guarded, story, { mustEnd }),
 });
 
