@@ -16,7 +16,7 @@ import { lateWrites, patience as shipped } from "../src/budget.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
 import { patience, poolTimes } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
-import { fail, holdAt, pidOf, postgresIn } from "./postgres-store.ts";
+import { fail, holdAt, pidOf, postgresIn, unconfirmed } from "./postgres-store.ts";
 import { startNetwork } from "./silent.ts";
 import { digestOf } from "./digest.ts";
 import { bytes, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
@@ -734,33 +734,6 @@ for (const [end, call] of [
     expect(await journal.commit(batch), "the same batch again").toEqual({ tag: "stored", head: 2 });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
   });
-}
-
-async function unconfirmed(
-  client: pg.Client,
-  waiting: string,
-  ask: () => Promise<Answer | string>,
-): Promise<Answer | string> {
-  let isAnswered = false;
-
-  const answer = ask()
-    .catch(() => "no answer")
-    .finally(() => {
-      isAnswered = true;
-    });
-
-  await expect
-    .poll(async () => {
-      const { rowCount } = await client.query(
-        "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND wait_event = 'SyncRep'",
-        [waiting],
-      );
-
-      return isAnswered || rowCount === 1;
-    })
-    .toBe(true);
-
-  return answer;
 }
 
 test("after a restart a save is there without a standby, and no call that writes confirms it", async () => {

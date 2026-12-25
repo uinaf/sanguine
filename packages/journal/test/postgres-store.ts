@@ -10,6 +10,7 @@ import { patience, poolTimes } from "./budget.ts";
 import type { Cluster } from "./cluster.ts";
 import { startProcess } from "./second-process.ts";
 import type { Step } from "./steps.ts";
+import type { Answer } from "../src/journal.ts";
 import type { Adapter, Store, Writer } from "./suite.ts";
 
 const gate = 36;
@@ -118,6 +119,34 @@ async function startWriter(store: PostgresStore): Promise<Writer> {
       );
     },
   };
+}
+
+/** Asks something that waits for a standby, and cancels this wait, as an operator could. */
+export async function unconfirmed(
+  client: pg.Client,
+  waiting: string,
+  ask: () => Promise<Answer | string>,
+): Promise<Answer | string> {
+  let isAnswered = false;
+
+  const answer = ask()
+    .catch(() => "no answer")
+    .finally(() => {
+      isAnswered = true;
+    });
+
+  await expect
+    .poll(async () => {
+      const { rowCount } = await client.query(
+        "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND wait_event = 'SyncRep'",
+        [waiting],
+      );
+
+      return isAnswered || rowCount === 1;
+    })
+    .toBe(true);
+
+  return answer;
 }
 
 /** One database for all canvases of a store. */
