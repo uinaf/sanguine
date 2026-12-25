@@ -1,20 +1,7 @@
+import { formatIn } from "@sanguine.build/core/inside";
+
 /** The format that this server writes and reads. */
 export const format = 4;
-const formatField = 0x08;
-
-function readNumber(bytes: Uint8Array): number | undefined {
-  let number = 0;
-
-  for (const [index, byte] of bytes.subarray(0, 5).entries()) {
-    number += (byte % 128) * 128 ** index;
-
-    if (byte < 128) {
-      return number < 2 ** 32 ? number : undefined;
-    }
-  }
-
-  return undefined;
-}
 
 /**
  * Says why this version cannot read the log, or null. The format is always the first field of an
@@ -24,7 +11,7 @@ export function explainFormat(log: ReadonlyArray<Uint8Array>): string | null {
   const formats = new Set<number>();
 
   for (const entry of log) {
-    const saved = entry[0] === formatField ? readNumber(entry.subarray(1)) : undefined;
+    const saved = formatIn(entry);
 
     if (saved !== undefined) {
       formats.add(saved);

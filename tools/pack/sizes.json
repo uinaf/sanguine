@@ -1,6 +1,7 @@
 {
   "@sanguine.build/access": 37009,
   "@sanguine.build/artifacts": 58433,
+  "@sanguine.build/checker": 21050,
   "@sanguine.build/client": 156324,
   "@sanguine.build/core": 94383,
   "@sanguine.build/effect": 31263,
