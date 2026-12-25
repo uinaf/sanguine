@@ -302,6 +302,20 @@ test("the page gets every request that is not ours, and closes with the server",
   expect(asked).toEqual(["/a.js?v=1", "/reload", "closed"]);
 });
 
+function stateOf(file: string): string {
+  const database = new DatabaseSync(file);
+
+  try {
+    database.exec("BEGIN IMMEDIATE; ROLLBACK");
+
+    return "free";
+  } catch (error) {
+    return String(error);
+  } finally {
+    database.close();
+  }
+}
+
 const never = () => new Promise<void>(() => {});
 
 const failToClose = async (): Promise<void> => {
@@ -314,18 +328,16 @@ test.for([
 ])(
   "a page that $how neither holds up the end nor hides a taken port",
   async ({ close, problem }) => {
-    const [port, problems, order]: [number, Array<string>, Array<string>] = [
-      await freePort(),
-      [],
-      [],
-    ];
+    const [port, file] = [await freePort(), join(newFolder(), "canvas.db")];
+    const problems: Array<string> = [];
+    const files: Array<string> = [];
 
     const options: Partial<Options> = {
-      ...{ port, file: join(newFolder(), "canvas.db") },
+      ...{ port, file },
       page: async () => ({
         middlewares: () => {},
         close: () => {
-          order.push("the page closes");
+          files.push(stateOf(file));
 
           return close();
         },
@@ -348,10 +360,12 @@ test.for([
     const socket = knock({ port, origin: `http://localhost:${port}` });
 
     await once(socket, "open");
-    order.length = 0;
-    socket.once("close", () => order.push("the tab hears it"));
+
+    const heard = once(socket, "close");
+
     await server[Symbol.asyncDispose]();
-    expect(order).toEqual(["the tab hears it", "the page closes"]);
+    await heard;
+    expect(files, "when the page begins to close").toEqual(["free", "free"]);
     expect(problems).toEqual([problem, problem]);
   },
 );
