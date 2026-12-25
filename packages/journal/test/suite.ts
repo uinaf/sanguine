@@ -1,7 +1,7 @@
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, type TestContext } from "vite-plus/test";
 
-import type { Answer, Batch, Journal } from "../src/journal.ts";
+import type { Answer, Batch, Claim, Journal } from "../src/journal.ts";
 import { type Step, steps } from "./steps.ts";
 
 export type Store = {
@@ -12,6 +12,7 @@ export type Store = {
 
 /** Another process with a connection of its own. */
 export type Writer = {
+  claims: (canvas: string) => Promise<Claim>;
   /** Sends one batch after another without a pause. */
   commits: (batches: ReadonlyArray<Batch>) => Promise<ReadonlyArray<Answer>>;
   /**
@@ -184,6 +185,38 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
   });
 
+  test("only the newest owner of the present history holds its claim", async () => {
+    const { store, journal, batch } = await opened();
+    const { canvas, history, fence } = batch;
+    const owner = { canvas, history, fence };
+
+    expect(await journal.renew(owner), "the newest owner").toBe("held");
+    expect(await journal.renew({ ...owner, history: `not ${history}` }), "another history").toBe(
+      "lost",
+    );
+    expect(
+      await (await store.open("nobody's")).renew({ ...owner, canvas: "nobody's" }),
+      "a canvas that nobody owns",
+    ).toBe("lost");
+
+    const next = await journal.claim(canvas);
+
+    expect(await journal.renew(owner), "an older owner").toBe("lost");
+    expect(await journal.renew({ ...owner, fence: next.fence }), "the next owner").toBe("held");
+  });
+
+  test("a question about a claim stores nothing", async () => {
+    const { journal, batch } = await opened();
+    const next = { ...batch, batchId: newDecision(), expectedHead: 2 };
+
+    await journal.commit(batch);
+    await journal.renew(batch);
+    await journal.renew({ ...batch, history: `not ${batch.history}` });
+    expect(await journal.commit(batch), "the last batch again").toEqual({ tag: "stored", head: 2 });
+    expect(await journal.commit(next), "the next batch").toEqual({ tag: "stored", head: 4 });
+    expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2; 3: 1; 4: 2");
+  });
+
   test("two canvases in one store never touch each other", async () => {
     const store = await newStore();
     const ours = await claimed(await store.open("ours"), "ours");
@@ -324,6 +357,41 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
           ),
         );
       }
+    },
+  );
+
+  testWith(
+    "an owner hears of a claim in another process, and never holds its own again",
+    adapter.secondProcess,
+    async (secondProcess) => {
+      const { store, journal, batch } = await opened();
+      const writer = await secondProcess(store);
+      const answers = [await journal.renew(batch)];
+      let isClaimed = false;
+
+      const claiming = writer.claims("canvas").then((claim) => {
+        isClaimed = true;
+
+        return claim;
+      });
+
+      while (!isClaimed) {
+        answers.push(await journal.renew(batch));
+        await new Promise((resolve) => {
+          setTimeout(resolve);
+        });
+      }
+
+      const { fence } = await claiming;
+
+      answers.push(await journal.renew(batch));
+
+      const inTurn = answers.filter((answer, index) => answer !== answers[index - 1]);
+
+      expect(inTurn.join(", then ")).toBe("held, then lost");
+      expect(await journal.renew({ ...batch, fence }), "the owner in the other process").toBe(
+        "held",
+      );
     },
   );
 
