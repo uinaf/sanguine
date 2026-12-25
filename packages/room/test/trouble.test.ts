@@ -1,7 +1,7 @@
 import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, readEdits, set } from "../../core/test/words.ts";
+import { create, edit, newCore, readEdits, set } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import {
   becomes,
@@ -119,6 +119,22 @@ test("an edit is not refused when another owner has written, because it may be s
   ann.edit(card);
   await passUntil(here, ann, "reconnect");
   expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
+});
+
+test("a batch with an edit that the log has is not sent again, and nothing is refused", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  let sent = 0;
+
+  here.answer(async () => {
+    sent += 1;
+
+    return { tag: "known", edits: [{ position: 1, digest: new Uint8Array(32) }] };
+  });
+  ann.edit(card);
+  await passUntil(here, ann, "reconnect");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
+  expect(sent).toBe(1);
 });
 
 test.for(["fenced", "conflict"] as const)(
@@ -263,8 +279,24 @@ test("an edit that arrived is stored, also when its sender left before its turn"
   await becomes(() => storedIn(here), ["A1", "A2"]);
 });
 
-test("many large edits at once do not stop the room", async () => {
-  const here = openWorld();
+test("many large edits at once reach the core in groups of at most 8 MiB", async () => {
+  const groups: Array<number> = [];
+
+  const here = openWorld({
+    openCore: async () => {
+      const core = await newCore();
+
+      return {
+        ...core,
+        step: (bytes) => {
+          groups.push(bytes.length);
+
+          return core.step(bytes);
+        },
+      };
+    },
+  });
+
   const ann = await joined(here, "A");
   const first = Promise.withResolvers<undefined>();
   const text = "t".repeat(65_536);
@@ -277,12 +309,15 @@ test("many large edits at once do not stop the room", async () => {
   });
   ann.edit(card);
 
-  for (let number = 2; number <= 36; number += 1) {
+  for (let number = 2; number <= 16; number += 1) {
     ann.edit(edit(`A${number}/x`, "ann", large));
   }
 
   first.resolve(undefined);
-  await hears(ann, "A36 refused objectMissing");
-  expect(ann.heard.at(-1)).toBe("A36 refused objectMissing");
+  await hears(ann, "A16 refused objectMissing");
+
+  const largest = Math.max(...groups) / 1024 ** 2;
+
+  expect(largest <= 8 ? "at most 8 MiB" : `${Math.round(largest)} MiB`).toBe("at most 8 MiB");
   expect(here.problems).toEqual([]);
 });

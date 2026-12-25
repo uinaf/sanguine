@@ -9,7 +9,6 @@
     "./strict/core": "./strict/core.ts"
   },
   "scripts": {
-    "freeze": "node src/main.ts freeze",
     "generate": "node src/main.ts generate",
     "verify": "node src/main.ts check"
   },

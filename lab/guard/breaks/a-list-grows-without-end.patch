@@ -1,0 +1,18 @@
+Break: An agent in a loop fills the memory with edits that were refused
+Promise: wrong-edits-change-nothing
+Rule: #52
+Test: packages/client/test/edits.test.ts > wrong edits fill the list only up to its bound
+Expected: assertion 1, 500
+Got: 505
+
+--- a/packages/client/src/weight.ts
++++ b/packages/client/src/weight.ts
+@@ -30,7 +30,7 @@
+ /** Whether a page that holds these sizes can take more. A page that holds nothing takes any. */
+ export const hasRoomFor = (held: ReadonlyArray<number>, more: ReadonlyArray<number>): boolean =>
+   held.length === 0 ||
+-  (held.length + more.length <= limits.edits && sum(held) + sum(more) <= limits.bytes);
++  (sum(held) + sum(more) <= limits.bytes);
+ 
+ export const isFull = (held: ReadonlyArray<number>): boolean =>
+   held.length >= limits.edits || sum(held) >= limits.bytes;

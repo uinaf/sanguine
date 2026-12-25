@@ -309,7 +309,7 @@ test("a break may change only code that we ship, or the code that its own promis
   expect(mayBreak("same-canvas", "packages/client/src/client.ts")).toBe(true);
   expect(mayBreak("same-canvas", "blood/core/view.blood")).toBe(true);
   expect(mayBreak("licenses-fit", "tools/license-policy.ts")).toBe(true);
-  expect(mayBreak("no-unsafe-blood", "tools/blood-lint/src/rules/surprise.ts")).toBe(true);
+  expect(mayBreak("no-unsafe-blood", "tools/blood-lint/src/rules/lost-change.ts")).toBe(true);
 
   for (const path of [
     "tools/license-policy.ts",

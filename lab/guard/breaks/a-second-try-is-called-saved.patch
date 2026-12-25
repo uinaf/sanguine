@@ -34,4 +34,4 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
 +let isAgain = false;
  let draw = () => {};
  
- let problem = "The browser does not let this page keep your work";
+ try {

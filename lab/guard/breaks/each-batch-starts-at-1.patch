@@ -7,7 +7,7 @@ Got: "reason": "unavailable", "tag": "failed",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -233,7 +233,7 @@
+@@ -291,7 +291,7 @@
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {
@@ -15,4 +15,4 @@ Got: "reason": "unavailable", "tag": "failed",
 +        insert.run(batch.canvas, batch.log, index + 1, entry);
        }
  
-       for (const { madeAt, random, position, digest } of batch.edits ?? []) {
+       for (const { madeAt, random, position, digest } of edits) {

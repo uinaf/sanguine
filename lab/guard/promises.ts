@@ -27,7 +27,6 @@ export const promises: Array<Promised> = [
   {
     id: "no-edit-twice",
     promise: "No edit happens twice",
-    alsoIn: ["lab/page/device.ts"],
     planned: [
       {
         name: "a-reconnect-forgets-numbers",
@@ -40,7 +39,7 @@ export const promises: Array<Promised> = [
   {
     id: "every-edit-ends",
     promise: "Every edit ends as saved or refused, or as unknown after a restore, and that is true",
-    alsoIn: ["lab/budget.ts", "lab/page/device.ts", "lab/page/page.ts", "lab/page/pause.ts"],
+    alsoIn: ["lab/budget.ts", "lab/page/page.ts", "lab/page/pause.ts"],
     planned: [
       {
         name: "unknown-is-refused-after-a-restore",
@@ -55,19 +54,13 @@ export const promises: Array<Promised> = [
     promise:
       "A saved change names who made it: the person, or the agent with its run and its person",
     alsoIn: ["lab/server.ts"],
-    planned: [
-      {
-        name: "an-entry-loses-its-run",
-        what: "Leave the run out of an entry",
-        rule: "E13",
-        issue: 44,
-      },
-    ],
+    planned: [],
   },
   {
     id: "an-agent-waits-to-be-asked",
-    promise: "An agent begins only when a person of this site asks it, also after a kill",
-    alsoIn: ["lab/agent.ts", "lab/server.ts"],
+    promise:
+      "An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing",
+    alsoIn: ["lab/agent.ts", "lab/page/board.ts", "lab/server.ts"],
     planned: [],
   },
   {
@@ -289,6 +282,11 @@ export const promises: Array<Promised> = [
     ],
   },
   {
+    id: "an-agent-stays-below-its-person",
+    promise: "An agent never has more permissions than its person",
+    planned: [],
+  },
+  {
     id: "access-is-one-table",
     promise: "The button and the server agree about access, and both are right",
     isPlanned: true,
@@ -335,6 +333,11 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "only-our-own-page-comes-in",
+    promise: "The local server has no login, so it answers only this computer and its own page",
+    planned: [],
+  },
+  {
     id: "an-empty-list-is-true",
     promise:
       "A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out",
@@ -367,12 +370,6 @@ export const promises: Array<Promised> = [
     id: "messages-are-checked",
     promise: "A damaged or oversized message is refused",
     alsoIn: ["lab/server.ts"],
-    planned: [],
-  },
-  {
-    id: "a-frozen-protocol-stays",
-    promise: "A frozen protocol changes only in comments and white space",
-    alsoIn: ["tools/schema/src/frozen.ts"],
     planned: [],
   },
   {
@@ -459,19 +456,13 @@ export const promises: Array<Promised> = [
   {
     id: "builds-are-new",
     promise: "A build holds the code as it is now, and nothing from before an edit",
-    alsoIn: ["tools/blood.ts", "tools/blood-lint/search/compile.ts"],
+    alsoIn: ["tools/blood.ts"],
     planned: [],
   },
   {
     id: "downloads-are-the-pinned-ones",
     promise: "A tool has the files that this repository names, and a download always ends",
     alsoIn: ["tools/install.ts", "tools/git-tree.ts"],
-    planned: [],
-  },
-  {
-    id: "every-commit-is-signed",
-    promise: "A commit that GitHub will not merge is named early",
-    alsoIn: ["tools/review.ts"],
     planned: [],
   },
   {
@@ -490,18 +481,6 @@ export const promises: Array<Promised> = [
     id: "the-simulator-knows-each-break",
     promise: "The simulator catches a new break, or its list says why not",
     alsoIn: ["lab/sim/src/breaks.ts"],
-    planned: [],
-  },
-  {
-    id: "nothing-gets-slower-unseen",
-    promise: "A change that can cost time was compared with main, or its text says why not",
-    alsoIn: ["tools/review.ts", "tools/timed-policy.ts"],
-    planned: [],
-  },
-  {
-    id: "no-break-goes-silently",
-    promise: "A pull request says why a deliberate break goes away or moves",
-    alsoIn: ["tools/review.ts", "tools/review-policy.ts"],
     planned: [],
   },
 ];

@@ -6,11 +6,12 @@ const types = new Map([
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
   [".css", "text/css; charset=utf-8"],
+  [".wasm", "application/wasm"],
 ]);
 
 export type File = { type: string; body: string | Uint8Array };
 
-/** Builds both pages in memory. The keys are the paths that a browser asks for. */
+/** Builds the pages in memory. The keys are the paths that a browser asks for. */
 export async function bundlePages(): Promise<Map<string, File>> {
   const root = join(import.meta.dirname, "page");
 
@@ -20,7 +21,9 @@ export async function bundlePages(): Promise<Map<string, File>> {
     logLevel: "warn",
     build: {
       ...{ write: false, target: "esnext" },
-      rolldownOptions: { input: ["index.html", "board.html"].map((name) => join(root, name)) },
+      rolldownOptions: {
+        input: ["index.html", "board.html", "leave.html"].map((name) => join(root, name)),
+      },
     },
   });
 
@@ -45,6 +48,7 @@ export async function bundlePages(): Promise<Map<string, File>> {
   for (const [path, name] of [
     ["/", "/index.html"],
     ["/board", "/board.html"],
+    ["/leave", "/leave.html"],
   ] as const) {
     const page = files.get(name);
 

@@ -32,6 +32,7 @@ export const acts = [
   "nothing",
   "set a field twice",
   "trap",
+  "spoil good changes",
 ] as const;
 
 /** The name of the field that stops the core of a server. */
