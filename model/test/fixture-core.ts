@@ -378,8 +378,10 @@ class FixtureCore implements Core {
         known.add(proposal, outcome, settled?.outcome, isReused, head);
       }
 
+      const isRepeated = this.#shown.clients.get(clientId)?.settled.has(number) ?? false;
+      const isLeftOut = isRepeated && this.#wrong !== "repeated_guess_listed";
       const outcome = this.#decideOne(this.#shown, proposal, undefined, []);
-      const ids = this.#applied(changes, outcome.case === "saved", isKnown);
+      const ids = this.#applied(changes, outcome.case === "saved" && !isLeftOut, isKnown);
       isBlocked ||= outcome.case !== "saved" && this.#wrong === "refused_guess_blocks_later";
       this.#began.push(...(isBlocked ? [] : ids));
 

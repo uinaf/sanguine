@@ -29,10 +29,18 @@ const itemOf = (part: Part): ReadonlyArray<CanvasObject | string> => {
   return part.tag === "deleted" ? [part.id] : [];
 };
 
-const checkBegun = (begun: ReadonlyArray<Begun>, { watched: start, shown }: State): void => {
+const checkBegun = (
+  begun: ReadonlyArray<Begun>,
+  { watched: start, shown }: State,
+  isUnsure: boolean,
+): void => {
   let watched = start;
 
   for (const { after, answer, more } of begun) {
+    if (isUnsure && after !== 0) {
+      return;
+    }
+
     const { number, whole, parts } = answerAfter(after, watched, shown.document);
     const got = [...answer.objects, ...answer.removedIds];
 
@@ -113,9 +121,10 @@ export const compare = (
       const { fault, seen } = model.readOutOfTurn(op.copy, op.turn, op.isLong);
 
       const failure = check({ ...seen, output: { ...quiet, fault } }, () => {
+        const { isUnsure } = core().host;
         const got = core().readOutOfTurn(op.copy, op.turn, op.isLong);
         watcher?.readOutOfTurn(op.copy, op.turn, got.more);
-        checkBegun(core().begun, before);
+        checkBegun(core().begun, before, isUnsure);
 
         return { ...got.seen, output: { ...quiet, fault: got.fault } };
       });
@@ -144,8 +153,9 @@ export const compare = (
       watcher?.stepped(op, sent, before, expected, model.core.state());
 
       const failure = check(expected, () => {
+        const { isUnsure } = core().host;
         const got = core().send(sent);
-        checkBegun(core().begun, before);
+        checkBegun(core().begun, before, isUnsure);
 
         return got;
       });
