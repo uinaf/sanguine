@@ -2,8 +2,8 @@ Break: The room takes a mark that it never sent as a confirmation
 Promise: a-slow-reader-costs-one-window
 Rule: #40
 Test: packages/room/test/window.test.ts > a page that guesses a mark loses its connection
-Expected: assertion 1, x
-Got: y
+Expected: assertion 6, closed
+Got: open
 
 --- a/packages/room/src/window.ts
 +++ b/packages/room/src/window.ts

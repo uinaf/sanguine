@@ -2,8 +2,8 @@ Break: The page puts an entry together from parts that do not follow each other
 Promise: same-canvas
 Rule: E6
 Test: packages/client/test/client.test.ts > a part that leaves something out ends the connection
-Expected: assertion 1, x
-Got: y
+Expected: assertion 1, closed
+Got: open
 
 --- a/packages/client/src/parts.ts
 +++ b/packages/client/src/parts.ts

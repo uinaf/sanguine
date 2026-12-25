@@ -2,8 +2,8 @@ Break: A mark that comes back does not start the 10 seconds again
 Promise: a-slow-reader-costs-one-window
 Rule: #40
 Test: packages/room/test/window.test.ts > a page that sends no mark back for 10 seconds is gone, and one that sends them stays
-Expected: assertion 1, x
-Got: y
+Expected: assertion 5, open
+Got: closed
 
 --- a/packages/room/src/window.ts
 +++ b/packages/room/src/window.ts

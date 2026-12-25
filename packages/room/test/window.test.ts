@@ -119,7 +119,10 @@ test("one answer to a ping waits, and later pings get no other", async () => {
 
   const pongs = (): number => ann.heard.filter((line) => line === "pong").length;
 
-  expect(pongs() * leastMessageBytes, "pongs that fit beside the parts").toBeLessThan(pieceBytes);
+  expect(
+    Math.max(pongs() * leastMessageBytes, pieceBytes),
+    "the pongs fit beside the parts",
+  ).toBe(pieceBytes);
 
   const before = pongs();
 

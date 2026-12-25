@@ -1,3 +1,5 @@
+import { setImmediate } from "node:timers/promises";
+
 import { expect, test } from "vite-plus/test";
 
 import { keptPieceBytes, pieceBytes } from "../src/budget.ts";
@@ -12,12 +14,12 @@ test("a piece is encoded once while somebody is behind, and forgotten after that
   const first = pieces.at(start);
 
   pieces.tidy();
-  await Promise.resolve();
+  await setImmediate();
   expect(pieces.at(start), "while somebody is behind").toBe(first);
   isBehind = false;
   pieces.tidy();
   expect(pieces.at(start), "in the same turn").toBe(first);
-  await Promise.resolve();
+  await setImmediate();
   expect(pieces.at(start), "when nobody is behind").not.toBe(first);
 });
 

@@ -3,7 +3,7 @@ Promise: what-is-gone-is-forgotten
 Rule: #2
 Test: packages/room/test/memory.test.ts > an open room keeps nothing of a page that was welcomed
 Expected: assertion 2, 0
-Got: 12
+Got: 45
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

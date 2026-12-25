@@ -2,8 +2,8 @@ Break: A connection that never says hello stays open
 Promise: a-slow-reader-costs-one-window
 Rule: #40
 Test: packages/room/test/window.test.ts > no more than 512 connections wait for their hello, and none for more than 10 seconds
-Expected: assertion 1, x
-Got: y
+Expected: assertion 3, 0
+Got: 512
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

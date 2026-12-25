@@ -2,8 +2,8 @@ Break: Any number of connections can wait without a hello
 Promise: a-slow-reader-costs-one-window
 Rule: #40
 Test: packages/room/test/window.test.ts > no more than 512 connections wait for their hello, and none for more than 10 seconds
-Expected: assertion 1, x
-Got: y
+Expected: assertion 2, closed
+Got: open
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

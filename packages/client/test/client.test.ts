@@ -538,8 +538,8 @@ test("a large entry loads when its last part is there, and each part is progress
 
   slow.tell(welcome(1));
 
-  for (let from = 0; from + 40 < card.length; from += 40) {
-    slow.tell(partOf(1, card, from));
+  for (let from = 0; from + 10 < card.length; from += 10) {
+    slow.tell(partOf(1, card, from, from + 10));
     await settle();
     clock.pass(patience.answerMs - 1);
     await settle();
@@ -547,7 +547,7 @@ test("a large entry loads when its last part is there, and each part is progress
   }
 
   expect(slow.state, "a connection that gets parts").toBe("open");
-  slow.tell(partOf(1, card, Math.floor(card.length / 40) * 40));
+  slow.tell(partOf(1, card, Math.floor((card.length - 1) / 10) * 10));
   await settle();
   expect(shows()).toEqual({ card: { x: 0 } });
   expect(client.picture().connection).toBe("live");

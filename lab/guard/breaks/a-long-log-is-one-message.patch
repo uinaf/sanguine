@@ -2,8 +2,8 @@ Break: The log goes out in messages of 4 MiB
 Promise: same-canvas
 Rule: #185
 Test: lab/test/slow.test.ts > a canvas of 10,000 edits opens on a link of 1 Mbit/s
-Expected: assertion 43, open after 1 connections, each entry once
-Got: not open after 2 connections
+Expected: assertion 41, live
+Got: hello
 
 --- a/packages/room/src/budget.ts
 +++ b/packages/room/src/budget.ts

@@ -2,8 +2,8 @@ Break: A full canvas turns away a person whose old connection still counts
 Promise: a-slow-reader-costs-one-window
 Rule: #40
 Test: packages/room/test/window.test.ts > the 513th person hears that the canvas is full, and one of the others can come back
-Expected: assertion 1, x
-Got: y
+Expected: assertion 2, as P7 at
+Got: reconnect
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
