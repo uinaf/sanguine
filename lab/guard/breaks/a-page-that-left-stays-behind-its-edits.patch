@@ -7,8 +7,8 @@ Got: 2
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -221,7 +221,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-     const { peer } = connection;
+@@ -241,7 +241,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     }
  
      connection.state = "offline";
 -    connection.peer = nobody;

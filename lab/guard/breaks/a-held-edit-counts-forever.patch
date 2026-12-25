@@ -1,0 +1,19 @@
+Break: Held edits from long ago close the canvas
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > a held edit counts for a minute
+Expected: assertion 5, pong
+Got: welcome cy as C at 1, entry 1 is O1, reconnect
+
+--- a/packages/room/src/traps.ts
++++ b/packages/room/src/traps.ts
+@@ -71,9 +71,6 @@
+   heldBy.set(person, newest);
+   await sleep(heldMs, AbortSignal.any([closed.signal, newest.over.signal]));
+ 
+-  if (heldBy.get(person) === newest) {
+-    heldBy.delete(person);
+-  }
+ }
+ 
+ /** Says whether the operator hears of this edit for the first time. */

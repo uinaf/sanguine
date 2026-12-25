@@ -1,0 +1,13 @@
+Break: The core says a version that its package does not have
+Promise: two-versions-do-not-mix
+Rule: #56
+Test: packages/core/test/version.test.ts > the version in the code is the one of the package
+Expected: assertion 1, 0.0.0
+Got: 0.0.1
+
+--- a/packages/core/src/version.ts
++++ b/packages/core/src/version.ts
+@@ -1,2 +1,2 @@
+ /** The same as in `package.json`. All our packages are released together, with one version. */
+-export const version = "0.0.0";
++export const version = "0.0.1";

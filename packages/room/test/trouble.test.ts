@@ -271,6 +271,7 @@ test("many large edits at once reach the core in groups of at most 8 MiB", async
       const core = await newCore();
 
       return {
+        ...core,
         step: (bytes) => {
           groups.push(bytes.length);
 

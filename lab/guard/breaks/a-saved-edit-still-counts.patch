@@ -1,0 +1,20 @@
+Break: A held edit that is saved later still counts towards closing the canvas
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > a held edit that is saved later does not count any more
+Expected: assertion 6, pong
+Got: welcome cy as C at 2, entry 1 is O1, entry 2 is A1, reconnect
+
+--- a/packages/room/src/traps.ts
++++ b/packages/room/src/traps.ts
+@@ -98,10 +98,6 @@
+   }
+ 
+   for (const [person, newest] of heldBy) {
+-    if (newest.name === name) {
+-      newest.over.abort();
+-      heldBy.delete(person);
+-    }
+   }
+ }
+ 

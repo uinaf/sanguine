@@ -7,7 +7,7 @@ Got: refused a good edit: Bo is told "objectMissing" for edit 3 of Bo, and an ed
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -565,7 +565,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -729,7 +729,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
              free,
            };
  

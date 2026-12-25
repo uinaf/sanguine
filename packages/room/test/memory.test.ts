@@ -7,7 +7,7 @@ import { type ClientMessageKind, encodeClientMessage } from "@sanguine.build/pro
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
-import { patience } from "../src/budget.ts";
+import { dragsMs, patience } from "../src/budget.ts";
 import {
   becomes,
   hears,
@@ -85,6 +85,21 @@ test.each<[string, Step]>([
 
       tab.sayBytes(new Uint8Array([255]));
       await reacts(tab);
+    },
+  ],
+  [
+    "dragged a card",
+    async (here, time) => {
+      const tab = await joinedUnproven(here, `P${time}`, { position: 1 });
+
+      const fields = [{ name: "x", value: { kind: { case: "whole", value: 1 } } }] as const;
+
+      tab.say({ case: "drag", value: { objectId: `card ${time}`, fields: [...fields] } });
+      tab.say({ case: "drag", value: { objectId: `other ${time}`, fields: [...fields] } });
+      tab.leaves();
+      here.clock.pass(dragsMs);
+      await setImmediate();
+      here.clock.pass(dragsMs);
     },
   ],
   [

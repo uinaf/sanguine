@@ -7,9 +7,9 @@ Got: "3 refused", "2 refused",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -545,7 +545,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       } else if (refusal !== undefined) {
-         refusal.to = connection;
+@@ -709,7 +709,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       } else if (outcome === undefined && connection.isHeld) {
+         return;
        } else if (outcome === undefined && traps.blocked.has(clientId)) {
 -        connection.hasDropped = true;
 +        const refused = { case: "refused", value: { reason: 10 } } as const;

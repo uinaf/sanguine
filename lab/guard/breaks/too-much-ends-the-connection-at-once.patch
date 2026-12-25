@@ -7,12 +7,12 @@ Got: closed
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -553,7 +553,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -717,7 +717,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          const free = shares.take(clientId, size + backlog.eachBytes);
  
          if (free === undefined) {
 -          connection.isFull = true;
 +          drop(connection);
          } else if (outcome === undefined) {
-           const isAlone = traps.alone.has(name);
+           const isAlone = traps.alone.has(name) || traps.held.has(name);
  

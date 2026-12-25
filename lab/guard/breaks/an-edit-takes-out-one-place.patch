@@ -1,0 +1,18 @@
+Break: An edit takes out the waiting place of its first object only
+Promise: many-readers-cost-little
+Rule: #40
+Test: packages/room/test/readers.test.ts > an edit takes out the places of all its objects
+Expected: assertion 3, [2]: (nothing)
+Got: "A drags two to 1",
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -198,7 +198,7 @@
+     passedBy: ({ clientId, changes }) => {
+       const objects = clients.get(clientId)?.objects;
+ 
+-      for (const { kind } of changes) {
++      for (const { kind } of changes.slice(0, 1)) {
+         const objectId = kind.case === "unknown" ? "" : kind.value.objectId;
+         const dragged = objects?.get(objectId);
+ 

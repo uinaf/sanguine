@@ -1,0 +1,17 @@
+Break: Edits that already wait overtake the held one of their page
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > the later edits of a page wait behind its held one, and the page still hears the others
+Expected: assertion 4, entry 4 is B3
+Got: welcome ann as A at 1, entry 1 is O1, entry 2 is B1, entry 3 is A2, A2 saved, entry 4 is B2, pong, entry 5 is B3
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -397,7 +397,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     }
+ 
+     submission.free();
+-    forgetWaiting(edit.clientId);
+ 
+     for (const connection of connections) {
+       connection.isHeld ||= connection.client === edit.clientId;

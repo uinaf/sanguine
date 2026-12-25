@@ -42,6 +42,7 @@ function outage(): Outage {
       const core = await newCore();
 
       return {
+        ...core,
         step: (bytes) => {
           const input = decodeCoreInput(bytes);
 
