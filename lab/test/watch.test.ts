@@ -25,6 +25,11 @@ test("a slow save and a standstill are written down, and a fast save is not", as
     ...real,
     journal: {
       ...real.journal,
+      deleteLeftover: (canvas) => {
+        standStill(slowerMs);
+
+        return real.journal.deleteLeftover(canvas);
+      },
       commit: (batch) => {
         standStill(slowerMs);
 
@@ -63,4 +68,9 @@ test("a slow save and a standstill are written down, and a fast save is not", as
   await expect
     .poll(said)
     .toEqual(["a save took MS", "the server stood still for MS", "the server stood still for MS"]);
+
+  expect(await storage.journal.deleteLeftover("lab")).toEqual({ tag: "nothing_left" });
+  await expect
+    .poll(async () => (await said()).slice(3))
+    .toEqual(["a write of a snapshot took MS", "the server stood still for MS"]);
 });

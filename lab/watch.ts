@@ -33,6 +33,9 @@ export function watchStorage(file: string, { journal, clients, close }: Storage)
     }
   }
 
+  const ofSnapshot = <Done>(save: () => Promise<Done>): Promise<Done> =>
+    timed("a write of a snapshot took", save);
+
   let last = performance.now();
 
   const looking = setInterval(() => {
@@ -46,11 +49,15 @@ export function watchStorage(file: string, { journal, clients, close }: Storage)
 
   return {
     journal: {
-      claim: (canvas) => timed("a claim took", () => journal.claim(canvas)),
-      commit: (batch) => timed("a save took", () => journal.commit(batch)),
-      read: (from, after) => journal.read(from, after),
-      find: (from, ids) => journal.find(from, ids),
-      renew: (owner) => journal.renew(owner),
+      ...journal,
+      claim: (...given) => timed("a claim took", () => journal.claim(...given)),
+      commit: (...given) => timed("a save took", () => journal.commit(...given)),
+      beginSnapshot: (...given) => ofSnapshot(() => journal.beginSnapshot(...given)),
+      writePart: (...given) => ofSnapshot(() => journal.writePart(...given)),
+      publishSnapshot: (...given) => ofSnapshot(() => journal.publishSnapshot(...given)),
+      storeVerdict: (...given) => ofSnapshot(() => journal.storeVerdict(...given)),
+      removeSnapshot: (...given) => ofSnapshot(() => journal.removeSnapshot(...given)),
+      deleteLeftover: (...given) => ofSnapshot(() => journal.deleteLeftover(...given)),
     },
     clients: {
       knows: (canvas, client, sender) => clients.knows(canvas, client, sender),
