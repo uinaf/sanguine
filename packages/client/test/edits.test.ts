@@ -625,6 +625,19 @@ test("a page with more edits than may be on their way says that its device is fu
   expect(plan.canvas.saveState().waiting).toBe(70);
 });
 
+test("a page that waits for nothing says why it takes no edit on a full device", async () => {
+  const plan = await livePlan(task("one"));
+
+  plan.device.isFull = true;
+  expect(await plan.canvas.edit(Task.update(first(plan), { week: 4 }))).toMatchObject({
+    status: "refused",
+  });
+  expect(plan.canvas.saveState()).toMatchObject({ state: "saved", why: "device_full" });
+  plan.device.isFull = false;
+  plan.clock.pass(patience.fullMs);
+  await sees(() => plan.canvas.saveState().why, null);
+});
+
 test("an edit goes out only once the device has noted it, and before every later one", async () => {
   const plan = await livePlan(task("one"));
 

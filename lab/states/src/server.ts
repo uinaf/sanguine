@@ -8,7 +8,7 @@ import { WebSocketServer } from "ws";
 
 import { withoutReload } from "../../../examples/main-demo/page.ts";
 import { encode } from "./script.ts";
-import { type List, listPath, wirePath } from "./shape.ts";
+import { type List, listPath, shownPath, wirePath } from "./shape.ts";
 import { type State, states } from "./states.ts";
 
 const repeatMs = 2000;
@@ -35,6 +35,11 @@ function findState(url: string): { state: State; visit: string } | undefined {
 const findByPage = (page = "http://localhost"): State | undefined =>
   states.find(({ name }) => name === new URL(page).searchParams.get("state"));
 
+type Visit = {
+  connections: number;
+  readonly shown: PromiseWithResolvers<void>;
+};
+
 export async function startStates(port: number): Promise<AsyncDisposable & { url: string }> {
   const vite = await createServer({
     ...{ root, configFile: false, appType: "mpa", logLevel: "error" },
@@ -44,13 +49,24 @@ export async function startStates(port: number): Promise<AsyncDisposable & { url
   });
 
   const wires = new WebSocketServer({ noServer: true });
-  const visits = new Map<string, number>();
+  const visits = new Map<string, Visit>();
+
+  const visitOf = (name: string): Visit => {
+    const visit = visits.get(name) ?? { connections: 0, shown: Promise.withResolvers<void>() };
+
+    visits.set(name, visit);
+
+    return visit;
+  };
 
   const http = createHttpServer((request, response) => {
     const { pathname } = new URL(request.url ?? "/", "http://localhost");
 
     if (pathname === listPath) {
       response.setHeader("content-type", "application/json").end(JSON.stringify(list()));
+    } else if (pathname.startsWith(shownPath)) {
+      visitOf(pathname.slice(shownPath.length)).shown.resolve();
+      response.writeHead(204).end();
     } else if (pathname === agentsPath) {
       const agent = findByPage(request.headers.referer)?.server.agent;
       const known = agent === undefined ? [] : [{ canvas: "street-party", ...planner, ...agent }];
@@ -66,7 +82,6 @@ export async function startStates(port: number): Promise<AsyncDisposable & { url
 
   http.on("upgrade", (request, socket, head) => {
     const found = findState(request.url ?? "");
-    const connection = (visits.get(found?.visit ?? "") ?? 0) + 1;
 
     if (found === undefined) {
       socket.destroy();
@@ -77,7 +92,12 @@ export async function startStates(port: number): Promise<AsyncDisposable & { url
     const { visit, state } = found;
     const { door = () => true, script } = state.server;
 
-    visits.set(visit, connection);
+    const now = visitOf(visit);
+    const connection = now.connections + 1;
+
+    if (now.connections > 0) {
+      now.connections = connection;
+    }
 
     if (!door(connection)) {
       socket.destroy();
@@ -104,6 +124,9 @@ export async function startStates(port: number): Promise<AsyncDisposable & { url
         close: () => {
           wire.close();
         },
+        whenShown: (act: () => void) => {
+          now.shown.promise.then(act, () => {});
+        },
       };
 
       wire.on("message", (data: Buffer, isBinary) => {
@@ -116,6 +139,8 @@ export async function startStates(port: number): Promise<AsyncDisposable & { url
         if (!message.ok) {
           throw new Error("the page sent a message that the schema refuses");
         }
+
+        now.connections ||= 1;
 
         script(message.value.kind, line, connection);
       });

@@ -106,6 +106,8 @@ export {
   type EntryPart,
   type Reconnect,
   type HoldGranted,
+  type RefusedHeld,
+  type Held,
   type Pong,
   type Later,
   type Compressed,

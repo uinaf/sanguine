@@ -1,4 +1,4 @@
-import { type Edit, type Entry, RefusalReason } from "@sanguine.build/proto/v1";
+import { type Edit, type Entry, type Held, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, entry, entryOf, fieldSet, withEdit } from "../../core/test/words.ts";
@@ -62,7 +62,7 @@ async function working() {
       head += 1;
       await sees(() => taskIn(canvas, id).week, week);
     },
-    says: async () => {
+    says: async (held?: ReadonlyArray<Held>, reason: RefusalReason = RefusalReason.changed) => {
       const count = editsIn(server).length;
 
       const answered = agent.edit([
@@ -75,13 +75,19 @@ async function working() {
 
       const sent = editsIn(server).at(-1) ?? expect.fail("the agent sent nothing");
 
-      server.tell({
-        case: "answer",
-        value: {
-          ...{ clientId: sent.clientId, editNumber: sent.number },
-          outcome: { case: "refused", value: { reason: RefusalReason.changed } },
-        },
-      });
+      const to = { clientId: sent.clientId, editNumber: sent.number };
+
+      server.tell(
+        held === undefined
+          ? {
+              case: "answer",
+              value: {
+                ...to,
+                outcome: { case: "refused", value: { reason } },
+              },
+            }
+          : { case: "refusedHeld", value: { ...to, held: [...held] } },
+      );
 
       return {
         ...{ answer: await answered, run: sent.run, countsIn: sent.countsIn },
@@ -119,6 +125,34 @@ test("an agent that has read nothing says so, and hears what to do", async () =>
     },
     ...{ run: 2, countsIn: "history", seen: [0, 0, 0] },
   });
+});
+
+test("an agent hears which nodes somebody holds, who, and for how long at most", async () => {
+  const { agent, nodes, says } = await working();
+  const { answer } = await says([{ objectId: "one", holder: { id: "ben" }, leftMs: 3200 }]);
+
+  expect(answer).toEqual({
+    ...{ status: "refused", code: "held", id: "A/2" },
+    message: "Somebody is moving or changing this right now.",
+    next: "Wait until they let go, or go on with something else. Then read it again, and make a new change.",
+    held: [{ node: "one", by: { id: "ben" }, leftMs: 3200 }],
+  });
+
+  const [first] = answer.status === "refused" ? (answer.held ?? []) : [];
+
+  expect(first && agent.get(Task, first.node)).toEqual(nodes.one);
+});
+
+test("a held refusal without a list still says what to do next", async () => {
+  const { says } = await working();
+  const { answer } = await says(undefined, RefusalReason.held);
+
+  expect(answer).toEqual({
+    ...{ status: "refused", code: "held", id: "A/2" },
+    message: "Somebody is moving or changing this right now.",
+    next: "Wait until they let go, or go on with something else. Then read it again, and make a new change.",
+  });
+  expect(answer).not.toHaveProperty("held");
 });
 
 test("a list counts for each of its nodes, up to the moment of the reading", async () => {

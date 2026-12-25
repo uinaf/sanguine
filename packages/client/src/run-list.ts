@@ -63,7 +63,7 @@ function readWaiting(list: Picture["list"]): ReadonlyMap<number, "stop" | "undo"
   return waiting;
 }
 
-const isId = (id: string): id is NodeId<never> => id !== "";
+export const isId = (id: string): id is NodeId<never> => id !== "";
 
 function readKept<C extends AnyCanvas>(
   canvas: C,

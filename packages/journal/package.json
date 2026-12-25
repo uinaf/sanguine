@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./src/journal.ts",
+    "./object": "./src/object.ts",
     "./names": "./src/names.ts",
     "./postgres": "./src/postgres.ts",
     "./sqlite": "./src/sqlite.ts"
@@ -20,6 +21,7 @@
   "devDependencies": {
     "@types/pg": "catalog:",
     "pg": "catalog:",
+    "vite": "catalog:",
     "vite-plus": "catalog:"
   }
 }

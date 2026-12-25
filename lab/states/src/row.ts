@@ -46,6 +46,19 @@ export const line = (how: string): string => `Planner, for you: ${task}. ${how}`
 export const noWayBack = "You cannot take an undo back. Later changes stay.";
 export const isOpen = line("2 of 3 cards. Not finished");
 
-/** The buttons of the open run, on a server that says nothing to them. */
-export const stop: Button = { name: `Stop: ${task}`, then: ["Saving", isOpen, "Stopping"] };
-export const undo: Button = { name: `Undo: ${task}`, then: ["Saving", isOpen, "Undoing"] };
+/** The same run after a restore. */
+export const isOlder = line("1 of 3 cards. Not finished");
+
+const stopOf = (run: string): Button => ({
+  name: `Stop: ${task}`,
+  then: ["Saving", run, "Stopping"],
+});
+
+const undoOf = (run: string): Button => ({
+  name: `Undo: ${task}`,
+  then: ["Saving", run, "Undoing"],
+});
+
+export const stop = stopOf(isOpen);
+export const undo = undoOf(isOpen);
+export const olderButtons = [stopOf(isOlder), undoOf(isOlder)];
