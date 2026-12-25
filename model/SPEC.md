@@ -63,13 +63,21 @@ The core keeps two copies of the same shape, **decided** and **confirmed** (R1).
 
 The core also remembers one **open group**, or none (J1). While a group is open, its answers are held back.
 
+For `changes`, the core also remembers:
+
+- the **number** of its last complete answer, or that it has none. A new core has none
+- the **listed ids**: the ids that its inputs have listed since that answer (section 8). Without a number it lists nothing, so a server that never asks keeps nothing
+- the **ids of the open preview** (section 8), with or without a number. They stay until that preview ends. No answer and no limit takes them away
+
+If more than 65,536 ids are listed after an input, the core forgets the listed ids and its number. So the next complete answer is whole. An id counts once, also when several inputs since the last complete answer listed it. The schema owns this limit.
+
 A client also has a third copy, **shown**: the confirmed copy with the client's open edits on top. It is a guess for the screen. Nothing in it ever reaches the other two copies, because only the server's decision settles a number. When no preview is in use, the shown copy is equal to the confirmed one.
 
 A new core has empty copies and no open group.
 
 ## 3. Inputs and outputs
 
-There are six inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
+There are seven inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
 
 | Input     | Carries                                                                                                |
 | --------- | ------------------------------------------------------------------------------------------------------ |
@@ -79,6 +87,7 @@ There are six inputs. Each one gives one output. A core that trapped or stopped 
 | `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large`  |
 | `preview` | A client's open edits in order                                                                         |
 | `read`    | Which copy to read                                                                                     |
+| `changes` | The number of the last answer that the host applied, and the page that it wants                        |
 
 | Output part | Meaning                                                                                          |
 | ----------- | ------------------------------------------------------------------------------------------------ |
@@ -86,6 +95,8 @@ There are six inputs. Each one gives one output. A core that trapped or stopped 
 | Answers     | Answers that may leave the server now                                                            |
 | To send     | The head before the group, and its entries. Everyone may see them now                            |
 | View        | What the copy that was read contains (section 8)                                                 |
+| Known       | What the confirmed copy already knows about the open edits of a `preview`                        |
+| Changes     | What changed in the shown copy since an earlier answer, or all of it (section 8)                 |
 | Fault       | The host broke the order of calls, or the input or the log is damaged                            |
 
 A part that this page does not mention for an input is empty. When all parts are empty, the output is always the same: the schema calls it `Done`.
@@ -148,18 +159,39 @@ An empty group is allowed. Its output is empty, and it opens nothing.
 
 A client uses this to show its open edits before the server has answered. **Chosen here.**
 
-**Before it is sent:** these are all open edits, in the order of their numbers. The schema limits how large they can be together, and the client refuses a new local edit that would not fit. The core belongs to a client, which never sends `decide`, `stored` or `dropped`.
+**Before it is sent:** these are all open edits, in the order of their numbers. The schema limits how large they can be together, and the client refuses a new local edit that would not fit. The core belongs to a client, which never sends `decide`, `stored` or `dropped`. The core cannot check that, so this page says what `preview` does in every core.
 
 1. If a group is open, the fault is `batch_open`.
 2. The shown copy becomes equal to the confirmed one. The preview before this one is gone.
 3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 2 of section 4.
-4. The decided and the confirmed copy do not change. No group opens. The output is empty: a guess is not an answer.
+4. The decided and the confirmed copy do not change, also no floor. No group opens.
+5. The output has, under **known**, the answers that the confirmed copy already has. Look at each edit alone, in order: if step 1 or 2 of section 4 gives an answer on the confirmed copy, this answer is known. It raises no floor, so an edit that occurs twice is answered twice, each time from the same copy. A client's core can only give saved at a position, or `number_reused`. A core that has decided edits can also give `forgotten` and other refusals. What only this preview saved or refused is not known, because a guess is never an answer.
 
-Every other input that gives no fault ends the preview, except `read`. After a `load`, the client sends `preview` again with the edits that are still open.
+Every other input that gives no fault ends the preview, except `read` and `changes`. After a `load`, the client sends `preview` again with the edits that are still open.
 
 ### `read`
 
 Reads one of the three copies (section 8). It changes no copy, opens and closes no group, and never ends a preview. It is allowed while a group is open.
+
+### `changes`
+
+Gives what changed in the shown copy since the answer that the host applied last, or everything. **Chosen here.**
+
+**Before it is sent:** the core cannot check this. A host that breaks it can miss changes, and nothing tells it.
+
+- `after` is the number of the last answer that this host applied completely, or 0. The host applies only the answer to its newest question. When it asks after 0, it drops its old number for good, also when that answer gets lost.
+- One core serves one host. A new core can take its place, and the host keeps its number.
+
+1. Page 0 starts an answer. If the core has a number and `after` is equal to it, the answer has what is listed. Otherwise it is **whole**: it has everything, and replaces what the host has.
+2. The number of the answer is `after` + 1, and after 2^53 - 1 comes 1.
+3. Every page of an answer has the same number, and says the same about whole. A page says **more** exactly when another page follows. No page is empty, except the only page of an answer with nothing in it.
+4. With the last page the answer is complete. Its number becomes the core's number, and nothing is listed any more. Until then, nothing of this changes.
+
+`changes` changes no copy, opens and closes no group, and never ends a preview. It is allowed while a group is open. The host applies all pages together, after the last one.
+
+### Reading in pages
+
+Page 0 of `read` or of `changes` always starts a new reading, also while another one goes on. There is one reading at a time, and only its next page goes on with it: the next number, with the same copy or the same `after`. Everything else ends it, also an input with a fault and bytes that cannot be read. Any other page that does not go on with a reading has the fault `read_interrupted`.
 
 ### Order of answers and entries
 
@@ -174,8 +206,9 @@ For every input, the core looks for faults in this order and gives the first one
 2. `batch_open` or `no_batch`.
 3. `wrong_position` or `wrong_head`.
 4. `bad_entry`. The core looks into an entry only here. So an entry that has an allowed length and cannot be read is a `bad_entry`.
+5. `read_interrupted`. Only `read` and `changes` give it, and `unreadable` comes before it: a page that does not follow and has an unknown field is `unreadable`.
 
-A step with a fault changes no copy and leaves the group and the preview as they are. Its output has the fault and nothing else. A fault is never an answer to a client.
+A step with a fault changes no copy and leaves the group and the preview as they are. It lists no ids, forgets none, and leaves the number for `changes` as it is, also when some of its entries were good. It still ends a reading. Its output has the fault and nothing else. A fault is never an answer to a client.
 
 ## 4. Decide one edit
 
@@ -327,7 +360,30 @@ Joining clients, snapshots and followers get only the confirmed copy (R1).
 
 A view of the shown copy has the objects and nothing else, in the same order. Its head, deleted ids and client records are guesses, so they cannot be read.
 
-This page always means the whole view. The schema says how a large view travels in pages, and which faults belong to that.
+**What `changes` lists.** An input lists the ids of the objects that it may have changed in the shown copy:
+
+| Input without a fault | Lists                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `load`                | The object of each stored change in its entries, and the ids of the preview that it ends     |
+| `preview`             | The ids of the preview before it, and its own                                                |
+| `decide`              | The ids of the preview that it ends. Not those of its group, because nobody may see them yet |
+| `stored`              | The object of each stored change in the entries of the group                                 |
+| `dropped`             | Nothing: the confirmed objects are as before                                                 |
+| `read`, `changes`     | Nothing, on no page                                                                          |
+
+- **The object of a change** is the one that it creates, sets or deletes. No other id in a change counts.
+- **The ids of a preview** are the objects of all changes in the edits that it applied. An edit that is refused adds none, also not for its first changes. An edit that the confirmed copy already knows adds none.
+- The ids of a preview are listed when it begins and again when it ends, also when an answer came in between, and also when the core had no number when it began.
+
+**What an answer has.** For each listed id, the shown copy decides at the moment of the answer: if it has the object, the answer has the whole object. If not, the id is among the removed ids. So each id occurs once, and an object that was gone and is there again is an object.
+
+The core compares no objects and no copies for this. So an object can come that is equal to the one before, and a removed id can come that the host never had.
+
+**Work.** For an answer that is not whole, the core looks only at the listed ids, never at all objects of the canvas. No output shows this, so a count of the work must.
+
+The objects come first, in byte order of the id, and then the removed ids in byte order. A whole answer has all objects of the shown copy and no removed ids.
+
+This page always means the whole view. The schema says how a large view travels in pages. Section 3 has the fault that belongs to that.
 
 ## 9. What must always be true
 
@@ -335,11 +391,14 @@ These follow from the sections above. A test can check them without the model.
 
 - While no group is open, the decided and the confirmed copy are equal.
 - While a group is open, the confirmed copy does not change.
-- The same inputs in the same order give the same answers, entries, faults and views, on every host.
+- The same inputs in the same order give the same answers, entries, faults, views and joined answers to `changes`, on every host that reads each of them to its last page.
 - Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy. It has no refusals, and all its floors are 1. It has every saved number that the confirmed copy has.
-- `preview` changes nothing that lasts. Add `preview` steps anywhere, but not between two pages of a reading: the answers to clients, the entries, and the views of the decided and the confirmed copy stay the same.
-- `read` changes nothing. Add `read` steps anywhere, but not between two pages of a reading: the answers, the entries and all three views stay the same.
-- After any input without a fault that is not a `preview` or a `read`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
+- `preview` changes nothing that lasts. Add `preview` steps anywhere, but not between two pages of a reading: the answers to clients, the entries, and the views of the decided and the confirmed copy stay the same. The answers to `changes` can differ, because they are about the shown copy.
+- `read` changes nothing. Add `read` steps anywhere, but not between two pages of a reading: the answers, the entries, all three views and the answers to `changes` stay the same.
+- **The old view with the changes is the new view.** Take the objects that a host has, if it keeps the rules of section 3. Replace or add the objects of the next answer, and take away its removed ids. The result is exactly the view of the shown copy. For a whole answer, start with no objects.
+- `changes` changes nothing else. Add `changes` steps anywhere, but not between two pages of a reading: every output of the other inputs stays the same.
+- Where the core cuts a reading into pages is free. Fixed are the joined pages and the rules for pages in section 3. For `changes`, the joined pages are the number, whole, the objects and the removed ids.
+- After any input without a fault that is not a `preview`, a `read` or a `changes`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
 - An edit is saved at most once.
 - An object id is created at most once.
 - An edit that only deletes one existing object is never refused for its size.
@@ -385,6 +444,24 @@ These follow from the sections above. A test can check them without the model.
 | 4    | `load`: entry 2, A1/x by ann set `card.x` to 64. Entry 3, B2/z by bot set it to 9 | Nothing | `card` with `x` = 9. The preview is gone, so A1 cannot hide the later change |
 
 With `decide` in place of `preview`, step 1 would settle A1 as refused with `object_missing`, and step 3 would only repeat that refusal.
+
+**Reading only what changed.** This core runs in client A, for ann. Entry 1 created `card` with `x` = 1, entry 2 created `note`, and both are loaded. Every answer fits on one page.
+
+| Step | Input                                                                                          | Output                                                                       |
+| ---- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 1    | `changes` after 0                                                                              | Number 1, whole: `card` with `x` = 1, `note`                                 |
+| 2    | `changes` after 1                                                                              | Number 2: nothing                                                            |
+| 3    | `preview`: A1/x sets `card.x` = 5. A2/y creates `pin`. A3/z sets `note.x` = 1 and `gone.x` = 1 | Nothing. A3 is refused in the guess, because `gone` does not exist           |
+| 4    | `changes` after 2                                                                              | Number 3: `card` with `x` = 5, `pin`. Not `note`, because A3 changed nothing |
+| 5    | `load`: entry 3, A1/x by ann set `card.x` to 5. Entry 4, B1/y by bot deleted `note`            | Nothing. The preview is gone                                                 |
+| 6    | `preview`: A1/x and A2/y again                                                                 | Known: A1 saved at 3                                                         |
+| 7    | `changes` after 3                                                                              | Number 4: `card` with `x` = 5, `pin`. Removed: `note`                        |
+| 8    | `load` after position 0, with no entries                                                       | Fault `wrong_position`                                                       |
+| 9    | `changes` after 4. The answer gets lost                                                        | Number 5: nothing                                                            |
+| 10   | `changes` after 4 again                                                                        | Number 5, whole: `card` with `x` = 5, `pin`                                  |
+| 11   | `preview` with no edits                                                                        | Nothing                                                                      |
+| 12   | `changes` after 5                                                                              | Number 6. Removed: `pin`. Not `card`, because that preview did not apply A1  |
+| 13   | A new core loads entries 1 to 4. Then `changes` after 6                                        | Number 7, whole: `card` with `x` = 5                                         |
 
 **Reading and faults.** `card` is saved at position 1, and no group is open. Each row goes on from the one before.
 
