@@ -62,6 +62,7 @@ runMain(LocalServer.launch({ canvases: [Plan], agents: [planner] }));
 - **`launch` asks for the services of its agents** in its type. Give them with `Effect.provide`.
 - **`LocalServer.layer` is the same server as a part of your program.** It ends with its scope, and has its address as `url` and the one of each person in `people`. It prints nothing, and `launch` prints where the canvases are.
 - **What the agents do, and what goes wrong later,** goes to the log of Effect.
+- **A Stop or an undo on the page interrupts the agent,** as Ctrl+C does. A cleanup must not edit: the server refuses every edit after that.
 - **`ServerProblem` is what a person can put right,** such as a port that is taken. Its `message` says how. Any other failure at the start is a defect.
 - **`runMain` ends with Ctrl+C and the code 0.** Before that, the agents are interrupted and the server closes. A `ServerProblem` is printed as one sentence, with the code 1. The runner of `@effect/platform-node` fits too, with its own codes and log lines.
 

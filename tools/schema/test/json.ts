@@ -24,6 +24,22 @@ import {
   ServerMessage,
   SnapshotPart,
 } from "../../../proto/effect/gen/v1.ts";
+import {
+  readClientMessageJson,
+  readEditContentJson,
+  readEditJson,
+  readEntryJson,
+  type ReadJson,
+  readServerMessageJson,
+  readSnapshotPartJson,
+  writeClientMessageJson,
+  writeEditContentJson,
+  writeEditJson,
+  writeEntryJson,
+  writeServerMessageJson,
+  writeSnapshotPartJson,
+  type WrittenJson,
+} from "../../../proto/gen/v1.json.ts";
 import { slotsOf } from "../src/layout.ts";
 import type { FieldType, Message, Schema } from "../src/model.ts";
 import { camel } from "../src/names.ts";
@@ -230,6 +246,36 @@ export interface Fault {
 export type Verdict =
   | { readonly ok: true; readonly value: Plain }
   | { readonly ok: false; readonly why: string };
+
+/** The reader and the writer without Effect, for one message. */
+export interface InJson {
+  readonly read: (json: Json) => ReadJson<object>;
+  readonly write: (value: Plain) => WrittenJson<object>;
+}
+
+const inJson = <T extends object, J extends object>(
+  read: (json: Json) => ReadJson<T>,
+  write: (value: T) => WrittenJson<J>,
+): InJson => ({ read, write: (value) => write(parse(custom<T>(isPlain), value)) });
+
+const inJsonByName: ReadonlyMap<string, InJson> = new Map([
+  ["Edit", inJson(readEditJson, writeEditJson)],
+  ["EditContent", inJson(readEditContentJson, writeEditContentJson)],
+  ["Entry", inJson(readEntryJson, writeEntryJson)],
+  ["SnapshotPart", inJson(readSnapshotPartJson, writeSnapshotPartJson)],
+  ["ClientMessage", inJson(readClientMessageJson, writeClientMessageJson)],
+  ["ServerMessage", inJson(readServerMessageJson, writeServerMessageJson)],
+]);
+
+export const inJsonOf = (name: string): InJson => {
+  const found = inJsonByName.get(name);
+
+  if (found === undefined) {
+    throw new Error(`no reader of JSON for ${name}`);
+  }
+
+  return found;
+};
 
 export interface InEffect {
   readonly is: (value: Plain) => boolean;

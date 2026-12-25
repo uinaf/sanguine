@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
@@ -15,6 +14,7 @@ import {
 
 import { mostWrong } from "./budget.ts";
 import type { Deleted, Done, Elsewhere, Owner, SnapshotPlace, Snapshots } from "./journal.ts";
+import { digestOf } from "./part-digest.ts";
 
 /** A part goes one at a time, and only after its snapshot. So no part here refers to a snapshot. */
 export const snapshotTables = `
@@ -48,12 +48,6 @@ type Row = InferOutput<typeof Row>;
 const Count = object({ count: number() });
 
 const Part = object({ bytes: instance(Uint8Array), digest: instance(Uint8Array) });
-
-const digestOf = (name: string, at: number, bytes: Uint8Array): Buffer =>
-  createHash("sha256")
-    .update(JSON.stringify([name, at]))
-    .update(bytes)
-    .digest();
 
 const done: Done = { tag: "done" };
 const notNow: Done = { tag: "not_now" };

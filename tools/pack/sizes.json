@@ -5,11 +5,11 @@
   "@sanguine.build/client": 124807,
   "@sanguine.build/core": 94383,
   "@sanguine.build/effect": 31263,
-  "@sanguine.build/journal": 92272,
+  "@sanguine.build/journal": 119040,
   "@sanguine.build/react": 26820,
   "@sanguine.build/room": 81068,
   "@sanguine.build/server": 43401,
   "@sanguine.build/testing": 81875,
-  "@sanguine.build/proto": 241905,
-  "@sanguine.build/proto-effect": 43859
+  "@sanguine.build/proto": 318111,
+  "@sanguine.build/proto-effect": 30768
 }
