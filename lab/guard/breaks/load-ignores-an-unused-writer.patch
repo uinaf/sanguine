@@ -1,0 +1,20 @@
+Break: `load` accepts a list with a writer whom nothing names
+Promise: bad-log-is-refused
+Rule: SPEC 6
+Test: packages/core/test/writers.test.ts > an entry with a writer whom nothing names does not fit, and nothing of it stays
+Expected: assertion 2, fault badEntry
+Got: nothing
+
+--- a/blood/core/writers.blood
++++ b/blood/core/writers.blood
+@@ -68,8 +68,8 @@ pub fn Listing.to_schema(listing: Listing) -> Vec<schema.v1.Author> {
+ }
+ 
+ pub fn Listing.is_equal(listing: Listing, authors: Vec<schema.v1.Author>) -> bool {
+-    if listing.writers.len() != authors.len() { return false }
+-    for at in 0..authors.len() {
++    if listing.writers.len() > authors.len() { return false }
++    for at in 0..listing.writers.len() {
+         if listing.writers[at] != Writer.from_schema(authors[at]) { return false }
+     }
+     true

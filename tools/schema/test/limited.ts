@@ -29,8 +29,22 @@ export const pad = (size: number): Uint8Array => {
 const digest = new Uint8Array(32);
 const author = { id: "a" };
 const edit = { clientId: "c", number: 1, digest, changes: [] };
-const noChanges = { number: 1, whole: false, objects: [], removedIds: [], more: false };
-const entry = { format: 1, author, clientId: "c", editNumber: 1, digest, changes: [] };
+
+const noChanges = {
+  number: 1,
+  whole: false,
+  objects: [],
+  removedIds: [],
+  more: false,
+  writers: [],
+};
+
+const entry = {
+  format: 2,
+  writers: [author],
+  savedAt: 1,
+  kind: { case: "edit", value: edit },
+} as const;
 
 export type RootMessage =
   | ClientMessage
@@ -79,7 +93,7 @@ const nested = (
 export const limited: ReadonlyArray<Limited> = [
   alone("Edit", 1_048_576, (unknown): Edit => ({ ...edit, unknown })),
   alone("EditContent", 1_048_576, (unknown): EditContent => ({ changes: [], unknown })),
-  alone("Entry", 8_388_608, (unknown): Entry => ({ ...entry, unknown })),
+  alone("Entry", 4_194_304, (unknown): Entry => ({ ...entry, unknown })),
   alone("CoreInput", 33_555_456, (unknown): CoreInput => ({
     kind: { case: "unknown" },
     unknown,
@@ -100,7 +114,7 @@ export const limited: ReadonlyArray<Limited> = [
   nested("Edit", "Proposal", "CoreInput", 1_048_576, "Proposal.edit", (unknown): CoreInput => ({
     kind: {
       case: "decide",
-      value: { proposals: [{ author, oldestOpenEdit: 1, edit: { ...edit, unknown } }] },
+      value: { proposals: [{ author, oldestOpenEdit: 1, edit: { ...edit, unknown } }], savedAt: 1 },
     },
   })),
   nested(
@@ -131,7 +145,15 @@ export const limited: ReadonlyArray<Limited> = [
     (unknown): CoreOutput => ({
       kind: {
         case: "view",
-        value: { head: 0, objects: [], deletedIds: [], clients: [], more: false, unknown },
+        value: {
+          head: 0,
+          objects: [],
+          deletedIds: [],
+          clients: [],
+          more: false,
+          writers: [],
+          unknown,
+        },
       },
     }),
   ),
@@ -142,7 +164,7 @@ export const limited: ReadonlyArray<Limited> = [
     4_194_304,
     "CoreOutput.shown",
     (unknown): CoreOutput => ({
-      kind: { case: "shown", value: { objects: [], more: false, unknown } },
+      kind: { case: "shown", value: { objects: [], more: false, writers: [], unknown } },
     }),
   ),
   nested(
@@ -159,7 +181,7 @@ export const limited: ReadonlyArray<Limited> = [
 
 const emptySizes = new Map([
   ["Edit", 39],
-  ["Entry", 46],
+  ["Entry", 50],
   ["Changes", 2],
   ["ClientMessage", 2],
 ]);
@@ -200,7 +222,7 @@ export const largeItems: ReadonlyArray<LargeItem> = [
   {
     what: "an entry to load",
     root: "CoreInput",
-    limit: 8_388_608,
+    limit: 4_194_304,
     tooLong: "too_long",
     value: (item): CoreInput => ({
       kind: { case: "load", value: { after: 0, entries: [item] } },
@@ -209,7 +231,7 @@ export const largeItems: ReadonlyArray<LargeItem> = [
   {
     what: "an entry to store",
     root: "CoreOutput",
-    limit: 8_388_608,
+    limit: 4_194_304,
     tooLong: "too_long",
     value: (item): CoreOutput => ({
       kind: { case: "toStore", value: { expectedHead: 0, entries: [item] } },

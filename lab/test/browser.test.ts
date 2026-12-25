@@ -683,14 +683,14 @@ test("a copied tab never uses a number again", { timeout: limitMs }, ({ task }) 
     await cat.drags(20, 20);
     await cat.sees({ card: "310 200", status: "Saved" });
 
-    const names = storedIn(lab).map(({ clientId, editNumber }) => ({ clientId, editNumber }));
+    const names = storedIn(lab).map(({ clientId, number }) => ({ clientId, number }));
     const [anns = "", bobs = "", cats = ""] = new Set(names.map(({ clientId }) => clientId));
 
     expect(names, "who saved what").toEqual([
-      { clientId: anns, editNumber: 1 },
-      { clientId: anns, editNumber: 2 },
-      { clientId: bobs, editNumber: 1 },
-      { clientId: cats, editNumber: 1 },
+      { clientId: anns, number: 1 },
+      { clientId: anns, number: 2 },
+      { clientId: bobs, number: 1 },
+      { clientId: cats, number: 1 },
     ]);
   }),
 );

@@ -8,6 +8,7 @@ import {
 import type { Claim, Journal } from "@sanguine.build/journal";
 import {
   type Answer,
+  type Author,
   type ClientMessage,
   decodeClientMessage,
   encodeServerMessage,
@@ -19,13 +20,15 @@ import {
 import { backlog } from "./budget.ts";
 import { type Clock, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
+import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { newShares } from "./shares.ts";
+import { newTimes } from "./times.ts";
 import { answerFromLog, blame, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./clock.ts";
 
-const protocol = 1;
+const protocol = 2;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 
@@ -49,7 +52,8 @@ export type Host = {
 
 /** One connection, as the network gives it. `close` can be called more than once. */
 export type Peer = {
-  readonly author: string;
+  /** Who is on this connection. The host knows it, and no message of the client can change it. */
+  readonly author: Author;
   readonly send: (message: Uint8Array) => void;
   readonly close: () => void;
 };
@@ -122,6 +126,12 @@ async function readLog(
       log.push(entry);
     }
 
+    const problem = explainFormat(log);
+
+    if (problem !== null) {
+      throw new Broken(problem);
+    }
+
     if (log.length >= reading.head) {
       return log;
     }
@@ -167,6 +177,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const { journal, clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
   const clock = withOwnSignals(host.clock);
+  const nextTime = newTimes(clock.now, log);
   const connections = new Set<Connection>();
   const waiting: Array<Submission> = [];
   const waitingByName = new Map<string, Submission>();
@@ -283,7 +294,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const edits = proposals.map(({ edit }) => edit);
 
     try {
-      const output = ask(core, { case: "decide", value: { proposals } });
+      const output = ask(core, { case: "decide", value: { proposals, savedAt: nextTime() } });
 
       for (const edit of edits) {
         traps.alone.delete(nameOf(edit));
@@ -453,7 +464,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     send(connection, {
       case: "welcome",
       value: {
-        ...{ you: { id: connection.peer.author }, clientId: client },
+        ...{ you: connection.peer.author, clientId: client },
         ...{ historyId: claim.history, position: log.length },
       },
     });
@@ -476,7 +487,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       kind.value.clientId === connection.client
     ) {
       const { clientId, number } = kind.value;
-      const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
+      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
 
       const name = nameOf(kind.value);
       const outcome = answerFromLog(traps, kind.value, log);

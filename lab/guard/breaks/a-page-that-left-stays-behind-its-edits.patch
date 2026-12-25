@@ -2,12 +2,12 @@ Break: The room keeps the connection of a page that left while its edits wait
 Promise: what-is-gone-is-forgotten
 Rule: #230
 Test: packages/room/test/memory.test.ts > while the journal says nothing, an open room forgets the connection of each page that left
-Expected: assertion 1, x
-Got: y
+Expected: assertion 3, 0
+Got: 2
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -187,7 +187,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -197,7 +197,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      const { peer } = connection;
  
      connection.state = "offline";

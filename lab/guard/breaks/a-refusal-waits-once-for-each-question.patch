@@ -2,12 +2,12 @@ Break: The room keeps the same refusal again each time that its page asks
 Promise: what-is-gone-is-forgotten
 Rule: #230
 Test: packages/room/test/backlog.test.ts > a refusal that a page asks for again and again waits once
-Expected: assertion 1, x
-Got: y
+Expected: assertion 3, [3]: (nothing)
+Got: "A1 refused trapped", "A1 refused trapped", "A1 refused trapped", "A1 refused trapped", "A1 refused trapped", "A1 refused trapped", "A1 refused trapped", "A1 refused trapped", "A1 refused trapped", "A … sha256:236507d35029fb20
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -516,7 +516,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -526,7 +526,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          } else {
            const value = { clientId, editNumber: number, outcome };
  

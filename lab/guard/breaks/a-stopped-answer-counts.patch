@@ -5,29 +5,26 @@ Test: packages/client/test/objects.test.ts > after an answer that stopped, the n
 Expected: assertion 3, card changed, pin appeared
 Got: nothing
 
-diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
-index 471bf40d..e50e97f1 100644
 --- a/packages/client/src/objects.ts
 +++ b/packages/client/src/objects.ts
-@@ -69,7 +69,7 @@ export const isEqual = (one: CanvasObject, other: CanvasObject): boolean =>
-   }) &&
-   isUnknownEqual(one, other);
+@@ -79,7 +79,7 @@ export const isEqual = (one: WrittenObject, other: WrittenObject): boolean =>
+     return second !== undefined && isFieldEqual(field, second);
+   });
  
 -function readNews(core: Core, after: number): News {
 +function readNews(core: Core, after: number, count: (number: number) => void): News {
-   const objects: Array<ReadonlyArray<CanvasObject>> = [];
+   const objects: Array<ReadonlyArray<WrittenObject>> = [];
    const removed: Array<ReadonlyArray<string>> = [];
  
-@@ -82,6 +82,8 @@ function readNews(core: Core, after: number): News {
+@@ -92,6 +92,7 @@ function readNews(core: Core, after: number): News {
  
      const { number, whole: isWhole, more } = output.value;
  
 +    count(number);
-+
-     objects.push(output.value.objects);
+     objects.push(withWriters(output.value));
      removed.push(output.value.removedIds);
  
-@@ -127,7 +129,9 @@ export function newObjects(): Objects {
+@@ -137,7 +138,9 @@ export function newObjects(): Objects {
    return {
      all,
      follow: (core) => {

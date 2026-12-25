@@ -7,9 +7,9 @@ Got: more than 400000 bytes, more than 100000 bytes with brotli
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -215,6 +215,8 @@ priv fn within(size: u64) fails { Refusal } {
+@@ -225,6 +225,8 @@ priv fn within(size: u64) fails { Refusal } {
  /// A refusal leaves the draft half done. The caller throws it away.
- pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: str, change: schema.v1.Create) fails { Refusal } {
+ pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
      let id = change.object_id.clone()
 +    let is_link = try { let _ = std.url.parse(id)?; true } catch { std.Malformed { .. } => false }
 +    if is_link { fail refusal(.ObjectMissing) }

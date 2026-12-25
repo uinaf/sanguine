@@ -1,18 +1,18 @@
 import { createHash } from "node:crypto";
 
-import type { Difference, Item, Kept, Problem } from "@sanguine.build/client";
+import type { Difference, Item, Kept, Problem, WrittenObject } from "@sanguine.build/client";
 import type { PagePicture } from "@sanguine.build/client/page";
 import {
   type AnswerOutcome,
-  type CanvasObject,
+  type Author,
   type Change,
   encodeClientMessage,
   encodeEditContent,
   encodeEntry,
   encodeServerMessage,
-  type Entry,
   type Hello,
   RefusalReason,
+  type SavedEdit,
   type ServerMessageKind,
   type StoredChange,
 } from "@sanguine.build/proto/v1";
@@ -20,6 +20,7 @@ import { expect, test } from "vite-plus/test";
 
 import { newJudge } from "../src/judge.ts";
 import { newRun } from "../src/stage.ts";
+import { authorOf } from "../src/story.ts";
 import { changesOf } from "../src/tab.ts";
 import type { What } from "../src/verdict.ts";
 
@@ -31,13 +32,12 @@ type State = Item extends infer Each
 
 type Act = Parameters<typeof changesOf>[0];
 
-const Ann = { id: "Ann" };
-const Bo = { id: "Bo" };
+const [Ann, Bo] = [authorOf({}, 1), authorOf({}, 2)];
 const claim = { history: "history", fence: 1, head: 0 };
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
-const card = (name: string, mark: string, writer = Ann): CanvasObject => ({
+const card = (name: string, mark: string, writer = Ann): WrittenObject => ({
   ...{ id: name, type: "card" },
   fields: ["mark", "place"].map((field) => ({ name: field, value: text(mark), writer })),
 });
@@ -61,12 +61,21 @@ const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
 
 function storedAs(
   changes: ReadonlyArray<Change>,
-  writer: typeof Ann,
-  before: CanvasObject | undefined,
-): Array<StoredChange> {
+  writer: Author,
+  before: WrittenObject | undefined,
+): { changes: Array<StoredChange>; writers: Array<Author> } {
+  const writers = [writer];
   let fields = before?.fields ?? [];
 
-  return changes.map(({ kind }): StoredChange => {
+  const placeOf = (one: Author): number => {
+    if (writers.every((each) => each.id !== one.id)) {
+      writers.push(one);
+    }
+
+    return writers.findIndex((each) => each.id === one.id) + 1;
+  };
+
+  const stored = changes.map(({ kind }): StoredChange => {
     switch (kind.case) {
       case "create":
         return { kind: { case: "created", value: kind.value } };
@@ -79,13 +88,20 @@ function storedAs(
         return {
           kind: {
             case: "fieldSet",
-            value: { ...kind.value, replaced: old?.value ?? text(""), replacedWriter: old?.writer },
+            value: {
+              ...kind.value,
+              replaced: old?.value ?? text(""),
+              replacedWriter: old === undefined ? 0 : placeOf(old.writer),
+            },
           },
         };
       }
 
       case "delete": {
-        const object = { ...card(kind.value.objectId, ""), fields };
+        const object = {
+          ...{ id: kind.value.objectId, type: "card" },
+          fields: fields.map((field) => ({ ...field, writer: placeOf(field.writer) })),
+        };
 
         return { kind: { case: "deleted", value: { object } } };
       }
@@ -94,23 +110,23 @@ function storedAs(
         throw new Error("a change of an unknown kind");
     }
   });
+
+  return { changes: stored, writers };
 }
+
+type Other = Partial<SavedEdit> & { author?: Author; before?: WrittenObject; savedAt?: number };
 
 function entryOf(
   number: number,
   act: Act,
-  { before, author = Ann, ...other }: Partial<Entry> & { before?: CanvasObject } = {},
+  { before, author = Ann, savedAt = 2, ...other }: Other = {},
   on = 1,
 ): Uint8Array {
-  const changes = changesOf(act, on, number);
+  const asked = changesOf(act, on, number);
+  const { changes, writers } = storedAs(asked, author, before);
+  const edit = { clientId: "id", number, digest: digestOf(asked), changes, ...other };
 
-  return must(
-    encodeEntry({
-      ...{ format: 1, author, clientId: "id", editNumber: number },
-      ...{ digest: digestOf(changes), changes: storedAs(changes, author, before) },
-      ...other,
-    }),
-  );
+  return must(encodeEntry({ format: 2, writers, savedAt, kind: { case: "edit", value: edit } }));
 }
 
 const mailOf = (kind: ServerMessageKind) => ({
@@ -123,7 +139,7 @@ const welcomeTo = (position: number): ServerMessageKind => ({
   value: { clientId: "id", historyId: "history", position, you: Ann },
 });
 
-const mapOf = (objects: ReadonlyArray<CanvasObject>): PagePicture["objects"] =>
+const mapOf = (objects: ReadonlyArray<WrittenObject>): PagePicture["objects"] =>
   new Map(objects.map((object) => [object.id, object]));
 
 function court(authors?: Array<number>) {
@@ -148,7 +164,7 @@ function court(authors?: Array<number>) {
   let isWithoutCore = false;
   let isBusy = false;
   let failedCores = 0;
-  const cards = new Map<string, CanvasObject>();
+  const cards = new Map<string, WrittenObject>();
 
   const made = newJudge({
     ...{ stage: run.stage, canvas: "canvas", isPlanted: () => false },
@@ -230,7 +246,7 @@ function court(authors?: Array<number>) {
   };
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
-    const value = { protocol: 1, clientId: "id", historyId: "history", position: 0, ...hello };
+    const value = { protocol: 2, clientId: "id", historyId: "history", position: 0, ...hello };
     const bytes = must(encodeClientMessage({ oldestOpenEdit, kind: { case: "hello", value } }));
 
     judge.leavesPage({ tab: 1, client: 1, line, bytes });
@@ -312,7 +328,7 @@ function court(authors?: Array<number>) {
       judge.look();
       judge.hasRead(server, log.length);
     },
-    getsFromBo: (number: number, act: Act, before?: CanvasObject) => {
+    getsFromBo: (number: number, act: Act, before?: WrittenObject) => {
       judge.asks(2, number, changesOf(act, 1, number));
       now.stores(
         entryOf(number, act, { ...(before && { before }), author: Bo, clientId: "other" }),
@@ -328,7 +344,7 @@ function court(authors?: Array<number>) {
     answers: (number: number, outcome: AnswerOutcome) => {
       hears({ case: "answer", value: { clientId: "id", editNumber: number, outcome } });
     },
-    ends: (number: number, state: State, ...objects: ReadonlyArray<CanvasObject>) => {
+    ends: (number: number, state: State, ...objects: ReadonlyArray<WrittenObject>) => {
       const how = asProblem(state);
 
       const ended = edits.flatMap(({ edit }) =>
@@ -482,6 +498,12 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.sends(1);
     now.stores(entryOf(1, "create", { digest: new Uint8Array(32) }));
   },
+  "the time went back": (now) => {
+    savesOne(now);
+    now.asks(2, "move");
+    now.sends(2);
+    now.stores(entryOf(2, "move", { before: card("card 1", "edit 1"), savedAt: 1 }));
+  },
   "stored a wrong edit": (now) => {
     now.asks(1, "move");
     now.sends(1);
@@ -620,7 +642,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           oldestOpenEdit: 2,
           kind: {
             case: "hello",
-            value: { protocol: 1, clientId: "id", historyId: "history", position: 0 },
+            value: { protocol: 2, clientId: "id", historyId: "history", position: 0 },
           },
         }),
       ),
@@ -638,7 +660,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "one number for two edits": (now) => {
     savesOne(now);
     now.judge.asks(2, 2, changesOf("create", 2, 2));
-    now.stores(entryOf(2, "create", { author: Bo, editNumber: 1 }, 2));
+    now.stores(entryOf(2, "create", { author: Bo, number: 1 }, 2));
   },
   "welcomed to an older canvas": (now) => {
     savesOne(now);
@@ -842,7 +864,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.answers(1, refusedFor(RefusalReason.objectMissing));
       now.judge.sends("server", {
         ...batch(1),
-        entries: [entryOf(2, "create", { editNumber: 1 })],
+        entries: [entryOf(2, "create", { number: 1 })],
       });
     },
   },

@@ -1,0 +1,30 @@
+Break: The client reads each page of a canvas with the writers of the first page
+Promise: same-canvas
+Rule: SPEC 1
+Test: packages/client/test/writers.test.ts > each page of a large canvas has its own numbers for the writers
+Expected: assertion 1, "p25": "a by p25, b by p25, c by p25, d by p25", "p26": "a by p26, b by p26, c by p26, d by p26",
+Got: "p25": "a by ann, b by ann, c by ann, d by ann", "p26": "a by p10, b by p10, c by p10, d by p10",
+
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -82,6 +82,7 @@ export const isEqual = (one: WrittenObject, other: WrittenObject): boolean =>
+ function readNews(core: Core, after: number): News {
+   const objects: Array<ReadonlyArray<WrittenObject>> = [];
+   const removed: Array<ReadonlyArray<string>> = [];
++  const writers: Array<Author> = [];
+ 
+   for (let page = 0; ; page += 1) {
+     const output = ask(core, { case: "changes", value: { after, page } });
+@@ -92,7 +93,11 @@ function readNews(core: Core, after: number): News {
+ 
+     const { number, whole: isWhole, more } = output.value;
+ 
+-    objects.push(withWriters(output.value));
++    if (page === 0) {
++      writers.push(...output.value.writers);
++    }
++
++    objects.push(withWriters({ ...output.value, writers }));
+     removed.push(output.value.removedIds);
+ 
+     if (!more) {

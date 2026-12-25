@@ -1,7 +1,7 @@
 import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, newCore, readEntries, set } from "../../core/test/words.ts";
+import { create, edit, newCore, readEdits, set } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import {
   becomes,
@@ -27,7 +27,7 @@ async function storedIn(here: World): Promise<Array<string>> {
   const reading = await here.journal.read({ canvas: "canvas", log: "", history: "history" }, 0);
   const entries = reading.tag === "entries" ? reading.entries.map(({ entry }) => entry) : [];
 
-  return readEntries(entries).map(({ clientId, editNumber }) => `${clientId}${editNumber}`);
+  return readEdits(entries).map(({ clientId, number }) => `${clientId}${number}`);
 }
 
 const answersIn = (heard: ReadonlyArray<string>): Array<string> =>

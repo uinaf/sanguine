@@ -10,10 +10,11 @@ const invisible: ReadonlyArray<readonly [RegExp, string]> = [
     "a core loads a field that it does not know",
   ],
   [
-    /\.entries\.format, (?:at most 3|without its lowest bit)$/u,
-    "the format is 1 or 2, and this changes neither",
+    /^CoreOutput\b.*\.entries\.format, (?:at most 3|without its lowest bit)$/u,
+    "a core writes format 2, and this does not change it",
   ],
-  [/^CoreOutput\b.*\.entries\.format, at most 1$/u, "a core writes no other format"],
+  [/^CoreInput\.load\.entries\.format, at most 3$/u, "a core refuses 3 and every later format"],
+  [/^CoreInput\.load\.entries\.saved_at, /u, "a core does nothing with a time that it loads"],
   [
     /\.(?:head|expected_head|position|to_send\.after), in 32 bits$/u,
     "it needs a log of 2^32 entries",

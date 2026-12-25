@@ -2,8 +2,8 @@ Break: The large edits of one client leave no room for the small ones of another
 Promise: every-edit-ends
 Rule: #230
 Test: packages/room/test/shares.test.ts > while others flood the canvas, 512 clients still get 32 KiB each
-Expected: assertion 1, x
-Got: y
+Expected: assertion 1, 512
+Got: 0
 
 --- a/packages/room/src/shares.ts
 +++ b/packages/room/src/shares.ts

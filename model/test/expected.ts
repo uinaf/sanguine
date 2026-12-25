@@ -1,14 +1,16 @@
 import { array, is, number, object, string } from "valibot";
 
+import { changesIn } from "../src/damage.ts";
 import type { Damage } from "../src/damage.ts";
 import { entrySize, objectSize, viewObjects } from "../src/document.ts";
 import type { Failure } from "../src/failure.ts";
 import { Fault, maxSize, RefusalReason } from "../src/messages.ts";
-import type { Answer, CanvasObject, Proposal, StoredChange } from "../src/messages.ts";
+import type { Answer, Proposal, StoredChange } from "../src/messages.ts";
 import type { BadTurn, InputOp, Op } from "../src/run.ts";
 import { hasUnknownKind, hasUnknownPart } from "../src/unknown.ts";
 import { byBytes, same, textSize } from "../src/values.ts";
 import type { Part } from "../src/values.ts";
+import type { NamedObject } from "../src/writers.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 import {
   changesOf,
@@ -50,13 +52,15 @@ const someEdit =
     edits.some(test);
 
 const WithEntries = object({
-  entries: array(object({ clientId: string(), editNumber: number() })),
+  entries: array(
+    object({ kind: object({ value: object({ clientId: string(), number: number() }) }) }),
+  ),
 });
 
 const hasEntryOf = (part: Part, { proposal: { edit } }: EditMoment): boolean =>
   is(WithEntries, part) &&
   part.entries.some(
-    ({ clientId, editNumber }) => clientId === edit.clientId && editNumber === edit.number,
+    ({ kind: { value } }) => value.clientId === edit.clientId && value.number === edit.number,
   );
 
 const someEntry =
@@ -102,7 +106,7 @@ const isDropOfSavedOnly = ({ op, before }: Moment): boolean =>
   op.answer !== "forget" &&
   (before.open?.answers.every(({ outcome }) => outcome.case === "saved") ?? false);
 
-const objectsAfter = (moment: Moment): ReadonlyArray<CanvasObject> =>
+const objectsAfter = (moment: Moment): ReadonlyArray<NamedObject> =>
   decidedAfter(moment)?.objects ?? [];
 
 const hasStrangeField = ({ edit }: Proposal): boolean =>
@@ -119,8 +123,9 @@ const allReplacements = [
 
 const isOnlyRenamed = (moment: Moment): boolean => {
   const turned = loadedEntries(moment)
-    .at(-1)
-    ?.changes.flatMap(({ kind }) =>
+    .slice(-1)
+    .flatMap(changesIn)
+    .flatMap(({ kind }) =>
       kind.case === "deleted" && kind.value.object.fields.length > 1 ? [kind.value.object] : [],
     )
     .at(-1)
@@ -136,7 +141,7 @@ const allWriters = [
   "deleted_writer",
 ] as const;
 
-const fields = "output.toStore.entries[].changes[].kind.value";
+const fields = "output.toStore.entries[].kind.value.changes[].kind.value";
 const outcome = "output.answers[].outcome";
 const atLimits = "objects and entries at their limits and 1 above";
 const { badEntry, readInterrupted, unreadable, wrongHead, wrongPosition } = Fault;
@@ -412,7 +417,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     got: badEntry,
     fixed: atLimits,
     when: (moment) =>
-      loadedEntries(moment).some(({ changes }) => entrySize(changes) === maxSize.entry),
+      loadedEntries(moment).some((entry) => entrySize(changesIn(entry)) === maxSize.entry),
   },
   limits_not_loaded: {
     op: "load",

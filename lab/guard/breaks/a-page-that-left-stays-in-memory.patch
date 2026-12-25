@@ -3,19 +3,19 @@ Promise: what-is-gone-is-forgotten
 Rule: #2
 Test: packages/room/test/memory.test.ts > an open room keeps nothing of a page that was welcomed
 Expected: assertion 2, 0
-Got: 11
+Got: 1
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -169,6 +169,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-   const owner = { canvas, history: claim.history, fence: claim.fence };
+@@ -179,6 +179,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
    const clock = withOwnSignals(host.clock);
+   const nextTime = newTimes(clock.now, log);
    const connections = new Set<Connection>();
 +  const gone: Array<Connection> = [];
    const waiting: Array<Submission> = [];
    const waitingByName = new Map<string, Submission>();
    const refusals = new Map<string, Refusal>();
-@@ -189,6 +190,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -199,6 +200,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      connection.state = "offline";
      connection.peer = nobody;
      connections.delete(connection);

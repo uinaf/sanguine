@@ -7,7 +7,7 @@ Got: open
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -493,7 +493,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -503,7 +503,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        } else if (outcome === undefined && traps.blocked.has(clientId)) {
          connection.hasDropped = true;
        } else if (outcome === undefined && connection.hasDropped) {

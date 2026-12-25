@@ -1,0 +1,18 @@
+Break: Only the first entry of a group gets the time of the group
+Promise: saved-stays-saved
+Rule: SPEC 3
+Test: packages/core/test/writers.test.ts > every entry of a group has its time, and no answer depends on it
+Expected: assertion 1, [1]: 500, 9007199254740991, 9007199254740991, 1, 1, 400, 400,
+Got: 1, 9007199254740991, 1, 1, 1, 400, 1,
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -112,7 +112,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
+         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+         answers.push(answer_to(proposal, decided.outcome))
+         let core.decide.Decided { saved, .. } = move decided
+-        if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at, mut c.space)) }
++        if move saved is .Some(new) { entries.push(encoded(move new, if entries.is_empty() { asked.saved_at } else { 1 }, mut c.space)) }
+     }
+     c.listed.add(c.layer.document)
+     c.listed.keep_limit()

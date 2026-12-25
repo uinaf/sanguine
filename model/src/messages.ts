@@ -29,12 +29,14 @@ export { decodeEntry, encodeEntry, maxSize, RefusalReason } from "@sanguine.buil
 
 export type {
   Answer,
+  Author,
   CanvasObject,
   Change,
   Create,
   Edit,
   Entry,
   Field,
+  SavedEdit,
   StoredChange,
   StoredField,
   Value,
@@ -55,3 +57,6 @@ export const maxCount = {
 
 export const valueLimit = 65_536;
 export const lastNumber = Number.MAX_SAFE_INTEGER;
+
+/** The time of a sequence that does not care about it. */
+export const usualTime = 1000;

@@ -1,0 +1,18 @@
+Break: The time of an entry goes back with the clock
+Promise: saved-stays-saved
+Rule: SPEC 3
+Test: packages/room/test/times.test.ts > the time of an entry comes from the clock, and stays when the clock jumps back
+Expected: assertion 2, [1]: 5000, 5000,
+Got: 2000, 4999,
+
+--- a/packages/room/src/times.ts
++++ b/packages/room/src/times.ts
+@@ -7,7 +7,7 @@ export function newTimes(now: () => number, log: ReadonlyArray<Uint8Array>): () 
+   let latest = entry?.ok === true ? entry.value.savedAt : 1;
+ 
+   return () => {
+-    latest = Math.max(Math.trunc(now()), latest);
++    latest = Math.max(Math.trunc(now()), 1);
+ 
+     return latest;
+   };

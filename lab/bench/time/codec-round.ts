@@ -100,7 +100,7 @@ function newSaver(core: Core, random: Random): (group: ReadonlyArray<Array<Chang
       };
     });
 
-    const decided = ask(core, { case: "decide", value: { proposals } });
+    const decided = ask(core, { case: "decide", value: { proposals, savedAt: 1 } });
 
     head += group.length;
 

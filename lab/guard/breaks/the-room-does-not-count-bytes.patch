@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, entry 1 is A1, A1 saved, reconnect
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -505,7 +505,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -515,7 +515,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
            const next = {
              proposal,
