@@ -354,12 +354,20 @@ async function find(way: Way, ...[from, ids]: Parameters<Journal["find"]>): Prom
  * `report` hears once when the settings of this database alone do not stop an old primary from
  * confirming saves (J11). The journal opens all the same, because the host may take care of that.
  * It also hears once of each time that the pool has to have and does not: see `missingTimes`.
+ *
+ * Refuses a pool with one connection, because a write keeps it while it waits for a standby.
  */
 export async function openPostgresJournal(
   pool: PostgresPool,
   newHistory: () => string,
   report: (problem: Error) => void,
 ): Promise<ClaimingJournal> {
+  if (pool.options?.max === 1) {
+    throw new Error(
+      "The pool has max: 1. A save that waits for a standby would hold the only connection, and nobody could read. Set it to 2 or more",
+    );
+  }
+
   pool.on("error", ignore);
 
   const reads = { pool };

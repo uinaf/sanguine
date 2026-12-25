@@ -10,7 +10,7 @@ const At = object({
   application_name: string(),
 });
 
-const pool = new pg.Pool({ ...poolTimes, ...parse(At, JSON.parse(process.argv[2] ?? "")), max: 1 });
+const pool = new pg.Pool({ ...poolTimes, ...parse(At, JSON.parse(process.argv[2] ?? "")), max: 2 });
 
 const journal = await openPostgresJournal(
   pool,

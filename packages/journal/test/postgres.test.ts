@@ -302,6 +302,14 @@ test("a journal says once which time a pool forgot", async () => {
   expect(await saidWith(late), "later than the journal gives up").toBe("statement_timeout");
 });
 
+test("a pool with one connection is refused, because a save could hold it", async () => {
+  const { store } = await opened();
+  const pool = new pg.Pool({ ...cluster.at(store.database), ...poolTimes, max: 1 });
+
+  onTestFinished(() => pool.end());
+  expect(await whyNot(openPostgresJournal(pool, () => "history", fail))).toContain("Set it to 2");
+});
+
 test("many servers open a new database at once", async () => {
   const database = await cluster.newDatabase();
 

@@ -36,7 +36,7 @@ const journal = await openPostgresJournal(
 After a failover, the old primary may still run. It must not be able to confirm a save alone, because the new one never gets that save. The journal cannot check this. It reads the settings when it opens, and reports once if they alone do not prevent it.
 
 - **This keeps the promise:** `synchronous_standby_names = 'ANY 2 (a, b)'` with the two standbys `a` and `b`. After one of them became the primary, the old one waits for it for ever.
-- **This alone does not:** `synchronous_standby_names = 'ANY 1 (a, b)'`. The standby that still follows the old primary confirms for it.
+- **This alone does not:** `synchronous_standby_names = 'ANY 1 (a, b)'`. The standby that still follows the old primary confirms for it. In [our test of a failover](test/postgres-failover.test.ts), the old primary then says `stored` to a new save that the new primary never gets. Use it only with a tool that stops the old primary first.
 
 In the first way, every standby in the list has to confirm, and no other standby may become the primary. The price is that no save is confirmed while one of them is away.
 
@@ -44,9 +44,9 @@ In the first way, every standby in the list has to confirm, and no other standby
 
 **While a standby is away, a save waits for it, and nothing in your pool ends that:** neither `statement_timeout` nor a closed connection. Until then nobody can read the save, and nobody can write to that canvas. Each such save keeps a connection of the server. So when 10 writes have waited for more than a second, Postgres refuses every other write of the journal, and the room tries again. Reads go on. When the standby is back, all of them end by themselves.
 
-**Writes never take the last connection of your pool,** so the server that owns a canvas can always read it. A pool with `max: 2` makes one write at a time. A write that gets no connection within `connectionTimeoutMillis` fails, and the room tries again.
+**Writes never take the last connection of your pool,** so the server that owns a canvas can always read it. So `max: 2` means one write at a time, and the journal refuses `max: 1` when it opens. A write that gets no connection within `connectionTimeoutMillis` fails, and the room tries again.
 
-**A server that only follows a canvas waits for the standby too,** when there is something new to read. Otherwise it could show an entry that a failover loses.
+**A server that only follows a canvas waits for the standby too,** when there is something new to read. Otherwise it could show an entry that a failover loses. So while a standby is away that has to confirm, such a server gets nothing new.
 
 **Do not end such a save with `pg_cancel_backend` or `pg_terminate_backend`.** Postgres then keeps it on the primary alone and shows it to everybody, and a failover loses it. A restart of Postgres does the same. The journal still calls nothing saved before a standby has it, because every claim and every repeated save waits for one. With `synchronous_commit = local` nothing waits, so none of this holds. The journal reports that when it opens.
 

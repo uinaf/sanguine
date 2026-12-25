@@ -6,7 +6,7 @@ export type Turns = () => Promise<() => void>;
 
 function newTurns({ options }: PostgresPool): Turns {
   const waiting = new Set<() => void>();
-  let free = Math.max(1, (options?.max ?? Infinity) - 1);
+  let free = (options?.max ?? Infinity) - 1;
 
   const leave = (): void => {
     const [next] = waiting;
