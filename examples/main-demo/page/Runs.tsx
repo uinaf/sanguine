@@ -67,7 +67,10 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
   );
 }
 
-/** The work of each agent, newest first, with one click to stop it and one to undo it. */
+/**
+ * The work of each agent, newest first, with one click to stop it and one to undo it. A screen reader
+ * says a new run and how it ended, and not each card on the way.
+ */
 export function Runs() {
   const runs = useAgentRuns(Plan);
   const you = useYou();
@@ -75,7 +78,8 @@ export function Runs() {
   const [problem, setProblem] = useState<string | null>(null);
   const nameOf: Name = (id) => (id === you?.id ? "you" : id);
 
-  const click = (act: TaskRun["stop"]) => {
+  const click = (button: HTMLElement, act: TaskRun["stop"]) => {
+    button.closest("li")?.focus();
     act().then((answer) => {
       const isListed = answer.status === "saved" || answer.id !== null;
 
@@ -83,25 +87,38 @@ export function Runs() {
     }, reportError);
   };
 
-  if (runs.length === 0) {
-    return null;
-  }
-
   return (
     <>
-      <ol className="runs">
+      <ol className="runs" aria-live="polite">
         {runs.map((run) => (
-          <li key={run.number}>
+          <li key={run.number} tabIndex={-1}>
             <span>
-              {run.agent}, for {nameOf(run.person)}: {run.name}. {describe(run, nameOf)}
+              {run.agent}, for {nameOf(run.person)}: {run.name}.{" "}
+              {run.state.case === "open" ? (
+                <span key="open" aria-live="off">
+                  {describe(run, nameOf)}
+                </span>
+              ) : (
+                <span key="over">{describe(run, nameOf)}</span>
+              )}
             </span>
             {run.canStop && (
-              <button type="button" onClick={() => click(run.stop)}>
+              <button
+                type="button"
+                aria-label={`Stop: ${run.name}`}
+                aria-live="off"
+                onClick={({ currentTarget }) => click(currentTarget, run.stop)}
+              >
                 Stop
               </button>
             )}
             {run.canUndo && (
-              <button type="button" onClick={() => click(run.undo)}>
+              <button
+                type="button"
+                aria-label={`Undo: ${run.name}`}
+                aria-live="off"
+                onClick={({ currentTarget }) => click(currentTarget, run.undo)}
+              >
                 Undo
               </button>
             )}

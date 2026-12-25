@@ -9,6 +9,8 @@ import {
 } from "node:http";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
+import { checkSnapshot } from "@sanguine.build/checker";
+import { openThread } from "@sanguine.build/checker/thread";
 import { openCore } from "@sanguine.build/core";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { maxBytes } from "@sanguine.build/proto/v1";
@@ -190,6 +192,14 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     ...{ journal, clients, clock, newId: randomUUID, nextTurn, report: options.report },
     newMark: () => new Uint8Array(randomBytes(8)),
     openCore: () => openCore(module),
+    snapshots: {
+      journal,
+      check: (place, name, stopped) =>
+        checkSnapshot({
+          ...{ journal, place, name, stopped, sleep: clock.sleep },
+          openCore: () => openThread(module),
+        }),
+    },
   });
 
   parts.defer(rooms.close);

@@ -15,6 +15,8 @@ export type Workload<State = unknown> = {
   name: string;
   /** What must be there before the first step. The bench checks it. */
   start: Start;
+  /** Only then does the server take any, so that they change no other count. */
+  takesSnapshots?: boolean;
   prepare: (world: World) => Promise<State>;
   steps: Array<Step<State>>;
 };
@@ -441,6 +443,44 @@ const largest = define({
   ],
 });
 
+async function moveEach(world: World, { random, ann }: Room, start: number): Promise<void> {
+  for (const index of count(25)) {
+    await world.change(ann, move(random, start + index * 400));
+  }
+}
+
+const snapshot = define({
+  name: "snapshot",
+  start: { objects: 10_000, tabs: 2 },
+  takesSnapshots: true,
+  prepare: async (world): Promise<Room> => {
+    const random = newRandom();
+
+    await world.write(
+      count(100).map((edit) => ({
+        author: "visitor",
+        changes: count(100).map((index) => create(random, edit * 100 + index)),
+      })),
+    );
+    await world.startServer();
+
+    return { random, ann: await world.openTab(), bob: await world.openTab() };
+  },
+  steps: [
+    {
+      name: "move 25 objects, one by one, while a snapshot is taken and checked",
+      run: async (world, room) => {
+        await moveEach(world, room, 0);
+        await world.untilSnapshot();
+      },
+    },
+    {
+      name: "move 25 others, one by one, without a snapshot",
+      run: (world, room) => moveEach(world, room, 200),
+    },
+  ],
+});
+
 export type OpenStep = {
   name: string;
   passesMs: number;
@@ -451,12 +491,20 @@ export type OpenStep = {
 export type AnyWorkload = {
   name: string;
   start: Start;
+  takesSnapshots: boolean;
   open: (world: World) => Promise<Array<OpenStep>>;
 };
 
-export const pack = <State>({ name, start, prepare, steps }: Workload<State>): AnyWorkload => ({
+export const pack = <State>({
   name,
   start,
+  takesSnapshots = false,
+  prepare,
+  steps,
+}: Workload<State>): AnyWorkload => ({
+  name,
+  start,
+  takesSnapshots,
   open: async (world) => {
     const state = await prepare(world);
 
@@ -478,4 +526,5 @@ export const workloads = [
   pack(restart),
   pack(small),
   pack(largest),
+  pack(snapshot),
 ];

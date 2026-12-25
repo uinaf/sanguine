@@ -551,6 +551,54 @@
           "peak KiB of the largest tab's core": 8256
         }
       }
+    },
+    "snapshot": {
+      "move 25 objects, one by one, while a snapshot is taken and checked": {
+        "why": "a snapshot is taken and checked while people edit: the same messages and bytes to the tabs as without one (P1)",
+        "counts": {
+          "messages to the server": 26,
+          "bytes to the server": 3348,
+          "messages to the tabs": 76,
+          "bytes to the tabs": 10042,
+          "writes to the devices": 100,
+          "disk syncs": 42,
+          "database rows written": 92,
+          "allocations in the tabs' cores": 4804
+        }
+      },
+      "move 25 others, one by one, without a snapshot": {
+        "why": "a snapshot is taken and checked while people edit: the same messages and bytes to the tabs as without one (P1)",
+        "counts": {
+          "messages to the server": 27,
+          "bytes to the server": 3361,
+          "messages to the tabs": 77,
+          "bytes to the tabs": 10125,
+          "writes to the devices": 100,
+          "disk syncs": 25,
+          "database rows written": 75,
+          "allocations in the tabs' cores": 4800
+        }
+      },
+      "the server stops at the end": {
+        "why": "a snapshot is taken and checked while people edit: the same messages and bytes to the tabs as without one (P1)",
+        "counts": {
+          "messages to the server": 0,
+          "bytes to the server": 0,
+          "messages to the tabs": 2,
+          "bytes to the tabs": 8,
+          "writes to the devices": 0,
+          "disk syncs": 2,
+          "database rows written": 0,
+          "allocations in the tabs' cores": 0
+        }
+      },
+      "the whole workload": {
+        "why": "a snapshot is taken and checked while people edit: the same messages and bytes to the tabs as without one (P1)",
+        "counts": {
+          "peak KiB of the server's core": 5376,
+          "peak KiB of the largest tab's core": 8256
+        }
+      }
     }
   },
   "removed": {

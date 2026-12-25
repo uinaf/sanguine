@@ -29,7 +29,7 @@ export async function play<Reading>(
   measure: Measure<Reading>,
   checkReading: CheckReading<Reading> = () => undefined,
 ): Promise<Played<Reading>> {
-  const watched = await openWorld();
+  const watched = await openWorld(workload.takesSnapshots);
   const readings = new Map<string, Reading>();
   const { world, state, rest } = watched;
 

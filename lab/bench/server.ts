@@ -47,8 +47,12 @@ export const addUp = (before: Inside, now: Inside): Inside => ({
   },
 });
 
-/** The lab's own server in its own process, with `inside.ts` loaded before it. */
-export async function newServer(folder: string, syncs: SyncCounter): Promise<Server> {
+/** The lab's own server in its own process, with `before.ts` loaded before it. */
+export async function newServer(
+  folder: string,
+  syncs: SyncCounter,
+  takesSnapshots: boolean,
+): Promise<Server> {
   const { port } = await reservePort();
   const last = join(folder, "last.json");
   let child: ChildProcess | undefined;
@@ -120,7 +124,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
       const next = spawn(
         process.execPath,
         [
-          ...["--import", pathToFileURL(join(import.meta.dirname, "inside.ts")).href],
+          ...["--import", pathToFileURL(join(import.meta.dirname, "before.ts")).href],
           join(import.meta.dirname, "../server.ts"),
         ],
         {
@@ -134,6 +138,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
             SANGUINE_CHECKOUT: "bench",
             SANGUINE_PORT: String(port),
             SANGUINE_STORAGE: folder,
+            SANGUINE_SNAPSHOTS: takesSnapshots ? "on" : "off",
           },
         },
       );
