@@ -30,7 +30,7 @@ const slow: ReadonlySet<string> = new Set([
 
 const cases = Object.keys(fixedCases);
 
-const seeds = range(3341, isWide ? 3370 : 3349);
+const seeds = range(3468, isWide ? 3497 : 3476);
 
 test.for(seeds)("the fixture and the model agree in seed %d", (seed) => {
   expect(compare(() => openCore(), generate(seed, 60))).toBeNull();

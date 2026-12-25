@@ -321,6 +321,7 @@ export type Case = (typeof cases)[number];
 export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused canvasFull", "it needs 2^53 - 1 entries"],
   ["refused trapped", "only the host gives it"],
+  ["refused unavailable", "its number is only reserved"],
 ]);
 
 const harmless: ReadonlySet<string> = new Set([
