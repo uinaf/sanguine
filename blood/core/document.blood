@@ -204,9 +204,7 @@ priv fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Obj
 
 priv fn is_deleted(base: Document, top: Layer, id: str) -> bool { top.deleted.contains(id) || base.deleted.contains(id) }
 
-priv fn within(size: u64) fails { Refusal } {
-    if size > schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
-}
+priv fn is_within(size: u64) -> bool { size <= schema.v1.MAX_CANVAS_OBJECT_SIZE }
 
 /// A refusal of a change leaves the layer as it was before this change.
 pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
@@ -227,7 +225,7 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
         let more = field.size()
         size += more
     }
-    within(size)?
+    if !is_within(size) { fail refusal(.ObjectTooLarge) }
     d.size += size
     let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, newest: 0, size }
     top.objects.insert(move id, move object)
@@ -242,7 +240,7 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
     let before = if found { object.fields[at].value.size() } else { 0 }
     let size = object.size + after - before
     if !found { size += FIELD_BASE + name.len() }
-    if size > schema.v1.MAX_CANVAS_OBJECT_SIZE {
+    if !is_within(size) {
         top.objects.insert(id.clone(), move object)
         fail refusal(.ObjectTooLarge)
     }

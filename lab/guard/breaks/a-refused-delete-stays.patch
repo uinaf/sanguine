@@ -1,0 +1,17 @@
+Break: A refused edit deletes its object for good
+Promise: wrong-edits-change-nothing
+Rule: SPEC 4
+Test: packages/core/test/refused.test.ts > nothing stays of a refused edit that deletes the card, when nobody changed the card before
+Expected: assertion 1, [0].kind.value.changes[0].kind: "case": "fieldSet", "value": { "field": { "name": "d", "value": { "kind": { "case": "text", "value": "a text of 63987 letters", }, }, }, "objectId": "card", "replaced": { "kind": { "case": "text", "va … sha256:111de0473c46a749
+Got: "case": "created", "value": { "fields": [ { "name": "y", "value": { "kind": { "case": "whole", "value": 1, }, }, }, ], "objectId": "new", "type": "card", }, }, }, ], "clientId": "O", "digest": { "0": … sha256:cb7cd845ba6d6c7e
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -320,7 +320,6 @@ pub fn Draft.take_back(move d: Draft, mut top: Layer, changes: Vec<schema.v1.Cha
+                     assert false
+                     continue
+                 }
+-                let _ = top.deleted.remove(delete.object_id)
+                 top.objects.insert(delete.object_id.clone(), move object)
+             }
+             .Unknown => assert false

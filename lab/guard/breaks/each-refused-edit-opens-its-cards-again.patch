@@ -7,12 +7,11 @@ Got: for each edit
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -180,7 +180,7 @@ pub fn Layer.absorb(mut below: Layer, move above: Layer) {
- 
- /// After a refusal. Without this, each refused edit would open the same objects again.
- pub fn Layer.keep_open(mut top: Layer, base: Document, refused: Draft) {
--    for id in refused.opened {
-+    for id in refused.opened[0..0] {
-         let .Some(packed) = base.objects.get_view(id) else { continue }
-         let object = packed.open(id)
-         top.opened.insert(id.clone(), move object)
+@@ -327,6 +327,6 @@ pub fn Draft.take_back(move d: Draft, mut top: Layer, changes: Vec<schema.v1.Cha
+         }
+     }
+     for id in fresh {
+-        if top.objects.remove(id) is .Some(object) { top.opened.insert(id.clone(), move object) }
++        let _ = top.objects.remove(id)
+     }
+ }

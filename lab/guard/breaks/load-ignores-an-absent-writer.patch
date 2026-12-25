@@ -7,12 +7,12 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -20,7 +20,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
-                 .Some(writer) => writers.place_of(writer)
-                 .None => 0
-             }
+@@ -15,7 +15,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core
+         .FieldSet(set) => {
+             let value = core.document.value_from(set.field.value)
+             let place = d.set(base.document, mut top.document, author, set.object_id, set.field.name, move value, mut writers)?
 -            fits(place == set.replaced_writer)?
 +            fits(place == set.replaced_writer || set.replaced_writer == 0)?
+             let .Replaced(old, _) = d.last() else { fail BadEntry {} }
+             fits(old == core.document.value_from(set.replaced))?
          }
-         .Deleted(delete) => {
-             let object = d.delete(base.document, top.document, delete.object.id)?

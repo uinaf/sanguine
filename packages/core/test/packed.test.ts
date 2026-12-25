@@ -165,8 +165,8 @@ async function cardOf(count: number) {
 
   return {
     fastest: () => fastest,
-    round(lists: ReadonlyArray<Parameters<typeof edit>[2]>) {
-      const proposals = lists.map((list) => edit(`B${(number += 1)}/x`, "bob", list));
+    round(lists: ReadonlyArray<Parameters<typeof edit>[2]>, author = "bob") {
+      const proposals = lists.map((list) => edit(`B${(number += 1)}/x`, author, list));
       const input = encodeCoreInput({ kind: decide(...proposals) });
 
       if (!input.ok) {
@@ -222,4 +222,18 @@ test("a group opens a card once, also when it refuses all edits", async () => {
   const growth = refused.fastest() / saved.fastest();
 
   expect(growth < 1.5 ? "once" : "for each edit").toBe("once");
+});
+
+test("an edit looks for its author once among all who wrote a card", async () => {
+  const first = await cardOf(many);
+  const last = await cardOf(many);
+  const list = Array.from({ length: many }, (_, at) => set("card", "f0", at));
+
+  for (let round = 0; round < rounds; round += 1) {
+    expect([first.round([list], "p0"), last.round([list], `p${many - 1}`)]).toEqual([1, 1]);
+  }
+
+  const growth = first.fastest() / last.fastest();
+
+  expect(growth < 2 ? "once" : "for each change").toBe("once");
 });

@@ -5,14 +5,14 @@ Test: packages/core/test/writers.test.ts > a field that nobody wrote has no writ
 Expected: assertion 1, [0].changes[1]: "replaced null by 0",
 Got: "replaced null by 1",
 
---- a/blood/core/decide.blood
-+++ b/blood/core/decide.blood
-@@ -23,7 +23,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
-             let old = replaced.value.to_schema()
-             let replaced_writer = match replaced.writer {
-                 .Some(writer) => writers.place_of(writer)
--                .None => 0
-+                .None => 1
-             }
-             .FieldSet(schema.v1.FieldSet {
-                 object_id: set.object_id.clone()
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -248,7 +248,7 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
+     let by = object.place_of(author)
+     let old: Value = .Nothing
+     let writer: Option<u64> = .None
+-    let place: u32 = 0
++    let place: u32 = 1
+     if found {
+         old = std.mem.replace(mut object.fields[at].value, move value)
+         let known = std.mem.replace(mut object.fields[at].writer, by)

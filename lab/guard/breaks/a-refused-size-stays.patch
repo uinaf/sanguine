@@ -1,0 +1,17 @@
+Break: The size of a refused value still counts
+Promise: wrong-edits-change-nothing
+Rule: SPEC 4
+Test: packages/core/test/refused.test.ts > nothing stays of a refused edit that writes a longer text, when nobody changed the card before
+Expected: assertion 1, [0].kind.value.changes[0].kind.value.field.value.kind: "case": "text", "value": "a text of 63987 letters", }, }, }, "objectId": "card", "replaced": { "kind": { "case": "text", "value": "aaaaaaaaa", }, }, "replacedWriter": 2, }, }, }, ], "clientId": "O", " … sha256:3a69a564859dd27a
+Got: "case": "nothing", "value": {}, }, }, }, "objectId": "card", "replaced": { "kind": { "case": "text", "value": "aaaaaaaaa", }, }, "replacedWriter": 2,
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -281,7 +281,6 @@ priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer:
+     assert found
+     let before = object.fields[at].value.size()
+     if writer is .Some(by) {
+-        object.size = object.size + old.size() - before
+         object.fields[at].value = move old
+         object.fields[at].writer = by
+     } else {

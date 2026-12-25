@@ -1,0 +1,17 @@
+Break: A refused edit leaves its writer behind
+Promise: wrong-edits-change-nothing
+Rule: SPEC 4
+Test: packages/core/test/refused.test.ts > nothing stays of a refused edit that sets a field, when nobody changed the card before
+Expected: assertion 1, [1].writers[1]: "id": "ann",
+Got: "id": "dee",
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -283,7 +283,6 @@ priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer:
+     if writer is .Some(by) {
+         object.size = object.size + old.size() - before
+         object.fields[at].value = move old
+-        object.fields[at].writer = by
+     } else {
+         object.size -= FIELD_BASE + name.len() + before
+         let gone = object.fields.try_remove(at)
