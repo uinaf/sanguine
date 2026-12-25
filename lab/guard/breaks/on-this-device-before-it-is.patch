@@ -5,10 +5,11 @@ Test: packages/client/test/edits.test.ts > says that an edit is on this device o
 Expected: assertion 3, saving
 Got: on_this_device
 
+diff --git a/packages/client/src/inside.ts b/packages/client/src/inside.ts
 --- a/packages/client/src/inside.ts
 +++ b/packages/client/src/inside.ts
-@@ -59,7 +59,7 @@
-   const stopped = connection === "live" ? (isPausing ? "paused" : null) : "offline";
+@@ -69,7 +69,7 @@
+   const stopped = connection === "live" ? (isPausing ? "paused" : null) : whyNot;
    const why = stopped ?? (isClosedTabTooLarge === true || isFull ? "too_many_unsaved" : null);
    const isHeldBack = stopped !== null || (isClosedTabTooLarge === true && steps.length === 0);
 -  const isOnDevice = !steps.includes("keeping");
