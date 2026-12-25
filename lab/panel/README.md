@@ -1,11 +1,10 @@
 # The panel
 
-A page beside the sample app. It breaks the lab with a button, shows what is true, and replays a session that [the simulator](../sim/README.md) saved.
+A page beside the sample app. It breaks the lab with a button and shows what is true.
 
 ```sh
 pnpm panel                    # starts the lab and the panel, and prints both addresses
 pnpm panel kill               # does what the button does. pnpm panel --help lists all of them
-pnpm panel replay <token>     # shows a saved session in the page
 pnpm panel sight              # prints what is true right now
 ```
 

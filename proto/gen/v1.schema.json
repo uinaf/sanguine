@@ -495,6 +495,12 @@
             }
           ]
         },
+        "seenUpTo": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Only for an agent, and not for a create: the head of the confirmed state in which the agent saw the object (E15). 0 when it has seen nothing."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -503,7 +509,8 @@
         }
       },
       "required": [
-        "kind"
+        "kind",
+        "seenUpTo"
       ],
       "additionalProperties": false
     },
@@ -555,8 +562,13 @@
               "title": "stopped"
             },
             {
+              "const": 3,
+              "title": "failed",
+              "description": "The code of the agent threw an error. Nobody stopped it."
+            },
+            {
               "type": "integer",
-              "minimum": 3,
+              "minimum": 4,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -715,6 +727,11 @@
           "$ref": "#/$defs/RunRequest",
           "description": "Absent in an edit with changes."
         },
+        "seenIn": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. At most 64 bytes in UTF-8."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -727,7 +744,8 @@
         "number",
         "digest",
         "changes",
-        "run"
+        "run",
+        "seenIn"
       ],
       "additionalProperties": false
     },
@@ -752,6 +770,11 @@
           "$ref": "#/$defs/RunRequest",
           "description": "Absent in an edit with changes."
         },
+        "seenIn": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "As in Edit. It is not the history in which the edit was made. At most 64 bytes in UTF-8."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -761,7 +784,8 @@
       },
       "required": [
         "changes",
-        "run"
+        "run",
+        "seenIn"
       ],
       "additionalProperties": false
     },
@@ -1165,8 +1189,13 @@
               "title": "stopped"
             },
             {
+              "const": 3,
+              "title": "failed",
+              "description": "The code of the agent threw an error. Nobody stopped it."
+            },
+            {
               "type": "integer",
-              "minimum": 3,
+              "minimum": 4,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -1521,8 +1550,13 @@
               "description": "The run created or deleted an object, and this version puts back only fields."
             },
             {
+              "const": 17,
+              "title": "changed",
+              "description": "Somebody else has written a property of the edit after the agent read it. The client reads all objects of the edit again and makes a new edit with a new number."
+            },
+            {
               "type": "integer",
-              "minimum": 17,
+              "minimum": 18,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -1941,8 +1975,18 @@
               "title": "tooSlow"
             },
             {
+              "const": 3,
+              "title": "pageTooOld",
+              "description": "The page speaks an older protocol than the server. Only a newer page gets in."
+            },
+            {
+              "const": 4,
+              "title": "serverTooOld",
+              "description": "The server speaks an older protocol than the page."
+            },
+            {
               "type": "integer",
-              "minimum": 3,
+              "minimum": 5,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }

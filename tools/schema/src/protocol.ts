@@ -8,19 +8,10 @@ const DESCRIPTOR = "google/protobuf/descriptor.proto";
 const INTERNAL = "internal/core.proto";
 const VERSION = /^v[1-9][0-9]*$/u;
 
-/** Every file that a protocol needs, as paths in proto/ and in its frozen copy. */
-export const filesOf = (version: string): ReadonlyArray<string> => [
-  LIMITS,
-  `${version}/sanguine.proto`,
-];
+const filesOf = (version: string): ReadonlyArray<string> => [LIMITS, `${version}/sanguine.proto`];
 
-/** What every check says, so that nobody waits for a freeze of this file. */
-export const ABOUT_INTERNAL = `proto/${INTERNAL} is internal: it is never frozen, nothing in it is stored or sent, and no protocol refers to it.`;
-
-export const isVersion = (name: string): boolean => VERSION.test(name);
-
-export const versionsIn = async (root: string): Promise<ReadonlyArray<string>> =>
-  (await readdir(join(root, "proto"))).filter(isVersion).toSorted();
+const versionsIn = async (root: string): Promise<ReadonlyArray<string>> =>
+  (await readdir(join(root, "proto"))).filter((name) => VERSION.test(name)).toSorted();
 
 const protosIn = async (folder: string, inside = ""): Promise<ReadonlyArray<string>> => {
   const found = await readdir(join(folder, inside), { withFileTypes: true });
@@ -95,7 +86,7 @@ export const readProtocols = async (root: string): Promise<Protocols> => {
   const paths = await protosIn(join(root, "proto"));
 
   for (const path of paths) {
-    if (!path.startsWith("frozen/") && !known.has(path)) {
+    if (!known.has(path)) {
       throw new SchemaError(
         `proto/${path}: a protocol is one file, sanguine.proto in the folder of its version`,
       );

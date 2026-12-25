@@ -1,6 +1,6 @@
 import type { Failure } from "./failure.ts";
 import type { Question } from "./host.ts";
-import { RunEnd } from "./messages.ts";
+import { lastNumber, RunEnd } from "./messages.ts";
 import type { Change, Edit, Field, Proposal, Sender, Value } from "./messages.ts";
 import type { Op, Target } from "./run.ts";
 import { isBytes } from "./values.ts";
@@ -93,15 +93,18 @@ const printProposals = (proposals: ReadonlyArray<Proposal>): string => {
     : [...printed, ...(left > 0 ? [`${left} more edits`] : [])].join(" | ");
 };
 
-const printProposal = ({ sender, oldestOpenEdit, edit }: Proposal): string => {
+const printProposal = ({ sender, oldestOpenEdit, seenCountsTo, edit }: Proposal): string => {
   const digest = Buffer.from(edit.digest)
     .toString("hex")
     .replace(/^(00)+(?=..)/, "");
 
   const open = oldestOpenEdit === 1 ? "" : ` (oldest open ${oldestOpenEdit})`;
   const extra = edit.unknown ? " with an unknown field" : "";
+  const seen = [...new Set(edit.changes.map(({ seenUpTo }) => seenUpTo))].join(", ");
+  const most = seenCountsTo === lastNumber ? "" : `, of which ${seenCountsTo} counts`;
+  const saw = sender.agent && edit.changes.length > 0 ? ` that has seen ${seen}${most}` : "";
 
-  return `${edit.clientId}${edit.number}/${digest}${open} by ${printSender(sender, edit.run)}${extra}: ${printWork(edit)}`;
+  return `${edit.clientId}${edit.number}/${digest}${open} by ${printSender(sender, edit.run)}${saw}${extra}: ${printWork(edit)}`;
 };
 
 const printWork = ({ changes, request }: Edit): string => {

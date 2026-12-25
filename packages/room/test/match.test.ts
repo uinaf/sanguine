@@ -103,6 +103,20 @@ test.each(Object.entries(others))(
   },
 );
 
+test("a new object with its fields in another order is not the one of the edit", async () => {
+  const [right, wrong] = [
+    { a: 1, b: 2 },
+    { b: 2, a: 1 },
+  ].map((fields) => edit("A1/x", "ann", [create("card", fields)]));
+
+  if (right === undefined || wrong === undefined) {
+    throw new Error("there are no two edits");
+  }
+
+  expect(areOf(await entriesOf([right]), [right])).toBe(true);
+  expect(areOf(await entriesOf([wrong]), [right])).toBe(false);
+});
+
 const end = (isRight: boolean | undefined): string => (isRight === true ? "stored" : "held");
 
 const begun = [

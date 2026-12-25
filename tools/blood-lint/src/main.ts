@@ -1,10 +1,9 @@
-import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun, exit, runMain } from "../../exit.ts";
-import { hosts } from "./hosts.ts";
-import { run } from "./run.ts";
+import { readSources } from "./files.ts";
+import { lint } from "./lint.ts";
+import { loadBuilt } from "./load.ts";
 
 await runMain(async () => {
   const { positionals } = parseArgs({ allowPositionals: true });
@@ -13,12 +12,10 @@ await runMain(async () => {
     throw new CouldNotRun("name the folders to check: main.ts FOLDER...");
   }
 
-  const { root } = thisCheckout();
-
-  const { findings, unreadable, files } = await run(
-    positionals,
-    hosts.map((host) => join(root, host)),
-  );
+  const { parser, std } = await loadBuilt();
+  const sources = await readSources(positionals, parser);
+  const { findings, unreadable } = lint(parser, std, sources);
+  const files = sources.length;
 
   for (const { path, line, column, rule, message } of findings) {
     console.error(`${path}:${line}:${column}: ${rule}: ${message}`);

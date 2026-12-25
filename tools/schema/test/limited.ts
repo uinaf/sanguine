@@ -28,7 +28,7 @@ export const pad = (size: number): Uint8Array => {
 
 const digest = new Uint8Array(32);
 const author = { id: "a" };
-const edit = { clientId: "c", number: 1, digest, changes: [], run: 0 };
+const edit = { clientId: "c", number: 1, digest, changes: [], run: 0, seenIn: "" };
 
 const noChanges = {
   number: 1,
@@ -95,7 +95,12 @@ const nested = (
 
 export const limited: ReadonlyArray<Limited> = [
   alone("Edit", 1_048_576, (unknown): Edit => ({ ...edit, unknown })),
-  alone("EditContent", 1_048_576, (unknown): EditContent => ({ changes: [], run: 0, unknown })),
+  alone("EditContent", 1_048_576, (unknown): EditContent => ({
+    changes: [],
+    run: 0,
+    seenIn: "",
+    unknown,
+  })),
   alone("Entry", 4_194_304, (unknown): Entry => ({ ...entry, unknown })),
   alone("CoreInput", 33_555_456, (unknown): CoreInput => ({
     kind: { case: "unknown" },
@@ -118,7 +123,9 @@ export const limited: ReadonlyArray<Limited> = [
     kind: {
       case: "decide",
       value: {
-        proposals: [{ sender: author, oldestOpenEdit: 1, edit: { ...edit, unknown } }],
+        proposals: [
+          { sender: author, oldestOpenEdit: 1, seenCountsTo: 0, edit: { ...edit, unknown } },
+        ],
         savedAt: 1,
       },
     },

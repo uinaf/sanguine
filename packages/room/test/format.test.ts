@@ -55,12 +55,46 @@ test("a log of an older format does not open, says why, and keeps every byte", a
   expect(saved()).toEqual(before);
 });
 
-test.for([
+const inNewer = (named: string): string =>
+  `This canvas was saved in format ${named}. This version needs format 4.`;
+
+const inOlder = (named: string): string =>
+  `${inNewer(named)} If it is only data of the lab, you can delete it.`;
+
+test.for<[name: string, log: Array<Array<number>>, said: string | null]>([
   ["nothing", [], null],
-  ["this format", [8, 4], null],
-  ["a newer format", [8, 5], "This canvas was saved in format 5. This version needs format 4."],
-  ["an entry without a format", [18, 1], null],
-  ["an entry that is cut", [8], null],
-] as const)("%s", ([, bytes, said]) => {
-  expect(explainFormat(bytes.length === 0 ? [] : [Uint8Array.from(bytes)])).toBe(said);
+  ["this format", [[8, 4]], null],
+  ["a newer format", [[8, 5]], inNewer("5")],
+  ["a format of two bytes", [[8, 0xac, 0x02]], inNewer("300")],
+  ["the largest format", [[8, 0xff, 0xff, 0xff, 0xff, 0x0f]], inNewer("4294967295")],
+  ["a format above 32 bits", [[8, 0xff, 0xff, 0xff, 0xff, 0x10]], null],
+  ["a format without an end", [[8, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01]], null],
+  [
+    "an old format after this one",
+    [
+      [8, 4],
+      [8, 1],
+    ],
+    inOlder("1 and 4"),
+  ],
+  [
+    "a new format after this one",
+    [
+      [8, 4],
+      [8, 5],
+    ],
+    inNewer("4 and 5"),
+  ],
+  [
+    "an old and a new format",
+    [
+      [8, 5],
+      [8, 1],
+    ],
+    inNewer("1 and 5"),
+  ],
+  ["an entry without a format", [[18, 1]], null],
+  ["an entry that is cut", [[8]], null],
+])("%s", ([, log, said]) => {
+  expect(explainFormat(log.map((bytes) => Uint8Array.from(bytes)))).toBe(said);
 });
