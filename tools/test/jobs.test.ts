@@ -11,7 +11,12 @@ import { root } from "../built.ts";
 
 const run = promisify(execFile);
 const vp = join(root, "node_modules/.bin/vp");
-const workflow = await readFile(join(root, ".github/workflows/ci.yml"), "utf8");
+
+const readWorkflow = (name: string): Promise<string> =>
+  readFile(join(root, `.github/workflows/${name}.yml`), "utf8");
+
+const workflow = await readWorkflow("ci");
+const afterMerge = await readWorkflow("after-merge");
 
 type Step = {
   program?: string | undefined;
@@ -55,8 +60,8 @@ async function readScript(script: string) {
   };
 }
 
-function find(pattern: RegExp): string {
-  const [, found] = pattern.exec(workflow) ?? [];
+function find(pattern: RegExp, text = workflow): string {
+  const [, found] = pattern.exec(text) ?? [];
 
   if (found === undefined) {
     throw new Error(`the workflow has no ${pattern}`);
@@ -65,7 +70,8 @@ function find(pattern: RegExp): string {
   return found;
 }
 
-const jobs = find(/^ {2}checks:\n {4}strategy:\n.*\n.*\n {8}part: \[(.+)\]$/mu).split(", ");
+const list = /^ {2}checks:\n {4}strategy:\n.*\n.*\n {8}part: \[(.+)\]$/mu;
+const jobs = [...find(list).split(", "), "tools"];
 const whole = await readScript("verify");
 const parts = await Promise.all(jobs.map((job) => readScript(`verify:${job}`)));
 
@@ -88,7 +94,12 @@ const filesOfAll = async (folder: string): Promise<Array<string>> => {
 };
 
 test("the jobs together do all that `pnpm verify` does", () => {
-  expect(find(/^ {8}run: pnpm run "verify:(.+)"$/mu)).toBe("$PART");
+  expect(find(list, afterMerge)).toBe("tools, breaks");
+
+  for (const each of [workflow, afterMerge]) {
+    expect(find(/^ {8}run: pnpm run "verify:(.+)"$/mu, each)).toBe("$PART");
+  }
+
   expect([...new Set(parts.flatMap(({ others }) => others))].toSorted()).toEqual(
     whole.others.toSorted(),
   );
@@ -104,6 +115,13 @@ test("a test in a new folder runs in exactly one job", async () => {
 
   const files = [
     "blood-lint/a.test.ts",
+    "lab/a.test.ts",
+    "lab/bench/test/a.test.ts",
+    "lab/guard/test/a.test.ts",
+    "lab/new/test/a.test.ts",
+    "lab/test/a.test.ts",
+    "lab/test/new/a.test.ts",
+    "labs/a.test.ts",
     "model/a.test.ts",
     "model/new/deep/a.test.ts",
     "models/a.test.ts",
@@ -113,6 +131,8 @@ test("a test in a new folder runs in exactly one job", async () => {
     "tools/blood-lint/new/a.test.ts",
     "tools/blood-lints/a.test.ts",
     "tools/new/a.test.ts",
+    "tools/pack/test/a.test.ts",
+    "tools/test/a.test.ts",
     "top.test.ts",
   ];
 

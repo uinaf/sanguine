@@ -103,6 +103,10 @@ function Loading({ open }: { readonly open: Opened }): ReactNode {
     return say("This page is too old for its server. Load it again.");
   }
 
+  if (why === "too_many_people") {
+    return say("Too many people are on this canvas. It opens as soon as somebody leaves.");
+  }
+
   return say(
     isLate && why === "offline"
       ? "No connection. The canvas opens as soon as there is one."

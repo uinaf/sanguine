@@ -303,6 +303,34 @@ test("only one file, which starts the app of a user, may start a program", async
   ]);
 });
 
+test("only the checker may start a thread, and the file of that thread is followed", async () => {
+  const at = "packages/checker";
+  const name = "@sanguine.build/checker";
+  const thread = `${at}/src/thread.ts`;
+  const worker = `${at}/src/worker.ts`;
+  const threads = 'import "node:worker_threads";';
+  const starts = `${threads} import.meta.resolve("${name}/worker");`;
+  const exports = { ".": "./src/thread.ts", "./worker": "./src/worker.ts" };
+
+  const good = {
+    ...workspace,
+    [`${at}/package.json`]: manifestOf(name, { exports }),
+    ...{ [thread]: starts, [worker]: threads },
+  };
+
+  const { reached, problems } = await follow(good);
+
+  assert.deepEqual(problems, []);
+  assert.ok(reached.has(worker));
+  assert.deepEqual((await follow({ ...good, [worker]: `import "../../../${READER}";` })).problems, [
+    `${at}/package.json > ${worker} > ${READER}: never ships`,
+  ]);
+  assert.deepEqual((await follow({ ...workspace, [INDEX]: starts })).problems, [
+    `${HIDDEN} node:worker_threads loads code by name`,
+    `${HIDDEN} ${name}/worker is no dependency of its package`,
+  ]);
+});
+
 describe("the core links to its built file", () => {
   const link = "packages/core/core.wasm";
   const built = "blood/dist/core.wasm";

@@ -118,9 +118,14 @@ const coreFailures = 5;
 
 const goesByItself = ({ task }: Edit): boolean => task.request?.kind.case === "endRun";
 
+const isSameRequest = (other: Edit, edit: Edit): boolean =>
+  other !== edit &&
+  other.number !== undefined &&
+  sayTask({ ...other.task, run: 0 }) === sayTask({ ...edit.task, run: 0 });
+
 export function watchPeople(stage: Stage, books: Books, devices: Devices): People {
   const { fail, saw } = stage;
-  const { edits, entries, canvases, editsOf, placeOf, who, floorOf } = books;
+  const { edits, entries, canvases, editsOf, placeOf, donePlacesOf, who, floorOf } = books;
   const { isUsed, saidOf, twinsOf } = devices;
   const pages = new Map<number, Page>();
 
@@ -151,12 +156,20 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     return next;
   };
 
+  const isDone = (edit: Edit, { state, position }: Said): boolean =>
+    state === "saved" &&
+    (position === undefined
+      ? donePlacesOf(edit).length > 0
+      : donePlacesOf(edit).includes(position));
+
   function hearSaved(page: Page, edit: Edit, said: Said): void {
     const place = placeOf(edit);
 
     page.saved.add(edit);
 
-    if (place === undefined) {
+    if (place === undefined && isDone(edit, said)) {
+      saw("done by somebody else");
+    } else if (place === undefined) {
       const other = entries.findIndex(
         ({ entry }) => entry.clientId === edit.client && entry.number === edit.number,
       );
@@ -220,6 +233,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   function isKeptAs(page: Page, edit: Edit, said: Said): boolean {
     const now = saidOf(edit.tab, edit);
 
+    if (now === undefined && isDone(edit, said)) {
+      return true;
+    }
+
     if (now === undefined) {
       return said.state === "keeping" || edit.isKnownSaved;
     }
@@ -236,7 +253,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   }
 
   function hear(page: Page, edit: Edit, said: Said): void {
-    const isNotTaken = edit.state === "not taken";
+    const isNotTaken = edit.state === "not taken" && !isDone(edit, said);
 
     saw(`edit ${said.reason === "not kept" ? "not kept" : said.state}`);
 
@@ -293,6 +310,11 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         (other.state === "asking" || other.state === "not taken" || isReplaced(all, other)),
     );
 
+  const isJoined = (all: ReadonlyArray<Edit>, edit: Edit): boolean =>
+    edit.task.request !== undefined &&
+    edit.number === undefined &&
+    (donePlacesOf(edit).length > 0 || all.some((other) => isSameRequest(other, edit)));
+
   function isAway(page: Page, all: ReadonlyArray<Edit>, edit: Edit, hasMore: boolean): boolean {
     const where = devices.of(edit.tab).held.get(edit)?.tab;
 
@@ -300,6 +322,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       edit.state === "gone" ||
       edit.choice !== undefined ||
       (edit.state === "saved" && !page.saved.has(edit)) ||
+      (edit.state === "asking" && isJoined(all, edit)) ||
       (hasMore && where !== undefined && where !== page.own) ||
       isReplaced(all, edit)
     );
@@ -341,6 +364,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       const edit = isNew
         ? (fresh.find((each) => each === page.listed.get(item.key)) ?? fresh[0])
         : (free.find((each) => each.number !== undefined && keyInList(each) === item.key) ??
+          free.find((each) => each === page.listed.get(item.key)) ??
           free.find((each) => each.number === undefined && each.state === "asking"));
 
       if (edit === undefined) {
@@ -365,6 +389,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       const isKnown = before !== undefined && (page.told.has(edit) || isEnd(before));
 
       if (item === undefined) {
+        if (edit.state === "asking" && isKnown && isJoined(all, edit)) {
+          edit.state = "gone";
+        }
+
         if (!isAway(page, all, edit, hasMore)) {
           fail(
             "the page forgot an edit",
@@ -399,7 +427,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         !(
           isProblem(before) &&
           said.state === "saved" &&
-          (edit.isRestored || before.state === "unknown")
+          (edit.isRestored || before.state === "unknown" || isDone(edit, said))
         ) &&
         (isEnd(before) || stepOf(said) < stepOf(before))
       ) {
@@ -721,7 +749,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         if (edit.number === undefined) {
           edit.state = "gone";
         } else if (edit.state === "asking" || edit.state === "waiting") {
-          edit.state = held.has(edit) || placeOf(edit) === undefined ? "waiting" : "saved";
+          edit.state =
+            held.has(edit) || (placeOf(edit) === undefined && donePlacesOf(edit).length === 0)
+              ? "waiting"
+              : "saved";
         } else if (hasLeft && edit.state !== "gone") {
           edit.state = "saved";
         }
@@ -731,6 +762,32 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       const edit = edits.get(id);
 
       if (edit === undefined) {
+        return;
+      }
+
+      const all = editsOf(edit.tab);
+
+      if (edit.number === undefined && isJoined(all, edit)) {
+        const { listed } = pageOf(edit.tab);
+
+        const hasJoined = all.some(
+          (other) => isSameRequest(other, edit) && keyInList(other) === key,
+        );
+
+        if (!hasJoined && donePlacesOf(edit).length === 0) {
+          fail(
+            "the device lost an edit",
+            `the page took ${who(edit)} as ${key}, and no edit with that name asks for it`,
+            about(edit),
+          );
+        }
+
+        saw("a second click on a run");
+
+        if (hasJoined && edit.state === "asking" && ![...listed.values()].includes(edit)) {
+          edit.state = "gone";
+        }
+
         return;
       }
 
@@ -914,6 +971,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         if (edit !== undefined && item.state === "saved" && item.position === undefined) {
           fail("never ended", `${who(edit)} is saved, and its entry never came`, about(edit));
         }
+      }
+
+      if (picture?.connection === "live" && picture.mayUndo !== "yes") {
+        fail("never ended", `${nameOf(tab)} still cannot undo: ${picture.mayUndo}`, { tab });
       }
 
       if (picture?.hasMore === true) {

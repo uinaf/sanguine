@@ -555,6 +555,43 @@ export const fixed: ReadonlyArray<Fixed> = [
       edit(6000, "Bo", 2, "move", 3),
     ]),
   },
+  {
+    name: "a saved edit of a closed tab stays away once the person has seen it",
+    rule: "E4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "close", at: 1011, tab: 1, lasts: 100, crashes: true, forGood: true },
+      { do: "device", at: 1012, tab: 1, ms: 1000, lasts: 9000 },
+      { do: "decide", at: 6500, tab: 1, how: "see", item: 0, id: 0 },
+    ]),
+  },
+  {
+    name: "a page whose device is full hears of each change of its list",
+    rule: "E4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "full", at: 3000, tab: 1, times: 2, stays: false },
+      { do: "decide", at: 4000, tab: 1, how: "send", item: 0, id: 2 },
+      { do: "decide", at: 5000, tab: 1, how: "drop", item: 0, id: 0 },
+    ]),
+  },
+  {
+    name: "a page whose device stays full is live after a refusal",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "full", at: 1016, tab: 1, times: 1, stays: true },
+    ]),
+  },
+  {
+    name: "a page whose device stays full is live with an edit that it has not sent",
+    rule: "E9",
+    story: calm(1, 1, [
+      { do: "cut", at: 900, tab: 1, how: "clean" },
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "full", at: 1008, tab: 1, times: 1, stays: true },
+    ]),
+  },
 ];
 
 export type Known = Fixed & {
@@ -565,53 +602,6 @@ export type Known = Fixed & {
 
 /** These break a rule that is not built yet, or show a bug that is not fixed yet. */
 export const known: ReadonlyArray<Known> = [
-  {
-    name: "a page whose device stays full is never live after a refusal",
-    rule: "E9",
-    issues: "#53",
-    story: calm(1, 1, [
-      edit(1000, "Ann", 1, "move", 1),
-      { do: "full", at: 1016, tab: 1, times: 1, stays: true },
-    ]),
-    seen: ["never live again: Ann is offline"],
-  },
-  {
-    name: "a page whose device stays full is never live with an edit that it has not sent",
-    rule: "E9",
-    issues: "#53",
-    story: calm(1, 1, [
-      { do: "cut", at: 900, tab: 1, how: "clean" },
-      edit(1000, "Ann", 1, "create", 1),
-      { do: "full", at: 1008, tab: 1, times: 1, stays: true },
-    ]),
-    seen: ["never live again: Ann is offline"],
-  },
-  {
-    name: "a saved edit of a closed tab comes back after the person saw it",
-    rule: "E4",
-    issues: "#53",
-    story: calm(1, 1, [
-      edit(1000, "Ann", 1, "create", 1),
-      { do: "close", at: 1011, tab: 1, lasts: 100, crashes: true, forGood: true },
-      { do: "device", at: 1012, tab: 1, ms: 1000, lasts: 9000 },
-      { do: "decide", at: 6500, tab: 1, how: "see", item: 0, id: 0 },
-    ]),
-    seen: [
-      "a choice was lost: the person has settled edit 1 of Ann, and the list has it as saved at 1",
-    ],
-  },
-  {
-    name: "nobody hears that an item left the list when the device is full",
-    rule: "E4",
-    issues: "#53",
-    story: calm(1, 1, [
-      edit(1000, "Ann", 1, "move", 1),
-      { do: "full", at: 3000, tab: 1, times: 2, stays: false },
-      { do: "decide", at: 4000, tab: 1, how: "send", item: 0, id: 2 },
-      { do: "decide", at: 5000, tab: 1, how: "drop", item: 0, id: 0 },
-    ]),
-    seen: ["a change was not announced: Ann still looks at an older picture"],
-  },
   {
     name: "a server that lost its canvas turns away a page that is ahead of it",
     rule: "E9, O2",

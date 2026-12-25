@@ -1,10 +1,9 @@
-import { complain } from "@sanguine.build/server/inside";
 import pg from "pg";
 
 const connectionString = process.env["DATABASE_URL"];
 
 if (!connectionString) {
-  complain(
+  console.error(
     "DATABASE_URL is not set. Name your database, for example: DATABASE_URL=postgres://localhost/plan npm run postgres",
   );
   process.exit(1);

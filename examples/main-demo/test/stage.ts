@@ -15,14 +15,21 @@ export type Tab = {
   readonly status: () => Promise<string>;
   readonly button: (name: string) => Promise<"on" | "off">;
   readonly clicks: (name: string) => Promise<void>;
+  /** What the console of the browser has as an error. */
+  readonly errors: () => string;
+  /** The files with a canvas that the page has loaded. */
+  readonly plans: () => string;
   readonly sets: (title: string, week: number) => Promise<void>;
   /** The line of the newest run without times, and the buttons beside it. */
   readonly run: () => Promise<string>;
   /** What the undo of the newest run left alone. */
   readonly kept: () => Promise<string>;
+  /** What the page says is not saved, with its buttons. */
+  readonly unsaved: () => Promise<string>;
   /** Only this tab loses its connection, and gets none until `connects`. */
   readonly disconnects: () => Promise<void>;
   readonly connects: () => void;
+  readonly closes: () => Promise<void>;
   /** The server hears this tab, and its answers get lost until the next connection. */
   readonly goesDeaf: () => void;
   /** How often the page was loaded. */
@@ -33,10 +40,19 @@ export type Stage = {
   readonly log: () => Promise<Log>;
   /** What the agent prints when its run was undone under its hands. */
   readonly cutOff: string;
+  /** The file with the canvas of this SDK. */
+  readonly plan: string;
+  /**
+   * An insert can be so slow that the agent surely sends a change while a stop or an undo is being
+   * stored. SQLite stores in the thread of the agent, so there it only sometimes comes so late.
+   */
+  readonly isSurelyLate: boolean;
   /** What the server has printed since its last start. */
   readonly printed: () => string;
   readonly ann: Tab;
   readonly other: Tab;
+  /** One more tab. */
+  readonly open: () => Promise<Tab>;
   readonly kill: () => Promise<void>;
   readonly start: () => Promise<void>;
   /** The insert of this entry takes long from the next start on. Only for a killed server. */
@@ -59,12 +75,14 @@ export async function lookFor(read: () => Promise<string>, wanted: string): Prom
   return seen;
 }
 
-async function tabOf(page: Page): Promise<Tab> {
+export async function tabOf(page: Page): Promise<Tab> {
   const sockets = new Set<WebSocketRoute>();
   const newest = page.locator(".runs > li").first();
   const deaf = new Set<WebSocketRoute>();
   let isCut = false;
   let loads = 0;
+  const errors: Array<string> = [];
+  const plans = new Set<string>();
 
   await page.routeWebSocket(/.*/u, async (socket) => {
     if (isCut) {
@@ -81,13 +99,30 @@ async function tabOf(page: Page): Promise<Tab> {
     }
   });
 
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+
+    if (pathname.endsWith("/plan.ts")) {
+      plans.add(pathname);
+    }
+  });
+  page.on("pageerror", ({ message }) => errors.push(message));
+  page.on("console", (line) => {
+    if (line.type() === "error") {
+      errors.push(line.text());
+    }
+  });
   page.setDefaultTimeout(deadlineMs);
   page.on("load", () => {
     loads += 1;
   });
 
+  const buttonOf = (name: string) => page.getByRole("button", { name }).first();
+
   return {
     loads: () => loads,
+    errors: () => errors.join(" | "),
+    plans: () => [...plans].join(" and "),
     weeks: async () =>
       Object.fromEntries(
         await page
@@ -100,13 +135,14 @@ async function tabOf(page: Page): Promise<Tab> {
           ),
       ),
     status: async () => (await page.locator("header [role=status]").textContent()) ?? "",
-    button: async (name) => ((await page.getByRole("button", { name }).isEnabled()) ? "on" : "off"),
+    button: async (name) => ((await buttonOf(name).isEnabled()) ? "on" : "off"),
     run: async () => {
       const [words = "", ...buttons] = await newest.locator("> span, > button").allTextContents();
 
       return [words.replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, ""), ...buttons].join(" | ");
     },
     kept: async () => (await newest.locator("li").allTextContents()).toSorted().join(" | "),
+    unsaved: async () => (await page.locator(".unsaved").allTextContents()).join(" | "),
     disconnects: async () => {
       isCut = true;
       await Promise.all([...sockets].map((socket) => socket.close()));
@@ -115,12 +151,13 @@ async function tabOf(page: Page): Promise<Tab> {
     connects: () => {
       isCut = false;
     },
+    closes: () => page.close(),
     goesDeaf: () => {
       for (const socket of sockets) {
         deaf.add(socket);
       }
     },
-    clicks: (name) => page.getByRole("button", { name }).first().click(),
+    clicks: (name) => buttonOf(name).click(),
     sets: async (title, week) => {
       await page.getByLabel(`Week of ${title}`, { exact: true }).selectOption(String(week));
     },
@@ -129,7 +166,8 @@ async function tabOf(page: Page): Promise<Tab> {
 
 /** The demo in two real tabs of one browser, with a real server and a real database. */
 export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
-  const { program, settings, readLog, settle, slowDown, speedUp, isInside } = await openPlace();
+  const { program, settings, readLog, settle, slowDown, speedUp, isInside, canLandLate } =
+    await openPlace();
 
   const app = await startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), {
     env: settings,
@@ -159,8 +197,10 @@ export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
 
       return readLog(app.folder);
     },
-    cutOff: sdk.cutOff,
+    ...{ cutOff: sdk.cutOff, plan: sdk.plan },
+    isSurelyLate: canLandLate,
     printed: app.output,
+    open,
     ann: await open(),
     other: await open(),
     ...{ kill: app.kill, start: app.start },
