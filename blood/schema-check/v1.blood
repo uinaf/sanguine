@@ -435,6 +435,13 @@ priv fn describe_drag_preview(m: schema.v1.DragPreview, mut out: std.bytes.Bytes
     out.push_str("}")
 }
 
+priv fn describe_ping(m: schema.v1.Ping, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
 priv fn describe_client_message(m: schema.v1.ClientMessage, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("oldest_open_edit=")
@@ -454,6 +461,10 @@ priv fn describe_client_message(m: schema.v1.ClientMessage, mut out: std.bytes.B
         .Drag(value) => {
             out.push_str("drag:")
             describe_drag_preview(value, mut out)
+        }
+        .Ping(value) => {
+            out.push_str("ping:")
+            describe_ping(value, mut out)
         }
         .Unknown => out.push_str("?")
     }
@@ -513,6 +524,13 @@ priv fn describe_reconnect(m: schema.v1.Reconnect, mut out: std.bytes.Bytes) {
     out.push_str("}")
 }
 
+priv fn describe_pong(m: schema.v1.Pong, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
 priv fn describe_compressed(m: schema.v1.Compressed, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("size=")
@@ -555,6 +573,10 @@ priv fn describe_server_message(m: schema.v1.ServerMessage, mut out: std.bytes.B
         .Compressed(value) => {
             out.push_str("compressed:")
             describe_compressed(value, mut out)
+        }
+        .Pong(value) => {
+            out.push_str("pong:")
+            describe_pong(value, mut out)
         }
         .Unknown => out.push_str("?")
     }
@@ -1217,6 +1239,11 @@ priv fn take_drag_preview(data: [u8], mut at: u64) -> schema.v1.DragPreview {
     schema.v1.DragPreview { object_id: move object_id_, fields: move fields_, unknown: move unknown_ }
 }
 
+priv fn take_ping(data: [u8], mut at: u64) -> schema.v1.Ping {
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Ping { unknown: move unknown_ }
+}
+
 priv fn take_client_message(data: [u8], mut at: u64) -> schema.v1.ClientMessage {
     let oldest_open_edit_ = schemacheck.take_u64(data, mut at)
     let kind_: schema.v1.ClientMessageKind = .Unknown
@@ -1232,6 +1259,10 @@ priv fn take_client_message(data: [u8], mut at: u64) -> schema.v1.ClientMessage 
     if which_kind == 3 {
         let value = take_drag_preview(data, mut at)
         kind_ = .Drag(move value)
+    }
+    if which_kind == 4 {
+        let value = take_ping(data, mut at)
+        kind_ = .Ping(move value)
     }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: move unknown_ }
@@ -1258,6 +1289,11 @@ priv fn take_reconnect(data: [u8], mut at: u64) -> schema.v1.Reconnect {
     let reason_ = schema.v1.ReconnectReason.from_number(schemacheck.take_u32(data, mut at))
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.Reconnect { reason: move reason_, unknown: move unknown_ }
+}
+
+priv fn take_pong(data: [u8], mut at: u64) -> schema.v1.Pong {
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Pong { unknown: move unknown_ }
 }
 
 priv fn take_compressed(data: [u8], mut at: u64) -> schema.v1.Compressed {
@@ -1293,6 +1329,10 @@ priv fn take_server_message(data: [u8], mut at: u64) -> schema.v1.ServerMessage 
     if which_kind == 6 {
         let value = take_compressed(data, mut at)
         kind_ = .Compressed(move value)
+    }
+    if which_kind == 7 {
+        let value = take_pong(data, mut at)
+        kind_ = .Pong(move value)
     }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.ServerMessage { kind: move kind_, unknown: move unknown_ }
@@ -1712,30 +1752,32 @@ pub fn size_of(message: u32) -> u64 {
         20 => std.mem.size_of<schema.v1.Answer>(),
         21 => std.mem.size_of<schema.v1.Hello>(),
         22 => std.mem.size_of<schema.v1.DragPreview>(),
-        23 => std.mem.size_of<schema.v1.ClientMessage>(),
-        24 => std.mem.size_of<schema.v1.Welcome>(),
-        25 => std.mem.size_of<schema.v1.PeerDrag>(),
-        26 => std.mem.size_of<schema.v1.Reconnect>(),
-        27 => std.mem.size_of<schema.v1.Compressed>(),
-        28 => std.mem.size_of<schema.v1.ServerMessage>(),
-        29 => std.mem.size_of<schema.v1.Proposal>(),
-        30 => std.mem.size_of<schema.v1.Decide>(),
-        31 => std.mem.size_of<schema.v1.Stored>(),
-        32 => std.mem.size_of<schema.v1.Dropped>(),
-        33 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
-        34 => std.mem.size_of<schema.v1.Read>(),
-        35 => std.mem.size_of<schema.v1.ReadChanges>(),
-        36 => std.mem.size_of<schema.v1.CoreInput>(),
-        37 => std.mem.size_of<schema.v1.Done>(),
-        38 => std.mem.size_of<schema.v1.Batch>(),
-        39 => std.mem.size_of<schema.v1.Released>(),
-        40 => std.mem.size_of<schema.v1.Known>(),
-        41 => std.mem.size_of<schema.v1.SettledNumber>(),
-        42 => std.mem.size_of<schema.v1.ClientRecord>(),
-        43 => std.mem.size_of<schema.v1.View>(),
-        44 => std.mem.size_of<schema.v1.Shown>(),
-        45 => std.mem.size_of<schema.v1.Changes>(),
-        46 => std.mem.size_of<schema.v1.CoreOutput>(),
+        23 => std.mem.size_of<schema.v1.Ping>(),
+        24 => std.mem.size_of<schema.v1.ClientMessage>(),
+        25 => std.mem.size_of<schema.v1.Welcome>(),
+        26 => std.mem.size_of<schema.v1.PeerDrag>(),
+        27 => std.mem.size_of<schema.v1.Reconnect>(),
+        28 => std.mem.size_of<schema.v1.Pong>(),
+        29 => std.mem.size_of<schema.v1.Compressed>(),
+        30 => std.mem.size_of<schema.v1.ServerMessage>(),
+        31 => std.mem.size_of<schema.v1.Proposal>(),
+        32 => std.mem.size_of<schema.v1.Decide>(),
+        33 => std.mem.size_of<schema.v1.Stored>(),
+        34 => std.mem.size_of<schema.v1.Dropped>(),
+        35 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
+        36 => std.mem.size_of<schema.v1.Read>(),
+        37 => std.mem.size_of<schema.v1.ReadChanges>(),
+        38 => std.mem.size_of<schema.v1.CoreInput>(),
+        39 => std.mem.size_of<schema.v1.Done>(),
+        40 => std.mem.size_of<schema.v1.Batch>(),
+        41 => std.mem.size_of<schema.v1.Released>(),
+        42 => std.mem.size_of<schema.v1.Known>(),
+        43 => std.mem.size_of<schema.v1.SettledNumber>(),
+        44 => std.mem.size_of<schema.v1.ClientRecord>(),
+        45 => std.mem.size_of<schema.v1.View>(),
+        46 => std.mem.size_of<schema.v1.Shown>(),
+        47 => std.mem.size_of<schema.v1.Changes>(),
+        48 => std.mem.size_of<schema.v1.CoreOutput>(),
         _ => 0,
     }
 }

@@ -5,7 +5,7 @@ import { type Change, decodeEntry, encodeEditContent, type Entry } from "@sangui
 
 import { type Canvas, decide, empty, marksOf, say, sayEntry } from "./canvas.ts";
 import type { Stage } from "./stage.ts";
-import { nameOf, poison } from "./story.ts";
+import { authorOf, nameOf, poison } from "./story.ts";
 
 type State = "asking" | "not taken" | "waiting" | "saved" | "refused" | "unknown" | "left" | "gone";
 
@@ -18,6 +18,7 @@ export type Said = {
 export type Edit = {
   readonly id: number;
   readonly tab: number;
+  readonly author: string;
   readonly changes: ReadonlyArray<Change>;
   readonly digest: string;
   state: State;
@@ -90,22 +91,23 @@ const sayDigest = (digest: string): string => digest.slice(0, 8);
 
 /** `read` gives what is stored after a position. */
 export function openBooks(
-  { fail }: Stage,
+  { story, fail, saw }: Stage,
   read: (after: number) => ReadonlyArray<Uint8Array>,
 ): Books {
   const edits = new Map<number, Edit>();
   const entries: Array<{ entry: Entry; bytes: Uint8Array }> = [];
   const canvases: Array<Canvas> = [empty];
   const places = new Map<number, number>();
+  const devices = new Map<string, Set<number>>();
   const numbers = new Map<string, { position: number; digest: string }>();
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
 
   function check(edit: Edit, entry: Entry, position: number): void {
-    const { tab, id } = edit;
+    const { tab, id, author } = edit;
     const about = { tab, about: `edit ${id}` };
     const before = canvases[position - 1] ?? empty;
     const first = places.get(id);
-    const decision = decide(before, nameOf(tab), edit.changes);
+    const decision = decide(before, author, edit.changes);
 
     if (first !== undefined) {
       fail("stored twice", `${who(edit)} is entry ${first} and entry ${position}`, about);
@@ -129,7 +131,7 @@ export function openBooks(
       );
     }
 
-    if (say(edit.changes) !== say(entry.changes) || entry.author.id !== nameOf(tab)) {
+    if (say(edit.changes) !== say(entry.changes) || entry.author.id !== author) {
       fail(
         "stored something else",
         `${who(edit)} is stored as "${say(entry.changes)}" by ${entry.author.id}`,
@@ -159,6 +161,11 @@ export function openBooks(
 
     canvases.push(decision.ok ? decision.canvas : before);
     places.set(id, first ?? position);
+    devices.set(author, (devices.get(author) ?? new Set()).add(tab));
+
+    if ((devices.get(author)?.size ?? 0) > 1) {
+      saw("author stored from two devices");
+    }
   }
 
   return {
@@ -167,7 +174,15 @@ export function openBooks(
       const own = structuredClone(changes);
 
       edits.set(id, {
-        ...{ id, tab, changes: own, digest: digestOf(own), state: "asking", client: "" },
+        ...{
+          id,
+          tab,
+          author: authorOf(story, tab),
+          changes: own,
+          digest: digestOf(own),
+          state: "asking",
+          client: "",
+        },
         ...{ number: undefined, wasSent: false, wasLeft: false, isRestored: false },
         drops: 0,
         ...{ isForgotten: false, isKnownSaved: false },
