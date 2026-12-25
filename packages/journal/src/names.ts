@@ -1,5 +1,5 @@
 import { mostOwners, nameBytes } from "./budget.ts";
-import type { ClaimingJournal, Snapshots } from "./journal.ts";
+import type { ClaimingJournal, ClientIds, ClientOwner, Snapshots } from "./journal.ts";
 
 const encoder = new TextEncoder();
 
@@ -93,6 +93,29 @@ export function checkNames(journal: ClaimingJournal): ClaimingJournal {
 
       return journal.giveBack(owner);
     },
+  };
+}
+
+type Ids = {
+  remember: (canvas: string, client: string, author: string, person: string) => Promise<void>;
+  knows: (canvas: string, client: string, author: string, person: string) => Promise<boolean>;
+};
+
+function partsOf({ id, agent }: ClientOwner): readonly [author: string, person: string] {
+  if (id === "" || agent?.personId === "") {
+    throw new Error("a client id belongs to somebody with a name, and this one is empty");
+  }
+
+  return [requireName(id), requireName(agent?.personId ?? "")];
+}
+
+/** A client may say any id, so one that no database can keep is only unknown. */
+export function withClientNames({ remember, knows }: Ids): ClientIds {
+  return {
+    remember: async (canvas, client, owner) =>
+      remember(requireName(canvas), requireName(client), ...partsOf(owner)),
+    knows: async (canvas, client, owner) =>
+      isName(client) && knows(requireName(canvas), client, ...partsOf(owner)),
   };
 }
 

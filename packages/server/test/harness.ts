@@ -207,17 +207,28 @@ export async function comeIn(asking: Asking): Promise<string> {
   return promise;
 }
 
-function newTab(port: number, canvas: string): Tab {
+/** What a browser keeps for one port. `left` has the records of the people before. */
+export function newDevice() {
+  const left: Array<Kept> = [];
   let kept: Kept | undefined;
 
   return {
-    openCore: () => openCore(module),
-    device: {
-      load: async () => kept,
-      keep: async (next) => {
-        kept = next;
-      },
+    left,
+    load: async () => kept,
+    keep: async (next: Kept) => {
+      kept = next;
     },
+    startAnew: async () => {
+      left.push(...(kept === undefined ? [] : [kept]));
+      kept = undefined;
+    },
+  };
+}
+
+function newTab(port: number, canvas: string, device: ReturnType<typeof newDevice>): Tab {
+  return {
+    openCore: () => openCore(module),
+    device,
     clock: {
       sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
     },
@@ -255,13 +266,42 @@ function newTab(port: number, canvas: string): Tab {
   };
 }
 
-export async function openTab(port: number, canvas = "plan") {
-  const client = await openClient(newTab(port, canvas), () => {});
+type Page = Awaited<ReturnType<typeof openClient>>;
+
+export async function openTab(port: number, canvas = "plan", device = newDevice()) {
+  const client = await openClient(newTab(port, canvas, device), () => {});
 
   onTestFinished(() => client.close());
 
   return client;
 }
+
+export const titles = (tab: Page): Array<string> =>
+  [...tab.picture().objects.values()].flatMap(({ fields }) =>
+    fields.flatMap(({ name, value: { kind } }) =>
+      name === "title" && kind.case === "text" ? [kind.value] : [],
+    ),
+  );
+
+const text = (value: string) => ({ kind: { case: "text", value } }) as const;
+
+export const addTask = async (tab: Page, id: string): Promise<void> => {
+  await tab.add({
+    kind: "changes",
+    changes: [
+      {
+        seenUpTo: 0,
+        kind: {
+          case: "create",
+          value: { objectId: id, type: "task", fields: [{ name: "title", value: text(id) }] },
+        },
+      },
+    ],
+  });
+};
+
+export const isSaved = (tab: Page): boolean =>
+  tab.picture().list.every(({ state }) => state === "saved");
 
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
 export function newAgentTabs() {
