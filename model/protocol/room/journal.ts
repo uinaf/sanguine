@@ -1,6 +1,6 @@
 import type { Step } from "../search.ts";
 import { answer, slip, spend, stepDown, withJournal, withServer, withStory } from "./change.ts";
-import { giveUpBatch, takeBack } from "./servers.ts";
+import { giveUpBatch, refuseBatch, takeBack } from "./servers.ts";
 import { authorOf, batchOf, waiterOf } from "./state.ts";
 import type { Journal, Request, Rules, ServerName, State, UpServer } from "./state.ts";
 
@@ -204,6 +204,10 @@ const hearFailed = (rules: Rules, state: State, name: ServerName): State => {
   const attempts = open.attempts - 1;
 
   return attempts === 0 || !rules.has("every attempt must fail before a refusal")
-    ? withServer(answer(state, server, open.entries, "refused"), name, giveUpBatch(server))
+    ? withServer(
+        answer(state, server, open.entries, "refused"),
+        name,
+        refuseBatch(server, open.entries),
+      )
     : withServer(state, name, { ...server, open: { ...open, attempts } });
 };

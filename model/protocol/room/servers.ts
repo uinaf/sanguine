@@ -143,6 +143,11 @@ export const requestOf = (server: UpServer, entries: ReadonlyArray<Entry>) => ({
 });
 
 /** Settles nothing. The next batch on the same head is another decision. */
+export const refuseBatch = (server: UpServer, entries: ReadonlyArray<Entry>): UpServer => ({
+  ...giveUpBatch(server),
+  refused: [...server.refused, ...entries.filter((entry) => authorOf(entry))].toSorted(),
+});
+
 export const giveUpBatch = (server: UpServer): UpServer => ({
   ...server,
   open: null,
@@ -183,7 +188,11 @@ const sendsAgain = (rules: Rules, state: State, name: ServerName, server: UpServ
   if (!open.isSentAgain && !rules.has("a timeout is unknown")) {
     steps.push({
       name: `${name} takes the timeout as a refusal`,
-      next: withServer(answer(state, server, open.entries, "refused"), name, giveUpBatch(server)),
+      next: withServer(
+        answer(state, server, open.entries, "refused"),
+        name,
+        refuseBatch(server, open.entries),
+      ),
     });
   } else if (!open.isSentAgain && !rules.has("one batch is open at a time")) {
     steps.push({
@@ -282,11 +291,18 @@ const answersAgain = (rules: Rules, state: State, name: ServerName, server: UpSe
     const waiting = unanswered(rules, state, server, person);
     const stored = waiting.filter((entry) => server.known.includes(entry));
 
-    const passed = waiting.filter(
-      (entry) => !server.known.includes(entry) && numberOf(entry) < highestOf(server.known, person),
+    const refused = waiting.filter(
+      (entry) => rules.has("the server remembers its refusals") && server.refused.includes(entry),
     );
 
-    if (stored.length + passed.length === 0) {
+    const passed = waiting.filter(
+      (entry) =>
+        !server.known.includes(entry) &&
+        !refused.includes(entry) &&
+        numberOf(entry) < highestOf(server.known, person),
+    );
+
+    if (stored.length + refused.length + passed.length === 0) {
       return [];
     }
 
@@ -296,7 +312,7 @@ const answersAgain = (rules: Rules, state: State, name: ServerName, server: UpSe
       {
         name: `${name} answers ${person} again`,
         next: answer(
-          answer(state, server, stored, "saved"),
+          answer(answer(state, server, stored, "saved"), server, refused, "refused"),
           server,
           passed,
           isExact ? "refused" : "saved",
@@ -408,6 +424,10 @@ const decide = (
     next = answer(next, server, entries, "saved");
   }
 
+  if (entries.some((entry) => server.refused.includes(entry))) {
+    next = slip(next, "a server changes its answer");
+  }
+
   return !rules.has("a cutoff returns only when stored") && entries.includes(cutoffEntry)
     ? withStory(next, { cutoff: { tag: "returned", head: journal.log.length } })
     : next;
@@ -430,6 +450,7 @@ const refuses = (rules: Rules, state: State, name: ServerName, server: UpServer)
     const next = withServer(spend(state, "refusal"), name, {
       ...server,
       nextNumber: { ...server.nextNumber, [person]: number + 1 },
+      refused: [...server.refused, entry].toSorted(),
     });
 
     return [{ name: `${name} refuses ${entry}`, next: answer(next, server, [entry], "refused") }];

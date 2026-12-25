@@ -83,7 +83,13 @@ const allGuards: ReadonlyArray<Case> = [
     { budget: { ...oneOfEach, refusal: 1 } },
     [238_739, 814_652],
   ),
-  holds("two edits of one person", twoEdits, [144_860, 496_396]),
+  holds(
+    "a lost connection and a refusal",
+    { budget: { ...quiet, takeover: 1, lostAnswer: 1, drop: 1, refusal: 1 } },
+    [42_972, 133_702],
+    { mustEnd: true },
+  ),
+  holds("two edits of one person", twoEdits, [146_348, 501_784]),
   holds(
     "the journal fails twice",
     { budget: { ...oneOfEach, failure: 2 } },
@@ -238,7 +244,16 @@ const withoutGuards: ReadonlyArray<Case> = [
     ["a new owner claims before it reads", "the journal checks the head"],
     { budget: crashAndTakeover },
   ),
-  breaks("the server hears old connections", ["the server ignores old connections"], withRefusal),
+  breaks("a server forgets its refusals", ["the server remembers its refusals"], {
+    edits: { Ann: 1, Bo: 0 },
+    budget: { ...quiet, drop: 1, refusal: 1 },
+  }),
+  breaks(
+    "the server hears old connections",
+    ["the server ignores old connections"],
+    withRefusal,
+    seenByPeople,
+  ),
   breaks("the client hears old connections", ["the client ignores old connections"], withRefusal),
   breaks(
     "any order and only the highest number",

@@ -180,7 +180,22 @@ export const forget = (state: State, rules: Rules): State => {
     }
   }
 
+  for (const name of serverNames) {
+    const server = next.servers[name];
+
+    if (server.phase !== "down" && server.refused.length > 0) {
+      const refused = keep(server.refused, (entry) => isOpen(next, entry));
+      next = refused === server.refused ? next : withServer(next, name, { ...server, refused });
+    }
+  }
+
   return next;
+};
+
+const isOpen = ({ clients }: State, entry: Entry): boolean => {
+  const person = authorOf(entry);
+
+  return person !== null && clients[person].results[numberOf(entry) - 1] === "open";
 };
 
 const forgetMessages = ({ servers, clients }: State, person: Person, rules: Rules): Client => {
