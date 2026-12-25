@@ -85,8 +85,8 @@ const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
     });
   });
 
-function openStore(): Promise<IDBDatabase> {
-  const request = indexedDB.open("sanguine", 1);
+function openStore(name: string): Promise<IDBDatabase> {
+  const request = indexedDB.open(name, 1);
 
   request.addEventListener("upgradeneeded", () => {
     request.result.createObjectStore("tabs");
@@ -161,8 +161,11 @@ async function claimName(): Promise<string> {
   return name;
 }
 
-export async function openDevice(): Promise<{ device: Device; closedTabs: ClosedTabs }> {
-  const store = await openStore();
+/** A record does not name its canvas, so each canvas needs a database of its own. */
+export async function openDevice(
+  database = "sanguine",
+): Promise<{ device: Device; closedTabs: ClosedTabs }> {
+  const store = await openStore(database);
   const own = await claimName();
 
   return {

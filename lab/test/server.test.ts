@@ -170,3 +170,19 @@ test("another site cannot open the canvas", async () => {
   socket.terminate();
   expect(result).toBe("socket hang up");
 }, 30_000);
+
+test("another site cannot ask the planner", async () => {
+  const lab = await newLab();
+
+  await lab.start();
+
+  const ask = async (origin: string): Promise<number> => {
+    const url = `http://127.0.0.1:${lab.port}/board/agent`;
+    const { status } = await fetch(url, { method: "POST", headers: { origin } });
+
+    return status;
+  };
+
+  expect(await ask("https://example.com")).toBe(403);
+  expect(await ask(`http://127.0.0.1:${lab.port}`)).toBe(202);
+}, 30_000);
