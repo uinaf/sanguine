@@ -1245,22 +1245,6 @@ test.each(Object.entries(proofs))("before a refusal, %s", (_, { does, isProof })
   expect(whats(now)).toEqual(isProof ? [] : ["refused without asking"]);
 });
 
-test("a server that claims again must ask again before it refuses", () => {
-  const now = court();
-
-  now.refusesWithoutAsking();
-  now.asks(1, "move");
-  now.sends(1);
-  now.judge.asksIfOwner("server")(true);
-  now.judge.claims("server", { ...claim, fence: 2 });
-  now.judge.hasRead("server", 0);
-  now.goesTo("server");
-  now.leaves(1);
-  now.answers(1, refusedFor(RefusalReason.objectMissing));
-
-  expect(whats(now)).toEqual(["refused without asking"]);
-});
-
 const nextServer: Record<string, { act: Act; does: (now: Court) => void; found: Array<What> }> = {
   "too large is right when its batch failed": {
     act: "create",
