@@ -1206,6 +1206,15 @@ test.each([
   expect(whats(now)).toEqual([]);
 });
 
+test("a client whose edit trapped may not send right after it", () => {
+  const now = court();
+
+  trapsOne(now);
+  now.sends(2);
+
+  expect(whats(now)).toEqual(["sent too soon after a trap"]);
+});
+
 test("a trap counts only when the client has taken the answer", () => {
   const now = court();
 
@@ -1221,7 +1230,6 @@ test("a trap counts only when the client has taken the answer", () => {
 });
 
 test.each([
-  { name: "at once, because it was on its way", waits: 5000, again: false },
   { name: "after the minute", waits: 60_000, again: false },
   { name: "a minute after the first of two equal answers", waits: 60_000, again: true },
 ])("a client whose edit trapped may send $name", ({ waits, again }) => {

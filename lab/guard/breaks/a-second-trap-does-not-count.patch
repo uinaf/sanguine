@@ -6,15 +6,15 @@ Expected: assertion 1, pauses
 Got: sends
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index f27a3c8..1462a0e 100644
+index afab2f3..d285915 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
 @@ -426,7 +426,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      pause = mine;
      await clock.sleep(patience.trappedMs, stopped.signal);
- 
--    if (pause !== mine || stopped.signal.aborted) {
-+    if (stopped.signal.aborted) {
-       return;
-     }
+     await inTurn(async () => {
+-      if (pause !== mine || stopped.signal.aborted) {
++      if (stopped.signal.aborted) {
+         return;
+       }
  

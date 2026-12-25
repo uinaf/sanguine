@@ -425,12 +425,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     pause = mine;
     await clock.sleep(patience.trappedMs, stopped.signal);
-
-    if (pause !== mine || stopped.signal.aborted) {
-      return;
-    }
-
     await inTurn(async () => {
+      if (pause !== mine || stopped.signal.aborted) {
+        return;
+      }
+
       pause = undefined;
       announce();
       await sendNow(({ state }) => state !== "saved");

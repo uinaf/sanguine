@@ -20,7 +20,7 @@ import { nameOf } from "./story.ts";
 
 type From = Pick<Caller, "tab" | "client">;
 
-const pause = { fromMs: 5000, toMs: 60_000 };
+const pauseMs = 60_000;
 
 type Speaker = {
   readonly reached: Set<number>;
@@ -165,9 +165,8 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
 
     for (const [trapped, at] of speaker.trapped) {
       const since = now() - at;
-      const isTooSoon = since > pause.fromMs && since < pause.toMs;
 
-      if (isTooSoon && !isOpen({ tab, client }, clientId, trapped)) {
+      if (since < pauseMs && !isOpen({ tab, client }, clientId, trapped)) {
         fail(
           "sent too soon after a trap",
           `${nameOf(tab)} sends number ${number} ${since} ms after it heard that number ${trapped} trapped`,
