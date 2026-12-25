@@ -71,7 +71,7 @@ test("nobody takes the connection of another person with the id of its client", 
   const says = async (author: string, clientId: string): Promise<string | undefined> => {
     const tab = newTab(here, author);
 
-    tab.say({ case: "hello", value: { protocol: 2, clientId, historyId: "", position: 0 } });
+    tab.say({ case: "hello", value: { protocol: 3, clientId, historyId: "", position: 0 } });
     await eventually("a welcome", () => tab.heard.length > 0);
 
     return tab.heard[0];
