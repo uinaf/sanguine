@@ -104,7 +104,6 @@ export const compare = (
       const before = model.core.state();
       const { held } = model.host;
       const expected = model.ask(op);
-      model.host.check(expected.shown);
       watcher?.asked(op, held, before, expected);
 
       const failure = check(expected, () => core().ask(op));

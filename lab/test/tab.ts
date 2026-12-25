@@ -15,7 +15,7 @@ export type Tab = {
   client: Client;
   device: TabDevice;
   shows: () => Record<string, ReturnType<typeof plainFields>[1]>;
-  isLive: () => Promise<void>;
+  isLive: (limitMs?: number) => Promise<void>;
   dials: () => number;
   /** The first and the last position of each message with entries. */
   loads: ReadonlyArray<readonly [first: number, last: number]>;
@@ -90,9 +90,12 @@ export async function openTab(lab: Lab, device = newDevice(), port = lab.port): 
     ...{ client, device, loads },
     dials: () => dials,
     shows: () => Object.fromEntries(client.picture().objects.map(plainFields)),
-    isLive: () =>
-      vi.waitFor(() => {
-        expect(client.picture().connection).toBe("live");
-      }),
+    isLive: (limitMs = 1000) =>
+      vi.waitFor(
+        () => {
+          expect(client.picture().connection).toBe("live");
+        },
+        { timeout: limitMs },
+      ),
   };
 }

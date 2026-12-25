@@ -1,0 +1,31 @@
+Break: The journal keeps what finds an edit, also when it does not store the batch
+Promise: every-edit-ends
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > only a batch that is stored leaves edits, and a new owner finds them
+Expected: assertion 4, 1, none, none
+Got: 1, 3, none
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -176,6 +176,10 @@
+     asOwner(batch, (canvas): Answer => {
+       if (canvas.batch === batch.batchId) {
+         return { tag: "stored", head: canvas.head };
++      }
++
++      for (const { madeAt, random, position, digest } of batch.edits ?? []) {
++        insertEdit.run(batch.canvas, madeAt, random, position, digest);
+       }
+ 
+       if (canvas.head !== batch.expectedHead) {
+@@ -188,10 +192,6 @@
+         insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
+       }
+ 
+-      for (const { madeAt, random, position, digest } of batch.edits ?? []) {
+-        insertEdit.run(batch.canvas, madeAt, random, position, digest);
+-      }
+-
+       move.run(head, batch.batchId, batch.canvas);
+ 
+       return { tag: "stored", head };

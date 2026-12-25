@@ -1,0 +1,18 @@
+Break: Only the folder right above a file is compared with the files
+Promise: wrong-edits-change-nothing
+Rule: #80
+Test: packages/artifacts/test/tree.test.ts > a file is not a folder at the same time
+Expected: assertion 1, { "file": "a", "inside": "A/b/c", "tag": "file_is_folder", }
+Got: undefined
+
+--- a/packages/artifacts/src/tree.ts
++++ b/packages/artifacts/src/tree.ts
+@@ -45,7 +45,7 @@ function findCollision(paths: ReadonlyArray<string>): Refusal | undefined {
+   }
+ 
+   for (const [key, path] of files) {
+-    for (let end = key.indexOf("/"); end !== -1; end = key.indexOf("/", end + 1)) {
++    for (let end = key.lastIndexOf("/"); end !== -1; end = key.indexOf("/", end + 1)) {
+       const file = files.get(key.slice(0, end));
+ 
+       if (file !== undefined) {

@@ -13,12 +13,13 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **With every guard,** all promises hold, and the number of states is the expected one. A mistake that hides a part of the search changes this number.
 - **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard. Then one of its steps is not possible any more, or nothing breaks.
 
-## The three parts
+## The four parts
 
 | Folder           | Who is in it                                                                                                                                      | Rules                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | [`room`](room)   | Two servers, two people and a journal. Messages and batches arrive as late as they like                                                           | `claim`, `commit` and `read` of section 1 with J1, J2, J5 and J7 to J9, O1, R2, E2 to E9, S1, S4 and S5 |
 | [`logs`](logs)   | Two servers, two people who save an artifact, a removal, a restored backup, an older copy of the database, and a follower that reads the artifact | J3, J4, J7, J10, J11, O8, E3, E11, E12, S1, S5 and S9                                                   |
+| [`owner`](owner) | Two or three servers that claim one canvas, two people, a Stop at each server. No time and no fences                                              | `claim`, O2, O5, O9, O10 and S2                                                                         |
 | [`lease`](lease) | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                          | H1 to H6, O3, S3, S4, and an undo against a hold                                                        |
 
 `room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
@@ -28,6 +29,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - A removal closes the door, waits for the open batch of the person, and only then is it decided. In the canvas it waits anyway, because a log has one open batch (J1). So the person has only saves here, and no edits of the canvas.
 - A server that loses its claim drops what it decided, a save or a removal, and never sends it with a new fence.
 - A save names the history in which it was started. After a restore the new owner does not decide it any more, also when it arrives for the first time. A server that has not learned of the restore can still say "saved" about a save that the restore took back. That was true in the old history, so the model allows it.
+- **A restore takes a removal back when the backup is older.** The model treats the removal as gone, as the rules do. So what Ann had before the restore, a pass or a run, must not count after it (E11). Otherwise somebody who was removed saves again. Ann stands for a removed person and for a stopped run here. She may save again only with something new, and then somebody has decided again that she may.
 - `commit` checks the history and the fence of the canvas for each log, under the lock.
 - **An owner needs the fence of a read, and not only its head.** `claim` names the head of the canvas, so a server can see that the canvas comes from an older copy. It knows no head of an artifact. In the case "an owner looks only at the head", it takes an artifact without the save of Ann, and tells Ann "not saved" although the save is stored. A lower fence is an older copy, so the server reads again. A higher one is a lost claim, so it steps down.
 - What an owner reads comes from one snapshot with the checks. Otherwise a restore between the two makes it say "not saved" about a stored save.
@@ -36,6 +38,17 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - A long log comes in parts. Each part is checked like the first one, and the server reads on until the head. Otherwise it takes a part of the log for the whole, and says "not saved" about a stored save.
 - A follower that gets a lower head than its own position keeps the position and reads again. Going back makes it hear an entry twice.
 - Only the newest copy can say that a canvas was restored. An older one names the old history. A follower that believes it starts again in the wrong history. An owner loses only one more claim, as "an owner reads an older copy with an older history" shows, but J11 forbids that answer for both.
+
+`owner` asks if a canvas comes to rest at one owner ([#152](https://github.com/uinaf/sanguine/issues/152)). Every story must end there. A story that goes round in a circle is a broken promise. What the cases show:
+
+- **While a claim lives, another `claim` changes nothing,** except in the three cases of O9. Without this, two servers take the canvas from each other for ever.
+- **A closed address is not enough for an early claim.** When two servers can not reach each other, both find the address of the other closed, and the same circle starts again. The server also waits until the owner misses a renewal. An owner that is alive does not miss it again and again.
+- **A server that starts again has no right to its old canvas.** Two processes can have one name in a rolling update, and they take the canvas from each other. The new process waits for a missed renewal like any other server, and the old one renews no more when it has stopped.
+- **A Stop that can not reach the owner claims at once.** Nobody else may claim early until this Stop is stored. Without this, two Stops take the canvas from each other before one is stored. The server that claimed for a Stop stores it before any edit. That nothing breaks without this order is no proof here, because each person makes only one edit.
+- **The timer extends a claim for a Stop too.** Without that, the claim can run out before the Stop is stored, and the circle starts again. No case is about the price: a server that can extend its claim and cannot store the Stop keeps everybody else away (O10).
+- **Only the owner itself may claim again at once,** for example after a trap (R3). In the rules it proves that with its fence. This model has no fences, and only knows who is the owner. A server that lost its claim and does the same starts the circle again.
+
+`owner` has no clock: an owner that is alive renews too late only once, and its trap comes only once. A person who is offline can try every server. How a person finds the owner behind a load balancer is [#76](https://github.com/uinaf/sanguine/issues/76).
 
 A **hold** counts while the owner counts it, while its grant is on its way to Ann, or while Ann's client relies on it. No agent and no undo may change the card then. A server that lost its claim can count a hold a little longer, because it adds the clock margin (H6). Nobody relies on that rest, so it does not count.
 
@@ -54,9 +67,8 @@ Two designs are here that the rules do not use, because they show the reason: a 
 ## What it does not show
 
 - **Larger cases.** It is a search of small ones and no proof. The journal takes a batch only from the newest owner, on the head that it was decided on, so more servers or edits add more refused batches. That is an argument, and the model does not check it.
-- **Parts of these rules.** A group has one edit, or two of different people. There is one card, so a hold on its parents, its children or a part of a text (H7) is missing. Ann lets go of one hold at a time. Passes, an agent with its person, and a stopped run that starts again (S6 to S8) are missing too. So are the digest of an edit (E3), a server that forgets the answers below the oldest open edit, a device that was set back to an older copy (E4), signed positions and the read-only canvas (E9), and a client whose id the server does not know or whose history is another one (E11, E12). `logs` has the history only for a save. It compares the numbers of two histories where a real server has to ask with `renew` (E12). An adapter and its reader are one step, so the guard of J11 stands at the reader. It has no clock, so a server that waits too long for a batch can step down at any moment (S9). It has no Stop, and deciding and sending a batch are one step. Messages arrive in any order, so the order in which a client sends its edits (E3) does not matter here and is not checked.
-- **Parts of O2 to O7 and H5, and no promise breaks without them:**
-  - A refused connection as a reason to claim early (O5). Here a server can claim at any time.
+- **Parts of these rules.** A group has one edit, or two of different people. There is one card, so a hold on its parents, its children or a part of a text (H7) is missing. Ann lets go of one hold at a time. Passes, an agent with its person, and a stopped run that starts again (S6 to S8) are missing too. So are the digest of an edit (E3), a server that forgets the answers below the oldest open edit, a device that was set back to an older copy (E4), signed positions and the read-only canvas (E9), and a client whose id the server does not know or whose history is another one (E11, E12). `logs` has the history only for a save. For a pass or a run it knows only if Ann got it before the restore. It has no undo of such a run. It has no digest, so a save that is found always has the same content (E12). It compares the numbers of two histories where a real server has to ask with `renew` (E12). An adapter and its reader are one step, so the guard of J11 stands at the reader. It has no clock, so a server that waits too long for a batch can step down at any moment (S9). It has no Stop, and deciding and sending a batch are one step. Messages arrive in any order, so the order in which a client sends its edits (E3) does not matter here and is not checked.
+- **Parts of O2 to O4, O6, O7 and H5, and no promise breaks without them:**
   - Clients that stay connected and see "not saved" (O3). That is for the simulator and [#38](https://github.com/uinaf/sanguine/issues/38).
   - Live drags (O3). The model has only what is stored: an edit of an agent, and what comes after a removal.
   - What extends a claim (O2): each `commit`, and a timer when nobody edits. In the model a server can also renew at any time. Without that it is quiet more often, and no promise here is about that.
@@ -64,6 +76,7 @@ Two designs are here that the rules do not use, because they show the reason: a 
   - The 1.5 seconds of a standby (O4).
   - A server that sends its clients away after 30 seconds without the database (O7).
   - All of Cloudflare: the object as the claim and its checks (O6), and the wait after each start (H5).
+- **Parts of O9, O10 and S2.** `owner` has no fence or history id that a claim can get wrong, no answer `held` with an address and a time, no restore, and no database that is away. A removal is the same as a Stop. A server looks if somebody answers at the address of the owner, but nothing breaks without that: a missed renewal is enough to come to rest.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
 - `renew` on a timer (O2), snapshots, cutting a log, forgetting a client, and a removal that the database turns down. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.

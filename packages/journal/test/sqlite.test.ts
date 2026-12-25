@@ -93,6 +93,39 @@ test("another process that holds the database makes a commit fail, not vanish", 
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 1 });
 });
 
+test("a store that does not answer neither keeps a claim nor ends it, and finds nothing out", async () => {
+  const open = newFile();
+  const [ours, theirs] = [open("DELETE"), open("DELETE")];
+  const { journal, batch } = await claimed(openSqliteJournal(ours, () => "history"));
+
+  theirs.exec("BEGIN EXCLUSIVE");
+  expect(await journal.renew(batch).catch(() => "no answer")).toBe("no answer");
+
+  const search = () =>
+    journal
+      .find("canvas", batch.history, [{ madeAt: 0, random: new Uint8Array(16) }])
+      .catch(() => "no answer");
+
+  expect(await search()).toBe("no answer");
+  theirs.exec("ROLLBACK");
+  expect(await journal.renew(batch)).toBe("held");
+  expect(await search()).toEqual({ tag: "found", edits: [undefined] });
+});
+
+test("a question about edits does not wait for a writer", async () => {
+  const open = newFile();
+  const [ours, theirs] = [open(), open()];
+  const { journal, batch } = await claimed(openSqliteJournal(ours, () => "history"));
+
+  theirs.exec("BEGIN IMMEDIATE");
+  expect(
+    await journal
+      .find("canvas", batch.history, [{ madeAt: 0, random: new Uint8Array(16) }])
+      .catch(() => "no answer"),
+  ).toEqual({ tag: "found", edits: [undefined] });
+  theirs.exec("ROLLBACK");
+});
+
 test("an entry above the limit of SQLite is too large", async () => {
   const { journal, batch, database } = await opened();
 
@@ -120,6 +153,46 @@ test("a log is read in order, also when SQLite finds it with another index", asy
   await journal.commit(batch);
   database.exec("CREATE INDEX other ON entry (canvas, position DESC, entry)");
   expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
+});
+
+test("a question about edits is answered from one moment, also when the canvas is restored", async () => {
+  const digest = new Uint8Array(32);
+  const names = [new Uint8Array(16).fill(1), new Uint8Array(16).fill(2)];
+
+  for (const restoredAt of [1, 0]) {
+    const open = newFile();
+    const [ours, theirs] = [open(), open()];
+    const { journal, batch } = await claimed(openSqliteJournal(ours, () => "history"));
+
+    await journal.commit({
+      ...batch,
+      edits: names.map((random, index) => ({ madeAt: 0, random, position: index + 1, digest })),
+    });
+
+    const finding = await journal.find(
+      "canvas",
+      "history",
+      names.map((random, index) => ({
+        random,
+        get madeAt() {
+          if (index === restoredAt) {
+            theirs.exec("DELETE FROM edit; UPDATE canvas SET history = 'restored', head = 0");
+          }
+
+          return 0;
+        },
+      })),
+    );
+
+    expect(
+      finding.tag === "found" ? finding.edits.map((edit) => edit?.position) : finding,
+      `restored just before edit ${restoredAt + 1}`,
+    ).toEqual([1, 2]);
+    expect(await journal.find("canvas", "history", [])).toEqual({
+      tag: "restored",
+      history: "restored",
+    });
+  }
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {

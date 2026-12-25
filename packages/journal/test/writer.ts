@@ -4,6 +4,7 @@ import {
   array,
   type InferOutput,
   instance,
+  is,
   number,
   object,
   optional,
@@ -17,11 +18,22 @@ import { openSqliteJournal } from "../src/sqlite.ts";
 import { settings } from "./sqlite-file.ts";
 import { type Step, steps } from "./steps.ts";
 
+const Claiming = object({ canvas: string() });
+
 const Order = object({
   batches: array(
     object({
       ...{ canvas: string(), history: string(), fence: number(), expectedHead: number() },
       ...{ batchId: string(), entries: array(instance(Uint8Array)) },
+      edits: optional(
+        array(
+          object({
+            ...{ madeAt: number(), random: instance(Uint8Array) },
+            ...{ position: number(), digest: instance(Uint8Array) },
+          }),
+        ),
+        [],
+      ),
     }),
   ),
   step: optional(picklist(steps)),
@@ -71,7 +83,11 @@ async function obey({ batches, step }: InferOutput<typeof Order>): Promise<void>
 }
 
 process.on("message", (message) => {
-  void obey(parse(Order, message));
+  if (is(Claiming, message)) {
+    void journal.claim(message.canvas).then((claim) => process.send?.(claim));
+  } else {
+    void obey(parse(Order, message));
+  }
 });
 
 process.send?.("ready");

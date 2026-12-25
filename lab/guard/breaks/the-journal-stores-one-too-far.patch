@@ -7,7 +7,7 @@ Got: a log from position 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -168,7 +168,7 @@
+@@ -185,7 +185,7 @@
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {
@@ -15,4 +15,4 @@ Got: a log from position 2
 +        insert.run(batch.canvas, batch.expectedHead + index + 2, entry);
        }
  
-       move.run(head, batch.batchId, batch.canvas);
+       for (const { madeAt, random, position, digest } of batch.edits ?? []) {

@@ -7,12 +7,12 @@ Got: "head": 3, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -131,7 +131,7 @@
-       const canvas = canvasOf(id);
+@@ -148,7 +148,7 @@
+       const canvas = canvasOf(owner.canvas);
  
        done =
--        canvas?.history === history && canvas.fence === fence
-+        canvas?.fence === fence
+-        canvas !== undefined && owns(canvas, owner)
++        canvas?.fence === owner.fence
            ? work(canvas)
            : { tag: "fenced", fence: canvas?.fence ?? 0 };
      } catch (error) {

@@ -1,7 +1,7 @@
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, type TestContext } from "vite-plus/test";
 
-import type { Answer, Batch, Journal } from "../src/journal.ts";
+import type { Answer, Batch, Claim, EditId, Journal, Known } from "../src/journal.ts";
 import { type Step, steps } from "./steps.ts";
 
 export type Store = {
@@ -12,6 +12,7 @@ export type Store = {
 
 /** Another process with a connection of its own. */
 export type Writer = {
+  claims: (canvas: string) => Promise<Claim>;
   /** Sends one batch after another without a pause. */
   commits: (batches: ReadonlyArray<Batch>) => Promise<ReadonlyArray<Answer>>;
   /**
@@ -76,6 +77,42 @@ export const whatItReads = (
           return `restored to ${reading.history}`;
       }
     },
+    () => "an error",
+  );
+
+const newEditId = (madeAt: number): EditId => ({
+  madeAt,
+  random: crypto.getRandomValues(new Uint8Array(16)),
+});
+
+const at = (position: number, id: EditId): EditId & Known => ({
+  ...id,
+  position,
+  digest: Uint8Array.from({ length: 32 }, (_, index) => (position >> (8 * index)) % 256),
+});
+
+const whereItFinds = (
+  journal: Journal,
+  { canvas, history }: Pick<Batch, "canvas" | "history">,
+  ids: ReadonlyArray<EditId>,
+): Promise<string> =>
+  journal.find(canvas, history, ids).then(
+    (finding) =>
+      finding.tag === "restored"
+        ? `restored to ${finding.history}`
+        : finding.edits
+            .map((edit) => {
+              if (edit === undefined) {
+                return "none";
+              }
+
+              const { digest } = at(edit.position, { madeAt: 0, random: bytes() });
+
+              return edit.digest.join() === digest.join()
+                ? `${edit.position}`
+                : `${edit.position} with another digest`;
+            })
+            .join(", "),
     () => "an error",
   );
 
@@ -184,6 +221,61 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
   });
 
+  test("only the newest owner of the present history holds its claim", async () => {
+    const { store, journal, batch } = await opened();
+    const { canvas, history, fence } = batch;
+    const owner = { canvas, history, fence };
+
+    expect(await journal.renew(owner), "the newest owner").toBe("held");
+    expect(await journal.renew({ ...owner, history: `not ${history}` }), "another history").toBe(
+      "lost",
+    );
+    expect(
+      await (await store.open("nobody's")).renew({ ...owner, canvas: "nobody's" }),
+      "a canvas that nobody owns",
+    ).toBe("lost");
+
+    const next = await journal.claim(canvas);
+
+    expect(await journal.renew(owner), "an older owner").toBe("lost");
+    expect(await journal.renew({ ...owner, fence: next.fence }), "the next owner").toBe("held");
+    expect(
+      await journal.renew({ ...owner, fence: next.fence + (next.fence - fence) }),
+      "a fence that nobody has yet",
+    ).toBe("lost");
+  });
+
+  test("an owner that has just stored a batch loses its claim as well", async () => {
+    const { journal, batch } = await opened();
+
+    await journal.commit(batch);
+    expect(await journal.renew(batch), "after its batch").toBe("held");
+    await journal.claim("canvas");
+    expect(await journal.renew(batch), "after the next claim").toBe("lost");
+  });
+
+  test("a question about a claim stores nothing", async () => {
+    const { store, journal, batch } = await opened();
+    const next = { ...batch, batchId: newDecision(), expectedHead: 2 };
+
+    await journal.commit(batch);
+    await journal.renew(batch);
+    await journal.renew({ ...batch, history: `not ${batch.history}` });
+    expect(await journal.commit(batch), "the last batch again").toEqual({ tag: "stored", head: 2 });
+    expect(await journal.commit(next), "the next batch").toEqual({ tag: "stored", head: 4 });
+    expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2; 3: 1; 4: 2");
+
+    const nobodys = { ...batch, canvas: "nobody's" };
+    const unowned = await store.open(nobodys.canvas);
+
+    const before = `it reads "${await whatItReads(unowned, nobodys)}"`;
+
+    await unowned.renew(nobodys);
+    expect(`it reads "${await whatItReads(unowned, nobodys)}"`, "a canvas that nobody owns").toBe(
+      before,
+    );
+  });
+
   test("two canvases in one store never touch each other", async () => {
     const store = await newStore();
     const ours = await claimed(await store.open("ours"), "ours");
@@ -199,6 +291,170 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     ).toEqual({ tag: "stored", head: 1 });
     expect(await whatItReads(ours.journal, ours.batch)).toBe("1: 1; 2: 2");
     expect(await whatItReads(theirs.journal, theirs.batch)).toBe("1: 7");
+  });
+
+  test("an edit is found by both its position and its random bytes", async () => {
+    const { journal, batch } = await opened();
+    const [first, second] = [newEditId(0), newEditId(0)];
+    const third = { ...first, madeAt: 1 };
+    const edits = [first, second, third].map((id, index) => at(index + 1, id));
+
+    await journal.commit({ ...batch, entries: [bytes(1), bytes(2), bytes(3)], edits });
+
+    const find = (...ids: ReadonlyArray<EditId>) => whereItFinds(journal, batch, ids);
+
+    expect(await find(second, first, third), "in the order of the question").toBe("2, 1, 3");
+    expect(await find({ ...second, madeAt: 1 }), "the bytes of another edit").toBe("none");
+    expect(await find(newEditId(0)), "the position of another edit").toBe("none");
+    expect(await find(newEditId(0), first, newEditId(1)), "between others").toBe("none, 1, none");
+    expect(await find(second, second), "the same edit twice").toBe("2, 2");
+    expect(await find(), "no edit").toBe("");
+  });
+
+  test("an entry that is not an edit is not found, and the ones beside it are", async () => {
+    const { journal, batch } = await opened();
+    const id = newEditId(0);
+
+    await journal.commit({ ...batch, edits: [at(2, id)] });
+    expect(await whereItFinds(journal, batch, [id, newEditId(0)])).toBe("2, none");
+    expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
+  });
+
+  test("an edit that is alone in its batch is found", async () => {
+    const { journal, batch } = await opened();
+    const id = newEditId(0);
+
+    await journal.commit({ ...batch, entries: [bytes(1)], edits: [at(1, id)] });
+    expect(await whereItFinds(journal, batch, [id])).toBe("1");
+  });
+
+  test("only a batch that is stored leaves edits, and a new owner finds them", async () => {
+    const { journal, batch } = await opened();
+    const [stored, late, old] = [newEditId(0), newEditId(2), newEditId(2)];
+    const first = { ...batch, edits: [at(1, stored)] };
+
+    const next = (id: EditId, changed: Partial<Batch>): Batch => ({
+      ...batch,
+      ...{ batchId: newDecision(), expectedHead: 2, edits: [at(3, id)] },
+      ...changed,
+    });
+
+    await journal.commit(first);
+    expect(await journal.commit(first), "the same batch again").toEqual({ tag: "stored", head: 2 });
+    expect(await journal.commit(next(late, { expectedHead: 3 })), "another head").toMatchObject({
+      tag: "conflict",
+    });
+    await journal.claim("canvas");
+    expect(await journal.commit(next(old, {})), "an old owner").toMatchObject({ tag: "fenced" });
+    expect(await whereItFinds(journal, batch, [stored, late, old])).toBe("1, none, none");
+  });
+
+  test("an edit that the log has is never stored again", async () => {
+    const { journal, batch } = await opened();
+    const id = newEditId(0);
+    const again = { ...batch, batchId: newDecision(), expectedHead: 2, edits: [at(3, id)] };
+
+    await journal.commit({ ...batch, edits: [at(1, id)] });
+
+    const { tag } = await journal.commit(again);
+
+    expect(tag === "stored" ? `stored: ${await whatItReads(journal, batch)}` : "not stored").toBe(
+      "not stored",
+    );
+    expect(await whereItFinds(journal, batch, [id])).toBe("1");
+    expect(await journal.commit({ ...again, edits: [] }), "the next batch").toEqual({
+      tag: "stored",
+      head: 4,
+    });
+
+    const twin = newEditId(4);
+
+    const twice = await journal.commit({
+      ...{ ...batch, batchId: newDecision(), expectedHead: 4 },
+      edits: [at(5, twin), at(6, twin)],
+    });
+
+    expect(twice.tag === "stored" ? "stored" : "not stored", "twice in one batch").toBe(
+      "not stored",
+    );
+    expect(await whereItFinds(journal, batch, [twin])).toBe("none");
+    expect(await whatItReads(journal, batch), "nothing of that batch").toBe(
+      "1: 1; 2: 2; 3: 1; 4: 2",
+    );
+    expect(
+      await journal.commit({ ...batch, batchId: newDecision(), expectedHead: 4 }),
+      "the batch after it",
+    ).toEqual({ tag: "stored", head: 6 });
+  });
+
+  test("the same edit on two canvases is two edits", async () => {
+    const store = await newStore();
+    const ours = await claimed(await store.open("ours"), "ours");
+    const theirs = await claimed(await store.open("theirs"), "theirs");
+    const [both, onlyOurs] = [newEditId(0), newEditId(0)];
+
+    expect(
+      await ours.journal.commit({ ...ours.batch, edits: [at(1, onlyOurs), at(2, both)] }),
+    ).toEqual({ tag: "stored", head: 2 });
+    expect(await whereItFinds(theirs.journal, theirs.batch, [both]), "before their own").toBe(
+      "none",
+    );
+    expect(await theirs.journal.commit({ ...theirs.batch, edits: [at(1, both)] })).toEqual({
+      tag: "stored",
+      head: 2,
+    });
+    expect(await whereItFinds(theirs.journal, theirs.batch, [both, onlyOurs])).toBe("1, none");
+    expect(await whereItFinds(ours.journal, ours.batch, [both, onlyOurs])).toBe("2, 1");
+  });
+
+  test("a question with another history finds nothing, and names the present one", async () => {
+    const { store, journal, batch } = await opened();
+    const id = newEditId(0);
+
+    await journal.commit({ ...batch, edits: [at(1, id)] });
+
+    for (const ids of [[id], []]) {
+      expect(await whereItFinds(journal, { ...batch, history: `not ${batch.history}` }, ids)).toBe(
+        `restored to ${batch.history}`,
+      );
+    }
+
+    const nobodys = await store.open("nobody's");
+
+    expect(
+      await whereItFinds(nobodys, { ...batch, canvas: "nobody's" }, [id]),
+      "a canvas that nobody claimed",
+    ).toBe("an error");
+
+    const next = await claimed(nobodys, "nobody's");
+
+    expect(
+      await nobodys.commit({ ...next.batch, edits: [at(1, id)] }),
+      "the store goes on after the error",
+    ).toEqual({ tag: "stored", head: 2 });
+    expect(await whereItFinds(nobodys, next.batch, [id])).toBe("1");
+  });
+
+  test("thousands of edits are found with one question", async () => {
+    const { journal, batch } = await opened();
+    const [batches, size] = [13, 256];
+    const ids = Array.from({ length: batches * size }, (_, index) => newEditId(index >> 1));
+
+    for (let head = 0; head < ids.length; head += size) {
+      const edits = ids.slice(head, head + size).map((id, index) => at(head + index + 1, id));
+
+      await journal.commit({
+        ...{ ...batch, batchId: newDecision(), expectedHead: head, edits },
+        entries: edits.map(({ position }) => bytes(position % 256)),
+      });
+    }
+
+    const found = (await whereItFinds(journal, batch, ids.toReversed())).split(", ").toReversed();
+    const wrong = found.find((place, index) => place !== `${index + 1}`);
+
+    expect(`${found.length} edits, wrong: ${wrong ?? "none"}`).toBe(
+      `${ids.length} edits, wrong: none`,
+    );
   });
 
   test("a long log is read whole, from any position", async () => {
@@ -327,6 +583,87 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     },
   );
 
+  testWith(
+    "a question is answered from one moment, also while another process stores edits",
+    adapter.secondProcess,
+    async (secondProcess) => {
+      const { store, journal, batch } = await opened();
+      const writer = await secondProcess(store);
+      const ids = Array.from({ length: 300 }, (_, index) => newEditId(index));
+
+      const batches = ids.map((id, index) => ({
+        ...{ ...batch, batchId: newDecision(), expectedHead: index },
+        ...{ entries: [bytes(index % 256)], edits: [at(index + 1, id)] },
+      }));
+
+      const wrong: Array<string> = [];
+      let isWriting = true;
+
+      const asking = (async () => {
+        while (isWriting && wrong.length === 0) {
+          const places = (await whereItFinds(journal, batch, ids)).split(", ");
+          const stored = places.filter((place) => place !== "none").length;
+
+          if (places.some((place, index) => place !== (index < stored ? `${index + 1}` : "none"))) {
+            wrong.push(places.join());
+          }
+
+          await new Promise((resolve) => {
+            setTimeout(resolve);
+          });
+        }
+      })();
+
+      await writer.commits(batches).finally(() => {
+        isWriting = false;
+      });
+      await asking;
+      expect(wrong.at(0) ?? "each edit up to the head, and no other").toBe(
+        "each edit up to the head, and no other",
+      );
+      expect(await whereItFinds(journal, batch, ids)).toBe(
+        ids.map((_, index) => index + 1).join(", "),
+      );
+    },
+  );
+
+  testWith(
+    "an owner hears of a claim in another process, and never holds its own again",
+    adapter.secondProcess,
+    async (secondProcess) => {
+      const { store, journal, batch } = await opened();
+      const writer = await secondProcess(store);
+
+      await journal.commit(batch);
+
+      const answers = [await journal.renew(batch)];
+      let isAsking = true;
+
+      const asking = (async () => {
+        while (isAsking) {
+          answers.push(await journal.renew(batch));
+          await new Promise((resolve) => {
+            setTimeout(resolve);
+          });
+        }
+      })();
+
+      const { fence } = await writer.claims("canvas").finally(() => {
+        isAsking = false;
+      });
+
+      await asking;
+      answers.push(await journal.renew(batch));
+
+      const inTurn = answers.filter((answer, index) => answer !== answers[index - 1]);
+
+      expect(inTurn.join(", then ")).toBe("held, then lost");
+      expect(await journal.renew({ ...batch, fence }), "the owner in the other process").toBe(
+        "held",
+      );
+    },
+  );
+
   for (const step of steps) {
     testWith(
       `a process that is killed ${step} leaves a whole batch or none`,
@@ -353,6 +690,24 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
         expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2; 3: 1; 4: 2");
       },
     );
+
+    testWith(
+      `a process that is killed ${step} leaves both an entry and what finds it, or neither`,
+      adapter.secondProcess,
+      async (secondProcess) => {
+        const { store, journal, batch } = await opened();
+        const ids = [newEditId(0), newEditId(0)];
+        const edits = ids.map((id, index) => at(index + 1, id));
+
+        await (await secondProcess(store)).dies({ ...batch, edits }, step);
+
+        const log = await whatItReads(journal, batch);
+
+        expect(`${log} and ${await whereItFinds(journal, batch, ids)}`).toBe(
+          step === "after the commit" ? "1: 1; 2: 2 and 1, 2" : " and none, none",
+        );
+      },
+    );
   }
 
   testWith(
@@ -375,6 +730,15 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       }
     },
   );
+
+  testWith("an edit is found, also when its entry is gone", adapter.damage, async (damage) => {
+    const { store, journal, batch } = await opened();
+    const ids = [newEditId(0), newEditId(0)];
+
+    await journal.commit({ ...batch, edits: ids.map((id, index) => at(index + 1, id)) });
+    await damage(store).loses(batch.canvas, 1);
+    expect(await whereItFinds(journal, batch, ids)).toBe("1, 2");
+  });
 
   testWith("a position that is taken is never written again", adapter.damage, async (damage) => {
     const { store, journal, batch } = await opened();

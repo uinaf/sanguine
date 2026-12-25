@@ -5,19 +5,18 @@ Test: packages/journal/test/sqlite.test.ts > two canvases in one store never tou
 Expected: assertion 1, "head": 2, "tag": "stored",
 Got: "fence": 2, "tag": "fenced",
 
-diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -110,6 +110,8 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -120,6 +120,8 @@
+     ON CONFLICT (id) DO UPDATE SET fence = fence + 1
      RETURNING history, fence, head, batch
    `);
- 
-+  const others = database.prepare("UPDATE canvas SET fence = fence + 1 WHERE id <> ?");
 +
-   const insert = database.prepare("INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)");
-   const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
++  const others = database.prepare("UPDATE canvas SET fence = fence + 1 WHERE id <> ?");
  
-@@ -207,6 +209,8 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+   const insert = database.prepare("INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)");
+ 
+@@ -262,6 +264,8 @@
  
    return {
      claim: async (canvas): Promise<Claim> => {

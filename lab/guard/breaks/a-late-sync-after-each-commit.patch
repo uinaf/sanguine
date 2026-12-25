@@ -12,7 +12,7 @@ Got: restart, move one object: disk syncs 2
  import type { DatabaseSync } from "node:sqlite";
  
  import { maxBytes } from "@sanguine.build/proto/v1";
-@@ -211,7 +212,19 @@
+@@ -266,7 +267,19 @@
  
        return { history, fence, head };
      },
@@ -31,5 +31,5 @@ Got: restart, move one object: disk syncs 2
 +      return answer;
 +    },
      read: async (canvas, history, after) => read(canvas, history, after),
-   };
- }
+     find: async (canvas, history, ids) => findEdits(canvas, history, ids),
+     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),

@@ -1,0 +1,34 @@
+Break: A server remembers its claim, and does not see that another process took it
+Promise: every-edit-ends
+Rule: J8
+Test: packages/journal/test/sqlite.test.ts > an owner hears of a claim in another process, and never holds its own again
+Expected: assertion 1, held, then lost
+Got: held
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -137,6 +137,8 @@
+     "SELECT position, entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position",
+   );
+ 
++  const renewed = new Map<string, Canvas>();
++
+   const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
+ 
+   function asOwner<Done>(owner: Owner, work: (canvas: Canvas) => Done): Done | NotDone {
+@@ -269,6 +271,14 @@
+     commit: async (batch) => commit(batch),
+     read: async (canvas, history, after) => read(canvas, history, after),
+     find: async (canvas, history, ids) => findEdits(canvas, history, ids),
+-    renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
++    renew: async (owner) => {
++      const last = renewed.get(owner.canvas) ?? canvasOf(owner.canvas);
++
++      if (last !== undefined) {
++        renewed.set(owner.canvas, last);
++      }
++
++      return owns(last, owner) ? "held" : "lost";
++    },
+   };
+ }

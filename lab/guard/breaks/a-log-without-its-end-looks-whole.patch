@@ -8,7 +8,7 @@ Got: 1: 1; 2: 2; 3: 3
 diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -195,7 +195,6 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -250,7 +250,6 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
      }
  
      const isWhole =

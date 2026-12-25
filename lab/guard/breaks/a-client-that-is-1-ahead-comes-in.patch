@@ -8,7 +8,7 @@ Got: [ "welcome ann as A at 2", ]
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -312,7 +312,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -321,7 +321,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
      const after = hello.historyId === claim.history ? hello.position : 0;
  
