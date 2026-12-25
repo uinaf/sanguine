@@ -48,6 +48,7 @@ const claim = (config: Config, has: Has, state: State, name: ServerName): State 
     hold: isStored ? config.claim + config.margin : 0,
     isCurrentGrab: false,
     hasOpenEdit: false,
+    hasNews: false,
     knowsRemoval: state.vic.removal !== "none",
   });
 
@@ -89,7 +90,7 @@ const upSteps = (
     steps.push(
       step(
         `${name} hears about its open edit`,
-        isOwner ? withServer(state, name, { hasOpenEdit: false }) : stop(state, name),
+        isOwner ? withServer(state, name, answered(config)) : stop(state, name),
       ),
     );
   }
@@ -101,7 +102,31 @@ const upSteps = (
   return [
     ...steps,
     ...agentSteps(config, has, state, name, server),
+    ...newsSteps(has, state, name, server),
     ...removalSteps(config, has, state, name, server),
+  ];
+};
+
+const answered = ({ has: { news } }: Config): Partial<Server> => ({
+  hasOpenEdit: false,
+  hasNews: news,
+});
+
+const newsSteps = (has: Has, state: State, name: ServerName, server: Server): Steps => {
+  if (!server.hasNews || state.vic.at !== name || !speaks(server, has)) {
+    return [];
+  }
+
+  const sent = withServer(state, name, { hasNews: false });
+  const isQuiet = server.claim === 0;
+
+  return [
+    step(
+      `${name} sends the agent's edit to Vic`,
+      isQuiet
+        ? withCard(sent, { broken: "a server without a claim sends an agent's edit to a person" })
+        : sent,
+    ),
   ];
 };
 
@@ -120,7 +145,7 @@ const agentSteps = (
     steps.push(step(`${name} clears the stored hold`, withCard(state, { isHoldStored: false })));
   }
 
-  if (!config.has.ann || hasOpenEdit || wait > 0) {
+  if (!(config.has.ann || config.has.news) || hasOpenEdit || wait > 0) {
     return steps;
   }
 
@@ -322,7 +347,9 @@ export const cardSteps = (config: Config, has: Has, state: State): Steps => {
     steps.push(
       step(
         "the journal gets the open edit",
-        owner ? withServer(next, owner, { hasOpenEdit: false }) : next,
+        owner
+          ? withServer(next, owner, { ...answered(config), claim: config.claim, missed: 0 })
+          : next,
       ),
       step("the journal gets the open edit, but the answer is lost", next),
     );
