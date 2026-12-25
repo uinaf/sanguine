@@ -1,5 +1,5 @@
 import type { Difference } from "./canvas.ts";
-import { type CheckReading, type Measure, play, restMs } from "./play.ts";
+import { type CheckReading, type Measure, play } from "./play.ts";
 import type { AnyWorkload } from "./workloads.ts";
 import type { Work } from "./world.ts";
 
@@ -44,10 +44,11 @@ export async function countAll(workloads: ReadonlyArray<AnyWorkload>): Promise<C
   for (const workload of workloads) {
     let [server, tabs] = [0, 0];
 
-    const measure: Measure<Counts> = async ({ look }, run) => {
+    const measure: Measure<Counts> = async ({ look }, run, rest) => {
       const before = await look();
 
       await run();
+      await rest();
 
       const after = await look();
 
@@ -57,7 +58,7 @@ export async function countAll(workloads: ReadonlyArray<AnyWorkload>): Promise<C
       return withoutRace(workload, subtract(before, after));
     };
 
-    const played = await play(workload, restMs.counted, measure, checkCounts);
+    const played = await play(workload, "counted", measure, checkCounts);
 
     if (played.tag === "wrong") {
       return played;
