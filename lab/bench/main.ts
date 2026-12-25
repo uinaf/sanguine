@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { parse } from "valibot";
 
+import { readBuilt } from "../../tools/built.ts";
 import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
 import { tools } from "../../tools/toolchain.ts";
 import { reportResult } from "../guard/result.ts";
@@ -17,14 +18,17 @@ import {
 } from "./budget.ts";
 import type { Difference } from "./canvas.ts";
 import { type Counted, countAll, type Measured } from "./counts.ts";
+import { findTooLarge, saySizes, sizesOf } from "./size.ts";
 import { workloads } from "./workloads.ts";
 
 const file = join(import.meta.dirname, "budget.json");
 const shortestReason = 15;
 const promise = "work-is-counted";
+const sizePromise = "the-core-stays-small";
 
 const usage = `use one of these:
   node lab/bench/main.ts                    compare every workload with the budget
+  node lab/bench/main.ts size               compare the bytes of core.wasm with their limit
   node lab/bench/main.ts check NAME...      compare some workloads: ${workloads.map(({ name }) => name).join(", ")}
   node lab/bench/main.ts accept "REASON"    take the new numbers into the budget
   node lab/bench/main.ts remove "STEP" "REASON"
@@ -63,12 +67,34 @@ async function sayWrong({
   return report(difference);
 }
 
+async function findSize(): Promise<Difference | undefined> {
+  const { mostBytesOfTheCore: most } = await readBudget();
+  const now = sizesOf(await readBuilt("core"));
+
+  console.log(saySizes(most, now));
+
+  return findTooLarge(most, now);
+}
+
+const reportSize = (difference?: Difference): Promise<number> =>
+  reportResult(
+    difference === undefined
+      ? { passed: true, promise: sizePromise }
+      : { passed: false, promise: sizePromise, ...difference },
+  );
+
 async function check(names: ReadonlyArray<string>): Promise<number> {
   const wanted =
     names.length === 0 ? workloads : workloads.filter(({ name }) => names.includes(name));
 
   if (wanted.length === 0 || names.some((name) => !wanted.some((each) => each.name === name))) {
     throw new CouldNotRun(usage);
+  }
+
+  const tooLarge = names.length === 0 ? await findSize() : undefined;
+
+  if (tooLarge !== undefined) {
+    return reportSize(tooLarge);
   }
 
   const budget = await readBudget();
@@ -194,6 +220,8 @@ await runMain(async () => {
   switch (command) {
     case "check":
       return check(rest);
+    case "size":
+      return reportSize(await findSize());
     case "accept":
       return takeNew(rest.join(" ").trim());
     case "remove":

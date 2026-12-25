@@ -562,6 +562,28 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no effect", "no page asks yet for only what changed"],
   ),
+  ...all(
+    [
+      ...["a-grown-text-loses-its-length", "an-empty-text-becomes-nothing"],
+      ...["a-missing-value-becomes-an-empty-text", "a-negative-number-moves-up"],
+    ],
+    ["not seen", "no input", "a story writes only short texts, none of them empty"],
+  ),
+  "an-edit-forgets-what-it-made": [
+    "not seen",
+    "no input",
+    "a story never creates one card twice in one edit",
+  ],
+  "an-id-is-read-as-a-web-address": [
+    "not seen",
+    "no effect",
+    "it only makes the core larger. No id in a story is a web address",
+  ],
+  "an-edit-sees-the-card-before-its-group": [
+    "not seen",
+    "no input",
+    "no refused edit of a story changes a saved object before the change that is refused",
+  ],
   "a-preview-knows-its-own-edits": [
     "not seen",
     "no effect",

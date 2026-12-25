@@ -1,0 +1,176 @@
+/// How the confirmed copy keeps an object: as one block of bytes. Only this file knows the layout.
+///
+/// A number is a varint. A text is its length and its bytes. An object is its type, the number of its
+/// writers, each writer once, the number of its fields, and then the fields in order. A field is its
+/// name, the place of its writer among the writers, the kind of its value, and the value.
+namespace core.pack
+
+const NOTHING: u8 = 0
+const NO: u8 = 1
+const YES: u8 = 2
+const WHOLE: u8 = 3
+const NEGATIVE: u8 = 4
+const TEXT: u8 = 5
+const DATA: u8 = 6
+
+/// More than all numbers of one field take.
+const FIELD_NUMBERS: u64 = 16
+
+/// An object without its id, which is the key of the map that has it.
+pub struct Packed { priv bytes: Vec<u8>, priv size: u64 }
+
+priv fn put_number(mut out: Vec<u8>, value: u64) {
+    let left = value
+    while left > 127 {
+        out.push(((left & 127) | 128).to_u8())
+        left = left >> 7
+    }
+    out.push(left.to_u8())
+}
+
+priv fn put_bytes(mut out: Vec<u8>, bytes: [u8]) {
+    put_number(mut out, bytes.len())
+    out.push_bytes(bytes)
+}
+
+priv fn put_value(mut out: Vec<u8>, value: core.document.Value) {
+    match value {
+        .Nothing => out.push(NOTHING)
+        .Flag(flag) => out.push(if flag { YES } else { NO })
+        .Whole(whole) => {
+            out.push(if whole < 0 { NEGATIVE } else { WHOLE })
+            put_number(mut out, if whole < 0 { (-1 - whole).to_u64() } else { whole.to_u64() })
+        }
+        .Text(text) => {
+            out.push(TEXT)
+            put_bytes(mut out, text)
+        }
+        .Data(data) => {
+            out.push(DATA)
+            let count = data.len()
+            put_bytes(mut out, data[0..count])
+        }
+    }
+}
+
+/// Where each writer goes. A writer without a field goes nowhere.
+priv fn new_places(object: core.document.Object) -> Vec<Option<u64>> {
+    let has_field: Vec<bool> = Vec.with_capacity<bool>(object.writers.len())
+    for _ in 0..object.writers.len() { has_field.push(false) }
+    for field in object.fields { has_field[field.writer] = true }
+    let places: Vec<Option<u64>> = Vec.with_capacity<Option<u64>>(object.writers.len())
+    let next: u64 = 0
+    for has in has_field {
+        places.push(if has { .Some(next) } else { .None })
+        if has { next += 1 }
+    }
+    places
+}
+
+pub fn pack(object: core.document.Object) -> Packed {
+    let places = new_places(object)
+    let writers: u64 = 0
+    let room = object.type.len() + FIELD_NUMBERS
+    for at in 0..places.len() {
+        if places[at] is .Some(_) {
+            writers += 1
+            room += object.writers[at].len() + 1
+        }
+    }
+    for field in object.fields {
+        let content = field.value.size()
+        room += field.name.len() + content + FIELD_NUMBERS
+    }
+
+    let out: Vec<u8> = Vec.with_capacity<u8>(room)
+    put_bytes(mut out, object.type)
+    put_number(mut out, writers)
+    for at in 0..places.len() { if places[at] is .Some(_) { put_bytes(mut out, object.writers[at]) } }
+    put_number(mut out, object.fields.len())
+    for field in object.fields {
+        let .Some(place) = places[field.writer] else {
+            assert false
+            continue
+        }
+        put_bytes(mut out, field.name)
+        put_number(mut out, place)
+        put_value(mut out, field.value)
+    }
+
+    let used = out.len()
+    let bytes: Vec<u8> = Vec.with_capacity<u8>(used)
+    bytes.push_bytes(out[0..used])
+    Packed { bytes: move bytes, size: object.size }
+}
+
+priv fn take_number(bytes: [u8], mut at: u64) -> u64 {
+    let value: u64 = 0
+    let shift: u64 = 0
+    let next = bytes[at]
+    at += 1
+    while next > 127 {
+        value |= (next & 127).to_u64() << shift
+        shift += 7
+        next = bytes[at]
+        at += 1
+    }
+    value | (next.to_u64() << shift)
+}
+
+/// Moves behind the next bytes and says where they start.
+priv fn skip_bytes(bytes: [u8], mut at: u64) -> u64 {
+    let length = take_number(bytes, mut at)
+    let start = at
+    at = start + length
+    start
+}
+
+priv fn take_text(bytes: [u8], mut at: u64) -> str {
+    let start = skip_bytes(bytes, mut at)
+    try { std.bytes.to_str(bytes[start..at])? } catch {
+        std.Malformed { .. } => {
+            assert false
+            ""
+        }
+    }
+}
+
+priv fn take_value(bytes: [u8], mut at: u64) -> core.document.Value {
+    let kind = bytes[at]
+    at += 1
+    match kind {
+        NOTHING => .Nothing
+        NO => .Flag(false)
+        YES => .Flag(true)
+        WHOLE => .Whole(take_number(bytes, mut at).to_i64())
+        NEGATIVE => .Whole(-1 - take_number(bytes, mut at).to_i64())
+        TEXT => .Text(take_text(bytes, mut at))
+        _ => {
+            assert kind == DATA
+            let start = skip_bytes(bytes, mut at)
+            let data: Vec<u8> = Vec.with_capacity<u8>(at - start)
+            data.push_bytes(bytes[start..at])
+            .Data(move data)
+        }
+    }
+}
+
+pub fn Packed.open(packed: Packed, id: str) -> core.document.Object {
+    let length = packed.bytes.len()
+    let bytes = packed.bytes[0..length]
+    let at: u64 = 0
+    let type = take_text(bytes, mut at)
+    let writer_count = take_number(bytes, mut at)
+    let writers: Vec<str> = Vec.with_capacity<str>(writer_count)
+    for _ in 0..writer_count { writers.push(take_text(bytes, mut at)) }
+    let count = take_number(bytes, mut at)
+    let fields: Vec<core.document.WrittenField> = Vec.with_capacity<core.document.WrittenField>(count)
+    for _ in 0..count {
+        let name = take_text(bytes, mut at)
+        let writer = take_number(bytes, mut at)
+        let value = take_value(bytes, mut at)
+        fields.push(core.document.WrittenField { name: move name, value: move value, writer })
+    }
+    assert at == length
+    core.document.Object { id: id.clone(), type: move type, writers: move writers, fields: move fields, size: packed.size }
+}

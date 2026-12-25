@@ -8,7 +8,7 @@ Got: A3 forgotten, A5 saved at 1, A5 refused numberReused, A6 refused objectMiss
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
 @@ -151,7 +151,7 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
-     let layer = core.state.State.new(c.confirmed.head)
+     let layer = core.state.Layer.new(c.confirmed.head)
      let answers: Vec<schema.v1.Answer> = []
      for proposal in asked.proposals {
 -        if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before.outcome)) }
