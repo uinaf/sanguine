@@ -267,10 +267,8 @@ export const isSaved = (tab: Page): boolean =>
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
 export async function newAgentTabs() {
   const parts = new AsyncDisposableStack();
-
-  const { journal, clients } = parts.use(
-    await openStorage({ file: join(newFolder(), "canvas.db") }, () => {}),
-  );
+  const file = join(newFolder(), "canvas.db");
+  const { journal, clients } = parts.use(await openStorage({ file }, () => {}));
 
   let isSilent = false;
 
@@ -296,6 +294,11 @@ export async function newAgentTabs() {
   return {
     silence: () => {
       isSilent = true;
+    },
+    readLog: async () => {
+      await parts.disposeAsync();
+
+      return readLog(file);
     },
     openTab: (canvas: string, sender: Sender) =>
       openInnerTab({

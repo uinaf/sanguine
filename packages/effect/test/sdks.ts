@@ -10,7 +10,7 @@ import type { EditResult } from "@sanguine.build/client/canvas";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
 
 import type { LiveCanvas } from "../../client/src/inside.ts";
-import { openOn } from "../../client/src/inside.ts";
+import { openOn, startRun } from "../../client/src/inside.ts";
 import type { newWires } from "../../client/test/harness.ts";
 import { toPromiseAgent } from "../src/agent.ts";
 import {
@@ -44,7 +44,7 @@ type TaskNode = NodeOf<typeof PromiseTask>;
 
 type Changes = Change<"task"> | readonly [Change<"task">, ...ReadonlyArray<Change<"task">>];
 
-type Wires = ReturnType<typeof newWires>;
+type Wires = Pick<ReturnType<typeof newWires>, "tab">;
 
 /** What a page can do with a canvas, with the same calls for both SDKs. */
 export type Page = {
@@ -58,6 +58,10 @@ export type Page = {
   readonly saveState: () => Promise<ReturnType<PromiseCanvas["saveState"]>>;
   readonly drop: (id: string) => Promise<void>;
   readonly sendAgain: PromiseCanvas["sendAgain"];
+  readonly runs: () => Promise<ReturnType<PromiseCanvas["runs"]>>;
+  readonly you: () => Promise<ReturnType<PromiseCanvas["you"]>>;
+  readonly stop: PromiseCanvas["stop"];
+  readonly undo: PromiseCanvas["undo"];
   readonly close: () => Promise<void>;
 };
 
@@ -70,6 +74,11 @@ export type Sdk = {
   readonly runAgent: (wires: Wires) => Promise<{
     readonly loaded: Promise<void>;
     readonly run: (stopped: AbortSignal) => Promise<number>;
+    /** The same as a run on the canvas, that a person can stop and undo. */
+    readonly startRun: () => Promise<{
+      readonly number: number;
+      readonly work: (stopped: AbortSignal) => Promise<number>;
+    }>;
     readonly close: () => Promise<void>;
   }>;
 };
@@ -133,6 +142,9 @@ const promise: Sdk = {
       unsaved: async () => canvas.unsaved(),
       saveState: async () => canvas.saveState(),
       ...{ drop: canvas.drop, sendAgain: canvas.sendAgain },
+      ...{ stop: canvas.stop, undo: canvas.undo },
+      runs: async () => canvas.runs(),
+      you: async () => canvas.you(),
       close: async () => {
         await canvas[Symbol.asyncDispose]();
       },
@@ -144,6 +156,14 @@ const promise: Sdk = {
     return {
       loaded: canvas.loaded,
       run: (stopped) => promiseAgent.run(canvas, stopped),
+      startRun: async () => {
+        const run = await startRun(canvas, { name: promiseAgent.task });
+
+        return {
+          number: run.number,
+          work: (stopped) => promiseAgent.run(run.canvas, stopped),
+        };
+      },
       close: async () => {
         await canvas[Symbol.asyncDispose]();
       },
@@ -182,6 +202,10 @@ const effect: Sdk = {
       saveState: () => runPromise(canvas.watch((now) => now.saveState()).pipe(newest)),
       drop: (id) => runPromise(canvas.drop(id)),
       sendAgain: (id) => runPromise(canvas.sendAgain(id)),
+      runs: () => runPromise(canvas.watch((now) => now.runs()).pipe(newest)),
+      you: () => runPromise(canvas.watch((now) => now.you()).pipe(newest)),
+      stop: (run) => runPromise(canvas.stop(run)),
+      undo: (run) => runPromise(canvas.undo(run)),
       close,
     };
   },
@@ -192,6 +216,14 @@ const effect: Sdk = {
     return {
       loaded: canvas.loaded,
       run: (stopped) => agent.run(canvas, stopped),
+      startRun: async () => {
+        const run = await startRun(canvas, { name: agent.task });
+
+        return {
+          number: run.number,
+          work: (stopped) => agent.run(run.canvas, stopped),
+        };
+      },
       close: async () => {
         await canvas[Symbol.asyncDispose]();
       },

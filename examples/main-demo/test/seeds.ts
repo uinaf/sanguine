@@ -5,13 +5,13 @@ import { startCluster } from "../../../packages/journal/test/cluster.ts";
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import { allMoments, countCommits, type Kill, playWithKill, type Story } from "./crash.ts";
-import { type Name, names, setUp } from "./setups.ts";
+import { type Way, ways } from "./places.ts";
 
 const usage = `node examples/main-demo/test/seeds.ts [options]
 
   --stories <n>  stories to play on each pair of SDK and storage. 200 when not given
   --from <n>     first seed. The number of the day times 1,000 when not given, so each day has new ones
-  --pair <name>  only this one: ${names.join(", ")}`;
+  --pair <name>  only this one: ${ways.map(({ name }) => name).join(", ")}`;
 
 const atOnce = 4;
 const fewestHitsPercent = 80;
@@ -61,31 +61,32 @@ await runMain(async () => {
 
   const stories = readCount("stories", values.stories);
   const from = readCount("from", values.from);
-  const chosen = names.filter((name) => values.pair === undefined || name === values.pair);
+  const chosen = ways.filter(({ name }) => values.pair === undefined || name === values.pair);
 
   if (chosen.length === 0 || stories === 0) {
     throw new CouldNotRun(`there is nothing to play\n\n${usage}`);
   }
 
   const cluster = await startCluster(tools.postgres);
-  const tally = new Map<Name, { hits: number; played: number }>();
+  const tally = new Map<Way, { hits: number; played: number }>();
   let failures = 0;
 
-  const waiting = chosen.flatMap((name) =>
-    Array.from({ length: stories }, (_, index) => ({ name, seed: from + index })),
+  const waiting = chosen.flatMap((way) =>
+    Array.from({ length: stories }, (_, index) => ({ way, seed: from + index })),
   );
 
   async function playAll(): Promise<void> {
     for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
-      const { name, seed } = next;
+      const { way, seed } = next;
       const { story, kill } = storyOf(seed);
-      const count = tally.get(name) ?? { hits: 0, played: 0 };
+      const count = tally.get(way) ?? { hits: 0, played: 0 };
 
-      tally.set(name, count);
+      tally.set(way, count);
 
-      const verdict = await playWithKill(await setUp(name, cluster), story, kill).catch(
-        (error: unknown) => ({ isHit: false, broken: [String(error)] }),
-      );
+      const verdict = await way
+        .openPlace(cluster)
+        .then((place) => playWithKill({ place, program: way.sdk.bare }, story, kill))
+        .catch((error: unknown) => ({ isHit: false, broken: [String(error)] }));
 
       count.played += 1;
       count.hits += verdict.isHit ? 1 : 0;
@@ -94,9 +95,9 @@ await runMain(async () => {
         failures += 1;
         process.stdout.write(
           `${[
-            `${name}, seed ${seed}, ${kill.moment} commit ${kill.position} of ${countCommits(story)}:`,
+            `${way.name}, seed ${seed}, ${kill.moment} commit ${kill.position} of ${countCommits(story)}:`,
             ...verdict.broken,
-            `Again: node examples/main-demo/test/seeds.ts --stories 1 --from ${seed} --pair "${name}"`,
+            `Again: node examples/main-demo/test/seeds.ts --stories 1 --from ${seed} --pair "${way.name}"`,
           ].join("\n  ")}\n`,
         );
       }
@@ -109,7 +110,7 @@ await runMain(async () => {
     await cluster.stop();
   }
 
-  for (const [name, { hits, played }] of tally) {
+  for (const [{ name }, { hits, played }] of tally) {
     process.stdout.write(
       `${name}: ${played} stories from seed ${from}, ${hits} killed exactly at their commit\n`,
     );
@@ -121,7 +122,7 @@ await runMain(async () => {
     return exit.promiseBroken;
   }
 
-  const missed = [...tally].flatMap(([name, { hits, played }]) =>
+  const missed = [...tally].flatMap(([{ name }, { hits, played }]) =>
     hits * 100 < played * fewestHitsPercent ? [name] : [],
   );
 

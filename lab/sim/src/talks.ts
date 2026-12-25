@@ -210,6 +210,10 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     speaker.position += entries.length;
     speaker.reached.add(speaker.position);
 
+    const device = devices.of(tab);
+
+    device.readUpTo = Math.max(device.readUpTo, speaker.position);
+
     for (const bytes of entries) {
       const saved = settledIn(bytes);
       const edit = saved && people.editAt(tab, saved.clientId, saved.number);
@@ -261,6 +265,14 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     if (edit !== undefined && outcome.case === "saved") {
       edit.isKnownSaved = true;
+    }
+
+    const isDone =
+      outcome.case === "undone" ||
+      (outcome.case === "refused" && outcome.value.reason === RefusalReason.runEnded);
+
+    if (edit !== undefined && isDone) {
+      devices.of(from.tab).answered.add(edit);
     }
   }
 
