@@ -9,7 +9,7 @@ export default defineConfig({
     tasks: {
       verify: {
         command: ["node main.ts --stories 1500", "node main.ts --known"],
-        cache: false,
+        cache: { output: [] },
         dependsOn: ["@sanguine.build/blood#build"],
       },
       daily: {

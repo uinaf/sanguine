@@ -5,7 +5,7 @@ export default defineConfig({
     tasks: {
       verify: {
         command: "node main.ts",
-        cache: false,
+        cache: { output: [] },
         dependsOn: ["@sanguine.build/blood#build"],
       },
     },

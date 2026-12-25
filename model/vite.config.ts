@@ -12,7 +12,7 @@ export default defineConfig({
       verify: {
         command: `node model/src/main.ts --core model/src/blood.ts --seed ${seed} --sequences ${sequences}`,
         cwd: "..",
-        cache: false,
+        cache: { output: [] },
         dependsOn: ["@sanguine.build/blood#build"],
       },
       wide: {
