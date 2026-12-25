@@ -2,8 +2,6 @@ Break: A dropped group answers only the edits that it refuses
 Promise: every-edit-ends
 Rule: SPEC 3
 Script: model/src/guard.ts every-edit-ends 3341
-Expected: output.answers.length 3
-Got: output.answers.length 2
 
 diff --git a/blood/core/core.blood b/blood/core/core.blood
 --- a/blood/core/core.blood

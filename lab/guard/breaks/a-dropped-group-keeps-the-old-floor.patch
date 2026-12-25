@@ -2,8 +2,6 @@ Break: A group that was dropped with a reason does not raise the floor
 Promise: no-edit-twice
 Rule: E4, SPEC 4
 Script: model/src/guard.ts no-edit-twice 3341
-Expected: decided.clients[0].floor 266
-Got: decided.clients[0].floor 176
 
 diff --git a/blood/core/decide.blood b/blood/core/decide.blood
 --- a/blood/core/decide.blood

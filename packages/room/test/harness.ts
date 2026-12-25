@@ -491,19 +491,6 @@ export async function joined(world: World, clientId: string, how: Arrival = {}):
   return tab;
 }
 
-/** The same without an assertion, because the guard keeps a proof of each one in memory. */
-export async function joinedUnproven(
-  world: World,
-  clientId: string,
-  how: Arrival = {},
-): Promise<Tab> {
-  const { tab, requireWelcome } = await arrives(world, clientId, how);
-
-  requireWelcome();
-
-  return tab;
-}
-
 const longestWaitMs = 5000;
 const uselessWakeMs = 2000;
 

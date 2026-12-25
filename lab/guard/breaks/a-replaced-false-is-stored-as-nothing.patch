@@ -2,8 +2,6 @@ Break: An entry says nothing was there when a set replaced `false`
 Promise: same-canvas
 Rule: SPEC 6
 Script: model/src/guard.ts same-canvas 3341
-Expected: output.toStore.entries[1].kind.value.changes[0].kind.value.replaced.kind.case "flag"
-Got: output.toStore.entries[1].kind.value.changes[0].kind.value.replaced.kind.case "nothing"
 
 diff --git a/blood/core/decide.blood b/blood/core/decide.blood
 --- a/blood/core/decide.blood

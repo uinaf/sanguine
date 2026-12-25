@@ -2,8 +2,6 @@ Break: On macOS the journal starts although a flush can stop in the cache of the
 Promise: saved-stays-saved
 Rule: J6
 Test: packages/journal/test/sqlite.test.ts > on macOS a journal starts only when a flush reaches the disk
-Expected: assertion 1, Turn on PRAGMA fullfsync
-Got: the journal starts
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

@@ -2,8 +2,6 @@ Break: The run of an agent keeps only its low 32 bits
 Promise: same-canvas
 Rule: E13, SPEC 1
 Script: model/src/guard.ts same-canvas 3341
-Expected: shown[0].fields[0].writer.agent.run 9007199254740991
-Got: shown[0].fields[0].writer.agent.run 4294967295
 
 diff --git a/blood/core/writers.blood b/blood/core/writers.blood
 --- a/blood/core/writers.blood

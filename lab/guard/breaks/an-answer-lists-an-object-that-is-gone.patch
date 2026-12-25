@@ -2,8 +2,6 @@ Break: An answer about changes lists an object that a preview deleted
 Promise: same-canvas
 Rule: SPEC 8
 Script: model/src/guard.ts same-canvas 3341
-Expected: output.changes.objects.length 1
-Got: output.changes.objects.length 4
 
 diff --git a/blood/core/changes.blood b/blood/core/changes.blood
 --- a/blood/core/changes.blood

@@ -1,7 +1,0 @@
-namespace example
-
-fn middle(n: u64) -> u64 {
-    let found = std.perf.stats
-        .median_sorted([])
-    found.to_u64() + n
-}
