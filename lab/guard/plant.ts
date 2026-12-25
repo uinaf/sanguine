@@ -86,7 +86,7 @@ async function buildCold(
   return built;
 }
 
-async function buildAll(copied: Copy): Promise<Array<string>> {
+export async function buildAll(copied: Copy): Promise<Array<string>> {
   const prints: Array<string> = [];
 
   for (const build of builds) {
@@ -165,7 +165,7 @@ async function rebuild(
   const { ok, tooSlow, output } = await buildCold(copied, build, only);
 
   if (!ok) {
-    return { tag: tooSlow ? "too slow" : "does not build", why: output };
+    return { tag: tooSlow ? "too slow" : "does not build", why: `${build.task}: ${output}` };
   }
 
   const [broken, good] = await Promise.all(

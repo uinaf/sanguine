@@ -63,7 +63,7 @@ export async function run(
   running.delete(pid);
 
   const said = `${out}${problems}`.trim();
-  const why = `it ran longer than its limit of ${Math.ceil(limitMs / 1000)} s and was stopped`;
+  const why = `it ran longer than its limit of ${Number((limitMs / 1000).toFixed(1))} s and was stopped`;
 
   return {
     ok: child.exitCode === 0 && !tooSlow,

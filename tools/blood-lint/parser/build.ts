@@ -25,12 +25,16 @@ const fetchLimitMs = 60_000;
 const { root } = thisCheckout();
 const cache = join(cacheFolder(root), "blood-lint");
 
-async function fetchOnce(folder: string, signal: AbortSignal): Promise<string> {
+async function fetchOnce(folder: string, limitMs: number, signal: AbortSignal): Promise<string> {
   const target = join(folder, source.commit);
   const scratch = await mkdtemp(join(folder, ".new-"));
 
+  const patience = Math.ceil(limitMs / 1000) + 1;
+
+  const slow = ["-c", "http.lowSpeedLimit=1000", "-c", `http.lowSpeedTime=${patience}`];
+
   const git = (...args: Array<string>): Promise<{ stdout: string }> =>
-    run("git", ["-C", scratch, ...args], { signal });
+    run("git", ["-C", scratch, ...slow, ...args], { signal });
 
   try {
     await git("init", "--quiet");
@@ -64,7 +68,7 @@ export async function fetchCompiler(folder = cache, limitMs = fetchLimitMs): Pro
     const inTime = AbortSignal.timeout(limitMs);
 
     try {
-      return await fetchOnce(folder, inTime);
+      return await fetchOnce(folder, limitMs, inTime);
     } catch (error) {
       const why = inTime.aborted
         ? `cannot fetch the source of Blood ${source.version} in ${limitMs / 1000} s, try ${attempt} of ${fetchAttempts}`
