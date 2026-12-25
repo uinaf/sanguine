@@ -119,12 +119,15 @@ test("a restore that arrives while work is sent again keeps it on the page", asy
 
 test("the end of a run that nobody answered before a restore says that the run is over", async () => {
   const { run, server, restore } = await working();
-  const ending = run.end("finished");
+
+  const ending = expect(run.end("finished")).rejects.toThrow(
+    "its run is over since the canvas was restored",
+  );
 
   await sees(() => editsIn(server).length, 2);
 
   const again = await restore();
 
-  await expect(ending).rejects.toThrow("its run is over since the canvas was restored");
+  await ending;
   expect(editsIn(again)).toEqual([]);
 });
