@@ -11,6 +11,7 @@
   ],
   "type": "module",
   "exports": {
+    "./quiet": "./ts/quiet.ts",
     "./v1": "./gen/v1.ts",
     "./v1/json": "./gen/v1.json.ts",
     "./v1/open": "./ts/open-v1.ts",
