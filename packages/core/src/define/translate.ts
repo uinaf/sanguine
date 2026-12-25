@@ -215,7 +215,10 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
 
       return writePlace(type, change.to)
         .filter(({ name }) => Object.hasOwn(named, name))
-        .map((each) => ({ kind: { case: "setField", value: { objectId: id, field: each } } }));
+        .map((each) => ({
+          seenUpTo: 0,
+          kind: { case: "setField", value: { objectId: id, field: each } },
+        }));
     }
 
     case "remove":
