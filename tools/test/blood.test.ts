@@ -156,7 +156,7 @@ async function buildWith(script: string): Promise<ChildProcessByStdio<null, Read
 }
 
 const waits = "exec sleep 60";
-const endsItself = 'trap "exit 1" INT TERM\nwhile :; do sleep 0.1; done';
+const endsItself = 'trap "exit 1" INT TERM\nfor _ in $(seq 300); do sleep 0.1; done';
 
 test.each([
   ["SIGINT", waits],
