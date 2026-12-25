@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import type { Answer, Batch, EditId, Elsewhere, Journal, Known, Place } from "@sanguine.build/journal";
+import type {
+  Answer,
+  Batch,
+  EditId,
+  Elsewhere,
+  Journal,
+  Known,
+  Place,
+} from "@sanguine.build/journal";
 import type { Clients } from "@sanguine.build/room";
 import { array, instance, object, parse } from "valibot";
 
@@ -67,7 +75,6 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
     return canvases.get(wanted);
   };
 
-  /** No case has an artifact, so the canvas has only its own log. */
   const onlyLog = ({ canvas: wanted, log }: Pick<Place, "canvas" | "log">): Canvas | undefined => {
     if (log !== "") {
       throw new Error(`the case has no log "${log}"`);
@@ -121,9 +128,7 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
       inPlace(from, ({ edits }) => ({
         tag: "found",
         edits: wanted.map(({ madeAt, random }) =>
-          edits.find(
-            (edit) => edit.madeAt === madeAt && Buffer.compare(edit.random, random) === 0,
-          ),
+          edits.find((edit) => edit.madeAt === madeAt && Buffer.compare(edit.random, random) === 0),
         ),
       })),
     renew: async (owner) =>

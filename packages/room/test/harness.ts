@@ -5,13 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
-import type {
-  Answer as Stored,
-  Batch,
-  Journal,
-  Place,
-  Reading,
-} from "@sanguine.build/journal";
+import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import type { Proposal } from "@sanguine.build/core";
 import {
@@ -100,6 +94,7 @@ export type World = {
 };
 
 const honest: Commit = (batch, really) => really(batch);
+const honestRead: Read = (from, after, really) => really(from, after);
 
 export function newWorld(changed: Partial<Host> = {}): World {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-room-"));
@@ -110,7 +105,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const clients = new Set<string>();
   let ids = 0;
   let commit = honest;
-  let read: Read = (from, after, really) => really(from, after);
+  let read = honestRead;
   let claiming: (() => Promise<void>) | undefined;
 
   database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");

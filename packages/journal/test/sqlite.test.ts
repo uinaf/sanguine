@@ -102,9 +102,7 @@ test("a store that does not answer neither keeps a claim nor ends it, and finds 
   expect(await journal.renew(batch).catch(() => "no answer")).toBe("no answer");
 
   const search = () =>
-    journal
-      .find(batch, [{ madeAt: 0, random: new Uint8Array(16) }])
-      .catch(() => "no answer");
+    journal.find(batch, [{ madeAt: 0, random: new Uint8Array(16) }]).catch(() => "no answer");
 
   expect(await search()).toBe("no answer");
   theirs.exec("ROLLBACK");

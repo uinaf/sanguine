@@ -244,8 +244,10 @@ export function openSqliteJournal(
       return { tag: "stored", head };
     });
 
-  /** Everything in one snapshot: the history first, the fence second, and then the log. */
-  function inPlace<Done>({ canvas: id, history, fence }: Place, work: () => Done): Done | Elsewhere {
+  function inPlace<Done>(
+    { canvas: id, history, fence }: Place,
+    work: () => Done,
+  ): Done | Elsewhere {
     database.exec("BEGIN");
 
     try {
@@ -308,7 +310,9 @@ export function openSqliteJournal(
       }
 
       if (last === after && after < head) {
-        throw new Error(`the log "${log}" of "${canvas}" ends at ${after}, and its head is ${head}`);
+        throw new Error(
+          `the log "${log}" of "${canvas}" ends at ${after}, and its head is ${head}`,
+        );
       }
 
       return { tag: "entries", head, entries };

@@ -171,7 +171,9 @@ test("a lost answer is unknown: the same batch goes again and is saved once", as
   await until(ann.heard, "A1 saved");
   expect(here.batches).toHaveLength(2);
   expect(here.batches[1]).toEqual(here.batches[0]);
-  expect(await here.journal.read({ canvas: "canvas", log: "", history: "history" }, 0)).toMatchObject({ entries: { length: 1 } });
+  expect(
+    await here.journal.read({ canvas: "canvas", log: "", history: "history" }, 0),
+  ).toMatchObject({ entries: { length: 1 } });
 });
 
 test("an edit is never refused while the journal does not answer at all", async () => {

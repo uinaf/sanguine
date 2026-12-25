@@ -33,7 +33,9 @@ export type Owner = { canvas: string; history: string; fence: number };
 export type Place = { canvas: string; log: string; history: string; fence?: number };
 
 /** The database is not where the caller believes. */
-export type Elsewhere = { tag: "restored"; history: string } | { tag: "other_fence"; fence: number };
+export type Elsewhere =
+  | { tag: "restored"; history: string }
+  | { tag: "other_fence"; fence: number };
 
 export type Batch = Owner & {
   log: string;

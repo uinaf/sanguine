@@ -114,9 +114,9 @@ test("the fake journal refuses a canvas that nobody told it about", async () => 
   const { journal } = openMemory(["canvas"]).open();
 
   await expect(journal.claim("another")).rejects.toThrow('the case has no canvas "another"');
-  await expect(
-    journal.read({ canvas: "canvas", log: "", history: "history" }, 0),
-  ).rejects.toThrow("nobody has claimed");
+  await expect(journal.read({ canvas: "canvas", log: "", history: "history" }, 0)).rejects.toThrow(
+    "nobody has claimed",
+  );
 });
 
 const openWires: ReadonlyArray<[string, () => Promise<Wires>]> = [

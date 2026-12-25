@@ -71,7 +71,6 @@ class Broken extends Error {
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
-/** Reads on until the head. After a newer claim there is no log, because this one is lost (J10). */
 async function readLog(
   journal: Journal,
   canvas: string,

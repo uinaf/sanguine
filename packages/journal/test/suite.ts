@@ -60,7 +60,6 @@ export async function claimed(journal: Journal, canvas = "canvas"): Promise<Clai
   };
 }
 
-/** The same batch for the log of an artifact, as a decision of its own. */
 const inLog = (batch: Batch, log: string): Batch => ({
   ...{ ...batch, log, expectedHead: 0 },
   batchId: log === "" ? batch.batchId : newDecision(),
