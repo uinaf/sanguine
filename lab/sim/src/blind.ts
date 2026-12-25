@@ -672,11 +672,14 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no effect",
     "it only makes the core larger. No id in a story is a web address",
   ],
-  "an-edit-sees-the-card-before-its-group": [
-    "not seen",
-    "no input",
-    "no refused edit of a story changes a saved object before the change that is refused",
-  ],
+  ...all(
+    [
+      ...["an-edit-sees-the-card-before-its-group", "a-refused-value-stays"],
+      ...["a-refused-writer-stays", "a-refused-size-stays", "a-refused-field-stays"],
+      ...["a-refused-field-still-counts", "a-refused-object-stays", "a-refused-delete-stays"],
+    ],
+    ["not seen", "no input", "no refused edit of a story has a good change before the bad one"],
+  ),
   "a-preview-knows-its-own-edits": [
     "not seen",
     "no effect",
