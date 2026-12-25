@@ -232,7 +232,7 @@ const damage = (person: string | undefined): Promise<void> =>
           return;
         }
 
-        if (cursor.value.edits.length > 0) {
+        if (cursor.value.edits?.length > 0) {
           const { person: _, edits, ...rest } = cursor.value;
           const [first] = edits;
 
