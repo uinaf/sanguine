@@ -331,7 +331,9 @@ test("says that it loads while old entries are on their way, and saves meanwhile
 
   expect(canvas.saveState().why).toBe("offline");
   server.tell(welcome(2, "A"));
-  await sees(canvas.saveState, { state: "saving", waiting: 1, why: "loading" });
+  await sees(canvas.saveState, {
+    ...{ state: "saving", waiting: 1, why: "loading", hasUnreadable: false },
+  });
   server.tell(entries(0, stored(task("a"))));
   await settle();
   expect(canvas.saveState().why).toBe("loading");
