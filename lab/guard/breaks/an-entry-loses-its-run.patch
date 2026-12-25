@@ -6,13 +6,13 @@ Test: lab/test/board.test.ts > the main demo gets exactly as far as its mark
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -616,7 +616,8 @@
+@@ -703,7 +703,8 @@
        kind.value.clientId === connection.client
      ) {
-       const { clientId } = kind.value;
+       const { clientId, number } = kind.value;
 -      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
 +      const { id } = connection.peer.author;
 +      const proposal = { author: { id }, oldestOpenEdit, edit: kind.value };
  
+       const name = nameOf(kind.value);
        const outcome = answerFromLog(traps, kind.value, log);
- 

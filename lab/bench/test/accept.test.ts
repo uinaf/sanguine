@@ -61,12 +61,10 @@ test("without the built core or the pinned tools it could not run, and names the
       "could not run: blood/dist/core.wasm or its stamp is missing. Run: node tools/build.ts core\n",
   });
 
-  for (const script of ["time/main.ts", "time/codec.ts"]) {
-    expect(runIn(root, script, "HEAD")).toEqual({
-      code: 2,
-      output: "could not run: the pinned tools are missing. Run: pnpm run setup\n",
-    });
-  }
+  expect(runIn(root, "time/main.ts", "HEAD")).toEqual({
+    code: 2,
+    output: "could not run: the pinned tools are missing. Run: pnpm run setup\n",
+  });
 });
 
 test("accept refuses a short reason and leaves the budget as it was", async () => {

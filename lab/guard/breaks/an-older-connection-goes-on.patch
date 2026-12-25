@@ -5,7 +5,7 @@ Test: packages/room/test/room.test.ts > the newest connection of a client counts
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -371,7 +371,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -498,7 +498,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      }
  
      for (const older of connections) {
