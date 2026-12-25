@@ -1,0 +1,61 @@
+import { nameBytes } from "./budget.ts";
+import type { Journal } from "./journal.ts";
+
+const encoder = new TextEncoder();
+
+function requireName(name: string): string {
+  if (
+    name.length > nameBytes ||
+    !name.isWellFormed() ||
+    name.includes("\0") ||
+    encoder.encode(name).length > nameBytes
+  ) {
+    throw new Error(
+      `the journal takes a name of at most ${nameBytes} bytes, without half of a surrogate pair and without U+0000, and not ${JSON.stringify(name.slice(0, 40))}`,
+    );
+  }
+
+  return name;
+}
+
+function requirePlace(place: { canvas: string; history: string; log?: string }): void {
+  requireName(place.canvas);
+  requireName(place.history);
+  requireName(place.log ?? "");
+}
+
+/**
+ * Refuses a name that a database would change or not take. A store writes the same character in place
+ * of each half of a surrogate pair, so two canvases would become one.
+ */
+export function withNames(
+  newHistory: () => string,
+  open: (newHistory: () => string) => Journal,
+): Journal {
+  const journal = open(() => requireName(newHistory()));
+
+  return {
+    claim: async (canvas) => journal.claim(requireName(canvas)),
+    commit: async (batch) => {
+      requirePlace(batch);
+      requireName(batch.batchId);
+
+      return journal.commit(batch);
+    },
+    read: async (from, after) => {
+      requirePlace(from);
+
+      return journal.read(from, after);
+    },
+    find: async (from, ids) => {
+      requirePlace(from);
+
+      return journal.find(from, ids);
+    },
+    renew: async (owner) => {
+      requirePlace(owner);
+
+      return journal.renew(owner);
+    },
+  };
+}

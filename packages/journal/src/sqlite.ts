@@ -12,6 +12,8 @@ import {
   object,
   optional,
   parse,
+  parseJson,
+  pipe,
   string,
 } from "valibot";
 
@@ -28,12 +30,17 @@ import type {
   Place,
   Reading,
 } from "./journal.ts";
+import { withNames } from "./names.ts";
 
 const full = 2;
 const tooBig = 18;
 const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
 
-const Canvas = object({ history: string(), fence: number() });
+const Canvas = object({
+  history: string(),
+  fence: number(),
+  earlier: pipe(string(), parseJson(), array(string())),
+});
 
 const Claimed = object({ history: string(), fence: number(), head: number() });
 
@@ -47,7 +54,7 @@ const Known = object({ position: number(), digest: instance(Uint8Array) });
 
 type NotDone = Exclude<Answer, { tag: "stored" | "conflict" }>;
 
-type Canvas = { history: string; fence: number };
+type Canvas = InferOutput<typeof Canvas>;
 
 function requireDurable(database: DatabaseSync, platform: string): void {
   const { synchronous } = parse(
@@ -90,16 +97,14 @@ function requireDurable(database: DatabaseSync, platform: string): void {
   }
 }
 
-function requireLogs(database: DatabaseSync): void {
+function requireColumns(database: DatabaseSync): void {
   const columns = parse(
     array(object({ name: string() })),
-    database.prepare("SELECT name FROM pragma_table_info('entry')").all(),
+    database.prepare("SELECT name FROM pragma_table_info('canvas')").all(),
   );
 
-  if (columns.length > 0 && !columns.some(({ name }) => name === "log")) {
-    throw new Error(
-      "this file is from an older version, which had one log for each canvas. Move it away to start with a new one",
-    );
+  if (columns.length > 0 && !columns.some(({ name }) => name === "earlier")) {
+    throw new Error("this file is from an older version. Move it away to start with a new one");
   }
 }
 
@@ -108,19 +113,15 @@ const TooBig = object({ errcode: literal(tooBig) });
 const owns = (canvas: Canvas | undefined, { history, fence }: Owner): boolean =>
   canvas?.history === history && canvas.fence === fence;
 
-/** Refuses a database that may confirm before the disk has the data (J6). */
-export function openSqliteJournal(
-  database: DatabaseSync,
-  newHistory: () => string,
-  platform: string = process.platform,
-): Journal {
+function openFile(database: DatabaseSync, newHistory: () => string, platform: string): Journal {
   requireDurable(database, platform);
-  requireLogs(database);
+  requireColumns(database);
   database.exec(`
     CREATE TABLE IF NOT EXISTS canvas (
       id TEXT PRIMARY KEY,
       history TEXT NOT NULL,
-      fence INTEGER NOT NULL
+      fence INTEGER NOT NULL,
+      earlier TEXT NOT NULL DEFAULT '[]'
     ) STRICT;
     CREATE TABLE IF NOT EXISTS log (
       canvas TEXT NOT NULL REFERENCES canvas (id),
@@ -147,7 +148,7 @@ export function openSqliteJournal(
     ) STRICT, WITHOUT ROWID;
   `);
 
-  const find = database.prepare("SELECT history, fence FROM canvas WHERE id = ?");
+  const find = database.prepare("SELECT history, fence, earlier FROM canvas WHERE id = ?");
   const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND log = ?");
 
   const claim = database.prepare(`
@@ -258,7 +259,7 @@ export function openSqliteJournal(
       }
 
       if (canvas.history !== history) {
-        return { tag: "restored", history: canvas.history };
+        return { tag: "restored", history: canvas.history, earlier: canvas.earlier };
       }
 
       return fence === undefined || canvas.fence === fence
@@ -271,9 +272,13 @@ export function openSqliteJournal(
     }
   }
 
+  const startOf = (from: Place, head: number): number =>
+    parse(First, findFirst.get(from.canvas, from.log)).position ?? head + 1;
+
   const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
     inPlace(from, () => ({
       tag: "found",
+      start: startOf(from, logOf(from)?.head ?? 0),
       edits: ids.map(({ madeAt, random }) =>
         parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
       ),
@@ -283,10 +288,10 @@ export function openSqliteJournal(
     inPlace(from, (): Reading => {
       const { canvas, log } = from;
       const head = logOf(from)?.head ?? 0;
-      const { position: first } = parse(First, findFirst.get(canvas, log));
+      const start = startOf(from, head);
 
-      if (first !== null && first > after + 1 && first <= head) {
-        return { tag: "starts_at", position: first };
+      if (start > after + 1 && start <= head) {
+        return { tag: "starts_at", position: start };
       }
 
       const entries: Array<InferOutput<typeof Row>> = [];
@@ -326,3 +331,17 @@ export function openSqliteJournal(
     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
   };
 }
+
+/**
+ * Creates its tables in this file when they are not there. The file is for the journal alone.
+ *
+ * It refuses a file with the tables of an older version, and a database that may confirm before the
+ * disk has the data (J6): `synchronous` has to be FULL or more, `fullfsync` has to be on under macOS,
+ * and `journal_mode` has to be WAL, DELETE, TRUNCATE or PERSIST. It also refuses a limit for a row
+ * that is too small for the largest entry.
+ */
+export const openSqliteJournal = (
+  database: DatabaseSync,
+  newHistory: () => string,
+  platform: string = process.platform,
+): Journal => withNames(newHistory, (named) => openFile(database, named, platform));

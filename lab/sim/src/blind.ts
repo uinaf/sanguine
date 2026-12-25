@@ -55,8 +55,8 @@ export const blind: Readonly<Record<string, Blind>> = {
     "the page starts again for ever while the device is full, so it is never live",
   ],
   "an-answer-holds-an-older-one": [
-    "another promise",
-    "the bytes of an older answer come along, so the room sends entries that are not stored",
+    "stopped",
+    "the bytes of an older answer come along, and no page can read what its core says then",
   ],
   "a-lost-move-is-not-announced": [
     "another promise",
@@ -275,7 +275,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "the network loses messages, but never changes one"],
   ),
   ...all(
-    ["the-same-value-keeps-the-old-writer"],
+    ["the-same-value-keeps-the-old-writer", "another-writer-is-no-change"],
     ["not seen", "no input", "each edit sets its own value, so that the judge can tell them apart"],
   ),
 
@@ -487,6 +487,43 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "no story damages the file"],
   ),
+  ...all(
+    [
+      ...["a-cancelled-wait-is-stored", "a-claim-on-postgres-names-an-old-head"],
+      ...["a-commit-on-postgres-checks-without-a-lock", "a-lost-connection-is-a-failure"],
+      ...["a-copy-that-need-not-confirm-is-not-named", "one-of-two-copies-is-enough"],
+      ...["a-read-on-postgres-sees-two-moments", "a-restored-postgres-hides-its-past"],
+      ...["a-search-on-postgres-hides-the-start", "an-ended-connection-is-a-failure"],
+      ...["postgres-may-answer-from-old-rows", "postgres-may-be-late"],
+      "a-refused-database-keeps-the-tables",
+      ...["a-copy-of-postgres-answers", "a-commit-on-postgres-trusts-the-opening"],
+      ...["a-read-on-postgres-has-no-order", "a-read-on-postgres-never-stops"],
+      ...["postgres-may-never-flush", "two-servers-open-a-new-postgres-at-once"],
+      "a-report-hides-a-refusal",
+      ...[
+        "a-renewal-on-postgres-only-reads",
+        "a-repeated-batch-on-postgres-is-stored-without-a-lock",
+      ],
+    ],
+    ["not seen", "no input", "every story keeps its canvas in SQLite"],
+  ),
+  ...all(
+    ["a-search-hides-where-the-log-begins", "a-search-names-a-later-start"],
+    ["not seen", "no effect", "no room asks the journal for an edit yet (#39)"],
+  ),
+  ...all(
+    [
+      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero", "a-strange-name-is-refused"],
+      ...["small-and-large-letters-are-one-canvas", "two-forms-of-a-letter-are-one-canvas"],
+      ...["two-odd-names-are-one-canvas", "a-new-history-may-have-any-name"],
+    ],
+    ["not seen", "no input", "a story has one canvas, and its names are short and plain"],
+  ),
+  "a-restored-canvas-hides-its-past": [
+    "not seen",
+    "no input",
+    "nothing restores a canvas yet (E11)",
+  ],
   "a-file-from-an-older-version-is-changed": [
     "not seen",
     "no input",
@@ -569,15 +606,46 @@ export const blind: Readonly<Record<string, Blind>> = {
     "a page reads one copy only, from its first page to its last",
   ],
   ...all(
-    [
-      ...["a-deleted-object-is-not-listed", "a-stored-group-is-not-listed", "a-load-is-not-listed"],
-      ...["a-load-forgets-the-preview-that-it-ends", "a-group-forgets-the-preview-that-it-ends"],
-      ...["a-new-preview-forgets-the-one-before", "a-preview-is-not-listed"],
-      ...["an-old-number-gets-a-part", "the-first-page-ends-an-answer", "another-answer-goes-on"],
-      "the-largest-number-goes-on",
-    ],
-    ["not seen", "no effect", "no page asks yet for only what changed"],
+    ["a-stored-group-is-not-listed", "a-group-forgets-the-preview-that-it-ends"],
+    ["not seen", "no effect", "only a page asks for what changed, and its core never has a group"],
   ),
+  "a-preview-is-not-listed": [
+    "not seen",
+    "no effect",
+    "the page previews an edit before its device has it and again after, and that lists the first",
+  ],
+  "an-old-number-gets-a-part": [
+    "not seen",
+    "no effect",
+    "a page that loses an answer opens a new core, and the first answer of a core is whole",
+  ],
+  "another-answer-goes-on": [
+    "not seen",
+    "no effect",
+    "a page asks after one number, from the first page of an answer to its last",
+  ],
+  ...all(
+    [
+      ...["the-first-page-ends-an-answer", "a-page-shows-half-an-answer"],
+      "a-stopped-answer-counts",
+    ],
+    ["not seen", "no input", "each answer of a story has one page"],
+  ),
+  "the-largest-number-goes-on": [
+    "not seen",
+    "no input",
+    "no core of a story gives as many answers as the largest number",
+  ],
+  "a-second-answer-hides-the-first": [
+    "not seen",
+    "no input",
+    "the page of a story hears of each answer before its core gives the next one",
+  ],
+  "a-page-can-write-into-the-picture": [
+    "not seen",
+    "no effect",
+    "it changes only a type, and not what the code does",
+  ],
   ...all(
     [
       ...["a-grown-text-loses-its-length", "an-empty-text-becomes-nothing"],
@@ -604,6 +672,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     "not seen",
     "no effect",
     "no page reads yet what a preview already knows",
+  ],
+  "a-page-announces-by-itself": [
+    "not seen",
+    "no input",
+    "no entry of a story comes in the moment in which a look at the closed tabs ends",
   ],
   "a-page-refuses-an-edit-that-the-core-knows": [
     "stopped",

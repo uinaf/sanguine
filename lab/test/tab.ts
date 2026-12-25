@@ -89,7 +89,7 @@ export async function openTab(lab: Lab, device = newDevice(), port = lab.port): 
   return {
     ...{ client, device, loads },
     dials: () => dials,
-    shows: () => Object.fromEntries(client.picture().objects.map(plainFields)),
+    shows: () => Object.fromEntries([...client.picture().objects.values()].map(plainFields)),
     isLive: (limitMs = 1000) =>
       vi.waitFor(
         () => {

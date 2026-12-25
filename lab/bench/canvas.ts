@@ -53,7 +53,7 @@ export function apply(canvas: Canvas, { kind }: Change, author: string): void {
 
 export type Difference = { expected: string; got: string };
 
-const inByteOrder = (one: string, other: string): number =>
+export const inByteOrder = (one: string, other: string): number =>
   Buffer.compare(Buffer.from(one), Buffer.from(other));
 
 const line = (id: string, type: string, fields: ReadonlyArray<readonly [string, string]>): string =>

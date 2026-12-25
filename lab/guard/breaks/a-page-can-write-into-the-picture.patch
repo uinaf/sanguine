@@ -1,0 +1,33 @@
+Break: The type of the picture lets a caller change it
+Promise: same-canvas
+Rule: #132
+Test: packages/client/test/objects.test.ts > the map cannot be written to, says its type
+Expected: assertion 1, Property 'clear' does not exist on type 'ReadonlyMap<string, CanvasObject>'.
+Got: it compiles
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index a5221fc1..e736b1b1 100644
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -108,7 +108,7 @@ export type Picture = {
+    * value, and an unchanged one stays the same value. Nobody may write into the bytes of a value. The
+    * order says nothing.
+    */
+-  objects: ReadonlyMap<string, CanvasObject>;
++  objects: Map<string, CanvasObject>;
+   /** Everything that the person may still have to know about. */
+   list: ReadonlyArray<Item>;
+ };
+diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
+index 471bf40d..22c0ce38 100644
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -10,7 +10,7 @@ export type Difference = {
+ 
+ export type Objects = {
+   /** Live. It is always one whole answer of the core. */
+-  readonly all: ReadonlyMap<string, CanvasObject>;
++  readonly all: Map<string, CanvasObject>;
+   /** Takes over what changed in the core. When this throws, everything is as before. */
+   readonly follow: (core: Core) => void;
+   readonly takeDifference: () => Difference;

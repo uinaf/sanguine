@@ -67,7 +67,7 @@ describe.each([
     });
     expect(await journal.read({ ...from, fence: 2 }, 0)).toEqual({ tag: "other_fence", fence: 1 });
     expect(await journal.read({ ...from, history: "other", fence: 2 }, 0)).toEqual({
-      ...{ tag: "restored", history: "history" },
+      ...{ tag: "restored", history: "history", earlier: [] },
     });
   });
 

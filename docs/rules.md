@@ -39,7 +39,10 @@ interface Journal {
   commit(batch: Batch): Promise<Answer>
   read(from: Place, after: number): Promise<Reading>
 
-  // Asks if the claim still holds, and stores nothing (J8).
+  // Asks which edits a log has, and stores nothing (J12).
+  find(from: Place, ids: EditId[]): Promise<Finding>
+
+  // Asks if the claim still holds, and stores no entry (J8).
   renew(owner: Owner): Promise<"held" | "lost">
 
   // Not written yet. Issue #41 builds these and may choose other names. P2, P4 and P7 say what each one does.
@@ -72,14 +75,27 @@ type Place = { canvas: string; log: string; history: string; fence?: number }
 type Reading =
   | { tag: "entries"; head: number; entries: { position: number; entry: Uint8Array }[] }
   | { tag: "starts_at"; position: number }
-  | { tag: "restored"; history: string }
+  | Elsewhere
+
+// `earlier` has every history id that the canvas had before this one, oldest first.
+type Elsewhere =
+  | { tag: "restored"; history: string; earlier: string[] }
   | { tag: "other_fence"; fence: number }
+
+// The position in the log that the page had when the edit was made, and 16 random bytes.
+// The save of an artifact has 0 and a hash of its author and its save id.
+type EditId = { madeAt: number; random: Uint8Array }
+type Known = { position: number; digest: Uint8Array }
+
+// `start` is the start of the log. An edit that the log does not have is `undefined`.
+type Finding = { tag: "found"; start: number; edits: (Known | undefined)[] } | Elsewhere
 
 type Batch = Owner & {
   log: string
   expectedHead: number
   batchId: string
   entries: Uint8Array[]
+  edits?: (EditId & Known)[]
 }
 
 // Each `head` is the head of the log in the batch.
@@ -91,13 +107,19 @@ type Answer =
   | { tag: "unknown" }
 ```
 
+**A name is a canvas id, a log, a history id or a batch id.** The host gives the canvas id. The server makes history ids and batch ids. A log is empty for the canvas, or the id of an artifact. Such an id can come from outside, so the server checks it before it asks the journal.
+
+- **A name has at most 512 bytes, no half of a surrogate pair and no U+0000.** Postgres cannot store U+0000, and a database stores the same character for every half of a pair, so two canvases would become one.
+- **On any other name, every call throws an error at once.** It never answers `failed`, because a room tries that again.
+- **A name that is only strange is allowed:** spaces, slashes, every script. Names are the same only when all their bytes are the same. So two forms of one letter are two names.
+
 `commit` does this in one transaction, in this order:
 
 1. Lock the canvas row, also for the log of an artifact. SQLite has no lock for a row, so there it is the write lock of the file.
 2. If the history id is not the current one, or the fence is not the newest, answer `fenced`.
 3. If the last stored batch of this log is this one, answer `stored`.
 4. If the head of this log is not `expectedHead`, answer `conflict`. A log that does not exist has head 0, and its first batch creates it.
-5. Store all entries, the new head and the batch id. Extend the claim. Flush to disk. Answer `stored`.
+5. Store all entries, the edits among them, the new head and the batch id. Extend the claim. Flush to disk. Answer `stored`. If the log already has one of the edits, store nothing and do not answer `stored`. The server asks `find` first (J12), because the same batch never helps then.
 
 | Answer | What the server does |
 |---|---|
@@ -117,10 +139,16 @@ type Answer =
 - J5. Not finding a batch in the log proves nothing. It can still land.
 - J6. An adapter refuses to start when the database may confirm before the disk has the data. Postgres with `synchronous_commit = off` lost 5,082 saved batches in the test. SQLite below `synchronous = FULL` is refused too.
 - J7. The journal has no access version. Stop, removal and undo are log entries, so the head check covers them in the log of the canvas. In the log of an artifact, S9 covers a Stop and a removal, and undo changes only the canvas. An object of the canvas can name a revision of an artifact, which is one entry in the log of the artifact. That name is a value like any other, so an undo puts the earlier name back by U4. It takes no revision out of the log. **The permission race and all fault runs must pass with this contract.**
-- J8. **A server refuses an edit only after the journal has said that its claim still holds.** An older owner cannot know that the newer one stored this edit. The server asks after it has decided to refuse, and an earlier answer does not count, because a newer owner can have claimed since then. `held` from `renew` says that the claim holds, and so does `stored` for other edits of the same decision. On Cloudflare there is no claim row, so `renew` is the check of O6 there: an awaited `storage.get` of the history id. If it succeeds and gives the history id of the server, the answer is `held`. If it fails or gives another one, the answer is `lost`. This counts for every rule that asks with `renew`, also for E12. After `lost` the server steps down and refuses nothing. This check comes before each refusal, also before one that the server repeats.
+- J8. **A server refuses an edit only after the journal has said that its claim still holds.** An older owner cannot know that the newer one stored this edit. The server asks after it has decided to refuse, and an earlier answer does not count, because a newer owner can have claimed since then. `held` from `renew` says that the claim holds, and so does `stored` for other edits of the same decision. **On Postgres `renew` writes to the row of the claim.** An old primary that still runs would answer a plain read with `held`. Its write needs the confirmation of a standby, and with the replication of J11 it does not get one. On Cloudflare there is no claim row, so `renew` is the check of O6 there: an awaited `storage.get` of the history id. If it succeeds and gives the history id of the server, the answer is `held`. If it fails or gives another one, the answer is `lost`. This counts for every rule that asks with `renew`, also for E12. After `lost` the server steps down and refuses nothing. This check comes before each refusal, also before one that the server repeats.
 - J9. A refusal goes only to a connection that was open when the server asked. When a `stored` takes the place of `held` (J8), that is the moment when the server first sent this batch. A client that connected later may come from a newer owner, which stored the edit. It hears nothing of this refusal. It has sent its open edits again when it connected (E6), so the server asks the journal again and then answers.
-- J10. **An owner reads with its fence.** If the fence in the database is another one, the answer is `other_fence`. A lower one means an older copy of the database: the owner reads again. A higher one means that its claim is lost: it steps down. After `restored` it steps down too and claims again, and that claim names the current history id. The head alone does not show this, because `claim` names the head of the canvas and not the heads of its artifacts.
-- J11. A reader that is not the owner can get a lower head than its own position. That is an older copy too. It keeps its position and reads again, because going back would give it the same entries twice. **`restored` must come from the primary database,** because an older copy names an older history id, and the reader cannot see the difference. An adapter that knows that it reads an older copy, or cannot tell, throws an error instead, and the reader reads again. How each adapter can tell is not decided: see section 10.
+- J10. **An owner reads with its fence.** If the fence in the database is another one, the answer is `other_fence`. A lower one means an older copy of the database: the owner reads again. A higher one means that its claim is lost: it steps down. After `restored` it steps down too and claims again, and the answer to that claim names the current history id. When this happens again and again, it raises the alert of J11. The head alone does not show this, because `claim` names the head of the canvas and not the heads of its artifacts.
+- J11. A reader that is not the owner can get a lower head than its own position. That is an older copy too. It keeps its position and reads again, because going back would give it the same entries twice. **The reader believes `restored` only when its own history id is among the `earlier` ones.** Otherwise it asked an older copy, which does not know this id. It keeps its position and reads again. After a time limit it raises an alert, because somebody may have put the whole database back to an earlier time. The alert names the history id of the reader, because the operator may have to add it to `earlier` by hand (P10). An adapter that knows that it reads a copy throws an error instead. On Postgres that is every server for which `pg_is_in_recovery()` is true.
+  - **A restore keeps the history ids of the database that it replaces,** and adds them to `earlier`. When the same backup comes back twice, it does not know the history id between the two, and a reader from there would wait for ever.
+  - **Who runs Postgres with a standby must stop an old primary from confirming alone.** Without that, a failover can lose confirmed edits, whatever `read` answers. `synchronous_standby_names = 'ANY 2 (a, b)'` keeps this promise for two standbys: every standby in the list has to confirm, and no other standby may become the primary. `'ANY 1 (a, b)'` alone does not, because the standby that still follows the old primary confirms for it. It is enough when a failover tool makes two things sure: it promotes only a standby that has every confirmed save, and it stops the old primary first. The journal cannot check this. It reads the settings when it opens, and says once if they alone do not keep the promise.
+- J12. **`find` says which edits a log has.** The history id, the fence, the start of the log and all answers come from one snapshot of the database, and are checked in the order of J4. It answers from what `commit` stored, also when the entry is deleted.
+  - **An edit that it finds was saved, when its position is not above the head that the server knows as confirmed.** A `claim` and each `stored` confirm the head. An edit above it is in a batch that has no answer yet. Postgres can show that entry before a standby has it, and a failover can then lose it. So the server waits for `stored` before it says "saved".
+  - **A missing edit can be from before the start of the log exactly when `madeAt < start - 1`,** because its entry stands at `madeAt + 1` or later. Then the answer to the client is `unknown`. Otherwise it was not saved under this history id. After a restore, E12 says what to answer.
+  - The log of an artifact never forgets an edit while that log exists. So a missing save was not saved there, also with `madeAt` 0.
 
 ## 2. Ownership
 
@@ -269,9 +297,9 @@ type Answer =
 - P10. The model has both kinds of restore for a canvas and its snapshots, and `logs` has the kept history ids. It does not have the copy of what a step takes away, an artifact beside a canvas that goes back, the alert of a follower with an unknown id, or the time when the owner takes the next snapshot. [#41](https://github.com/uinaf/sanguine/issues/41) and [#98](https://github.com/uinaf/sanguine/issues/98) build it. A backup in the model is good. Nothing checks a backup before it is needed.
 - Taking a wrong step back again, after the operator took a canvas back (P10). What came after that position is kept (P10), but no command brings it back, because new entries get the same positions. To bring it back in the same database, each entry and each snapshot has to name its history, and `read` and `find` have to know which history counts up to which position.
 - Both checked snapshots are damaged while the canvas is open, and the log does not start at entry 1 any more. Then nothing can check a new snapshot, and the open canvas is the last good copy. The owner goes on and raises an alert. It writes a new snapshot marked "not checked", also at the position of an old one, keeps every part of the old ones, and does not move the start of the log. A start does not open from this snapshot by itself. The operator accepts it with one command. [#41](https://github.com/uinaf/sanguine/issues/41) builds this. The model stops before it: there the next start refuses.
-- P2, P4, P6 to P8, and the start of the log in J4. The model has them, but [#41](https://github.com/uinaf/sanguine/issues/41) builds them. Old entries stay in the database for their 90 days. An archive outside of it is a later option, and needs rules of its own. A named version is not in the model. It keeps every later entry in the log until [#70](https://github.com/uinaf/sanguine/issues/70) gives it a snapshot of its own. The way back from a later snapshot, to a version or to any earlier time, is not proven, above all not for shared text. How the server measures 90 days when a clock jumps is not decided either. The oldest open edit is not in an entry yet (E4). [#181](https://github.com/uinaf/sanguine/issues/181) adds it. No call finds an edit by its id and names the start of the log from the same moment (E12). [#39](https://github.com/uinaf/sanguine/issues/39) needs it, and says how the server knows the earliest place where an edit can be.
+- P2, P4, P6 to P8, and the start of the log in J4. The model has them, but [#41](https://github.com/uinaf/sanguine/issues/41) builds them. Old entries stay in the database for their 90 days. An archive outside of it is a later option, and needs rules of its own. A named version is not in the model. It keeps every later entry in the log until [#70](https://github.com/uinaf/sanguine/issues/70) gives it a snapshot of its own. The way back from a later snapshot, to a version or to any earlier time, is not proven, above all not for shared text. How the server measures 90 days when a clock jumps is not decided either. The oldest open edit is not in an entry yet (E4). [#181](https://github.com/uinaf/sanguine/issues/181) adds it. `find` names the start of the log (J12), but no room asks it yet. [#39](https://github.com/uinaf/sanguine/issues/39) does, and says how the server knows the earliest place where an edit can be.
 - `held` in O2, O9 and O10. The model shows that a canvas comes to rest at one owner. It has no fence, no answer `held` with its values, and no restore, and a removal is the same as a Stop there. Today every `claim` succeeds. [#36](https://github.com/uinaf/sanguine/issues/36) builds `claim` in the journal, with its 5 seconds and the call that extends it, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the reasons to claim early, measures the 2 seconds, and adds the call with which an owner gives a canvas back. The model lets each person reach each server, and [#76](https://github.com/uinaf/sanguine/issues/76) has to make that true.
-- How an adapter can tell that it reads an older copy (J11). On Postgres, `pg_is_in_recovery()` finds a standby. It does not find an old primary that still runs after a failover. On Cloudflare the check in O6 is meant for it. [#36](https://github.com/uinaf/sanguine/issues/36) decides it for each adapter.
+- J8 and J11 with a real standby. The tests of the Postgres journal have a server that waits for a copy, and no failover. [#36](https://github.com/uinaf/sanguine/issues/36) adds one. No reader waits and raises an alert yet. On Cloudflare the check in O6 is meant for J11, and [#71](https://github.com/uinaf/sanguine/issues/71) models it.
 - J10, J11, O8, S9 and logs of artifacts. The model has them. [#36](https://github.com/uinaf/sanguine/issues/36) adds `log`, the head and the fence to the journal, [#37](https://github.com/uinaf/sanguine/issues/37) builds the door in the room, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the takeover. The model has a removal, but no Stop beside an artifact and so no person whose other runs go on, no undo of a run from before a restore (E11), no wait of one claim lifetime, no removal that the database turns down, and no log whose start moves.
 - J8 and J9 while two servers take a canvas from each other again and again. The model has them, the room follows them, and fixed stories play a server that lost its claim. [#38](https://github.com/uinaf/sanguine/issues/38) builds the takeover.
 - Going quiet after a lost claim (O3) while clients stay connected, and O7. [#38](https://github.com/uinaf/sanguine/issues/38) tests both.
