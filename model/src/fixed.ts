@@ -397,8 +397,7 @@ const turnOf = (copy: Target, turn: BadTurn): Op => ({ tag: "read", copy, turn, 
 
 const readsMore: ReadonlyArray<BadTurn> = ["past_the_end", "page_again", "last_page_again"];
 
-/** More than 8 MiB, so no core can answer in two pages. */
-const longerGuess: InputOp = previewOf(
+const moreThan8MiB: InputOp = previewOf(
   ...["p", "q"].flatMap((name, half) =>
     largeIds.map((ids, at) =>
       proposal(
@@ -420,7 +419,7 @@ const longAnswers: ReadonlyArray<Op> = [
   ask,
   turnOf("changes", "other_number_started"),
   ask,
-  ...readsMore.flatMap((turn) => [longerGuess, turnOf("changes", turn), ask]),
+  ...readsMore.flatMap((turn) => [moreThan8MiB, turnOf("changes", turn), ask]),
   previewOf(...guess(0, 40_000)),
   previewOf(...guess(40_000, 80_000)),
   longGuess,

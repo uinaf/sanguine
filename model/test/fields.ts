@@ -83,7 +83,6 @@ const signed: OnValue<bigint> = {
 
 const flag: OnValue<bigint> = { "always yes": () => 1n, "always no": () => 0n };
 
-/** Outside a oneof, no is a field left out. */
 const onFlag = (number: number): ReadonlyArray<Change> => [
   {
     name: "always yes",

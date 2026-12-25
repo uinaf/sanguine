@@ -3,8 +3,10 @@ import { quiet } from "./core.ts";
 import type { OpenCore } from "./core.ts";
 import { failureOf, RuleBroken } from "./failure.ts";
 import type { Failure } from "./failure.ts";
+import type { CanvasObject } from "./messages.ts";
 import { openModel } from "./model.ts";
 import type { State } from "./model.ts";
+import type { Part } from "./pages.ts";
 import { Run } from "./run.ts";
 import type { Held, Question } from "./host.ts";
 import type { BadTurn, Begun, Op, PageWatcher, Seen, Sent, Target } from "./run.ts";
@@ -19,10 +21,14 @@ export interface Watcher extends PageWatcher {
   readonly asked: (question: Question, held: Held, before: State, seen: Seen) => void;
 }
 
-/**
- * The answers that a reading left are the beginning of the right ones. Each core cuts where it wants,
- * so one can have completed an answer that the model did not.
- */
+const itemOf = (part: Part): ReadonlyArray<CanvasObject | string> => {
+  if (part.tag === "object") {
+    return [part.object];
+  }
+
+  return part.tag === "deleted" ? [part.id] : [];
+};
+
 const checkBegun = (begun: ReadonlyArray<Begun>, { watched: start, shown }: State): void => {
   let watched = start;
 
@@ -34,15 +40,9 @@ const checkBegun = (begun: ReadonlyArray<Begun>, { watched: start, shown }: Stat
       throw new RuleBroken("pages.changes: more only when a part is left", false, true);
     }
 
-    const all = parts.flatMap((part) => {
-      if (part.tag === "object") {
-        return [part.object];
-      }
-
-      return part.tag === "deleted" ? [part.id] : [];
-    });
-
+    const all = parts.flatMap(itemOf);
     const expected = { number, whole, parts: more ? all.slice(0, got.length) : all };
+
     const found = findDifference(expected, {
       number: answer.number,
       whole: answer.whole,
