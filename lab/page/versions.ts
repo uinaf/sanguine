@@ -22,6 +22,9 @@ export function versionIn(picture: Seen): string {
     : ". This page is too old. Do not reload it yet";
 }
 
+export const unreadable =
+  "A closed tab has changes that this page cannot read. They stay on this device";
+
 /** Why the page did not open, by the name of the error. */
 export function sayProblem(name: string): string {
   switch (name) {

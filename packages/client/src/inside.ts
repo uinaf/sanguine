@@ -24,6 +24,11 @@ export type SaveState = {
    * work with `isOnDevice: false`.
    */
   readonly why: "offline" | "loading" | "paused" | "page_too_old" | "too_many_unsaved" | null;
+  /**
+   * A closed tab left changes that this version cannot read. They stay on the device as they are and
+   * count in nothing else here, so say it also when the state is `saved`.
+   */
+  readonly hasUnreadable: boolean;
 };
 
 export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
@@ -50,12 +55,16 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   ) => Promise<EditResult<ReadonlyArray<{ readonly id: string; readonly type: string } | null>>>;
 };
 
+type FromClosedTabs =
+  | "hasMore"
+  | "isClosedTabPaused"
+  | "isClosedTabTooLarge"
+  | "isClosedTabUnreadable"
+  | "mayUndo";
+
 type Shown = Pick<Client, "add" | "seen"> & {
-  readonly picture: () => Omit<
-    PagePicture,
-    "hasMore" | "isClosedTabPaused" | "isClosedTabTooLarge"
-  > &
-    Partial<Pick<PagePicture, "hasMore" | "isClosedTabPaused" | "isClosedTabTooLarge">>;
+  readonly picture: () => Omit<PagePicture, FromClosedTabs> &
+    Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
 };
 
@@ -87,6 +96,12 @@ export async function startRun<C extends AnyCanvas>(
   };
 }
 
+const isSame = (one: SaveState, other: SaveState): boolean =>
+  one.state === other.state &&
+  one.waiting === other.waiting &&
+  one.why === other.why &&
+  one.hasUnreadable === other.hasUnreadable;
+
 function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const now = picture();
 
@@ -102,15 +117,17 @@ function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const why = unready ?? (isClosedTabTooLarge === true || isFull ? "too_many_unsaved" : null);
   const isHeldBack = stopped !== null || (isClosedTabTooLarge === true && steps.length === 0);
   const isOnDevice = !steps.includes("keeping");
+  const hasUnreadable = now.isClosedTabUnreadable === true;
 
   if (waiting === 0) {
-    return { state: "saved", waiting: 0, why };
+    return { state: "saved", waiting: 0, why, hasUnreadable };
   }
 
   return {
     state: isHeldBack && isOnDevice ? "on_this_device" : "saving",
     waiting,
     why,
+    hasUnreadable,
   };
 }
 
@@ -202,7 +219,7 @@ export async function openOn<C extends AnyCanvas>(
     saveState: () => {
       const now = readSaveState(client, edits.isFull());
 
-      if (now.state !== state.state || now.waiting !== state.waiting || now.why !== state.why) {
+      if (!isSame(now, state)) {
         state = now;
       }
 

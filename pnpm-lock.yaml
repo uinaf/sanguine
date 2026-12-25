@@ -505,6 +505,9 @@ importers:
 
   model:
     dependencies:
+      '@sanguine.build/core':
+        specifier: workspace:*
+        version: link:../packages/core
       '@sanguine.build/proto':
         specifier: workspace:*
         version: link:../proto
@@ -585,6 +588,9 @@ importers:
       '@sanguine.build/core':
         specifier: workspace:*
         version: link:../core
+      '@sanguine.build/server':
+        specifier: workspace:*
+        version: link:../server
     devDependencies:
       effect:
         specifier: 'catalog:'

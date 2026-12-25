@@ -14,6 +14,12 @@ export function checkNames(names: ReadonlyArray<string>, one: string, several: s
       );
     }
 
+    if (name.includes("\0")) {
+      throw new Refusal(
+        `The name of ${one} has a U+0000, and no journal can keep it: ${JSON.stringify(name)}.`,
+      );
+    }
+
     if (name === "" || Buffer.byteLength(name) > nameBytes) {
       throw new Refusal(`The name of ${one} has 1 to ${nameBytes} bytes, and "${name}" has not.`);
     }

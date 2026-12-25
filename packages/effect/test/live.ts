@@ -1,5 +1,5 @@
 import type { AnyCanvas } from "@sanguine.build/core/define";
-import { Effect, Exit, Layer, Schema, Scope } from "effect";
+import { Effect, Exit, Layer, Scope } from "effect";
 import { onTestFinished } from "vite-plus/test";
 
 import { openOn } from "../../client/src/inside.ts";
@@ -15,25 +15,10 @@ import {
 } from "../../client/test/harness.ts";
 import { stored } from "../../client/test/plan.ts";
 import type { entry } from "../../core/test/words.ts";
-import {
-  CanvasClient,
-  defineCanvas,
-  defineNode,
-  type LiveCanvas,
-  openCanvas,
-} from "../src/effect.ts";
+import { CanvasClient, type LiveCanvas, openCanvas } from "../src/effect.ts";
+import { Plan, Task } from "./plan.ts";
 
-export const Task = defineNode("task", {
-  fields: {
-    title: Schema.String,
-    week: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 53 })),
-  },
-  defaults: { week: 1 },
-  label: "title",
-  size: { width: 180, height: 80 },
-});
-
-export const Plan = defineCanvas("plan", { nodes: [Task] });
+export { Plan, Task };
 
 export type Changes = Parameters<typeof entry>[2];
 
