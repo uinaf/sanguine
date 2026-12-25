@@ -285,7 +285,7 @@ test("a file with one log for each canvas is refused, and stays as it was", asyn
 
   const before = tablesOf(database);
 
-  expect(startWith(database)).toContain("have the version none, and this server needs 1");
+  expect(startWith(database)).toContain("this file is from an older version");
   expect(tablesOf(database)).toEqual(before);
 });
 
@@ -298,17 +298,20 @@ test("a file with tables of another version is refused, and stays as it was", as
   await journal.commit(batch);
   expect(startWith(database), "its own version").toBe("the journal starts");
 
-  for (const [change, version] of [
-    ["UPDATE journal SET version = 0", "0"],
-    ["UPDATE journal SET version = 2; ALTER TABLE canvas RENAME COLUMN earlier TO past", "2"],
-    ["DELETE FROM journal", "none"],
+  for (const [change, why] of [
+    ["UPDATE journal SET version = 0", "this file is from an older version"],
+    [
+      "UPDATE journal SET version = 2; ALTER TABLE canvas RENAME COLUMN earlier TO past",
+      "have the version 2, and this server needs 1",
+    ],
+    ["DELETE FROM journal", "this file is from an older version"],
   ] as const) {
     database.exec(change);
 
     const before = tablesOf(database);
 
-    expect(startWith(database)).toContain(`have the version ${version}, and this server needs 1`);
-    expect(tablesOf(database), `version ${version}`).toEqual(before);
+    expect(startWith(database), change).toContain(why);
+    expect(tablesOf(database), change).toEqual(before);
   }
 });
 

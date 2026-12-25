@@ -174,7 +174,9 @@ function requireTables(database: DatabaseSync): void {
 
   if (present !== version) {
     throw new Error(
-      `the tables of the journal in this file have the version ${present}, and this server needs ${version}. Nothing was changed`,
+      present !== undefined && present !== "none" && present > version
+        ? `the tables of the journal in this file have the version ${present}, and this server needs ${version}. Nothing was changed`
+        : "this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version",
     );
   }
 }

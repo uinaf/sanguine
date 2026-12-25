@@ -11,8 +11,12 @@ import type { Peer, Seat } from "@sanguine.build/room";
 import { cardsIn, lastWeek, setWeek } from "./cards.ts";
 
 export type Agent = {
-  /** Moves every card one week later. It says no while it works, or when a card has its week. */
-  ask: () => boolean;
+  /**
+   * Moves every card one week later, and says at the end how many it moved: none when a card still
+   * has its week. There is no answer while it works for somebody else. After a failure nobody
+   * knows the number, because the room can still save the last change.
+   */
+  ask: () => Promise<number | "failed"> | undefined;
   close: () => void;
 };
 
@@ -21,6 +25,7 @@ type Place = {
   openCore: () => Promise<Core>;
   clock: Clock;
   pauseMs: number;
+  waitMs: number;
   report: (problem: Error) => void;
 };
 
@@ -28,7 +33,7 @@ type Place = {
  * A scripted agent on the client that we ship, inside the server. Its device is this process, so a
  * kill ends its work. Only a person starts it again.
  */
-export function openAgent({ join, openCore, clock, pauseMs, report }: Place): Agent {
+export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Place): Agent {
   const stopped = new AbortController();
   let isWorking = false;
 
@@ -49,7 +54,7 @@ export function openAgent({ join, openCore, clock, pauseMs, report }: Place): Ag
     return { send: seat.receive, close: seat.leave };
   }
 
-  async function work(): Promise<void> {
+  async function work(moved: () => void): Promise<void> {
     let kept: Kept | undefined;
     let changed = Promise.withResolvers<void>();
 
@@ -74,9 +79,23 @@ export function openAgent({ join, openCore, clock, pauseMs, report }: Place): Ag
     );
 
     const until = async (isTrue: () => boolean): Promise<void> => {
+      const over = new AbortController();
+      let isLate = false;
+
+      void clock.sleep(waitMs, over.signal).then(() => {
+        isLate = true;
+        wake();
+      });
+
       while (!stopped.signal.aborted && !isTrue()) {
+        if (isLate) {
+          throw new Error(`the agent stops, because the server did not answer for ${waitMs} ms`);
+        }
+
         await changed.promise;
       }
+
+      over.abort();
     };
 
     async function save(id: string, week: number): Promise<void> {
@@ -116,8 +135,11 @@ export function openAgent({ join, openCore, clock, pauseMs, report }: Place): Ag
           return;
         }
 
-        await save(id, Math.min(card.week + 1, lastWeek));
-        await clock.sleep(pauseMs, stopped.signal);
+        if (card.week < lastWeek) {
+          await save(id, card.week + 1);
+          moved();
+          await clock.sleep(pauseMs, stopped.signal);
+        }
       }
     } finally {
       stopped.signal.removeEventListener("abort", wake);
@@ -128,19 +150,25 @@ export function openAgent({ join, openCore, clock, pauseMs, report }: Place): Ag
   return {
     ask: () => {
       if (isWorking || stopped.signal.aborted) {
-        return false;
+        return undefined;
       }
 
+      let count = 0;
+
       isWorking = true;
-      work()
+
+      return work(() => {
+        count += 1;
+      })
+        .then(() => count)
         .catch((error: unknown) => {
           report(new Error("the agent did not finish", { cause: error }));
+
+          return "failed" as const;
         })
         .finally(() => {
           isWorking = false;
         });
-
-      return true;
     },
     close: () => {
       stopped.abort();

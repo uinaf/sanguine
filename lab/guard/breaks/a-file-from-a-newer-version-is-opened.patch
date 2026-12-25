@@ -14,5 +14,5 @@ Got: Error: no such column: earlier
 -  if (present !== version) {
 +  if (typeof present !== "number" || present < version) {
      throw new Error(
-       `the tables of the journal in this file have the version ${present}, and this server needs ${version}. Nothing was changed`,
-     );
+       present !== undefined && present !== "none" && present > version
+         ? `the tables of the journal in this file have the version ${present}, and this server needs ${version}. Nothing was changed`
