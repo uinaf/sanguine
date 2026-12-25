@@ -63,6 +63,7 @@ type Told = {
   readonly beforeUndo: Weeks;
   readonly seen: ReadonlyArray<Weeks>;
   readonly answers: ReadonlyArray<string>;
+  readonly printed: string;
 };
 
 async function until(what: string, isTrue: () => boolean): Promise<void> {
@@ -332,6 +333,11 @@ async function play(
     ),
   );
 
+  if (ann.canvas.runs().some(({ number }) => number > deadUntil)) {
+    await until("the last words of the agent", () => app.output().includes("Planner is done"));
+  }
+
+  const printed = app.output();
   const seen = [weeksOf(ann.canvas), weeksOf(other.canvas)];
 
   await app.kill();
@@ -355,6 +361,7 @@ async function play(
     model: weeksIn(log),
     seen,
     answers,
+    printed,
   };
 }
 
@@ -374,7 +381,7 @@ export type Verdict = {
 
 /** Plays the story with a real `kill -9` at one moment of one commit, and says which promises broke. */
 export async function playWithKill(setup: Setup, story: Story, kill: Kill): Promise<Verdict> {
-  const { atKill, deadUntil, atEnd, model, beforeUndo, seen, answers } = await play(
+  const { atKill, deadUntil, atEnd, model, beforeUndo, seen, answers, printed } = await play(
     setup,
     story,
     kill,
@@ -396,6 +403,13 @@ export async function playWithKill(setup: Setup, story: Story, kill: Kill): Prom
       story.changes.map(({ week }) => week),
     ],
     ["cards that did not move once", notMovedOnce(story, beforeUndo, isRunOfTheDead), []],
+    [
+      "what the agent said about cards that it left out",
+      /Left out \d+ cards?/u.exec(printed)?.[0] ?? "nothing",
+      isRunOfTheDead || moves === story.cards
+        ? "nothing"
+        : `Left out ${story.cards - moves} card${story.cards - moves === 1 ? "" : "s"}`,
+    ],
     ["more moves than cards", Math.max(0, moves - story.cards), 0],
     ["the undos", atEnd.filter(({ kind }) => kind === "undo").length, 1],
     ["the runs", starts.length, 1],
