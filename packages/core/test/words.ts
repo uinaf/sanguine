@@ -121,7 +121,9 @@ function newList(): { place: (writer: string) => number; writers: () => Array<Au
 }
 
 /** An object with the names of its writers. */
-export type NamedObject = Omit<CanvasObject, "fields"> & {
+export type NamedObject = Omit<CanvasObject, "fields" | "placeWriter" | "pointWriter"> & {
+  readonly placeWriter: string;
+  readonly pointWriter: string;
   readonly fields: ReadonlyArray<{ name: string; value: Value; writer: string }>;
 };
 
@@ -135,6 +137,8 @@ type Page = { objects: ReadonlyArray<CanvasObject>; writers: ReadonlyArray<Autho
 const numbered = (named: NamedObject, place: (writer: string) => number): CanvasObject => ({
   ...named,
   fields: named.fields.map((field) => ({ ...field, writer: place(field.writer) })),
+  placeWriter: place(named.placeWriter),
+  pointWriter: place(named.pointWriter),
 });
 
 export function onePage({ objects, ...rest }: Whole): View {
@@ -146,13 +150,13 @@ export function onePage({ objects, ...rest }: Whole): View {
 
 export function withNames({ objects, writers }: Page): Array<NamedObject> {
   const names = writers.map(nameOfAuthor);
+  const nameAt = (number: number) => names[number - 1] ?? `nobody has number ${number}`;
 
   return objects.map((each) => ({
     ...each,
-    fields: each.fields.map((field) => ({
-      ...field,
-      writer: names[field.writer - 1] ?? `nobody has number ${field.writer}`,
-    })),
+    fields: each.fields.map((field) => ({ ...field, writer: nameAt(field.writer) })),
+    placeWriter: nameAt(each.placeWriter),
+    pointWriter: nameAt(each.pointWriter),
   }));
 }
 
@@ -193,9 +197,55 @@ export function plain({ kind }: Value): Plain {
 const listed = (fields: Fields): Array<Field> =>
   Object.entries(fields).map(([name, content]) => ({ name, value: value(content) }));
 
+export type Spot = {
+  /** The parent, or nothing at the top. */
+  readonly in?: string;
+  /** The order key in hex. */
+  readonly order?: string;
+  readonly x?: number;
+  readonly y?: number;
+};
+
+const keyOf = (order = "80"): Uint8Array => new Uint8Array(Buffer.from(order, "hex"));
+
+const spotted = ({ in: parentId = "", order, x = 0, y = 0 }: Spot = {}) => ({
+  place: { parentId, order: keyOf(order) },
+  point: { x, y },
+});
+
+export const createAt = (objectId: string, spot: Spot, fields: Fields = {}): Change => ({
+  seenUpTo: 0,
+  kind: {
+    case: "create",
+    value: { objectId, type: "card", fields: listed(fields), ...spotted(spot) },
+  },
+});
+
+/** Without `from` the person did not say where the object was. */
+export const move = (objectId: string, spot: Spot, from?: string): Change => ({
+  seenUpTo: 0,
+  kind: {
+    case: "move",
+    value: { objectId, ...spotted(spot), ...(from !== undefined && { from: { parentId: from } }) },
+  },
+});
+
+export const setPoint = (objectId: string, x: number, from = ""): Change => ({
+  seenUpTo: 0,
+  kind: { case: "setPoint", value: { objectId, from: { parentId: from }, point: { x, y: 0 } } },
+});
+
+export const setOrder = (objectId: string, order: string, from = ""): Change => ({
+  seenUpTo: 0,
+  kind: {
+    case: "setOrder",
+    value: { objectId, from: { parentId: from }, order: keyOf(order) },
+  },
+});
+
 export const create = (objectId: string, fields: Fields = {}, type = "card"): Change => ({
   seenUpTo: 0,
-  kind: { case: "create", value: { objectId, type, fields: listed(fields) } },
+  kind: { case: "create", value: { objectId, type, fields: listed(fields), ...spotted() } },
 });
 
 export const set = (objectId: string, name: string, content: Plain): Change => ({
@@ -203,9 +253,9 @@ export const set = (objectId: string, name: string, content: Plain): Change => (
   kind: { case: "setField", value: { objectId, field: { name, value: value(content) } } },
 });
 
-export const remove = (objectId: string): Change => ({
+export const remove = (objectId: string, from = ""): Change => ({
   seenUpTo: 0,
-  kind: { case: "delete", value: { objectId } },
+  kind: { case: "delete", value: { objectId, from: { parentId: from } } },
 });
 
 /** `A1/x` is edit 1 of client A with digest x. */
@@ -316,7 +366,9 @@ export type NamedChange = (place: (writer: string) => number) => StoredChange;
 
 export const created =
   (objectId: string, fields: Fields = {}, type = "card"): NamedChange =>
-  () => ({ kind: { case: "created", value: { objectId, type, fields: listed(fields) } } });
+  () => ({
+    kind: { case: "created", value: { objectId, type, fields: listed(fields), ...spotted() } },
+  });
 
 export const fieldSet =
   (objectId: string, name: string, content: Plain, replaced: Plain, writer?: string): NamedChange =>
@@ -336,9 +388,9 @@ export const object = (
   id: string,
   fields: Readonly<Record<string, readonly [Plain, string]>> = {},
   type = "card",
+  by = Object.values(fields)[0]?.[1] ?? "ann",
 ): NamedObject => ({
-  id,
-  type,
+  ...{ id, type, ...spotted(), placeWriter: by, pointWriter: by },
   fields: Object.entries(fields).map(([name, [content, writer]]) => ({
     name,
     value: value(content),
@@ -348,7 +400,9 @@ export const object = (
 
 export const deleted =
   (whole: NamedObject): NamedChange =>
-  (place) => ({ kind: { case: "deleted", value: { object: numbered(whole, place) } } });
+  (place) => ({
+    kind: { case: "deleted", value: { object: numbered(whole, place), ancestors: [] } },
+  });
 
 /** An entry about a run, in place of a saved edit. */
 export function entryOf(
@@ -366,7 +420,7 @@ export function entryOf(
 
   const made = kind({ clientId, number, digest, oldestOpenEdit: 1 }, list.place);
 
-  return { format: 4, writers: list.writers(), savedAt: usualTime, kind: made };
+  return { format: 5, writers: list.writers(), savedAt: usualTime, kind: made };
 }
 
 export const started = (name: string, author: string, called = "work", plannedObjects = 0): Entry =>
@@ -435,7 +489,7 @@ export function entry(
   name: string,
   author: string,
   changes: ReadonlyArray<NamedChange>,
-  format = 4,
+  format = 5,
 ): Entry {
   const { clientId, number, digest } = edit(name, author, []).edit;
   const list = newList();
