@@ -1,0 +1,18 @@
+Break: The journal takes a batch that has the same edit twice
+Promise: no-edit-twice
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > an edit that the log has is never stored again
+Expected: assertion 4, not stored
+Got: stored
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -235,7 +235,7 @@
+         insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
+       }
+ 
+-      for (const { madeAt, random, position, digest } of batch.edits ?? []) {
++      for (const { madeAt, random, position, digest } of new Map((batch.edits ?? []).map((edit) => [`${edit.madeAt} ${edit.random.join()}`, edit])).values()) {
+         insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
+       }
+ 

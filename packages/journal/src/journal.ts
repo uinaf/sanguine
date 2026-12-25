@@ -4,8 +4,16 @@ export interface Journal {
   readonly commit: (batch: Batch) => Promise<Answer>;
   readonly read: (from: Place, after: number) => Promise<Reading>;
   /**
-   * Asks which of these edits this log has. The answers have the order of the question. It answers
-   * from what `commit` stored, also when their entries have left the hot log.
+   * Asks which of these edits this log has. The answers have the order of the question, and
+   * `undefined` means that the log does not have the edit.
+   *
+   * - It answers from what `commit` stored, also when the entry has left the hot log.
+   * - The history id is checked first. If it is not the present one, the answer is `restored`, also
+   *   for a question without an edit. The fence of an owner is checked second, as in `read`.
+   * - The history id, the fence and all answers come from one moment, so nothing is answered partly
+   *   from before a commit or a restore.
+   * - It throws an error when nobody has claimed the canvas, and when the store does not answer.
+   *   Neither ever looks like "the log does not have it". The journal can be used after it.
    */
   readonly find: (from: Place, ids: ReadonlyArray<EditId>) => Promise<Finding>;
   /** Asks if the claim still holds, and stores nothing. No answer proves nothing (J8). */
@@ -42,7 +50,17 @@ export type Batch = Owner & {
   expectedHead: number;
   batchId: string;
   entries: ReadonlyArray<Uint8Array>;
-  /** The edits among these entries, each with the position that its entry gets. */
+  /**
+   * The edits among these entries, each with the position that its entry gets. The caller answers
+   * for the position.
+   *
+   * - They are stored in the same transaction as the entries: all of both, or nothing. An edit that
+   *   is alone in its batch counts too, and an entry without an edit needs none.
+   * - No edit is stored twice in a log. If the log already has one of them, or one stands twice in
+   *   this batch, nothing of the batch is stored, and the answer is not `stored`. The caller asks
+   *   `find` first, because sending such a batch again never helps.
+   * - The same batch again still answers `stored`, and stores nothing.
+   */
   edits?: ReadonlyArray<EditId & Known>;
 };
 

@@ -389,6 +389,9 @@ export const blind: Readonly<Record<string, Blind>> = {
       ],
       ...["an-edit-goes-in-without-its-bytes", "an-edit-is-stored-a-second-time"],
       ...["a-conflict-leaves-its-edits", "a-search-without-an-answer-says-no"],
+      ...["a-search-checks-the-history-too-early", "a-failed-search-keeps-its-transaction"],
+      ...["a-lonely-edit-is-not-found", "an-edit-is-stored-twice-in-one-batch"],
+      "a-search-finds-edits-of-other-logs",
     ],
     ["not seen", "no effect", "no room gives the journal an edit to find yet (#39)"],
   ),
@@ -396,6 +399,44 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["an-unclaimed-canvas-reads-as-empty", "a-read-beyond-the-head-is-an-error"],
     ["not seen", "no effect", "a room claims before it reads (O1), and reads from the beginning"],
   ),
+  ...all(
+    [
+      ...["all-logs-of-a-canvas-share-a-head", "all-logs-of-a-canvas-share-a-last-batch"],
+      ...["a-claim-names-the-head-of-an-artifact", "an-old-owner-writes-to-an-artifact"],
+      ...[
+        "an-artifact-takes-a-batch-from-before-a-restore",
+        "a-missing-log-is-empty-in-every-history",
+      ],
+    ],
+    ["not seen", "no effect", "a room has only the log of its canvas yet (#80)"],
+  ),
+  ...all(
+    [
+      ...["a-room-opens-with-the-first-part", "a-part-of-a-log-names-its-own-end"],
+      ...["a-long-log-stops-the-other-canvases", "a-long-log-comes-in-one-piece"],
+    ],
+    ["not seen", "no input", "no story has a log that is longer than one part"],
+  ),
+  ...all(
+    [
+      ...["a-room-reads-without-its-fence", "a-claim-lost-while-opening-is-a-fault"],
+      ...["an-old-owner-reads-on", "a-read-sees-two-moments"],
+    ],
+    ["not seen", "no input", "no story has a claim between the claim and the read of another room"],
+  ),
+  ...all(
+    ["an-older-copy-answers-its-owner", "the-fence-counts-before-the-history"],
+    ["not seen", "no input", "no story goes back to an older copy, or restores a canvas"],
+  ),
+  ...all(
+    ["a-hole-looks-like-a-later-beginning", "an-entry-beyond-the-head-is-read"],
+    ["not seen", "no input", "no story damages the file"],
+  ),
+  "a-file-from-an-older-version-is-changed": [
+    "not seen",
+    "no input",
+    "each story starts with a new file",
+  ],
   "a-new-owner-does-not-know-the-last-batch": [
     "not seen",
     "no effect",
