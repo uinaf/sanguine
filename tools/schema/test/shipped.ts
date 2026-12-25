@@ -33,6 +33,7 @@ const MAY_LOAD = new Set([
   "packages/checker/src/thread.ts > node:worker_threads",
   "packages/checker/src/worker.ts > node:worker_threads",
 ]);
+
 const LOADERS = /^(?:node:)?(?:module|child_process|worker_threads|cluster|vm)$/u;
 const OTHER_FOLDER = /^(?:workspace:(?![\w.~^*-]*$)|link:|file:|portal:)/u;
 const MODULE = /\.[cm]?[jt]sx?$/u;
