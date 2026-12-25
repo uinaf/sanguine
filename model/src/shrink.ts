@@ -215,6 +215,7 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
     case "strange":
     case "read":
     case "part":
+    case "late_part":
       return [];
     case "interrupt":
       return [op.by];

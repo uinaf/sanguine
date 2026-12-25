@@ -626,7 +626,7 @@ The core does not check more. Whether the snapshot is right, only a comparison s
 
 A checker loads the entries up to the position of the snapshot and then gives all parts in order (P2).
 
-1. If the part cannot be read, the fault is `bad_part`.
+1. If the part cannot be read, the fault is `bad_part`. The host has checked the digest before, so the snapshot is then wrong, and not damaged (P2).
 2. Part 0 begins a comparison, also while another reading goes on. If the part is neither part 0 nor the next one of the comparison, the fault is `read_interrupted`.
 3. The output says whether the part is **equal**. It is, when its position is the head of the confirmed copy and what it holds comes next in the snapshot that this core would give. The last part must also reach the end, and a part that says more must not.
 4. A part that is not equal ends the comparison, and so does the last part.

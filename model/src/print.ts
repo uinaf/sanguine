@@ -51,6 +51,8 @@ export const printOp = (op: Op): string => {
       return `read a page of ${printTarget(op.copy)} out of turn: ${op.turn}`;
     case "interrupt":
       return `between two pages of ${printTarget(op.copy)}, ${printOp(op.by)}`;
+    case "late_part":
+      return "the first part of a snapshot, for a core that is open already";
     case "part":
       return {
         start: "begin a snapshot",

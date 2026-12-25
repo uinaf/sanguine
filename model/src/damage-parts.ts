@@ -1,4 +1,4 @@
-import { boolean, custom, is, number, parse, string } from "valibot";
+import { boolean, custom, is, number, object, parse, string } from "valibot";
 
 import { strangeField, unknownValue } from "./damage.ts";
 import { encodeSnapshotPart, maxCount, RunStage } from "./messages.ts";
@@ -476,7 +476,7 @@ export const oneThingOther = (parts: Parts): ReadonlyArray<() => Parts | null> =
     changesOf(messageOf(bytes)).map((change) => () => {
       const next = encoded(
         parse(
-          custom<SnapshotPart>((value) => isRecord(value)),
+          custom<SnapshotPart>((value) => is(object({ format: number() }), value)),
           change(),
         ),
       );
