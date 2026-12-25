@@ -19,7 +19,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-save-has-no-name-in-the-journal", "the-door-takes-a-moment-to-send"],
       ...["a-room-outlives-a-save-that-lost-the-claim", "the-door-of-an-ended-room-is-open"],
       ...["a-closed-server-opens-a-door", "a-room-that-ended-while-it-opened-has-a-door"],
-      "a-save-without-a-name-goes-into-the-canvas",
+      ...["a-save-without-a-name-goes-into-the-canvas", "a-canvas-kept-closed-has-a-door"],
     ],
     ["not seen", "no input", "no story saves an artifact"],
   ),
@@ -401,6 +401,24 @@ export const blind: Readonly<Record<string, Blind>> = {
       "no check",
       "the page hangs up by itself after 10 s, and then its edits are saved",
     ],
+  ),
+  ...all(
+    [
+      ...["a-damaged-edit-is-stored", "an-unreadable-edit-stops-the-room"],
+      ...["a-new-edit-overtakes-a-held-one", "later-edits-overtake-a-held-one"],
+      ...["a-held-edit-hangs-up", "a-held-edit-counts-forever", "three-tabs-close-a-canvas"],
+      ...["three-agents-close-a-canvas", "an-entry-with-another-run-is-stored"],
+      ...["an-entry-for-another-person-is-stored", "an-entry-with-another-time-is-stored"],
+      ...["a-broken-server-goes-on", "a-closed-canvas-opens-again"],
+      ...[
+        "a-saved-edit-still-counts",
+        "a-refused-edit-still-counts",
+        "an-edit-overtakes-one-with-a-wrong-answer",
+      ],
+      ...["a-page-hears-the-answer-of-another", "each-try-starts-a-timer"],
+      ...["a-timer-outlives-a-closed-canvas", "another-format-is-stored"],
+    ],
+    ["not seen", "no input", "no story has a server that damages an edit"],
   ),
   ...all(
     ["a-second-trap-does-not-count"],

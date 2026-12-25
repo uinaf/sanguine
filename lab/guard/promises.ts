@@ -400,6 +400,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "only-the-sent-edit-is-stored",
+    promise:
+      "A room stores an entry only when its changes are those of the edit that it received. Until then the edit stays not saved, and three people with such an edit close the canvas",
+    planned: [],
+  },
+  {
     id: "loading-leaves-little",
     promise: "A canvas that was loaded takes the memory of its objects, and not of its long log",
     planned: [],
