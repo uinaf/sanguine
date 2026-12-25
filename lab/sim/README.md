@@ -91,7 +91,7 @@ These promises have another check:
 
 `--known` plays the stories that still fail. Each names the issue that it waits for in [`src/fixed.ts`](src/fixed.ts). It complains when one fails in another way, and also when one passes. Then move it to the fixed stories, and let the generated ones do the same thing: `isBuilt` in [`src/generate.ts`](src/generate.ts) holds back what is known to fail.
 
-It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 12 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
+It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 11 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
 
 So a new mistake can hide there when it needs two servers, looks like a known kind and breaks only a few stories: a page that is never live, an edit that never ends or is refused wrongly, or a canvas that differs. With one server nothing is excused. #38 closes only when `knownKinds` is empty.
 
