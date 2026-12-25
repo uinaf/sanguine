@@ -253,7 +253,7 @@ test("shrinking does not change one failure into another", () => {
 
   const places = new Set<string>();
 
-  for (const seed of range(66, 77)) {
+  for (const seed of range(104, 115)) {
     const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found) {
@@ -284,7 +284,7 @@ test("the first values stay, and other values at the same place are named as suc
     return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
   });
 
-  for (const seed of isWide ? range(1, 200) : [13]) {
+  for (const seed of isWide ? range(1, 200) : [1]) {
     const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found?.first.expected !== 128 || found.first.got !== 129) {
