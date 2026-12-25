@@ -11,11 +11,11 @@ const pool = new pg.Pool({
   statement_timeout: 8000,
 });
 
-const { url } = await openLocalServer({
+const { people } = await openLocalServer({
   ...{ canvases: [Plan], agents: [planner], page },
   port: Number(process.env["PORT"] ?? 4000),
   postgres: pool,
   ...{ report: tell, note: tellTime },
 });
 
-say(describe({ canvases: [Plan.name], url, file: "Postgres", agents: [planner] }));
+say(describe({ canvases: [Plan.name], people, file: "Postgres", agents: [planner] }));
