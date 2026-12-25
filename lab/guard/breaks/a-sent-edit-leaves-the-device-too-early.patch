@@ -5,19 +5,18 @@ Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_dc6xCgIxEATQf5k6
 Expected: the device keeps an edit until its answer
 Got: the device lost an edit: edit 1 of Ann is waiting, and the device dropped it before the page heard that it is saved
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 43b2035..c2c2c30 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -232,7 +232,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -276,8 +276,11 @@
    }
  
    async function keep(closed?: ClosedRecord): Promise<void> {
--    await device.keep({ clientId, historyId, nextNumber, edits, unseen }, closed);
 +    const last = edits.at(-1);
 +    const mine = edits.filter((each) => each === last || each.state !== "sent");
 +
-+    await device.keep({ clientId, historyId, nextNumber, edits: mine, unseen }, closed);
+     await device.keep(
+-      { person: person ?? "", clientId, historyId, nextNumber, edits, unseen },
++      { person: person ?? "", clientId, historyId, nextNumber, edits: mine, unseen },
+       closed,
+     );
      onDevice = { clientId, historyId, nextNumber, edits, unseen };
-     recorded = { edits, unseen, saved };
-   }

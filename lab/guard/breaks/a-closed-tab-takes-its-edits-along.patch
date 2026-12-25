@@ -7,12 +7,12 @@ Got: "status": "Checking the work of a closed tab",
 
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
-@@ -270,7 +270,7 @@ export function newOpener(): (id: string) => Promise<Opened> {
-           );
+@@ -301,7 +301,7 @@
+           return areOurs;
          },
-         take: async () => {
+         take: async (person) => {
 -          for (const name of await namesIn(store)) {
 +          for (const name of (await namesIn(store)).slice(0, 0)) {
              const free = await hold(name, { ifAvailable: true });
  
-             if (free !== undefined) {
+             if (free === undefined) {

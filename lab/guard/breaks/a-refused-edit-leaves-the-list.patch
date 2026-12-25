@@ -1,0 +1,18 @@
+Break: A refused edit is gone, and the person never hears of it again
+Promise: every-edit-ends
+Rule: #52
+Test: packages/client/test/edits.test.ts > a refused change says why, and stays until the person drops it
+Expected: assertion 3, [ { "canSendAgain": true, "code": "canvas_full", "id": "A/1", "isOnDevice": true, "message": "The canvas is full.", "next": "Remove something from it. Then send this one again.", "status": "refused", … sha256:fd86205c47c41b53
+Got: []
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -312,7 +312,7 @@
+     const ofClient = client.picture().list.flatMap((item): Array<Unsaved> => {
+       const end = readEnd(item);
+ 
+-      return end === undefined
++      return end === undefined || end.status === "refused"
+         ? []
+         : [
+             {

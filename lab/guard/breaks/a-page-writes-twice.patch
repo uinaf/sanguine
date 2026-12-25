@@ -7,11 +7,14 @@ Got: batch, move 1 object, and 8 in the batch after it: writes to the devices 52
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -232,6 +232,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -276,6 +276,10 @@
    }
  
    async function keep(closed?: ClosedRecord): Promise<void> {
-+    await device.keep({ clientId, historyId, nextNumber, edits, unseen }, closed);
-     await device.keep({ clientId, historyId, nextNumber, edits, unseen }, closed);
-     onDevice = { clientId, historyId, nextNumber, edits, unseen };
-     recorded = { edits, unseen, saved };
++    await device.keep(
++      { person: person ?? "", clientId, historyId, nextNumber, edits, unseen },
++      closed,
++    );
+     await device.keep(
+       { person: person ?? "", clientId, historyId, nextNumber, edits, unseen },
+       closed,

@@ -8,7 +8,7 @@ Got: "edit": "not in the file",
 diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -42,7 +42,7 @@ const isWaiting = (item: Item): boolean =>
+@@ -51,7 +51,7 @@
  const itemOfHelper = (item: Item): Item =>
    item.state === "saved"
      ? item
@@ -16,4 +16,4 @@ diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
 +    : { key: item.key, work: item.work, state: "saved", position: 0 };
  
  /**
-  * The client of one page, with everything that closed tabs left. An edit that was never sent waits
+  * The client of one page, with everything that closed tabs of the same person left. An edit that was

@@ -8,9 +8,9 @@ Got: 1
 diff --git a/packages/client/src/browser/device.ts b/packages/client/src/browser/device.ts
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
-@@ -171,11 +171,11 @@
-   }
+@@ -176,11 +176,11 @@
  
+ async function claimNew(key: string): Promise<Own> {
    const name = crypto.randomUUID();
 -
 -  sessionStorage.setItem(key, name);

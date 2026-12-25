@@ -6,11 +6,10 @@ Expected: assertion 2, (nothing)
 Got: "other": {},
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 01eda7f..ad33307 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -694,7 +694,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-   function readAgain(): void {
+@@ -774,7 +774,7 @@
+   function readAgain(goOn: (last: Connection) => void): void {
      const last = connection;
  
 -    next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };

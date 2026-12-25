@@ -7,12 +7,12 @@ Got: (nothing)
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -955,7 +955,7 @@ export async function openClient(
-       }),
-     adopt: (more, closed) =>
-       inOpenTurn(() => {
+@@ -1018,7 +1018,7 @@
+           throw new Broken("somebody else uses this tab now");
+         }
+ 
 -        if (more.length > 0 && (next ?? shown).position > 0) {
 +        if (more.length < 0 && (next ?? shown).position > 0) {
-           readAgain();
+           readAgain(dialAgain);
          }
  
