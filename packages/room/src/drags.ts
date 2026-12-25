@@ -2,6 +2,7 @@ import type { Edit, PeerDrag } from "@sanguine.build/proto/v1";
 
 import { dragBytes, dragObjects, dragRoomBytes, dragsMs, leastMessageBytes } from "./budget.ts";
 import type { Clock } from "./clock.ts";
+import type { Pending } from "./pending.ts";
 import { Broken, encode } from "./sending.ts";
 
 type Dragged = {
@@ -31,8 +32,6 @@ export type Drags = {
   readonly take: (drag: PeerDrag, bytes: number) => void;
   /** An edit is newer than each place that still waits, so the ones of its objects never go out. */
   readonly passedBy: (edit: Edit) => void;
-  /** The room will answer this edit, also when its page leaves. */
-  readonly willAnswer: (edit: Edit) => void;
   /** Call it after the entry of a saved edit is in the log. */
   readonly answered: (edit: Edit, isSaved: boolean) => void;
   /** Ends every drag of a client that is gone. */
@@ -40,8 +39,6 @@ export type Drags = {
 };
 
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
-
-const nameOf = (client: string, number: number): string => `${client}/${number}`;
 
 const isDue = ({ isOver, drop }: Dragged): boolean => isOver && drop === undefined;
 
@@ -108,9 +105,9 @@ export function relayDrags(
   stopped: AbortSignal,
   report: (error: Error) => void,
   openRound: () => ReadonlyArray<RoundReader>,
+  pending: Pending,
 ): Drags {
   const clients = new Map<string, Mine>();
-  const undecided = new Set<string>();
   let isRunning = false;
 
   function sendRound(): void {
@@ -250,14 +247,9 @@ export function relayDrags(
         }
       }
     },
-    willAnswer: ({ clientId, number }) => {
-      undecided.add(nameOf(clientId, number));
-    },
     answered: (edit, isSaved) => {
       const { clientId, number } = edit;
       const mine = clients.get(clientId);
-
-      undecided.delete(nameOf(clientId, number));
 
       if (mine === undefined) {
         return;
@@ -283,7 +275,7 @@ export function relayDrags(
       }
 
       for (const [objectId, dragged] of [...mine.objects]) {
-        if (dragged.drop !== undefined && !undecided.has(nameOf(client, dragged.drop))) {
+        if (dragged.drop !== undefined && !pending.has(client, dragged.drop)) {
           dragged.drop = undefined;
         }
 

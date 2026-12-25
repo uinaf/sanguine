@@ -532,14 +532,33 @@ export interface HoldGrantedJson {
   readonly unknown?: string;
 }
 
+/** Somebody holds objects of an agent's edit, so the edit is refused (H9). It is the whole refusal: the room sends either this or an Answer with REFUSAL_REASON_HELD, and never both for one edit on one connection. The Answer comes when nobody knows the holds any more, for example after a reconnect. The client does the same for both, and shows no list then. The core does not know who holds something, so this is no field of Refused. */
+export interface RefusedHeldJson {
+  readonly clientId: string;
+  readonly editNumber: number;
+  /** The first 8 of them. */
+  readonly held: readonly HeldJson[];
+  readonly unknown?: string;
+}
+
+export interface HeldJson {
+  readonly objectId: string;
+  readonly holder: SenderJson;
+  /** The hold ends after this time, unless its page renews it before. */
+  readonly leftMs: number;
+  readonly unknown?: string;
+}
+
 /** The answer to Ping. It says nothing about any edit. */
 export interface PongJson {
   readonly unknown?: string;
 }
 
-/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+/** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export interface LaterJson {
   readonly editNumber: number;
+  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly. */
+  readonly reason: number;
   readonly unknown?: string;
 }
 
@@ -565,6 +584,7 @@ export type ServerMessageKindJson =
   | { readonly case: "dragsOver"; readonly value: DragsOverJson }
   | { readonly case: "mark"; readonly value: MarkJson }
   | { readonly case: "holdGranted"; readonly value: HoldGrantedJson }
+  | { readonly case: "refusedHeld"; readonly value: RefusedHeldJson }
   | { readonly case: "unknown" };
 
 export interface ServerMessageJson {
@@ -1476,6 +1496,32 @@ const readHoldGranted = (r: JsonReader, json: Json): v1.HoldGranted => {
   };
 };
 
+const readRefusedHeld = (r: JsonReader, json: Json): v1.RefusedHeld => {
+  const from = r.fields(json);
+
+  r.only(from, "clientId", "editNumber", "held", "unknown");
+
+  return {
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
+    editNumber: r.inside(from, "editNumber", (r, json) => r.whole(json, 1, 9007199254740991)),
+    held: r.inside(from, "held", (r, json) => r.list(json, 8, readHeld)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readHeld = (r: JsonReader, json: Json): v1.Held => {
+  const from = r.fields(json);
+
+  r.only(from, "objectId", "holder", "leftMs", "unknown");
+
+  return {
+    objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
+    holder: r.inside(from, "holder", readSender),
+    leftMs: r.inside(from, "leftMs", (r, json) => r.whole(json, 1, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
 const readPong = (r: JsonReader, json: Json): v1.Pong => {
   const from = r.fields(json);
 
@@ -1489,10 +1535,11 @@ const readPong = (r: JsonReader, json: Json): v1.Pong => {
 const readLater = (r: JsonReader, json: Json): v1.Later => {
   const from = r.fields(json);
 
-  r.only(from, "editNumber", "unknown");
+  r.only(from, "editNumber", "reason", "unknown");
 
   return {
     editNumber: r.inside(from, "editNumber", (r, json) => r.whole(json, 1, 9007199254740991)),
+    reason: r.inside(from, "reason", (r, json) => r.whole(json, 0, 2147483647)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1561,6 +1608,10 @@ const readServerMessageKind = (r: JsonReader, json: Json): v1.ServerMessageKind 
       r.only(from, "case", "value");
 
       return { case: "holdGranted", value: r.inside(from, "value", readHoldGranted) };
+    case "refusedHeld":
+      r.only(from, "case", "value");
+
+      return { case: "refusedHeld", value: r.inside(from, "value", readRefusedHeld) };
     case "unknown":
       r.only(from, "case");
 
@@ -2057,12 +2108,27 @@ const writeHoldGranted = (value: v1.HoldGranted): HoldGrantedJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
+const writeRefusedHeld = (value: v1.RefusedHeld): RefusedHeldJson => ({
+  clientId: value.clientId,
+  editNumber: value.editNumber,
+  held: value.held.map(writeHeld),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeHeld = (value: v1.Held): HeldJson => ({
+  objectId: value.objectId,
+  holder: writeSender(value.holder),
+  leftMs: value.leftMs,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
 const writePong = (value: v1.Pong): PongJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
 const writeLater = (value: v1.Later): LaterJson => ({
   editNumber: value.editNumber,
+  reason: value.reason,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2098,6 +2164,8 @@ const writeServerMessageKind = (kind: v1.ServerMessageKind): ServerMessageKindJs
       return { case: "mark", value: writeMark(kind.value) };
     case "holdGranted":
       return { case: "holdGranted", value: writeHoldGranted(kind.value) };
+    case "refusedHeld":
+      return { case: "refusedHeld", value: writeRefusedHeld(kind.value) };
     case "unknown":
       return { case: "unknown" };
   }

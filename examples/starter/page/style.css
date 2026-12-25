@@ -23,6 +23,10 @@ body {
   padding: 24px;
 }
 
+#root > p {
+  max-width: calc(100vw - 48px);
+}
+
 h1,
 p {
   margin: 0;
