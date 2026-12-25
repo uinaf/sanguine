@@ -91,6 +91,19 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no check",
     "the closed tab only opens more cores, and no promise is about that",
   ],
+  ...all(
+    ["a-lost-edit-waits-for-tcp", "a-ping-has-no-answer"],
+    [
+      "not seen",
+      "no check",
+      "a story loses no packets, so an edit is only late, and no judge times it",
+    ],
+  ),
+  "pings-pile-up": [
+    "not seen",
+    "no check",
+    "it only costs messages. packages/client/test/server.test.ts counts them",
+  ],
   "an-answer-must-come-before-the-log": [
     "not seen",
     "no check",
@@ -174,6 +187,10 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["the-disk-may-be-late", "a-database-without-a-journal-is-used", "no-disk-flush"],
     ["not seen", "no input", "the lab always opens SQLite with the right setting"],
+  ),
+  ...all(
+    ["the-lab-stops-syncing"],
+    ["not seen", "no input", "a story kills processes, and never cuts the power of a computer"],
   ),
   ...all(
     ["an-entry-replaces-the-one-at-its-position", "an-entry-is-skipped-at-a-taken-position"],

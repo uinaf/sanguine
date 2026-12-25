@@ -127,6 +127,9 @@ type Connection = {
   state: "hello" | "live";
   newest: number;
   loaded: PromiseWithResolvers<void>;
+  late: number;
+  asked: number;
+  isAsking: boolean;
   over: AbortController;
 };
 
@@ -370,6 +373,38 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     const last = toSend.at(-1)?.edit.number ?? 0;
 
     void waitForAnswers(now, last);
+    void pingLater(now, last);
+  }
+
+  async function pingLater(now: Connection, last: number): Promise<void> {
+    await clock.sleep(patience.pingMs, now.over.signal);
+    await inTurn(async () => {
+      now.late = last;
+      ping(now);
+    });
+  }
+
+  function ping(now: Connection): void {
+    const { asked, late } = now;
+
+    const isLate = edits.some(
+      ({ edit: { number }, state }) => state === "sent" && number > asked && number <= late,
+    );
+
+    if (connection !== now || now.isAsking || !isLate) {
+      return;
+    }
+
+    now.asked = late;
+    now.isAsking = true;
+
+    try {
+      send({ case: "ping", value: {} });
+    } catch (error) {
+      report(new Broken("the tab cannot ask for an answer", { cause: error }));
+      now.socket?.close();
+      hangUp(now);
+    }
   }
 
   async function waitForAnswers(now: Connection, last: number): Promise<void> {
@@ -589,6 +624,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       case "entries":
         await loadEntries(now, kind.value);
         break;
+      case "pong":
+        now.isAsking = false;
+        ping(now);
+        break;
       case "answer":
         await hear(kind.value);
         break;
@@ -693,6 +732,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       state: "hello",
       newest: 0,
       loaded: Promise.withResolvers(),
+      ...{ late: 0, asked: 0, isAsking: false },
       over: new AbortController(),
     };
 

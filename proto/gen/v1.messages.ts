@@ -261,10 +261,16 @@ export interface DragPreview {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
+export interface Ping {
+  readonly unknown?: Uint8Array | undefined;
+}
+
 export type ClientMessageKind =
   | { readonly case: "hello"; readonly value: Hello }
   | { readonly case: "edit"; readonly value: Edit }
   | { readonly case: "drag"; readonly value: DragPreview }
+  | { readonly case: "ping"; readonly value: Ping }
   | { readonly case: "unknown" };
 
 export interface ClientMessage {
@@ -295,6 +301,11 @@ export interface Reconnect {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** The answer to Ping. It says nothing about any edit. */
+export interface Pong {
+  readonly unknown?: Uint8Array | undefined;
+}
+
 /** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
 export interface Compressed {
   /** Exact size after decompression. */
@@ -311,6 +322,7 @@ export type ServerMessageKind =
   | { readonly case: "reconnect"; readonly value: Reconnect }
   | { readonly case: "drag"; readonly value: PeerDrag }
   | { readonly case: "compressed"; readonly value: Compressed }
+  | { readonly case: "pong"; readonly value: Pong }
   | { readonly case: "unknown" };
 
 export interface ServerMessage {
@@ -1446,6 +1458,27 @@ export const writeDragPreview = (writer: Writer, value: DragPreview): void => {
   }
 };
 
+export const readPing = (reader: Reader, end: number): Ping => {
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      default:
+        reader.skip(key, 0, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writePing = (writer: Writer, value: Ping): void => {
+  writer.unknown(value.unknown, 0, "Ping.unknown");
+};
+
 export const readClientMessage = (reader: Reader, end: number): ClientMessage => {
   let oldestOpenEdit: number = 0;
   let kind: ClientMessageKind = UNKNOWN_CASE;
@@ -1462,19 +1495,23 @@ export const readClientMessage = (reader: Reader, end: number): ClientMessage =>
         oldestOpenEdit = reader.unsigned(end, 1, 9007199254740991);
         break;
       case 18:
-        seen = reader.once(seen, 28, 4, start);
+        seen = reader.once(seen, 60, 4, start);
         kind = { case: "hello", value: readHello(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 28, 8, start);
+        seen = reader.once(seen, 60, 8, start);
         kind = { case: "edit", value: readEdit(reader, reader.message(end, 1048576)) };
         break;
       case 34:
-        seen = reader.once(seen, 28, 16, start);
+        seen = reader.once(seen, 60, 16, start);
         kind = { case: "drag", value: readDragPreview(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 42:
+        seen = reader.once(seen, 60, 32, start);
+        kind = { case: "ping", value: readPing(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 30, start, end);
+        reader.skip(key, 62, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -1485,7 +1522,7 @@ export const readClientMessage = (reader: Reader, end: number): ClientMessage =>
 };
 
 export const writeClientMessage = (writer: Writer, value: ClientMessage): void => {
-  writer.unknown(value.unknown, 30, "ClientMessage.unknown");
+  writer.unknown(value.unknown, 62, "ClientMessage.unknown");
   switch (value.kind.case) {
     case "hello": {
       const before = writer.used;
@@ -1505,6 +1542,12 @@ export const writeClientMessage = (writer: Writer, value: ClientMessage): void =
       const before = writer.used;
       writeDragPreview(writer, value.kind.value);
       writer.message(34, before);
+      break;
+    }
+    case "ping": {
+      const before = writer.used;
+      writePing(writer, value.kind.value);
+      writer.message(42, before);
       break;
     }
     case "unknown":
@@ -1660,6 +1703,27 @@ export const writeReconnect = (writer: Writer, value: Reconnect): void => {
   }
 };
 
+export const readPong = (reader: Reader, end: number): Pong => {
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      default:
+        reader.skip(key, 0, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writePong = (writer: Writer, value: Pong): void => {
+  writer.unknown(value.unknown, 0, "Pong.unknown");
+};
+
 export const readCompressed = (reader: Reader, end: number): Compressed => {
   let size: number = 0;
   let deflate: Uint8Array = NO_BYTES;
@@ -1711,31 +1775,35 @@ export const readServerMessage = (reader: Reader, end: number): ServerMessage =>
 
     switch (key) {
       case 10:
-        seen = reader.once(seen, 126, 2, start);
+        seen = reader.once(seen, 254, 2, start);
         kind = { case: "welcome", value: readWelcome(reader, reader.message(end, 9007199254740991)) };
         break;
       case 18:
-        seen = reader.once(seen, 126, 4, start);
+        seen = reader.once(seen, 254, 4, start);
         kind = { case: "entries", value: readEntries(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 126, 8, start);
+        seen = reader.once(seen, 254, 8, start);
         kind = { case: "answer", value: readAnswer(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 126, 16, start);
+        seen = reader.once(seen, 254, 16, start);
         kind = { case: "reconnect", value: readReconnect(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 126, 32, start);
+        seen = reader.once(seen, 254, 32, start);
         kind = { case: "drag", value: readPeerDrag(reader, reader.message(end, 9007199254740991)) };
         break;
       case 50:
-        seen = reader.once(seen, 126, 64, start);
+        seen = reader.once(seen, 254, 64, start);
         kind = { case: "compressed", value: readCompressed(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 58:
+        seen = reader.once(seen, 254, 128, start);
+        kind = { case: "pong", value: readPong(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 126, start, end);
+        reader.skip(key, 254, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -1744,7 +1812,7 @@ export const readServerMessage = (reader: Reader, end: number): ServerMessage =>
 };
 
 export const writeServerMessage = (writer: Writer, value: ServerMessage): void => {
-  writer.unknown(value.unknown, 126, "ServerMessage.unknown");
+  writer.unknown(value.unknown, 254, "ServerMessage.unknown");
   switch (value.kind.case) {
     case "welcome": {
       const before = writer.used;
@@ -1780,6 +1848,12 @@ export const writeServerMessage = (writer: Writer, value: ServerMessage): void =
       const before = writer.used;
       writeCompressed(writer, value.kind.value);
       writer.message(50, before);
+      break;
+    }
+    case "pong": {
+      const before = writer.used;
+      writePong(writer, value.kind.value);
+      writer.message(58, before);
       break;
     }
     case "unknown":
@@ -1941,12 +2015,16 @@ export const hasUnknownDragPreview = (value: DragPreview): boolean =>
 export const hasUnknownKindDragPreview = (value: DragPreview): boolean =>
   value.fields.some(hasUnknownKindField);
 
+export const hasUnknownPing = (value: Ping): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 /** Whether anything in here is not in this schema: a field, a kind or a number of an enum. It does not look into Edit. */
 export const hasUnknownClientMessage = (value: ClientMessage): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.kind.case === "unknown" ||
   (value.kind.case === "hello" && hasUnknownHello(value.kind.value)) ||
-  (value.kind.case === "drag" && hasUnknownDragPreview(value.kind.value));
+  (value.kind.case === "drag" && hasUnknownDragPreview(value.kind.value)) ||
+  (value.kind.case === "ping" && hasUnknownPing(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
 export const hasUnknownKindClientMessage = (value: ClientMessage): boolean =>
@@ -1972,6 +2050,9 @@ export const hasUnknownReconnect = (value: Reconnect): boolean =>
 export const hasUnknownKindReconnect = (value: Reconnect): boolean =>
   !isKnownReconnectReason(value.reason);
 
+export const hasUnknownPong = (value: Pong): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 export const hasUnknownCompressed = (value: Compressed): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
@@ -1984,7 +2065,8 @@ export const hasUnknownServerMessage = (value: ServerMessage): boolean =>
   (value.kind.case === "answer" && hasUnknownAnswer(value.kind.value)) ||
   (value.kind.case === "reconnect" && hasUnknownReconnect(value.kind.value)) ||
   (value.kind.case === "drag" && hasUnknownPeerDrag(value.kind.value)) ||
-  (value.kind.case === "compressed" && hasUnknownCompressed(value.kind.value));
+  (value.kind.case === "compressed" && hasUnknownCompressed(value.kind.value)) ||
+  (value.kind.case === "pong" && hasUnknownPong(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindServerMessage = (value: ServerMessage): boolean =>
