@@ -112,13 +112,12 @@ export const smallEdits: ReadonlyArray<NamedEdit> = [
 const proposalOf = (edit: Edit): Proposal => ({
   sender: { id: "a" },
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
   edit,
 });
 
 const inputWith = (kind: "decide" | "preview", proposals: ReadonlyArray<Proposal>): CoreInput =>
   kind === "decide"
-    ? { kind: { case: kind, value: { proposals, savedAt: 1 } } }
+    ? { kind: { case: kind, value: { proposals, savedAt: 1, heldIds: [] } } }
     : { kind: { case: kind, value: { proposals } } };
 
 export const groupOf = (kind: "decide" | "preview", all: ReadonlyArray<Edit>): CoreInput =>
@@ -164,7 +163,6 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
   const small: Proposal = {
     sender: { id, agent: { personId: id, unknown: newer }, unknown: newer },
     oldestOpenEdit: 1,
-    seenCountsTo: 0,
     edit: { ...editOf(times(kind === "decide" ? 2049 : 1, change), newer), clientId: id },
     unknown: newer,
   };

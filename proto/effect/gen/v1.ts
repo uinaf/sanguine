@@ -63,12 +63,14 @@ import type {
   DragPreviewJson,
   MarkJson,
   PingJson,
+  HoldJson,
   ClientMessageJson,
   WelcomeJson,
   PeerDragJson,
   DragsOverJson,
   EntryPartJson,
   ReconnectJson,
+  HoldGrantedJson,
   PongJson,
   LaterJson,
   CompressedJson,
@@ -129,6 +131,7 @@ export type {
   DragPreviewJson,
   MarkJson,
   PingJson,
+  HoldJson,
   ClientMessageKindJson,
   ClientMessageJson,
   WelcomeJson,
@@ -136,6 +139,7 @@ export type {
   DragsOverJson,
   EntryPartJson,
   ReconnectJson,
+  HoldGrantedJson,
   PongJson,
   LaterJson,
   CompressedJson,
@@ -583,6 +587,16 @@ export type Ping = v1.Ping;
 /** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
 export const Ping: Schema.Codec<v1.Ping, PingJson> = message("Ping", {});
 
+/** Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet. */
+export type Hold = v1.Hold;
+
+/** Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet. */
+export const Hold: Schema.Codec<v1.Hold, HoldJson> = message("Hold", {
+  grab: whole(1, 9007199254740991),
+  objectIds: list(text(1, 64), 100),
+  over: flag,
+});
+
 export type ClientMessage = v1.ClientMessage;
 
 export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = message("ClientMessage", {
@@ -593,6 +607,7 @@ export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = 
     option("drag", DragPreview),
     option("ping", Ping),
     option("mark", Mark),
+    option("hold", Hold),
     noOption,
   ]),
 }).check(fits(v1.encodeClientMessage));
@@ -637,6 +652,13 @@ export const Reconnect: Schema.Codec<v1.Reconnect, ReconnectJson> = message("Rec
   reason: whole(1, 2147483647),
 });
 
+export type HoldGranted = v1.HoldGranted;
+
+export const HoldGranted: Schema.Codec<v1.HoldGranted, HoldGrantedJson> = message("HoldGranted", {
+  grab: whole(1, 9007199254740991),
+  lifeMs: whole(1, 4294967295),
+});
+
 /** The answer to Ping. It says nothing about any edit. */
 export type Pong = v1.Pong;
 
@@ -675,6 +697,7 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("part", EntryPart),
     option("dragsOver", DragsOver),
     option("mark", Mark),
+    option("holdGranted", HoldGranted),
     noOption,
   ]),
 }).check(fits(v1.encodeServerMessage));

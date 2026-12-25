@@ -57,13 +57,15 @@ export const KeptReason = {
   changed: 1,
   /** Somebody else deleted the object. */
   deleted: 2,
+  /** Somebody held the object at that moment. The field stays for good. */
+  held: 3,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type KeptReason = number;
 
 export const isKnownKeptReason = (value: number): value is (typeof KeptReason)[keyof typeof KeptReason] =>
-  Number.isInteger(value) && value >= 0 && value < 3;
+  Number.isInteger(value) && value >= 0 && value < 4;
 
 export const RunStage = {
   unspecified: 0,
@@ -105,13 +107,15 @@ export const RefusalReason = {
   fieldsOnly: 16,
   /** Somebody else has written a property of the edit after the agent read it. The client reads all objects of the edit again and makes a new edit with a new number. */
   changed: 17,
+  /** Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it. */
+  held: 18,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type RefusalReason = number;
 
 export const isKnownRefusalReason = (value: number): value is (typeof RefusalReason)[keyof typeof RefusalReason] =>
-  Number.isInteger(value) && value >= 0 && value < 18;
+  Number.isInteger(value) && value >= 0 && value < 19;
 
 export const ReconnectReason = {
   unspecified: 0,
@@ -388,7 +392,7 @@ export interface Kept {
   /** Empty for the whole object. */
   readonly field: string;
   readonly reason: KeptReason;
-  /** Who wrote what stays. 0 for a deleted object. */
+  /** Who wrote what stays: the run itself for a held object, and 0 for a deleted one. */
   readonly writer: number;
   readonly unknown?: Uint8Array | undefined;
 }
@@ -566,12 +570,24 @@ export interface Ping {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet. */
+export interface Hold {
+  /** Each grab has a higher number than the one before it on this connection. The same number again renews the hold on the same objects. */
+  readonly grab: number;
+  /** The server grants all or none. Empty when the grab is over. */
+  readonly objectIds: readonly string[];
+  /** It releases everything that this grab holds. */
+  readonly over: boolean;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 export type ClientMessageKind =
   | { readonly case: "hello"; readonly value: Hello }
   | { readonly case: "edit"; readonly value: Edit }
   | { readonly case: "drag"; readonly value: DragPreview }
   | { readonly case: "ping"; readonly value: Ping }
   | { readonly case: "mark"; readonly value: Mark }
+  | { readonly case: "hold"; readonly value: Hold }
   | { readonly case: "unknown" };
 
 export interface ClientMessage {
@@ -618,6 +634,13 @@ export interface Reconnect {
   readonly unknown?: Uint8Array | undefined;
 }
 
+export interface HoldGranted {
+  readonly grab: number;
+  /** Counted from when the client asked, and not from when this arrives. */
+  readonly lifeMs: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 /** The answer to Ping. It says nothing about any edit. */
 export interface Pong {
   readonly unknown?: Uint8Array | undefined;
@@ -650,6 +673,7 @@ export type ServerMessageKind =
   | { readonly case: "part"; readonly value: EntryPart }
   | { readonly case: "dragsOver"; readonly value: DragsOver }
   | { readonly case: "mark"; readonly value: Mark }
+  | { readonly case: "holdGranted"; readonly value: HoldGranted }
   | { readonly case: "unknown" };
 
 export interface ServerMessage {
@@ -3215,6 +3239,60 @@ export const writePing = (writer: Writer, value: Ping): void => {
   writer.unknown(value.unknown, 0, "Ping.unknown");
 };
 
+export const readHold = (reader: Reader, end: number): Hold => {
+  let grab: number = 0;
+  const objectIds: string[] = [];
+  let over: boolean = false;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        grab = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 18:
+        reader.room(objectIds.length, 100, start);
+        objectIds.push(reader.text(end, 1, 64));
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        over = reader.unsigned(end, 0, 1) === 1;
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { grab, objectIds, over, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeHold = (writer: Writer, value: Hold): void => {
+  writer.unknown(value.unknown, 14, "Hold.unknown");
+  if (value.over) {
+    writer.flag(24, value.over);
+  }
+  writer.count(value.objectIds.length, 100, "Hold.objectIds");
+
+  for (let index = value.objectIds.length - 1; index >= 0; index -= 1) {
+    const item = value.objectIds[index];
+
+    if (item !== undefined) {
+      writer.text(18, item, 1, 64, "Hold.objectIds");
+    }
+  }
+  {
+    writer.unsigned(8, value.grab, 1, 9007199254740991, "Hold.grab");
+  }
+};
+
 export const readClientMessage = (reader: Reader, end: number): ClientMessage => {
   let oldestOpenEdit: number = 0;
   let kind: ClientMessageKind = UNKNOWN_CASE;
@@ -3231,27 +3309,31 @@ export const readClientMessage = (reader: Reader, end: number): ClientMessage =>
         oldestOpenEdit = reader.unsigned(end, 1, 9007199254740991);
         break;
       case 18:
-        seen = reader.once(seen, 124, 4, start);
+        seen = reader.once(seen, 252, 4, start);
         kind = { case: "hello", value: readHello(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 124, 8, start);
+        seen = reader.once(seen, 252, 8, start);
         kind = { case: "edit", value: readEdit(reader, reader.message(end, 1048576)) };
         break;
       case 34:
-        seen = reader.once(seen, 124, 16, start);
+        seen = reader.once(seen, 252, 16, start);
         kind = { case: "drag", value: readDragPreview(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 124, 32, start);
+        seen = reader.once(seen, 252, 32, start);
         kind = { case: "ping", value: readPing(reader, reader.message(end, 9007199254740991)) };
         break;
       case 50:
-        seen = reader.once(seen, 124, 64, start);
+        seen = reader.once(seen, 252, 64, start);
         kind = { case: "mark", value: readMark(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 58:
+        seen = reader.once(seen, 252, 128, start);
+        kind = { case: "hold", value: readHold(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 126, start, end);
+        reader.skip(key, 254, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -3262,7 +3344,7 @@ export const readClientMessage = (reader: Reader, end: number): ClientMessage =>
 };
 
 export const writeClientMessage = (writer: Writer, value: ClientMessage): void => {
-  writer.unknown(value.unknown, 126, "ClientMessage.unknown");
+  writer.unknown(value.unknown, 254, "ClientMessage.unknown");
   switch (value.kind.case) {
     case "hello": {
       const before = writer.used;
@@ -3294,6 +3376,12 @@ export const writeClientMessage = (writer: Writer, value: ClientMessage): void =
       const before = writer.used;
       writeMark(writer, value.kind.value);
       writer.message(50, before);
+      break;
+    }
+    case "hold": {
+      const before = writer.used;
+      writeHold(writer, value.kind.value);
+      writer.message(58, before);
       break;
     }
     case "unknown":
@@ -3526,6 +3614,46 @@ export const writeReconnect = (writer: Writer, value: Reconnect): void => {
   }
 };
 
+export const readHoldGranted = (reader: Reader, end: number): HoldGranted => {
+  let grab: number = 0;
+  let lifeMs: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        grab = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        lifeMs = reader.unsigned(end, 1, 4294967295);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { grab, lifeMs, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeHoldGranted = (writer: Writer, value: HoldGranted): void => {
+  writer.unknown(value.unknown, 6, "HoldGranted.unknown");
+  {
+    writer.unsigned(16, value.lifeMs, 1, 4294967295, "HoldGranted.lifeMs");
+  }
+  {
+    writer.unsigned(8, value.grab, 1, 9007199254740991, "HoldGranted.grab");
+  }
+};
+
 export const readPong = (reader: Reader, end: number): Pong => {
   let ranges: Ranges | undefined;
 
@@ -3630,51 +3758,55 @@ export const readServerMessage = (reader: Reader, end: number): ServerMessage =>
 
     switch (key) {
       case 10:
-        seen = reader.once(seen, 4094, 2, start);
+        seen = reader.once(seen, 8190, 2, start);
         kind = { case: "welcome", value: readWelcome(reader, reader.message(end, 9007199254740991)) };
         break;
       case 18:
-        seen = reader.once(seen, 4094, 4, start);
+        seen = reader.once(seen, 8190, 4, start);
         kind = { case: "entries", value: readEntries(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 4094, 8, start);
+        seen = reader.once(seen, 8190, 8, start);
         kind = { case: "answer", value: readAnswer(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 4094, 16, start);
+        seen = reader.once(seen, 8190, 16, start);
         kind = { case: "reconnect", value: readReconnect(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 4094, 32, start);
+        seen = reader.once(seen, 8190, 32, start);
         kind = { case: "drag", value: readPeerDrag(reader, reader.message(end, 9007199254740991)) };
         break;
       case 50:
-        seen = reader.once(seen, 4094, 64, start);
+        seen = reader.once(seen, 8190, 64, start);
         kind = { case: "compressed", value: readCompressed(reader, reader.message(end, 9007199254740991)) };
         break;
       case 58:
-        seen = reader.once(seen, 4094, 128, start);
+        seen = reader.once(seen, 8190, 128, start);
         kind = { case: "pong", value: readPong(reader, reader.message(end, 9007199254740991)) };
         break;
       case 66:
-        seen = reader.once(seen, 4094, 256, start);
+        seen = reader.once(seen, 8190, 256, start);
         kind = { case: "later", value: readLater(reader, reader.message(end, 9007199254740991)) };
         break;
       case 74:
-        seen = reader.once(seen, 4094, 512, start);
+        seen = reader.once(seen, 8190, 512, start);
         kind = { case: "part", value: readEntryPart(reader, reader.message(end, 9007199254740991)) };
         break;
       case 82:
-        seen = reader.once(seen, 4094, 1024, start);
+        seen = reader.once(seen, 8190, 1024, start);
         kind = { case: "dragsOver", value: readDragsOver(reader, reader.message(end, 9007199254740991)) };
         break;
       case 90:
-        seen = reader.once(seen, 4094, 2048, start);
+        seen = reader.once(seen, 8190, 2048, start);
         kind = { case: "mark", value: readMark(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 98:
+        seen = reader.once(seen, 8190, 4096, start);
+        kind = { case: "holdGranted", value: readHoldGranted(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 4094, start, end);
+        reader.skip(key, 8190, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -3683,7 +3815,7 @@ export const readServerMessage = (reader: Reader, end: number): ServerMessage =>
 };
 
 export const writeServerMessage = (writer: Writer, value: ServerMessage): void => {
-  writer.unknown(value.unknown, 4094, "ServerMessage.unknown");
+  writer.unknown(value.unknown, 8190, "ServerMessage.unknown");
   switch (value.kind.case) {
     case "welcome": {
       const before = writer.used;
@@ -3749,6 +3881,12 @@ export const writeServerMessage = (writer: Writer, value: ServerMessage): void =
       const before = writer.used;
       writeMark(writer, value.kind.value);
       writer.message(90, before);
+      break;
+    }
+    case "holdGranted": {
+      const before = writer.used;
+      writeHoldGranted(writer, value.kind.value);
+      writer.message(98, before);
       break;
     }
     case "unknown":
@@ -4059,6 +4197,9 @@ export const hasUnknownMark = (value: Mark): boolean =>
 export const hasUnknownPing = (value: Ping): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
+export const hasUnknownHold = (value: Hold): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 /** Whether anything in here is not in this schema: a field, a kind or a number of an enum. It does not look into Edit. */
 export const hasUnknownClientMessage = (value: ClientMessage): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
@@ -4066,7 +4207,8 @@ export const hasUnknownClientMessage = (value: ClientMessage): boolean =>
   (value.kind.case === "hello" && hasUnknownHello(value.kind.value)) ||
   (value.kind.case === "drag" && hasUnknownDragPreview(value.kind.value)) ||
   (value.kind.case === "ping" && hasUnknownPing(value.kind.value)) ||
-  (value.kind.case === "mark" && hasUnknownMark(value.kind.value));
+  (value.kind.case === "mark" && hasUnknownMark(value.kind.value)) ||
+  (value.kind.case === "hold" && hasUnknownHold(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
 export const hasUnknownKindClientMessage = (value: ClientMessage): boolean =>
@@ -4098,6 +4240,9 @@ export const hasUnknownReconnect = (value: Reconnect): boolean =>
 export const hasUnknownKindReconnect = (value: Reconnect): boolean =>
   !isKnownReconnectReason(value.reason);
 
+export const hasUnknownHoldGranted = (value: HoldGranted): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 export const hasUnknownPong = (value: Pong): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
@@ -4121,7 +4266,8 @@ export const hasUnknownServerMessage = (value: ServerMessage): boolean =>
   (value.kind.case === "later" && hasUnknownLater(value.kind.value)) ||
   (value.kind.case === "part" && hasUnknownEntryPart(value.kind.value)) ||
   (value.kind.case === "dragsOver" && hasUnknownDragsOver(value.kind.value)) ||
-  (value.kind.case === "mark" && hasUnknownMark(value.kind.value));
+  (value.kind.case === "mark" && hasUnknownMark(value.kind.value)) ||
+  (value.kind.case === "holdGranted" && hasUnknownHoldGranted(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindServerMessage = (value: ServerMessage): boolean =>
@@ -4192,9 +4338,13 @@ export const itemsInSnapshotPart = (value: SnapshotPart): number =>
 export const itemsInDragPreview = (value: DragPreview): number =>
   value.fields.length;
 
+export const itemsInHold = (value: Hold): number =>
+  value.objectIds.length;
+
 export const itemsInClientMessage = (value: ClientMessage): number =>
   (value.kind.case === "edit" ? itemsInEdit(value.kind.value) : 0) +
-  (value.kind.case === "drag" ? itemsInDragPreview(value.kind.value) : 0);
+  (value.kind.case === "drag" ? itemsInDragPreview(value.kind.value) : 0) +
+  (value.kind.case === "hold" ? itemsInHold(value.kind.value) : 0);
 
 export const itemsInPeerDrag = (value: PeerDrag): number =>
   itemsInDragPreview(value.drag);

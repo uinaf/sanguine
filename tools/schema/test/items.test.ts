@@ -378,12 +378,11 @@ test("an edit with the most items can be saved, and goes through every message",
 const proposalOf = (changes: ReadonlyArray<Change>): Proposal => ({
   sender: { id: "a" },
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
   edit: editOf(changes),
 });
 
 const decide = (proposals: ReadonlyArray<Proposal>): CoreInput => ({
-  kind: { case: "decide", value: { proposals, savedAt: 1 } },
+  kind: { case: "decide", value: { proposals, savedAt: 1, heldIds: [] } },
 });
 
 test("the largest edit fits alone in an input, and many of them fit together", () => {
