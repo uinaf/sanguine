@@ -3,7 +3,7 @@ Promise: bad-log-is-refused
 Rule: O1, J4
 Test: packages/journal/test/sqlite.test.ts > a canvas that nobody claimed does not read as empty
 Expected: assertion 1, no log
-Got: an empty log
+Got: a log
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

@@ -14,7 +14,10 @@ export type Store = {
 export type Writer = {
   /** Sends one batch after another without a pause. */
   commits: (batches: ReadonlyArray<Batch>) => Promise<ReadonlyArray<Answer>>;
-  /** Sends a batch, and is killed when its transaction is there. */
+  /**
+   * Sends a batch, and is killed when its transaction is there. It throws when the process did not
+   * die at this step, because the suite cannot see that from outside.
+   */
   dies: (batch: Batch, step: Step) => Promise<void>;
 };
 
@@ -270,9 +273,13 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
   test("a canvas that nobody claimed does not read as empty", async () => {
     const journal = await (await newStore()).open("nobody's");
 
-    const log = await whatItReads(journal, { canvas: "nobody's", history: "any" });
 
-    expect(log === "" ? "an empty log" : "no log").toBe("no log");
+    const answer = await journal.read("nobody's", "any", 0).then(
+      ({ tag }) => (tag === "entries" ? "a log" : "no log"),
+      () => "no log",
+    );
+
+    expect(answer).toBe("no log");
   });
 
   testWith(
@@ -306,6 +313,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
         .find((word) => word !== "stored");
 
       expect(wrong ?? "every batch is stored").toBe("every batch is stored");
+      expect(answers.map(({ length }) => length)).toEqual(sides.map(({ batches }) => batches.length));
 
       for (const { journal, batch, batches } of sides) {
         expect(await whatItReads(journal, batch), batch.canvas).toBe(
