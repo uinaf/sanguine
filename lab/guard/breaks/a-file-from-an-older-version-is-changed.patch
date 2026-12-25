@@ -1,17 +1,18 @@
-Break: The journal changes a file from an older version, and then fails
+Break: The journal opens a file whose tables have no version
 Promise: saved-stays-saved
 Rule: rules 1
 Test: packages/journal/test/sqlite.test.ts > a file with one log for each canvas is refused, and stays as it was
-Expected: assertion 1, this file is from an older version
+Expected: assertion 1, have the version none, and this server needs 1
 Got: Error: no such column: earlier
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -115,7 +115,6 @@
+@@ -172,7 +172,7 @@
  
- function openFile(database: DatabaseSync, newHistory: () => string, platform: string): Journal {
-   requireDurable(database, platform);
--  requireColumns(database);
-   database.exec(`
-     CREATE TABLE IF NOT EXISTS canvas (
-       id TEXT PRIMARY KEY,
+   const present = versionIn(database);
+ 
+-  if (present !== version) {
++  if (present !== version && present !== "none") {
+     throw new Error(
+       `the tables of the journal in this file have the version ${present}, and this server needs ${version}. Nothing was changed`,
+     );

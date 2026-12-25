@@ -1,0 +1,35 @@
+Break: On Postgres, a question about edits asks for the head of the log before its answers
+Promise: no-edit-twice
+Rule: J12
+Test: packages/journal/test/postgres.test.ts > a question is answered from one moment, also while another process stores edits
+Expected: assertion 1, each edit up to the head, and no other
+Got: another edit than the head says
+
+--- a/packages/journal/src/postgres.ts
++++ b/packages/journal/src/postgres.ts
+@@ -279,6 +279,13 @@
+   pool: PostgresPool,
+   ...[from, ids]: Parameters<Journal["find"]>
+ ): Promise<Finding> {
++  const { head: before } = await rowOf(
++    pool,
++    object({ head: Whole }),
++    "SELECT sanguine.head_of($1, $2) AS head",
++    [from.canvas, from.log],
++  );
++
+   const found = await rowOf(pool, Found, "SELECT * FROM sanguine.find($1, $2, $3, $4)", [
+     ...[from.canvas, from.log],
+     ids.map(({ madeAt }) => madeAt),
+@@ -291,9 +298,9 @@
+     return other;
+   }
+ 
+-  const { head, start } = found;
++  const { start } = found;
+ 
+-  return { tag: "found", head, start, edits: placesOf(found) };
++  return { tag: "found", head: before, start, edits: placesOf(found) };
+ }
+ 
+ /**

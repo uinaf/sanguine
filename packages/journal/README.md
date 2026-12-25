@@ -14,7 +14,7 @@ import { Pool } from "pg";
 import { openPostgresJournal } from "@sanguine.build/journal/postgres";
 
 const journal = await openPostgresJournal(
-  new Pool({ connectionString }),
+  new Pool({ connectionString, connectionTimeoutMillis: 5000, statement_timeout: 8000 }),
   () => crypto.randomUUID(),
   (problem) => console.error(problem),
 );
@@ -22,7 +22,12 @@ const journal = await openPostgresJournal(
 
 - **Versions 15 to 19.** We follow the [support of the Postgres project](https://www.postgresql.org/support/versioning/): when it drops a version, we drop it too.
 - **You bring `pg` and its pool.** The journal keeps its tables and functions in the schema `sanguine` and creates them when it opens, so its user must be allowed to create a schema. Open it with the same user on every server, because Postgres lets only the owner of a function write it again.
+- **Set both times of the pool,** because `pg` has no limit when you leave them out. The journal reports each one that is missing when it opens. A connection can lose its network and hear nothing of it.
+  - The journal closes a connection that has not answered for 10 seconds, and nobody knows then if the save is stored. So the room sends it again.
+  - Without `connectionTimeoutMillis`, a connection that never opens keeps its place in the pool. When all places are lost, no canvas of this server saves any more, also after the network is back.
+  - Without `statement_timeout`, or with 10 seconds or more, Postgres goes on with a question that the journal has given up. While a standby is away, these pile up until the server takes no more connections.
 - **It refuses a database that may lose a confirmed save:** one with `synchronous_commit = off` or `fsync = off`, and a copy of another database. Some hosts, [Neon](https://neon.com/docs/reference/compatibility) for example, turn `fsync` off because their own storage keeps the data. The journal cannot check that, so it refuses them too.
+- **Its tables have a version.** A server that needs another version refuses the database when it opens, and changes nothing. There is no way yet to move a database on ([#244](https://github.com/uinaf/sanguine/issues/244)).
 - **It needs the isolation level `read committed`,** which is what Postgres does when you change nothing.
 
 ### With a standby

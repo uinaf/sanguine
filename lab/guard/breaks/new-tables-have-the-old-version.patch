@@ -1,0 +1,19 @@
+Break: The tables change, and their version stays
+Promise: saved-stays-saved
+Rule: #244
+Test: packages/journal/test/sqlite.test.ts > a change of the tables gives them a new version
+Expected: assertion 1, 1: 0b5fe084f68af448
+Got: 1: b227ebe3a419b984
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -107,7 +107,8 @@
+     id TEXT PRIMARY KEY,
+     history TEXT NOT NULL,
+     fence INTEGER NOT NULL,
+-    earlier TEXT NOT NULL DEFAULT '[]'
++    earlier TEXT NOT NULL DEFAULT '[]',
++    place TEXT
+   ) STRICT;
+   CREATE TABLE log (
+     canvas TEXT NOT NULL REFERENCES canvas (id),

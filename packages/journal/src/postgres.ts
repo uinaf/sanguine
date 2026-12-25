@@ -5,6 +5,7 @@ import {
   type InferOutput,
   instance,
   is,
+  literal,
   nullable,
   number,
   object,
@@ -17,19 +18,46 @@ import {
   unknown,
 } from "valibot";
 
-import { partBytes } from "./budget.ts";
-import type { Answer, Batch, Elsewhere, Finding, Journal, Place, Reading } from "./journal.ts";
+import { partBytes, patience } from "./budget.ts";
+import type {
+  Answer,
+  Batch,
+  Elsewhere,
+  Finding,
+  Journal,
+  Known,
+  Place,
+  Reading,
+} from "./journal.ts";
 import { withNames } from "./names.ts";
-import { Copies, copiesQuestion, riskOfCopies } from "./postgres-copies.ts";
+import { riskOfCopies, Settings, settingsQuestion } from "./postgres-copies.ts";
 import { schema } from "./postgres-schema.ts";
+import { missingTimes } from "./postgres-times.ts";
 
 const warningClass = "01";
 
 const Whole = pipe(union([string(), number()]), transform(Number));
 
-const Claimed = object({ history: string(), fence: Whole, head: Whole });
+const Claimed = pipe(
+  object({
+    ...{ history: string(), fence: Whole, head: Whole },
+    ...{ earlier: array(string()), back_to: array(Whole) },
+  }),
+  transform(({ earlier, back_to: positions, ...claim }) => ({
+    ...claim,
+    earlier: earlier.map((history, index) => ({ history, backTo: positions[index] ?? 0 })),
+  })),
+);
 
-const Committed = object({ tag: picklist(["stored", "fenced", "conflict"]), value: Whole });
+const Places = object({
+  positions: array(nullable(Whole)),
+  digests: array(nullable(instance(Uint8Array))),
+});
+
+const Committed = union([
+  object({ tag: picklist(["stored", "fenced", "conflict"]), value: Whole }),
+  object({ tag: literal("known"), ...Places.entries }),
+]);
 
 const Renewed = object({ held: boolean() });
 
@@ -49,9 +77,8 @@ const Part = object({
 
 const Found = object({
   ...Where.entries,
-  start: Whole,
-  positions: array(nullable(Whole)),
-  digests: array(nullable(instance(Uint8Array))),
+  ...{ head: Whole, start: Whole },
+  ...Places.entries,
 });
 
 const FromServer = object({ code: string(), severity: string() });
@@ -75,14 +102,30 @@ type Client = {
 export type PostgresPool = {
   connect: () => Promise<Client>;
   on: (event: "error", heard: (error: Error) => void) => void;
+  /** Only to tell the host when it forgot a time. A pool of another kind may leave it out. */
+  options?: { connectionTimeoutMillis?: number | undefined };
 };
 
 type Heard = { tag: "row"; row: unknown } | { tag: "refused" | "unheard"; error: unknown };
 
 const ignore = (): void => undefined;
 
+async function answerOf(client: Client, ...question: Parameters<Client["query"]>) {
+  const { promise: tooLate, reject } = Promise.withResolvers<never>();
+
+  const timer = setTimeout(() => {
+    reject(new Error("Postgres did not answer in time"));
+  }, patience.answerMs);
+
+  try {
+    return await Promise.race([client.query(...question), tooLate]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const stillAnswers = (client: Client): Promise<boolean> =>
-  client.query("SELECT 1").then(
+  answerOf(client, "SELECT 1").then(
     () => true,
     () => false,
   );
@@ -114,7 +157,7 @@ async function ask(pool: PostgresPool, sql: string, values: Array<unknown> = [])
   };
 
   try {
-    const result = await client.query(sql, values);
+    const result = await answerOf(client, sql, values);
     const row: unknown = [result].flat().at(-1)?.rows[0];
 
     giveBack(false);
@@ -147,6 +190,13 @@ async function rowOf<Schema extends GenericSchema>(
   return parse(schema, heard.row);
 }
 
+const placesOf = ({ positions, digests }: InferOutput<typeof Places>): Array<Known | undefined> =>
+  positions.map((position, index) => {
+    const digest = digests[index] ?? null;
+
+    return position === null || digest === null ? undefined : { position, digest };
+  });
+
 async function commit(pool: PostgresPool, batch: Batch): Promise<Answer> {
   const edits = batch.edits ?? [];
 
@@ -165,9 +215,16 @@ async function commit(pool: PostgresPool, batch: Batch): Promise<Answer> {
 
   switch (heard.tag) {
     case "row": {
-      const { tag, value } = parse(Committed, heard.row);
+      const answer = parse(Committed, heard.row);
 
-      return tag === "fenced" ? { tag, fence: value } : { tag, head: value };
+      switch (answer.tag) {
+        case "known":
+          return { tag: "known", edits: placesOf(answer) };
+        case "fenced":
+          return { tag: "fenced", fence: answer.value };
+        default:
+          return { tag: answer.tag, head: answer.value };
+      }
     }
 
     case "refused":
@@ -252,15 +309,9 @@ async function find(
     return other;
   }
 
-  return {
-    tag: "found",
-    start: found.start,
-    edits: found.positions.map((position, index) => {
-      const digest = found.digests[index] ?? null;
+  const { head, start } = found;
 
-      return position === null || digest === null ? undefined : { position, digest };
-    }),
-  };
+  return { tag: "found", head, start, edits: placesOf(found) };
 }
 
 /**
@@ -272,6 +323,7 @@ async function find(
  *
  * `report` hears once when the settings of this database alone do not stop an old primary from
  * confirming saves (J11). The journal opens all the same, because the host may take care of that.
+ * It also hears once of each time that the pool has to have and does not: see `missingTimes`.
  */
 export async function openPostgresJournal(
   pool: PostgresPool,
@@ -280,14 +332,16 @@ export async function openPostgresJournal(
 ): Promise<Journal> {
   pool.on("error", ignore);
 
-  const { confirms, names, copies } = await rowOf(pool, Copies, copiesQuestion);
+  const settings = await rowOf(pool, Settings, settingsQuestion);
 
   await rowOf(pool, unknown(), schema);
 
-  const risk = riskOfCopies(confirms, names, copies);
+  const risk = riskOfCopies(settings.confirms, settings.names, settings.copies);
 
-  if (risk !== undefined) {
-    report(new Error(risk));
+  const connectMs = pool.options && (pool.options.connectionTimeoutMillis ?? 0);
+
+  for (const problem of [risk ?? [], missingTimes(connectMs, settings.statement_ms)].flat()) {
+    report(new Error(problem));
   }
 
   return withNames(newHistory, (named) => ({

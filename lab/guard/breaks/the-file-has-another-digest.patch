@@ -15,7 +15,7 @@ Got: "edit": "not in the file",
  import {
    array,
    type InferOutput,
-@@ -233,7 +233,12 @@
+@@ -291,7 +291,12 @@
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {
@@ -28,4 +28,4 @@ Got: "edit": "not in the file",
 +        insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, bytes);
        }
  
-       for (const { madeAt, random, position, digest } of batch.edits ?? []) {
+       for (const { madeAt, random, position, digest } of edits) {

@@ -26,6 +26,7 @@ import type {
   Elsewhere,
   Finding,
   Journal,
+  Known,
   Owner,
   Place,
   Reading,
@@ -39,10 +40,10 @@ const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
 const Canvas = object({
   history: string(),
   fence: number(),
-  earlier: pipe(string(), parseJson(), array(string())),
+  earlier: pipe(string(), parseJson(), array(object({ history: string(), backTo: number() }))),
 });
 
-const Claimed = object({ history: string(), fence: number(), head: number() });
+const Claimed = object({ ...Canvas.entries, head: number() });
 
 const Log = object({ head: number(), batch: string() });
 
@@ -50,9 +51,9 @@ const Row = object({ position: number(), entry: instance(Uint8Array) });
 
 const First = object({ position: nullable(number()) });
 
-const Known = object({ position: number(), digest: instance(Uint8Array) });
+const Stored = object({ position: number(), digest: instance(Uint8Array) });
 
-type NotDone = Exclude<Answer, { tag: "stored" | "conflict" }>;
+type NotDone = Exclude<Answer, { tag: "stored" | "conflict" | "known" }>;
 
 type Canvas = InferOutput<typeof Canvas>;
 
@@ -97,14 +98,84 @@ function requireDurable(database: DatabaseSync, platform: string): void {
   }
 }
 
-function requireColumns(database: DatabaseSync): void {
-  const columns = parse(
+const version = 1;
+
+const tables = `
+  CREATE TABLE journal (version INTEGER NOT NULL) STRICT;
+  INSERT INTO journal (version) VALUES (${version});
+  CREATE TABLE canvas (
+    id TEXT PRIMARY KEY,
+    history TEXT NOT NULL,
+    fence INTEGER NOT NULL,
+    earlier TEXT NOT NULL DEFAULT '[]'
+  ) STRICT;
+  CREATE TABLE log (
+    canvas TEXT NOT NULL REFERENCES canvas (id),
+    log TEXT NOT NULL,
+    head INTEGER NOT NULL,
+    batch TEXT NOT NULL,
+    PRIMARY KEY (canvas, log)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE entry (
+    canvas TEXT NOT NULL REFERENCES canvas (id),
+    log TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    entry BLOB NOT NULL,
+    PRIMARY KEY (canvas, log, position)
+  ) STRICT;
+  CREATE TABLE edit (
+    canvas TEXT NOT NULL REFERENCES canvas (id),
+    log TEXT NOT NULL,
+    made_at INTEGER NOT NULL,
+    random BLOB NOT NULL,
+    position INTEGER NOT NULL,
+    digest BLOB NOT NULL,
+    PRIMARY KEY (canvas, log, made_at, random)
+  ) STRICT, WITHOUT ROWID;
+`;
+
+function versionIn(database: DatabaseSync): number | "none" | undefined {
+  const names = parse(
     array(object({ name: string() })),
-    database.prepare("SELECT name FROM pragma_table_info('canvas')").all(),
+    database
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE name IN ('journal', 'canvas', 'log', 'entry', 'edit')",
+      )
+      .all(),
   );
 
-  if (columns.length > 0 && !columns.some(({ name }) => name === "earlier")) {
-    throw new Error("this file is from an older version. Move it away to start with a new one");
+  if (!names.some(({ name }) => name === "journal")) {
+    return names.length === 0 ? undefined : "none";
+  }
+
+  const row = database.prepare("SELECT version FROM journal").get();
+
+  return parse(optional(object({ version: number() })), row)?.version ?? "none";
+}
+
+function requireTables(database: DatabaseSync): void {
+  if (versionIn(database) === undefined) {
+    database.exec("BEGIN IMMEDIATE");
+
+    try {
+      if (versionIn(database) === undefined) {
+        database.exec(tables);
+      }
+
+      database.exec("COMMIT");
+    } finally {
+      if (database.isTransaction) {
+        database.exec("ROLLBACK");
+      }
+    }
+  }
+
+  const present = versionIn(database);
+
+  if (present !== version) {
+    throw new Error(
+      `the tables of the journal in this file have the version ${present}, and this server needs ${version}. Nothing was changed`,
+    );
   }
 }
 
@@ -113,40 +184,12 @@ const TooBig = object({ errcode: literal(tooBig) });
 const owns = (canvas: Canvas | undefined, { history, fence }: Owner): boolean =>
   canvas?.history === history && canvas.fence === fence;
 
+const hasTwice = (ids: ReadonlyArray<EditId>): boolean =>
+  new Set(ids.map(({ madeAt, random }) => `${madeAt} ${random.join()}`)).size < ids.length;
+
 function openFile(database: DatabaseSync, newHistory: () => string, platform: string): Journal {
   requireDurable(database, platform);
-  requireColumns(database);
-  database.exec(`
-    CREATE TABLE IF NOT EXISTS canvas (
-      id TEXT PRIMARY KEY,
-      history TEXT NOT NULL,
-      fence INTEGER NOT NULL,
-      earlier TEXT NOT NULL DEFAULT '[]'
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS log (
-      canvas TEXT NOT NULL REFERENCES canvas (id),
-      log TEXT NOT NULL,
-      head INTEGER NOT NULL,
-      batch TEXT NOT NULL,
-      PRIMARY KEY (canvas, log)
-    ) STRICT, WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS entry (
-      canvas TEXT NOT NULL REFERENCES canvas (id),
-      log TEXT NOT NULL,
-      position INTEGER NOT NULL,
-      entry BLOB NOT NULL,
-      PRIMARY KEY (canvas, log, position)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS edit (
-      canvas TEXT NOT NULL REFERENCES canvas (id),
-      log TEXT NOT NULL,
-      made_at INTEGER NOT NULL,
-      random BLOB NOT NULL,
-      position INTEGER NOT NULL,
-      digest BLOB NOT NULL,
-      PRIMARY KEY (canvas, log, made_at, random)
-    ) STRICT, WITHOUT ROWID;
-  `);
+  requireTables(database);
 
   const find = database.prepare("SELECT history, fence, earlier FROM canvas WHERE id = ?");
   const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND log = ?");
@@ -154,7 +197,7 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
   const claim = database.prepare(`
     INSERT INTO canvas (id, history, fence) VALUES (?, ?, 1)
     ON CONFLICT (id) DO UPDATE SET fence = fence + 1
-    RETURNING history, fence,
+    RETURNING history, fence, earlier,
       coalesce((SELECT head FROM log WHERE log.canvas = canvas.id AND log.log = ''), 0) AS head
   `);
 
@@ -184,6 +227,14 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
   );
 
   const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
+
+  const placesOf = (
+    { canvas, log }: Pick<Place, "canvas" | "log">,
+    ids: ReadonlyArray<EditId>,
+  ): Array<Known | undefined> =>
+    ids.map(({ madeAt, random }) =>
+      parse(optional(Stored), findEdit.get(canvas, log, madeAt, random)),
+    );
 
   const logOf = ({ canvas, log }: Pick<Place, "canvas" | "log">) =>
     parse(optional(Log), findLog.get(canvas, log));
@@ -230,13 +281,20 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
         return { tag: "conflict", head: log?.head ?? 0 };
       }
 
+      const edits = batch.edits ?? [];
+      const places = placesOf(batch, edits);
+
+      if (places.some((place) => place !== undefined) || hasTwice(edits)) {
+        return { tag: "known", edits: places };
+      }
+
       const head = batch.expectedHead + batch.entries.length;
 
       for (const [index, entry] of batch.entries.entries()) {
         insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
       }
 
-      for (const { madeAt, random, position, digest } of batch.edits ?? []) {
+      for (const { madeAt, random, position, digest } of edits) {
         insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
       }
 
@@ -259,7 +317,11 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
       }
 
       if (canvas.history !== history) {
-        return { tag: "restored", history: canvas.history, earlier: canvas.earlier };
+        return {
+          tag: "restored",
+          history: canvas.history,
+          earlier: canvas.earlier.map((past) => past.history),
+        };
       }
 
       return fence === undefined || canvas.fence === fence
@@ -276,13 +338,11 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
     parse(First, findFirst.get(from.canvas, from.log)).position ?? head + 1;
 
   const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
-    inPlace(from, () => ({
-      tag: "found",
-      start: startOf(from, logOf(from)?.head ?? 0),
-      edits: ids.map(({ madeAt, random }) =>
-        parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
-      ),
-    }));
+    inPlace(from, () => {
+      const head = logOf(from)?.head ?? 0;
+
+      return { tag: "found", head, start: startOf(from, head), edits: placesOf(from, ids) };
+    });
 
   const read = (from: Place, after: number): Reading =>
     inPlace(from, (): Reading => {
@@ -335,7 +395,7 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
 /**
  * Creates its tables in this file when they are not there. The file is for the journal alone.
  *
- * It refuses a file with the tables of an older version, and a database that may confirm before the
+ * It refuses a file whose tables have another version or none, and a database that may confirm before the
  * disk has the data (J6): `synchronous` has to be FULL or more, `fullfsync` has to be on under macOS,
  * and `journal_mode` has to be WAL, DELETE, TRUNCATE or PERSIST. It also refuses a limit for a row
  * that is too small for the largest entry.
