@@ -2,8 +2,8 @@ Break: A page says that it has no connection while it still connects
 Promise: a-page-follows-its-canvas
 Rule: #54
 Test: packages/react/test/react.test.ts > a page without a connection says so, but not at once
-Expected: assertion 1, x
-Got: y
+Expected: assertion 1, Opening the canvas
+Got: No connection. The canvas opens as soon as there is one.
 
 diff --git a/packages/react/src/shown.ts b/packages/react/src/shown.ts
 --- a/packages/react/src/shown.ts
