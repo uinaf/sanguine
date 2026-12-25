@@ -4,9 +4,10 @@ export interface Journal {
   readonly commit: (batch: Batch) => Promise<Answer>;
   readonly read: (from: Place, after: number) => Promise<Reading>;
   /**
-   * Asks which of these edits this log has. The answers have the order of the question, and
-   * `undefined` means that the log does not have the edit.
+   * Asks which of these edits this log has. The answers have the order of the question, one for each
+   * id, also when it stands there twice. `undefined` means that the log does not have the edit.
    *
+   * - It stores nothing, and neither waits for a commit nor holds one up.
    * - It answers from what `commit` stored, also when the entry has left the hot log.
    * - The history id is checked first. If it is not the present one, the answer is `restored`, also
    *   for a question without an edit. The fence of an owner is checked second, as in `read`.
