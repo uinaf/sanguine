@@ -30,10 +30,10 @@ const replacing = (texts: number, cards: number): Array<Proposal> =>
   );
 
 test.each([
-  { canvas: "10 MiB", cards: 40, texts: 7, mostMiB: 48 },
-  { canvas: "10 MiB", cards: 40, texts: 1, mostMiB: 48 },
-  { canvas: "30 MiB", cards: 157, texts: 7, mostMiB: 72 },
-  { canvas: "30 MiB", cards: 157, texts: 1, mostMiB: 72 },
+  { canvas: "10 MiB", cards: 40, texts: 7, mostMiB: 40 },
+  { canvas: "10 MiB", cards: 40, texts: 1, mostMiB: 40 },
+  { canvas: "30 MiB", cards: 157, texts: 7, mostMiB: 64 },
+  { canvas: "30 MiB", cards: 157, texts: 1, mostMiB: 64 },
 ])(
   "on a canvas of $canvas, a full group that replaces long texts, $texts in each edit, leaves the core below $mostMiB MiB",
   async ({ cards, texts, mostMiB }) => {
@@ -47,12 +47,18 @@ test.each([
     }
 
     const waiting = replacing(texts, cards).map(arrived);
-    const group = takeGroup(waiting).map(({ proposal }) => proposal);
+    const taken = takeGroup(waiting);
+    const group = taken.map(({ proposal }) => proposal);
+    const left = waiting[0]?.bytes ?? 0;
 
-    expect(waiting.length, "edits that did not fit").toBeGreaterThan(0);
+    expect(
+      taken.reduce((sum, { bytes }) => sum + bytes, 0),
+      "a full group",
+    ).toBeGreaterThan(1.9 * mib - left);
     expect(ask(core, decide(...group))).toMatchObject({
       case: "toStore",
       value: { entries: { length: group.length } },
     });
+    ask(core, stored(cards + group.length));
   },
 );
