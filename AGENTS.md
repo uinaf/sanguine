@@ -8,7 +8,7 @@ Sanguine is a library and server for canvases that people and agents edit togeth
 
 Install Node from [`.node-version`](.node-version) and [pnpm](https://pnpm.io/installation), then run `pnpm run setup`. `pnpm run doctor` names what is missing.
 
-- `pnpm verify` runs every check except the deliberate breaks. `pnpm exec vp check --fix` formats and lints.
+- `pnpm verify` runs every check except the deliberate breaks and the longest random runs. `pnpm exec vp check --fix` formats and lints.
 - `pnpm lab` starts the lab, `pnpm panel` starts it with buttons that break it, and `pnpm run teardown` stops it.
 - Run Blood only as `pnpm blood <verb>`, one command at a time in a checkout, and never beside `pnpm verify`. Plain Blood [can link old code](https://github.com/anomalyco/blood/issues/2519).
 - Exit code 2 means that a check could not run. It proves nothing.
@@ -24,7 +24,7 @@ Run the row that fits while you work, and `pnpm verify` once before you open the
 | `blood/`                              | Examples, and [a model](model/README.md) beside the core | `pnpm exec vp test packages/core`, `pnpm exec vp run @sanguine.build/model#verify` |
 | `packages/`                           | The shipped code with the real core                      | `pnpm exec vp test packages`                                                       |
 | `proto/`, `tools/`                    | Damaged messages, and the real commands                  | `pnpm exec vp test tools`                                                          |
-| What a person sees                    | A real browser, server and file                          | `pnpm exec vp test lab/test`                                                       |
+| What a person sees                    | A real browser, server and file                          | `pnpm exec vp test lab/test`, `pnpm exec vp test lab/panel`                        |
 | Reconnects, crashes, late answers     | [Generated stories](lab/sim/README.md)                   | `node lab/sim/main.ts`, `pnpm exec vp test lab/sim`                                |
 | The order of two events in the rules  | [A search of every order](model/protocol/README.md)      | `pnpm exec vp test model/protocol`                                                 |
 | The amount of work                    | [Exact counts](lab/bench/README.md)                      | `pnpm exec vp run @sanguine.build/bench#verify`                                    |
