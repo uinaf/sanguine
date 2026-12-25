@@ -2,8 +2,8 @@ Break: A packed package sends its users to a TypeScript file, which Node refuses
 Promise: packages-work-alone
 Rule: #56
 Test: tools/pack/test/packed.test.ts > a user of the packed @sanguine.build/proto gets only what is on this list
-Expected: x
-Got: y
+Expected: assertion 1, "./v1": { "default": "./gen/v1.js", "types": "./gen/v1.d.ts", }, "./v1/open": { "default": "./ts/open-v1.js", "types": "./ts/open-v1.d.ts", }, "./v1/parts": { "default": "./gen/v1.parts.js", "types": … sha256:1ffb01349764e93a
+Got: "./v1": "./gen/v1.ts", "./v1/open": "./ts/open-v1.ts", "./v1/parts": "./gen/v1.parts.ts",
 
 diff --git a/tools/pack/src/pack.ts b/tools/pack/src/pack.ts
 index 2686b40f..cbd90cbe 100644
