@@ -18,16 +18,20 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 | Folder           | Who is in it                                                                                                                                      | Rules                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | [`room`](room)   | Two servers, two people and a journal. Messages and batches arrive as late as they like                                                           | `claim`, `commit` and `read` of section 1 with J1, J2, J5 and J7 to J9, O1, R2, E2 to E9, S1, S4 and S5 |
-| [`logs`](logs)   | Two servers, two people who save an artifact, a removal, a restored backup, an older copy of the database, and a follower that reads the artifact | J3, J4, J7, J10, J11, O8, E3, E11, E12, P6, S1, S5 and S9                                               |
+| [`logs`](logs)   | Two servers, two people who save an artifact, a removal, a restored backup, an older copy of the database, and a follower that reads the artifact | J3, J4, J7, J10, J11, O8, E3, E11, E12, S1, S5 and S9                                                   |
 | [`lease`](lease) | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                          | H1 to H6, O3, S3, S4, and an undo against a hold                                                        |
 
 `room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
 
 `logs` has two logs under one claim: the canvas gets the removal, and an artifact gets the saves. So the head of the canvas does not stop a save any more. What the cases show:
 
-- A removal closes the door, waits for the open batch of the person in every log, and only then is it decided. A server that loses its claim drops what it decided, and never sends it with a new fence.
+- A removal closes the door, waits for the open batch of the person, and only then is it decided. In the canvas it waits anyway, because a log has one open batch (J1). So the person has only saves here, and no edits of the canvas.
+- A server that loses its claim drops what it decided, a save or a removal, and never sends it with a new fence.
+- A save names the history in which it was started. After a restore nobody decides it any more, also when it arrives for the first time.
 - `commit` checks the history and the fence of the canvas for each log, under the lock.
 - **An owner needs the fence of a read, and not only its head.** `claim` names the head of the canvas, so a server can see that the canvas comes from an older copy. It knows no head of an artifact. In the case "an owner looks only at the head", it takes an artifact without the save of Ann, and tells Ann "not saved" although the save is stored. A lower fence is an older copy, so the server reads again. A higher one is a lost claim, so it steps down.
+- What an owner reads comes from one snapshot with the checks. Otherwise a restore between the two makes it say "not saved" about a stored save.
+- An owner that also compares the head of a read with its own gains nothing: "an owner does not look at the head" holds. So this guard is no sentence of the rules.
 - A read checks the history before the fence. After a restore the fence can be lower for good, and an owner that looks at the fence first reads again for ever.
 - A long log comes in parts. Each part is checked like the first one, and the server reads on until the head. Otherwise it takes a part of the log for the whole, and says "not saved" about a stored save.
 - A follower that gets a lower head than its own position keeps the position and reads again. Going back makes it hear an entry twice.
@@ -35,7 +39,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 
 A **hold** counts while the owner counts it, while its grant is on its way to Ann, or while Ann's client relies on it. No agent and no undo may change the card then. A server that lost its claim can count a hold a little longer, because it adds the clock margin (H6). Nobody relies on that rest, so it does not count.
 
-A **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a person. A batch has the name `fence.head.decision`, so `2.1.0` is the first decision of the server with fence 2 on a log with one entry.
+In `room`, a **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a person. A batch has the name `fence.head.decision`, so `2.1.0` is the first decision of the server with fence 2 on a log with one entry.
 
 **`renew`** asks the journal if a server still owns the canvas, and stores nothing. In a story it is a request without entries. A server that wants to refuse an edit asks first, because an older owner can not know that the newer one stored this edit. The case "a refusal leaves at once" has the story: Ann reaches the new owner, loses the connection and comes back to the old one ([#120](https://github.com/uinaf/sanguine/issues/120)). What the cases show:
 
@@ -50,7 +54,7 @@ Two designs are here that the rules do not use, because they show the reason: a 
 ## What it does not show
 
 - **Larger cases.** It is a search of small ones and no proof. The journal takes a batch only from the newest owner, on the head that it was decided on, so more servers or edits add more refused batches. That is an argument, and the model does not check it.
-- **Parts of these rules.** A group has one edit, or two of different people. There is one card, so a hold on its parents, its children or a part of a text (H7) is missing. Ann lets go of one hold at a time. Passes, an agent with its person, and a stopped run that starts again (S6 to S8) are missing too. So are the digest of an edit (E3), a server that forgets the answers below the oldest open edit, a device that was set back to an older copy (E4), signed positions and the read-only canvas (E9), and a client whose id the server does not know or whose history is another one (E11, E12). `logs` has the history only for a save. Messages arrive in any order, so the order in which a client sends its edits (E3) does not matter here and is not checked.
+- **Parts of these rules.** A group has one edit, or two of different people. There is one card, so a hold on its parents, its children or a part of a text (H7) is missing. Ann lets go of one hold at a time. Passes, an agent with its person, and a stopped run that starts again (S6 to S8) are missing too. So are the digest of an edit (E3), a server that forgets the answers below the oldest open edit, a device that was set back to an older copy (E4), signed positions and the read-only canvas (E9), and a client whose id the server does not know or whose history is another one (E11, E12). `logs` has the history only for a save. It has no clock, so a server that waits too long for a batch can step down at any moment (S9). It has no Stop, and deciding and sending a batch are one step. Messages arrive in any order, so the order in which a client sends its edits (E3) does not matter here and is not checked.
 - **Parts of O2 to O7 and H5, and no promise breaks without them:**
   - A refused connection as a reason to claim early (O5). Here a server can claim at any time.
   - Clients that stay connected and see "not saved" (O3). That is for the simulator and [#38](https://github.com/uinaf/sanguine/issues/38).

@@ -103,7 +103,7 @@ export const forget = (state: State, rules: Rules): State => {
     waiterOf(state, request) === null &&
     rules.has("every log checks the history of the canvas") &&
     (request.history !== history ||
-      (rules.has("every log checks the fence of the canvas") && request.fence < fence));
+      (rules.has("every log checks the fence of the canvas") && request.fence !== fence));
 
   return requests.some(isLost)
     ? withJournal(state, { requests: requests.filter((request) => !isLost(request)) })

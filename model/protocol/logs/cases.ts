@@ -78,6 +78,12 @@ const restoreAndClaim: Input = {
   budget: { crash: 1, oldCopy: 1, restore: 1 },
 };
 
+const splitRead: Input = {
+  saves: ["Ann"],
+  hasRemoval: true,
+  budget: { crash: 1, takeover: 2, lostAnswer: 1, oldCopy: 1, restore: 1 },
+};
+
 const follower: Input = {
   hasFollower: true,
   oldReads: "follower",
@@ -91,7 +97,7 @@ const allGuards: ReadonlyArray<Case> = [
     { hasRemoval: true, budget: { crash: 1, takeover: 1, lostAnswer: 1, giveUp: 1 } },
     [151_392, 628_556],
   ),
-  holds("a restore", restore, [11_467, 30_160]),
+  holds("a restore", restore, [11_563, 30_868]),
   holds("an owner reads an older copy", oldCopy, [21_931, 64_602]),
   holds("an owner reads a long artifact in parts", longArtifact, [43_572, 175_325]),
   holds(
@@ -102,9 +108,9 @@ const allGuards: ReadonlyArray<Case> = [
       oldReads: "owners",
       budget: { crash: 1, takeover: 1, giveUp: 1, oldCopy: 1, restore: 1 },
     },
-    [66_761, 181_597],
+    [66_906, 183_535],
   ),
-  holds("a follower, an older copy and a restore", follower, [408, 769]),
+  holds("a follower, an older copy and a restore", follower, [408, 785]),
   holds(
     "a removal, a restore and an older copy",
     {
@@ -112,7 +118,7 @@ const allGuards: ReadonlyArray<Case> = [
       oldReads: "owners",
       budget: { crash: 1, takeover: 1, lostAnswer: 1, oldCopy: 1, restore: 1 },
     },
-    [1_111_506, 4_396_850],
+    [1_117_458, 4_518_279],
     wide,
   ),
   holds(
@@ -128,7 +134,7 @@ const allGuards: ReadonlyArray<Case> = [
       hasRemoval: true,
       budget: { crash: 1, takeover: 1, lostAnswer: 1, oldCopy: 1, restore: 1 },
     },
-    [3_439_558, 15_273_633],
+    [3_455_483, 15_601_173],
     wide,
   ),
 ];
@@ -143,13 +149,19 @@ const withoutGuards: ReadonlyArray<Case> = [
   breaks("an artifact has no fence", removal, ["every log checks the fence of the canvas"]),
   breaks("the fence is read before the lock", removal, ["the fence is checked under the lock"]),
   breaks("a new fence on an old decision", removal, ["a new fence never goes on an old decision"]),
+  breaks("a new fence on an old removal", removal, ["a new fence never goes on an old removal"]),
+  breaks(
+    "a save from before a restore comes again",
+    { ...restore, budget: { oldCopy: 1, restore: 1 } },
+    ["a save from before a restore is not decided again"],
+  ),
   breaks("the door stays open", removal, ["a removal closes the door first"]),
   breaks("a removal does not wait", removal, ["a removal waits for the open batch of every log"]),
   breaks("a save that comes again is new", removal, [
     "a server looks for a save before it decides",
   ]),
   breaks("an artifact has no history", restore, ["every log checks the history of the canvas"]),
-  breaks("a save from before a restore comes again", restore, [
+  breaks("a save from before a restore arrives for the first time", restore, [
     "a save from before a restore is not decided again",
   ]),
   breaks("an owner trusts every copy", oldCopy, [
@@ -180,6 +192,7 @@ const withoutGuards: ReadonlyArray<Case> = [
   breaks("a server takes the first part for the whole", longArtifact, [
     "a server reads on until the head",
   ]),
+  breaks("an owner's read is two snapshots", splitRead, ["a read is one snapshot"]),
   breaks("a read is two snapshots", follower, ["a read is one snapshot"]),
   breaks("a follower goes back to a lower head", follower, [
     "a follower keeps its position when a head is lower",

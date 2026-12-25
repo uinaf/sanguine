@@ -54,7 +54,11 @@ const claims = (state: State, name: ServerName): Steps => {
       name: `${name} claims`,
       next: withServer({ ...paid, journal }, name, {
         ...claimed,
-        open: { canvas: null, page: kept && { ...kept, fence, history: claimed.history } },
+        open: {
+          canvas: null,
+          page: null,
+          ...(kept && { [kept.log]: { ...kept, fence, history: claimed.history } }),
+        },
       }),
     },
   ];
@@ -71,11 +75,25 @@ const reads = (rules: Rules, state: State, name: ServerName, server: UpServer): 
     steps.push({ name: step, next: follow(state, name, server, state.journal, newest) });
   }
 
-  if (rules.oldReads !== "owners" || !oldCopy) {
+  if (!oldCopy) {
     return steps;
   }
 
   const verdict = verdictOn(rules, server, log, oldCopy);
+
+  if (!rules.has("a read is one snapshot") && verdict.startsWith("takes")) {
+    const isEnd = state.journal.logs[log].length <= server.known[log].length + 1;
+
+    steps.push({
+      name: `${step}, but checked the history and the fence earlier`,
+      next: follow(state, name, server, state.journal, isEnd ? "takes it as the end" : "takes it"),
+    });
+  }
+
+  if (rules.oldReads !== "owners") {
+    return steps;
+  }
+
   const isPaid = verdict === "steps down" && oldCopy.history !== server.history;
 
   if (verdict !== "reads again" && !(isPaid && left.giveUp === 0)) {
