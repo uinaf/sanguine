@@ -109,7 +109,7 @@ const coreFailures = 5;
 
 export function watchPeople(stage: Stage, books: Books, devices: Devices): People {
   const { fail, saw } = stage;
-  const { edits, entries, canvases, editsOf, placeOf, who } = books;
+  const { edits, entries, canvases, editsOf, placeOf, who, floorOf } = books;
   const { isUsed, saidOf, twinsOf } = devices;
   const pages = new Map<number, Page>();
 
@@ -432,11 +432,8 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     return [...next.keys(), next.length].map((count) => [...sure, ...next.slice(0, count)]);
   }
 
-  function isBelowFloor({ client, number }: Edit, position: number): boolean {
-    const last = entries.slice(0, position).findLast(({ entry }) => entry.clientId === client);
-
-    return number !== undefined && number < (last?.entry.oldestOpenEdit ?? 1);
-  }
+  const isBelowFloor = ({ client, number }: Edit, position: number): boolean =>
+    number !== undefined && number < floorOf(client, position);
 
   function expected(position: number, layer: ReadonlyArray<Edit>) {
     return layer

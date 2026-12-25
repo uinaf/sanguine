@@ -281,7 +281,7 @@ test("a process that waits only after the close still sees why", async () => {
 });
 
 const keptEdit = (clientId: string, state: "open" | "sent"): Kept => ({
-  ...{ clientId, historyId: "history", nextNumber: 2, unseen: [] },
+  ...{ person: "ann", clientId, historyId: "history", nextNumber: 2, unseen: [] },
   edits: [
     {
       edit: {
@@ -302,17 +302,43 @@ test("says where the work is until the server has it", async () => {
   const { canvas, line } = await openPlan(newDevice(keptEdit("A", "open")));
   const waiting = canvas.saveState();
 
-  expect(waiting).toEqual({ state: "on_this_device", waiting: 1, why: "offline" });
+  expect(waiting).toEqual({
+    state: "on_this_device",
+    waiting: 1,
+    why: "offline",
+    hasUnreadable: false,
+  });
   expect(canvas.saveState()).toBe(waiting);
 
   const server = await line(0);
 
   greet(server);
-  await sees(canvas.saveState, { state: "saving", waiting: 1, why: null });
+  await sees(canvas.saveState, { state: "saving", waiting: 1, why: null, hasUnreadable: false });
   server.tell(answer(1, { case: "saved", value: { position: 2 } }));
-  await sees(canvas.saveState, { state: "saved", waiting: 0, why: null });
+  await sees(canvas.saveState, { state: "saved", waiting: 0, why: null, hasUnreadable: false });
   server.cut();
-  await sees(canvas.saveState, { state: "saved", waiting: 0, why: "offline" });
+  await sees(canvas.saveState, {
+    state: "saved",
+    waiting: 0,
+    why: "offline",
+    hasUnreadable: false,
+  });
+});
+
+test("says that it loads while old entries are on their way, and saves meanwhile", async () => {
+  const { canvas, line } = await openPlan(newDevice(keptEdit("A", "open")));
+  const server = await line(0);
+
+  expect(canvas.saveState().why).toBe("offline");
+  server.tell(welcome(2, "A"));
+  await sees(canvas.saveState, {
+    ...{ state: "saving", waiting: 1, why: "loading", hasUnreadable: false },
+  });
+  server.tell(entries(0, stored(task("a"))));
+  await settle();
+  expect(canvas.saveState().why).toBe("loading");
+  server.tell(entries(1, stored(task("b"))));
+  await sees(() => canvas.saveState().why, null);
 });
 
 test("says that only a reload helps a page that is too old", async () => {
@@ -320,7 +346,12 @@ test("says that only a reload helps a page that is too old", async () => {
   const server = await line(0);
 
   server.tell({ case: "reconnect", value: { reason: ReconnectReason.pageTooOld } });
-  await sees(canvas.saveState, { state: "on_this_device", waiting: 1, why: "page_too_old" });
+  await sees(canvas.saveState, {
+    state: "on_this_device",
+    waiting: 1,
+    why: "page_too_old",
+    hasUnreadable: false,
+  });
 });
 
 test("says that it pauses after an edit that stopped the server", async () => {
@@ -330,7 +361,7 @@ test("says that it pauses after an edit that stopped the server", async () => {
   greet(server);
   await canvas.loaded;
   server.tell(refused(1, "trapped"));
-  await sees(canvas.saveState, { state: "saved", waiting: 0, why: "paused" });
+  await sees(canvas.saveState, { state: "saved", waiting: 0, why: "paused", hasUnreadable: false });
 });
 
 test("counts what a closed tab has sent and nobody answered", async () => {
@@ -339,7 +370,12 @@ test("counts what a closed tab has sent and nobody answered", async () => {
 
   greet(await line(0));
   await canvas.loaded;
-  expect(canvas.saveState()).toEqual({ state: "saving", waiting: 1, why: null });
+  expect(canvas.saveState()).toEqual({
+    state: "saving",
+    waiting: 1,
+    why: null,
+    hasUnreadable: false,
+  });
 });
 
 test("says that something waits as soon as it sees what a closed tab left", async () => {
@@ -348,15 +384,25 @@ test("says that something waits as soon as it sees what a closed tab left", asyn
 
   greet(await line(0));
   await canvas.loaded;
-  expect(canvas.saveState()).toEqual({ state: "saved", waiting: 0, why: null });
+  expect(canvas.saveState()).toEqual({
+    state: "saved",
+    waiting: 0,
+    why: null,
+    hasUnreadable: false,
+  });
   store.records.set("old", keptEdit("B", "sent"));
   clock.pass(1000);
-  await sees(canvas.saveState, { state: "saving", waiting: 1, why: null });
+  await sees(canvas.saveState, { state: "saving", waiting: 1, why: null, hasUnreadable: false });
   expect(lines, "nobody took it over yet").toHaveLength(1);
   clock.pass(1000);
   greet(await line(1), "B");
   await settle();
-  expect(canvas.saveState()).toEqual({ state: "saving", waiting: 1, why: null });
+  expect(canvas.saveState()).toEqual({
+    state: "saving",
+    waiting: 1,
+    why: null,
+    hasUnreadable: false,
+  });
 });
 
 test("says that it pauses when an edit of a closed tab stopped the server", async () => {

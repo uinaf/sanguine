@@ -399,7 +399,7 @@ test("a number that another edit took is never saved, and the person keeps the c
 
 test("a device from a backup gives out a number again, and the person keeps the edit", async () => {
   const backup = newDevice({
-    ...{ clientId: "A", historyId: "history", nextNumber: 1 },
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 1 },
     ...{ edits: [], unseen: [] },
   });
 
@@ -434,7 +434,7 @@ test("an entry outranks a refusal that the device remembers, but only for the sa
 
   const { client, device, line } = await newTab(
     newDevice({
-      ...{ clientId: "A", historyId: "history", nextNumber: 4, edits: [] },
+      ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 4, edits: [] },
       unseen: [
         refusedEdit("A", 1, digestOf("x")),
         refusedEdit("A", 2, new Uint8Array(32).fill(1)),
@@ -471,7 +471,7 @@ test("an edit that is sent again and not kept hides the first one, also when tha
 
   const { client, device, line } = await newTab(
     newDevice({
-      ...{ clientId: "A", historyId: "history", nextNumber: 2, edits: [] },
+      ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 2, edits: [] },
       unseen: [
         {
           how: { state: "refused", reason: RefusalReason.unavailable },

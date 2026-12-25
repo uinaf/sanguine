@@ -161,8 +161,9 @@ function court(authors?: Array<number>) {
   let unseen: Kept["unseen"] = [];
 
   let picture: PagePicture = {
-    ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
-    ...{ isClosedTabPaused: false, isClosedTabTooLarge: false },
+    ...{ connection: "live", isWelcome: true, isStuck: false, isPaused: false, hasMore: false },
+    ...{ runs: [], mayUndo: "yes" },
+    ...{ isClosedTabPaused: false, isClosedTabTooLarge: false, isClosedTabUnreadable: false },
     ...{ you: Ann, objects: new Map(), list: [] },
   };
 
@@ -198,7 +199,7 @@ function court(authors?: Array<number>) {
   };
 
   const recordOf = (more: Partial<Kept>): Kept => ({
-    ...{ clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
+    ...{ person: "ann", clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
     ...more,
   });
 
@@ -1835,4 +1836,25 @@ test("a server may not send a new batch while the last one has to go again", () 
   now.judge.sends("server", batchOf(1, "other", entryOf(1, "create")));
 
   expect(whats(now)).toEqual(["server sends other while nobody knows about new (J1)"]);
+});
+
+test.for([
+  ["an entry says so", true],
+  ["only a message says so", false],
+] as const)("an edit is forgotten when %s", ([, hasEntry]) => {
+  const now = court();
+
+  now.asks(1, "move");
+  now.asks(2, "create", 2);
+  now.sends(1);
+  now.greets({}, 2);
+
+  if (hasEntry) {
+    now.stores(entryOf(2, "create", { oldestOpenEdit: 2 }, 2));
+  }
+
+  now.answers(1, { case: "forgotten", value: {} });
+
+  expect(now.counts.has("answer forgotten")).toBe(true);
+  expect(whats(now).includes("gave up on an edit")).toBe(!hasEntry);
 });

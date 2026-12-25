@@ -63,9 +63,10 @@ export const printOp = (op: Op): string => {
       }[op.turn];
     case "open": {
       const wrong = op.misfit === "none" ? "" : `, first from a wrong one: ${op.misfit}`;
+      const cut = op.cut ? `, cut: ${op.cut}` : "";
       const last = op.after === 0 ? "" : `, and loads the last ${op.after} entries`;
 
-      return `new core opens from a snapshot${wrong}${last}${op.landed ? ", with the last group" : ""}`;
+      return `new core opens from a snapshot${wrong}${cut}${last}${op.landed ? ", with the last group" : ""}`;
     }
 
     case "check":
@@ -82,6 +83,8 @@ const printWrong = (wrong: Wrong): string => {
   switch (wrong.tag) {
     case "nothing":
       return "";
+    case "cut":
+      return `, cut: ${wrong.cut}`;
     case "misfit":
       return ` with a mistake: ${wrong.misfit}`;
     case "other":

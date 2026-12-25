@@ -2,7 +2,6 @@ import { type Edit, type Entry, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, entry, entryOf, fieldSet, withEdit } from "../../core/test/words.ts";
-import { patience } from "../src/budget.ts";
 import type { OpenCanvas } from "../src/canvas.ts";
 import { openOn, startRun } from "../src/inside.ts";
 import { entries, type Line, newWires, sees, type welcome } from "./harness.ts";
@@ -11,10 +10,15 @@ import { Plan, stored, Task, task } from "./plan.ts";
 const editsIn = ({ said }: Line): Array<Edit> =>
   said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value] : []));
 
-const greeting = (position: number, clientId = "A", historyId = "history") =>
+const greeting = (position: number) =>
   ({
     case: "welcome",
-    value: { you: { id: "bot", agent: { personId: "ann" } }, clientId, historyId, position },
+    value: {
+      you: { id: "bot", agent: { personId: "ann" } },
+      clientId: "A",
+      historyId: "history",
+      position,
+    },
   }) satisfies ReturnType<typeof welcome>;
 
 const startOf = ({ digest }: Edit): Entry =>
@@ -34,10 +38,10 @@ const taskIn = ({ list }: Pick<OpenCanvas<typeof Plan>, "list">, id: string) =>
   list(Task).find((each) => each.id === id) ?? expect.fail(`there is no ${id}`);
 
 async function working() {
-  const { tab, line, lines, clock } = newWires();
+  const { tab, line } = newWires();
   const canvas = await openOn(Plan, "plan-1", tab);
   const first = stored(task("one", { week: 1 }), task("two", { week: 1 }));
-  let server = await line(0);
+  const server = await line(0);
   let head = 2;
 
   server.tell(greeting(1));
@@ -84,7 +88,7 @@ async function working() {
         seen: sent.changes.map(({ seenUpTo }) => seenUpTo),
       };
     },
-    moves: async () => {
+    moves: async (personWritesToo = false) => {
       const answered = agent.edit(Task.update(nodes.one, { week: 8 }));
 
       await sees(() => editsIn(server).length, 2);
@@ -92,19 +96,14 @@ async function working() {
       const { digest } = editsIn(server).at(-1) ?? expect.fail("the agent sent nothing");
       const saved = entry("A2/x", "bot 2/ann", [fieldSet("one", "week", 8, 1, "ann")]);
 
-      server.tell(entries(head, bytesOf(withEdit(saved, { digest }))));
-      head += 1;
-      expect(await answered).toMatchObject({ status: "saved", nodes: [{ id: "one", week: 8 }] });
-    },
-    restore: async () => {
-      server.cut();
-      clock.pass(patience.longestPauseMs);
-      server = await line(lines.length);
-      server.tell(greeting(1, "B", "restored"));
-    },
-    loads: async () => {
-      server.tell(entries(0, first));
-      await sees(() => taskIn(canvas, "one").week, 1);
+      const later = personWritesToo
+        ? [bytesOf(entry("Z1/z", "ann", [fieldSet("one", "week", 33, 8, "bot 2/ann")]))]
+        : [];
+
+      server.tell(entries(head, bytesOf(withEdit(saved, { digest })), ...later));
+      head += 1 + later.length;
+
+      return answered;
     },
   };
 }
@@ -131,7 +130,7 @@ test("a list counts for each of its nodes, up to the moment of the reading", asy
   await personWrites("two", 6);
   expect((await says()).seen, "nobody has read again").toEqual([2, 2, 0]);
   agent.list(Task, ({ week }) => week === 6);
-  expect((await says()).seen, "the question saw them all").toEqual([4, 4, 0]);
+  expect((await says()).seen, "the agent got only two").toEqual([2, 4, 0]);
 });
 
 test("get counts for one node, and an older list stays", async () => {
@@ -148,8 +147,15 @@ test("get counts for one node, and an older list stays", async () => {
 test("the answer to an edit shows its nodes, and that counts too", async () => {
   const { moves, says } = await working();
 
-  await moves();
+  expect(await moves()).toMatchObject({ status: "saved", nodes: [{ id: "one", week: 8 }] });
   expect((await says()).seen).toEqual([3, 0, 0]);
+});
+
+test("the answer shows what a person wrote right after the edit, so that is seen too", async () => {
+  const { moves, says } = await working();
+
+  expect(await moves(true)).toMatchObject({ status: "saved", nodes: [{ id: "one", week: 33 }] });
+  expect((await says()).seen).toEqual([4, 0, 0]);
 });
 
 test("what a person reads on the same canvas does not count for the agent", async () => {
@@ -157,17 +163,4 @@ test("what a person reads on the same canvas does not count for the agent", asyn
 
   await personWrites("one", 5);
   expect((await says()).seen).toEqual([0, 0, 0]);
-});
-
-test("after a restore only a new reading counts", async () => {
-  const { agent, says, personWrites, restore, loads } = await working();
-
-  await personWrites("one", 5);
-  agent.list(Task);
-  await restore();
-  agent.list(Task);
-  await loads();
-  expect(await says()).toMatchObject({ seenIn: "restored", seen: [0, 0, 0] });
-  agent.list(Task);
-  expect(await says()).toMatchObject({ seenIn: "restored", seen: [1, 1, 0] });
 });

@@ -51,6 +51,10 @@ export const promises: Array<Promised> = [
     promise: "A late write from an old server is refused",
   },
   {
+    id: "a-client-id-has-one-owner",
+    promise: "Nobody takes the connection of another person",
+  },
+  {
     id: "no-claim-no-sending",
     promise: "A server whose claim ran out sends no more changes",
   },
@@ -66,6 +70,10 @@ export const promises: Array<Promised> = [
     id: "removed-means-out",
     promise: "After a removal, the person receives and saves nothing",
     alsoIn: ["lab/server.ts"],
+  },
+  {
+    id: "everybody-gets-a-turn",
+    promise: "Many edits of one person do not hold up the edits of the others",
   },
   {
     id: "same-canvas",

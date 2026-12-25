@@ -5,7 +5,7 @@ import { type Client, type Difference, openClient, type Tab } from "./client.ts"
 import { newEdits, type Unsaved } from "./edits.ts";
 import { newNodes } from "./nodes.ts";
 import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
-import { type Confirmed, newSeen } from "./seen.ts";
+import { newSeen } from "./seen.ts";
 
 export type { Unsaved, UnsavedWork } from "./edits.ts";
 
@@ -19,12 +19,17 @@ export type SaveState = {
    */
   readonly waiting: number;
   /**
-   * Why nothing can be saved now, also when nothing waits. `offline` until the canvas has loaded, and
-   * it comes before the others. `page_too_old`: the page stopped trying, so ask the person to reload
+   * Why nothing can be saved now, also when nothing waits. `loading`: there is a connection, and what
+   * was saved before is still on its way. Edits are saved meanwhile. `page_too_old`: the page stopped trying, so ask the person to reload
    * it. A reload loses what the device does not have: while the state is `saving`, and each unsaved
    * work with `isOnDevice: false`.
    */
-  readonly why: "offline" | "paused" | "page_too_old" | "too_many_unsaved" | null;
+  readonly why: "offline" | "loading" | "paused" | "page_too_old" | "too_many_unsaved" | null;
+  /**
+   * A closed tab left changes that this version cannot read. They stay on the device as they are and
+   * count in nothing else here, so say it also when the state is `saved`.
+   */
+  readonly hasUnreadable: boolean;
 };
 
 export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
@@ -51,12 +56,16 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   ) => Promise<EditResult<ReadonlyArray<{ readonly id: string; readonly type: string } | null>>>;
 };
 
-type Shown = Pick<Client, "add" | "seen" | "confirmed"> & {
-  readonly picture: () => Omit<
-    PagePicture,
-    "hasMore" | "isClosedTabPaused" | "isClosedTabTooLarge"
-  > &
-    Partial<Pick<PagePicture, "hasMore" | "isClosedTabPaused" | "isClosedTabTooLarge">>;
+type FromClosedTabs =
+  | "hasMore"
+  | "isClosedTabPaused"
+  | "isClosedTabTooLarge"
+  | "isClosedTabUnreadable"
+  | "mayUndo";
+
+type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history"> & {
+  readonly picture: () => Omit<PagePicture, FromClosedTabs> &
+    Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
 };
 
@@ -67,7 +76,8 @@ type InRun<C extends AnyCanvas> = {
 
 type Inside = {
   readonly edits: ReturnType<typeof newEdits>;
-  readonly shows: () => Confirmed;
+  readonly history: () => string;
+  readonly shows: () => number;
 };
 
 const insides = new WeakMap<object, Inside>();
@@ -83,9 +93,11 @@ export async function startRun<C extends AnyCanvas>(
     throw new Error("a run needs the canvas that openOn gave");
   }
 
-  const { edits, shows } = inside;
+  const { edits, history, shows } = inside;
   const seen = newSeen();
+  const before = history();
   const run = await edits.request({ kind: "start", name, plannedObjects: 0 });
+  const runOf = before === "" ? history() : before;
 
   return {
     canvas: {
@@ -102,38 +114,58 @@ export async function startRun<C extends AnyCanvas>(
       list: (type, where) => {
         const nodes = canvas.list(type);
 
-        seen.all(type.name, nodes, shows());
+        if (where === undefined) {
+          seen.all(type.name, nodes, shows());
 
-        return where === undefined ? nodes : nodes.filter(where);
+          return nodes;
+        }
+
+        const found = nodes.filter(where);
+
+        found.forEach(({ id }) => seen.one(id, shows()));
+
+        return found;
       },
-      edit: edits.editIn(run, seen),
+      edit: edits.editIn({ run, runOf, seen }),
     },
     end: async (reason) => {
-      await edits.request({ kind: "end", target: run, reason, run });
+      await edits.request({ kind: "end", target: run, reason, run }, runOf);
     },
   };
 }
 
+const isSame = (one: SaveState, other: SaveState): boolean =>
+  one.state === other.state &&
+  one.waiting === other.waiting &&
+  one.why === other.why &&
+  one.hasUnreadable === other.hasUnreadable;
+
 function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const now = picture();
-  const { connection, isPaused, isClosedTabPaused, isClosedTabTooLarge, hasMore, list } = now;
+
+  const { connection, isWelcome, isPaused, isClosedTabPaused, isClosedTabTooLarge, hasMore, list } =
+    now;
+
   const steps = list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
   const waiting = steps.length + (hasMore === true ? 1 : 0);
   const isPausing = isPaused || isClosedTabPaused === true;
   const whyNot = now.tooOld === "page" ? "page_too_old" : "offline";
-  const stopped = connection === "live" ? (isPausing ? "paused" : null) : whyNot;
-  const why = stopped ?? (isClosedTabTooLarge === true || isFull ? "too_many_unsaved" : null);
+  const stopped = isWelcome ? (isPausing ? "paused" : null) : whyNot;
+  const unready = stopped ?? (connection === "live" ? null : "loading");
+  const why = unready ?? (isClosedTabTooLarge === true || isFull ? "too_many_unsaved" : null);
   const isHeldBack = stopped !== null || (isClosedTabTooLarge === true && steps.length === 0);
   const isOnDevice = !steps.includes("keeping");
+  const hasUnreadable = now.isClosedTabUnreadable === true;
 
   if (waiting === 0) {
-    return { state: "saved", waiting: 0, why };
+    return { state: "saved", waiting: 0, why, hasUnreadable };
   }
 
   return {
     state: isHeldBack && isOnDevice ? "on_this_device" : "saving",
     waiting,
     why,
+    hasUnreadable,
   };
 }
 
@@ -147,7 +179,7 @@ export async function openOn<C extends AnyCanvas>(
   const nodes = newNodes(canvas);
   const loaded = Promise.withResolvers<void>();
   const listeners = new Set<{ readonly hear: (difference: Difference) => void }>();
-  let shows: Confirmed = { historyId: "", position: 0 };
+  let shows = 0;
   let opened: { client: Shown; edits: ReturnType<typeof newEdits> } | null = null;
 
   loaded.promise.catch(() => {});
@@ -179,7 +211,7 @@ export async function openOn<C extends AnyCanvas>(
       const { client, edits } = opened;
 
       follow(client, [...difference.changed, ...difference.appeared, ...difference.went]);
-      shows = client.confirmed();
+      shows = client.confirmed().position;
       edits.look();
     }
 
@@ -207,7 +239,7 @@ export async function openOn<C extends AnyCanvas>(
 
   opened = { client, edits };
   follow(client, client.picture().objects.keys());
-  shows = client.confirmed();
+  shows = client.confirmed().position;
   edits.look();
 
   let state = readSaveState(client, edits.isFull());
@@ -228,7 +260,7 @@ export async function openOn<C extends AnyCanvas>(
     saveState: () => {
       const now = readSaveState(client, edits.isFull());
 
-      if (now.state !== state.state || now.waiting !== state.waiting || now.why !== state.why) {
+      if (!isSame(now, state)) {
         state = now;
       }
 
@@ -242,7 +274,7 @@ export async function openOn<C extends AnyCanvas>(
     },
   };
 
-  insides.set(live, { edits, shows: () => shows });
+  insides.set(live, { edits, history: client.history, shows: () => shows });
 
   return live;
 }

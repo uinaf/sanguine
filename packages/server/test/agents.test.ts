@@ -104,7 +104,7 @@ test("an agent that fails says why, keeps what it saved, and can be asked again"
     run: async (canvas) => {
       void canvas.edit(Task.create({ title: "kept", week: 1 }));
       void canvas.edit(Task.create({ title: "wrong", week: 54 }));
-      throw new Error("the plan is too hard");
+      throw new Error("the plan is too hard.");
     },
   });
 
@@ -314,7 +314,7 @@ test("an edit without an answer at the end is not called saved, and not left out
   const begun = Promise.withResolvers<void>();
 
   const runs = openRuns({
-    ...{ agents: [agent], canvases: [Weeks], personId: "you", openTab: openAgentTab },
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
     note: (line) => {
       notes.push(line);
     },
@@ -330,7 +330,7 @@ test("an edit without an answer at the end is not called saved, and not left out
     },
   };
 
-  runs.start(silent);
+  runs.start(silent, "you");
   await begun.promise;
   await runs[Symbol.asyncDispose]();
   expect(notes[1]).toMatch(
@@ -365,10 +365,15 @@ test("agents that a page could not tell apart, or that have no canvas, are refus
   await expect(open({ canvases: [Plan], agents: [maker] })).rejects.toThrow('works on "weeks"');
   await expect(open({ canvases: [Weeks], agents: [nameless] })).rejects.toThrow("1 to 64 bytes");
 
-  for (const name of [".", "..", "\ud800"]) {
+  for (const [name, words] of [
+    [".", "no page could ask for it"],
+    ["..", "no page could ask for it"],
+    ["\ud800", "surrogate pair"],
+    ["a\0b", "U+0000"],
+  ] as const) {
     const agents = [{ ...maker, name }];
 
-    await expect(open({ canvases: [Weeks], agents })).rejects.toThrow("no page could ask for it");
+    await expect(open({ canvases: [Weeks], agents })).rejects.toThrow(words);
   }
 
   for (const task of ["", "x".repeat(129), "\ud800"]) {

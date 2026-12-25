@@ -133,7 +133,7 @@ There are eleven inputs. Each one gives one output. A core that trapped or stopp
 | Known       | What the confirmed copy already knows about the open edits of a `preview`                        |
 | Changes     | What changed in the shown copy since an earlier answer, or all of it (section 8)                 |
 | Part        | One part of a snapshot, and whether another one follows                                          |
-| Compared    | Whether the part is equal to the confirmed copy                                                  |
+| Compared    | Whether the part is equal to the confirmed copy, and whether another one follows                 |
 | Fault       | The host broke the order of calls, or the input, the log or a snapshot is damaged                |
 
 A part that this page does not mention for an input is empty. When all parts are empty, the output is always the same: the schema calls it `Done`.
@@ -579,7 +579,7 @@ It never holds a refusal or the answer `undone`, because no entry has them. So a
 
 - Each part names the format, which is 1 for everything on this page, the position of the snapshot, its own number from 0 on, and whether **more** follow. It has a list of writers of its own, as a page of a view has, in this order of use: the fields of the objects, then for each run its author and the writers of its earlier values.
 - The schema limits a part to 256 KiB. Any object fits into one part, and is never cut.
-- A client can be cut between two saved numbers, and a run between two earlier values. It then comes again as the first of its kind in the next part, with the same floor, or the same author, state and mark, and with what follows.
+- A client can be cut only between two saved numbers, because each piece needs one. A run can be cut before any earlier value, also before the first one, and then its first piece has none. What was cut comes again as the first of its kind in the next part, with the same floor, or the same author, state and mark, and with what follows.
 - Every part has at least one object, deleted id, client or run, except the only part of a snapshot without any. A client has at least one saved number in each part. A run that comes again has at least one earlier value there.
 - Where the core cuts is free. The **joined parts** are what the parts hold together, with authors in place of numbers and with each cut client and run in one piece. Two snapshots are equal when their joined parts are.
 
@@ -628,10 +628,10 @@ A checker loads the entries up to the position of the snapshot and then gives al
 
 1. If the part cannot be read, the fault is `bad_part`. The host has checked the digest before, so the snapshot is then wrong, and not damaged (P2).
 2. Part 0 begins a comparison, also while another reading goes on. If the part is neither part 0 nor the next one of the comparison, the fault is `read_interrupted`.
-3. The output says whether the part is **equal**. It is, when its position is the head of the confirmed copy and what it holds comes next in the snapshot that this core would give. The last part must also reach the end, and a part that says more must not.
+3. The output says whether the part is **equal**. It is, when its position is the head of the confirmed copy and what it holds comes next in the snapshot that this core would give. The last part must also reach the end, and a part that says more must not. The output also says **more,** exactly as the part does, also when it is not equal. Without it, the host cannot see that the last parts are missing, because all parts before them are equal.
 4. A part that is not equal ends the comparison, and so does the last part.
 
-So a snapshot is right exactly when each of its parts is equal and the last one was there. **Then `load_part` takes the same parts in the same order,** so no checked snapshot is one that a core cannot open. The comparison looks at states and never at bytes: another cut is no difference. The core that compares can also have decided edits. Its refusals do not count.
+So a snapshot is right exactly when each of its parts is equal and the answer to the last one says that no other follows. **Then `load_part` takes the same parts in the same order,** so no checked snapshot is one that a core cannot open. The comparison looks at states and never at bytes: another cut is no difference. The core that compares can also have decided edits. Its refusals do not count.
 
 `compare_part` changes no copy, opens and closes no group, and never ends a preview. It is allowed while a group is open.
 
@@ -785,8 +785,8 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 7    | The same core: `load_part` with part 2                                | Fault `bad_part`, because part 1 is missing                                                             |
 | 8    | The same core: `load_part` with parts 0, 1 and 2                      | Nothing. The head is 2                                                                                  |
 | 9    | The same core: `load` after position 2, entry 3                       | Nothing. The views are the same as in the first core, except that this one does not know the refusal A3 |
-| 10   | A core that has loaded entries 1 and 2: `compare_part` with all parts | Equal, three times                                                                                      |
-| 11   | A core that has loaded entries 1 to 3: `compare_part` with part 0     | Not equal, because its head is 3                                                                        |
+| 10   | A core that has loaded entries 1 and 2: `compare_part` with all parts | Equal, three times. More, more, and no more                                                             |
+| 11   | A core that has loaded entries 1 to 3: `compare_part` with part 0     | Not equal, because its head is 3. More                                                                  |
 
 **One click puts a run back.** `card 1` to `card 3` exist with `week` = 10 by ann. `planner` works for ann. Every group is stored at once.
 

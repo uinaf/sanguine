@@ -40,6 +40,7 @@ import {
   nameOf,
   type Traps,
 } from "./traps.ts";
+import { type Line, newTurns } from "./turns.ts";
 
 export type { Clock } from "./clock.ts";
 
@@ -47,10 +48,13 @@ const protocol = 4;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 
-/** Which client ids the server gave out. An id is stored before anyone hears it. */
+/**
+ * Which client ids the server gave out, and to whom. An id is stored before anyone hears it. An
+ * agent keeps its id over its runs, and for anybody else the id is unknown.
+ */
 export interface Clients {
-  readonly remember: (canvas: string, client: string) => Promise<void>;
-  readonly knows: (canvas: string, client: string) => Promise<boolean>;
+  readonly remember: (canvas: string, client: string, sender: Sender) => Promise<void>;
+  readonly knows: (canvas: string, client: string, sender: Sender) => Promise<boolean>;
 }
 
 /** What went wrong and goes to the operator. The error alone does not say where. */
@@ -62,6 +66,11 @@ export type Host = {
   readonly openCore: () => Promise<Core>;
   readonly newId: () => string;
   readonly clock: Clock;
+  /**
+   * Resolves after the host has read its other connections, such as `setImmediate` of Node. A
+   * microtask is too early: then one connection holds up all others.
+   */
+  readonly nextTurn: () => Promise<void>;
   readonly report: (problem: Problem) => void;
 };
 
@@ -121,6 +130,7 @@ type Connection = {
   hasDropped: boolean;
   isFull: boolean;
   isHeld: boolean;
+  line: Line | undefined;
 };
 
 type Submission = Waiting & { from: Connection; readonly name: string; readonly free: () => void };
@@ -257,6 +267,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const shares = newShares();
   const inThisHistory = forgetOldRuns(claim);
   const stopped = new AbortController();
+
+  const turns = newTurns(host.nextTurn, shares, (problem) => {
+    report(problem);
+    stepDown();
+  });
+
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
 
   let state: RoomState = "serving";
@@ -286,6 +302,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     connection.state = "offline";
     connection.peer = nobody;
+    connection.line?.close();
     connections.delete(connection);
     forgetRefusals(connection);
     peer.close();
@@ -683,11 +700,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   });
 
   async function admit(connection: Connection, hello: Hello): Promise<void> {
-    const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId));
+    const { sender } = connection.peer;
+    const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId, sender));
     const client = isKnown ? hello.clientId : newId();
 
     if (!isKnown) {
-      await clients.remember(canvas, client);
+      await clients.remember(canvas, client, sender);
     }
 
     if (connection.state !== "joining") {
@@ -713,7 +731,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     send(connection, {
       case: "welcome",
       value: {
-        ...{ you: connection.peer.sender, clientId: client },
+        ...{ you: sender, clientId: client },
         ...{ historyId: claim.history, position: log.length },
       },
     });
@@ -821,6 +839,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         hasDropped: false,
         isFull: false,
         isHeld: false,
+        line: undefined,
       };
 
       if (state === "stepped down") {
@@ -829,18 +848,32 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         connections.add(connection);
       }
 
-      return {
-        receive: (bytes) => {
-          if (connection.state === "offline") {
-            return;
-          }
-
+      const line = turns.open(
+        () => connection.client,
+        (bytes) => {
           const message = decodeClientMessage(bytes);
 
           if (message.ok) {
             take(connection, message.value, bytes.length);
           } else {
             drop(connection);
+          }
+        },
+        (bytes) => {
+          const message = decodeClientMessage(bytes);
+
+          if (!message.ok || message.value.kind.case !== "edit") {
+            drop(connection);
+          }
+        },
+      );
+
+      connection.line = line;
+
+      return {
+        receive: (bytes) => {
+          if (connection.state !== "offline") {
+            line.arrive(bytes);
           }
         },
         leave: () => {

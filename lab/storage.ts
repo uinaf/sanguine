@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
 import type { Journal } from "@sanguine.build/journal";
-import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
+import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import type { Clients } from "@sanguine.build/room";
 
 import { busyMs, writeBusyMs } from "./budget.ts";
@@ -24,27 +24,13 @@ export function openStorage(file: string, newId: () => string): Storage {
   `);
 
   const journal = openSqliteJournal(database, newId);
+  const clients = openSqliteClients(database);
 
-  database.exec(`
-    CREATE TABLE IF NOT EXISTS client (
-      canvas TEXT NOT NULL,
-      id TEXT NOT NULL,
-      PRIMARY KEY (canvas, id)
-    ) STRICT;
-    PRAGMA busy_timeout = ${writeBusyMs};
-  `);
-
-  const remember = database.prepare("INSERT OR IGNORE INTO client (canvas, id) VALUES (?, ?)");
-  const find = database.prepare("SELECT id FROM client WHERE canvas = ? AND id = ?");
+  database.exec(`PRAGMA busy_timeout = ${writeBusyMs}`);
 
   return {
     journal,
-    clients: {
-      remember: async (canvas, client) => {
-        remember.run(canvas, client);
-      },
-      knows: async (canvas, client) => find.get(canvas, client) !== undefined,
-    },
+    clients,
     close: () => {
       database.close();
     },

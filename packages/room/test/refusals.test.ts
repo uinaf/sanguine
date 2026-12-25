@@ -177,6 +177,7 @@ test("one question is enough for all refusals that wait, also in several groups"
     ann.edit(wrongOf(number));
   }
 
+  await settle();
   first.resolve(undefined);
   await hears(ann, "A600 refused objectMissing");
   expect(refusalsIn(ann)).toHaveLength(600);
@@ -269,6 +270,7 @@ test("an edit behind 600 refused ones is saved after one question", async () => 
     bot.edit(wrongOfBot(number));
   }
 
+  await settle();
   ann.edit(edit("B1/x", "ann", [create("card")]));
   first.resolve(undefined);
   await hears(ann, "B1 saved");

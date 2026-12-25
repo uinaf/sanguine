@@ -1,12 +1,12 @@
 import { answerAfter, answered } from "./changes.ts";
 import { quiet } from "./core.ts";
-import type { OpenCore } from "./core.ts";
+import type { Core, OpenCore } from "./core.ts";
 import { failureOf, RuleBroken } from "./failure.ts";
 import type { Failure } from "./failure.ts";
 import { newState, openModel } from "./model.ts";
 import type { Copy, State } from "./model.ts";
 import type { Part } from "./pages.ts";
-import { Run } from "./run.ts";
+import { needsAnother, Run } from "./run.ts";
 import type { Held, Question } from "./host.ts";
 import type {
   BadTurn,
@@ -120,20 +120,23 @@ const checkBegun = (
   }
 };
 
-export const compare = (
+export const compare = async (
   open: OpenCore,
   ops: ReadonlyArray<Op>,
   watcher?: Watcher,
-): Failure | null => {
-  const model = new Run(openModel);
-  let opened: Run<ReturnType<OpenCore>> | null = null;
+): Promise<Failure | null> => {
+  const model = new Run(openModel());
+  let opened: Run<Core> | null = null;
   let begunWith = newState.confirmed;
-  const core = () => (opened ??= new Run(open, watcher));
+  const core = async () => (opened ??= new Run(await open(), watcher));
 
   for (const [step, op] of ops.entries()) {
-    const check = (expected: Seen, got: () => Seen): Failure | null => {
+    const check = async (
+      expected: Seen,
+      got: (core: Run<Core>) => Seen | Promise<Seen>,
+    ): Promise<Failure | null> => {
       try {
-        const found = findDifference(expected, got());
+        const found = findDifference(expected, await got(await core()));
 
         return (
           found && {
@@ -160,7 +163,7 @@ export const compare = (
       const expected = model.ask(op);
       watcher?.asked(op, held, before, expected);
 
-      const failure = check(expected, () => core().ask(op));
+      const failure = await check(expected, (run) => run.ask(op));
 
       if (failure) {
         return failure;
@@ -173,8 +176,8 @@ export const compare = (
       const { confirmed } = model.core.state();
       const expected = model.take(op.turn);
 
-      const failure = check(expected.seen, () => {
-        const got = core().take(op.turn);
+      const failure = await check(expected.seen, (run) => {
+        const got = run.take(op.turn);
         begunWith = got.isNew ? confirmed : begunWith;
         checkParts(begunWith, got);
         watcher?.took(op.turn, got, confirmed.head - begunWith.head);
@@ -190,10 +193,13 @@ export const compare = (
     }
 
     if (op.tag === "check") {
-      const comparison = model.comparison(op);
-      const expected = model.compare(comparison);
+      const comparison = model.comparison(op, openModel());
+      const expected = model.compare(comparison, openModel());
       watcher?.compared(op, comparison);
-      const failure = check(expected, () => core().compare(comparison));
+
+      const failure = await check(expected, async (run) =>
+        run.compare(comparison, comparison.log ? await open() : undefined),
+      );
 
       if (failure) {
         return failure;
@@ -204,13 +210,23 @@ export const compare = (
 
     if (op.tag === "read") {
       const before = model.core.state();
-      const { fault, seen } = model.readOutOfTurn(op.copy, op.turn, op.isLong);
+      const { fault, between, seen } = model.readOutOfTurn(op, openModel());
 
-      const failure = check({ ...seen, output: { ...quiet, fault } }, () => {
-        const { isUnsure } = core().host;
-        const got = core().readOutOfTurn(op.copy, op.turn, op.isLong);
+      const failure = await check({ ...seen, output: { ...quiet, fault } }, async (run) => {
+        const { isUnsure } = run.host;
+        const got = run.readOutOfTurn(op, needsAnother(op) ? await open() : undefined);
+        const found = findDifference(between, got.between);
+
+        if (found) {
+          throw new RuleBroken(
+            `snapshot between two pages: ${found.path}`,
+            found.model,
+            found.core,
+          );
+        }
+
         watcher?.readOutOfTurn(op.copy, op.turn, got.more);
-        checkBegun(core().begun, before, isUnsure);
+        checkBegun(run.begun, before, isUnsure);
 
         return { ...got.seen, output: { ...quiet, fault: got.fault } };
       });
@@ -222,11 +238,14 @@ export const compare = (
       continue;
     }
 
-    const work = model.plan(op);
+    const work = model.plan(op, openModel());
 
     if (work.fresh) {
       watcher?.restarted(op, model);
-      const failure = check(model.restart(), () => core().restart());
+
+      const failure = await check(model.restart(openModel()), async (run) =>
+        run.restart(await open()),
+      );
 
       if (failure) {
         return failure;
@@ -238,10 +257,10 @@ export const compare = (
       const expected = model.send(sent);
       watcher?.stepped(op, sent, before, expected, model.core.state());
 
-      const failure = check(expected, () => {
-        const { isUnsure } = core().host;
-        const got = core().send(sent);
-        checkBegun(core().begun, before, isUnsure);
+      const failure = await check(expected, (run) => {
+        const { isUnsure } = run.host;
+        const got = run.send(sent);
+        checkBegun(run.begun, before, isUnsure);
 
         return got;
       });
