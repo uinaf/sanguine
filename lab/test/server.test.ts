@@ -2,79 +2,16 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { type Client, type Device, type Kept, openClient } from "@sanguine.build/client";
-import { instance, parse } from "valibot";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { WebSocket } from "ws";
 
 import { openEdits } from "../../packages/client/test/harness.ts";
-import { create, newCore, plainFields, set } from "../../packages/core/test/words.ts";
+import { create, set } from "../../packages/core/test/words.ts";
 import { ports, reservePort } from "../bench/port.ts";
 import { cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
+import { openTab } from "./tab.ts";
 
 afterEach(cleanUp);
-
-type Tab = {
-  client: Client;
-  device: Device & { kept: Kept | undefined };
-  shows: () => Record<string, ReturnType<typeof plainFields>[1]>;
-};
-
-async function openTab(lab: Lab): Promise<Tab> {
-  const device: Tab["device"] = {
-    kept: undefined,
-    load: async () => device.kept,
-    keep: async (kept) => {
-      device.kept = kept;
-    },
-  };
-
-  const client = await openClient(
-    {
-      ...{ openCore: newCore, device },
-      clock: {
-        sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
-      },
-      connect: (listener) => {
-        const socket = new WebSocket(`ws://127.0.0.1:${lab.port}/canvas`, {
-          origin: `http://127.0.0.1:${lab.port}`,
-        });
-
-        socket.binaryType = "arraybuffer";
-        socket.on("open", listener.opened);
-        socket.on("error", () => {});
-        socket.on("close", listener.closed);
-        socket.on("message", (data) => {
-          listener.received(new Uint8Array(parse(instance(ArrayBuffer), data)));
-        });
-
-        return {
-          send: (message) => {
-            socket.send(message);
-          },
-          close: () => {
-            socket.close();
-          },
-        };
-      },
-      digest: async (content) =>
-        new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
-      random: () => 0.05,
-      report: () => {},
-    },
-    () => {},
-  );
-
-  later(client.close);
-  await vi.waitFor(() => {
-    expect(client.picture().connection).toBe("live");
-  });
-
-  return {
-    ...{ client, device },
-    shows: () => Object.fromEntries(client.picture().objects.map(plainFields)),
-  };
-}
 
 test("kill -9 at any moment loses no edit and saves none twice", async () => {
   const lab = await newLab();

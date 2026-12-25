@@ -41,6 +41,7 @@ export type Lab = {
 export async function newLab(
   startLimitMs = 15_000,
   stderr: "inherit" | "pipe" = "inherit",
+  env: Record<string, string> = {},
 ): Promise<Lab> {
   const storage = await mkdtemp(join(tmpdir(), "sanguine-server-"));
   const { port, free } = await reservePort();
@@ -73,6 +74,7 @@ export async function newLab(
         stdio: ["pipe", "inherit", stderr],
         env: {
           ...process.env,
+          ...env,
           SANGUINE_CHECKOUT: checkout,
           SANGUINE_PORT: String(port),
           SANGUINE_STORAGE: storage,

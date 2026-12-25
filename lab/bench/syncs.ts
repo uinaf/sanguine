@@ -9,8 +9,8 @@ const run = promisify(execFile);
 
 export type SyncCounter = { env: Record<string, string>; read: () => number };
 
-/** Counts the disk syncs of a program that starts with `env`. */
-export async function countSyncs(folder: string): Promise<SyncCounter> {
+/** Counts the disk syncs of a program that starts with `env`, and makes each one slower. */
+export async function countSyncs(folder: string, slowerMs = 0): Promise<SyncCounter> {
   const library = join(folder, "syncs.so");
   const file = join(folder, "syncs");
 
@@ -22,7 +22,7 @@ export async function countSyncs(folder: string): Promise<SyncCounter> {
     ]);
   } catch (error) {
     throw new CouldNotRun(
-      "the bench needs a C compiler named cc to count disk syncs. Install gcc or clang",
+      "counting disk syncs needs a C compiler named cc. Install gcc or clang",
       { cause: error },
     );
   }
@@ -32,6 +32,7 @@ export async function countSyncs(folder: string): Promise<SyncCounter> {
   return {
     env: {
       BENCH_SYNCS: file,
+      BENCH_SYNC_MS: String(slowerMs),
       ...(process.platform === "darwin"
         ? { DYLD_INSERT_LIBRARIES: library }
         : { LD_PRELOAD: library }),

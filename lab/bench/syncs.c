@@ -1,14 +1,18 @@
 // Counts each call that asks the disk to keep data. It is loaded in front of the C library.
+// With BENCH_SYNC_MS, each of them also takes that much longer, as on a slow disk.
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 
 static _Atomic uint64_t *count;
+static struct timespec slower;
 
 __attribute__((constructor)) static void open_count(void) {
   const char *path = getenv("BENCH_SYNCS");
@@ -17,10 +21,17 @@ __attribute__((constructor)) static void open_count(void) {
   if (page == MAP_FAILED) abort();
   close(file);
   count = page;
+
+  const char *text = getenv("BENCH_SYNC_MS");
+  long ms = text == NULL ? 0 : strtol(text, NULL, 10);
+  slower = (struct timespec){.tv_sec = ms / 1000, .tv_nsec = ms % 1000 * 1000000};
 }
 
 static void add(void) {
   if (count != NULL) atomic_fetch_add(count, 1);
+  if (slower.tv_sec == 0 && slower.tv_nsec == 0) return;
+  struct timespec left = slower;
+  while (nanosleep(&left, &left) != 0 && errno == EINTR) continue;
 }
 
 #ifdef __APPLE__
