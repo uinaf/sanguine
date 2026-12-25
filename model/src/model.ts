@@ -112,8 +112,16 @@ const settledOn = (copy: Copy): Copies => {
   return { decided: kept, confirmed: kept, shown: kept, open: null };
 };
 
+const newCopy: Copy = {
+  head: 0,
+  document: emptyDocument,
+  clients: new Map(),
+  runs: noRuns,
+  turns: 0,
+};
+
 export const newState: State = {
-  ...settledOn({ head: 0, document: emptyDocument, clients: new Map(), runs: noRuns, turns: 0 }),
+  ...{ decided: newCopy, confirmed: newCopy, shown: newCopy, open: null },
   watched: newWatched,
   nextPage: null,
 };
@@ -671,8 +679,7 @@ const settle = (
 const withoutOldRefusals = (copy: Copy): Copy => {
   const turns = [...copy.clients.values()]
     .flatMap(({ settled }) => [...settled.values()])
-    .filter(({ outcome }) => outcome.case !== "saved")
-    .map(({ turn }) => turn)
+    .flatMap(({ outcome, turn }) => (outcome.case === "saved" ? [] : [turn]))
     .toSorted((a, b) => a - b);
 
   const oldestKept = turns.at(-mostRefusals);
