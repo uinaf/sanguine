@@ -39,6 +39,6 @@ export default { fetch: app.fetch };
 ## Limits today
 
 - **Do not put it on the internet yet.** For a moment, Cloudflare can run an old object beside a new one. The old one cannot save, but it does not yet stop to show its pages an old canvas ([#72](https://github.com/uinaf/sanguine/issues/72)).
-- **About 200,000 small edits in one canvas, calculated.** The object keeps the whole log in memory, and it has 128 MB. After that, the canvas does not open any more. [#41](https://github.com/uinaf/sanguine/issues/41) removes this limit.
+- **About 90,000 small edits in one canvas, calculated for a busy one.** The object keeps the whole log in memory, and it has 128 MB. After that, the canvas does not open any more. [#41](https://github.com/uinaf/sanguine/issues/41) removes this limit.
 - **An open page keeps its object awake,** and Cloudflare charges for that time. Objects that sleep come with [#73](https://github.com/uinaf/sanguine/issues/73).
 - **`person` is asked once for each connection.** Whoever may not come in any more keeps the one that is open ([#47](https://github.com/uinaf/sanguine/issues/47)).
