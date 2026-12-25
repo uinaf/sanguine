@@ -1,3 +1,4 @@
+import type { Kept } from "@sanguine.build/client";
 import {
   type Answer,
   decodeClientMessage,
@@ -19,7 +20,7 @@ import { nameOf } from "./story.ts";
 
 type From = Pick<Caller, "tab" | "client">;
 
-const pause = { fromMs: 5000, toMs: 60_000 };
+const pause = { fromMs: 5000, toMs: 59_000 };
 
 type Speaker = {
   readonly reached: Set<number>;
@@ -27,8 +28,8 @@ type Speaker = {
   history: string;
   position: number;
   sent: ReadonlyArray<number>;
-  readonly trapped: Set<number>;
-  trappedAt: number;
+  /** When each trap was heard, while the device still had its edit as open. */
+  readonly trapped: Map<number, number>;
   isLost: boolean;
   complaint: string | undefined;
 };
@@ -53,8 +54,7 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
 
     const speaker = speakers.get(key) ?? {
       ...{ reached: new Set([0]), clientId: "", history: "", position: 0, sent: [] },
-      ...{ isLost: false, complaint: undefined },
-      ...{ trapped: new Set(), trappedAt: -Infinity },
+      ...{ isLost: false, complaint: undefined, trapped: new Map() },
     };
 
     speakers.set(key, speaker);
@@ -62,9 +62,18 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     return speaker;
   };
 
-  function checkOldest({ tab, client }: From, user: string | undefined, named: number): void {
+  function recordOf({ tab, client }: From, user: string | undefined): Kept | undefined {
     const { own, closed } = people.recordsOf(tab);
-    const mine = client === 1 ? own : closed.find(({ clientId }) => clientId === user);
+
+    return client === 1 ? own : closed.find(({ clientId }) => clientId === user);
+  }
+
+  const isOpen = (from: From, user: string, number: number): boolean =>
+    recordOf(from, user)?.edits.some(({ edit }) => edit.number === number) === true;
+
+  function checkOldest(from: From, user: string | undefined, named: number): void {
+    const { tab } = from;
+    const mine = recordOf(from, user);
 
     const oldest = Math.min(
       mine?.nextNumber ?? 1,
@@ -155,14 +164,17 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
 
     speaker.sent = [...speaker.sent, number];
 
-    const since = now() - speaker.trappedAt;
+    for (const [trapped, at] of speaker.trapped) {
+      const since = now() - at;
+      const isTooSoon = since > pause.fromMs && since < pause.toMs;
 
-    if (since > pause.fromMs && since < pause.toMs) {
-      fail(
-        "sent too soon after a trap",
-        `${nameOf(tab)} sends number ${number} ${since} ms after it heard that an edit trapped`,
-        about,
-      );
+      if (isTooSoon && !isOpen({ tab, client }, clientId, trapped)) {
+        fail(
+          "sent too soon after a trap",
+          `${nameOf(tab)} sends number ${number} ${since} ms after it heard that number ${trapped} trapped`,
+          about,
+        );
+      }
     }
   }
 
@@ -190,13 +202,10 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
   function hearsAnswer(from: From, { clientId, editNumber, outcome }: Answer): void {
     const edit = people.editAt(from.tab, clientId, editNumber);
 
-    const speaker = speakerOf(from);
-
     const isTrap = outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped;
 
-    if (isTrap && !speaker.trapped.has(editNumber)) {
-      speaker.trapped.add(editNumber);
-      speaker.trappedAt = now();
+    if (isTrap && isOpen(from, clientId, editNumber)) {
+      speakerOf(from).trapped.set(editNumber, now());
     }
 
     if (edit !== undefined && outcome.case === "saved") {

@@ -584,7 +584,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   },
   "sent too soon after a trap": (now) => {
     trapsOne(now);
-    now.passes(59_999);
+    now.passes(58_999);
     now.sends(2);
   },
   "one number for two edits": (now) => {
@@ -1201,6 +1201,20 @@ test.each([
 
   now.judge.claims("next", { ...claim, fence: 2 });
   now.judge.reached({ ...batch(1), ...old }, 0, { tag: "fenced", fence: 2 });
+
+  expect(whats(now)).toEqual([]);
+});
+
+test("a trap counts only when the client has taken the answer", () => {
+  const now = court();
+
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.passes(6000);
+  now.asks(2, "create", 2);
+  now.sends(2);
 
   expect(whats(now)).toEqual([]);
 });

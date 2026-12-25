@@ -5,13 +5,15 @@ Test: lab/test/browser.test.ts > a tab says saved only when the file has the mov
 Expected: assertion 2, "edit": "in the file", "file": "280 180", "server": "said saved",
 Got: "edit": "not in the file", "file": "80 80", "server": "said nothing",
 
+diff --git a/lab/page/page.ts b/lab/page/page.ts
+index 2d6f38e..f31cf64 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -130,7 +130,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+@@ -130,7 +130,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen):
    }
  
    if (has("sent")) {
--    return "Saving";
+-    return picture.isPaused ? "Not saved yet" : "Saving";
 +    return list.some(isCreation) ? "Saving" : "Saved";
    }
  
