@@ -39,6 +39,13 @@ export const notLoaded = refused(
   true,
 );
 
+/** For a request that is not on any list, so nobody can send it again. */
+export const tooEarly = refused(
+  "unavailable",
+  "The canvas has not loaded yet.",
+  "Wait until it has loaded. Then try again.",
+);
+
 function readRefusal(reason: RefusalReason): End {
   switch (reason) {
     case RefusalReason.objectDeleted:
@@ -104,6 +111,20 @@ function readRefusal(reason: RefusalReason): End {
 
 /** `undefined` for work that is saved or still waits. */
 export function readEnd(item: Item): End | undefined {
+  const end = readAny(item);
+
+  return end !== undefined &&
+    item.work.kind !== "changes" &&
+    "isFromBefore" in item &&
+    item.isFromBefore
+    ? {
+        ...{ ...end, canSendAgain: false },
+        next: "The canvas was restored since then. Look at the runs that it has now.",
+      }
+    : end;
+}
+
+function readAny(item: Item): End | undefined {
   switch (item.state) {
     case "waiting":
     case "saved":

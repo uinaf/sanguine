@@ -2,11 +2,11 @@ import type { AnyCanvas } from "@sanguine.build/core/define";
 
 import type { EditResult, OpenCanvas } from "./canvas.ts";
 import { type Client, type Difference, openClient, type Tab } from "./client.ts";
-import { newEdits, type Unsaved } from "./edits.ts";
+import { newEdits, type Unsaved, type WriteResult } from "./edits.ts";
 import { newNodes } from "./nodes.ts";
 import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
 
-export type { Unsaved, UnsavedWork } from "./edits.ts";
+export type { Unsaved, UnsavedWork, WriteResult } from "./edits.ts";
 
 export type SaveState = {
   /** `on_this_device`: the device has it, and it goes to the server later. */
@@ -37,6 +37,11 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly saveState: () => SaveState;
   /** What was not saved and needs a person. Stays the same value while nothing of it changes. */
   readonly unsaved: () => ReadonlyArray<Unsaved>;
+  /**
+   * Stops the run of an agent for good. Nothing more of it is saved once this is `saved`. What it has
+   * saved before stays.
+   */
+  readonly stop: (run: number) => Promise<WriteResult>;
   /** Forgets one of them. */
   readonly drop: (id: string) => Promise<void>;
   /**
@@ -76,6 +81,10 @@ export async function startRun<C extends AnyCanvas>(
   }
 
   const run = await edits.request({ kind: "start", name, plannedObjects: 0 });
+
+  if (run === undefined) {
+    throw new Error("the start of a run is saved, but has no position");
+  }
 
   return {
     canvas: { ...canvas, edit: edits.editIn(run) },
@@ -182,6 +191,7 @@ export async function openOn<C extends AnyCanvas>(
     ...{ canvas, id, loaded: loaded.promise },
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
+    stop: edits.stop,
     subscribe: (hear) => {
       const listener = { hear };
 
