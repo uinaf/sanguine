@@ -8,7 +8,7 @@ export type BatchState = "waiting" | "unsure";
 /** What a batch came to. Neither `unknown` nor `unavailable` is here, because they never end one. */
 export type Outcome = { tag: "stored"; head: number } | { tag: "stepped down" | "too large" };
 
-async function answerTo<Answer>(
+export async function answerTo<Answer>(
   call: () => Promise<Answer>,
   clock: Clock,
   stopped: AbortSignal,
@@ -33,7 +33,7 @@ async function answerTo<Answer>(
   }
 }
 
-const pauseAfter = (attempt: number, clock: Clock, stopped: AbortSignal): Promise<void> =>
+export const pauseAfter = (attempt: number, clock: Clock, stopped: AbortSignal): Promise<void> =>
   clock.sleep(
     Math.min(patience.betweenMs * 2 ** Math.min(attempt - 1, 16), patience.longestBetweenMs),
     stopped,
