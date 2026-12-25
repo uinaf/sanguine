@@ -1,11 +1,11 @@
 import type { Item } from "@sanguine.build/client";
-import type { Page, PagePicture } from "@sanguine.build/client/page";
+import { openTab } from "@sanguine.build/client/browser";
+import { openPage, type Page, type PagePicture } from "@sanguine.build/client/page";
 import type { Change } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { type Card, cardsIn, firstWeek, lastWeek, newCards, setWeek, weeksIn } from "../cards.ts";
-import { openCanvas } from "./connect.ts";
-import { openDevice } from "./device.ts";
+import { pauseIn } from "./pause.ts";
 
 const find = (id: string): HTMLElement =>
   parse(instance(HTMLElement), document.querySelector(`#${id}`));
@@ -43,10 +43,6 @@ function sayQuestion(item: Item, cards: ReadonlyArray<Card>): string {
     default:
       return `Not saved: ${what}`;
   }
-}
-
-function pauseIn({ isPaused, isClosedTabPaused }: PagePicture): string {
-  return isPaused || isClosedTabPaused ? ". Some changes wait for a minute" : "";
 }
 
 function describe(picture: PagePicture, wasLive: boolean): string {
@@ -106,12 +102,42 @@ function newRow(id: string, choose: (week: number) => void) {
   return { row, title, week, writer };
 }
 
-const askNotes = { no: "", waits: "The planner begins.", failed: "The planner did not begin." };
+const askNotes = {
+  no: "",
+  waits: "The planner begins.",
+  busy: "The planner was already at work when you asked. You can ask again.",
+  nothing: "The planner changed nothing. You can ask again.",
+  lost: "No card has a week from the planner. You can ask again.",
+};
+
+async function askPlanner(): Promise<keyof typeof askNotes> {
+  const answer = await fetch("/board/agent", { method: "POST" });
+
+  if (answer.status === 409) {
+    return "busy";
+  }
+
+  if (!answer.ok) {
+    return "lost";
+  }
+
+  return Number(await answer.text()) > 0 ? "no" : "nothing";
+}
+
+function openWork({ list, hasMore }: PagePicture): string {
+  if (list.some(isQuestion)) {
+    return "Answer the question about your change first.";
+  }
+
+  return hasMore || list.some(({ state }) => state === "waiting")
+    ? "Your changes are saved first."
+    : "";
+}
 
 function run(client: Page): () => void {
   const rows = new Map<string, ReturnType<typeof newRow>>();
   let wasLive = false;
-  let asked: "no" | "waits" | "failed" = "no";
+  let asked: keyof typeof askNotes = "no";
   let askedKey: string | undefined;
 
   function change(changes: ReadonlyArray<Change>): void {
@@ -158,21 +184,27 @@ function run(client: Page): () => void {
     }
   }
 
-  function drawPlanner(cards: ReadonlyArray<Card>, isLive: boolean): void {
+  function noteFor(count: number, open: string): string {
+    if (count > 0) {
+      return `The planner set the week of ${count} cards. You can ask again when no card has a week from the planner.`;
+    }
+
+    return open === "" ? askNotes[asked] : open;
+  }
+
+  function drawPlanner(cards: ReadonlyArray<Card>, isLive: boolean, open: string): void {
     const count = cards.filter(({ isPlanned }) => isPlanned).length;
 
-    if (asked === "waits" && (!isLive || count > 0)) {
+    if (count > 0) {
       asked = "no";
+    } else if (!isLive && asked !== "no") {
+      asked = "lost";
     }
 
     planner.hidden = cards.length === 0;
-    ask.disabled = !isLive || asked === "waits" || count > 0;
+    ask.disabled = !isLive || open !== "" || asked === "waits" || count > 0;
 
-    if (count > 0) {
-      askNote.textContent = `The planner set the week of ${count} cards. You can ask again when no card has a week from the planner.`;
-    } else {
-      askNote.textContent = askNotes[asked];
-    }
+    askNote.textContent = isLive ? noteFor(count, open) : "";
   }
 
   function newButton(text: string, answer: () => Promise<void>): HTMLElement {
@@ -222,7 +254,7 @@ function run(client: Page): () => void {
     fill.hidden = !isLive || cards.length > 0 || list.some(isCreation);
     restart.hidden = !isStuck;
     drawCards(cards, list);
-    drawPlanner(cards, isLive);
+    drawPlanner(cards, isLive, openWork(picture));
     drawQuestion(list.find(isQuestion), cards);
     status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${
       isLive || isStuck || (connection === "hello" && !wasLive) ? "" : ". No connection"
@@ -236,14 +268,11 @@ function run(client: Page): () => void {
   ask.addEventListener("click", () => {
     asked = "waits";
     draw();
-    fetch("/board/agent", { method: "POST" })
-      .then(({ ok }) => ok)
-      .catch(() => false)
-      .then((isWorking) => {
-        if (!isWorking) {
-          asked = "failed";
-          draw();
-        }
+    askPlanner()
+      .catch(() => "lost" as const)
+      .then((end) => {
+        asked = end;
+        draw();
       })
       .catch(report);
   });
@@ -257,14 +286,11 @@ restart.addEventListener("click", () => {
 
 let draw = () => {};
 
-let problem = "The browser does not let this page keep your work";
-
 try {
-  const kept = await openDevice("sanguine board");
+  const tab = await openTab({ url: "/board/canvas", id: "board", report });
 
-  problem = "This page cannot start";
   draw = run(
-    await openCanvas("/board/canvas", kept, report, () => {
+    await openPage(tab, () => {
       requestAnimationFrame(() => {
         draw();
       });
@@ -272,6 +298,11 @@ try {
   );
   draw();
 } catch (error) {
+  const problem =
+    Error.isError(error) && error.name === "DeviceUnavailable"
+      ? "The browser does not let this page keep your work"
+      : "This page cannot start";
+
   report(new Error(problem, { cause: error }));
   status.textContent = problem;
   restart.hidden = false;

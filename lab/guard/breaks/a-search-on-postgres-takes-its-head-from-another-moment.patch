@@ -1,0 +1,18 @@
+Break: On Postgres, a question about edits takes its head and its answers from two moments
+Promise: no-edit-twice
+Rule: J12
+Test: packages/journal/test/postgres.test.ts > a search that began before a batch gives nothing of it, also when it ends after it
+Expected: assertion 2, nothing up to 2
+Got: 3 up to 2
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -253,7 +253,7 @@
+   in_canvas text, in_log text, in_made_at bigint[], in_random bytea[],
+   OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
+   OUT positions bigint[], OUT digests bytea[]
+-) LANGUAGE plpgsql STABLE AS $$
++) LANGUAGE plpgsql AS $$
+ BEGIN
+   PERFORM sanguine.require_primary();
+ 

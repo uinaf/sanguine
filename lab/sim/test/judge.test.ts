@@ -34,7 +34,7 @@ type State = Item extends infer Each
 type Act = Parameters<typeof changesOf>[0];
 
 const [Ann, Bo] = [authorOf({}, 1), authorOf({}, 2)];
-const claim = { history: "history", fence: 1, head: 0 };
+const claim = { history: "history", fence: 1, head: 0, earlier: [] };
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
@@ -158,7 +158,7 @@ function court(authors?: Array<number>) {
 
   let picture: PagePicture = {
     ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
-    isClosedTabPaused: false,
+    ...{ isClosedTabPaused: false, isClosedTabTooLarge: false },
     ...{ you: Ann, objects: new Map(), list: [] },
   };
 

@@ -7,12 +7,12 @@ Got: 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -279,7 +279,7 @@
-     inPlace(from, () => ({
-       tag: "found",
-       start: startOf(from, logOf(from)?.head ?? 0),
--      edits: ids.map(({ madeAt, random }) =>
-+      edits: [...new Set(ids)].map(({ madeAt, random }) =>
-         parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
-       ),
-     }));
+@@ -341,7 +341,7 @@
+     inPlace(from, () => {
+       const head = logOf(from)?.head ?? 0;
+ 
+-      return { tag: "found", head, start: startOf(from, head), edits: placesOf(from, ids) };
++      return { tag: "found", head, start: startOf(from, head), edits: placesOf(from, [...new Set(ids)]) };
+     });
+ 
+   const read = (from: Place, after: number): Reading =>

@@ -7,12 +7,12 @@ Got: one could not open
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts
-@@ -11,8 +11,6 @@
+@@ -13,8 +13,6 @@ const version = 1;
  export const schema = `
  DO $$ BEGIN ${requirePrimary} END $$;
  
 -SELECT pg_advisory_xact_lock(hashtextextended('sanguine.journal', 0));
 -
- CREATE SCHEMA IF NOT EXISTS sanguine;
- 
- CREATE TABLE IF NOT EXISTS sanguine.canvas (
+ DO $$
+ DECLARE
+   present integer;

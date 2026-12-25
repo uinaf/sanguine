@@ -1,0 +1,18 @@
+Break: The journal waits for hours for a connection that lost its network
+Promise: every-edit-ends
+Rule: rules 1
+Test: packages/journal/test/postgres.test.ts > a connection that lost its network does not hold up the next question
+Expected: assertion 1, unknown, unknown
+Got: no answer
+
+--- a/packages/journal/src/postgres.ts
++++ b/packages/journal/src/postgres.ts
+@@ -112,7 +112,7 @@ async function answerOf(client: Client, ...question: Parameters<Client["query"]>
+ 
+   const timer = setTimeout(() => {
+     reject(new Error("Postgres did not answer in time"));
+-  }, patience.answerMs);
++  }, patience.answerMs * 1000);
+ 
+   try {
+     return await Promise.race([client.query(...question), tooLate]);

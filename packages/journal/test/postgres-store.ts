@@ -6,7 +6,7 @@ import { array, number, object, parse } from "valibot";
 import { expect } from "vite-plus/test";
 
 import { openPostgresJournal } from "../src/postgres.ts";
-import { patience } from "./budget.ts";
+import { patience, poolTimes } from "./budget.ts";
 import type { Cluster } from "./cluster.ts";
 import { startProcess } from "./second-process.ts";
 import type { Step } from "./steps.ts";
@@ -124,7 +124,7 @@ async function startWriter(store: PostgresStore): Promise<Writer> {
 export const postgresIn = (cluster: () => Cluster): Adapter<PostgresStore> => ({
   newStore: async () => {
     const database = await cluster().newDatabase();
-    const pool = new pg.Pool(cluster().at(database));
+    const pool = new pg.Pool({ ...cluster().at(database), ...poolTimes });
     const children = new Set<ChildProcess>();
     const journal = await openPostgresJournal(pool, () => "history", fail);
 
@@ -158,10 +158,12 @@ export const postgresIn = (cluster: () => Cluster): Adapter<PostgresStore> => ({
   }),
   restore:
     ({ pool }) =>
-    async (canvas, history) => {
+    async (canvas, history, backTo) => {
       await pool.query(
-        "UPDATE sanguine.canvas SET earlier = earlier || history, history = $2 WHERE id = $1",
-        [canvas, history],
+        `UPDATE sanguine.canvas
+        SET history = $2, earlier = earlier || history, back_to = back_to || $3::bigint
+        WHERE id = $1`,
+        [canvas, history, backTo],
       );
     },
 });
