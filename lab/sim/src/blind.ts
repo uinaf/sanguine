@@ -502,6 +502,15 @@ export const blind: Readonly<Record<string, Blind>> = {
       "it only keeps something in memory. The memory tests of the client and the room count that",
     ],
   ),
+  ...all(
+    [
+      ...["a-revision-is-named-by-its-beginning", "another-file-is-the-same-save"],
+      ...["the-order-of-files-makes-another-save", "two-paths-differ-only-in-case"],
+      ...["a-path-climbs-out", "a-path-counts-characters", "a-file-is-also-a-folder"],
+      "an-entry-loses-what-nobody-knows",
+    ],
+    ["not seen", "no effect", "no room loads the package of artifacts yet (#80)"],
+  ),
   "a-reading-changes-its-copy": [
     "not seen",
     "no effect",
