@@ -1,5 +1,5 @@
 import { objectSize } from "./document.ts";
-import { encodeEntry, KeptReason, maxSize, valueLimit } from "./messages.ts";
+import { encodeEntry, KeptReason, lastNumber, maxSize, valueLimit } from "./messages.ts";
 import type {
   Author,
   Entry,
@@ -21,6 +21,9 @@ export const strangeField = new Uint8Array([0xa0, 0x06, 0x01]);
 const wholeEntry = [
   "no_changes",
   "number_twice",
+  "floor_one_lower",
+  "floor_above_number",
+  "number_below_floor",
   "cut_short",
   "unknown_field",
   "above_entry_limit",
@@ -48,8 +51,8 @@ const oneChange = [
 
 /** What is only wrong in the frame around the changes, or in the list of writers. */
 export const frameDamages = [
-  "format_2",
-  "format_4",
+  "format_3",
+  "format_5",
   "unknown_entry",
   "author_other",
   "author_twice",
@@ -280,10 +283,10 @@ const damageFrame = (entry: Entry, kind: FrameDamage): Entry => {
   const { writers } = entry;
 
   switch (kind) {
-    case "format_2":
-      return { ...entry, format: 2 };
-    case "format_4":
-      return { ...entry, format: 4 };
+    case "format_3":
+      return { ...entry, format: 3 };
+    case "format_5":
+      return { ...entry, format: 5 };
     case "unknown_entry":
       return { ...entry, kind: { case: "unknown" }, unknown: strangeField };
     case "author_other":
@@ -361,6 +364,20 @@ const damageEntry = (
       return withChanges(entry, []);
     case "number_twice":
       return withNumberOf(entry, before);
+    case "floor_one_lower":
+      return withNumbers(entry, ({ oldestOpenEdit }) => ({
+        oldestOpenEdit: Math.max(1, oldestOpenEdit - 1),
+      }));
+    case "floor_above_number":
+      return withNumbers(entry, ({ number }) => ({
+        oldestOpenEdit: Math.min(number + 1, lastNumber),
+      }));
+    case "number_below_floor":
+      return withNumbers(entry, ({ number, oldestOpenEdit }) =>
+        oldestOpenEdit === 1
+          ? { number, oldestOpenEdit }
+          : { number: oldestOpenEdit - 1, oldestOpenEdit: oldestOpenEdit - 1 },
+      );
     case "created_deleted_id":
       return createDeleted(entry, before);
     case "unknown_field":
@@ -724,18 +741,37 @@ const withNumberOf = (entry: Entry, before: Entry | undefined): Entry => {
     return entry;
   }
 
+  const { clientId, number, oldestOpenEdit } = before.kind.value;
+
+  return withNumbers(entry, () => ({ clientId, number, oldestOpenEdit }));
+};
+
+interface Numbers {
+  readonly clientId: string;
+  readonly number: number;
+  readonly oldestOpenEdit: number;
+}
+
+const withNumbers = (entry: Entry, change: (now: Numbers) => Partial<Numbers>): Entry => {
   const { kind } = entry;
-  const { clientId, number } = before.kind.value;
 
   switch (kind.case) {
     case "edit":
-      return { ...entry, kind: { case: "edit", value: { ...kind.value, clientId, number } } };
-    case "runStarted":
-      return { ...entry, kind: { case: "runStarted", value: { ...kind.value, clientId, number } } };
-    case "runEnded":
-      return { ...entry, kind: { case: "runEnded", value: { ...kind.value, clientId, number } } };
+      return { ...entry, kind: { case: "edit", value: { ...kind.value, ...change(kind.value) } } };
+    case "runStarted": {
+      const value = { ...kind.value, ...change(kind.value) };
+
+      return { ...entry, kind: { case: "runStarted", value } };
+    }
+
+    case "runEnded": {
+      const value = { ...kind.value, ...change(kind.value) };
+
+      return { ...entry, kind: { case: "runEnded", value } };
+    }
+
     case "undo":
-      return { ...entry, kind: { case: "undo", value: { ...kind.value, clientId, number } } };
+      return { ...entry, kind: { case: "undo", value: { ...kind.value, ...change(kind.value) } } };
     case "unknown":
       return entry;
   }

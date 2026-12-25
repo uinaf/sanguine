@@ -10,8 +10,8 @@ const invisible: ReadonlyArray<readonly [RegExp, string]> = [
     "a core loads a field that it does not know",
   ],
   [
-    /^CoreOutput\b.*\.entries\.format, at most 3$/u,
-    "a core writes format 3, and this does not change it",
+    /^CoreOutput\b.*\.entries\.format, without its lowest bit$/u,
+    "a core writes format 4, and this does not change it",
   ],
   [
     /^(?:CoreInput\.dropped|Core\w+\..*\.(?:end_run|run_ended|kept_parts))\.reason, at most 3$/u,

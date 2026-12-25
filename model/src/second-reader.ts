@@ -28,11 +28,17 @@ interface Changed {
   readonly before: Changed | undefined;
 }
 
+interface ClientNotes {
+  readonly floor: number;
+  readonly saved: ReadonlyMap<number, number>;
+}
+
 interface Read {
   readonly position: number;
   readonly notes: Notes;
   readonly changed: ReadonlyMap<string, Changed>;
   readonly runs: ReadonlyMap<number, RunNotes>;
+  readonly clients: ReadonlyMap<string, ClientNotes>;
 }
 
 /** Section 9 of SPEC.md, as far as the entries alone show it. */
@@ -45,6 +51,7 @@ export const runRules = {
   earlier: "a field gets what stood there before the run",
   gone: "directly after an undo, no field has the run as its writer",
   asBefore: "a run that nobody touched leaves its objects as they were",
+  floors: "the entries alone say the floor and the saved numbers of each client",
 } as const;
 
 const inOrder = <T>(notes: ReadonlyMap<string, T>): ReadonlyArray<readonly [string, T]> =>
@@ -58,7 +65,13 @@ const expect = (rule: string, expected: Part, got: Part): void => {
 
 type Part = Parameters<typeof same>[0];
 
-const start: Read = { position: 0, notes: new Map(), changed: new Map(), runs: new Map() };
+const start: Read = {
+  position: 0,
+  notes: new Map(),
+  changed: new Map(),
+  runs: new Map(),
+  clients: new Map(),
+};
 
 const noteChanged = (
   { position, changed }: Read,
@@ -88,7 +101,27 @@ const isAlone = ({ changed }: Read, id: string, run: number, from: number): bool
   return true;
 };
 
-const follow = (read: Read, { writers, kind: entry }: Entry): Read => {
+const noteNumber = ({ clients, position }: Read, { kind }: Entry): Read["clients"] => {
+  if (kind.case === "unknown") {
+    return clients;
+  }
+
+  const { clientId, number, oldestOpenEdit } = kind.value;
+  const { floor, saved } = clients.get(clientId) ?? { floor: 1, saved: new Map<number, number>() };
+  expect(runRules.floors, Math.max(floor, Math.min(oldestOpenEdit, number)), oldestOpenEdit);
+
+  return new Map(clients).set(clientId, {
+    floor: oldestOpenEdit,
+    saved: new Map(saved).set(number, position + 1),
+  });
+};
+
+const follow = (read: Read, entry: Entry): Read => ({
+  ...followKind(read, entry),
+  clients: noteNumber(read, entry),
+});
+
+const followKind = (read: Read, { writers, kind: entry }: Entry): Omit<Read, "clients"> => {
   const [author] = writers;
 
   if (entry.case === "unknown" || !author) {
@@ -154,7 +187,7 @@ const write = (
   read: Read,
   author: Author,
   changes: ReadonlyArray<StoredChange>,
-): Omit<Read, "position"> => {
+): Omit<Read, "position" | "clients"> => {
   const notes = new Map(read.notes);
   const ids: Array<string> = [];
   const own = author.agent && read.runs.get(author.agent.run);
@@ -206,7 +239,7 @@ const undo = (
   { run, objects }: Undo,
   target: RunNotes,
   writers: ReadonlyArray<Author>,
-): Omit<Read, "position"> => {
+): Omit<Read, "position" | "clients"> => {
   const notes = new Map(read.notes);
   expect(runRules.order, true, target.isUndoable);
 
@@ -304,6 +337,18 @@ export class SecondReader {
     this.#length = log.length;
   }
 
+  /** Each client of which something is saved, with the numbers from its floor on. */
+  clients(open: ReadonlyArray<Uint8Array> = []) {
+    return inOrder(after(this.#read, open).clients).map(([clientId, { floor, saved }]) => ({
+      clientId,
+      floor,
+      saved: [...saved]
+        .filter(([number]) => number >= floor)
+        .toSorted(([a], [b]) => a - b)
+        .map(([number, position]) => ({ number, position })),
+    }));
+  }
+
   /** The fields after the entries of a group that is still open. */
   fields(open: ReadonlyArray<Uint8Array> = []) {
     return inOrder(after(this.#read, open).notes).map(([id, fields]) => ({
@@ -323,6 +368,18 @@ const after = (read: Read, entries: ReadonlyArray<Uint8Array>): Read =>
 
     return follow(sum, entry.value);
   }, read);
+
+/** The same of a view. A client without anything saved has floor 1, and only refusals. */
+export const clientsIn = ({ clients }: Pick<CopyView, "clients">) =>
+  clients
+    .map(({ clientId, floor, settled }) => ({
+      clientId,
+      floor,
+      saved: settled.flatMap(({ number, outcome }) =>
+        outcome.case === "saved" ? [{ number, position: outcome.value.position }] : [],
+      ),
+    }))
+    .filter(({ floor, saved }) => floor !== 1 || saved.length > 0);
 
 export const fieldsIn = ({ objects }: Pick<CopyView, "objects">) =>
   objects.map(({ id, fields }) => ({

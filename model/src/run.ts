@@ -639,7 +639,10 @@ const sameAgain = (editNumber: number, isFirst: boolean): Uint8Array => {
     format,
     writers: [{ id: "ann" }],
     savedAt: usualTime,
-    kind: { case: "edit", value: { clientId: "A", number: editNumber, digest, changes: [change] } },
+    kind: {
+      case: "edit",
+      value: { clientId: "A", number: editNumber, digest, oldestOpenEdit: 1, changes: [change] },
+    },
   });
 
   if (entry.ok) {

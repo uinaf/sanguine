@@ -16,7 +16,7 @@ import { chunks, entriesOf, Run } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { findDifference, same } from "./values.ts";
 import type { Part } from "./values.ts";
-import { fieldsIn, runRules, SecondReader } from "./second-reader.ts";
+import { clientsIn, fieldsIn, runRules, SecondReader } from "./second-reader.ts";
 import type { NamedObject } from "./writers.ts";
 
 /** Section 9 of SPEC.md. */
@@ -186,7 +186,14 @@ const checkEntries = (
     const expected = { confirmed: reader.fields(), decided: reader.fields(open) };
     const got = { confirmed: fieldsIn(confirmed), decided: fieldsIn(decided) };
 
-    return same(expected, got) ? null : broken(step, invariants.fields, expected, got);
+    if (!same(expected, got)) {
+      return broken(step, invariants.fields, expected, got);
+    }
+
+    const clients = { confirmed: reader.clients(), decided: reader.clients(open) };
+    const known = { confirmed: clientsIn(confirmed), decided: clientsIn(decided) };
+
+    return same(clients, known) ? null : broken(step, invariants.floors, clients, known);
   } catch (error) {
     if (error instanceof Error && RuleBroken.is(error)) {
       return failureOf(error, step.op, null);
@@ -354,36 +361,27 @@ const checkReload = (open: () => Core, { steps, log }: Played): Failure | null =
     return wrong(contentOf(confirmed), contentOf(now));
   }
 
-  for (const { floor, settled } of now.clients) {
-    if (floor !== 1) {
-      return wrong("floor 1", floor);
-    }
+  const refused = now.clients
+    .flatMap(({ settled }) => settled)
+    .find(({ outcome }) => outcome.case !== "saved");
 
-    const refused = settled.find(({ outcome }) => outcome.case !== "saved");
-
-    if (refused) {
-      return wrong("only saved numbers", refused);
-    }
+  if (refused) {
+    return wrong("only saved numbers", refused);
   }
 
-  for (const { clientId, settled } of confirmed.clients) {
-    const again = settledIn(now, clientId);
+  const expected = savedIn(confirmed);
+  const got = savedIn(now);
 
-    for (const one of settled) {
-      if (one.outcome.case !== "saved") {
-        continue;
-      }
-
-      const other = again.find(({ number }) => number === one.number);
-
-      if (!same(one, other)) {
-        return wrong(one, other);
-      }
-    }
-  }
-
-  return null;
+  return same(expected, got) ? null : wrong(expected, got);
 };
+
+const savedIn = ({ clients }: CopyView) =>
+  clients
+    .map(({ settled, ...client }) => ({
+      ...client,
+      settled: settled.filter(({ outcome }) => outcome.case === "saved"),
+    }))
+    .filter(({ floor, settled }) => floor !== 1 || settled.length > 0);
 
 const probesOf = (log: ReadonlyArray<Uint8Array>): ReadonlyArray<Proposal> => {
   const runs = entriesOf(log).flatMap(({ kind, writers: [author] }, at) =>

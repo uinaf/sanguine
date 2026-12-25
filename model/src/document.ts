@@ -184,10 +184,17 @@ export const requestOf = ({ kind }: StoredChange): Change => {
   }
 };
 
-export const plainEdit = ({ clientId, number, digest, changes }: SavedEdit): SavedEdit => ({
+export const plainEdit = ({
   clientId,
   number,
   digest,
+  oldestOpenEdit,
+  changes,
+}: SavedEdit): SavedEdit => ({
+  clientId,
+  number,
+  digest,
+  oldestOpenEdit,
   changes: changes.map(plainStored),
 });
 

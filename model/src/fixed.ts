@@ -1,5 +1,6 @@
 import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
+import { floorCases } from "./fixed-floor.ts";
 import { runCases } from "./fixed-runs.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
 import { repeatedWrites } from "./generate.ts";
@@ -490,6 +491,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...changesCases,
   ...frameCases,
   ...runCases,
+  ...floorCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
     stored,
