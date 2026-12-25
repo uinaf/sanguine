@@ -76,11 +76,17 @@ export type Clock = {
 
 export type Socket = {
   readonly send: (message: Uint8Array) => void;
+  /**
+   * Asks the host whether the connection lives. The answer goes to `answered`. Without this, the client
+   * asks the room.
+   */
+  readonly ask?: () => void;
   readonly close: () => void;
 };
 
 export type Listener = {
   readonly opened: () => void;
+  readonly answered: () => void;
   readonly received: (message: Uint8Array) => void;
   /** Also when the connection never opened. */
   readonly closed: () => void;
@@ -709,6 +715,16 @@ export async function openClient(
     }
   }
 
+  function askHost(now: Connection, asks: () => void): void {
+    try {
+      asks();
+    } catch (error) {
+      report(new Broken("the tab cannot ask whether the server is there", { cause: error }));
+      now.socket?.close();
+      hangUp(now);
+    }
+  }
+
   async function askWhenQuiet(now: Connection): Promise<void> {
     now.quiet.abort();
 
@@ -725,7 +741,9 @@ export async function openClient(
       return;
     }
 
-    if (!now.isAsking) {
+    if (now.socket?.ask !== undefined) {
+      askHost(now, now.socket.ask);
+    } else if (!now.isAsking) {
       askServer(now);
     }
 
@@ -1245,6 +1263,9 @@ export async function openClient(
           void inTurn(async () => {
             greet(now);
           });
+        },
+        answered: () => {
+          void askWhenQuiet(now);
         },
         received: (bytes) => {
           void askWhenQuiet(now);

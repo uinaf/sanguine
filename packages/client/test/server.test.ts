@@ -278,6 +278,67 @@ test("a page that only looks notices a dead connection, and is live again on the
   expect(lines).toHaveLength(2);
 });
 
+test("a quiet page asks the host when the connection has one, and never the room", async () => {
+  const tab = await liveTab();
+  const { client, clock, network } = tab;
+
+  network.hasHost = true;
+
+  const server = await reconnected(tab);
+
+  const passes = async (ms: number): Promise<string> => {
+    clock.pass(ms);
+    await settle();
+
+    return `${client.picture().connection}, asked ${server.asked}`;
+  };
+
+  server.tell(welcome(1));
+  await sees(() => client.picture().connection, "live");
+  expect(await passes(patience.quietMs), "after 15 s").toBe("live, asked 1");
+  server.answer();
+  expect(await passes(patience.quietMs - 1), "an answer starts the time again").toBe(
+    "live, asked 1",
+  );
+  expect(await passes(1)).toBe("live, asked 2");
+  expect(await passes(patience.answerMs), "without an answer").toBe("offline, asked 2");
+  expect(wordsOf(server), "what reached the room").toEqual(["hello"]);
+});
+
+test.each(["the room", "the host"])(
+  "an edit without an answer ends the connection after 10 seconds, also when %s answers every ping",
+  async (who) => {
+    const tab = await liveTab();
+    const { client, clock, network } = tab;
+
+    network.hasHost = who === "the host";
+
+    const server = await reconnected(tab);
+
+    server.tell(welcome(1));
+    await sees(() => client.picture().connection, "live");
+    clock.pass(patience.quietMs - 1000);
+    await settle();
+    await client.add(work([set("card", "x", 64)]));
+
+    const answers = async (ms: number): Promise<void> => {
+      for (let left = ms; left > 0; left -= 500) {
+        clock.pass(500);
+        await settle();
+        server.answer();
+        server.tell({ case: "pong", value: {} });
+        await settle();
+      }
+    };
+
+    await answers(patience.answerMs - 500);
+    expect(server.state, "just before").toBe("open");
+    await answers(500);
+    expect(server.state, "after 10 s").toBe("closed");
+    expect(edit(client, 1), "the edit").toEqual({ state: "sent" });
+  },
+);
+
 test("a connection that does not take a ping is left", async () => {
   const tab = await liveTab();
   const { client, clock, server } = tab;

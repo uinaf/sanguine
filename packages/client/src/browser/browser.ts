@@ -1,5 +1,6 @@
 import { openCore } from "@sanguine.build/core";
 import { coreUrl as usualUrl } from "@sanguine.build/core/url";
+import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 
 import type { Clock, Listener, Socket, Tab } from "../client.ts";
@@ -67,19 +68,28 @@ function socketUrl(url: string | URL): URL {
   return full;
 }
 
-function connectTo(url: URL, { opened, received, closed }: Listener): Socket {
+function connectTo(url: URL, { opened, answered, received, closed }: Listener): Socket {
   const socket = new WebSocket(url);
 
   socket.binaryType = "arraybuffer";
   socket.addEventListener("open", opened);
   socket.addEventListener("close", closed);
   socket.addEventListener("message", ({ data }) => {
+    if (data === quietAnswer) {
+      answered();
+
+      return;
+    }
+
     received(new Uint8Array(parse(instance(ArrayBuffer), data)));
   });
 
   return {
     send: (message) => {
       socket.send(new Uint8Array(message));
+    },
+    ask: () => {
+      socket.send(quietQuestion);
     },
     close: () => {
       socket.close();

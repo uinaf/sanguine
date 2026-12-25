@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { openCore } from "@sanguine.build/core";
+import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { type Clock, openRooms } from "@sanguine.build/room";
 import pg from "pg";
@@ -152,6 +153,12 @@ server.on("upgrade", (request, socket, head) => {
 
     connection.binaryType = "arraybuffer";
     connection.on("message", (message, isBinary) => {
+      if (!isBinary && String(message) === quietQuestion) {
+        connection.send(quietAnswer);
+
+        return;
+      }
+
       if (!isBinary) {
         connection.close();
 

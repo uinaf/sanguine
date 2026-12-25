@@ -6,8 +6,8 @@ Script: lab/sim/main.ts --promise same-canvas --replay sim1_RY7NCsMwDIPfRWcP0o5e
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -1240,7 +1240,6 @@
-           });
+@@ -1268,7 +1268,6 @@
+           void askWhenQuiet(now);
          },
          received: (bytes) => {
 -          void askWhenQuiet(now);

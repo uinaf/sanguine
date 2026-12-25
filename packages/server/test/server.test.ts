@@ -424,6 +424,25 @@ test("a page hears that its server ends", async () => {
   await sees(() => heard, ["reconnect"]);
 });
 
+test("the host answers the question of a quiet page, and closes on every other text", async () => {
+  const { port, server } = await open();
+  const socket = knock({ port, origin: `http://localhost:${port}` });
+  const heard: Array<string> = [];
+
+  socket.on("message", (data) => {
+    heard.push(String(data));
+  });
+  socket.on("close", () => {
+    heard.push("closed");
+  });
+  await once(socket, "open");
+  socket.send("ping");
+  await sees(() => heard, ["pong"]);
+  socket.send("ping ");
+  await sees(() => heard, ["pong", "closed"]);
+  await server[Symbol.asyncDispose]();
+});
+
 test("the dev server of Vite reloads its page on our port", async () => {
   const folder = newFolder();
 
