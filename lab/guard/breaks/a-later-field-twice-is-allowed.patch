@@ -1,14 +1,14 @@
 Break: Only the first two fields of a new object are compared with each other
 Promise: wrong-edits-change-nothing
 Rule: SPEC 5
-Script: model/src/guard.ts wrong-edits-change-nothing 3366
+Script: model/src/guard.ts wrong-edits-change-nothing 3468
 
 diff --git a/blood/core/document.blood b/blood/core/document.blood
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -224,7 +224,7 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: core.write
+@@ -298,7 +298,7 @@
      }
-     fields.sort_by({ a, b => a.name.cmp(b.name) })
+     sort(mut fields)
      for index in 1..fields.len() {
 -        if fields[index - 1].name == fields[index].name { fail refusal(.FieldTwice) }
 +        if index < 2 && fields[index - 1].name == fields[index].name { fail refusal(.FieldTwice) }

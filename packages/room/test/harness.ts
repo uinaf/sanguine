@@ -7,20 +7,28 @@ import { isDeepStrictEqual } from "node:util";
 
 import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
-import { type Core, type CoreInputKind, CoreTrapped, type Proposal } from "@sanguine.build/core";
+import {
+  type Core,
+  type CoreInputKind,
+  CoreTrapped,
+  type Proposal,
+  settledIn,
+} from "@sanguine.build/core";
 import {
   type Change,
   type ClientMessageKind,
   decodeServerMessage,
+  type Edit,
   encodeClientMessage,
   RefusalReason,
+  type RunRequestKind,
   type ServerMessage,
 } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished } from "vite-plus/test";
 
 import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
-import { authorOf, nameOfAuthor, newCore, readEdits } from "../../core/test/words.ts";
+import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import { type Clock, type Host, openRooms, type Problem, type Rooms } from "../src/rooms.ts";
 
@@ -151,6 +159,27 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
   };
 }
 
+function damagedEdit({ request, ...edit }: Edit): Edit {
+  const changes = edit.changes.map(withoutEnd);
+
+  return request === undefined
+    ? { ...edit, changes }
+    : { ...edit, changes, request: { kind: damagedRequest(request.kind) } };
+}
+
+function damagedRequest(kind: RunRequestKind): RunRequestKind {
+  switch (kind.case) {
+    case "startRun":
+      return { ...kind, value: { ...kind.value, name: `${kind.value.name}!` } };
+    case "endRun":
+      return { ...kind, value: { ...kind.value, run: kind.value.run + 1 } };
+    case "undoRun":
+      return { ...kind, value: { run: kind.value.run + 1 } };
+    default:
+      return kind;
+  }
+}
+
 function swapped(
   proposals: ReadonlyArray<Proposal>,
   damageOf: (proposal: Proposal) => Damage,
@@ -165,7 +194,7 @@ function damaged(proposal: Proposal, damage: Damage): Array<Proposal> {
 
   switch (damage) {
     case "another text":
-      return [{ ...proposal, edit: { ...edit, changes: edit.changes.map(withoutEnd) } }];
+      return [{ ...proposal, edit: damagedEdit(edit) }];
     case "the number before":
       return [{ ...proposal, edit: { ...edit, number: edit.number - 1 } }];
     case "doubled":
@@ -336,13 +365,14 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
   switch (kind.case) {
     case "welcome":
       return [
-        `welcome ${nameOfAuthor(kind.value.you)} as ${kind.value.clientId} at ${kind.value.position}`,
+        `welcome ${nameOfSender(kind.value.you)} as ${kind.value.clientId} at ${kind.value.position}`,
       ];
     case "entries":
-      return readEdits(kind.value.entries).map(
-        ({ clientId, number }, index) =>
-          `entry ${kind.value.after + index + 1} is ${clientId}${number}`,
-      );
+      return kind.value.entries.map((bytes, index) => {
+        const { clientId, number } = settledIn(bytes) ?? { clientId: "nobody", number: 0 };
+
+        return `entry ${kind.value.after + index + 1} is ${clientId}${number}`;
+      });
     case "answer": {
       const { clientId, editNumber, outcome } = kind.value;
 
@@ -397,7 +427,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
-    author: authorOf(author),
+    sender: senderOf(author).sender,
     send: (bytes) => {
       if (isBroken) {
         isBroken = false;
@@ -467,7 +497,7 @@ async function arrives(
   world.clients.add(clientId);
   tab.say({
     case: "hello",
-    value: { protocol: 2, clientId, historyId: position === 0 ? "" : "history", position },
+    value: { protocol: 3, clientId, historyId: position === 0 ? "" : "history", position },
   });
   await happens(() => tab.heard.length > 0);
 

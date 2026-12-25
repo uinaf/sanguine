@@ -51,6 +51,14 @@ export const promises: Array<Promised> = [
     promise: "A server whose claim ran out sends no more changes",
   },
   {
+    id: "stop-is-final",
+    promise: "After Stop, nothing more from the run is saved",
+  },
+  {
+    id: "undo-keeps-later-work",
+    promise: "Undo keeps later work and lists it",
+  },
+  {
     id: "removed-means-out",
     promise: "After a removal, the person receives and saves nothing",
     alsoIn: ["lab/server.ts"],

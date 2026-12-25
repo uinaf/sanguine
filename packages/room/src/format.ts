@@ -1,5 +1,5 @@
 /** The format that this server writes and reads. */
-export const format = 2;
+export const format = 3;
 const formatField = 0x08;
 
 function readNumber(bytes: Uint8Array): number | undefined {

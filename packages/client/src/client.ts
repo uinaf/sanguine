@@ -1,7 +1,6 @@
-import { ask, type Core, savedEditIn, type WrittenObject } from "@sanguine.build/core";
+import { ask, type Core, settledIn, type WrittenObject } from "@sanguine.build/core";
 import {
   type Answer,
-  type Author,
   type Change,
   type ClientMessageKind,
   type Edit,
@@ -10,6 +9,8 @@ import {
   type Entries,
   ReconnectReason,
   RefusalReason,
+  RunEnd,
+  type Sender,
   type Welcome,
 } from "@sanguine.build/proto/v1";
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
@@ -21,7 +22,7 @@ export type { Difference } from "./objects.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
 
-const protocol = 2;
+const protocol = 3;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -91,8 +92,15 @@ export type Tab = {
   readonly report: (problem: Error) => void;
 };
 
-/** What a person or an agent asks for. More kinds come with runs (#44), so look at `kind`. */
-export type Work = { kind: "changes"; changes: ReadonlyArray<Change> };
+/**
+ * What a person or an agent asks for. Only an agent acts in a `run`, and it names the run in each work
+ * but a start. The position at which a start is saved is the number of its run. An undo comes with the
+ * list of runs, so look at `kind`.
+ */
+export type Work =
+  | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number }
+  | { kind: "start"; name: string; plannedObjects: number }
+  | { kind: "end"; target: number; reason: "finished" | "stopped"; run?: number };
 
 /**
  * One piece of work that is not settled, or whose end the person has not seen yet. `waiting` work is
@@ -123,7 +131,7 @@ export type Picture = {
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
   /** Who this page is for the server. Nobody knows it before the first welcome. */
-  you: Author | undefined;
+  you: Sender | undefined;
   /**
    * Live; copy it to keep an old state. An object in it is never changed: a changed one is a new
    * value, and an unchanged one stays the same value. Nobody may write into the bytes of a value. The
@@ -178,7 +186,7 @@ type Copy = { core: Core; position: number };
 type NextCopy = { core: Core | undefined; position: number; goal: number };
 
 /** The person who is responsible for what this author does. */
-export const personOf = ({ id, agent }: Author): string => agent?.personId ?? id;
+export const personOf = ({ id, agent }: Sender): string => agent?.personId ?? id;
 
 export const keyOf = ({ clientId, number }: Edit): string => `${clientId}/${number}`;
 
@@ -187,7 +195,52 @@ const isNot =
   ({ edit }: { edit: Edit }): boolean =>
     keyOf(edit) !== key;
 
-const workOf = ({ changes }: Edit): Work => ({ kind: "changes", changes });
+type Content = Pick<Edit, "changes" | "run" | "request">;
+
+function contentOf(work: Work): Content {
+  switch (work.kind) {
+    case "changes":
+      return { changes: work.changes, run: work.run ?? 0 };
+    case "start": {
+      const { name, plannedObjects } = work;
+
+      return {
+        ...{ changes: [], run: 0 },
+        request: { kind: { case: "startRun", value: { name, plannedObjects } } },
+      };
+    }
+
+    case "end": {
+      const reason = work.reason === "finished" ? RunEnd.finished : RunEnd.stopped;
+
+      return {
+        ...{ changes: [], run: work.run ?? 0 },
+        request: { kind: { case: "endRun", value: { run: work.target, reason } } },
+      };
+    }
+  }
+}
+
+function workOf({ changes, run, request }: Edit): Work {
+  const acting = run === 0 ? {} : { run };
+
+  if (request?.kind.case === "startRun") {
+    const { name, plannedObjects } = request.kind.value;
+
+    return { kind: "start", name, plannedObjects };
+  }
+
+  if (request?.kind.case === "endRun") {
+    const { run: target, reason } = request.kind.value;
+
+    return {
+      ...{ kind: "end", target, reason: reason === RunEnd.finished ? "finished" : "stopped" },
+      ...acting,
+    };
+  }
+
+  return { kind: "changes", changes, ...acting };
+}
 
 const named = (edit: Edit): Pick<Item, "key" | "work"> => ({
   key: keyOf(edit),
@@ -218,7 +271,7 @@ export async function openClient(
 
   let shown: Copy = { core: await openCore(), position: 0 };
   let next: NextCopy | undefined;
-  let you: Author | undefined;
+  let sender: Sender | undefined;
   let person = kept?.person;
   let clientId = kept?.clientId ?? "";
   let historyId = kept?.historyId ?? "";
@@ -342,7 +395,7 @@ export async function openClient(
   const oldestOpenEdit = (): number =>
     onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
-  function preview(core: Core, by: Author, list: ReadonlyArray<OpenEdit>): void {
+  function preview(core: Core, by: Sender, list: ReadonlyArray<OpenEdit>): void {
     const onTop = new Map(
       [...landed.filter(({ position }) => position > shown.position), ...list].map(({ edit }) => [
         edit.number,
@@ -353,7 +406,7 @@ export async function openClient(
     const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
 
     const proposals = inOrder.map((edit) => ({
-      author: by,
+      sender: by,
       oldestOpenEdit: 1,
       edit,
     }));
@@ -374,8 +427,8 @@ export async function openClient(
     landed = landed.filter(({ position }) => position > shown.position);
 
     try {
-      if (you !== undefined) {
-        preview(shown.core, you, recorded.edits);
+      if (sender !== undefined) {
+        preview(shown.core, sender, recorded.edits);
       }
 
       objects.follow(shown.core);
@@ -529,7 +582,7 @@ export async function openClient(
     }
   }
 
-  async function leaveTo(now: Connection, newcomer: Author): Promise<void> {
+  async function leaveTo(now: Connection, newcomer: Sender): Promise<void> {
     if (device.startAnew === undefined) {
       now.socket?.close();
       hangUp(now);
@@ -542,9 +595,9 @@ export async function openClient(
     [edits, unseen, saved, landed, notKept] = [[], [], [], [], []];
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
-    you = newcomer;
+    sender = newcomer;
     show();
-    you = undefined;
+    sender = undefined;
     now.socket?.close();
     dialAgain(now);
   }
@@ -572,7 +625,7 @@ export async function openClient(
     }
 
     ({ clientId, historyId } = value);
-    ({ you } = value);
+    sender = value.you;
     now.state = "live";
     now.newest = value.position;
     void catchUp(now);
@@ -608,7 +661,7 @@ export async function openClient(
     }
 
     for (const [index, bytes] of entries.entries()) {
-      const entry = savedEditIn(bytes);
+      const entry = settledIn(bytes);
       const position = after + index + 1;
 
       if (entry !== undefined) {
@@ -676,7 +729,7 @@ export async function openClient(
   }
 
   async function keepNew(
-    by: Author,
+    by: Sender,
     newest: OpenEdit,
     item: Item,
     replaces: string | undefined,
@@ -953,21 +1006,21 @@ export async function openClient(
   }
 
   async function take(item: Item, replaces: string | undefined): Promise<string> {
-    const by = you;
+    const by = sender;
 
     if (by === undefined) {
       throw new Broken("the canvas has not loaded yet");
     }
 
-    const { changes } = item.work;
-    const content = encodeEditContent({ changes });
+    const asked = contentOf(item.work);
+    const content = encodeEditContent(asked);
 
     if (!content.ok) {
       throw new Broken(`the change is not allowed: ${content.refusal.field}`);
     }
 
     const number = nextNumber;
-    const edit = { clientId, number, digest: await digest(content.bytes), changes };
+    const edit = { clientId, number, digest: await digest(content.bytes), ...asked };
 
     await keepNew(by, { edit, state: "open" }, item, replaces);
     await sendNew(number);
@@ -997,7 +1050,7 @@ export async function openClient(
       isStuck: failedCores >= patience.coreTries,
       tooOld,
       isPaused: pause !== undefined,
-      you,
+      you: sender,
       objects: objects.all,
       list: listAll(),
     }),

@@ -4,7 +4,7 @@ export type Ended = { code: number; output: string; problems: string };
 
 const limitMs = 120_000;
 
-const cleanEnvironment = (): NodeJS.ProcessEnv =>
+export const cleanEnvironment = (): NodeJS.ProcessEnv =>
   Object.fromEntries(
     Object.entries(process.env).filter(
       ([name]) => !/^(?:npm_|pnpm_|NODE_|VITEST|SANGUINE_|GUARD_)/iu.test(name),

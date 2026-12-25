@@ -7,7 +7,7 @@ export type Opened = LiveCanvas<AnyCanvas>;
 
 export const Around = createContext<Opened | null>(null);
 
-function useAround(): Opened {
+export function useAround(): Opened {
   const open = use(Around);
 
   if (open === null) {

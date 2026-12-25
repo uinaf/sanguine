@@ -11,11 +11,11 @@ import {
 import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
-import { type Client, type Item, personOf, type Picture } from "./client.ts";
+import { type Client, type Item, personOf, type Picture, type Work } from "./client.ts";
 import { type End, invalid, notLoaded, readEnd, type Refusal, tooMany } from "./ends.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
 
-/** What was asked for. An undo and a stop of a run come with #44. */
+/** What was asked for. An undo and a stop of a run come with #46. */
 export type UnsavedWork = {
   readonly kind: "changes";
   readonly changes: ReadonlyArray<ReadableChange>;
@@ -38,6 +38,8 @@ type Parts = {
   readonly report: (problem: Error) => void;
   readonly announce: () => void;
 };
+
+type Asked = Extract<Work, { kind: "changes" }>;
 
 type Untaken = {
   readonly id: string;
@@ -79,6 +81,8 @@ function idOf({ kind }: SavedChange): string {
 const idsOf = (changes: ReadonlyArray<SavedChange>): Array<string> => [
   ...new Set(changes.map(idOf)),
 ];
+
+const askedIn = ({ work }: Item): Asked | undefined => (work.kind === "changes" ? work : undefined);
 
 const newId = (): string =>
   [...crypto.getRandomValues(new Uint8Array(16))]
@@ -165,7 +169,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     for (const item of client.picture().list) {
       const { key, state } = item;
 
-      if (state === "waiting") {
+      const isWithoutEntry =
+        state === "saved" && item.position === undefined && item.work.kind !== "changes";
+
+      if (state === "waiting" || isWithoutEntry) {
         continue;
       }
 
@@ -209,11 +216,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     return work;
   }
 
-  async function send(
-    changes: ReadonlyArray<SavedChange>,
+  async function settle(
+    work: Work,
     replaces?: string,
-  ): Promise<EditResult<ReadonlyArray<string>>> {
-    const work = { kind: "changes", changes } as const;
+  ): Promise<{ readonly key: string; readonly item: Item | undefined }> {
     let key = "";
 
     adding += 1;
@@ -222,15 +228,14 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       key = await client.add(work, replaces);
     } catch (error) {
       const item = client.picture().list.find((each) => each.work === work);
-      const end = item && readEnd(item);
 
-      if (item === undefined || end === undefined) {
+      if (item === undefined || readEnd(item) === undefined) {
         throw error;
       }
 
       report(new Error("an edit was not kept", { cause: error }));
 
-      return answer(item.key, end);
+      return { key: item.key, item };
     } finally {
       adding -= 1;
     }
@@ -244,6 +249,14 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       }
     });
 
+    return { key, item };
+  }
+
+  async function send(
+    { changes, ...rest }: Asked,
+    replaces?: string,
+  ): Promise<EditResult<ReadonlyArray<string>>> {
+    const { key, item } = await settle({ ...rest, changes }, replaces);
     const end = item && readEnd(item);
 
     if (end !== undefined) {
@@ -261,6 +274,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   async function save<Changes extends OneOrMore<Change>>(
     changes: Changes,
+    acting: Pick<Asked, "run">,
   ): Promise<EditResult<ResultsOf<Changes>>> {
     if (isClosed) {
       throw new Error("the canvas is closed");
@@ -281,11 +295,13 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return putAside(notLoaded, readWork(written.changes), written.changes);
     }
 
-    if (!hasRoomFor(held(), [weigh({ kind: "changes", changes: written.changes })])) {
+    const work = { kind: "changes", changes: written.changes, ...acting } as const;
+
+    if (!hasRoomFor(held(), [weigh(work)])) {
       return turnAway(tooMany);
     }
 
-    const ended = await send(written.changes);
+    const ended = await send(work);
 
     if (ended.status !== "saved") {
       return ended;
@@ -308,9 +324,11 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const own = untaken.find((each) => each.id === id);
     const item = client.picture().list.find(({ key }) => key === id);
     const end = own?.end ?? (item && readEnd(item));
-    const changes = own?.changes ?? item?.work.changes;
 
-    if (end === undefined || changes === undefined) {
+    const work: Asked | undefined =
+      own === undefined ? item && askedIn(item) : { kind: "changes", changes: own.changes };
+
+    if (end === undefined || work === undefined) {
       throw new Error(`there is no unsaved work ${id}`);
     }
 
@@ -324,7 +342,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     untaken = untaken.filter((each) => each !== own);
 
-    const ended = await send(changes, own === undefined ? id : undefined);
+    const ended = await send(work, own === undefined ? id : undefined);
 
     return ended.status === "saved"
       ? { status: "saved", nodes: ended.nodes.map((each) => find(each) ?? null) }
@@ -334,14 +352,15 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   function readUnsaved(): ReadonlyArray<Unsaved> {
     const ofClient = client.picture().list.flatMap((item): Array<Unsaved> => {
       const end = readEnd(item);
+      const asked = askedIn(item);
 
-      return end === undefined
+      return end === undefined || asked === undefined
         ? []
         : [
             {
               ...end,
               id: item.key,
-              work: readWork(item.work.changes),
+              work: readWork(asked.changes),
               isOnDevice: !item.key.startsWith("new/"),
             },
           ];
@@ -365,8 +384,24 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     return known;
   }
 
+  async function request(work: Exclude<Work, Asked>): Promise<number> {
+    const { item } = await settle(work);
+    const end = item && readEnd(item);
+
+    if (item?.state !== "saved" || item.position === undefined) {
+      throw new Error(end === undefined ? "the canvas was closed" : `${end.message} ${end.next}`);
+    }
+
+    return item.position;
+  }
+
   return {
-    edit: <Changes extends OneOrMore<Change>>(changes: Changes) => watched(save(changes)),
+    edit: <Changes extends OneOrMore<Change>>(changes: Changes) => watched(save(changes, {})),
+    editIn:
+      (run: number) =>
+      <Changes extends OneOrMore<Change>>(changes: Changes) =>
+        watched(save(changes, { run })),
+    request: (work: Exclude<Work, Asked>) => watched(request(work)),
     unsaved: readUnsaved,
     drop: async (id: string): Promise<void> => {
       if (untaken.some((each) => each.id === id)) {
