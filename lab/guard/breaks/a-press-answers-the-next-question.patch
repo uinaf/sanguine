@@ -9,7 +9,7 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
 index f31e5a2..e404bbc 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -252,14 +252,15 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -255,14 +255,15 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
      return button;
    }
  
@@ -29,7 +29,7 @@ index f31e5a2..e404bbc 100644
      ];
    }
  
-@@ -290,7 +291,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -293,7 +294,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
      question.hidden = asked === undefined;
      questionText.textContent = asked === undefined ? "" : ask(asked, place);
  

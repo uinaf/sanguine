@@ -581,12 +581,12 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
     } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
       end(mine, { state: "refused", reason: outcome.value.reason });
-
-      if (outcome.value.reason === RefusalReason.trapped) {
-        void pauseSending();
-      }
     } else {
       end(mine, { state: "unknown" });
+    }
+
+    if (outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped) {
+      void pauseSending();
     }
 
     await keepIfPossible();
@@ -622,6 +622,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     keeping = keeping.filter(({ key }) => key !== item.key);
     notKept = notKept.filter(({ key }) => key !== replaces);
     showKept();
+  }
+
+  async function sendNew(number: number): Promise<void> {
+    await sendNow(({ edit }) => edit.number === number);
   }
 
   async function sendNow(isMeant: (each: OpenEdit) => boolean): Promise<void> {
@@ -838,7 +842,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     const edit = { clientId, number, digest: await digest(content.bytes), changes };
 
     await add({ edit, state: "open" }, item, replaces);
-    await sendNow(({ edit: { number: other } }) => other === number);
+    await sendNew(number);
 
     return number;
   }

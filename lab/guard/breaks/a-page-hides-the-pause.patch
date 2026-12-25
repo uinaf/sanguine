@@ -2,19 +2,19 @@ Break: The page does not say that it sends nothing for a minute
 Promise: every-edit-ends
 Rule: R3
 Test: lab/test/browser.test.ts > a page whose edit stopped the server says that it sends nothing for a minute
-Expected: x
-Got: y
+Expected: assertion 2, "status": "Needs your answer. Nothing is sent for a minute",
+Got: "status": "Needs your answer",
 
 diff --git a/lab/page/page.ts b/lab/page/page.ts
-index 6f6f521..fe55607 100644
+index 2d6f38e..9438363 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -149,7 +149,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen):
- }
+@@ -150,7 +150,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen):
  
- const withPause = (text: string, { isPaused, isStuck }: PagePicture): string =>
--  isPaused && !isStuck ? `${text}. Nothing is sent for a minute` : text;
-+  isPaused && isStuck ? `${text}. Nothing is sent for a minute` : text;
+ function withConnection(said: string, picture: PagePicture, wasLive: boolean): string {
+   const { connection, isPaused, isStuck } = picture;
+-  const text = isPaused && !isStuck ? `${said}. Nothing is sent for a minute` : said;
++  const text = isPaused && isStuck ? `${said}. Nothing is sent for a minute` : said;
  
- function withConnection(text: string, { connection, isStuck }: PagePicture, wasLive: boolean) {
    if (connection === "live" || isStuck) {
+     return text;

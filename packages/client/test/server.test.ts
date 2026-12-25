@@ -19,6 +19,7 @@ import {
   type Line,
   liveTab,
   type LiveTab,
+  pauseOf,
   reconnected,
   refused,
   sees,
@@ -233,10 +234,10 @@ test("a client whose edit trapped sends nothing for a minute, also after a recon
 
   await client.change([set("card", "x", 64)]);
   await client.change([set("card", "x", 65)]);
-  expect(client.picture().isPaused, "before the trap").toBe(false);
+  expect(pauseOf(client), "before the trap").toBe("sends");
   server.tell(refused(1, "trapped"));
   await settle();
-  expect(client.picture().isPaused, "after the trap").toBe(true);
+  expect(pauseOf(client), "after the trap").toBe("pauses");
   await client.change([set("card", "x", 66)]);
   clock.pass(patience.answerMs);
   await settle();
@@ -252,7 +253,7 @@ test("a client whose edit trapped sends nothing for a minute, also after a recon
   clock.pass(1);
   await settle();
   expect(wordsOf(again), "after a minute").toEqual(["hello", "edit 2", "edit 3"]);
-  expect(client.picture().isPaused, "after a minute").toBe(false);
+  expect(pauseOf(client), "after a minute").toBe("sends");
   expect(statesOf(tab)).toEqual(["refused", "sent", "sent"]);
 });
 
@@ -269,10 +270,10 @@ test("a second trap begins the minute again", async () => {
   await settle();
   clock.pass(1);
   await settle();
-  expect(client.picture().isPaused, "a minute after the first one").toBe(true);
+  expect(pauseOf(client), "a minute after the first one").toBe("pauses");
   clock.pass(patience.trappedMs - 1);
   await settle();
-  expect(client.picture().isPaused, "a minute after the second one").toBe(false);
+  expect(pauseOf(client), "a minute after the second one").toBe("sends");
 });
 
 test("a server that goes silent is left, also while the tab loads again", async () => {

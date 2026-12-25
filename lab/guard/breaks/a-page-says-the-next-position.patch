@@ -7,7 +7,7 @@ Got: the page says position 2
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -435,7 +435,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -458,7 +458,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
    function end({ edit }: OpenEdit, how: Problem | { state: "saved"; position: number }): void {
      if (how.state === "saved") {

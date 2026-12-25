@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 01eda7f..e735d77 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -612,7 +612,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -636,7 +636,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      } catch (error) {
        report(new Broken("an edit was not sent", { cause: error }));
        now.socket?.close();

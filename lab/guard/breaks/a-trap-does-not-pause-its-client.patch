@@ -2,20 +2,21 @@ Break: A client sends on after its edit trapped
 Promise: every-edit-ends
 Rule: R3
 Test: packages/client/test/server.test.ts > a client whose edit trapped sends nothing for a minute, also after a reconnect
-Expected: x
-Got: y
+Expected: assertion 2, pauses
+Got: sends
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index aefd9b3..47c870b 100644
+index f27a3c8..fab5813 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -582,9 +582,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-     } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
-       end(mine, { state: "refused", reason: outcome.value.reason });
- 
--      if (outcome.value.reason === RefusalReason.trapped) {
--        void pauseSending();
--      }
-     } else {
+@@ -585,10 +585,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        end(mine, { state: "unknown" });
      }
+ 
+-    if (outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped) {
+-      void pauseSending();
+-    }
+-
+     await keepIfPossible();
+     show();
+   }

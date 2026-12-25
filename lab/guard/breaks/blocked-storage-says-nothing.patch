@@ -9,7 +9,7 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
 index f31e5a2..94d5619 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -376,6 +376,5 @@ try {
+@@ -379,6 +379,5 @@ try {
    draw();
  } catch (error) {
    console.error(error);

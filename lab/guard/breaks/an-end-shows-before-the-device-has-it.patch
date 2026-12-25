@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index a205406..918b11d 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -788,7 +788,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -812,7 +812,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
          .filter(({ key }) => !hidden.has(key)),
        ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),

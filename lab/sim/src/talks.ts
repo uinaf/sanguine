@@ -19,7 +19,6 @@ import { nameOf } from "./story.ts";
 
 type From = Pick<Caller, "tab" | "client">;
 
-/** What was on its way when the client heard of the trap may still leave. */
 const pause = { fromMs: 5000, toMs: 60_000 };
 
 type Speaker = {
@@ -28,6 +27,7 @@ type Speaker = {
   history: string;
   position: number;
   sent: ReadonlyArray<number>;
+  readonly trapped: Set<number>;
   trappedAt: number;
   isLost: boolean;
   complaint: string | undefined;
@@ -53,7 +53,8 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
 
     const speaker = speakers.get(key) ?? {
       ...{ reached: new Set([0]), clientId: "", history: "", position: 0, sent: [] },
-      ...{ isLost: false, complaint: undefined, trappedAt: -Infinity },
+      ...{ isLost: false, complaint: undefined },
+      ...{ trapped: new Set(), trappedAt: -Infinity },
     };
 
     speakers.set(key, speaker);
@@ -189,8 +190,13 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
   function hearsAnswer(from: From, { clientId, editNumber, outcome }: Answer): void {
     const edit = people.editAt(from.tab, clientId, editNumber);
 
-    if (outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped) {
-      speakerOf(from).trappedAt = now();
+    const speaker = speakerOf(from);
+
+    const isTrap = outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped;
+
+    if (isTrap && !speaker.trapped.has(editNumber)) {
+      speaker.trapped.add(editNumber);
+      speaker.trappedAt = now();
     }
 
     if (edit !== undefined && outcome.case === "saved") {

@@ -12,6 +12,7 @@ import {
   listOf,
   newDevice,
   newPage,
+  pauseOf,
   refused,
   sees,
   sightsOf,
@@ -145,10 +146,10 @@ test("a page says that it waits, also when an edit of a closed tab trapped", asy
 
   greet(other, "A");
   await settle();
-  expect(page.client.picture().isPaused, "before the trap").toBe(false);
+  expect(pauseOf(page.client), "before the trap").toBe("sends");
   other.tell(refused(1, "trapped"));
   await settle();
-  expect(page.client.picture().isPaused, "after the trap").toBe(true);
+  expect(pauseOf(page.client), "after the trap").toBe("pauses");
 });
 
 test("a move that a closed tab sent says saved only when its entry is there", async () => {

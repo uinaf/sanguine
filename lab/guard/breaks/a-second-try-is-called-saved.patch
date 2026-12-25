@@ -20,7 +20,7 @@ index f31e5a2..39efe50 100644
    if (isAsked || has("keeping")) {
      const warning = has("keeping") ? ". Do not close this tab" : "";
  
-@@ -257,6 +261,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -260,6 +264,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
  
      return [
        newButton(target === undefined ? "Try again" : `Move it to ${words(target)}`, async () => {
@@ -28,7 +28,7 @@ index f31e5a2..39efe50 100644
          await client.change(changes, key);
        }),
        newButton("Drop it", () => client.seen(key)),
-@@ -358,6 +363,7 @@ restart.addEventListener("click", () => {
+@@ -361,6 +366,7 @@ restart.addEventListener("click", () => {
    globalThis.location.reload();
  });
  

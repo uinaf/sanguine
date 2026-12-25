@@ -7,7 +7,7 @@ Got: open
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -424,7 +424,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -447,7 +447,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    }
  
    async function catchUp(now: Connection): Promise<void> {

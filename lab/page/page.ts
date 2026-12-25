@@ -112,7 +112,7 @@ const loading = "Loading the canvas";
 type Seen = { isAsked: boolean; isDragged: boolean; wasLive: boolean };
 
 function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): string {
-  const { isStuck, isPaused, list, hasMore } = picture;
+  const { isStuck, list, hasMore } = picture;
   const has = (step: string) => list.some((item) => item.state === "waiting" && item.step === step);
 
   if (isStuck) {
@@ -125,12 +125,12 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
     return `${isAsked ? "Needs your answer" : "Not saved yet"}${warning}`;
   }
 
-  if (has("kept") || (isPaused && has("sent"))) {
+  if (has("kept")) {
     return "Not saved yet";
   }
 
   if (has("sent")) {
-    return "Saving";
+    return picture.isPaused ? "Not saved yet" : "Saving";
   }
 
   if (isDragged) {
@@ -148,16 +148,16 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
   return list.every(isCreation) ? "Nothing to save" : "Saved";
 }
 
-const withPause = (text: string, { isPaused, isStuck }: PagePicture): string =>
-  isPaused && !isStuck ? `${text}. Nothing is sent for a minute` : text;
+function withConnection(said: string, picture: PagePicture, wasLive: boolean): string {
+  const { connection, isPaused, isStuck } = picture;
+  const text = isPaused && !isStuck ? `${said}. Nothing is sent for a minute` : said;
 
-function withConnection(text: string, { connection, isStuck }: PagePicture, wasLive: boolean) {
   if (connection === "live" || isStuck) {
     return text;
   }
 
   if (connection === "hello" && !wasLive) {
-    return text === loading ? text : `${text}. ${loading}`;
+    return said === loading ? text : `${text}. ${loading}`;
   }
 
   return `${text}. No connection`;
@@ -288,7 +288,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     });
 
     answers.inert = !wasLive;
-    status.textContent = withConnection(withPause(text, picture), picture, wasLive);
+    status.textContent = withConnection(text, picture, wasLive);
     restart.hidden = !picture.isStuck;
     question.hidden = asked === undefined;
     questionText.textContent = asked === undefined ? "" : ask(asked, place);
