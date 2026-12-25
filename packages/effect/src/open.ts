@@ -57,29 +57,25 @@ function begin<Canvas extends AsyncDisposable>(
   async function openAfter(): Promise<Canvas> {
     await before;
 
-    if (isUnwanted) {
-      throw new Error("nobody waits for this canvas any more");
+    if (!isUnwanted) {
+      opened = await open();
     }
 
-    opened = await open();
+    if (opened !== undefined && !isUnwanted) {
+      return opened;
+    }
 
-    return opened;
+    await close().catch((cause: unknown) => {
+      report(new Error("a canvas that nobody waited for did not close", { cause }));
+    });
+
+    throw new Error("nobody waits for this canvas any more");
   }
 
   const canvas = openAfter();
 
-  async function closeLate(): Promise<void> {
-    const [late] = await Promise.allSettled([canvas]);
-
-    if (late.status === "fulfilled") {
-      await close().catch((cause: unknown) => {
-        report(new Error("a canvas that nobody waited for did not close", { cause }));
-      });
-    }
-  }
-
   function letGo(): void {
-    const gone = closeLate().finally(() => {
+    const gone = Promise.allSettled([leaving.get(id), canvas]).then(() => {
       if (leaving.get(id) === gone) {
         leaving.delete(id);
       }

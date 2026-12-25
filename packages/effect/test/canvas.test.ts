@@ -280,11 +280,48 @@ test("a canvas closes when it comes after its scope was closed", async () => {
   await sees(() => opened, ["plan"]);
   await runPromise(Scope.close(scope, Exit.void));
   loads.resolve();
-  await opening;
+  expect(await opening).toMatchObject({ _tag: "Failure" });
+  expect((await line(0)).state).toBe("closed");
+});
 
-  const server = await line(0);
+test("a new try waits for the first one, also after another one was refused", async () => {
+  const [first, second] = [Promise.withResolvers<never>(), Promise.withResolvers<never>()];
+  let asked = 0;
 
-  await sees(() => server.state, "closed");
+  const client = {
+    open: () => {
+      asked += 1;
+
+      return [first, second][asked - 1]?.promise ?? Promise.reject(new Error("the third"));
+    },
+  };
+
+  const tryOnce = openCanvas(Plan).pipe(
+    Effect.scoped,
+    Effect.flip,
+    Effect.map(({ message }) => message),
+    Effect.provideService(CanvasClient, client),
+  );
+
+  const waiting = Effect.runFork(tryOnce);
+
+  await sees(() => asked, 1);
+
+  const refused = runPromise(tryOnce);
+
+  await sees(() => asked, 2);
+  await runPromise(Fiber.interrupt(waiting));
+  second.reject(new Error("open already"));
+  expect(await refused).toContain("open already");
+
+  const third = runPromise(tryOnce);
+
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
+  expect(asked).toBe(2);
+  first.reject(new Error("too late"));
+  expect(await third).toContain("the third");
 });
 
 test("a new try after a time limit opens when the first one is gone, and saves", async () => {
