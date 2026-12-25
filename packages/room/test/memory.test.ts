@@ -177,7 +177,7 @@ test("while the journal says nothing, an open room forgets the connection of eac
       seat.receive(message.ok ? message.bytes : new Uint8Array());
     };
 
-    here.clients.add(client);
+    here.clients.set(client, "ann");
     say({
       case: "hello",
       value: { protocol: 2, clientId: client, historyId: "history", position: 0 },
