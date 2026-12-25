@@ -11,8 +11,6 @@ export type Button = {
   readonly name: string;
   /** What the page says after a press. */
   readonly then: ReadonlyArray<string>;
-  /** A known fault (#398). The test fails when the focus stays, so that this line goes with it. */
-  readonly losesFocus?: "yes";
 };
 
 export type Row = {

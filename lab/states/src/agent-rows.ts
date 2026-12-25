@@ -105,12 +105,12 @@ export const runStates: Record<RunState, Row> = {
     demo("demo.test.ts", "each person sees who asked the agent, who changed a card"),
   ),
   stopped_by_its_server: over(
-    "2 of 3 cards. Stopped by Planner 00:00",
+    "2 of 3 cards. Stopped before it was done 00:00",
     thenHears(ends(planner, "stopped")),
     agents("when the server ends, an agent cannot edit any more"),
   ),
   failed: over(
-    "2 of 3 cards. Stopped by Planner 00:00",
+    "2 of 3 cards. Failed 00:00",
     thenHears(ends(planner, "failed")),
     agents("an agent that fails says why, keeps what it saved"),
   ),

@@ -170,7 +170,7 @@ const presses = states.flatMap((state) =>
 
 test.for(presses)(
   'in $name, "$press" works without a mouse, and the focus stays',
-  async ({ state, button: { name, then, losesFocus } }) => {
+  async ({ state, button: { name, then } }) => {
     const { page } = await open(state);
     const button = page.getByRole("button", { name, exact: true });
 
@@ -189,7 +189,7 @@ test.for(presses)(
 
     const isLost = await page.evaluate(() => document.activeElement === document.body);
 
-    expect(isLost ? "lost" : "stays", "the focus").toBe(losesFocus === "yes" ? "lost" : "stays");
+    expect(isLost, "the focus is lost").toBe(false);
   },
 );
 
