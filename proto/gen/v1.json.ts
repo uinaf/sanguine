@@ -169,8 +169,8 @@ export interface EditJson {
   readonly run: number;
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
-  /** The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. */
-  readonly seenIn: string;
+  /** The history of every position in the edit: each seen_up_to, the run in which it acts, and the run that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one for an unknown history. */
+  readonly countsIn: string;
   readonly unknown?: string;
 }
 
@@ -182,7 +182,7 @@ export interface EditContentJson {
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
   /** As in Edit. It is not the history in which the edit was made. */
-  readonly seenIn: string;
+  readonly countsIn: string;
   readonly unknown?: string;
 }
 
@@ -309,6 +309,85 @@ export interface EntriesJson {
   readonly after: number;
   /** Each item is an encoded Entry, so that a host can store and send it without reading it. */
   readonly entries: readonly string[];
+  readonly unknown?: string;
+}
+
+export interface SnapshotFieldJson {
+  readonly name: string;
+  readonly value: ValueJson;
+  /** As in StoredField. */
+  readonly writer: number;
+  /** The entry that last wrote it. */
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+export interface SnapshotObjectJson {
+  readonly id: string;
+  readonly type: string;
+  readonly fields: readonly SnapshotFieldJson[];
+  /** The last undo that took a field of this object away, or 0. */
+  readonly gonePosition: number;
+  readonly unknown?: string;
+}
+
+export interface SavedNumberJson {
+  readonly number: number;
+  readonly digest: string;
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+/** Only a client with a saved edit. A refusal is in no entry, so it is not here either. */
+export interface SnapshotClientJson {
+  readonly clientId: string;
+  readonly floor: number;
+  readonly saved: readonly SavedNumberJson[];
+  readonly unknown?: string;
+}
+
+/** What an undo puts back. */
+export interface EarlierFieldJson {
+  readonly objectId: string;
+  readonly name: string;
+  /** Absent when the field was not there before the run. */
+  readonly value?: ValueJson;
+  /** As in StoredField. 0 without an earlier value. */
+  readonly writer: number;
+  readonly unknown?: string;
+}
+
+/** The number of the run is in its author. */
+export interface SnapshotRunJson {
+  /** As in StoredField. */
+  readonly author: number;
+  /** 1 open, 2 ended, 3 undone. */
+  readonly stage: number;
+  /** The entry of the undo. 0 in every other stage. */
+  readonly undoneAt: number;
+  /** It created or deleted an object, so its undo is refused. */
+  readonly hasObjects: boolean;
+  /** Sorted by the object id and then by the name. None when no undo needs them. */
+  readonly earlier: readonly EarlierFieldJson[];
+  readonly unknown?: string;
+}
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+export interface SnapshotPartJson {
+  /** Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry. */
+  readonly format: number;
+  /** The head of the copy. The same in all parts. */
+  readonly position: number;
+  /** The first part is 0. */
+  readonly number: number;
+  /** Another part follows. */
+  readonly more: boolean;
+  /** Everybody whom this part names, each once, in the order of the first use. */
+  readonly writers: readonly AuthorJson[];
+  readonly objects: readonly SnapshotObjectJson[];
+  readonly deletedIds: readonly string[];
+  readonly clients: readonly SnapshotClientJson[];
+  readonly runs: readonly SnapshotRunJson[];
   readonly unknown?: string;
 }
 
@@ -757,7 +836,7 @@ const readRunRequest = (r: JsonReader, json: Json): v1.RunRequest => {
 const readEdit = (r: JsonReader, json: Json): v1.Edit => {
   const from = r.fields(json);
 
-  r.only(from, "clientId", "number", "digest", "changes", "run", "request", "seenIn", "unknown");
+  r.only(from, "clientId", "number", "digest", "changes", "run", "request", "countsIn", "unknown");
 
   return r.fits({
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
@@ -766,7 +845,7 @@ const readEdit = (r: JsonReader, json: Json): v1.Edit => {
     changes: r.inside(from, "changes", (r, json) => r.list(json, 4060, readChange)),
     run: r.inside(from, "run", (r, json) => r.whole(json, 0, 9007199254740991)),
     request: r.maybe(from, "request", readRunRequest),
-    seenIn: r.inside(from, "seenIn", (r, json) => r.text(json, 0, 64)),
+    countsIn: r.inside(from, "countsIn", (r, json) => r.text(json, 0, 64)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   }, v1.encodeEdit);
 };
@@ -774,13 +853,13 @@ const readEdit = (r: JsonReader, json: Json): v1.Edit => {
 const readEditContent = (r: JsonReader, json: Json): v1.EditContent => {
   const from = r.fields(json);
 
-  r.only(from, "changes", "run", "request", "seenIn", "unknown");
+  r.only(from, "changes", "run", "request", "countsIn", "unknown");
 
   return r.fits({
     changes: r.inside(from, "changes", (r, json) => r.list(json, 4060, readChange)),
     run: r.inside(from, "run", (r, json) => r.whole(json, 0, 9007199254740991)),
     request: r.maybe(from, "request", readRunRequest),
-    seenIn: r.inside(from, "seenIn", (r, json) => r.text(json, 0, 64)),
+    countsIn: r.inside(from, "countsIn", (r, json) => r.text(json, 0, 64)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   }, v1.encodeEditContent);
 };
@@ -1002,6 +1081,108 @@ const readEntries = (r: JsonReader, json: Json): v1.Entries => {
     entries: r.inside(from, "entries", (r, json) => r.list(json, 10000, (r, json) => r.bytes(json, 1, 4194304))),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
+};
+
+const readSnapshotField = (r: JsonReader, json: Json): v1.SnapshotField => {
+  const from = r.fields(json);
+
+  r.only(from, "name", "value", "writer", "position", "unknown");
+
+  return {
+    name: r.inside(from, "name", (r, json) => r.text(json, 1, 64)),
+    value: r.inside(from, "value", readValue),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 1, 4294967295)),
+    position: r.inside(from, "position", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readSnapshotObject = (r: JsonReader, json: Json): v1.SnapshotObject => {
+  const from = r.fields(json);
+
+  r.only(from, "id", "type", "fields", "gonePosition", "unknown");
+
+  return {
+    id: r.inside(from, "id", (r, json) => r.text(json, 1, 64)),
+    type: r.inside(from, "type", (r, json) => r.text(json, 1, 64)),
+    fields: r.inside(from, "fields", (r, json) => r.list(json, 1015, readSnapshotField)),
+    gonePosition: r.inside(from, "gonePosition", (r, json) => r.whole(json, 0, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readSavedNumber = (r: JsonReader, json: Json): v1.SavedNumber => {
+  const from = r.fields(json);
+
+  r.only(from, "number", "digest", "position", "unknown");
+
+  return {
+    number: r.inside(from, "number", (r, json) => r.whole(json, 1, 9007199254740991)),
+    digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
+    position: r.inside(from, "position", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readSnapshotClient = (r: JsonReader, json: Json): v1.SnapshotClient => {
+  const from = r.fields(json);
+
+  r.only(from, "clientId", "floor", "saved", "unknown");
+
+  return {
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
+    floor: r.inside(from, "floor", (r, json) => r.whole(json, 1, 9007199254740991)),
+    saved: r.inside(from, "saved", (r, json) => r.list(json, 1000000, readSavedNumber)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readEarlierField = (r: JsonReader, json: Json): v1.EarlierField => {
+  const from = r.fields(json);
+
+  r.only(from, "objectId", "name", "value", "writer", "unknown");
+
+  return {
+    objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
+    name: r.inside(from, "name", (r, json) => r.text(json, 1, 64)),
+    value: r.maybe(from, "value", readValue),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readSnapshotRun = (r: JsonReader, json: Json): v1.SnapshotRun => {
+  const from = r.fields(json);
+
+  r.only(from, "author", "stage", "undoneAt", "hasObjects", "earlier", "unknown");
+
+  return {
+    author: r.inside(from, "author", (r, json) => r.whole(json, 1, 4294967295)),
+    stage: r.inside(from, "stage", (r, json) => r.whole(json, 1, 2147483647)),
+    undoneAt: r.inside(from, "undoneAt", (r, json) => r.whole(json, 0, 9007199254740991)),
+    hasObjects: r.inside(from, "hasObjects", (r, json) => r.flag(json)),
+    earlier: r.inside(from, "earlier", (r, json) => r.list(json, 1000000, readEarlierField)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readSnapshotPart = (r: JsonReader, json: Json): v1.SnapshotPart => {
+  const from = r.fields(json);
+
+  r.only(from, "format", "position", "number", "more", "writers", "objects", "deletedIds", "clients", "runs", "unknown");
+
+  return r.fits({
+    format: r.inside(from, "format", (r, json) => r.whole(json, 1, 4294967295)),
+    position: r.inside(from, "position", (r, json) => r.whole(json, 0, 9007199254740991)),
+    number: r.inside(from, "number", (r, json) => r.whole(json, 0, 4294967295)),
+    more: r.inside(from, "more", (r, json) => r.flag(json)),
+    writers: r.inside(from, "writers", (r, json) => r.list(json, 1000000, readAuthor)),
+    objects: r.inside(from, "objects", (r, json) => r.list(json, 1000000, readSnapshotObject)),
+    deletedIds: r.inside(from, "deletedIds", (r, json) => r.list(json, 1000000, (r, json) => r.text(json, 1, 64))),
+    clients: r.inside(from, "clients", (r, json) => r.list(json, 1000000, readSnapshotClient)),
+    runs: r.inside(from, "runs", (r, json) => r.list(json, 1000000, readSnapshotRun)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  }, v1.encodeSnapshotPart);
 };
 
 const readSaved = (r: JsonReader, json: Json): v1.Saved => {
@@ -1492,7 +1673,7 @@ const writeEdit = (value: v1.Edit): EditJson => ({
   changes: value.changes.map(writeChange),
   run: value.run,
   ...(value.request === undefined ? null : { request: writeRunRequest(value.request) }),
-  seenIn: value.seenIn,
+  countsIn: value.countsIn,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -1500,7 +1681,7 @@ const writeEditContent = (value: v1.EditContent): EditContentJson => ({
   changes: value.changes.map(writeChange),
   run: value.run,
   ...(value.request === undefined ? null : { request: writeRunRequest(value.request) }),
-  seenIn: value.seenIn,
+  countsIn: value.countsIn,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -1622,6 +1803,66 @@ const writeUndo = (value: v1.Undo): UndoJson => ({
 const writeEntries = (value: v1.Entries): EntriesJson => ({
   after: value.after,
   entries: value.entries.map(base64),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSnapshotField = (value: v1.SnapshotField): SnapshotFieldJson => ({
+  name: value.name,
+  value: writeValue(value.value),
+  writer: value.writer,
+  position: value.position,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSnapshotObject = (value: v1.SnapshotObject): SnapshotObjectJson => ({
+  id: value.id,
+  type: value.type,
+  fields: value.fields.map(writeSnapshotField),
+  gonePosition: value.gonePosition,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSavedNumber = (value: v1.SavedNumber): SavedNumberJson => ({
+  number: value.number,
+  digest: base64(value.digest),
+  position: value.position,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSnapshotClient = (value: v1.SnapshotClient): SnapshotClientJson => ({
+  clientId: value.clientId,
+  floor: value.floor,
+  saved: value.saved.map(writeSavedNumber),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEarlierField = (value: v1.EarlierField): EarlierFieldJson => ({
+  objectId: value.objectId,
+  name: value.name,
+  ...(value.value === undefined ? null : { value: writeValue(value.value) }),
+  writer: value.writer,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSnapshotRun = (value: v1.SnapshotRun): SnapshotRunJson => ({
+  author: value.author,
+  stage: value.stage,
+  undoneAt: value.undoneAt,
+  hasObjects: value.hasObjects,
+  earlier: value.earlier.map(writeEarlierField),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSnapshotPart = (value: v1.SnapshotPart): SnapshotPartJson => ({
+  format: value.format,
+  position: value.position,
+  number: value.number,
+  more: value.more,
+  writers: value.writers.map(writeAuthor),
+  objects: value.objects.map(writeSnapshotObject),
+  deletedIds: value.deletedIds,
+  clients: value.clients.map(writeSnapshotClient),
+  runs: value.runs.map(writeSnapshotRun),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -1813,6 +2054,13 @@ export const readEntryJson = (json: Json): ReadJson<v1.Entry> =>
 
 export const writeEntryJson = (value: v1.Entry): WrittenJson<EntryJson> =>
   writeJson(value, writeEntry, v1.encodeEntry);
+
+/** Takes what `JSON.parse` gave. A refusal says why and where. */
+export const readSnapshotPartJson = (json: Json): ReadJson<v1.SnapshotPart> =>
+  readJson(json, readSnapshotPart);
+
+export const writeSnapshotPartJson = (value: v1.SnapshotPart): WrittenJson<SnapshotPartJson> =>
+  writeJson(value, writeSnapshotPart, v1.encodeSnapshotPart);
 
 /** Takes what `JSON.parse` gave. A refusal says why and where. */
 export const readClientMessageJson = (json: Json): ReadJson<v1.ClientMessage> =>

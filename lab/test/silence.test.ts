@@ -1,6 +1,7 @@
-import { chromium, type WebSocketRoute } from "playwright";
+import type { WebSocketRoute } from "playwright";
 import { afterEach, expect, test } from "vite-plus/test";
 
+import { launchBrowser } from "../../tools/launch.ts";
 import { newSilence } from "../page/silence.ts";
 import { cleanUp, later, newLab } from "./lab.ts";
 
@@ -53,7 +54,7 @@ test.each(["/", "/board"])(
 
     await lab.start();
 
-    const browser = await chromium.launch();
+    const browser = await launchBrowser();
 
     later(() => browser.close());
 

@@ -121,3 +121,24 @@ button:disabled {
   height: 32px;
   padding: 0;
 }
+
+.runs {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.runs > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.kept {
+  width: 100%;
+  margin: 0;
+  padding-left: 20px;
+}

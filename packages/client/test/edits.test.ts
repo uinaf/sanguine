@@ -330,7 +330,7 @@ const endedEdits = (count: number, texts = 1, text = "x", clientId = "A"): Kept 
   ...{ person: "ann", clientId, historyId: "history", nextNumber: count + 1, edits: [] },
   unseen: Array.from({ length: count }, (_, index) => ({
     edit: {
-      ...{ clientId, number: index + 1, run: 0, seenIn: "", digest: new Uint8Array(32) },
+      ...{ clientId, number: index + 1, run: 0, countsIn: "", digest: new Uint8Array(32) },
       changes: Array.from({ length: texts }, (_each, at) => set("one", `text${at}`, text)),
     },
     how: { state: "unknown" },
@@ -473,7 +473,7 @@ test("what a closed tab never sent waits for the person", async () => {
     edits: [
       {
         edit: {
-          ...{ clientId: "O", number: 1, digest: new Uint8Array(32), run: 0, seenIn: "" },
+          ...{ clientId: "O", number: 1, digest: new Uint8Array(32), run: 0, countsIn: "" },
           changes: [set("one", "week", 7)],
         },
         state: "open",
@@ -548,7 +548,7 @@ test("what one closed tab sent waits until the edits of another one have room", 
     locks: new Set(),
   };
 
-  const plan = await openPlan(newDevice(), store);
+  const plan = await openPlan(newDevice(undefined, store), store);
   const refuse = { case: "refused", value: { reason: RefusalReason.canvasFull } } as const;
 
   greet(await plan.line(0));

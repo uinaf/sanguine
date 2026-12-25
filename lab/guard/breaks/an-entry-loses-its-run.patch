@@ -11,6 +11,6 @@ Test: lab/test/board.test.ts > the main demo gets exactly as far as its mark
        const proposal = {
 -        ...{ sender: connection.peer.sender, oldestOpenEdit, edit: kind.value },
 +        ...{ sender: { id: connection.peer.sender.id }, oldestOpenEdit, edit: kind.value },
-         seenCountsTo: countsTo(claim, kind.value.seenIn),
+         seenCountsTo: countsTo(claim, kind.value.countsIn),
        };
  
