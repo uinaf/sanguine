@@ -1,12 +1,16 @@
 import type { AnyCanvas } from "@sanguine.build/core/define";
+import type { Sender } from "@sanguine.build/proto/v1";
 
 import type { EditResult, OpenCanvas } from "./canvas.ts";
 import { type Client, type Difference, openClient, type Tab } from "./client.ts";
-import { newEdits, type Unsaved } from "./edits.ts";
+import { newEdits, type Unsaved, type WriteResult } from "./edits.ts";
 import { newNodes } from "./nodes.ts";
 import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
+import { newRunList, type Run } from "./run-list.ts";
 
-export type { Unsaved, UnsavedWork } from "./edits.ts";
+export type { Unsaved, UnsavedWork, WriteResult } from "./edits.ts";
+
+export type { Kept, Run } from "./run-list.ts";
 
 export type SaveState = {
   /** `on_this_device`: the device has it, and it goes to the server later. */
@@ -21,9 +25,17 @@ export type SaveState = {
    * Why nothing can be saved now, also when nothing waits. `loading`: there is a connection, and what
    * was saved before is still on its way. Edits are saved meanwhile. `page_too_old`: the page stopped trying, so ask the person to reload
    * it. A reload loses what the device does not have: while the state is `saving`, and each unsaved
-   * work with `isOnDevice: false`.
+   * work with `isOnDevice: false`. `too_fast`: the server has the edits and saves them later, because
+   * this person or their agents save more than everybody can follow. It comes after all others.
    */
-  readonly why: "offline" | "loading" | "paused" | "page_too_old" | "too_many_unsaved" | null;
+  readonly why:
+    | "offline"
+    | "loading"
+    | "paused"
+    | "page_too_old"
+    | "too_many_unsaved"
+    | "too_fast"
+    | null;
   /**
    * A closed tab left changes that this version cannot read. They stay on the device as they are and
    * count in nothing else here, so say it also when the state is `saved`.
@@ -44,6 +56,25 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly saveState: () => SaveState;
   /** What was not saved and needs a person. Stays the same value while nothing of it changes. */
   readonly unsaved: () => ReadonlyArray<Unsaved>;
+  /**
+   * Stops the run of an agent for good. Nothing more of it is saved once this is `saved`. What it has
+   * saved before stays.
+   */
+  readonly stop: (run: number) => Promise<WriteResult>;
+  /**
+   * Puts back every field that the run changed and nobody else changed later, and stops the run. What
+   * stayed is in `kept` of that run.
+   */
+  readonly undo: (run: number) => Promise<WriteResult>;
+  /** While it is not `yes`, `undo` refuses, because changes of a closed tab have to be saved first. */
+  readonly mayUndo: () => "yes" | "saving first" | "no connection";
+  /**
+   * Who this page is for the server, or `null` until the server has said it. Compare its `id` with
+   * `person` and `by` of a run. Stays the same value until somebody else is here.
+   */
+  readonly you: () => Sender | null;
+  /** Every run of an agent, newest first. Stays the same value until one of them changes. */
+  readonly runs: () => ReadonlyArray<Run<C>>;
   /** Forgets one of them. */
   readonly drop: (id: string) => Promise<void>;
   /**
@@ -69,9 +100,14 @@ type Shown = Pick<Client, "add" | "seen" | "history"> & {
 };
 
 type InRun<C extends AnyCanvas> = {
+  readonly number: number;
   readonly canvas: OpenCanvas<C>;
+  readonly stopped: AbortSignal;
   readonly end: (reason: "finished" | "stopped") => Promise<void>;
 };
+
+const isSameSender = (one: Sender | null, other: Sender | null): boolean =>
+  one?.id === other?.id && one?.agent?.personId === other?.agent?.personId;
 
 type Inside = { readonly edits: ReturnType<typeof newEdits>; readonly history: () => string };
 
@@ -80,7 +116,7 @@ const insides = new WeakMap<object, Inside>();
 /** Resolves when the start is saved. Rejects when it was not, and then no run began. */
 export async function startRun<C extends AnyCanvas>(
   canvas: LiveCanvas<C>,
-  { name }: { readonly name: string },
+  { name, plannedObjects = 0 }: { readonly name: string; readonly plannedObjects?: number },
 ): Promise<InRun<C>> {
   const inside = insides.get(canvas);
 
@@ -90,13 +126,47 @@ export async function startRun<C extends AnyCanvas>(
 
   const { edits, history } = inside;
   const before = history();
-  const run = await edits.request({ kind: "start", name, plannedObjects: 0 });
+  const number = await edits.request({ kind: "start", name, plannedObjects });
+
+  if (number === undefined) {
+    throw new Error("the start of a run is saved, but has no position");
+  }
+
   const runOf = before === "" ? history() : before;
+  const [stopped, edit] = [new AbortController(), edits.editIn({ run: number, runOf })];
+
+  const look = () => {
+    const state = canvas.runs().find((run) => run.number === number)?.state;
+
+    if (history() === runOf && state !== undefined && state.case !== "open") {
+      unsubscribe();
+      stopped.abort(state.case === "undone" ? "undone" : "stopped");
+    }
+  };
+
+  const unsubscribe = canvas.subscribe(look);
+
+  look();
 
   return {
-    canvas: { ...canvas, edit: edits.editIn({ run, runOf }) },
+    ...{ number, stopped: stopped.signal },
+    canvas: {
+      ...canvas,
+      edit: (changes) => {
+        if (!stopped.signal.aborted) {
+          return edit(changes);
+        }
+
+        const late = Promise.reject(new Error(`the run was ${String(stopped.signal.reason)}`));
+
+        late.catch(() => {});
+
+        return late;
+      },
+    },
     end: async (reason) => {
-      await edits.request({ kind: "end", target: run, reason, run }, runOf);
+      unsubscribe();
+      await edits.request({ kind: "end", target: number, reason, run: number }, runOf);
     },
   };
 }
@@ -119,7 +189,8 @@ function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const whyNot = now.tooOld === "page" ? "page_too_old" : "offline";
   const stopped = isWelcome ? (isPausing ? "paused" : null) : whyNot;
   const unready = stopped ?? (connection === "live" ? null : "loading");
-  const why = unready ?? (isClosedTabTooLarge === true || isFull ? "too_many_unsaved" : null);
+  const isTooMuch = isClosedTabTooLarge === true || isFull;
+  const why = unready ?? (isTooMuch ? "too_many_unsaved" : now.isSlowed ? "too_fast" : null);
   const isHeldBack = stopped !== null || (isClosedTabTooLarge === true && steps.length === 0);
   const isOnDevice = !steps.includes("keeping");
   const hasUnreadable = now.isClosedTabUnreadable === true;
@@ -144,6 +215,7 @@ export async function openOn<C extends AnyCanvas>(
 ): Promise<LiveCanvas<C>> {
   const { closedTabs, report } = tab;
   const nodes = newNodes(canvas);
+  const readRuns = newRunList(canvas);
   const loaded = Promise.withResolvers<void>();
   const listeners = new Set<{ readonly hear: (difference: Difference) => void }>();
   let opened: { client: Shown; edits: ReturnType<typeof newEdits> } | null = null;
@@ -208,10 +280,24 @@ export async function openOn<C extends AnyCanvas>(
 
   let state = readSaveState(client, edits.isFull());
 
+  let you: Sender | null = null;
+
   const live: LiveCanvas<C> = {
     ...{ canvas, id, loaded: loaded.promise },
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
+    ...{ stop: edits.stop, undo: edits.undo },
+    runs: () => readRuns(client.picture()),
+    you: () => {
+      const now = client.picture().you ?? null;
+
+      if (!isSameSender(now, you)) {
+        you = now;
+      }
+
+      return you;
+    },
+    mayUndo: () => client.picture().mayUndo ?? "yes",
     subscribe: (hear) => {
       const listener = { hear };
 

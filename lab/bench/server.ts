@@ -127,6 +127,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
           stdio: ["pipe", "inherit", "pipe", "ipc"],
           env: {
             ...process.env,
+            SANGUINE_POSTGRES: undefined,
             ...syncs.env,
             BENCH_LAST: last,
             BENCH_START: String(starts),

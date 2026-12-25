@@ -15,6 +15,7 @@ import {
   type Edit,
   type Hello,
   ReconnectReason,
+  type RunRequestKind,
   type Sender,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
@@ -28,6 +29,7 @@ import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { areOf } from "./match.ts";
 import { forgetOldRuns } from "./restored.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
+import { type Cost, type Debtor, newDebts } from "./debts.ts";
 import { newShares } from "./shares.ts";
 import { newTimes } from "./times.ts";
 import {
@@ -131,9 +133,15 @@ type Connection = {
   isFull: boolean;
   isHeld: boolean;
   line: Line | undefined;
+  debtor: Debtor | undefined;
 };
 
-type Submission = Waiting & { from: Connection; readonly name: string; readonly free: () => void };
+type Submission = Waiting & {
+  from: Connection;
+  readonly name: string;
+  readonly free: () => void;
+  readonly cost: Cost;
+};
 
 type Refusal = { readonly to: Connection; readonly value: Answer; readonly free: () => void };
 
@@ -145,6 +153,12 @@ const nothing: Decision = { released: undefined, isOwner: false };
 
 const nameForOperator = ({ clientId, number }: Pick<Edit, "clientId" | "number">): string =>
   `edit ${number} of client "${clientId}"`;
+
+const asksByHand = (
+  { sender }: Peer,
+  { request, changes }: Edit,
+  what: RunRequestKind["case"],
+): boolean => sender.agent === undefined && request?.kind.case === what && changes.length === 0;
 
 function findWrong(
   answers: ReadonlyArray<Answer>,
@@ -273,6 +287,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     stepDown();
   });
 
+  const debts = newDebts(clock, shares, (cause) => {
+    report(new Broken("the edits that wait cannot go on", { cause }));
+    stepDown();
+  });
+
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
 
   let state: RoomState = "serving";
@@ -303,6 +322,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     connection.state = "offline";
     connection.peer = nobody;
     connection.line?.close();
+    connection.debtor?.close();
     connections.delete(connection);
     forgetRefusals(connection);
     peer.close();
@@ -394,17 +414,29 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       return;
     }
 
-    for (const { proposal, free } of group) {
+    for (const [index, { proposal, free, cost }] of group.entries()) {
+      const outcome = answers[index]?.outcome;
+      const position = outcome?.case === "saved" ? outcome.value.position : 0;
+
       free();
+
+      if (outcome?.case !== "refused") {
+        cost(position > before ? (log[position - 1]?.length ?? 0) : 0);
+      }
+
       letGo(traps, proposal.edit);
     }
   }
 
-  function answerFound({ from, name, free, proposal }: Submission, outcome: AnswerOutcome): void {
+  function answerFound(
+    { from, name, free, cost, proposal }: Submission,
+    outcome: AnswerOutcome,
+  ): void {
     const { clientId, number } = proposal.edit;
     const value = { clientId, editNumber: number, outcome };
 
     letGo(traps, proposal.edit);
+    cost(0);
 
     if (outcome.case !== "saved") {
       refusals.get(name)?.free();
@@ -435,10 +467,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   function forgetWaiting(clientId: string): void {
     const others = waiting.filter(({ proposal }) => proposal.edit.clientId !== clientId);
 
-    for (const { name, proposal, free } of waiting) {
+    for (const { name, proposal, free, cost } of waiting) {
       if (proposal.edit.clientId === clientId) {
         waitingByName.delete(name);
         free();
+        cost(0);
       }
     }
 
@@ -739,7 +772,14 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     sendEntries(connection, after, log.length);
   }
 
-  function take(connection: Connection, { kind, oldestOpenEdit }: ClientMessage, bytes: number) {
+  function take(
+    connection: Connection,
+    message: ClientMessage,
+    bytes: number,
+    hasWaited = false,
+  ): void {
+    const { kind, oldestOpenEdit } = message;
+
     if (kind.case === "hello" && connection.state === "hello" && kind.value.protocol === protocol) {
       connection.state = "joining";
       admit(connection, kind.value).catch((error: unknown) => {
@@ -770,8 +810,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       const outcome = answerFromLog(traps, kind.value, log);
       const same = waitingByName.get(name);
       const isRefused = refusals.has(name) || refusalsInQuestion.has(name);
+      const isStop = asksByHand(connection.peer, kind.value, "endRun");
 
-      drags.passedBy(kind.value);
+      if (!hasWaited) {
+        drags.passedBy(kind.value);
+      }
 
       if (outcome !== undefined) {
         letGo(traps, kind.value);
@@ -787,7 +830,23 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         connection.hasDropped = true;
       } else if (outcome === undefined && connection.hasDropped) {
         drop(connection);
-      } else if (!connection.isFull) {
+      } else if (!connection.isFull || hasWaited || isStop) {
+        if (outcome === undefined && !hasWaited && !isStop) {
+          const held = connection.debtor?.hold({
+            ...{ number, bytes },
+            isUrgent: asksByHand(connection.peer, kind.value, "undoRun"),
+            goOn: () => {
+              take(connection, message, bytes, true);
+            },
+          });
+
+          connection.isFull = held === "full";
+
+          if (held !== "goes on") {
+            return;
+          }
+        }
+
         const size = outcome === undefined ? bytes : 0;
         const free = shares.take(clientId, size + backlog.eachBytes);
 
@@ -802,6 +861,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
             from: connection,
             name,
             free,
+            cost: (isStop ? undefined : connection.debtor?.charge(bytes)) ?? (() => {}),
           };
 
           waiting.push(next);
@@ -836,6 +896,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         isFull: false,
         isHeld: false,
         line: undefined,
+        debtor: undefined,
       };
 
       if (state === "stepped down") {
@@ -865,6 +926,13 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       );
 
       connection.line = line;
+      connection.debtor = debts.open(
+        peer.sender,
+        () => connection.client,
+        (editNumber) => {
+          send(connection, { case: "later", value: { editNumber } });
+        },
+      );
 
       return {
         receive: (bytes) => {

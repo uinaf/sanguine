@@ -14,6 +14,8 @@ import {
   reacts,
   waits,
   type World,
+  settle,
+  type Tab,
 } from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
@@ -298,9 +300,14 @@ test("many large edits at once reach the core in groups of at most 8 MiB", async
   });
 
   const ann = await joined(here, "A");
+  const others: Array<Tab> = [];
   const first = Promise.withResolvers<undefined>();
   const text = "t".repeat(65_536);
   const large = Array.from({ length: 15 }, (_, index) => set("none", `f${index}`, text));
+
+  for (const name of "BCDEFGHIJKLMNOP") {
+    others.push(await joined(here, name, { author: `person-${name}` }));
+  }
 
   here.answer(async (batch, really) => {
     await first.promise;
@@ -309,12 +316,16 @@ test("many large edits at once reach the core in groups of at most 8 MiB", async
   });
   ann.edit(card);
 
-  for (let number = 2; number <= 16; number += 1) {
-    ann.edit(edit(`A${number}/x`, "ann", large));
+  for (const [index, name] of Array.from("BCDEFGHIJKLMNOP").entries()) {
+    others[index]?.edit(edit(`${name}1/x`, `person-${name}`, large));
   }
 
+  await settle();
   first.resolve(undefined);
-  await hears(ann, "A16 refused objectMissing");
+
+  for (const [index, name] of Array.from("BCDEFGHIJKLMNOP").entries()) {
+    await becomes(() => others[index]?.heard.includes(`${name}1 refused objectMissing`), true);
+  }
 
   const largest = Math.max(...groups) / 1024 ** 2;
 
