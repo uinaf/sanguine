@@ -154,13 +154,13 @@ test("no edit is lost or refused because a pass ended", async () => {
   await settle();
   await page.after(patience.longestPauseMs);
   await page.fails(2);
-  expect(page.canvas.unsaved(), "nothing has ended").toEqual([]);
 
   const later = page.canvas.edit(Task.update(page.first, { week: 5 }));
 
   await sees(page.canvas.saveState, {
     ...{ state: "on_this_device", waiting: 2, why: "no_pass", hasUnreadable: false },
   });
+  expect(page.canvas.unsaved(), "nothing has ended").toEqual([]);
   await page.after(asking.firstPauseMs);
   await page.gives(3, passFor("second"));
 
