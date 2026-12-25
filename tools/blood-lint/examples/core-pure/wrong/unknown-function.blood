@@ -1,3 +1,0 @@
-namespace example
-
-fn sample() -> u64 { elsewhere.sample() }

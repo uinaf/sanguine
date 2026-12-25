@@ -208,7 +208,9 @@ function workOf({ changes, run, request }: Edit): Work {
   const acting = run === 0 ? {} : { run };
 
   if (request?.kind.case === "startRun") {
-    return { kind: "start", ...request.kind.value };
+    const { name, plannedObjects } = request.kind.value;
+
+    return { kind: "start", name, plannedObjects };
   }
 
   if (request?.kind.case === "endRun") {
