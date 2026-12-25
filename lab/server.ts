@@ -14,6 +14,7 @@ import { openAgent } from "./agent.ts";
 import { person, planner } from "./authors.ts";
 import { agentPauseMs, agentWaitMs } from "./budget.ts";
 import { bundlePages } from "./bundle.ts";
+import { openPostgresStorage } from "./postgres.ts";
 import { openStorage } from "./storage.ts";
 
 const host = "127.0.0.1";
@@ -37,7 +38,15 @@ function setting(name: string): string {
 const checkout = setting("SANGUINE_CHECKOUT");
 const port = Number(setting("SANGUINE_PORT"));
 const newId = () => randomUUID();
-const storage = openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId);
+const postgres = process.env["SANGUINE_POSTGRES"];
+
+const storage =
+  postgres === undefined
+    ? openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId)
+    : await openPostgresStorage(postgres, newId, (problem) => {
+        console.error(problem);
+      });
+
 const core = await readFile(join(import.meta.dirname, "../blood/dist/core.wasm"));
 const module = await WebAssembly.compile(core);
 const files = await bundlePages();
