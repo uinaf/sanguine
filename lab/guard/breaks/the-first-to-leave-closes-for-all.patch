@@ -1,0 +1,19 @@
+Break: The first part that leaves closes the canvas of the others
+Promise: a-page-follows-its-canvas
+Rule: #54
+Test: packages/react/test/react.test.ts > two parts of a page share one open canvas, and the last one closes it
+Expected: assertion 4, [1]: (nothing)
+Got: "closed 0",
+
+diff --git a/packages/react/src/share.ts b/packages/react/src/share.ts
+--- a/packages/react/src/share.ts
++++ b/packages/react/src/share.ts
+@@ -64,7 +64,7 @@ export function newShare<T extends AsyncDisposable>(): Share<T> {
+         hasLeft = true;
+         shared.users -= 1;
+ 
+-        if (shared.users > 0) {
++        if (shared.users > 1) {
+           return Promise.resolve();
+         }
+ 

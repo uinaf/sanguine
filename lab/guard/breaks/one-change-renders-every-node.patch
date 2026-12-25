@@ -1,0 +1,19 @@
+Break: A change of one node renders all others too
+Promise: a-page-follows-its-canvas
+Rule: #54
+Test: packages/react/test/react.test.ts > a change renders only the node that changed
+Expected: assertion 3, [0]: (nothing)
+Got: "a",
+
+diff --git a/packages/react/src/shown.ts b/packages/react/src/shown.ts
+--- a/packages/react/src/shown.ts
++++ b/packages/react/src/shown.ts
+@@ -122,7 +122,7 @@ const Frame = memo(function Frame({ node, View }: FrameProps): ReactNode {
+     { style: { position: "absolute", left, top, width, height } },
+     createElement(View, { node }),
+   );
+-});
++}, () => false);
+ 
+ type OfTypeProps = { readonly type: AnyNode; readonly view: unknown };
+ 

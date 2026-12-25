@@ -5,29 +5,35 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { looseObject, number, object, parse, string } from "valibot";
+import { looseObject, number, object, optional, parse, record, string } from "valibot";
 
 import { root } from "../../built.ts";
 import { CouldNotRun } from "../../exit.ts";
 import type { Packed } from "./pack.ts";
 import { run } from "./run.ts";
 
-type Entry = { manifest: { name: string; version: string }; body: Buffer };
+type Entry = {
+  manifest: { name: string; version: string; dependencies?: Record<string, string> };
+  body: Buffer;
+};
 
 export type Registry = {
   url: string;
   close: () => void;
 };
 
-const Installed = looseObject({ name: string(), version: string() });
+const Installed = looseObject({
+  name: string(),
+  version: string(),
+  dependencies: optional(record(string(), string()), {}),
+});
 
-async function takeInstalled(owner: string, name: string): Promise<Entry> {
+async function takeInstalled(modules: string, name: string): Promise<Array<Entry>> {
+  const from = await realpath(join(modules, name));
   const stage = await mkdtemp(join(tmpdir(), "sanguine-installed-"));
 
   try {
-    await cp(await realpath(join(root, owner, "node_modules", name)), join(stage, "package"), {
-      recursive: true,
-    });
+    await cp(from, join(stage, "package"), { recursive: true });
 
     const { code, problems } = await run(
       "sh",
@@ -39,13 +45,18 @@ async function takeInstalled(owner: string, name: string): Promise<Entry> {
       throw new CouldNotRun(`cannot pack ${name}: ${problems}`);
     }
 
-    return {
-      manifest: parse(
-        Installed,
-        JSON.parse(await readFile(join(stage, "package/package.json"), "utf8")),
-      ),
-      body: await readFile(join(stage, "it.tgz")),
-    };
+    const manifest = parse(
+      Installed,
+      JSON.parse(await readFile(join(stage, "package/package.json"), "utf8")),
+    );
+
+    const beside = join(from, ...name.split("/").map(() => ".."));
+    const needed = Object.keys(manifest.dependencies);
+
+    return [
+      { manifest, body: await readFile(join(stage, "it.tgz")) },
+      ...(await Promise.all(needed.map((each) => takeInstalled(beside, each)))).flat(),
+    ];
   } finally {
     await rm(stage, { recursive: true, force: true });
   }
@@ -62,7 +73,7 @@ export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Regis
     packed.flatMap(({ folder, manifest }) =>
       Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })
         .filter((name) => !own.has(name))
-        .map((name) => [name, folder]),
+        .map((name) => [name, join(root, folder, "node_modules")]),
     ),
   );
 
@@ -71,7 +82,9 @@ export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Regis
       ...(await Promise.all(
         packed.map(async ({ manifest, tarball }) => ({ manifest, body: await readFile(tarball) })),
       )),
-      ...(await Promise.all([...others].map(([name, owner]) => takeInstalled(owner, name)))),
+      ...(
+        await Promise.all([...others].map(([name, modules]) => takeInstalled(modules, name)))
+      ).flat(),
     ],
     ({ manifest }: Entry) => manifest.name,
   );

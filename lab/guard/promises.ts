@@ -339,6 +339,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "a-page-follows-its-canvas",
+    promise:
+      "A page in React renders only what changed, shares one open canvas, and says why it has none",
+    planned: [],
+  },
+  {
     id: "effect-is-optional",
     promise: "Nobody gets Effect without asking for it",
     isPlanned: true,
