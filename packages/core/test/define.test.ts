@@ -182,6 +182,15 @@ describe("a move", () => {
     expect(saved(Task.move(task, { x: 1, width: undefined }))).toEqual([whole("x", 64)]);
   });
 
+  test("refuses a name that it does not know, and moves nothing", () => {
+    const to = { x: 80, wisth: 240 };
+
+    expect(write(Task.move(task, to))).toEqual({
+      ...{ tag: "invalid", field: "wisth" },
+      message: "A move of task has no wisth. It takes x, y, width, height.",
+    });
+  });
+
   test("goes into one edit with a changed field", () => {
     expect(write(Task.move(task, { x: 1 }), Task.update(task, { week: 4 }))).toMatchObject({
       ...{ tag: "changes", ids: ["node-1", "node-1"] },

@@ -202,6 +202,14 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
       }));
     case "move": {
       const named = withoutUndefined(change.to);
+      const unknown = Object.keys(named).find((name) => !isPlaceName(name));
+
+      if (unknown !== undefined) {
+        throw new Invalid(
+          unknown,
+          `A move of ${type.name} has no ${unknown}. It takes ${placeNames.join(", ")}.`,
+        );
+      }
 
       return writePlace(type, change.to)
         .filter(({ name }) => Object.hasOwn(named, name))
