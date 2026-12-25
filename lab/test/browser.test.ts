@@ -114,6 +114,15 @@ test(
       const ann = await opensTab("ann");
 
       await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await hasCard(lab);
+
+      const unlock = lockFile(lab);
+
+      await ann.drags(0, 0);
+      await ann.staysOpen();
+      await ann.sees({ card: "80 80", status: "Saving" });
+      unlock();
+      await ann.sees({ card: "80 80", status: "Saved" });
 
       const allow = refuseEdits(lab);
 
@@ -127,7 +136,7 @@ test(
       await ann.sees({ card: "80 80", status: "Nothing to save", question: "" });
       await ann.drags(0, 0);
       await ann.sees({ card: "80 80", status: "Saved" });
-      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80"]);
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80", "80 80"]);
     }),
 );
 
