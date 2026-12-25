@@ -1,9 +1,9 @@
 Break: The codec keeps too little room for a text, so a long one loses its end
 Promise: saved-stays-saved
-Rule: S1
+Rule: #23
 Test: tools/schema/test/texts.test.ts > texts with U+6f22 have the bytes that another library writes
 Expected: assertion 1, []
-Got: ?
+Got: [ "plain, 5000", ]
 
 diff --git a/proto/ts/wire.ts b/proto/ts/wire.ts
 --- a/proto/ts/wire.ts
