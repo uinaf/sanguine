@@ -5,7 +5,7 @@ import type { Budget, Client, Person, Rules, Server, ServerName, State } from ".
 type Steps = ReadonlyArray<Step<State>>;
 
 export const stepsOf = (rules: Rules, state: State): Steps => [
-  ...claimSteps(state),
+  ...claimSteps(rules, state),
   ...rules.servers.flatMap((name) => [
     ...serverSteps(rules, state, name),
     ...people.flatMap((person) => personSteps(rules, state, name, person)),
@@ -35,7 +35,7 @@ const leave = (state: State, name: ServerName, server: Server): State =>
     withServer(state, name, server),
   );
 
-const claimSteps = (state: State): Steps => {
+const claimSteps = (rules: Rules, state: State): Steps => {
   const { claim, servers, left } = state;
 
   if (claim.owner === null || claim.age === "over") {
@@ -43,7 +43,10 @@ const claimSteps = (state: State): Steps => {
   }
 
   const { owner, age } = claim;
-  const isRenewed = servers[owner] === "owner";
+
+  const isRenewed =
+    servers[owner] === "owner" &&
+    (!claim.isForStop || rules.has("the timer extends a claim for a Stop"));
 
   if (isRenewed && age !== "renewed") {
     return [

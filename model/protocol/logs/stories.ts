@@ -84,6 +84,23 @@ export const logsStories: SavedStories = {
       'the journal gets page 2.2.0 (save of Ann). Ann hears "saved"',
     ],
   },
+  "what was removed before a restore goes on after it": {
+    promise: "what was removed or stopped before a restore saves after it",
+    story: [
+      "the removal of Ann reaches A",
+      "A decides the removal",
+      "a copy of the database stays behind",
+      "the journal gets canvas 1.1.0 (removal). The removal returns",
+      "A crashes",
+      "somebody restores the older copy",
+      "A claims",
+      "A reads the canvas",
+      "A reads the page",
+      "a new save of Ann with what she had before the restore reaches A",
+      "A decides the save of Ann",
+      'the journal gets page 2.2.0 (save of Ann). Ann hears "saved"',
+    ],
+  },
   "the door stays open": {
     promise: "a save of a removed person is stored",
     story: [

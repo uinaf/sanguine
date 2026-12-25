@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 01eda7f..5aab523 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -772,7 +772,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -799,7 +799,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      return connection.state === "live" &&
        next === undefined &&
