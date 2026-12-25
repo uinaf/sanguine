@@ -1095,7 +1095,11 @@ export async function openClient(
   }
 
   async function dial(): Promise<void> {
-    if (tooOld === "page" || connection !== undefined) {
+    if (tooOld === "page") {
+      return;
+    }
+
+    if (connection !== undefined) {
       return;
     }
 
