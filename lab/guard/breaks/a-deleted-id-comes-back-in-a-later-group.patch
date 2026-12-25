@@ -13,7 +13,7 @@ diff --git a/blood/core/document.blood b/blood/core/document.blood
  pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: str, change: schema.v1.Create) fails { Refusal } {
      let id = change.object_id.clone()
 -    if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
-+    if d.document.deleted.contains(id) || top.deleted.contains(id) { fail refusal(.ObjectDeleted) }
++    if d.layer.deleted.contains(id) || top.deleted.contains(id) { fail refusal(.ObjectDeleted) }
      if d.has(base, top, id) { fail refusal(.ObjectExists) }
      let fields: Vec<WrittenField> = []
      for field in change.fields {
