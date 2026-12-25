@@ -10,7 +10,7 @@ Got: "objects": {}, "removed": [],
 @@ -125,8 +125,6 @@ priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails {
      let Group { proposals: _, answers, entries } = c.close(head)?
      let after = c.confirmed.head
-     let layer = std.mem.replace(mut c.layer, core.state.State.new(head))
+     let layer = std.mem.replace(mut c.layer, core.state.Layer.new(head))
 -    c.listed.add(layer.document)
 -    c.listed.keep_limit()
      c.confirm(move layer)

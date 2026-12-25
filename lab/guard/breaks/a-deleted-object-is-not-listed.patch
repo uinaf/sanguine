@@ -8,7 +8,7 @@ Got: "removed": [],
 --- a/blood/core/changes.blood
 +++ b/blood/core/changes.blood
 @@ -22,7 +22,6 @@ pub fn Listed.new() -> Listed { Listed { number: 0, ids: std.BTreeSet.new() } }
- pub fn Listed.add(mut listed: Listed, layer: core.document.Document) {
+ pub fn Listed.add(mut listed: Listed, layer: core.document.Layer) {
      if listed.number == 0 { return }
      layer.objects.for_each(|id: str, _object: core.document.Object| { let _ = listed.ids.insert(id.clone()) })
 -    layer.deleted.for_each(|id: str| { let _ = listed.ids.insert(id.clone()) })
