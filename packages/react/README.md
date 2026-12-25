@@ -42,6 +42,7 @@ const App = () => (
 
 - **The children come once everything that was saved is there.** So an empty list means an empty canvas, if `useLeftOut()` is 0.
 - **Two `LiveCanvas` of the same canvas share one open canvas.** It closes when the last one leaves the page. Whoever shows it again goes on with the unsent work.
+- **`getPass` brings a signed pass** to a server that checks people. [The client](../client/README.md#people-who-sign-in) says what it has to do. The canvas keeps the function that it opened with.
 - **Define the canvas outside of a component.** With a new definition, `LiveCanvas` closes the canvas and opens it again.
 - **A change renders only the nodes that changed.** `useNodes` renders its own component again when one of its nodes changed.
 

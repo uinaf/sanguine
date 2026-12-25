@@ -1433,7 +1433,11 @@ export async function openClient(
   }
 
   async function dial(fresh?: Grant): Promise<void> {
-    if (tooOld === "page" || stopped.signal.aborted) {
+    if (tooOld === "page") {
+      return;
+    }
+
+    if (connection !== undefined) {
       return;
     }
 
@@ -1442,10 +1446,6 @@ export async function openClient(
     if (passes !== undefined && grant === undefined) {
       void waitForPass(passes);
 
-      return;
-    }
-
-    if (connection !== undefined) {
       return;
     }
 

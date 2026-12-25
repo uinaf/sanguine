@@ -174,6 +174,24 @@ test("no edit is lost or refused because a pass ended", async () => {
   expect([(await answered).status, (await later).status]).toEqual(["saved", "saved"]);
 });
 
+test("passes that end one after the other cost no pause", async () => {
+  const page = await liveSigned();
+
+  for (const round of [1, 2, 3]) {
+    const server = await page.line(round - 1);
+
+    server.tell(passNeeded);
+    await settle();
+    expect(page.canvas.saveState().why, `after pass ${round}`).toBe("offline");
+    await page.after(patience.longestPauseMs);
+    await page.gives(round + 1, passFor(`pass ${round + 1}`));
+    (await page.line(round)).tell(welcome(1));
+    await sees(() => page.canvas.saveState().why, null);
+  }
+
+  expect(page.reports).toEqual([]);
+});
+
 test("a new pass goes out on the open connection, also when the backend was away", async () => {
   const page = await liveSigned();
 

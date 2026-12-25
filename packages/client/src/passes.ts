@@ -203,7 +203,9 @@ export function openPasses({ getPass, turns, clock, random, report }: Options): 
         fail(error);
       }
     } finally {
-      end();
+      void (state === "away" ? clock.sleep(asking.tellMs, stopped.signal) : Promise.resolve()).then(
+        end,
+      );
     }
   }
 
