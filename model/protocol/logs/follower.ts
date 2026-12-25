@@ -26,7 +26,8 @@ const follows = (
   name: string,
 ): Steps => {
   const { follower } = state;
-  const checks = rules.has("a read checks the history");
+  const isChecked = follower.position === 0 || rules.has("every part of a read is checked");
+  const checks = isChecked && rules.has("a read checks the history");
   const isRestored = checks && !follower.hasChecked && copy.history !== follower.history;
 
   if (isRestored) {

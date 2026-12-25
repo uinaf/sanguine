@@ -61,65 +61,96 @@ const claims = (state: State, name: ServerName): Steps => {
 };
 
 const reads = (rules: Rules, state: State, name: ServerName, server: UpServer): Steps => {
-  const { oldCopy } = state.story;
+  const { oldCopy, left } = state.story;
   const log: LogName = server.phase === "reads canvas" ? "canvas" : "page";
+  const step = `${name} reads the ${log}`;
+  const newest = verdictOn(rules, server, log, state.journal);
+  const steps: Array<Steps[number]> = [];
 
-  return [
-    { name: `${name} reads the ${log}`, next: readFrom(rules, state, name, server, state.journal) },
-    ...(rules.oldReads === "owners" && oldCopy && !isTooOld(rules, server, log, oldCopy)
-      ? [
-          {
-            name: `${name} reads the ${log} from an older copy`,
-            next: readFrom(rules, state, name, server, oldCopy),
-          },
-        ]
-      : []),
-  ];
+  if (newest !== "reads again") {
+    steps.push({ name: step, next: follow(state, name, server, state.journal, newest) });
+  }
+
+  if (rules.oldReads !== "owners" || !oldCopy) {
+    return steps;
+  }
+
+  const verdict = verdictOn(rules, server, log, oldCopy);
+  const isPaid = verdict === "steps down" && oldCopy.history !== server.history;
+
+  if (verdict !== "reads again" && !(isPaid && left.giveUp === 0)) {
+    steps.push({
+      name: `${step} from an older copy`,
+      next: follow(isPaid ? spend(state, "giveUp") : state, name, server, oldCopy, verdict),
+    });
+  }
+
+  return steps;
 };
 
-const isTooOld = (
+type Verdict = "reads again" | "steps down" | "takes it" | "takes it as the end";
+
+const verdictOn = (
   rules: Rules,
   { history, fence, head, known }: UpServer,
   log: LogName,
   copy: Copy,
-): boolean => {
-  if (copy.history !== history) {
-    return rules.has("a read checks the history");
+): Verdict => {
+  const after = known[log].length;
+
+  const isEnd =
+    after + 1 >= copy.logs[log].length || !rules.has("a server reads on until the head");
+
+  const taken = isEnd ? "takes it as the end" : "takes it";
+  const isRestored = copy.history !== history;
+
+  if (
+    (after > 0 && !rules.has("every part of a read is checked")) ||
+    (isRestored && !rules.has("a read checks the history"))
+  ) {
+    return taken;
   }
 
-  const least = log === "canvas" ? head : known.page.length;
+  if (isRestored && rules.has("a read checks the history before the fence")) {
+    return "steps down";
+  }
 
-  return (
-    (rules.has("an owner reads again when a read has a lower fence") && copy.fence < fence) ||
-    (rules.has("an owner reads again when a read has a lower head") &&
-      copy.logs[log].length < least)
-  );
+  if (copy.fence < fence && rules.has("an owner reads again when a read has a lower fence")) {
+    return "reads again";
+  }
+
+  if (
+    isRestored ||
+    (copy.fence > fence && rules.has("an owner steps down when a read has a higher fence"))
+  ) {
+    return "steps down";
+  }
+
+  const least = log === "canvas" ? head : after;
+
+  return copy.logs[log].length < least &&
+    rules.has("an owner reads again when a read has a lower head")
+    ? "reads again"
+    : taken;
 };
 
-const readFrom = (
-  rules: Rules,
+const follow = (
   state: State,
   name: ServerName,
   server: UpServer,
   copy: Copy,
+  verdict: Exclude<Verdict, "reads again">,
 ): State => {
-  const isRestored = copy.history !== server.history;
-
-  const isOvertaken =
-    copy.fence > server.fence && rules.has("an owner steps down when a read has a higher fence");
-
-  if (isRestored ? rules.has("a read checks the history") : isOvertaken) {
+  if (verdict === "steps down") {
     return stepDown(state, name);
   }
 
   const log: LogName = server.phase === "reads canvas" ? "canvas" : "page";
   const after = server.known[log].length;
   const known = [...server.known[log], ...copy.logs[log].slice(after, after + 1)];
-  const isWhole = known.length >= copy.logs[log].length;
-
   const next: UpServer = { ...server, known: { ...server.known, [log]: known } };
 
-  if (!isWhole) {
+  if (verdict === "takes it") {
     return withServer(state, name, next);
   }
 

@@ -29,6 +29,8 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - A removal closes the door, waits for the open batch of the person in every log, and only then is it decided. A server that loses its claim drops what it decided, and never sends it with a new fence.
 - `commit` checks the history and the fence of the canvas for each log, under the lock.
 - **An owner needs the fence of a read, and not only its head.** `claim` names the head of the canvas, so a server can see that the canvas comes from an older copy. It knows no head of an artifact. In the case "an owner looks only at the head", it takes an artifact without the save of Ann, and tells Ann "not saved" although the save is stored. A lower fence is an older copy, so the server reads again. A higher one is a lost claim, so it steps down.
+- A read checks the history before the fence. After a restore the fence can be lower for good, and an owner that looks at the fence first reads again for ever.
+- A long log comes in parts. Each part is checked like the first one, and the server reads on until the head. Otherwise it takes a part of the log for the whole, and says "not saved" about a stored save.
 - A follower that gets a lower head than its own position keeps the position and reads again. Going back makes it hear an entry twice.
 - Only the newest copy can say that a canvas was restored. An older one names the old history.
 
