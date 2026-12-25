@@ -1,10 +1,16 @@
-import { ask, type Core, StateCopy } from "@sanguine.build/core";
+import {
+  ask,
+  type Core,
+  savedEditIn,
+  StateCopy,
+  withWriters,
+  type WrittenObject,
+} from "@sanguine.build/core";
 import {
   type Answer,
-  type CanvasObject,
+  type Author,
   type Change,
   type ClientMessageKind,
-  decodeEntry,
   type Edit,
   encodeClientMessage,
   encodeEditContent,
@@ -16,7 +22,9 @@ import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto
 import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 
-const protocol = 1;
+export type { WrittenObject } from "@sanguine.build/core";
+
+const protocol = 2;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -98,7 +106,7 @@ export type Picture = {
   connection: "offline" | "hello" | "live";
   /** The core stopped, and a new one did not open several times. The objects can be old. */
   isStuck: boolean;
-  objects: ReadonlyArray<CanvasObject>;
+  objects: ReadonlyArray<WrittenObject>;
   /** Everything that the person may still have to know about. */
   list: ReadonlyArray<Item>;
 };
@@ -154,8 +162,8 @@ const itemOf = ({ edit, state }: OpenEdit): Item => ({
     : { state: "waiting", step: state === "open" ? "kept" : "sent" }),
 });
 
-function readShown(core: Core): Array<CanvasObject> {
-  const found: Array<CanvasObject> = [];
+function readShown(core: Core): Array<WrittenObject> {
+  const found: Array<WrittenObject> = [];
 
   for (let page = 0; ; page += 1) {
     const output = ask(core, { case: "read", value: { copy: StateCopy.shown, page } });
@@ -164,7 +172,7 @@ function readShown(core: Core): Array<CanvasObject> {
       throw new Broken(`the core does not show its objects: ${output.case}`);
     }
 
-    found.push(...output.value.objects);
+    found.push(...withWriters(output.value));
 
     if (!output.value.more) {
       return found;
@@ -180,7 +188,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
   let shown: Copy = { core: await openCore(), position: 0 };
   let next: NextCopy | undefined;
-  let author = "";
+  let author: Author | undefined;
   let clientId = kept?.clientId ?? "";
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
@@ -195,7 +203,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let failedCores = 0;
   let lastKey = 0;
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
-  let objects: ReadonlyArray<CanvasObject> = [];
+  let objects: ReadonlyArray<WrittenObject> = [];
   let connection: Connection | undefined;
   let turns: Promise<void> = Promise.resolve();
 
@@ -284,7 +292,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   const oldestOpenEdit = (): number =>
     onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
-  function preview(core: Core, list: ReadonlyArray<OpenEdit>): void {
+  function preview(core: Core, by: Author, list: ReadonlyArray<OpenEdit>): void {
     const onTop = new Map(
       [...landed.filter(({ position }) => position > shown.position), ...list].map(({ edit }) => [
         edit.number,
@@ -295,7 +303,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
 
     const proposals = inOrder.map((edit) => ({
-      author: { id: author },
+      author: by,
       oldestOpenEdit: 1,
       edit,
     }));
@@ -316,8 +324,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     landed = landed.filter(({ position }) => position > shown.position);
 
     try {
-      if (author !== "") {
-        preview(shown.core, recorded.edits);
+      if (author !== undefined) {
+        preview(shown.core, author, recorded.edits);
       }
 
       objects = readShown(shown.core);
@@ -467,7 +475,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
 
     ({ clientId, historyId } = value);
-    author = value.you.id;
+    author = value.you;
     now.state = "live";
     now.newest = value.position;
     void catchUp(now);
@@ -503,11 +511,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
 
     for (const [index, bytes] of entries.entries()) {
-      const entry = decodeEntry(bytes);
+      const entry = savedEditIn(bytes);
       const position = after + index + 1;
 
-      if (entry.ok) {
-        const { clientId: writer, editNumber: number, digest: stored } = entry.value;
+      if (entry !== undefined) {
+        const { clientId: writer, number, digest: stored } = entry;
 
         const ended = unseen.find(
           ({ edit }) =>
@@ -520,9 +528,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
         }
       }
 
-      if (entry.ok && entry.value.clientId === clientId) {
-        const { editNumber, digest: stored } = entry.value;
-        const mine = edits.find(({ edit }) => edit.number === editNumber);
+      if (entry?.clientId === clientId) {
+        const { number, digest: stored } = entry;
+        const mine = edits.find(({ edit }) => edit.number === number);
 
         if (mine !== undefined && isSame(mine.edit.digest, stored)) {
           end(mine, { state: "saved", position });
@@ -566,11 +574,16 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     show();
   }
 
-  async function add(newest: OpenEdit, item: Item, replaces: string | undefined): Promise<void> {
+  async function add(
+    by: Author,
+    newest: OpenEdit,
+    item: Item,
+    replaces: string | undefined,
+  ): Promise<void> {
     const before = { edits, unseen, saved };
 
     try {
-      preview(shown.core, [...edits, newest]);
+      preview(shown.core, by, [...edits, newest]);
     } catch (error) {
       if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
         startOver(error);
@@ -799,7 +812,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function take(item: Item, replaces: string | undefined): Promise<number> {
-    if (author === "") {
+    const by = author;
+
+    if (by === undefined) {
       throw new Broken("the canvas has not loaded yet");
     }
 
@@ -813,7 +828,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     const number = nextNumber;
     const edit = { clientId, number, digest: await digest(content.bytes), changes };
 
-    await add({ edit, state: "open" }, item, replaces);
+    await add(by, { edit, state: "open" }, item, replaces);
     await sendNew(number);
 
     return number;

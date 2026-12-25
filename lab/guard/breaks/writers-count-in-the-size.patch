@@ -2,8 +2,8 @@ Break: Each writer of a deleted object counts for the size of the entry
 Promise: wrong-edits-change-nothing
 Rule: SPEC 6
 Test: packages/core/test/writers.test.ts > an entry names 4,001 writers with the longest ids, and none of them counts for its size
-Expected: todo writers-count-in-the-size
-Got: todo
+Expected: assertion 3, toStore
+Got: released
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood

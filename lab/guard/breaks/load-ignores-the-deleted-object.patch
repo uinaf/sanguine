@@ -1,7 +1,7 @@
 Break: `load` does not compare a deleted object
 Promise: bad-log-is-refused
 Rule: E13, SPEC 6
-Test: packages/core/test/copies.test.ts > an entry with a deleted object without a field does not fit, and nothing before it stays
+Test: packages/core/test/copies.test.ts > an entry with a deleted object with another value does not fit, and nothing before it stays
 Expected: assertion 2, fault badEntry
 Got: nothing
 

@@ -10,6 +10,7 @@ import { instance, object, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
 
+import { withEdit } from "../../../packages/core/test/words.ts";
 import { known } from "../../sim/src/fixed.ts";
 import { inWords, toToken } from "../../sim/src/story.ts";
 import { thisCheckout } from "../../../tools/checkout.ts";
@@ -79,7 +80,12 @@ test("a saved edit that the file lost or changed raises the alarm", { timeout: l
     );
 
     const entry = decodeEntry(stored);
-    const other = entry.ok ? encodeEntry({ ...entry.value, digest: new Uint8Array(32) }) : entry;
+
+    if (!entry.ok) {
+      throw new Error("nobody can read the entry of the file");
+    }
+
+    const other = encodeEntry(withEdit(entry.value, { digest: new Uint8Array(32) }));
 
     if (!other.ok) {
       throw new Error("nobody can damage the entry of the file");

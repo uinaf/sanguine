@@ -382,7 +382,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     };
 
     const peer: Peer = {
-      author,
+      author: { id: author },
       send: (bytes) => {
         if (states.server === "open" && line.server.isAlive) {
           watch.left({ ...{ tab, client, bytes }, line: name, server: line.server.name });

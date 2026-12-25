@@ -1,18 +1,17 @@
 import { createHash } from "node:crypto";
 
-import type { Item, Kept, Problem } from "@sanguine.build/client";
+import type { Item, Kept, Problem, WrittenObject } from "@sanguine.build/client";
 import type { PagePicture } from "@sanguine.build/client/page";
 import {
   type AnswerOutcome,
-  type CanvasObject,
   type Change,
   encodeClientMessage,
   encodeEditContent,
   encodeEntry,
   encodeServerMessage,
-  type Entry,
   type Hello,
   RefusalReason,
+  type SavedEdit,
   type ServerMessageKind,
   type StoredChange,
 } from "@sanguine.build/proto/v1";
@@ -37,7 +36,7 @@ const claim = { history: "history", fence: 1, head: 0 };
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
-const card = (name: string, mark: string, writer = Ann): CanvasObject => ({
+const card = (name: string, mark: string, writer = Ann): WrittenObject => ({
   ...{ id: name, type: "card" },
   fields: ["mark", "place"].map((field) => ({ name: field, value: text(mark), writer })),
 });
@@ -62,11 +61,20 @@ const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
 function storedAs(
   changes: ReadonlyArray<Change>,
   writer: typeof Ann,
-  before: CanvasObject | undefined,
-): Array<StoredChange> {
+  before: WrittenObject | undefined,
+): { changes: Array<StoredChange>; writers: Array<typeof Ann> } {
+  const writers = [writer];
   let fields = before?.fields ?? [];
 
-  return changes.map(({ kind }): StoredChange => {
+  const placeOf = ({ id }: typeof Ann): number => {
+    if (writers.every((each) => each.id !== id)) {
+      writers.push({ id });
+    }
+
+    return writers.findIndex((each) => each.id === id) + 1;
+  };
+
+  const stored = changes.map(({ kind }): StoredChange => {
     switch (kind.case) {
       case "create":
         return { kind: { case: "created", value: kind.value } };
@@ -79,13 +87,20 @@ function storedAs(
         return {
           kind: {
             case: "fieldSet",
-            value: { ...kind.value, replaced: old?.value ?? text(""), replacedWriter: old?.writer },
+            value: {
+              ...kind.value,
+              replaced: old?.value ?? text(""),
+              replacedWriter: old === undefined ? 0 : placeOf(old.writer),
+            },
           },
         };
       }
 
       case "delete": {
-        const object = { ...card(kind.value.objectId, ""), fields };
+        const object = {
+          ...{ id: kind.value.objectId, type: "card" },
+          fields: fields.map((field) => ({ ...field, writer: placeOf(field.writer) })),
+        };
 
         return { kind: { case: "deleted", value: { object } } };
       }
@@ -94,23 +109,23 @@ function storedAs(
         throw new Error("a change of an unknown kind");
     }
   });
+
+  return { changes: stored, writers };
 }
+
+type Other = Partial<SavedEdit> & { author?: typeof Ann; before?: WrittenObject; savedAt?: number };
 
 function entryOf(
   number: number,
   act: Act,
-  { before, author = Ann, ...other }: Partial<Entry> & { before?: CanvasObject } = {},
+  { before, author = Ann, savedAt = 2, ...other }: Other = {},
   on = 1,
 ): Uint8Array {
-  const changes = changesOf(act, on, number);
+  const asked = changesOf(act, on, number);
+  const { changes, writers } = storedAs(asked, author, before);
+  const edit = { clientId: "id", number, digest: digestOf(asked), changes, ...other };
 
-  return must(
-    encodeEntry({
-      ...{ format: 1, author, clientId: "id", editNumber: number },
-      ...{ digest: digestOf(changes), changes: storedAs(changes, author, before) },
-      ...other,
-    }),
-  );
+  return must(encodeEntry({ format: 2, writers, savedAt, kind: { case: "edit", value: edit } }));
 }
 
 const mailOf = (kind: ServerMessageKind) => ({
@@ -142,7 +157,7 @@ function court() {
   let isWithoutCore = false;
   let isBusy = false;
   let failedCores = 0;
-  const cards = new Map<string, CanvasObject>();
+  const cards = new Map<string, WrittenObject>();
 
   const judge = newJudge({
     ...{ stage: run.stage, canvas: "canvas", isPlanted: () => false },
@@ -193,7 +208,7 @@ function court() {
   };
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
-    const value = { protocol: 1, clientId: "id", historyId: "history", position: 0, ...hello };
+    const value = { protocol: 2, clientId: "id", historyId: "history", position: 0, ...hello };
     const bytes = must(encodeClientMessage({ oldestOpenEdit, kind: { case: "hello", value } }));
 
     judge.leavesPage({ tab: 1, client: 1, line, bytes });
@@ -264,7 +279,7 @@ function court() {
       judge.look();
       judge.hasRead(server, log.length);
     },
-    getsFromBo: (number: number, act: Act, before?: CanvasObject) => {
+    getsFromBo: (number: number, act: Act, before?: WrittenObject) => {
       judge.asks(2, number, changesOf(act, 1, number));
       now.stores(
         entryOf(number, act, { ...(before && { before }), author: Bo, clientId: "other" }),
@@ -280,7 +295,7 @@ function court() {
     answers: (number: number, outcome: AnswerOutcome) => {
       hears({ case: "answer", value: { clientId: "id", editNumber: number, outcome } });
     },
-    ends: (number: number, state: State, ...objects: ReadonlyArray<CanvasObject>) => {
+    ends: (number: number, state: State, ...objects: ReadonlyArray<WrittenObject>) => {
       const how = asProblem(state);
 
       const ended = edits.flatMap(({ edit }) =>
@@ -559,7 +574,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           oldestOpenEdit: 2,
           kind: {
             case: "hello",
-            value: { protocol: 1, clientId: "id", historyId: "history", position: 0 },
+            value: { protocol: 2, clientId: "id", historyId: "history", position: 0 },
           },
         }),
       ),
@@ -572,7 +587,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "one number for two edits": (now) => {
     savesOne(now);
     now.judge.asks(2, 2, changesOf("create", 2, 2));
-    now.stores(entryOf(2, "create", { author: Bo, editNumber: 1 }, 2));
+    now.stores(entryOf(2, "create", { author: Bo, number: 1 }, 2));
   },
   "welcomed to an older canvas": (now) => {
     savesOne(now);
@@ -724,6 +739,15 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.judge.look();
     },
   },
+  "an entry has an older time than the one before it": {
+    found: "stored something else",
+    play: (now) => {
+      savesOne(now);
+      now.asks(2, "move");
+      now.sends(2);
+      now.stores(entryOf(2, "move", { before: card("card 1", "edit 1"), savedAt: 1 }));
+    },
+  },
   "an edit that stops the core is stored": {
     found: "stored a wrong edit",
     play: (now) => {
@@ -744,7 +768,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.answers(1, refusedFor(RefusalReason.objectMissing));
       now.judge.sends("server", {
         ...batch(1),
-        entries: [entryOf(2, "create", { editNumber: 1 })],
+        entries: [entryOf(2, "create", { number: 1 })],
       });
     },
   },

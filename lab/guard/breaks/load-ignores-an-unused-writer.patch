@@ -2,8 +2,8 @@ Break: `load` accepts a list with a writer whom nothing names
 Promise: bad-log-is-refused
 Rule: SPEC 6
 Test: packages/core/test/writers.test.ts > an entry with a writer whom nothing names does not fit, and nothing of it stays
-Expected: todo load-ignores-an-unused-writer
-Got: todo
+Expected: assertion 2, fault badEntry
+Got: nothing
 
 --- a/blood/core/writers.blood
 +++ b/blood/core/writers.blood

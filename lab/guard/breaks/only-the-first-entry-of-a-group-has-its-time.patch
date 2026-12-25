@@ -1,8 +1,8 @@
-Break: The core gives each entry of a group a later time
+Break: Only the first entry of a group gets the time of the group
 Promise: same-canvas
 Rule: SPEC 3
 Test: packages/core/test/writers.test.ts > every entry of a group has its time, and no answer depends on it
-Expected: todo the-time-goes-on-in-a-group
+Expected: todo only-the-first-entry-of-a-group-has-its-time
 Got: todo
 
 --- a/blood/core/core.blood
@@ -12,7 +12,7 @@ Got: todo
          answers.push(answer_to(proposal, decided.outcome))
          let core.decide.Decided { saved, .. } = move decided
 -        if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at, mut c.space)) }
-+        if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at - entries.len(), mut c.space)) }
++        if move saved is .Some(new) { entries.push(encoded(move new, if entries.is_empty() { asked.saved_at } else { 1 }, mut c.space)) }
      }
      c.listed.add(c.layer.document)
      c.listed.keep_limit()

@@ -175,6 +175,16 @@ test("a field that nobody wrote has no writer, and one that is set to nothing ha
   ]);
 });
 
+test("a set to the value that is already there changes the writer", async () => {
+  const core = await newCore();
+
+  tell(core, decide(edit("A1/x", "ann", [create("card", { x: 1 })])));
+  tell(core, stored(1));
+  tell(core, decide(edit("B1/x", "bob", [set("card", "x", 1)])));
+  tell(core, stored(2));
+  expect(view(core, "confirmed").whole.objects).toEqual([object("card", { x: [1, "bob"] })]);
+});
+
 test("a group that is dropped and a guess leave no writer behind", async () => {
   const core = await newCore();
   const onlyAnn = { writers: ["ann"], objects: ["x = 1 by 1"] };

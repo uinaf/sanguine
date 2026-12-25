@@ -2,8 +2,8 @@ Break: A log does not load when its time goes back
 Promise: bad-log-is-refused
 Rule: SPEC 6
 Test: packages/core/test/writers.test.ts > every entry of a group has its time, and no answer depends on it
-Expected: todo an-older-time-is-refused
-Got: todo
+Expected: assertion 3, nothing
+Got: fault badEntry
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood

@@ -3,14 +3,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { ask, openCore, StateCopy } from "@sanguine.build/core";
-import type { Reading } from "@sanguine.build/journal";
 import {
-  type CanvasObject,
-  type Change,
-  decodeEntry,
-  type RefusalReason,
-} from "@sanguine.build/proto/v1";
+  ask,
+  openCore,
+  savedEditIn,
+  StateCopy,
+  withWriters,
+  type WrittenObject,
+} from "@sanguine.build/core";
+import type { Reading } from "@sanguine.build/journal";
+import { type Change, decodeEntry, type RefusalReason } from "@sanguine.build/proto/v1";
 
 import { readBuilt } from "../../tools/built.ts";
 import { openStorage } from "../storage.ts";
@@ -85,10 +87,10 @@ const tabCores = watchCores();
 async function readCanvas(
   module: WebAssembly.Module,
   entries: Array<Uint8Array>,
-): Promise<Array<CanvasObject>> {
+): Promise<Array<WrittenObject>> {
   const core = await openCore(module);
   const loaded = ask(core, { case: "load", value: { after: 0, entries } });
-  const found: Array<CanvasObject> = [];
+  const found: Array<WrittenObject> = [];
 
   if (loaded.case !== "done") {
     throw new Error(`the core does not take the stored entries: ${loaded.case}`);
@@ -101,7 +103,7 @@ async function readCanvas(
       throw new Error(`the core does not show the stored canvas: ${output.case}`);
     }
 
-    found.push(...output.value.objects);
+    found.push(...withWriters(output.value));
 
     if (!output.value.more) {
       return found;
@@ -113,14 +115,11 @@ const nameEntry = (position: number, edit: string, author: string): string =>
   `position ${position}: edit ${edit} by ${author}`;
 
 function describe(position: number, bytes: Uint8Array): string {
-  const entry = decodeEntry(bytes);
+  const [entry, edit] = [decodeEntry(bytes), savedEditIn(bytes)];
+  const author = entry.ok ? entry.value.writers[0]?.id : undefined;
 
-  return entry.ok
-    ? nameEntry(
-        position,
-        `${entry.value.clientId}/${entry.value.editNumber}`,
-        entry.value.author.id,
-      )
+  return edit !== undefined && author !== undefined
+    ? nameEntry(position, `${edit.clientId}/${edit.number}`, author)
     : `position ${position}: an unreadable entry`;
 }
 

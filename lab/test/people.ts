@@ -6,7 +6,7 @@ import {
   decodeServerMessage,
   type Change,
   type Edit,
-  type Entry,
+  type SavedEdit,
   type StoredChange,
 } from "@sanguine.build/proto/v1";
 import { chromium, type Page } from "playwright";
@@ -259,7 +259,7 @@ const placed = ({ kind }: StoredChange): Array<[string, number]> => {
   );
 };
 
-function storedPlace(entries: ReadonlyArray<Entry>): string {
+function storedPlace(entries: ReadonlyArray<SavedEdit>): string {
   const { x, y } = Object.fromEntries(entries.flatMap(({ changes }) => changes.flatMap(placed)));
 
   return x === undefined || y === undefined ? "nowhere" : `${x} ${y}`;
@@ -272,8 +272,8 @@ export const placesIn = (lab: Lab): Array<string> =>
 const nameOf = (client: string, number: number, digest: Uint8Array): string =>
   `${client}/${number}/${Buffer.from(digest).toString("hex")}`;
 
-const namesIn = (entries: ReadonlyArray<Entry>): ReadonlySet<string> =>
-  new Set(entries.map(({ clientId, editNumber, digest }) => nameOf(clientId, editNumber, digest)));
+const namesIn = (entries: ReadonlyArray<SavedEdit>): ReadonlySet<string> =>
+  new Set(entries.map(({ clientId, number, digest }) => nameOf(clientId, number, digest)));
 
 const isIn = (names: ReadonlySet<string>, { sent }: Move): boolean =>
   sent !== undefined && names.has(sent.name);
@@ -321,7 +321,7 @@ function describeStored(lab: Lab): Array<string> {
   try {
     return storedIn(lab).map(
       (entry, index) =>
-        `${index + 1}  ${entry.clientId}${entry.editNumber}  ${JSON.stringify(Object.fromEntries(entry.changes.flatMap(placed)))}`,
+        `${index + 1}  ${entry.clientId}${entry.number}  ${JSON.stringify(Object.fromEntries(entry.changes.flatMap(placed)))}`,
     );
   } catch (error) {
     return [`the file cannot be read: ${String(error)}`];
@@ -353,7 +353,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     list.push(`${String(Math.round(performance.now() - started)).padStart(6)} ms  ${line}`);
   };
 
-  function findClaimed(who: string, entries: ReadonlyArray<Entry>): Claim["edit"] {
+  function findClaimed(who: string, entries: ReadonlyArray<SavedEdit>): Claim["edit"] {
     const claimed = moves.filter((move) => move.who === who);
     const names = namesIn(entries);
 

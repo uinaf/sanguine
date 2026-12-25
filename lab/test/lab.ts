@@ -7,10 +7,10 @@ import { text } from "node:stream/consumers";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { Entry } from "@sanguine.build/proto/v1";
+import type { SavedEdit } from "@sanguine.build/proto/v1";
 import { array, instance, object, parse, string } from "valibot";
 
-import { readEntries } from "../../packages/core/test/words.ts";
+import { readEdits } from "../../packages/core/test/words.ts";
 import { reservePort } from "../bench/port.ts";
 
 type Step = () => Promise<void> | void;
@@ -108,7 +108,7 @@ type Stored = Pick<Lab, "storage">;
 const fileOf = ({ storage }: Stored): string => join(storage, "lab.db");
 
 /** Reads the file itself, not through the server. */
-export function storedIn(lab: Stored): Array<Entry> {
+export function storedIn(lab: Stored): Array<SavedEdit> {
   const database = new DatabaseSync(fileOf(lab), { readOnly: true, timeout: 5000 });
 
   try {
@@ -117,7 +117,7 @@ export function storedIn(lab: Stored): Array<Entry> {
       database.prepare("SELECT entry FROM entry ORDER BY position").all(),
     );
 
-    return readEntries(rows.map(({ entry }) => entry));
+    return readEdits(rows.map(({ entry }) => entry));
   } finally {
     database.close();
   }
@@ -140,7 +140,7 @@ export function clientsIn(lab: Lab): Array<string> {
 }
 
 export const namesIn = (lab: Stored): Array<string> =>
-  storedIn(lab).map(({ clientId, editNumber }) => `${clientId}/${editNumber}`);
+  storedIn(lab).map(({ clientId, number }) => `${clientId}/${number}`);
 
 /** The file is gone, as after a restore from nothing. The server must be down. */
 export const loseFile = ({ storage }: Lab): Promise<void> =>

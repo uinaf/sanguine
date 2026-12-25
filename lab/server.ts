@@ -15,7 +15,8 @@ import { openStorage } from "./storage.ts";
 
 const host = "127.0.0.1";
 const canvas = "lab";
-const author = "visitor";
+
+const author = { id: "visitor" };
 
 function setting(name: string): string {
   const value = process.env[name];
@@ -40,6 +41,7 @@ const rooms = openRooms({
   ...{ journal: storage.journal, clients: storage.clients, newId },
   openCore: () => openCore(module),
   clock: {
+    now: Date.now,
     sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
   },
   report: (problem) => {

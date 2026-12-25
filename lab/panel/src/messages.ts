@@ -1,7 +1,7 @@
+import { savedEditIn } from "@sanguine.build/core";
 import {
   type Change,
   decodeClientMessage,
-  decodeEntry,
   decodeServerMessage,
   type ServerMessageKind,
   type StoredChange,
@@ -59,17 +59,17 @@ type Read = {
 const unreadable: Read = { clientId: "", edit: "unreadable", content: undefined };
 
 export function readEntry(bytes: Uint8Array): Read {
-  const entry = decodeEntry(bytes);
+  const saved = savedEditIn(bytes);
 
-  if (!entry.ok) {
+  if (saved === undefined) {
     return unreadable;
   }
 
-  const { clientId, editNumber, digest, changes } = entry.value;
+  const { clientId, number, digest, changes } = saved;
 
   return {
     clientId,
-    edit: nameOf(clientId, editNumber),
+    edit: nameOf(clientId, number),
     content: { digest: hexOf(digest), changes: changes.map(changeOf) },
   };
 }

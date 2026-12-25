@@ -2,8 +2,8 @@ Break: A page of a view goes on with the list of writers of the page before
 Promise: same-canvas
 Rule: SPEC 8
 Test: packages/core/test/writers.test.ts > each page has its own list of writers, and a page without fields has none
-Expected: todo a-page-goes-on-with-the-last-list
-Got: todo
+Expected: assertion 2, [1][0]: (nothing)
+Got: "p10", "p11", "p12", "p13", "p14", "p15", "p16", "p17", "p18", "p19", "p20", "p21", "p22", "p23", "p24",
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood

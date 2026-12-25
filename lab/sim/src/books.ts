@@ -1,9 +1,18 @@
 import { createHash } from "node:crypto";
 
 import type { Kept } from "@sanguine.build/client";
-import { type Change, decodeEntry, encodeEditContent, type Entry } from "@sanguine.build/proto/v1";
+import { type Change, encodeEditContent } from "@sanguine.build/proto/v1";
 
-import { type Canvas, decide, empty, marksOf, say, sayEntry } from "./canvas.ts";
+import {
+  type Canvas,
+  decide,
+  empty,
+  marksOf,
+  readStored,
+  say,
+  sayEntry,
+  type Stored,
+} from "./canvas.ts";
 import type { Stage } from "./stage.ts";
 import { authorOf, nameOf, poison } from "./story.ts";
 
@@ -49,7 +58,7 @@ export type Edit = {
 
 export type Books = {
   readonly edits: ReadonlyMap<number, Edit>;
-  readonly entries: ReadonlyArray<{ readonly entry: Entry; readonly bytes: Uint8Array }>;
+  readonly entries: ReadonlyArray<{ readonly entry: Stored; readonly bytes: Uint8Array }>;
   /** The canvas after each number of entries. */
   readonly canvases: ReadonlyArray<Canvas>;
   readonly add: (
@@ -95,14 +104,14 @@ export function openBooks(
   read: (after: number) => ReadonlyArray<Uint8Array>,
 ): Books {
   const edits = new Map<number, Edit>();
-  const entries: Array<{ entry: Entry; bytes: Uint8Array }> = [];
+  const entries: Array<{ entry: Stored; bytes: Uint8Array }> = [];
   const canvases: Array<Canvas> = [empty];
   const places = new Map<number, number>();
   const devices = new Map<string, Set<number>>();
   const numbers = new Map<string, { position: number; digest: string }>();
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
 
-  function check(edit: Edit, entry: Entry, position: number): void {
+  function check(edit: Edit, entry: Stored, position: number): void {
     const { tab, id, author } = edit;
     const about = { tab, about: `edit ${id}` };
     const before = canvases[position - 1] ?? empty;
@@ -131,10 +140,10 @@ export function openBooks(
       );
     }
 
-    if (say(edit.changes) !== say(entry.changes) || entry.author.id !== author) {
+    if (say(edit.changes) !== say(entry.changes) || entry.author !== author) {
       fail(
         "stored something else",
-        `${who(edit)} is stored as "${say(entry.changes)}" by ${entry.author.id}`,
+        `${who(edit)} is stored as "${say(entry.changes)}" by ${entry.author}`,
         about,
       );
     } else if (hex(entry.digest) !== edit.digest) {
@@ -194,27 +203,33 @@ export function openBooks(
     readNew: () => {
       for (const bytes of read(entries.length)) {
         const position = entries.length + 1;
-        const decoded = decodeEntry(bytes);
+        const entry = readStored(bytes);
 
-        if (!decoded.ok) {
+        if (entry === undefined) {
           fail("the log is damaged", `entry ${position} cannot be read`);
 
           return;
         }
 
-        const entry = decoded.value;
         const marks = marksOf(entry);
         const [id = Number.NaN] = marks;
         const edit = edits.get(id);
-        const key = keyOf(entry.clientId, entry.editNumber);
+        const key = keyOf(entry.clientId, entry.number);
         const digest = hex(entry.digest);
         const other = numbers.get(key);
 
         if (other !== undefined && other.digest !== digest) {
           fail(
             "one number for two edits",
-            `entry ${other.position} and entry ${position} are both number ${entry.editNumber} of "${entry.clientId}"`,
-            { about: `number ${entry.editNumber}` },
+            `entry ${other.position} and entry ${position} are both number ${entry.number} of "${entry.clientId}"`,
+            { about: `number ${entry.number}` },
+          );
+        }
+
+        if (entry.savedAt < (entries.at(-1)?.entry.savedAt ?? 1)) {
+          fail(
+            "stored something else",
+            `entry ${position} has an older time than the entry before it`,
           );
         }
 

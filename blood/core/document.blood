@@ -129,24 +129,13 @@ priv fn Object.place_of(mut object: Object, writer: core.writers.Writer) -> u64 
     object.writers.len() - 1
 }
 
-/// The place of each field's writer in the list of the message, in the order of the fields.
-priv fn Object.places(object: Object, mut listing: core.writers.Listing) -> Vec<u32> {
-    let known: Vec<u32> = Vec.with_capacity<u32>(object.writers.len())
-    for _ in 0..object.writers.len() { known.push(0) }
-    let places: Vec<u32> = Vec.with_capacity<u32>(object.fields.len())
-    for field in object.fields {
-        if known[field.writer] == 0 { known[field.writer] = listing.place_of(object.writers[field.writer]) }
-        places.push(known[field.writer])
-    }
-    places
-}
-
 pub fn Object.to_schema(object: Object, mut listing: core.writers.Listing) -> schema.v1.CanvasObject {
-    let places = object.places(mut listing)
+    listing.next_object(object.writers.len())
     let fields: Vec<schema.v1.StoredField> = []
-    for at in 0..object.fields.len() {
-        let value = object.fields[at].value.to_schema()
-        fields.push(schema.v1.StoredField { name: object.fields[at].name.clone(), value: move value, writer: places[at] })
+    for field in object.fields {
+        let value = field.value.to_schema()
+        let writer = listing.place_in_object(field.writer, object.writers[field.writer])
+        fields.push(schema.v1.StoredField { name: field.name.clone(), value: move value, writer })
     }
     schema.v1.CanvasObject { id: object.id.clone(), type: object.type.clone(), fields: move fields }
 }
@@ -155,10 +144,11 @@ pub fn Object.to_schema(object: Object, mut listing: core.writers.Listing) -> sc
 pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listing: core.writers.Listing) -> bool {
     if object.type != stored.type { return false }
     if object.fields.len() != stored.fields.len() { return false }
-    let places = object.places(mut listing)
+    listing.next_object(object.writers.len())
     for index in 0..object.fields.len() {
         if object.fields[index].name != stored.fields[index].name { return false }
-        if places[index] != stored.fields[index].writer { return false }
+        let at = object.fields[index].writer
+        if listing.place_in_object(at, object.writers[at]) != stored.fields[index].writer { return false }
         if object.fields[index].value != value_from(stored.fields[index].value) { return false }
     }
     true

@@ -2,8 +2,8 @@ Break: An entry names its author only when a change does
 Promise: same-canvas
 Rule: SPEC 6
 Test: packages/core/test/writers.test.ts > who wrote what, as in the specification
-Expected: todo an-entry-without-its-author
-Got: todo
+Expected: assertion 2, [0]: "writers": [ "ann", ], }, { "at": 100, "changes": [ "replaced 1 by 2", ], "writers": [ "bot 7/ann", "ann", ], }, { "at": 105, "changes": [ "replaced 2 by 2", "replaced null by 0", ], "writers": [ "bot … sha256:e00e7e0667ee6f16
+Got: "writers": [], }, { "at": 100, "changes": [ "replaced 1 by 1", ], "writers": [ "ann", ], }, { "at": 105, "changes": [ "replaced 2 by 1", "replaced null by 0", ], "writers": [ "bot 7/ann", ], }, { "at" … sha256:71f025950504fd5f
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood

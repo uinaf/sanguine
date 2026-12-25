@@ -1,7 +1,7 @@
 import { type Edit, RefusalReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
 import { expect, test, vi } from "vite-plus/test";
 
-import { bytesOf, created, entry, fieldSet, set } from "../../core/test/words.ts";
+import { bytesOf, created, entry, fieldSet, set, withEdit } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
@@ -136,10 +136,9 @@ test("a move that a closed tab sent says saved only when its entry is there", as
   const page = await livePage(store);
   const other = await page.line(1);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
-    digest: edit.digest,
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), { digest: edit.digest }),
+  );
 
   expect(listOf(page)).toEqual(["A/1 waiting"]);
   greet(other, "A", mine);
@@ -156,10 +155,9 @@ test("a saved move of a closed tab leaves the device once it has room", async ()
   const page = await livePage(store);
   const other = await page.line(1);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
-    digest: edit.digest,
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), { digest: edit.digest }),
+  );
 
   store.isFull = true;
   greet(other, "A", mine);
@@ -176,10 +174,9 @@ test("a saved move of a closed tab leaves the device once it has room", async ()
 test("a page reads the log again for what a closed tab calls refused", async () => {
   const edit = move("A", 1, 1);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
-    digest: edit.digest,
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), { digest: edit.digest }),
+  );
 
   const store = storeOf({});
   const page = await newPage(store);
@@ -283,10 +280,11 @@ test("the page hears of every end of a closed tab, and shows each move once", as
   const page = await pageWithTwoClosedTabs();
   const sights = sightsOf(page);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
-    digest: move("A", 1, 1).digest,
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), {
+      digest: move("A", 1, 1).digest,
+    }),
+  );
 
   page.other.tell(turnedDown("B", 1));
   await sees(() => sights.at(-1), "B/1 refused, A/1 waiting", "after a refusal");

@@ -1,4 +1,5 @@
-import type { CanvasObject, Change, Value } from "@sanguine.build/proto/v1";
+import type { WrittenObject } from "@sanguine.build/core";
+import type { Change, Value } from "@sanguine.build/proto/v1";
 
 type Plain = { type: string; fields: Record<string, string> };
 
@@ -76,7 +77,7 @@ const expectedLines = (canvas: Canvas): Array<string> =>
  */
 export function compare(
   canvas: Canvas,
-  objects: ReadonlyArray<CanvasObject>,
+  objects: ReadonlyArray<WrittenObject>,
 ): Difference | undefined {
   const expected = expectedLines(canvas);
 

@@ -1,9 +1,5 @@
-import {
-  type AnswerOutcome,
-  decodeEntry,
-  type Edit,
-  RefusalReason,
-} from "@sanguine.build/proto/v1";
+import { savedEditIn } from "@sanguine.build/core";
+import { type AnswerOutcome, type Edit, RefusalReason } from "@sanguine.build/proto/v1";
 
 /** The edits that stopped a core, for the next rooms of the canvas (R3), until the server ends. */
 export type Traps = {
@@ -48,14 +44,10 @@ export function answerFromLog(
   const reused = { case: "refused", value: { reason: RefusalReason.numberReused } } as const;
 
   for (const [index, bytes] of log.entries()) {
-    const entry = decodeEntry(bytes);
+    const saved = savedEditIn(bytes);
 
-    if (
-      entry.ok &&
-      entry.value.clientId === edit.clientId &&
-      entry.value.editNumber === edit.number
-    ) {
-      return entry.value.digest.join() === digest
+    if (saved?.clientId === edit.clientId && saved.number === edit.number) {
+      return saved.digest.join() === digest
         ? { case: "saved", value: { position: index + 1 } }
         : reused;
     }

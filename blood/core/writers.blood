@@ -11,6 +11,8 @@ pub struct Listing {
     priv writers: Vec<Writer>
     /// Indexes into `writers`, in the order of `Writer.cmp`.
     priv sorted: Vec<u32>
+    /// The place of each writer of one object, or 0 until a field needs it.
+    priv known: Vec<u32>
 }
 
 pub fn Writer.from_schema(author: schema.v1.Author) -> Writer {
@@ -36,7 +38,7 @@ priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
     writer.person.cmp(other.person)
 }
 
-pub fn Listing.new() -> Listing { Listing { writers: [], sorted: [] } }
+pub fn Listing.new() -> Listing { Listing { writers: [], sorted: [], known: [] } }
 
 /// The place of a writer, who comes on the list with the first use.
 pub fn Listing.place_of(mut listing: Listing, writer: Writer) -> u32 {
@@ -56,6 +58,18 @@ pub fn Listing.place_of(mut listing: Listing, writer: Writer) -> u32 {
     let placed = try { listing.sorted.insert_copy(low, at)?; true } catch { std.NotFound {} => false }
     assert placed
     at + 1
+}
+
+/// Forgets the object before. The next one has so many writers.
+pub fn Listing.next_object(mut listing: Listing, writers: u64) {
+    listing.known.clear()
+    for _ in 0..writers { listing.known.push(0) }
+}
+
+/// The place of a writer, whom the object knows by an index.
+pub fn Listing.place_in_object(mut listing: Listing, index: u64, writer: Writer) -> u32 {
+    if listing.known[index] == 0 { listing.known[index] = listing.place_of(writer) }
+    listing.known[index]
 }
 
 pub fn Listing.to_schema(listing: Listing) -> Vec<schema.v1.Author> {

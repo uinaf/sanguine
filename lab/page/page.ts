@@ -1,7 +1,7 @@
-import type { Item } from "@sanguine.build/client";
+import type { Item, WrittenObject } from "@sanguine.build/client";
 import { openPage, type PagePicture } from "@sanguine.build/client/page";
 import { openCore } from "@sanguine.build/core";
-import type { CanvasObject, Change, Field } from "@sanguine.build/proto/v1";
+import type { Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { openDevice } from "./device.ts";
@@ -31,7 +31,7 @@ function numberIn(fields: ReadonlyArray<Field>, name: string): number | undefine
   return kind?.case === "whole" ? kind.value : undefined;
 }
 
-const placeOf = (objects: ReadonlyArray<CanvasObject>): Place | undefined => {
+const placeOf = (objects: ReadonlyArray<WrittenObject>): Place | undefined => {
   const found = objects.find(({ id }) => id === "card");
 
   return found && { x: numberIn(found.fields, "x") ?? 0, y: numberIn(found.fields, "y") ?? 0 };

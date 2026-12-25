@@ -22,6 +22,7 @@ import {
   type Entry,
   type Field,
   RefusalReason,
+  type SavedEdit,
   type StoredChange,
   type Value,
 } from "@sanguine.build/proto/v1";
@@ -300,6 +301,15 @@ export function entry(
   };
 }
 
+/** The same entry with something else in its edit. */
+export function withEdit(whole: Entry, other: Partial<SavedEdit>): Entry {
+  if (whole.kind.case !== "edit") {
+    throw new Error("the entry is of another kind");
+  }
+
+  return { ...whole, kind: { case: "edit", value: { ...whole.kind.value, ...other } } };
+}
+
 export function bytesOf(whole: Entry): Uint8Array {
   const encoded = encodeEntry(whole);
 
@@ -338,6 +348,15 @@ export function readEntries(entries: ReadonlyArray<Uint8Array>): Array<Entry> {
   });
 }
 
+export const readEdits = (entries: ReadonlyArray<Uint8Array>): Array<SavedEdit> =>
+  readEntries(entries).map(({ kind }) => {
+    if (kind.case !== "edit") {
+      throw new Error("the core made an entry of another kind");
+    }
+
+    return kind.value;
+  });
+
 type Said =
   | string
   | CoreOutputKind
@@ -372,7 +391,13 @@ export function say(output: CoreOutputKind): Said {
 export const tell = (core: Core, input: CoreInputKind): Said => say(ask(core, input));
 
 /** An object as an id and its values. */
-export const plainFields = ({ id, fields }: NamedObject): [string, Record<string, Plain>] => [
+export const plainFields = ({
+  id,
+  fields,
+}: {
+  readonly id: string;
+  readonly fields: ReadonlyArray<{ readonly name: string; readonly value: Value }>;
+}): [string, Record<string, Plain>] => [
   id,
   Object.fromEntries(fields.map((field) => [field.name, plain(field.value)])),
 ];

@@ -278,7 +278,7 @@ export function watchPeople(stage: Stage, books: Books): People {
       .slice(0, position)
       .some(
         ({ entry }) =>
-          entry.clientId === client && entry.editNumber === number && hex(entry.digest) !== digest,
+          entry.clientId === client && entry.number === number && hex(entry.digest) !== digest,
       );
 
   function hearSaved(page: Page, edit: Edit, said: Said): void {
@@ -288,7 +288,7 @@ export function watchPeople(stage: Stage, books: Books): People {
 
     if (place === undefined) {
       const other = entries.findIndex(
-        ({ entry }) => entry.clientId === edit.client && entry.editNumber === edit.number,
+        ({ entry }) => entry.clientId === edit.client && entry.number === edit.number,
       );
 
       fail(
@@ -692,7 +692,7 @@ export function watchPeople(stage: Stage, books: Books): People {
       .slice(edit.askedAt)
       .some(
         ({ entry }) =>
-          entry.author.id !== edit.author &&
+          entry.author !== edit.author &&
           entry.changes.some((change) => cards.has(objectIn(change))),
       );
 
