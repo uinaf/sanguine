@@ -218,6 +218,7 @@ const batch = (entries: () => ReadonlyArray<Uint8Array>): CoreOutput => ({
       get entries() {
         return entries();
       },
+      decided: [],
     },
   },
 });
