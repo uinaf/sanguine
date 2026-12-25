@@ -7,12 +7,12 @@ Got: "unknown": undefined, }, "unknown": undefined, "value": { "kind": { "case":
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood
-@@ -222,7 +222,7 @@ pub fn undo(mut d: core.document.Draft, base: core.state.State, top: core.state.
-             d.size += LINE_BASE + id.len()
+@@ -237,7 +237,7 @@ pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.st
+         if core.document.is_deleted(base.document, top.document, id) {
              let whole = schema.v1.Kept { field: "", reason: .Deleted, writer: 0 }
              let kept: Vec<schema.v1.Kept> = [move whole]
 -            lines.push(schema.v1.UndoneObject { object_id: id.clone(), back: [], kept_parts: move kept })
 +            if kept.is_empty() { lines.push(schema.v1.UndoneObject { object_id: id.clone(), back: [], kept_parts: move kept }) }
-         } else {
-             let object = d.take(base.document, top.document, id)?
-             let before = before_of(base, top, number, id)
+             continue
+         }
+         let object = d.take(base.document, mut top.document, id)?

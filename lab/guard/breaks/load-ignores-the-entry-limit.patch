@@ -7,12 +7,12 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -139,7 +139,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
+@@ -137,7 +137,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
      fits(is_start || author.run == 0 || core.runs.is_open(base, top, author))?
      fits(number >= core.state.floor_of(base, top, id))?
      fits(core.state.settled_of(base, top, id, number) is .None)?
 -    fits(!d.is_too_large() && writers.is_equal(entry.writers))?
 +    fits(writers.is_equal(entry.writers))?
-     top.document.absorb(move d.layer)
      top.head += 1
      core.runs.follow(base, mut top, entry.kind, writers)
+     top.settle(base, id, number, core.state.Settled { digest, outcome: .Saved(top.head) })

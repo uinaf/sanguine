@@ -7,11 +7,11 @@ Got: saved
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -84,7 +84,6 @@ priv fn answer_request(mut d: core.document.Draft, base: core.state.State, top:
+@@ -82,7 +82,6 @@ priv fn answer_request(mut d: core.document.Draft, base: core.state.State, mut t
          }
          .UndoRun(undo) => {
              if core.runs.stage_of(base, top, undo.run) is .None { fail core.document.Refusal { reason: .RunMissing } }
 -            if core.runs.is_final(base, top, undo.run) { fail core.document.Refusal { reason: .FieldsOnly } }
-             let objects = core.runs.undo(mut d, base, top, undo.run, mut writers)?
+             let objects = core.runs.undo(mut d, base, mut top, undo.run, mut writers)?
              .Undo(schema.v1.Undo { client_id: move client_id, number, digest: move digest, run: undo.run, objects: move objects })
          }

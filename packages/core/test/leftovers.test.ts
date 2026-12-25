@@ -229,6 +229,30 @@ test("a writer whose last field has a new writer leaves nothing behind", async (
   expect(kib < 128 ? "nothing" : "128 KiB or more").toBe("nothing");
 });
 
+test("a refused edit leaves its author nowhere, also on an object that its group changed", async () => {
+  const [groups, size] = [40, 250];
+
+  const sizes = await memoryAfterEach(
+    ...save("A1/x", "a", 1),
+    ...Array.from({ length: groups }, (_, group) => {
+      const saved = edit(`B${group + 1}/y`, "ann", [set("A1/x", "text", group)], group + 1);
+
+      const refused = Array.from({ length: size }, (_unused, at) => {
+        const number = group * size + at + 1;
+        const changes = [set("A1/x", "text", "b"), set("none", "text", "b")];
+
+        return edit(`C${number}/z`, String(number).padStart(64, "p"), changes, number);
+      });
+
+      return [bytesOf(decide(saved, ...refused)), bytesOf(stored(group + 2))];
+    }).flat(),
+  );
+
+  const kib = ((sizes.at(-1) ?? 0) - (sizes[10] ?? 0)) / 1024;
+
+  expect(kib < 128 ? "nothing" : "128 KiB or more").toBe("nothing");
+});
+
 test("a reading takes room for one page of deleted ids, not for all of them", async () => {
   const [groups, size] = [300, 1000];
 

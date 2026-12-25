@@ -99,9 +99,17 @@ pub fn numbers_of(base: State, top: Layer, id: str) -> Vec<u64> {
     let numbers: Vec<u64> = []
     if base.clients.get_view(id) is .Some(client) { numbers = numbers_in(client.settled) }
     let .Some(changed) = top.clients.get_view(id) else { return numbers }
-    let all = numbers_in(changed.settled)
-    for number in numbers { if number >= changed.floor { all.push(number) } }
-    all.sort()
+    let all: Vec<u64> = Vec.with_capacity<u64>(numbers.len() + changed.settled.len())
+    let at: u64 = 0
+    for number in numbers {
+        if number < changed.floor { continue }
+        while at < changed.settled.len() && changed.settled[at].number < number {
+            all.push(changed.settled[at].number)
+            at += 1
+        }
+        all.push(number)
+    }
+    for index in at..changed.settled.len() { all.push(changed.settled[index].number) }
     all
 }
 

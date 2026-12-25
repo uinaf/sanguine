@@ -7,12 +7,12 @@ Got: "answers": [ "A2 refused objectTooLarge", ],
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -244,7 +244,7 @@ priv fn Draft.has(d: Draft, base: Document, top: Layer, id: str) -> bool {
- }
+@@ -262,7 +262,7 @@ pub fn Draft.leave(mut d: Draft, mut top: Layer, move object: Object) {
  
- pub fn within(size: u64) fails { Refusal } {
--    if size > schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
-+    if size >= schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
- }
+ pub fn is_deleted(base: Document, top: Layer, id: str) -> bool { top.deleted.contains(id) || base.deleted.contains(id) }
  
- /// A refusal leaves the draft half done. The caller throws it away.
+-pub fn is_within(size: u64) -> bool { size <= schema.v1.MAX_CANVAS_OBJECT_SIZE }
++pub fn is_within(size: u64) -> bool { size < schema.v1.MAX_CANVAS_OBJECT_SIZE }
+ 
+ /// Lets the field at `top` sink until no field below it in the heap has a later name.
+ priv fn sink(mut fields: Vec<WrittenField>, top: u64, end: u64) {

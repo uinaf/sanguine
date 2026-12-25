@@ -94,7 +94,7 @@ priv fn before_of(base: core.state.State, top: core.state.Layer, number: u64, id
     if found {
         if base.runs[at].before.get_view(id) is .Some(packed) { return packed.open(id) }
     }
-    core.document.Object { id: id.clone(), type: "", writers: [], fields: [], size: 0 }
+    core.document.Object { id: id.clone(), type: "", writers: [], fields: [], newest: 0, has_spare: false, size: 0 }
 }
 
 /// Follows an entry that is in the document of the layer already. Its first writer made it.
@@ -165,7 +165,7 @@ priv fn ids_of(base: core.state.State, top: core.state.Layer, number: u64) -> Ve
 /// The sizes after an undo. The entry grows, and an object can grow above its limit.
 priv fn sizes_after(object: core.document.Object, before: core.document.Object, number: u64) -> (u64, u64) {
     let size = object.size
-    let line = LINE_BASE + object.id.len()
+    let line: u64 = 0
     for field in before.fields {
         let (found, at) = object.find(field.name)
         if !found { continue }
@@ -214,29 +214,38 @@ priv fn put_back(mut object: core.document.Object, before: core.document.Object,
     schema.v1.UndoneObject { object_id: object.id.clone(), back: move back, kept_parts: move kept }
 }
 
+/// Whether everything that only this run changed can go back. Changes nothing.
+priv fn measure(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, number: u64, ids: Vec<str>) fails { core.document.Refusal } {
+    for id in ids {
+        d.size += LINE_BASE + id.len()
+        if core.document.is_deleted(base.document, top.document, id) { continue }
+        let object = d.take(base.document, mut top.document, id)?
+        let before = before_of(base, top, number, id)
+        let (size, parts) = sizes_after(object, before, number)
+        d.leave(mut top.document, move object)
+        if !core.document.is_within(size) { fail core.document.Refusal { reason: .ObjectTooLarge } }
+        d.size += parts
+    }
+    if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
+}
+
 /// Puts everything back that only this run changed, and says what the log stores about it.
-pub fn undo(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, number: u64, mut writers: core.writers.Listing) -> Vec<schema.v1.UndoneObject> fails { core.document.Refusal } {
+pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, number: u64, mut writers: core.writers.Listing) -> Vec<schema.v1.UndoneObject> fails { core.document.Refusal } {
+    let ids = ids_of(base, top, number)
+    measure(mut d, base, mut top, number, ids)?
     let lines: Vec<schema.v1.UndoneObject> = []
-    for id in ids_of(base, top, number) {
-        if d.is_deleted(base.document, top.document, id) {
-            d.size += LINE_BASE + id.len()
+    for id in ids {
+        if core.document.is_deleted(base.document, top.document, id) {
             let whole = schema.v1.Kept { field: "", reason: .Deleted, writer: 0 }
             let kept: Vec<schema.v1.Kept> = [move whole]
             lines.push(schema.v1.UndoneObject { object_id: id.clone(), back: [], kept_parts: move kept })
-        } else {
-            let object = d.take(base.document, top.document, id)?
-            let before = before_of(base, top, number, id)
-            let (size, line_size) = sizes_after(object, before, number)
-            core.document.within(size)?
-            d.size += line_size
-            if d.is_too_large() { lines.clear(); continue }
-            let line = put_back(mut object, before, number, mut writers)
-            assert object.size == size
-            if line.back.len() > 0 { d.layer.objects.insert(id.clone(), move object) }
-            lines.push(move line)
+            continue
         }
-        if d.is_too_large() { lines.clear() }
+        let object = d.take(base.document, mut top.document, id)?
+        let before = before_of(base, top, number, id)
+        let line = put_back(mut object, before, number, mut writers)
+        if line.back.len() > 0 { top.document.objects.insert(id.clone(), move object) } else { d.leave(mut top.document, move object) }
+        lines.push(move line)
     }
-    if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
     lines
 }

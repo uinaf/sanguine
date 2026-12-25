@@ -7,12 +7,12 @@ Got: 1 to store after 1
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -250,7 +250,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str,
+@@ -179,7 +179,7 @@ pub fn Object.write(mut object: Object, author: core.writers.Writer, name: str,
          let field = WrittenField { name: name.clone(), value: move value, writer: by }
          let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
          assert placed
 -        object.size += FIELD_BASE + name.len()
 +        object.size += FIELD_BASE
-         Replaced { value: .Nothing, writer: .None }
      }
-     let before = replaced.value.size()
+     object.size = object.size + after - old.size()
+     Replaced { value: move old, writer, is_new }

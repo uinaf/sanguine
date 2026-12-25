@@ -2,18 +2,16 @@ Break: An edit takes an object that a refused edit opened, and not the newer one
 Promise: same-canvas
 Rule: SPEC 4
 Test: packages/core/test/packed.test.ts > an edit after a refused one sees what is there, and not what the refused one had
-Expected: assertion 1, [0].kind.value.changes[0].kind.value.field: "value": { "kind": { "case": "whole", "value": 3, }, }, }, "objectId": "card", "replaced": { "kind": { "case": "whole", "value": 1, }, }, "replacedWriter": 2, }, }, }, ], "clientId": "B", "digest": Ui … sha256:06c5f651d26e1a38
-Got: "unknown": undefined, "value": { "kind": { "case": "whole", "value": 3, }, "unknown": undefined, }, }, "objectId": "card", "replaced": { "kind": { "case": "whole", "value": 1, }, "unknown": undefined, … sha256:ece3b52da5083c6a
+Expected: assertion 1, [0].kind.value.changes[0].kind.value.field: "value": { "kind": { "case": "whole", "value": 3, }, }, }, "objectId": "card", "replaced": { "kind": { "case": "whole", "value": 1, }, }, "replacedWriter": 2, }, }, }, ], "clientId": "B", "digest": Ui … sha256:c3934bd9d02bba24
+Got: "unknown": undefined, "value": { "kind": { "case": "whole", "value": 3, }, "unknown": undefined, }, }, "objectId": "card", "replaced": { "kind": { "case": "whole", "value": 1, }, "unknown": undefined, … sha256:aff69626d94ba287
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -226,8 +226,8 @@ pub fn Layer.keep_open(mut top: Layer, base: Document, refused: Draft) {
- pub fn Draft.take(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
-     if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
-     if d.layer.objects.remove(id) is .Some(object) { return move object }
--    if top.objects.get_cloned(id) is .Some(object) { return move object }
-     if top.opened.get_cloned(id) is .Some(object) { return move object }
-+    if top.objects.get_cloned(id) is .Some(object) { return move object }
-     if base.objects.get_view(id) is .Some(packed) {
-         d.opened.push(id.clone())
-         return packed.open(id)
+@@ -237,6 +237,7 @@ pub fn Document.absorb(mut below: Document, move above: Layer) {
+ /// Takes an object out of the layer, or opens it from below. The caller puts it back, also for a refusal.
+ pub fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Object fails { Refusal } {
+     if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
++    if top.opened.get_cloned(id) is .Some(object) { return move object }
+     if top.objects.remove(id) is .Some(object) { return move object }
+     let object = match top.opened.remove(id) {
+         .Some(known) => move known

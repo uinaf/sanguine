@@ -7,7 +7,7 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -81,7 +81,7 @@ priv fn put_back(mut d: core.document.Draft, base: core.state.State, top: core.s
+@@ -79,7 +79,7 @@ priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: co
          let (found, at) = object.find(part.field)
          fits(found)?
          let writer = named(authors, part.writer, mut writers)?
@@ -15,4 +15,4 @@ Got: nothing
 +        fits(writer.run != run)?
          d.size += core.runs.PART_BASE + part.field.len()
      }
-     core.document.within(object.size)?
+     fits(core.document.is_within(object.size))?

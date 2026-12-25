@@ -99,6 +99,20 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
       return [set(objectId, "mark", mark), set(objectId, poison, mark)];
     case "nothing":
       return [];
+    case "spoil good changes": {
+      const other = `card of ${id}`;
+
+      return [
+        {
+          kind: {
+            case: "create",
+            value: { objectId: other, type: "card", fields: [field("mark", mark)] },
+          },
+        },
+        ...[set(other, "place", mark), set(objectId, "mark", mark), set(objectId, "note", mark)],
+        ...[remove, set(objectId, "mark", mark)],
+      ];
+    }
   }
 }
 

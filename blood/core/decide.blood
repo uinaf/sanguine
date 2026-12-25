@@ -11,20 +11,17 @@ pub struct Decided {
 pub struct Saved { pub kind: schema.v1.EntryKind, pub writers: core.writers.Listing }
 
 /// Makes one change in the draft and says what the log stores about it.
-priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, author: core.writers.Writer, asked: schema.v1.Change, mut writers: core.writers.Listing) -> schema.v1.StoredChangeKind fails { core.document.Refusal } {
+priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, author: core.writers.Writer, asked: schema.v1.Change, mut writers: core.writers.Listing) -> schema.v1.StoredChangeKind fails { core.document.Refusal } {
     match asked.kind {
         .Create(create) => {
-            d.create(base.document, top.document, author, create)?
+            d.create(base.document, mut top.document, author, create)?
             .Created(create.clone())
         }
         .SetField(set) => {
             let value = core.document.value_from(set.field.value)
-            let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
-            let old = replaced.value.to_schema()
-            let replaced_writer = match replaced.writer {
-                .Some(writer) => writers.place_of(writer)
-                .None => 0
-            }
+            let replaced_writer = d.set(base.document, mut top.document, author, set.object_id, set.field.name, move value, mut writers)?
+            let .Replaced(value, _, _) = d.last() else { fail core.document.Refusal { reason: .UnknownKind } }
+            let old = value.to_schema()
             .FieldSet(schema.v1.FieldSet {
                 object_id: set.object_id.clone()
                 field: set.field.clone()
@@ -33,7 +30,8 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
             })
         }
         .Delete(delete) => {
-            let object = d.delete(base.document, top.document, delete.object_id)?
+            d.delete(base.document, mut top.document, delete.object_id)?
+            let .Deleted(object) = d.last() else { fail core.document.Refusal { reason: .UnknownKind } }
             let whole = object.to_schema(mut writers)
             .Deleted(schema.v1.Deleted { object: move whole })
         }
@@ -42,10 +40,10 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
 }
 
 /// Makes all changes in the draft and says what the log stores about them.
-priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, author: core.writers.Writer, asked: Vec<schema.v1.Change>, mut writers: core.writers.Listing) -> Vec<schema.v1.StoredChange> fails { core.document.Refusal } {
+priv fn change_all(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, author: core.writers.Writer, asked: Vec<schema.v1.Change>, mut writers: core.writers.Listing) -> Vec<schema.v1.StoredChange> fails { core.document.Refusal } {
     let changes: Vec<schema.v1.StoredChange> = []
     for each in asked {
-        let kind = change(mut d, base, top, author, each, mut writers)?
+        let kind = change(mut d, base, mut top, author, each, mut writers)?
         if d.is_too_large() { changes.clear() } else { changes.push(schema.v1.StoredChange { kind: move kind }) }
     }
     if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
@@ -72,7 +70,7 @@ priv fn may_act(base: core.state.State, top: core.state.Layer, asked: schema.v1.
 }
 
 /// What the log stores about a request: section 5a.
-priv fn answer_request(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, edit: schema.v1.Edit, request: schema.v1.RunRequest, mut writers: core.writers.Listing) -> schema.v1.EntryKind fails { core.document.Refusal } {
+priv fn answer_request(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, edit: schema.v1.Edit, request: schema.v1.RunRequest, mut writers: core.writers.Listing) -> schema.v1.EntryKind fails { core.document.Refusal } {
     let client_id = edit.client_id.clone()
     let number = edit.number
     let digest = edit.digest.clone()
@@ -85,7 +83,7 @@ priv fn answer_request(mut d: core.document.Draft, base: core.state.State, top: 
         .UndoRun(undo) => {
             if core.runs.stage_of(base, top, undo.run) is .None { fail core.document.Refusal { reason: .RunMissing } }
             if core.runs.is_final(base, top, undo.run) { fail core.document.Refusal { reason: .FieldsOnly } }
-            let objects = core.runs.undo(mut d, base, top, undo.run, mut writers)?
+            let objects = core.runs.undo(mut d, base, mut top, undo.run, mut writers)?
             .Undo(schema.v1.Undo { client_id: move client_id, number, digest: move digest, run: undo.run, objects: move objects })
         }
         .Unknown => fail core.document.Refusal { reason: .UnknownKind }
@@ -113,16 +111,15 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
     let d = core.document.Draft.new()
     let writers = core.writers.Listing.new()
     let _ = writers.place_of(author)
-    let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, top, edit, request, mut writers)? } else {
-        let changes = try { change_all(mut d, base, top, author, edit.changes, mut writers)? } catch {
+    let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, mut top, edit, request, mut writers)? } else {
+        let changes = try { change_all(mut d, base, mut top, author, edit.changes, mut writers)? } catch {
             core.document.Refusal { reason } => {
-                top.document.keep_open(base.document, d)
+                d.take_back(mut top.document, edit.changes)
                 fail core.document.Refusal { reason }
             }
         }
         .Edit(schema.v1.SavedEdit { client_id: edit.client_id.clone(), number: edit.number, digest: edit.digest.clone(), changes: move changes })
     }
-    top.document.absorb(move d.layer)
     top.head += 1
     Decided { outcome: .Saved(top.head), saved: .Some(Saved { kind: move kind, writers: move writers }) }
 }

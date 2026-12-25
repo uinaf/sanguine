@@ -7,12 +7,12 @@ Got: nothing
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -278,7 +278,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: core.writers.
-     let replaced = object.write(author, name, move value)
-     let before = replaced.value.size()
-     within(object.size)?
--    d.size += SET_BASE + id.len() + name.len() + after + before
+@@ -325,7 +325,7 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
+     }
+     let place: u32 = if writer is .Some(known) { writers.place_of(object.writers[known]) } else { 0 }
+     top.objects.insert(id.clone(), move object)
+-    d.size += SET_BASE + id.len() + name.len() + after + old.size()
 +    d.size += SET_BASE + id.len() + name.len() + after
-     d.layer.objects.insert(id.clone(), move object)
-     replaced
+     d.notes.push(.Replaced(move old, writer, is_new))
+     place
  }

@@ -165,8 +165,11 @@ async function cardOf(count: number) {
 
   return {
     fastest: () => fastest,
-    round(lists: ReadonlyArray<Parameters<typeof edit>[2]>) {
-      const proposals = lists.map((list) => edit(`B${(number += 1)}/x`, "bob", list));
+    round(lists: ReadonlyArray<Parameters<typeof edit>[2]>, ...authors: ReadonlyArray<string>) {
+      const proposals = lists.map((list, at) =>
+        edit(`B${(number += 1)}/x`, authors[at % authors.length] ?? "bob", list),
+      );
+
       const input = encodeCoreInput({ kind: decide(...proposals) });
 
       if (!input.ok) {
@@ -222,4 +225,35 @@ test("a group opens a card once, also when it refuses all edits", async () => {
   const growth = refused.fastest() / saved.fastest();
 
   expect(growth < 1.5 ? "once" : "for each edit").toBe("once");
+});
+
+test("an edit looks for its author once among all who wrote a card", async () => {
+  const first = await cardOf(many);
+  const last = await cardOf(many);
+  const list = Array.from({ length: many }, (_, at) => set("card", "f0", at));
+
+  for (let round = 0; round < rounds; round += 1) {
+    expect([first.round([list], "p0"), last.round([list], `p${many - 1}`)]).toEqual([1, 1]);
+  }
+
+  const growth = first.fastest() / last.fastest();
+
+  expect(growth < 2 ? "once" : "for each change").toBe("once");
+});
+
+test("an edit does not look through the authors of the refused edits before it", async () => {
+  const one = await cardOf(1);
+  const each = await cardOf(1);
+  const people = Array.from({ length: 250 }, (_, at) => `${"p".repeat(60)}${at + 1000}`);
+  const sets = Array.from({ length: 100 }, (_, at) => create(`card-${at}`, { x: 1 }));
+  const wrong = Array.from({ length: 100 }, (_, at) => set(`card-${at}`, "x", 2));
+  const edits = [sets, ...people.map(() => [...wrong, set("none", "x", 0)])];
+
+  for (let round = 0; round < 20; round += 1) {
+    expect([one.round(edits), each.round(edits, "ann", ...people)]).toEqual([1, 1]);
+  }
+
+  const growth = each.fastest() / one.fastest();
+
+  expect(growth < 2 ? "never" : "for each change").toBe("never");
 });

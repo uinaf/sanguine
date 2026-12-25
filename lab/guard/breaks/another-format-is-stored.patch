@@ -7,11 +7,11 @@ Got: 1, 2, 3,
 
 --- a/packages/room/src/match.ts
 +++ b/packages/room/src/match.ts
-@@ -69,7 +69,6 @@
-   const [first] = writers;
+@@ -107,7 +107,6 @@ function isEntryOf(entry: Entry, asked: Proposal, savedAt: number, position: num
+   const [author] = writers;
  
    return (
 -    entry.format === format &&
-     kind.case === "edit" &&
-     first !== undefined &&
-     isSameAuthor(first, author) &&
+     kind.case !== "unknown" &&
+     author !== undefined &&
+     isAuthor(author, asked, position) &&
