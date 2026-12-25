@@ -713,7 +713,7 @@ for (const [end, call] of [
       ...poolTimes,
       ...cluster.at(store.database),
       application_name: "waits",
-      max: 1,
+      max: 2,
     });
 
     const journal = await openPostgresJournal(pool, () => "history", fail);
@@ -900,7 +900,7 @@ test("a server whose copies never confirm holds no claim and stores nothing, als
     ...poolTimes,
     ...cluster.at(store.database),
     application_name: "alone",
-    max: 1,
+    max: 2,
   });
 
   const { journal, batch: first } = await claimed(
