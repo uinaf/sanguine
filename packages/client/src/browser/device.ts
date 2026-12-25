@@ -290,7 +290,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
             const kept = await deviceOf(store, name).load();
 
             if (kept !== undefined && hasWork(kept)) {
-              areOurs ||= kept.person === person;
+              areOurs ||= person === undefined || kept.person === person;
 
               if (kept.person === "") {
                 reportUnknown(name);

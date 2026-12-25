@@ -131,9 +131,9 @@ export function newDevice(
   return device;
 }
 
-const closedIn = ({ records, locks }: Store, person: string): Array<string> =>
+const closedIn = ({ records, locks }: Store, person?: string): Array<string> =>
   [...records].flatMap(([name, kept]) =>
-    !locks.has(name) && kept.person === person ? [name] : [],
+    !locks.has(name) && (person === undefined || kept.person === person) ? [name] : [],
   );
 
 export function closedTabsOf(store: Store): ClosedTabs {

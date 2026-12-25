@@ -7,12 +7,12 @@ Got: nothing
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -247,7 +247,7 @@
+@@ -245,7 +245,7 @@
      const before = [hasMore, isTooLarge].join();
  
      try {
 -      hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
 +      hasMore = untouched.length < 0 || (await closedTabs.areWaiting(person));
  
-       if (hasMore && isSecond) {
+       if (hasMore && isSecond && person !== undefined) {
          await takeAll(person);

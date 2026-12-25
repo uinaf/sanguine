@@ -7,12 +7,12 @@ Got: "own": "A/1 left",
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -249,7 +249,7 @@
+@@ -247,7 +247,7 @@
      try {
        hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
  
--      if (hasMore && isSecond) {
-+      if (hasMore) {
+-      if (hasMore && isSecond && person !== undefined) {
++      if (hasMore && person !== undefined) {
          await takeAll(person);
          hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
        }

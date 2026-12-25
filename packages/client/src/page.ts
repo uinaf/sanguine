@@ -16,8 +16,8 @@ import { hasRoomFor, sizesIn, weigh } from "./weight.ts";
 export type ClosedTab = { name: string; device: Device };
 
 export interface ClosedTabs {
-  /** Whether a closed tab of this person left something. */
-  readonly areWaiting: (person: string) => Promise<boolean>;
+  /** Whether a closed tab of this person left something. Without a person: of anybody. */
+  readonly areWaiting: (person?: string) => Promise<boolean>;
   /** Takes the lock of the next closed tab of this person, and gives it only to this page. */
   readonly take: (person: string) => Promise<ClosedTab | undefined>;
   /**
@@ -28,7 +28,10 @@ export interface ClosedTabs {
 }
 
 export type PagePicture = Picture & {
-  /** A closed tab on this device left something that is not on the list yet. */
+  /**
+   * A closed tab on this device left something that is not on the list yet. Before the first welcome,
+   * it can be the work of somebody else.
+   */
   hasMore: boolean;
   /** An edit of a closed tab stopped the server. What that tab left waits, and this page still sends. */
   isClosedTabPaused: boolean;
@@ -239,17 +242,12 @@ export async function openPage(
 
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
-
-    if (person === undefined) {
-      return;
-    }
-
     const before = [hasMore, isTooLarge].join();
 
     try {
       hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
 
-      if (hasMore && isSecond) {
+      if (hasMore && isSecond && person !== undefined) {
         await takeAll(person);
         hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
       }
@@ -286,6 +284,8 @@ export async function openPage(
       }
     }
   }
+
+  await look(false);
 
   const looking = keepLooking();
 
