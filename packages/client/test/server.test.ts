@@ -364,6 +364,37 @@ test("a pong that comes late, behind a long download, does not end the connectio
   expect(wordsOf(server), "asked while it loads").toEqual(["hello", "ping"]);
 });
 
+test("a page that reads a large canvas stays, also when the host leaves out every pong", async () => {
+  const tab = await liveTab();
+  const { client, clock, network } = tab;
+
+  network.hasHost = true;
+
+  const server = await reconnected(tab);
+  const others = byOthers(8);
+
+  const reads = async (from: number, to: number): Promise<void> => {
+    for (const [at, each] of others.slice(from, to).entries()) {
+      clock.pass(patience.answerMs - 1);
+      await settle();
+      expect(server.state, `before entry ${from + at + 2}`).toBe("open");
+      server.tell(entries(from + at + 1, each));
+      await settle();
+    }
+  };
+
+  server.tell(welcome(5));
+  await settle();
+  await reads(0, 4);
+  await sees(() => client.picture().connection, "live");
+  expect(server.asked, "while it loads").toBe(0);
+  clock.pass(patience.quietMs);
+  await settle();
+  expect(server.asked, "after 15 s").toBe(1);
+  await reads(4, 8);
+  expect([client.picture().connection, server.state, server.asked]).toEqual(["live", "open", 1]);
+});
+
 test("entries that are missing end the connection after 10 seconds, also when every ping is answered", async () => {
   const tab = await liveTab();
   const { clock, network } = tab;

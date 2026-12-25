@@ -601,6 +601,20 @@ export const fixed: ReadonlyArray<Fixed> = [
       { do: "full", at: 1008, tab: 1, times: 1, stays: true },
     ]),
   },
+  {
+    name: "an undo that meets a card which the run has just created is refused",
+    rule: "U7",
+    story: {
+      ...calm(1, 1, [
+        { do: "run", at: 1000, tab: 1, how: "start", of: 1, id: 1 },
+        edit(1500, "Ann", 2, "move", 1),
+        { do: "slow", at: 2900, tab: 2, ms: 500, lasts: 1000 },
+        edit(3000, "Ann", 3, "create", 1),
+        { do: "run", at: 3100, tab: 2, how: "undo", of: 1, id: 4 },
+      ]),
+      agents: [2, 0],
+    },
+  },
 ];
 
 export type Known = Fixed & {
