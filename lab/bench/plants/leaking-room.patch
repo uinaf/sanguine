@@ -7,9 +7,9 @@
 +
 +const heard: Array<Uint8Array> = [];
  
- const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
+ type Decision = { released: Released | undefined; isOwner: boolean };
  
-@@ -465,6 +467,8 @@
+@@ -511,6 +513,8 @@
  
            const message = decodeClientMessage(bytes);
  

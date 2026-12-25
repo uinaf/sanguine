@@ -5,10 +5,9 @@ Test: packages/room/test/trouble.test.ts > a connection that breaks is closed, a
 Expected: assertion 4, closed
 Got: open
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -139,7 +139,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -190,7 +190,6 @@
        connection.peer.send(message);
      } catch (error) {
        report(new Broken("a connection did not take a message", { cause: error }));

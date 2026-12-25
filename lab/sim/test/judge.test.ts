@@ -817,9 +817,9 @@ test("a refusal is right when nobody heard that the edit before it was refused t
   now.sends(1);
   now.asks(2, "move", 2);
   now.sends(2);
-  fails(now, "server", batchOf(1, "failed", entryOf(1, "create", {}, 2)));
+  now.judge.sends("server", batchOf(1, "failed", entryOf(1, "create", {}, 2))).hears(tooLarge);
 
-  const outcome = refusedFor(RefusalReason.unavailable);
+  const outcome = refusedFor(RefusalReason.tooLarge);
 
   now.hears({ case: "answer", value: { clientId: "id", editNumber: 1, outcome } }, true);
   now.answers(2, refusedFor(RefusalReason.objectMissing));
@@ -1132,6 +1132,7 @@ test.for([
 });
 
 const failed = { tag: "failed", reason: "unavailable" } as const;
+const tooLarge = { tag: "failed", reason: "too_large" } as const;
 const unknown = { tag: "unknown" } as const;
 
 const batchOf = (fence: number, id: string, bytes: Uint8Array, expectedHead = 0) => ({
@@ -1139,69 +1140,60 @@ const batchOf = (fence: number, id: string, bytes: Uint8Array, expectedHead = 0)
   ...{ fence, batchId: id, entries: [bytes] },
 });
 
-const bosCreate = (on = 1) => entryOf(2, "create", { author: Bo, clientId: "other" }, on);
-
-const fails = ({ judge }: Court, server: string, batch: ReturnType<typeof batchOf>): void => {
-  for (const _ of [1, 2]) {
-    judge.sends(server, batch).hears(failed);
-  }
-};
-
 const nextServer: Record<string, { act: Act; does: (now: Court) => void; found: Array<What> }> = {
-  "unavailable is right when its batch failed beside the edit": {
+  "too large is right when its batch failed": {
     act: "create",
     does: (now) => {
       now.leaves(1);
-      now.judge.asks(2, 2, changesOf("create", 1, 2));
-      fails(now, "next", batchOf(2, "new", bosCreate()));
-      now.answers(1, refusedFor(RefusalReason.unavailable));
+      now.judge.sends("next", batchOf(2, "new", entryOf(1, "create"))).hears(tooLarge);
+      now.answers(1, refusedFor(RefusalReason.tooLarge));
     },
     found: [],
   },
-  "unavailable is right again when the edit comes a second time": {
+  "too large is right again when the edit comes a second time": {
     act: "create",
     does: (now) => {
       now.leaves(1);
-      fails(now, "next", batchOf(2, "new", entryOf(1, "create")));
-      now.answers(1, refusedFor(RefusalReason.unavailable));
+      now.judge.sends("next", batchOf(2, "new", entryOf(1, "create"))).hears(tooLarge);
+      now.answers(1, refusedFor(RefusalReason.tooLarge));
       now.leaves(1);
-      now.answers(1, refusedFor(RefusalReason.unavailable));
+      now.answers(1, refusedFor(RefusalReason.tooLarge));
     },
     found: [],
   },
-  "unavailable is wrong when the batch failed before the edit came": {
-    act: "create",
-    does: (now) => {
-      now.judge.asks(2, 2, changesOf("create", 1, 2));
-      fails(now, "next", batchOf(2, "new", bosCreate()));
-      now.leaves(1);
-      now.answers(1, refusedFor(RefusalReason.unavailable));
-    },
-    found: ["refused a good edit"],
-  },
-  "unavailable is wrong when the batch can still be stored": {
+  "too large is wrong when an earlier answer was unknown": {
     act: "create",
     does: (now) => {
       now.leaves(1);
       now.judge.sends("next", batchOf(2, "new", entryOf(1, "create"))).hears(unknown);
-      now.answers(1, refusedFor(RefusalReason.unavailable));
+      now.judge.sends("next", batchOf(2, "new", entryOf(1, "create"))).hears(tooLarge);
+      now.answers(1, refusedFor(RefusalReason.tooLarge));
     },
     found: ["refused a good edit"],
   },
-  "unavailable is wrong when the batch had nothing against the edit": {
+  "too large is wrong when the database was only not there": {
     act: "create",
     does: (now) => {
       now.leaves(1);
-      now.judge.asks(2, 2, changesOf("create", 2, 2));
-      fails(now, "next", batchOf(2, "new", bosCreate(2)));
-      now.answers(1, refusedFor(RefusalReason.unavailable));
+      now.judge.sends("next", batchOf(2, "new", entryOf(1, "create"))).hears(failed);
+      now.answers(1, refusedFor(RefusalReason.tooLarge));
     },
     found: ["refused a good edit"],
   },
-  "unavailable is wrong without a batch": {
+  "too large is wrong without a batch": {
     act: "create",
     does: (now) => {
       now.leaves(1);
+      now.answers(1, refusedFor(RefusalReason.tooLarge));
+    },
+    found: ["refused a good edit"],
+  },
+  "unavailable is wrong, also when every attempt failed": {
+    act: "create",
+    does: (now) => {
+      now.leaves(1);
+      now.judge.sends("next", batchOf(2, "new", entryOf(1, "create"))).hears(failed);
+      now.judge.sends("next", batchOf(2, "new", entryOf(1, "create"))).hears(failed);
       now.answers(1, refusedFor(RefusalReason.unavailable));
     },
     found: ["refused a good edit"],
@@ -1479,4 +1471,13 @@ test("a refusal waits for the device, also when the device is full", () => {
   now.changesEnd(1, refused(RefusalReason.objectMissing));
 
   expect(whats(now)).toEqual(["told before the device had it"]);
+});
+
+test("a server may not send a new batch while the last one has to go again", () => {
+  const now = court();
+
+  now.judge.sends("server", batchOf(1, "new", entryOf(1, "create"))).hears(failed);
+  now.judge.sends("server", batchOf(1, "other", entryOf(1, "create")));
+
+  expect(whats(now)).toEqual(["server sends other while nobody knows about new (J1)"]);
 });

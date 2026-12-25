@@ -260,6 +260,19 @@ test("the drags of a page that leaves end, also when nothing moved for a while",
   expect(bot.heard.slice(1)).toEqual(["A drags card to 1", "A ends its drag of card"]);
 });
 
+test("the end of a drag does not wait for a refusal that the room holds back", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  here.confirm(() => new Promise(() => {}));
+  drag(ann, "card", 1);
+  ann.edit(edit("A1/x", "ann", [set("card", "x", 2)]));
+  await becomes(here.questions, 1);
+  ann.leaves();
+  await round(here);
+  expect(bot.heard.slice(1)).toEqual(["A drags card to 1", "A ends its drag of card"]);
+});
+
 test("an edit takes out the places of all its objects", async () => {
   const here = openWorld();
   const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
