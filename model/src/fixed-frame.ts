@@ -252,7 +252,7 @@ export const frameCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     save([bot(8), set("o", "a", whole(0))]),
     ask,
   ]),
-  "frame: an author that no change names, and a page without fields": told(({ save }) => [
+  "frame: an author that no change names, and a page without objects": told(({ save }) => [
     save([ann, make("o")]),
     ask,
     save([ben, remove("o")]),

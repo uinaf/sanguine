@@ -813,11 +813,11 @@ class FixtureCore implements Core {
       return [...list.slice(1), ...list.slice(0, 1)];
     }
 
-    const isNamed = stored.some(({ kind }) => kind.case !== "deleted");
+    const isNamed = stored.some(
+      (change) => change.kind.case !== "deleted" || numbersIn(change).includes(1),
+    );
 
-    const isLeftOut = this.#wrong === "author_must_be_named" && list.length === 1 && !isNamed;
-
-    return isLeftOut ? [] : list;
+    return this.#wrong === "author_must_be_named" && !isNamed ? list.slice(1) : list;
   }
 
   #restore(sheet: Sheet, start: Sheet): void {

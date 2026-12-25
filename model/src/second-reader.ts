@@ -16,15 +16,18 @@ type Notes = ReadonlyMap<string, Note>;
 const inOrder = <T>(notes: ReadonlyMap<string, T>): ReadonlyArray<readonly [string, T]> =>
   [...notes].toSorted(([a], [b]) => byBytes(a, b));
 
-const noteOf = (notes: Notes, id: string): Note => {
-  const note = notes.get(id);
+const nobody: Author = { id: "nobody" };
 
-  if (!note) {
-    throw new Error(`a core stored a change of ${id}, which no entry has created`);
-  }
-
-  return note;
+/** Of an object that no entry has created. A right core stores no change of one. */
+const unknown: Note = {
+  place: { parentId: "nowhere", order: Uint8Array.of(0) },
+  placeWriter: nobody,
+  point: { x: 0, y: 0 },
+  pointWriter: nobody,
+  fields: new Map(),
 };
+
+const noteOf = (notes: Notes, id: string): Note => notes.get(id) ?? unknown;
 
 const follow = (notes: Notes, { writers, kind: entry }: Entry): Notes => {
   const [author] = writers;
@@ -76,8 +79,9 @@ const follow = (notes: Notes, { writers, kind: entry }: Entry): Notes => {
 };
 
 /**
- * Reads the entries alone and notes each place and point, and who wrote each property. It uses nothing of `document.ts` and
- * believes no replaced writer, so a mistake that the core and the model share is seen here.
+ * Reads the entries alone and notes each place and point, and who wrote each property. It uses
+ * nothing of `document.ts` and believes no replaced writer, so a mistake that the core and the model
+ * share is seen here.
  */
 export class SecondReader {
   #notes: Notes = new Map();

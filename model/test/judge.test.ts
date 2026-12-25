@@ -226,7 +226,7 @@ test("a text is cut between characters, and the failure stays", () => {
   const { failure, trouble, ops: short } = shrink(ops, first, (some) => compare(open, some));
   expect(trouble).toBeNull();
   expect(failure.where).toBe("output.toStore.after");
-  expect(printOps(short)).toBe('  1. decide: A1/01 by ann: create card {x = "\u{10000}"}');
+  expect(printOps(short)).toBe('  1. decide: A1/01 by ann: create card in the top 80 {x = "\u{10000}"}');
 });
 
 test("shrinking does not change one failure into another", () => {

@@ -16,7 +16,7 @@ const nobody = "nobody, and somebody who wrote nothing";
 const times = "the time of a group";
 const eachDamage = "each damage, loaded after good entries";
 const pages = "a list of writers for each page";
-const noFields = "an author that no change names, and a page without fields";
+const noObjects = "an author that no change names, and a page without objects";
 const twoOfOneRun = "one run number for two people and two agents";
 
 const writers = "output.toStore.entries[].writers";
@@ -39,10 +39,10 @@ const rows: Readonly<Record<WrongFrame, Row>> = {
   same_id_is_same: [sameId, 3, `${writers}.length`, 2, 1],
   run_ignored: [sameId, 5, `${writers}.length`, 2, 1],
   person_ignored: [sameId, 7, `${writers}.length`, 2, 1],
-  agent_lost: [sameId, 3, `${writers}[].agent`, { run: 7, personId: "ann" }, null],
+  agent_lost: [sameId, 3, "pages.decided: the right list of writers: length", 1, 2],
   person_lost: [sameId, 3, `${writers}[].agent.personId`, "ann", "bot"],
   author_not_first: [inOrder, 3, `${writers}[].id`, "bot", "ann"],
-  author_must_be_named: [noFields, 1, `${writers}.length`, 1, 0],
+  author_must_be_named: [noObjects, 4, `${writers}.length`, 2, 1],
   author_twice: [sameId, 9, `${writers}.length`, 1, 2],
   writer_twice: [pages, 13, `${writers}.length`, 3, 7],
   last_field_first: [inOrder, 9, `${writers}[].id`, "bot", "ann"],
@@ -59,14 +59,14 @@ const rows: Readonly<Record<WrongFrame, Row>> = {
   older_format_loaded: loads("format_2"),
   newer_format_loaded: loads("format_4"),
   writers_in_size: ["many writers in an entry at the limit", 43, "output.toStore", undefined, null],
-  page_writer_twice: [inOrder, 5, "pages.decided: the right list of writers: length", 3, 4],
+  page_writer_twice: [inOrder, 5, "pages.decided: the right list of writers: length", 3, 6],
   numbers_from_2: [sameId, 1, "pages.decided: each writer is on the list of its page", 1, 2],
   one_list_for_all_pages: [inOrder, 5, "pages.decided: the right list of writers: length", 0, 3],
   one_list_for_all_changes: [pages, 15, "pages.changes: the right list of writers: length", 2, 3],
   empty_page_names_somebody: [
-    noFields,
+    noObjects,
     1,
-    "pages.decided: the right list of writers: length",
+    "pages.confirmed: the right list of writers: length",
     0,
     1,
   ],
