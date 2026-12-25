@@ -80,13 +80,10 @@ Docs, tests, the lab page and the rest of `tools/` need none. Compare with the c
 
 - One issue, one branch, one pull request. Short [Conventional Commits](https://www.conventionalcommits.org), signed. Squash merge.
 - GitHub merges a pull request only when it accepts the signature of every commit. `verify` fails early and names the others. Then put the same content into a signed commit on a new branch from `main`, and open a new pull request.
-- Greptile is the only reviewer. It reads each pull request on GitHub when it opens and after every push. Do not start a review by another agent.
 - Open the pull request when `pnpm verify` is green. Do a timed run before that, too, and post its report right after you open it. One edit of the text then adds the link, because every edit starts CI again.
-- Fix all findings of Greptile together, in one push. Answer the ones that need no change.
 - Merge `main` into your branch only to solve a conflict or to get something that you need.
 - Before a pull request merges, try it together with today's `main` in another worktree: `pnpm exec vp check` and the tests of what both sides changed. Two changes can break each other without a conflict, and CI does not show it when it ran before the other one landed. If they do, merge `main` into your branch and repair it there.
-- Merge your own pull request. When Greptile has read your last commit, every finding is fixed or answered, and the run after your last edit has started, turn on auto-merge with `gh pr merge --auto --squash`. GitHub merges when `verify` is green, and that includes the deliberate breaks. For about a minute after an edit of the text, GitHub still shows the old result, so wait for the new run.
-- A pull request can change the check that judges it. So read every change to CI, `tools/` and the guard once more before you merge.
+- Merge your own pull request. When every review finding is fixed or answered and the run after your last edit has started, turn on auto-merge with `gh pr merge --auto --squash`. GitHub merges when `verify` is green, and that includes the deliberate breaks. For about a minute after an edit of the text, GitHub still shows the old result, so wait for the new run.
 - The last line of the text is the signature of the author's agent with its model, or "Written by a person".
 - Never force-push, skip a check or weaken one to make it pass.
 - The repository is public. Keep host names, private paths, costs and credentials out of it.
