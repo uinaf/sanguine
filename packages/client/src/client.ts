@@ -147,6 +147,11 @@ export type Picture = {
   tooOld?: "page" | "server" | undefined;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
+  /**
+   * The server has open edits of this page and saves them later, because their author saves more than
+   * everybody can follow. Nothing is lost, and the page need not send anything again.
+   */
+  isSlowed: boolean;
   /** Who this page is for the server. Nobody knows it before the first welcome. */
   you: Sender | undefined;
   /**
@@ -216,6 +221,8 @@ type Connection = {
   late: number;
   asked: number;
   isAsking: boolean;
+  later: number;
+  told: number;
   over: AbortController;
 };
 
@@ -620,14 +627,27 @@ export async function openClient(
     }
   }
 
+  const hasSent = (upTo: number, after = 0): boolean =>
+    edits.some(
+      ({ edit: { number }, state }) => state === "sent" && number > after && number <= upTo,
+    );
+
   async function waitForAnswers(now: Connection, last: number): Promise<void> {
     await now.loaded.promise;
-    await waitFor(
-      now,
-      () =>
-        pause === undefined &&
-        edits.some(({ edit, state }) => edit.number <= last && state === "sent"),
-    );
+
+    for (;;) {
+      const { told } = now;
+
+      await waitFor(
+        now,
+        () =>
+          pause === undefined && hasSent(last) && (now.told === told || hasSent(last, now.later)),
+      );
+
+      if (connection !== now || !hasSent(last)) {
+        return;
+      }
+    }
   }
 
   async function pauseSending(): Promise<void> {
@@ -956,6 +976,11 @@ export async function openClient(
         now.isAsking = false;
         ping(now);
         break;
+      case "later":
+        now.later = kind.value.editNumber;
+        now.told += 1;
+        announce();
+        break;
       case "answer":
         await hear(kind.value);
         break;
@@ -1090,7 +1115,7 @@ export async function openClient(
       state: "hello",
       newest: 0,
       loaded: Promise.withResolvers(),
-      ...{ late: 0, asked: 0, isAsking: false },
+      ...{ late: 0, asked: 0, isAsking: false, later: 0, told: 0 },
       over: new AbortController(),
     };
 
@@ -1270,6 +1295,7 @@ export async function openClient(
       isWelcome: connection?.state === "live",
       isStuck: failedCores >= patience.coreTries,
       tooOld,
+      isSlowed: connection !== undefined && hasSent(connection.later),
       isPaused: pause !== undefined,
       you: sender,
       objects: objects.all,

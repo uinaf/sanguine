@@ -20,6 +20,7 @@ import {
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
 import type { Kept, Work } from "../src/client.ts";
+import { readEnd } from "../src/ends.ts";
 import {
   answer,
   entries,
@@ -358,6 +359,9 @@ test("an undo waits for a tab that closed since the last look", async () => {
   store.records.set("one", recordOf("A", { edits: [{ edit: moveOf("A", 1), state: "sent" }] }));
   await expect(page.client.add(undo)).rejects.toThrow("saved first");
   expect(page.client.picture().mayUndo).toBe("saving first");
+  expect(page.client.picture().list.map((item) => readEnd(item)?.message)).toEqual([
+    "This undo did not start.",
+  ]);
   expect(wordsOf(server)).toEqual(["hello"]);
 });
 

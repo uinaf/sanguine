@@ -7,13 +7,15 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 import { openCore } from "@sanguine.build/core";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { type Clock, openRooms } from "@sanguine.build/room";
+import pg from "pg";
 import { instance, parse } from "valibot";
 import { WebSocketServer } from "ws";
 
 import { openAgent } from "./agent.ts";
 import { person, planner } from "./authors.ts";
-import { agentPauseMs, agentWaitMs } from "./budget.ts";
+import { agentPauseMs, agentWaitMs, poolTimes } from "./budget.ts";
 import { bundlePages } from "./bundle.ts";
+import { openPostgresStorage } from "./postgres.ts";
 import { openStorage } from "./storage.ts";
 
 const host = "127.0.0.1";
@@ -37,7 +39,23 @@ function setting(name: string): string {
 const checkout = setting("SANGUINE_CHECKOUT");
 const port = Number(setting("SANGUINE_PORT"));
 const newId = () => randomUUID();
-const storage = openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId);
+const connectionString = process.env["SANGUINE_POSTGRES"];
+
+if (connectionString === "") {
+  throw new Error("SANGUINE_POSTGRES is empty. Give it the address of a database, or unset it");
+}
+
+const storage =
+  connectionString === undefined
+    ? openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId)
+    : await openPostgresStorage(
+        new pg.Pool({ connectionString, ...poolTimes }),
+        newId,
+        (problem) => {
+          console.error(problem);
+        },
+      );
+
 const core = await readFile(join(import.meta.dirname, "../blood/dist/core.wasm"));
 const module = await WebAssembly.compile(core);
 const files = await bundlePages();
