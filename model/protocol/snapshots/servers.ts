@@ -204,23 +204,29 @@ const readsOn = (
 ): OwnStep => {
   const { journal } = state;
 
-  return isAfterStart(journal, log.length)
-    ? {
-        name: `${name} opens the canvas`,
-        next: withServer(state, name, {
-          phase: "serving",
-          history,
-          fence,
-          log: journal.log,
-          job: null,
-        }),
-        needs: "claim",
-      }
-    : {
-        name: `${name} hears that the log starts later`,
-        next: withServer(state, name, { phase: "picks a snapshot", history, fence }),
-        needs: "claim",
-      };
+  if (!isAfterStart(journal, log.length)) {
+    return {
+      name: `${name} hears that the log starts later`,
+      next: withServer(state, name, { phase: "picks a snapshot", history, fence }),
+      needs: "claim",
+    };
+  }
+
+  const opened = withServer(state, name, {
+    phase: "serving",
+    history,
+    fence,
+    log: journal.log,
+    job: null,
+  });
+
+  const isHole = log.length + 1 < journal.firstEntry && log.length < journal.log.length;
+
+  return {
+    name: `${name} opens the canvas`,
+    next: isHole ? slip(opened, "a reader finds a hole") : opened,
+    needs: "claim",
+  };
 };
 
 const begins = (rules: Rules, state: State, name: ServerName, server: Serving): OwnSteps => [
@@ -257,7 +263,8 @@ const takesSnapshot = (
       isDamaged: false,
     };
 
-    const next = withJournal(from, { snapshots: [...snapshots, snapshot] });
+    const others = snapshots.filter((each) => each.name !== snapshot.name);
+    const next = withJournal(from, { snapshots: [...others, snapshot] });
 
     return {
       name: `${name} begins a ${isWrong ? "wrong " : ""}snapshot at ${position}`,
