@@ -6,3 +6,24 @@ export const limits = {
   revisionBytes: 50 * 1024 * 1024,
   entryBytes: 512 * 1024,
 };
+
+/**
+ * `block`: a disk gives a file whole blocks. `runningBytes`: what one server may have on its way to
+ * the disk. No other server sees it.
+ *
+ * What stays free is the largest of `freeBytes`, `freeShare` of the disk, and `editBytes` and
+ * `runningBytes` for each server. In the worst order every other server lands its `runningBytes`
+ * below that, so about `editBytes` and one `runningBytes` are left for edits. Up to 8 servers fit
+ * in `freeBytes`. A host with more on one disk has to say so, and has to keep more space free.
+ */
+export const quota = {
+  canvasBytes: 1024 * 1024 * 1024,
+  block: 4096,
+  runningBytes: 64 * 1024 * 1024,
+  freeBytes: 1024 * 1024 * 1024,
+  freeShare: 0.05,
+  editBytes: 512 * 1024 * 1024,
+  servers: 8,
+};
+
+export const folder = { pageFiles: 1000, rememberedFolders: 10_000 };

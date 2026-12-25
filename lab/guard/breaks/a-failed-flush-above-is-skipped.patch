@@ -1,0 +1,20 @@
+Break: A folder above whose flush went wrong is skipped like one that cannot be opened
+Promise: saved-stays-saved
+Rule: #80
+Test: packages/artifacts/test/folder.test.ts > a place whose folders cannot be flushed does not open
+Expected: assertion 2, Error: the disk is gone
+Got: it opened
+
+--- a/packages/artifacts/src/folder.ts
++++ b/packages/artifacts/src/folder.ts
+@@ -126,10 +126,6 @@ export async function openFolder(path: string, { tell, disk = node }: FolderHost
+     try {
+       await flush(above);
+     } catch (error) {
+-      if (!is(CannotFlush, error)) {
+-        throw error;
+-      }
+-
+       skipped.push(above);
+     }
+   }

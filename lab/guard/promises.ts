@@ -162,6 +162,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "files-leave-room",
+    promise:
+      "The files of artifacts stay within the limit of their canvas, and leave the space that edits need",
+    planned: [],
+  },
+  {
     id: "a-guess-stays-a-guess",
     promise: "What a screen shows before the answer never becomes a saved fact",
     planned: [
