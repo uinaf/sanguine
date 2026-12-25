@@ -41,6 +41,7 @@ export type Lab = {
 export async function newLab(
   startLimitMs = 15_000,
   stderr: "inherit" | "pipe" = "inherit",
+  env: Record<string, string> = {},
 ): Promise<Lab> {
   const storage = await mkdtemp(join(tmpdir(), "sanguine-server-"));
   const { port, free } = await reservePort();
@@ -73,6 +74,7 @@ export async function newLab(
         stdio: ["pipe", "inherit", stderr],
         env: {
           ...process.env,
+          ...env,
           SANGUINE_CHECKOUT: checkout,
           SANGUINE_PORT: String(port),
           SANGUINE_STORAGE: storage,
@@ -101,10 +103,12 @@ export async function newLab(
   };
 }
 
-const fileOf = ({ storage }: Lab): string => join(storage, "lab.db");
+type Stored = Pick<Lab, "storage">;
+
+const fileOf = ({ storage }: Stored): string => join(storage, "lab.db");
 
 /** Reads the file itself, not through the server. */
-export function storedIn(lab: Lab): Array<Entry> {
+export function storedIn(lab: Stored): Array<Entry> {
   const database = new DatabaseSync(fileOf(lab), { readOnly: true, timeout: 5000 });
 
   try {
@@ -135,7 +139,7 @@ export function clientsIn(lab: Lab): Array<string> {
   }
 }
 
-export const namesIn = (lab: Lab): Array<string> =>
+export const namesIn = (lab: Stored): Array<string> =>
   storedIn(lab).map(({ clientId, editNumber }) => `${clientId}/${editNumber}`);
 
 /** The file is gone, as after a restore from nothing. The server must be down. */
