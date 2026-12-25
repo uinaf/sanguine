@@ -83,6 +83,7 @@ These are limits of the method. Another check must cover them.
 These promises have another check:
 
 - `messages-are-checked` and `bad-log-is-refused`: the tests of the messages and of the core, with wrong and damaged bytes.
+- `a-trap-holds-back-its-sender`: the tests of the room. Stories play this minute, but the judge only checks that the page waits.
 - `removed-means-out`: the tests of the lab server, which refuse a page of another site. The rest of it is not built yet.
 - A canvas that opens read-only (R4), an early claim (O5) and each promise that only has `planned` breaks in [`promises.ts`](../guard/promises.ts) are not built yet. Each needs its stories here when it is.
 

@@ -7,11 +7,13 @@ Got: welcome ann as A at 0, A1 refused trapped, entry 1 is B1, entry 2 is B2
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -41,7 +41,6 @@ async function block({ blocked, minute }: Traps, clientId: string): Promise<void
-   blocked.add(clientId);
+@@ -44,9 +44,6 @@ async function block({ blocked, minute }: Traps, clientId: string): Promise<void
    forgetOldest(blocked);
    await minute();
--  blocked.delete(clientId);
+ 
+-  if (blocked.get(clientId) === pause) {
+-    blocked.delete(clientId);
+-  }
  }
  
  export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {

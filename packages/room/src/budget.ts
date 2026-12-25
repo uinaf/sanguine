@@ -25,6 +25,7 @@ export const blockedMs = 60_000;
 
 /**
  * How many edits that trapped, clients that wait and edits to decide alone a canvas remembers. All
- * three together take less than 1 MB. An edit that is forgotten can only stop the room again.
+ * three together take less than 1 MB. An edit that is forgotten can stop the room again, and a client
+ * that is forgotten waits no longer.
  */
 export const maxTraps = 1000;

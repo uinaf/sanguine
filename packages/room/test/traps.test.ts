@@ -71,4 +71,5 @@ test("the end of a forgotten minute does not end a newer one of the same client"
   minutes[1001]?.();
   await settle();
   expect(traps.blocked.has("client 0"), "after its second minute").toBe(false);
+  expect(traps.blocked.has("client 1000"), "another client").toBe(true);
 });
