@@ -502,7 +502,7 @@ export interface ForgottenJson {
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held, 19 moved, 20 parentDeleted, 21 parentMissing, 22 wouldLoop, 23 tooDeep, 24 hasChildren. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held, 23 moved, 24 parentDeleted, 25 parentMissing, 26 wouldLoop, 27 tooDeep, 28 hasChildren. */
   readonly reason: number;
   readonly unknown?: string;
 }
