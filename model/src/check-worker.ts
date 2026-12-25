@@ -1,16 +1,16 @@
 import { parentPort, workerData } from "node:worker_threads";
 
-import { number, object, parse, string, undefinedable } from "valibot";
+import { number, object, parse, string } from "valibot";
 
 import { checkSources, nameOf } from "./check.ts";
 import type { Source } from "./check.ts";
 import type { Job, Message, Reply } from "./check-thread.ts";
 import { loadCore } from "./load.ts";
 
-const Settings = object({ core: string(), wrong: undefinedable(string()), steps: number() });
+const Settings = object({ core: string(), steps: number() });
 
 const job: Job = parse(Settings, workerData);
-const open = await loadCore(job.core, job.wrong);
+const open = await loadCore(job.core);
 
 const answer = (source: Source): Reply => {
   try {

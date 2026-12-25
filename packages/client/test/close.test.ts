@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 
 import { set } from "../../core/test/words.ts";
 import type { Kept } from "../src/client.ts";
-import { liveTab, newDevice, newPage, sees, type Store, welcome, work } from "./harness.ts";
+import { liveTab, newDevice, newPage, newTab, sees, type Store, welcome, work } from "./harness.ts";
 
 const move = (x: number) => work([set("card", "x", x)]);
 
@@ -57,6 +57,16 @@ test("a client that closes reports each change that the device did not keep", as
   expect(problems).toEqual(["the canvas is closed, and the device did not keep 2 changes: "]);
   await client.close();
   expect(problems).toHaveLength(1);
+});
+
+test("a client that closes does not call a change lost that it refused before the device", async () => {
+  const device = newDevice();
+  const { client, problems } = await newTab(device);
+
+  await expect(client.add(move(64))).rejects.toThrow("the canvas has not loaded yet");
+  expect(client.picture().list).toMatchObject([{ reason: "not kept" }]);
+  await client.close();
+  expect([problems, device.asked]).toEqual([[], 0]);
 });
 
 test("a page gives its records back only after its last write", async () => {

@@ -177,8 +177,7 @@ const load = (number: number, damage: Damage, savedAt?: number): Op => ({
   ...(savedAt !== undefined && { savedAt }),
 });
 
-/** Each one is loaded into the same core, after entries of several writers. */
-export const damagesOfWriters: ReadonlyArray<Damage> = [
+const damagesOfWriters: ReadonlyArray<Damage> = [
   ...frameDamages,
   "replaced_writer_added",
   "replaced_writer_missing",

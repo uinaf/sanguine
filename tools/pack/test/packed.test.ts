@@ -163,12 +163,17 @@ const lists = [
   {
     name: "@sanguine.build/access",
     folder: "packages/access",
-    exports: { ".": { types: "./src/access.d.ts", default: "./src/access.js" } },
+    exports: {
+      ".": { types: "./src/access.d.ts", default: "./src/access.js" },
+      "./inside": { types: "./src/inside.d.ts", default: "./src/inside.js" },
+    },
     files: [
       "LICENSE",
       "README.md",
       "package.json",
-      ...["access", "limits", "may", "pass"].flatMap((name) => module(`src/${name}`)),
+      ...["access", "held", "inside", "limits", "may", "pass", "question", "token"].flatMap(
+        (name) => module(`src/${name}`),
+      ),
     ],
   },
   {
@@ -571,7 +576,7 @@ const writeConfig = (project: string): Promise<void> =>
 test("the types of every entry fit a strict project, and a wrong use is found", async () => {
   const project = await newProject("types");
 
-  await installStrictly(project, names());
+  await installStrictly(project, [...names(), "@types/react"]);
   await writeConfig(project);
   await writeFile(
     join(project, "every.ts"),
