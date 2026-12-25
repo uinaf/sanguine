@@ -1,0 +1,19 @@
+Break: `stored` accepts a head above the one of the group
+Promise: saved-stays-saved
+Rule: R2, SPEC 3
+Script: model/src/guard.ts saved-stays-saved 3342
+Expected: output.fault 5
+Got: output.fault nothing
+
+diff --git a/blood/core/core.blood b/blood/core/core.blood
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -82,7 +82,7 @@ priv fn Core.no_group(c: Core) fails { Failed } {
+ /// Closes the group, if it is the one that the host means.
+ priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
+     if c.group is .None { fail Failed { fault: .NoBatch } }
+-    if head != c.layer.head { fail Failed { fault: .WrongHead } }
++    if head < c.layer.head { fail Failed { fault: .WrongHead } }
+     let .Some(group) = std.mem.replace(mut c.group, Option<Group>.None) else { fail Failed { fault: .NoBatch } }
+     group
+ }

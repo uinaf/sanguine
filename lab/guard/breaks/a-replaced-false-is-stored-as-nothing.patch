@@ -1,0 +1,19 @@
+Break: An entry says nothing was there when a set replaced `false`
+Promise: same-canvas
+Rule: SPEC 6
+Script: model/src/guard.ts same-canvas 3341
+Expected: output.toStore.entries[1].kind.value.changes[0].kind.value.replaced.kind.case "flag"
+Got: output.toStore.entries[1].kind.value.changes[0].kind.value.replaced.kind.case "nothing"
+
+diff --git a/blood/core/decide.blood b/blood/core/decide.blood
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -20,7 +20,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+         .SetField(set) => {
+             let value = core.document.value_from(set.field.value)
+             let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
+-            let old = replaced.value.to_schema()
++            let old = if replaced.value == .Flag(false) { core.document.Value.Nothing.to_schema() } else { replaced.value.to_schema() }
+             let replaced_writer = match replaced.writer {
+                 .Some(writer) => writers.place_of(writer)
+                 .None => 0

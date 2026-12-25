@@ -1,0 +1,19 @@
+Break: `load` accepts entries after a gap
+Promise: bad-log-is-refused
+Rule: SPEC 3
+Script: model/src/guard.ts bad-log-is-refused 3354
+Expected: output.fault 2
+Got: output.fault nothing
+
+diff --git a/blood/core/core.blood b/blood/core/core.blood
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -89,7 +89,7 @@ priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
+ 
+ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutputKind fails { Failed } {
+     c.no_group()?
+-    if asked.after != c.confirmed.head { fail Failed { fault: .WrongPosition } }
++    if asked.after < c.confirmed.head { fail Failed { fault: .WrongPosition } }
+     let layer = core.state.Layer.new(c.confirmed.head)
+     for entry in asked.entries {
+         try { core.load.apply(c.confirmed, mut layer, entry)? } catch {

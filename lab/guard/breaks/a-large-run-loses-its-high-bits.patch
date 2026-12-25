@@ -1,0 +1,19 @@
+Break: The run of an agent keeps only its low 32 bits
+Promise: same-canvas
+Rule: E13, SPEC 1
+Script: model/src/guard.ts same-canvas 3341
+Expected: shown[0].fields[0].writer.agent.run 9007199254740991
+Got: shown[0].fields[0].writer.agent.run 4294967295
+
+diff --git a/blood/core/writers.blood b/blood/core/writers.blood
+--- a/blood/core/writers.blood
++++ b/blood/core/writers.blood
+@@ -18,7 +18,7 @@ pub struct Listing {
+ pub fn Writer.from_schema(author: schema.v1.Author) -> Writer {
+     let id = author.id.clone()
+     match author.agent {
+-        .Some(agent) => Writer { id: move id, run: agent.run, person: agent.person_id.clone() }
++        .Some(agent) => Writer { id: move id, run: agent.run & 4294967295, person: agent.person_id.clone() }
+         .None => Writer { id: move id, run: 0, person: "" }
+     }
+ }

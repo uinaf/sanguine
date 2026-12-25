@@ -1,0 +1,19 @@
+Break: A stored group is sent as if it came after its own last entry
+Promise: same-canvas
+Rule: SPEC 3
+Script: model/src/guard.ts same-canvas 3341
+Expected: output.toSend.after 0
+Got: output.toSend.after 2
+
+diff --git a/blood/core/core.blood b/blood/core/core.blood
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -129,7 +129,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
+ 
+ priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { Failed } {
+     let Group { proposals: _, answers, entries } = c.close(head)?
+-    let after = c.confirmed.head
++    let after = head
+     let layer = std.mem.replace(mut c.layer, core.state.Layer.new(head))
+     c.listed.add(layer.document)
+     c.listed.keep_limit()
