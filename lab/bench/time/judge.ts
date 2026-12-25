@@ -184,6 +184,23 @@ const differs = (one: ReadonlySet<string>, other: ReadonlySet<string>): Array<st
   ...one.symmetricDifference(other),
 ];
 
+/** Each revision runs its own bench, so only a workload with the same steps in both compares. */
+export function sameWorkloads(
+  old: Expected["steps"],
+  now: Expected["steps"],
+): { steps: Expected["steps"]; leftOut: Array<string> } {
+  const none: ReadonlySet<string> = new Set();
+  const names = [...new Set([...old.keys(), ...now.keys()])];
+
+  const isSame = (name: string): boolean =>
+    differs(old.get(name) ?? none, now.get(name) ?? none).length === 0;
+
+  return {
+    steps: new Map([...now].filter(([name]) => isSame(name))),
+    leftOut: names.filter((name) => !isSame(name)),
+  };
+}
+
 function refuse(what: string): never {
   throw new CouldNotRun(`no answer, because the readings are not complete: ${what}`);
 }
