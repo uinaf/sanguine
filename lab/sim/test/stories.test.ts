@@ -106,11 +106,24 @@ test("the generator puts pages on one canvas or on two, and tells it", () => {
   const stories = Array.from({ length: 200 }, (_, seed) => newStory(seed, 1));
   const two = stories.filter(({ homes }) => homes !== undefined);
 
+  const mixesOfThree = [
+    ...new Set(
+      Array.from({ length: 2000 }, (_, seed) => newStory(seed, 1).homes)
+        .filter((homes) => homes?.length === 3)
+        .map(String),
+    ),
+  ].toSorted();
+
   expect(two.length).toBeGreaterThan(20);
   expect(two.length).toBeLessThan(60);
   expect(two.every(({ homes }) => new Set(homes).size === 2)).toBe(true);
+  expect(mixesOfThree).toEqual(["1,1,2", "1,2,1", "1,2,2", "2,1,1", "2,1,2", "2,2,1"]);
   expect(tell(twoCanvases)).toContain('Ann is on "canvas"\n  Bo is on "canvas 2"');
   expect(tell(twoCanvases)).toContain('so it opens "canvas 2"');
+});
+
+test("a canvas that only a stranger opens is a canvas of the story", () => {
+  expect(canvasesOf({ ...twoCanvases, homes: undefined })).toEqual(["canvas", "canvas 2"]);
 });
 
 const trouble = broken("never ended", "edit 3 of Cem is still open", { tab: 3, about: "edit 3" });
@@ -125,6 +138,11 @@ test.each([
     name: "keeps the page of each canvas that it needs",
     needs: (story: Story) => new Set(story.homes).size === 2,
     small: { tabs: 2, canvases: 2 },
+  },
+  {
+    name: "keeps its steps when it goes on one canvas",
+    needs: ({ steps }: Story) => steps.length === twoCanvases.steps.length,
+    small: { tabs: twoCanvases.tabs, canvases: 1 },
   },
 ])("a smaller story $name", async ({ needs, small }) => {
   const { story } = await shrink(twoCanvases, trouble, async (next) => {

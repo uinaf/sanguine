@@ -1175,11 +1175,14 @@ test.each(Object.entries(nextServer))("at the next server, %s", (_, { act, does,
   expect(whats(now)).toEqual(found);
 });
 
-test("an older server may hear that it is fenced", () => {
+test.each([
+  { name: "an older fence", old: { fence: 1 } },
+  { name: "an older history", old: { fence: 2, history: "older" } },
+])("a server with $name may hear that it is fenced", ({ old }) => {
   const now = court();
 
   now.judge.claims("next", { ...claim, fence: 2 });
-  now.judge.reached(batch(1), 0, { tag: "fenced", fence: 2 });
+  now.judge.reached({ ...batch(1), ...old }, 0, { tag: "fenced", fence: 2 });
 
   expect(whats(now)).toEqual([]);
 });
