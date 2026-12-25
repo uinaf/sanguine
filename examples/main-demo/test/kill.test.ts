@@ -1,17 +1,21 @@
 import { expect, test } from "vite-plus/test";
 
-import { changesIn, weeksIn } from "./file.ts";
+import { changesIn, weeksIn } from "./log.ts";
+import { onPostgres, onSqlite } from "./places.ts";
 import { lookFor, setStage } from "./stage.ts";
 
 const offline = "Kept on this device. No connection";
 
-test("a kill in the middle of a run stops the agent for good, and each change of Ann is there once", async () => {
-  const { file, ann, other, kill, start } = await setStage();
+test.each([
+  { name: "SQLite", place: onSqlite },
+  { name: "Postgres", place: onPostgres },
+])("on $name, a kill ends the run, and no change of Ann is lost or doubled", async ({ place }) => {
+  const { log, ann, other, kill, start } = await setStage(place);
 
-  const byAnn = () =>
-    changesIn(file).flatMap(({ writer, week }) => (writer === "you" ? [week] : []));
+  const byAnn = async () =>
+    changesIn(await log()).flatMap(({ writer, week }) => (writer === "you" ? [week] : []));
 
-  const countByAgent = () => changesIn(file).length - byAnn().length;
+  const countByAgent = async () => changesIn(await log()).length - (await byAnn()).length;
   const weekOf = (title: string) => async () => String((await other.weeks())[title]);
 
   await ann.clicks("Add 40 cards");
@@ -30,9 +34,9 @@ test("a kill in the middle of a run stops the agent for good, and each change of
   expect(await ann.status()).toBe("Saving");
   await kill();
 
-  const moved = countByAgent();
+  const moved = await countByAgent();
 
-  expect(byAnn()).toEqual([20, 21]);
+  expect(await byAnn()).toEqual([20, 21]);
   expect(moved < 40 ? "in the middle" : "at the end", "when the kill came").toBe("in the middle");
   expect(await lookFor(ann.status, offline), "without an answer").toBe(offline);
   await ann.sets("Write to the town", 22);
@@ -55,10 +59,10 @@ test("a kill in the middle of a run stops the agent for good, and each change of
   expect(await lookFor(ann.status, "Saved")).toBe("Saved");
   await kill();
 
-  expect(byAnn(), "each change of Ann, once and in order").toEqual([20, 21, 22, 23, 24]);
-  expect(countByAgent(), "what the agent changed after the kill").toBe(moved);
+  expect(await byAnn(), "each change of Ann, once and in order").toEqual([20, 21, 22, 23, 24]);
+  expect(await countByAgent(), "what the agent changed after the kill").toBe(moved);
 
-  const weeks = weeksIn(file);
+  const weeks = weeksIn(await log());
 
   expect(Object.values(weeks).filter((week) => week === 10)).toHaveLength(35);
   expect(await ann.weeks(), "what Ann sees").toEqual(weeks);
