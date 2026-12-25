@@ -105,7 +105,8 @@ export function watchOwners(
   const reachOf = new Map<string, number>();
   const arrivals = new Map<string, string>();
   const answered = new Set<string>();
-  const cameAt = new Map<string, number>();
+  const cameAt = new Map<string, Array<number>>();
+  const refusedOn = new Map<string, number>();
   const cameOn = new Map<string, Array<number>>();
   const digestsOf = new Map<string, Set<string>>();
   const triesOf = new Map<string, Open>();
@@ -124,12 +125,20 @@ export function watchOwners(
     return question;
   };
 
-  const hasAsked = (server: string, line: string, number: number): boolean =>
-    owners
-      .get(server)
-      ?.questions.some(
-        ({ at, isHeld }) => isHeld && at > (cameAt.get(`${line} ${number}`) ?? 0),
-      ) === true;
+  function hasAsked(server: string, line: string, number: number): boolean {
+    const key = `${line} ${number}`;
+    const nth = refusedOn.get(key) ?? 0;
+    const came = cameAt.get(key) ?? [];
+    const since = came[nth] ?? came.at(-1) ?? 0;
+
+    refusedOn.set(key, nth + 1);
+
+    if (nth > 0) {
+      saw("refused again on one connection");
+    }
+
+    return owners.get(server)?.questions.some(({ at, isHeld }) => isHeld && at > since) === true;
+  }
 
   const expect = (isRight: boolean, why: string) => {
     if (!isRight) {
@@ -715,8 +724,9 @@ export function watchOwners(
 
         if (!arrivals.has(`${line} ${number}`)) {
           cameOn.set(line, [...(cameOn.get(line) ?? []), number]);
-          cameAt.set(`${line} ${number}`, (steps += 1));
         }
+
+        cameAt.set(`${line} ${number}`, [...(cameAt.get(`${line} ${number}`) ?? []), (steps += 1)]);
 
         arrivals.set(`${line} ${number}`, hex(digest));
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));

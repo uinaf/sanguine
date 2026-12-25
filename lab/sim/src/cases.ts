@@ -90,6 +90,7 @@ const others: Cases<string> = allOften([
   ],
   ...["two rooms open in one server", "room ended beside another", "server closed with two rooms"],
   "author stored from two devices",
+  "refused again on one connection",
   ...["message of a silent server", "page left with a silent server"],
   ...["server died after it closed", "tab closed for good", "tab closed for good with open edits"],
   ...["device went back", "device went back to older numbers"],

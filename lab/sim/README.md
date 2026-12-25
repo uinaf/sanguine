@@ -55,7 +55,7 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 - Numbers of the judge's own: a page says that it gets no core after five failures in a row and never before, and no server gives up on an answer of the journal within a second.
 - An excuse covers one report. A lost, doubled or late message lets a page complain once, about exactly the entries that did not follow. A doubled welcome excuses nothing.
 - A refusal needs its reason at the server that gives it, after the edit first came there. What happened at another server excuses nothing.
-- A refusal also needs the word of the journal that the claim still holds (J8). It counts only when the server asked, or first sent the stored batch, after the edit came on that connection. The judge cannot see when the server decided, so a question between the two passes.
+- A refusal also needs the word of the journal that the claim still holds (J8). It counts only when the server asked, or first sent the stored batch, after the edit came on that connection. A second refusal there needs an answer from after the second copy. The judge cannot see when the server decided, so a question between the two passes.
 - A refusal because of the canvas must also hold with the edits that came to the same room earlier and still wait there. An edit whose end nobody could hear does not count as waiting.
 - A page may call a stored edit refused only after its device went back, and only until it is live.
 - The product has no switch for the simulator. If you need one, change the interface of the loop instead.
