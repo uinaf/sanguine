@@ -63,8 +63,8 @@ const moves = (count: number): Array<Uint8Array> =>
 function arrives(here: World, position: number, clientId = "A"): Tab {
   const tab = newTab(here);
 
-  here.clients.add(clientId);
-  tab.say({ case: "hello", value: { protocol: 3, clientId, historyId: "history", position } });
+  here.clients.set(clientId, "ann");
+  tab.say({ case: "hello", value: { protocol: 4, clientId, historyId: "history", position } });
 
   return tab;
 }

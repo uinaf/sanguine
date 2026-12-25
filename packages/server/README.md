@@ -1,6 +1,6 @@
 # @sanguine.build/server
 
-Runs canvases on your own computer: one process, one port and one file. For trying things out and for the starter, and not for the internet.
+Runs canvases on your own computer: one process, one file, and one port for each person. For trying things out and for the starter, and not for the internet.
 
 **Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)).
 
@@ -42,13 +42,25 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 - **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has `name`, `task`, `canvas` and `isWorking` of each agent, for your buttons and for a page that was loaded again. It lists the agents of all canvases, so show only those of yours. After a crash, no agent goes on by itself.
 - **It works in this process, on the same canvas as the pages.** Its edits carry its name, and `you` as the person behind it. The command prints how it ended, what was refused and what it returned.
 - **Let the person start it only when `saveState().waiting` is 0.** Otherwise the agent does not see the newest edits of that page.
+- **An agent cannot overwrite what it has not seen.** When somebody else has changed a field after the agent read the node, `edit` refuses with the code `changed`. Read the node again with `get`, and make a new edit from it.
 - **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
-- **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, or `stopped` after an error or Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
+- **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, `failed` after an error, or `stopped` after Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
 - **You cannot stop or undo a run yet** ([#44](https://github.com/uinaf/sanguine/issues/44)). When a person changes the same field in the same moment, the later edit wins.
 
 ## Who can come in
 
-**There is no login. Everybody who opens the page is one person, `you`.** So it listens only on `127.0.0.1` and `::1`. It answers only when the browser asks for `localhost` or one of these two addresses, and it takes a WebSocket only from a page of its own, for a canvas and for Vite. Do not put a proxy or a tunnel in front of it.
+**There is no login. Everybody who opens the page is one person, `you`.** To try things out as several people, name them:
+
+```ts
+await startLocalServer({ canvases: [Plan], people: [{ name: "Ada" }, { name: "Ben" }] });
+```
+
+- **Each person has a port:** Ada 4000, Ben 4001. Open both pages in one browser. If one port is taken, the server does not start.
+- **The name is the author of what this person changes.** An agent works for the person whose page asked for it. While it works for Ada, Ben cannot start it.
+- **The names protect nothing.** Everybody at this computer can open every page.
+- **You can change the names and their order.** The browser keeps the unsaved edits of whoever had the port before. It does not show or send them, until that person has the port again.
+
+The server listens only on `127.0.0.1` and `::1`. It answers only when the browser asks for `localhost` or one of these two addresses, and it takes a WebSocket only from a page of its own, for a canvas and for Vite. Do not put a proxy or a tunnel in front of it.
 
 ## The file
 

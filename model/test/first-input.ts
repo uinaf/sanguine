@@ -1,26 +1,30 @@
-import { compare } from "../src/compare.ts";
 import { generate } from "../src/generate.ts";
 import { openModel } from "../src/model.ts";
+import { Run } from "../src/run.ts";
 
-export const firstInputOf = (seed: number): Uint8Array => {
-  let first = new Uint8Array();
-  let count = 0;
+/** The first input that a core gets when this seed is compared. The seed must begin with an input. */
+export function firstInputOf(seed: number): Uint8Array {
+  const core = openModel();
+  let first: Uint8Array | undefined;
 
-  compare(
-    () => {
-      const core = openModel();
+  const run = new Run({
+    step: (input) => {
+      first ??= Uint8Array.from(input);
 
-      return {
-        step: (input) => {
-          first = count === 0 ? Uint8Array.from(input) : first;
-          count += 1;
-
-          return core.step(input);
-        },
-      };
+      return core.step(input);
     },
-    generate(seed, 40),
-  );
+  });
+
+  const [op] = generate(seed, 40);
+  const [sent] = op === undefined ? [] : run.plan(op, openModel()).inputs;
+
+  if (sent !== undefined) {
+    run.send(sent);
+  }
+
+  if (first === undefined) {
+    throw new Error(`seed ${seed} does not begin with an input`);
+  }
 
   return first;
-};
+}

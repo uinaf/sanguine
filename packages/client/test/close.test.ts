@@ -10,7 +10,7 @@ import { liveTab, newDevice, newPage, newTab, sees, type Store, welcome, work } 
 const move = (x: number) => work([set("card", "x", x)]);
 
 const sent = (clientId: string, number: number): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0 },
+  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, seenIn: "" },
   changes: [set("card", "x", number)],
 });
 
@@ -107,7 +107,7 @@ test("a page that closes while it takes a closed tab over frees nothing before t
   const loading = Promise.withResolvers<void>();
 
   const kept: Kept = {
-    ...{ clientId: "old", historyId: "history", nextNumber: 2, unseen: [] },
+    ...{ person: "ann", clientId: "old", historyId: "history", nextNumber: 2, unseen: [] },
     edits: [{ edit: sent("old", 1), state: "open" }],
   };
 
@@ -117,7 +117,7 @@ test("a page that closes while it takes a closed tab over frees nothing before t
     before: async (name, step) => {
       events.push(`${step} ${name}`);
 
-      if (name === "closed") {
+      if (name === "closed" && step === "load") {
         await loading.promise;
       }
     },

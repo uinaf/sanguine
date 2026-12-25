@@ -1,11 +1,22 @@
 import { expect, test } from "vite-plus/test";
 
-import { encodeInput, readChanges, readPage, readShown, readView, send } from "../src/core.ts";
+import {
+  askPart,
+  comparePart,
+  encodeInput,
+  readChanges,
+  readPage,
+  readShown,
+  readView,
+  send,
+} from "../src/core.ts";
 import type { Changed, Core, Output } from "../src/core.ts";
 import {
   decodeEntry,
+  decodeSnapshotPart,
   DropReason,
   encodeEntry,
+  encodeSnapshotPart,
   Fault,
   KeptReason,
   RefusalReason,
@@ -20,6 +31,7 @@ import type {
   Proposal,
   RunRequest,
   Sender,
+  SnapshotPart,
   StoredChange,
   Value,
 } from "../src/messages.ts";
@@ -196,6 +208,7 @@ const output = (part: Partial<Output>): Output => ({
   toSend: null,
   known: [],
   changes: null,
+  compared: null,
   fault: null,
   ...part,
 });
@@ -769,6 +782,137 @@ test("what somebody holds", () => {
   expect(readShown(core)).toEqual(now);
   expect(decide(core, undoOf("D2/u", "ben", 2)).output.answers).toEqual([undone("D2", 6)]);
   expect(readShown(core)).toEqual(now);
+});
+
+const partOf = (number: number, rest: Partial<SnapshotPart>): SnapshotPart => ({
+  format: 1,
+  position: 2,
+  number,
+  more: number < 2,
+  writers: [],
+  objects: [],
+  deletedIds: [],
+  clients: [],
+  runs: [],
+  ...rest,
+});
+
+const objectOf = (id: string, value: Value, position: number) => ({
+  writers: [authorOf("ann")],
+  objects: [
+    { id, type: "t", gonePosition: 0, fields: [{ name: "x", value, writer: 1, position }] },
+  ],
+});
+
+test("a snapshot while edits go on", () => {
+  const core = openModel();
+  const long: Value = { kind: { case: "text", value: "x".repeat(4000) } };
+
+  const note: Change = {
+    kind: {
+      case: "create",
+      value: { objectId: "note", type: "t", fields: [{ name: "x", value: long }] },
+    },
+    seenUpTo: 0,
+  };
+
+  const settled = [
+    { number: 1, digest: digest("a"), position: 1 },
+    { number: 2, digest: digest("b"), position: 2 },
+  ];
+
+  const expected = [
+    partOf(0, objectOf("card", whole(1), 1)),
+    partOf(1, objectOf("note", long, 2)),
+    partOf(2, { clients: [{ clientId: "A", floor: 1, saved: settled }] }),
+  ];
+
+  const parts = expected.map((part) => {
+    const encoded = encodeSnapshotPart(part);
+
+    if (!encoded.ok) {
+      throw new Error(encoded.refusal.reason);
+    }
+
+    return encoded.bytes;
+  });
+
+  const ask = (number: number) => {
+    const reply = askPart(core, number);
+
+    if (reply.tag === "fault") {
+      return reply.fault;
+    }
+
+    const decoded = decodeSnapshotPart(reply.part);
+    expect(decoded).toMatchObject({ ok: true, value: { more: reply.more } });
+
+    return decoded.ok ? decoded.value : null;
+  };
+
+  const logged: Array<Uint8Array> = [];
+
+  const save = (proposal: Proposal) => {
+    const { toStore } = decide(core, proposal).output;
+    logged.push(...(toStore?.entries.map(bytesOf) ?? []));
+
+    if (toStore) {
+      stored(core, logged.length);
+    }
+  };
+
+  save(edit("A1/a", "ann", [create("card", { x: 1 })]));
+  save(edit("A2/b", "ann", [note]));
+  save(edit("A3/c", "ann", [set("x", 1, "missing")]));
+  expect(ask(0)).toEqual(expected[0]);
+  save(
+    edit("A4/d", "ann", [
+      set("x", 5),
+      { kind: { case: "delete", value: { objectId: "note" } }, seenUpTo: 0 },
+    ]),
+  );
+  expect(logged).toHaveLength(3);
+  expect(ask(1)).toEqual(expected[1]);
+  expect(ask(2)).toEqual(expected[2]);
+  expect(ask(3)).toBe(Fault.readInterrupted);
+
+  const opened = openModel();
+
+  const give = (number: number) =>
+    step(opened, { case: "loadPart", value: { part: parts[number] ?? new Uint8Array() } }).output;
+
+  expect(give(0)).toEqual(output({}));
+  expect(readPage(opened, "confirmed", 0)).toEqual({ tag: "fault", fault: Fault.opening });
+  expect(give(2)).toEqual(output({ fault: Fault.badPart }));
+  expect([give(0), give(1), give(2)]).toEqual([output({}), output({}), output({})]);
+  expect(readView(opened, "confirmed").head).toBe(2);
+  expect(load(opened, 2, logged.slice(2)).output).toEqual(output({}));
+  expect(readShown(opened)).toEqual([card(["x", 5, "ann"])]);
+
+  const inFirst = readView(core, "confirmed").clients.map((client) => ({
+    ...client,
+    settled: client.settled.filter(({ number }) => number !== 3),
+  }));
+
+  expect(readView(opened, "confirmed")).toEqual({
+    ...readView(core, "confirmed"),
+    clients: inFirst,
+  });
+
+  const upToTwo = openModel();
+  load(upToTwo, 0, logged.slice(0, 2));
+  expect(parts.map((part) => comparePart(upToTwo, part))).toEqual([
+    { equal: true, more: true, fault: null },
+    { equal: true, more: true, fault: null },
+    { equal: true, more: false, fault: null },
+  ]);
+  const upToThree = openModel();
+  load(upToThree, 0, logged);
+  expect(comparePart(upToThree, parts[0] ?? new Uint8Array())).toEqual({
+    equal: false,
+    more: true,
+    fault: null,
+  });
 });
 
 test("an input between two pages ends the reading", () => {

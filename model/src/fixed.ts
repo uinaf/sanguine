@@ -2,6 +2,7 @@ import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
 import { floorCases } from "./fixed-floor.ts";
 import { holdCases } from "./fixed-holds.ts";
+import { partCases } from "./fixed-parts.ts";
 import { runCases } from "./fixed-runs.ts";
 import { seenCases } from "./fixed-seen.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
@@ -522,6 +523,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...frameCases,
   ...runCases,
   ...floorCases,
+  ...partCases,
   ...seenCases,
   ...holdCases,
   "objects and entries at their limits and 1 above": [

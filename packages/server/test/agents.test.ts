@@ -104,7 +104,7 @@ test("an agent that fails says why, keeps what it saved, and can be asked again"
     run: async (canvas) => {
       void canvas.edit(Task.create({ title: "kept", week: 1 }));
       void canvas.edit(Task.create({ title: "wrong", week: 54 }));
-      throw new Error("the plan is too hard");
+      throw new Error("the plan is too hard.");
     },
   });
 
@@ -123,7 +123,7 @@ test("an agent that fails says why, keeps what it saved, and can be asked again"
   expect(readLog(file).slice(0, 3)).toEqual([
     '1: Failing 1 for you starts "Fail"',
     "2: Failing 1 for you, edit",
-    "3: Failing 1 for you ends 1, stopped",
+    "3: Failing 1 for you ends 1, failed",
   ]);
 });
 
@@ -150,6 +150,72 @@ test("an edit that throws is in the report, also when the agent catches it", asy
   await press(port, "Careless");
   await sees(() => notes.length, 2);
   expect(notes[1]).toMatch(/^Careless is done\. 1 edit saved, 1 not:\n.*another type of node/u);
+});
+
+test("an agent does not overwrite a person whom it has not seen, until it reads again", async () => {
+  const here = Promise.withResolvers<Tab>();
+
+  const reader = defineAgent(Weeks, {
+    ...{ name: "Reader", task: "Write beside a person" },
+    run: async (canvas) => {
+      const [before] = canvas.list(Task);
+      const tab = await here.promise;
+
+      if (before === undefined) {
+        throw new Error("there is no task");
+      }
+
+      const write = async (task: typeof before) => {
+        const answer = await canvas.edit(Task.update(task, { week: 9 }));
+
+        return answer.status === "refused" ? answer.code : answer.status;
+      };
+
+      const personWrites = async (week: number) => {
+        const value = { kind: { case: "whole", value: week } } as const;
+        const field = { name: "week", value };
+
+        await tab.add({
+          kind: "changes",
+          changes: [
+            { seenUpTo: 0, kind: { case: "setField", value: { objectId: before.id, field } } },
+          ],
+        });
+        await sees(() => tab.picture().list.at(-1)?.state, "saved");
+      };
+
+      await personWrites(5);
+
+      const answers = [await write(before)];
+      const again = canvas.get(Task, before.id);
+
+      return [...answers, again?.week, again && (await write(again)), await write(before)].join();
+    },
+  });
+
+  const { server, port, file, notes } = await open({
+    ...{ canvases: [Weeks], agents: [newMaker(1), reader] },
+  });
+
+  const tab = await agentTab(port);
+
+  await press(port, "Maker");
+  await sees(() => weeks(tab), [1]);
+  await press(port, "Reader");
+  here.resolve(tab);
+  await sees(() => notes.length, 4);
+  expect(notes.at(-1)).toContain(
+    "Reader is done and returned 'changed,5,saved,saved'. 2 edits saved, 1 not:",
+  );
+  await sees(() => weeks(tab), [9]);
+  await server[Symbol.asyncDispose]();
+  expect(readLog(file).slice(3)).toEqual([
+    '4: Reader 4 for you starts "Write beside a person"',
+    "5: you undefined for undefined, edit",
+    "6: Reader 4 for you, edit",
+    "7: Reader 4 for you, edit",
+    "8: Reader 4 for you ends 4, finished",
+  ]);
 });
 
 const startAgents = async (folder: string) => {
@@ -248,7 +314,7 @@ test("an edit without an answer at the end is not called saved, and not left out
   const begun = Promise.withResolvers<void>();
 
   const runs = openRuns({
-    ...{ agents: [agent], canvases: [Weeks], personId: "you", openTab: openAgentTab },
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
     note: (line) => {
       notes.push(line);
     },
@@ -264,7 +330,7 @@ test("an edit without an answer at the end is not called saved, and not left out
     },
   };
 
-  runs.start(silent);
+  runs.start(silent, "you");
   await begun.promise;
   await runs[Symbol.asyncDispose]();
   expect(notes[1]).toMatch(
@@ -299,10 +365,15 @@ test("agents that a page could not tell apart, or that have no canvas, are refus
   await expect(open({ canvases: [Plan], agents: [maker] })).rejects.toThrow('works on "weeks"');
   await expect(open({ canvases: [Weeks], agents: [nameless] })).rejects.toThrow("1 to 64 bytes");
 
-  for (const name of [".", "..", "\ud800"]) {
+  for (const [name, words] of [
+    [".", "no page could ask for it"],
+    ["..", "no page could ask for it"],
+    ["\ud800", "surrogate pair"],
+    ["a\0b", "U+0000"],
+  ] as const) {
     const agents = [{ ...maker, name }];
 
-    await expect(open({ canvases: [Weeks], agents })).rejects.toThrow("no page could ask for it");
+    await expect(open({ canvases: [Weeks], agents })).rejects.toThrow(words);
   }
 
   for (const task of ["", "x".repeat(129), "\ud800"]) {

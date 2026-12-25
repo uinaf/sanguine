@@ -10,7 +10,7 @@ type RunState =
   | { readonly tag: "ended" }
   | { readonly tag: "undone"; readonly position: number };
 
-type Earlier = Omit<Held, "at"> | null;
+export type Earlier = Omit<Held, "at"> | null;
 
 /** Sections 2 and 5a of SPEC.md. */
 export interface Run {

@@ -124,6 +124,10 @@ for (const name of ["indexedDB", "sessionStorage", "navigator", "crypto", "perfo
 
 const tabKey = "sanguine sim";
 
+const raise = (problem: Error): void => {
+  throw problem;
+};
+
 function newSession(tab?: string): Globals["sessionStorage"] {
   const items = new Map<string, string>(tab === undefined ? [] : [[tabKey, tab]]);
 
@@ -174,7 +178,7 @@ export function shippedBrowser(): Browser {
     const navigator = { locks: newLocks() };
     const globals = { indexedDB, sessionStorage: session, navigator, crypto, performance };
     const run = <T>(act: () => Promise<T>): Promise<T> => running.run(globals, act);
-    const { device, closedTabs } = await run(() => newOpener()("sim"));
+    const { device, closedTabs } = await run(() => newOpener()("sim", raise));
 
     const inside = (each: Device): Device => ({
       load: () => run(each.load),
@@ -184,10 +188,10 @@ export function shippedBrowser(): Browser {
     return {
       ...{ name: session.getItem(tabKey) ?? "", device: inside(device) },
       closedTabs: {
-        areWaiting: () => run(closedTabs.areWaiting),
+        areWaiting: (person) => run(() => closedTabs.areWaiting(person)),
         free: (written) => run(() => closedTabs.free(written)),
-        take: async () => {
-          const closed = await run(closedTabs.take);
+        take: async (person) => {
+          const closed = await run(() => closedTabs.take(person));
 
           return closed && { name: closed.name, device: inside(closed.device) };
         },

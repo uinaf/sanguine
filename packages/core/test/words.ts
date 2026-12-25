@@ -194,14 +194,17 @@ const listed = (fields: Fields): Array<Field> =>
   Object.entries(fields).map(([name, content]) => ({ name, value: value(content) }));
 
 export const create = (objectId: string, fields: Fields = {}, type = "card"): Change => ({
+  seenUpTo: 0,
   kind: { case: "create", value: { objectId, type, fields: listed(fields) } },
 });
 
 export const set = (objectId: string, name: string, content: Plain): Change => ({
+  seenUpTo: 0,
   kind: { case: "setField", value: { objectId, field: { name, value: value(content) } } },
 });
 
 export const remove = (objectId: string): Change => ({
+  seenUpTo: 0,
   kind: { case: "delete", value: { objectId } },
 });
 
@@ -219,9 +222,20 @@ export function edit(
   return {
     sender,
     oldestOpenEdit,
-    edit: { clientId, number: Number(number), digest: digestOf(digest), changes, run },
+    edit: { clientId, number: Number(number), digest: digestOf(digest), changes, run, seenIn: "" },
+    seenCountsTo: Number.MAX_SAFE_INTEGER,
   };
 }
+
+/** The same edit, of an agent that had seen the canvas up to a position of a history. */
+export const seenUpTo = (position: number, asked: Proposal, seenIn = "history"): Proposal => ({
+  ...asked,
+  edit: {
+    ...asked.edit,
+    seenIn,
+    changes: asked.edit.changes.map((change) => ({ ...change, seenUpTo: position })),
+  },
+});
 
 /** An edit with a request about a run in place of changes. */
 export function asks(name: string, author: string, kind: RunRequestKind, oldestOpenEdit = 1) {
@@ -324,7 +338,7 @@ export function entryOf(
   name: string,
   author: string,
   kind: (
-    asked: { clientId: string; number: number; digest: Uint8Array },
+    asked: Pick<SavedEdit, "clientId" | "number" | "digest" | "oldestOpenEdit">,
     place: (writer: string) => number,
   ) => EntryKind,
 ): Entry {
@@ -333,9 +347,9 @@ export function entryOf(
 
   list.place(author);
 
-  const made = kind({ clientId, number, digest }, list.place);
+  const made = kind({ clientId, number, digest, oldestOpenEdit: 1 }, list.place);
 
-  return { format: 3, writers: list.writers(), savedAt: usualTime, kind: made };
+  return { format: 4, writers: list.writers(), savedAt: usualTime, kind: made };
 }
 
 export const started = (name: string, author: string, called = "work", plannedObjects = 0): Entry =>
@@ -404,7 +418,7 @@ export function entry(
   name: string,
   author: string,
   changes: ReadonlyArray<NamedChange>,
-  format = 3,
+  format = 4,
 ): Entry {
   const { clientId, number, digest } = edit(name, author, []).edit;
   const list = newList();
@@ -417,7 +431,7 @@ export function entry(
     format,
     writers: list.writers(),
     savedAt: usualTime,
-    kind: { case: "edit", value: { clientId, number, digest, changes: all } },
+    kind: { case: "edit", value: { clientId, number, digest, oldestOpenEdit: 1, changes: all } },
   };
 }
 

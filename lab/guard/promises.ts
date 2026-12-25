@@ -33,6 +33,10 @@ export const promises: Array<Promised> = [
     alsoIn: ["lab/server.ts"],
   },
   {
+    id: "an-agent-sees-before-it-writes",
+    promise: "An agent never overwrites a value that somebody else wrote and it has not seen",
+  },
+  {
     id: "an-agent-waits-to-be-asked",
     promise:
       "An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing",
@@ -45,6 +49,10 @@ export const promises: Array<Promised> = [
   {
     id: "old-server-writes-nothing",
     promise: "A late write from an old server is refused",
+  },
+  {
+    id: "a-client-id-has-one-owner",
+    promise: "Nobody takes the connection of another person",
   },
   {
     id: "no-claim-no-sending",
@@ -62,6 +70,10 @@ export const promises: Array<Promised> = [
     id: "removed-means-out",
     promise: "After a removal, the person receives and saves nothing",
     alsoIn: ["lab/server.ts"],
+  },
+  {
+    id: "everybody-gets-a-turn",
+    promise: "Many edits of one person do not hold up the edits of the others",
   },
   {
     id: "same-canvas",

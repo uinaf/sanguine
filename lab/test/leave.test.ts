@@ -1,20 +1,24 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { chromium, type Page } from "playwright";
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { cleanUp, clientsIn, type Lab, later, namesIn, newLab } from "./lab.ts";
+import { lookMs } from "../../packages/client/src/budget.ts";
+import { readEntries } from "../../packages/core/test/words.ts";
+import { bytesIn, cleanUp, clientsIn, type Lab, later, namesIn, newLab } from "./lab.ts";
 
 const limitMs = 60_000;
 
 afterEach(cleanUp);
 
-async function openLab(): Promise<{ lab: Lab; page: Page }> {
-  const lab = await newLab();
+async function openLab(env?: Record<string, string>): Promise<{ lab: Lab; page: Page }> {
+  const lab = await newLab(undefined, undefined, env);
   const browser = await chromium.launch();
 
   later(() => browser.close());
   await lab.start();
 
-  const page = await browser.newPage();
+  const page = await (await browser.newContext()).newPage();
 
   await page.goto(`http://127.0.0.1:${lab.port}/leave`);
 
@@ -44,6 +48,9 @@ function editsIn(lab: Lab): Array<string> {
     return `client ${clients.indexOf(client) + 1}, edit ${number}`;
   });
 }
+
+const authorsIn = (lab: Lab): Array<string | undefined> =>
+  readEntries(bytesIn(lab)).map(({ writers: [author] }) => author?.id);
 
 const editsOfOne = (count: number): Array<string> =>
   Array.from({ length: count }, (_, at) => `client 1, edit ${at + 1}`);
@@ -130,6 +137,116 @@ test(
     await clicks(page, "leave");
     await clicks(page, "open");
     await says(page, "live");
+  },
+  limitMs,
+);
+
+test(
+  "who signs in after somebody else neither sees nor sends their unsent work",
+  async () => {
+    const visitor = { SANGUINE_VISITOR: "ann" };
+    const { lab, page } = await openLab(visitor);
+
+    const comesBackAs = async (person: string) => {
+      await lab.kill();
+      visitor.SANGUINE_VISITOR = person;
+      await clicks(page, "leave");
+      await lab.start();
+      await clicks(page, "open");
+    };
+
+    await clicks(page, "open");
+    await says(page, "live");
+    await lab.kill();
+    await says(page, "offline");
+    await clicks(page, "move");
+    await says(page, "offline, 1 waiting");
+
+    await comesBackAs("bob");
+    await says(page, "live");
+    await clicks(page, "move");
+    await says(page, "live, 1 saved");
+    expect(authorsIn(lab)).toEqual(["bob"]);
+    expect(await read(page, "problem")).toBe("");
+
+    await comesBackAs("ann");
+    await says(page, "live, 1 left");
+    expect(authorsIn(lab)).toEqual(["bob"]);
+  },
+  limitMs,
+);
+
+const damage = (person: string | undefined): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const opening = indexedDB.open("sanguine leave");
+
+    opening.addEventListener("error", () => {
+      reject(new Error("the device does not open", { cause: opening.error }));
+    });
+    opening.addEventListener("success", () => {
+      const writing = opening.result.transaction("tabs", "readwrite");
+      const reading = writing.objectStore("tabs").openCursor();
+
+      reading.addEventListener("success", () => {
+        const cursor = reading.result;
+
+        if (cursor === null) {
+          return;
+        }
+
+        if (cursor.value.edits.length > 0) {
+          const { person: _, edits, ...rest } = cursor.value;
+          const [first] = edits;
+
+          cursor.update({
+            ...rest,
+            ...(person === undefined ? null : { person }),
+            edits: [{ ...first, edit: new Uint8Array([255, 255]) }],
+          });
+        }
+
+        cursor.continue();
+      });
+      writing.addEventListener("complete", () => {
+        opening.result.close();
+        resolve();
+      });
+    });
+  });
+
+test.each([
+  { left: "ann", now: "ann", status: "live, a closed tab cannot be read", problem: /^$/u },
+  { left: "ann", now: "bob", status: "live", problem: /^$/u },
+  {
+    ...{ left: undefined, now: "ann", status: "live" },
+    problem: /does not say whose work it is, so it stays on the device$/u,
+  },
+])(
+  "a closed tab left work of $left that nobody can read, and $now opens the canvas",
+  async ({ left, now, status, problem }) => {
+    const visitor = { SANGUINE_VISITOR: "ann" };
+    const { lab, page } = await openLab(visitor);
+
+    await clicks(page, "open");
+    await says(page, "live");
+    await lab.kill();
+    await says(page, "offline");
+    await clicks(page, "move");
+    await says(page, "offline, 1 waiting");
+    await page.evaluate(damage, left);
+    visitor.SANGUINE_VISITOR = now;
+    await page.close();
+    await lab.start();
+
+    const next = await page.context().newPage();
+
+    await next.goto(`http://127.0.0.1:${lab.port}/leave`);
+    await clicks(next, "open");
+    await says(next, status);
+    await sleep(2 * lookMs);
+    expect(await read(next, "status")).toBe(status);
+    await expect.poll(() => read(next, "problem"), { timeout: 15_000 }).toMatch(problem);
+    expect(await read(next, "status")).toBe(status);
   },
   limitMs,
 );

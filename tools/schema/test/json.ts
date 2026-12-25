@@ -22,6 +22,7 @@ import {
   EditContent,
   Entry,
   ServerMessage,
+  SnapshotPart,
 } from "../../../proto/effect/gen/v1.ts";
 import { slotsOf } from "../src/layout.ts";
 import type { FieldType, Message, Schema } from "../src/model.ts";
@@ -272,6 +273,7 @@ export const effects: ReadonlyMap<string, InEffect> = new Map([
   ["Edit", inEffect(Edit)],
   ["EditContent", inEffect(EditContent)],
   ["Entry", inEffect(Entry)],
+  ["SnapshotPart", inEffect(SnapshotPart)],
   ["ClientMessage", inEffect(ClientMessage)],
   ["ServerMessage", inEffect(ServerMessage)],
 ]);

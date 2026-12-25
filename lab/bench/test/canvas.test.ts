@@ -13,6 +13,7 @@ const card = (id: string, ...names: Array<string>): WrittenObject => ({
 });
 
 const create = ({ id, type, fields }: WrittenObject): Change => ({
+  seenUpTo: 0,
   kind: { case: "create", value: { objectId: id, type, fields } },
 });
 

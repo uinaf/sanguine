@@ -70,15 +70,15 @@ export const seeing = (ops: ReadonlyArray<Op>): ReadonlyArray<Op> => {
     return ops;
   }
 
-  const run = new Unread(openModel);
+  const run = new Unread(openModel());
 
   return ops.map((op) => {
     const next = op.tag === "interrupt" ? { ...op, by: seeInput(run, op.by) } : op;
     const seen = "headOff" in next || "proposals" in next ? seeInput(run, next) : next;
-    const work = run.plan(seen);
+    const work = run.plan(seen, openModel());
 
     if (work.fresh) {
-      run.restart();
+      run.restart(openModel());
     }
 
     for (const sent of work.inputs) {

@@ -1,4 +1,10 @@
-import { type ChildProcessByStdio, execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  type ChildProcess,
+  type ChildProcessByStdio,
+  execFileSync,
+  spawn,
+  spawnSync,
+} from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -6,6 +12,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "n
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
+import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { bigint, function_ as callable, parse } from "valibot";
@@ -138,7 +145,7 @@ test("a build gives the same file in another folder and after another history", 
   expect(isSame ? "the same file" : "another file").toBe("the same file");
 }, 120_000);
 
-async function buildWith(script: string): Promise<ChildProcessByStdio<null, Readable, null>> {
+async function buildWith(script: string): Promise<ChildProcessByStdio<null, Readable, Readable>> {
   await cp(join(pinned, ".."), join(root, "tools"), { recursive: true });
 
   const folder = toolFolder(root, tools.blood);
@@ -151,7 +158,7 @@ async function buildWith(script: string): Promise<ChildProcessByStdio<null, Read
   );
 
   return spawn(process.execPath, [join(root, "tools/pinned.ts"), "blood", "build", "swap.run"], {
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
   });
 }
 
@@ -181,15 +188,13 @@ test.each([
   20_000,
 );
 
-test("Ctrl+C while a build still gathers its sources ends it by the signal", async () => {
+async function gatherWith(chmod: string): Promise<ChildProcessByStdio<null, null, Readable>> {
   await once(await buildWith("exit 0"), "exit");
 
-  const [programs, started] = [join(root, "programs"), join(root, "started")];
+  const programs = join(root, "programs");
 
   await mkdir(programs);
-  await writeFile(join(programs, "chmod"), `#!/bin/sh\necho > "${started}"; exec sleep 60\n`, {
-    mode: 0o755,
-  });
+  await writeFile(join(programs, "chmod"), `#!/bin/sh\n${chmod}\n`, { mode: 0o755 });
 
   for (const folder of Object.keys(bloodSource.folders)) {
     await mkdir(join(sourceFolder(root), folder), { recursive: true });
@@ -197,11 +202,16 @@ test("Ctrl+C while a build still gathers its sources ends it by the signal", asy
 
   await symlink(join(import.meta.dirname, "../../node_modules"), join(root, "node_modules"));
 
-  const child = spawn(process.execPath, [join(root, "tools/build.ts"), "parser"], {
+  return spawn(process.execPath, [join(root, "tools/build.ts"), "parser"], {
     env: { ...process.env, PATH: `${programs}:${process.env["PATH"]}` },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
     detached: true,
   });
+}
+
+test("Ctrl+C while a build still gathers its sources ends it by the signal", async () => {
+  const started = join(root, "started");
+  const child = await gatherWith(`echo > "${started}"; exec sleep 60`);
 
   onTestFinished(() => {
     spawnSync("kill", ["-KILL", "--", `-${child.pid}`]);
@@ -217,10 +227,31 @@ test("Ctrl+C while a build still gathers its sources ends it by the signal", asy
   expect(end).toEqual([null, "SIGINT"]);
 }, 20_000);
 
-test("a build that something else kills could not run", async () => {
-  const child = await buildWith("kill -KILL $$");
+const deaths = [
+  ["INT", [null, "SIGINT"]],
+  ["TERM", [null, "SIGTERM"]],
+  ["HUP", [null, "SIGHUP"]],
+  ["KILL", [2, null]],
+] as const;
 
-  expect(await once(child, "exit")).toEqual([2, null]);
+async function endOf(child: ChildProcess & { stderr: Readable }) {
+  const [said, end] = await Promise.all([text(child.stderr), once(child, "close")]);
+
+  return { end, said };
+}
+
+test.each(deaths)("a build whose helper dies first by SIG%s says so: %j", async (signal, end) => {
+  const { said, ...ended } = await endOf(await gatherWith(`kill -${signal} $$`));
+
+  expect(ended).toEqual({ end });
+  expect(said).toContain("Command failed: chmod");
+});
+
+test.each(deaths)("a build whose Blood dies first by SIG%s says so: %j", async (signal, end) => {
+  const { said, ...ended } = await endOf(await buildWith(`kill -${signal} $$`));
+
+  expect(ended).toEqual({ end });
+  expect(said).toContain(`/blood was ended by SIG${signal}\n`);
 });
 
 test.each([

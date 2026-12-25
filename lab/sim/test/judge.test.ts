@@ -56,7 +56,7 @@ function must(
 const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
   new Uint8Array(
     createHash("sha256")
-      .update(must(encodeEditContent({ changes, run: 0 })))
+      .update(must(encodeEditContent({ changes, run: 0, seenIn: "" })))
       .digest(),
   );
 
@@ -125,9 +125,13 @@ function entryOf(
 ): Uint8Array {
   const asked = changesOf(act, on, number);
   const { changes, writers } = storedAs(asked, author, before);
-  const edit = { clientId: "id", number, digest: digestOf(asked), changes, ...other };
 
-  return must(encodeEntry({ format: 3, writers, savedAt, kind: { case: "edit", value: edit } }));
+  const edit = {
+    ...{ clientId: "id", number, digest: digestOf(asked), oldestOpenEdit: 1, changes },
+    ...other,
+  };
+
+  return must(encodeEntry({ format: 4, writers, savedAt, kind: { case: "edit", value: edit } }));
 }
 
 const mailOf = (kind: ServerMessageKind) => ({
@@ -157,8 +161,9 @@ function court(authors?: Array<number>) {
   let unseen: Kept["unseen"] = [];
 
   let picture: PagePicture = {
-    ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
-    ...{ isClosedTabPaused: false, isClosedTabTooLarge: false },
+    ...{ connection: "live", isWelcome: true, isStuck: false, isPaused: false, hasMore: false },
+    ...{ runs: [], mayUndo: "yes" },
+    ...{ isClosedTabPaused: false, isClosedTabTooLarge: false, isClosedTabUnreadable: false },
     ...{ you: Ann, objects: new Map(), list: [] },
   };
 
@@ -194,7 +199,7 @@ function court(authors?: Array<number>) {
   };
 
   const recordOf = (more: Partial<Kept>): Kept => ({
-    ...{ clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
+    ...{ person: "ann", clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
     ...more,
   });
 
@@ -252,7 +257,7 @@ function court(authors?: Array<number>) {
   };
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
-    const value = { protocol: 3, clientId: "id", historyId: "history", position: 0, ...hello };
+    const value = { protocol: 4, clientId: "id", historyId: "history", position: 0, ...hello };
     const bytes = must(encodeClientMessage({ oldestOpenEdit, kind: { case: "hello", value } }));
 
     judge.leavesPage({ tab: 1, client: 1, line, bytes });
@@ -277,7 +282,15 @@ function court(authors?: Array<number>) {
     ...{ judge, log, keeps, draws, slips, hears, greets, welcomes, run, listed, recordOf, counts },
     asks: (number: number, act: Act, on = 1) => {
       const changes = changesOf(act, on, number);
-      const edit = { clientId: "id", number, digest: digestOf(changes), changes, run: 0 };
+
+      const edit = {
+        clientId: "id",
+        number,
+        digest: digestOf(changes),
+        changes,
+        run: 0,
+        seenIn: "",
+      };
 
       judge.asks(1, number, changes);
       keeps([...edits, { edit, state: "open" }]);
@@ -622,7 +635,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.judge.asks(1, 1, changesOf("move", 1, 1));
     now.keeps([
       {
-        edit: { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 },
+        edit: { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0, seenIn: "" },
         state: "open",
       },
     ]);
@@ -668,7 +681,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           oldestOpenEdit: 2,
           kind: {
             case: "hello",
-            value: { protocol: 3, clientId: "id", historyId: "history", position: 0 },
+            value: { protocol: 4, clientId: "id", historyId: "history", position: 0 },
           },
         }),
       ),
@@ -1235,7 +1248,16 @@ test.for([
 ])("a page without a core $name", ({ isDrawn, found }) => {
   const now = court();
   const changes = changesOf("create", 1, 1);
-  const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 };
+
+  const edit = {
+    clientId: "id",
+    number: 1,
+    digest: digestOf(changes),
+    changes,
+    run: 0,
+    seenIn: "",
+  };
+
   const item = { key: "id/1", work: { kind: "changes", changes } } as const;
 
   now.losesItsCore();
@@ -1529,7 +1551,16 @@ const nextServer: Record<string, { act: Act; does: (now: Court) => void; found: 
     act: "create",
     does: (now) => {
       const changes = changesOf("move", 1, 1);
-      const value = { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 };
+
+      const value = {
+        clientId: "id",
+        number: 1,
+        digest: digestOf(changes),
+        changes,
+        run: 0,
+        seenIn: "",
+      };
+
       const bytes = must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value } }));
 
       now.judge.arrives({ tab: 1, client: 1, line: "line", server: "server", bytes });
@@ -1697,7 +1728,15 @@ test("a page that took the answer to a trap may not send that edit again on a ne
   const now = court();
 
   const changes = changesOf("trap", 1, 1);
-  const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 };
+
+  const edit = {
+    clientId: "id",
+    number: 1,
+    digest: digestOf(changes),
+    changes,
+    run: 0,
+    seenIn: "",
+  };
 
   now.asks(1, "trap");
   now.sends(1);
@@ -1739,7 +1778,15 @@ test("a page that sends one trapped edit again still waits for another one", () 
 test("a number that trapped counts also when a new client id has the same number open", () => {
   const now = court();
   const changes = changesOf("create", 2, 2);
-  const edit = { clientId: "new", number: 1, digest: digestOf(changes), changes, run: 0 };
+
+  const edit = {
+    clientId: "new",
+    number: 1,
+    digest: digestOf(changes),
+    changes,
+    run: 0,
+    seenIn: "",
+  };
 
   trapsOne(now);
   now.judge.keeps(
@@ -1789,4 +1836,25 @@ test("a server may not send a new batch while the last one has to go again", () 
   now.judge.sends("server", batchOf(1, "other", entryOf(1, "create")));
 
   expect(whats(now)).toEqual(["server sends other while nobody knows about new (J1)"]);
+});
+
+test.for([
+  ["an entry says so", true],
+  ["only a message says so", false],
+] as const)("an edit is forgotten when %s", ([, hasEntry]) => {
+  const now = court();
+
+  now.asks(1, "move");
+  now.asks(2, "create", 2);
+  now.sends(1);
+  now.greets({}, 2);
+
+  if (hasEntry) {
+    now.stores(entryOf(2, "create", { oldestOpenEdit: 2 }, 2));
+  }
+
+  now.answers(1, { case: "forgotten", value: {} });
+
+  expect(now.counts.has("answer forgotten")).toBe(true);
+  expect(whats(now).includes("gave up on an edit")).toBe(!hasEntry);
 });

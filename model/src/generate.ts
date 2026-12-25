@@ -7,6 +7,7 @@ import {
   unknownValue,
 } from "./damage.ts";
 import type { Damage } from "./damage.ts";
+import { cutNames, misfitNames } from "./damage-parts.ts";
 import { objectSize, valueSize, viewObjects } from "./document.ts";
 import type { Document } from "./document.ts";
 import { idLimit, lastNumber, maxBytes, maxSize, RunEnd, valueLimit } from "./messages.ts";
@@ -24,11 +25,11 @@ import type {
 import { clientOf, openModel } from "./model.ts";
 import type { Model } from "./model.ts";
 import { Random } from "./random.ts";
-import { changesTurns, generatedTurns, Run, strangeInputs } from "./run.ts";
+import { changesTurns, checkTurns, generatedTurns, Run, strangeInputs } from "./run.ts";
 import { isOpen } from "./runs.ts";
 import { upTo } from "./seen.ts";
 import type { Question } from "./host.ts";
-import type { Op } from "./run.ts";
+import type { Op, Wrong } from "./run.ts";
 import { byBytes, nothing, same, sortedIds, textSize, valueOf } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
 
@@ -111,6 +112,7 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
     new Random(seed ^ 0x5a_5a_5a_5a),
     new Random(seed ^ 0x3c_3c_3c_3c),
     new Random(seed ^ 0x69_69_69_69),
+    new Random(seed ^ 0x17_17_17_17),
     kind,
   );
 
@@ -119,6 +121,7 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
   return Array.from({ length: Math.min(steps, most) }, () => [
     world.nextOp(),
     ...world.questions(),
+    ...world.snapshots(),
   ]).flat();
 };
 
@@ -142,8 +145,9 @@ class World {
   readonly #seen: Random;
   readonly #holds: Random;
   readonly #hasHolds: boolean;
+  readonly #parts: Random;
   readonly #kind: Kind;
-  readonly #run = new Run<Model>(openModel);
+  readonly #run = new Run<Model>(openModel());
   readonly #clients: ReadonlyArray<Client>;
   readonly #people: readonly [Sender, ...Array<Sender>];
   readonly #agents: readonly [Sender, ...Array<Sender>];
@@ -153,10 +157,18 @@ class World {
   #made = 0;
   #time = usualTime;
 
-  constructor(random: Random, frames: Random, seen: Random, holds: Random, kind: Kind) {
+  constructor(
+    random: Random,
+    frames: Random,
+    seen: Random,
+    parts: Random,
+    holds: Random,
+    kind: Kind,
+  ) {
     this.#random = random;
     this.#frames = frames;
     this.#seen = seen;
+    this.#parts = parts;
     this.#holds = holds;
     this.#hasHolds = holds.chance(60);
     this.#kind = kind;
@@ -193,14 +205,14 @@ class World {
 
   nextOp(): Op {
     const op = this.#kind === "pages" ? this.#opOverPages() : this.#chooseOp();
-    const work = this.#run.plan(op);
+    const work = this.#run.plan(op, openModel());
 
     if (op.tag === "read" && (op.copy === "changes" || op.turn === "changes_started")) {
-      this.#run.readOutOfTurn(op.copy, op.turn);
+      this.#run.readOutOfTurn(op, openModel());
     }
 
     if (work.fresh) {
-      this.#run.restart();
+      this.#run.restart(openModel());
     }
 
     for (const sent of work.inputs) {
@@ -233,6 +245,83 @@ class World {
     this.#run.ask(question);
 
     return [{ tag: "changes", ...question }];
+  }
+
+  snapshots(): ReadonlyArray<Op> {
+    const random = this.#parts;
+    const isLarge = this.#kind === "large" || this.#kind === "pages";
+
+    if (!random.chance(isLarge ? 60 : 30)) {
+      return [];
+    }
+
+    const next = random.weighted({ part: 77, open: 10, check: 10, late_part: 3 });
+
+    if (next === "part") {
+      const turns = { next: 40, start: 25, rest: 25, skipped: 5, stopped: 5 };
+
+      return [{ tag: "part", turn: random.weighted(turns) }];
+    }
+
+    if (next === "late_part") {
+      const op: Op = { tag: "late_part" };
+
+      for (const sent of this.#run.plan(op, openModel()).inputs) {
+        this.#run.send(sent);
+      }
+
+      return [op];
+    }
+
+    if (next === "check") {
+      const by = random.chance(75) ? "replay" : "itself";
+
+      return [{ tag: "check", by, wrong: this.#wrong() }];
+    }
+
+    const op: Op = {
+      tag: "open",
+      misfit: random.chance(50) ? "none" : (random.pickFrom(misfitNames) ?? "none"),
+      ...(random.chance(30) && { cut: random.pickFrom(cutNames) ?? "at_every_place" }),
+      after: random.pick([0, 0, 1, 2, 5]),
+      landed: random.chance(50),
+    };
+
+    const { inputs } = this.#run.plan(op, openModel());
+    this.#run.restart(openModel());
+
+    for (const sent of inputs) {
+      this.#run.send(sent);
+    }
+
+    return [op];
+  }
+
+  #wrong(): Wrong {
+    const random = this.#parts;
+
+    const next = random.weighted({
+      nothing: 15,
+      cut: 10,
+      other: 50,
+      misfit: 10,
+      turn: 10,
+      behind: 5,
+    });
+
+    switch (next) {
+      case "other":
+        return { tag: "other", at: random.between(0, 1_000_000) };
+      case "cut":
+        return { tag: "cut", cut: random.pickFrom(cutNames) ?? "at_every_place" };
+      case "misfit":
+        return { tag: "misfit", misfit: random.pickFrom(misfitNames) ?? "one_missing" };
+      case "turn":
+        return { tag: "turn", turn: random.pick(checkTurns) };
+      case "nothing":
+      case "behind":
+        return { tag: next };
+    }
   }
 
   #opOverPages(): Op {
@@ -1105,7 +1194,9 @@ const withChanges = (
 });
 
 const cheapInputs = strangeInputs.filter(
-  (what) => what !== "entry_of_too_many_bytes" && what !== "too_many_items_together" &&
+  (what) =>
+    what !== "entry_of_too_many_bytes" &&
+    what !== "too_many_items_together" &&
     what !== "too_many_held_ids",
 );
 

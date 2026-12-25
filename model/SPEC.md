@@ -92,6 +92,8 @@ How the core keeps this is free. No view shows a run, because its state shows in
 
 The core also remembers one **open group**, or none (J1). While a group is open, its answers are held back.
 
+The core also remembers one **snapshot that is being read**, or none, with the confirmed copy that it began with. And it remembers if it is **opening** (section 8a).
+
 For `changes`, the core also remembers:
 
 - the **number** of its last complete answer, or that it has none. A new core has none
@@ -106,17 +108,21 @@ A new core has empty copies and no open group.
 
 ## 3. Inputs and outputs
 
-There are seven inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
+There are eleven inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
 
-| Input     | Carries                                                                                                |
-| --------- | ------------------------------------------------------------------------------------------------------ |
-| `load`    | The position before the first entry, and entries in order. Their positions follow from it without gaps |
-| `decide`  | A group of edits in order, and one time                                                                |
-| `stored`  | The head that the group reaches                                                                        |
-| `dropped` | The head that the group reaches, and what to tell the clients: `forget` or `too_large`                 |
-| `preview` | A client's open edits in order                                                                         |
-| `read`    | Which copy to read                                                                                     |
-| `changes` | The number of the last answer that the host applied, and the page that it wants                        |
+| Input           | Carries                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| `load`          | The position before the first entry, and entries in order. Their positions follow from it without gaps |
+| `decide`        | A group of edits in order, and one time                                                                |
+| `stored`        | The head that the group reaches                                                                        |
+| `dropped`       | The head that the group reaches, and what to tell the clients: `forget` or `too_large`                 |
+| `preview`       | A client's open edits in order                                                                         |
+| `read`          | Which copy to read                                                                                     |
+| `changes`       | The number of the last answer that the host applied, and the page that it wants                        |
+| `snapshot`      | The number of the part that the host wants (section 8a)                                                |
+| `stop_snapshot` | Nothing                                                                                                |
+| `load_part`     | One part of a snapshot                                                                                 |
+| `compare_part`  | One part of a snapshot                                                                                 |
 
 | Output part | Meaning                                                                                          |
 | ----------- | ------------------------------------------------------------------------------------------------ |
@@ -126,7 +132,9 @@ There are seven inputs. Each one gives one output. A core that trapped or stoppe
 | View        | What the copy that was read contains (section 8)                                                 |
 | Known       | What the confirmed copy already knows about the open edits of a `preview`                        |
 | Changes     | What changed in the shown copy since an earlier answer, or all of it (section 8)                 |
-| Fault       | The host broke the order of calls, or the input or the log is damaged                            |
+| Part        | One part of a snapshot, and whether another one follows                                          |
+| Compared    | Whether the part is equal to the confirmed copy, and whether another one follows                 |
+| Fault       | The host broke the order of calls, or the input, the log or a snapshot is damaged                |
 
 A part that this page does not mention for an input is empty. When all parts are empty, the output is always the same: the schema calls it `Done`.
 
@@ -215,7 +223,7 @@ The client knows no restore point. It gives 2^53 - 1 as `seen_counts_to` for the
 4. The decided and the confirmed copy do not change, and neither does any floor in them. No group opens. The shown copy has floors of its own: they begin equal to the confirmed ones, and an edit with changes that is saved in the guess moves them as section 4 says. So a later edit of the same preview whose number is below such a floor is `forgotten` in the guess and changes no object. The next preview begins with the confirmed floors again.
 5. The output has, under **known**, the answers that the confirmed copy already has. Look at each edit alone, in order: if step 1 or 2 of section 4 gives an answer on the confirmed copy, this answer is known. It moves no floor, so an edit that occurs twice is answered twice, each time from the same copy. A client's core can only give saved at a position, `number_reused`, or `forgotten`, because the entries say its floor. A core that has decided edits can also give `undone` and other refusals. What only this preview saved or refused is not known, because a guess is never an answer.
 
-Every other input that gives no fault ends the preview, except `read` and `changes`. After a `load`, the client sends `preview` again with the edits that are still open.
+Every other input that gives no fault ends the preview, except `read`, `changes`, `snapshot`, `stop_snapshot` and `compare_part`. After a `load`, the client sends `preview` again with the edits that are still open.
 
 ### `read`
 
@@ -237,9 +245,13 @@ Gives what changed in the shown copy since the answer that the host applied last
 
 `changes` changes no copy, opens and closes no group, and never ends a preview. It is allowed while a group is open. The host applies all pages together, after the last one.
 
+### `snapshot`, `stop_snapshot`, `load_part` and `compare_part`
+
+Section 8a says what they do.
+
 ### Reading in pages
 
-Page 0 of `read` or of `changes` always starts a new reading, also while another one goes on. There is one reading at a time, and only its next page goes on with it: the next number, with the same copy or the same `after`. Everything else ends it, also an input with a fault and bytes that cannot be read. Any other page that does not go on with a reading has the fault `read_interrupted`.
+Page 0 of `read` or of `changes`, or part 0 of `compare_part`, always starts a new reading, also while another one goes on. There is one reading at a time, and only its next page goes on with it: the next number, with the same copy or the same `after`. A part names its number itself. Everything else ends it, also an input with a fault and bytes that cannot be read. Any other page or part that does not go on with a reading has the fault `read_interrupted`. The parts that `snapshot` gives are no such reading (section 8a).
 
 ### Order of answers and entries
 
@@ -251,12 +263,13 @@ Page 0 of `read` or of `changes` always starts a new reading, also while another
 For every input, the core looks for faults in this order and gives the first one:
 
 1. `unreadable`: the bytes are not an input of the schema. This includes an entry of zero bytes or with more bytes than the schema allows for one entry, an unknown part outside an edit and an entry, and an unknown kind of input, copy or answer for `dropped`.
-2. `batch_open` or `no_batch`.
-3. `wrong_position` or `wrong_head`.
-4. `bad_entry`. The core looks into an entry only here. So an entry that has an allowed length and cannot be read is a `bad_entry`.
-5. `read_interrupted`. Only `read` and `changes` give it, and `unreadable` comes before it: a page that does not follow and has an unknown field is `unreadable`.
+2. `opening`.
+3. `batch_open` or `no_batch`.
+4. `wrong_position` or `wrong_head`.
+5. `bad_entry` or `bad_part`. The core looks into an entry or a part only here. So one that has an allowed length and cannot be read has this fault.
+6. `read_interrupted`. Only `read`, `changes`, `snapshot` and `compare_part` give it, and `unreadable` comes before it: a page that does not follow and has an unknown field is `unreadable`.
 
-A step with a fault changes no copy and leaves the group and the preview as they are. It lists no ids, forgets none, and leaves the number for `changes` as it is, also when some of its entries were good. It still ends a reading. Its output has the fault and nothing else. A fault is never an answer to a client.
+A step with a fault changes no copy and leaves the group and the preview as they are. It lists no ids, forgets none, and leaves the number for `changes` as it is, also when some of its entries were good. It still ends a reading. Section 8a says what a fault does to a snapshot. Its output has the fault and nothing else. A fault is never an answer to a client.
 
 ## 4. Decide one edit
 
@@ -370,7 +383,7 @@ A run that wrote nothing can be undone too: its undo has no objects.
 
 **A field that stays because of a hold stays for good,** because the run is undone. So the undone run is still its writer. A person can change it by hand.
 
-**This core has every entry from position 1.** #41 says what a core from a snapshot knows of older runs.
+**A core from a snapshot** knows of each older run what the snapshot says (section 8a). "The log has a run" means here: its record is in the copy.
 
 ## 6. Entries
 
@@ -406,7 +419,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Back            | The name, the earlier value and its writer, and the replaced value. When the field goes away, there is no earlier value and the writer is 0. The replaced writer is always the run, so it is not repeated (E13) |
 | Kept, `changed` | The name, the reason, and the writer of what stays                                                                                                                                                              |
-| Kept, `held`    | The name, the reason, and the run as the writer |
+| Kept, `held`    | The name, the reason, and the run as the writer                                                                                                                                                                 |
 | Kept, `deleted` | No name, the reason, and 0 as the writer                                                                                                                                                                        |
 
 **An entry fits** a copy when all of these are true:
@@ -429,7 +442,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
   - **Each field that went back** has the target run as its writer in the copy, and the replaced value is the one in the copy. Without an earlier value, its writer is 0. With one, it is a writer on the list and not the target run. An earlier value that is _nothing_ is a value.
   - **Each kept field** has the reason `changed` or `held`. The copy has this field, and its writer is the one that is named. With `changed` this is not the target run, and with `held` it is.
 
-**The core does not check more about an undo.** It takes the earlier values as they are stored, and it cannot know if somebody held an object. What "the run exists" and "is open" mean for a core that starts from a snapshot, #41 says.
+**The core does not check more about an undo.** It takes the earlier values as they are stored, and it cannot know if somebody held an object. "The log has a start of its target run" means: the copy has a record of this run. In a core from a snapshot, it can come from there.
 
 An entry with an older time than the one before it still fits.
 
@@ -556,6 +569,84 @@ Each page has a list of writers of its own, from 1 on, in the order of the objec
 
 **The joined pages have the author of each field in place of its number.** Two views, or two answers to `changes`, are equal when their joined pages are equal.
 
+## 8a. Snapshots
+
+A snapshot is the confirmed copy at one position, in parts that a journal can store (P2, P3). Another core can open from it, or compare it with what it has replayed. **Chosen here,** as is everything in this section that the rules leave open.
+
+**What it holds:**
+
+- its position, which is the head of the copy
+- all objects in byte order of the id: id, type, gone position, and all fields in byte order of the name, each with value, writer and position
+- all deleted ids in byte order (P9)
+- each client with at least one saved number, in byte order of the client id: the floor, and the saved numbers from low to high, each with its digest and its position
+- each run, in the order of the numbers: author and state. If the run is not undone, also whether it created or deleted an object. If it is not undone and did neither, also each field that it wrote, in byte order of the object id and then of the name, with its earlier value and that writer. A field that was not there before has neither
+
+It never holds a refusal or the answer `undone`, because no entry has them. So a client whose edits were all refused is not in it.
+
+**All runs stay in it, also ended and undone ones.** #46 says from which position on a run can no longer be undone, and only then can one leave. Until then a snapshot grows with each run. With ids of 26 bytes, an ended run takes about 70 bytes. Each field that it wrote adds about 40 bytes and the earlier value. So 1,000 runs that each wrote 100 fields with short texts take about 6 MB. Deleted ids stay until #39.
+
+**The host keeps beside it** what the core does not know: the history id, the digest and the time of the entry at this position, and the position of the last forgetting.
+
+### Parts
+
+- Each part names the format, which is 1 for everything on this page, the position of the snapshot, its own number from 0 on, and whether **more** follow. It has a list of writers of its own, as a page of a view has, in this order of use: the fields of the objects, then for each run its author and the writers of its earlier values.
+- The schema limits a part to 256 KiB. Any object fits into one part, and is never cut.
+- A client can be cut only between two saved numbers, because each piece needs one. A run can be cut before any earlier value, also before the first one, and then its first piece has none. What was cut comes again as the first of its kind in the next part, with the same floor, or the same author, state and mark, and with what follows.
+- Every part has at least one object, deleted id, client or run, except the only part of a snapshot without any. A client has at least one saved number in each part. A run that comes again has at least one earlier value there.
+- Where the core cuts is free. The **joined parts** are what the parts hold together, with authors in place of numbers and with each cut client and run in one piece. Two snapshots are equal when their joined parts are.
+
+### `snapshot`: give one part
+
+1. Part 0 begins a snapshot of the confirmed copy **as it is at this input.** It is allowed while a group is open. An older snapshot that is still being read is gone.
+2. The next number gives the next part of the same snapshot. **Every other input can come in between, and changes nothing in it.** After the last part, no snapshot is being read.
+3. Any other number has the fault `read_interrupted`. No snapshot is being read after it.
+
+`stop_snapshot` ends the snapshot that is being read. Its output is empty, also when there is none.
+
+Both change no copy, open and close no group, and never end a preview. They do not list ids. They end a reading of `read`, `changes` or `compare_part`, as every input does. A fault of another input does not end a snapshot.
+
+**The core must not hold the whole snapshot or a second copy of the canvas for this.** It keeps the old form only of what an input changes before its turn. No output shows this, so a measurement of the memory must.
+
+### `load_part`: open from a snapshot
+
+**Before it is sent:** the core is new. The snapshot is checked and whole (P2), the digest of the part is right, and the host knows its format. After the last part, the host loads the entries that follow the position.
+
+1. If a group is open, the fault is `batch_open`.
+2. If the head is not 0, the fault is `wrong_position`.
+3. From here on the core is **opening.** If the part does not fit, the fault is `bad_part`.
+4. After the last part, the decided and the confirmed copy become the snapshot, whatever they held. The core is not opening any more. The preview ends. The number for `changes` is forgotten, with everything that is listed, so the next answer is whole. A snapshot that was being read is gone.
+
+The output is empty after each part.
+
+**While a core is opening, every other input has the fault `opening`,** and that changes nothing. After `bad_part` it is still opening, and only part 0 goes on: with it, everything from the parts before is gone. So a damaged snapshot never looks like an empty canvas (P8).
+
+**A part can be read** when its bytes are a part of the schema, its format is 1, nothing in it is unknown, and its list of writers is right: each number is on the list, each author is there once, all are used, and the order is that of the first use. Only the writer of an earlier value can be 0, and it is 0 exactly when there is no value. Each client in it has at least one saved number. It has something, if it says more or if its number is not 0.
+
+**A part fits** when it can be read and all of these are true:
+
+- Its number is 0, or the next one after the last part that fitted. Its position is that of part 0.
+- A client or a run that goes on has something that follows.
+- Everything is in the order from above, over all parts, and nothing comes twice. Only a client or a run that was cut comes again, as described above.
+- No deleted id is the id of an object. No object is above the object limit.
+- Each position is from 1 to the position of the snapshot. A gone position can be 0.
+- Each saved number has its place at the floor or above it.
+- The author of a run is an agent, and its run is from 1 to the position of the snapshot. An undone run has the position of its undo, which is above the number of the run, has no mark and no earlier values. Every other run has the position 0. A run with the mark has no earlier values.
+
+The core does not check more. Whether the snapshot is right, only a comparison shows.
+
+### `compare_part`: compare with the confirmed copy
+
+A checker loads the entries up to the position of the snapshot and then gives all parts in order (P2).
+
+1. If the part cannot be read, the fault is `bad_part`. The host has checked the digest before, so the snapshot is then wrong, and not damaged (P2).
+2. Part 0 begins a comparison, also while another reading goes on. If the part is neither part 0 nor the next one of the comparison, the fault is `read_interrupted`.
+3. The output says whether the part is **equal**. It is, when its position is the head of the confirmed copy and what it holds comes next in the snapshot that this core would give. The last part must also reach the end, and a part that says more must not. The output also says **more,** exactly as the part does, also when it is not equal. Without it, the host cannot see that the last parts are missing, because all parts before them are equal.
+4. A part that is not equal ends the comparison, and so does the last part.
+
+So a snapshot is right exactly when each of its parts is equal and the answer to the last one says that no other follows. **Then `load_part` takes the same parts in the same order,** so no checked snapshot is one that a core cannot open. The comparison looks at states and never at bytes: another cut is no difference. The core that compares can also have decided edits. Its refusals do not count.
+
+`compare_part` changes no copy, opens and closes no group, and never ends a preview. It is allowed while a group is open.
+
 ## 9. What must always be true
 
 These follow from the sections above. A test can check them without the model.
@@ -576,6 +667,11 @@ These follow from the sections above. A test can check them without the model.
 - An edit of a person is never refused with `changed`.
 - An agent that is refused with `changed` reads all objects of the edit again. If no entry came in between, a new edit with the same changes and the new positions is not refused with `changed`.
 - A core from the entries has the same positions as the confirmed copy. No view shows them, so only later answers can.
+- `snapshot`, `stop_snapshot` and `compare_part` change nothing else. Add such steps anywhere, but not between two pages of a reading: every other output stays the same.
+- **The joined parts are the confirmed copy at part 0,** whatever came in between. A core that has loaded the entries up to that position gives the same joined parts, and finds each part equal.
+- **A core that opens from a snapshot goes on as the one that gave it.** Load the entries after it, and give both the same inputs: they give the same entries, faults, views and answers. Only a number that was refused or answered with `undone` before the snapshot is decided again, and until then the views of the opened core do not have it.
+- Change one thing in the joined parts: `compare_part` finds a part that is not equal, or a part that cannot be read.
+- If `compare_part` finds every part equal and the last one was there, `load_part` takes the same parts in a new core.
 - An edit is saved at most once.
 - An object id is created at most once.
 - An edit that only deletes one existing object is never refused for its size.
@@ -688,6 +784,22 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 10   | `load` after position 1, with an entry of format 1       | Fault `bad_entry`                                     |
 | 11   | `read` the shown copy                                    | `card` with `x` = 5. No fault has ended the preview   |
 
+**A snapshot while edits go on.** `card` with `x` = 1 by ann is saved at 1 as A1, and `note` without fields at 2 as A2. A3 was refused. Every part here has one object, or all the rest. A real part takes much more.
+
+| Step | Input                                                                 | Output                                                                                                  |
+| ---- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 1    | `snapshot`, part 0                                                    | Position 2, more: `card` with `x` = 1 by ann, written at 1                                              |
+| 2    | A4 by ann sets `card.x` to 5 and deletes `note`. Then `stored`        | A4 saved at 3                                                                                           |
+| 3    | `snapshot`, part 1                                                    | Position 2, more: `note`, as it was at step 1                                                           |
+| 4    | `snapshot`, part 2                                                    | Position 2, the last one: client A with the floor 1, A1 saved at 1 and A2 at 2. Not A3, and not A4      |
+| 5    | `snapshot`, part 3                                                    | Fault `read_interrupted`                                                                                |
+| 6    | A new core: `load_part` with part 0. Then `read` the confirmed copy   | Nothing. Then fault `opening`                                                                           |
+| 7    | The same core: `load_part` with part 2                                | Fault `bad_part`, because part 1 is missing                                                             |
+| 8    | The same core: `load_part` with parts 0, 1 and 2                      | Nothing. The head is 2                                                                                  |
+| 9    | The same core: `load` after position 2, entry 3                       | Nothing. The views are the same as in the first core, except that this one does not know the refusal A3 |
+| 10   | A core that has loaded entries 1 and 2: `compare_part` with all parts | Equal, three times. More, more, and no more                                                             |
+| 11   | A core that has loaded entries 1 to 3: `compare_part` with part 0     | Not equal, because its head is 3. More                                                                  |
+
 **One click puts a run back.** `card 1` to `card 3` exist with `week` = 10 by ann. `planner` works for ann. Every group is stored at once.
 
 | Step | Input                                                        | Output                                                                                                                                                            |
@@ -740,17 +852,17 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 
 **What somebody holds.** `ann` creates `card` at 1 with `week` = 10 and `title` = A. `bot` starts run 2 for ann. Every group is stored at once. All numbers are from the present history.
 
-| Step | Input                                                                                             | Answer                                                                                                                              |
-| ---- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | bot 2/ann, seen up to 2, sets `week` to 11. `card` is held                                        | `held`                                                                                                                              |
-| 2    | ann sets `week` to 20. `card` is held                                                             | Saved at 3                                                                                                                          |
-| 3    | bot 2/ann, seen up to 2, sets `week` to 11. `card` is held                                        | `held`, which comes before `changed`                                                                                                |
-| 4    | The same with a new number. Nothing is held                                                       | `changed`                                                                                                                           |
-| 5    | bot 2/ann, seen up to 3, sets `week` to 21 and `title` to B in one edit                           | Saved at 4                                                                                                                          |
-| 6    | ann sets `title` to C                                                                             | Saved at 5                                                                                                                          |
-| 7    | bot 2/ann deletes `gone`, which does not exist. In a second edit it creates `card`. Both are held | `object_missing`, and `object_exists`                                                                                               |
+| Step | Input                                                                                             | Answer                                                                                                                               |
+| ---- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | bot 2/ann, seen up to 2, sets `week` to 11. `card` is held                                        | `held`                                                                                                                               |
+| 2    | ann sets `week` to 20. `card` is held                                                             | Saved at 3                                                                                                                           |
+| 3    | bot 2/ann, seen up to 2, sets `week` to 11. `card` is held                                        | `held`, which comes before `changed`                                                                                                 |
+| 4    | The same with a new number. Nothing is held                                                       | `changed`                                                                                                                            |
+| 5    | bot 2/ann, seen up to 3, sets `week` to 21 and `title` to B in one edit                           | Saved at 4                                                                                                                           |
+| 6    | ann sets `title` to C                                                                             | Saved at 5                                                                                                                           |
+| 7    | bot 2/ann deletes `gone`, which does not exist. In a second edit it creates `card`. Both are held | `object_missing`, and `object_exists`                                                                                                |
 | 8    | ben undoes run 2. `card` is held                                                                  | Undone at 6. Writers: ben, ann, bot 2/ann. Kept: `title` with `changed` by ann, and `week` with `held` by bot 2/ann. `week` stays 21 |
-| 9    | ben undoes run 2 again. Nothing is held                                                           | `undone`, at 6. `week` stays 21                                                                                                     |
+| 9    | ben undoes run 2 again. Nothing is held                                                           | `undone`, at 6. `week` stays 21                                                                                                      |
 
 ## 11. Not part of this version
 

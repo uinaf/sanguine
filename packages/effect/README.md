@@ -12,7 +12,7 @@ import {
   mustSave,
   openCanvas,
 } from "@sanguine.build/effect";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
 
 const Task = defineNode("task", {
   fields: { title: Schema.String, week: Schema.Int },
@@ -36,14 +36,34 @@ const planner = defineAgent(Plan, {
   name: "Planner",
   task: "Move every task one week later",
   run: Effect.fn(function* (plan) {
-    for (const task of yield* plan.list(Task)) {
-      yield* plan.edit(Task.update(task, { week: task.week + 1 }));
+    for (const { id } of yield* plan.list(Task)) {
+      const task = yield* Effect.option(plan.get(Task, id));
+
+      if (Option.isSome(task)) {
+        yield* plan.edit(Task.update(task.value, { week: task.value.week + 1 }));
+      }
     }
   }),
 });
 ```
 
-The local server is not here yet ([#51](https://github.com/uinaf/sanguine/issues/51)).
+The agent reads each task again before its edit, because a person edits too. A task that is gone is then normal and no failure, so `Effect.option` fits.
+
+## On your own computer
+
+`/server` runs canvases in one process, as [`startLocalServer`](https://github.com/uinaf/sanguine/blob/main/packages/server/README.md) does. It takes the same options, and agents of this package:
+
+```ts
+import { LocalServer, runMain } from "@sanguine.build/effect/server";
+
+runMain(LocalServer.launch({ canvases: [Plan], agents: [planner] }));
+```
+
+- **`launch` asks for the services of its agents** in its type. Give them with `Effect.provide`.
+- **`LocalServer.layer` is the same server as a part of your program.** It ends with its scope, and has its address as `url` and the one of each person in `people`. It prints nothing, and `launch` prints where the canvases are.
+- **What the agents do, and what goes wrong later,** goes to the log of Effect.
+- **`ServerProblem` is what a person can put right,** such as a port that is taken. Its `message` says how. Any other failure at the start is a defect.
+- **`runMain` ends with Ctrl+C and the code 0.** Before that, the agents are interrupted and the server closes. A `ServerProblem` is printed as one sentence, with the code 1. The runner of `@effect/platform-node` fits too, with its own codes and log lines.
 
 ## In a browser
 

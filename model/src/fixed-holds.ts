@@ -9,7 +9,6 @@ import {
   ask,
   ben,
   bot,
-  decide,
   each,
   filled,
   forget,
@@ -32,7 +31,6 @@ const cat = (run: number): Author => bot(run, "ben", "cat");
 const told = (tell: (story: Story) => ReadonlyArray<ReadonlyArray<Op> | Op>): ReadonlyArray<Op> =>
   tell(new Story()).flat();
 
-/** A group while somebody holds these objects. */
 const held = (ids: ReadonlyArray<string>, ...proposals: ReadonlyArray<Proposal>): InputOp => ({
   tag: "decide",
   proposals,
@@ -71,7 +69,6 @@ const example = told(({ edit, start, undo }) => [
   reloaded,
 ]);
 
-/** What section 5 refuses, on a canvas with `card`, `other`, `full` and the deleted `gone`. */
 const reasons: ReadonlyArray<ReadonlyArray<Change>> = [
   [week(1, "gone")],
   [remove("gone")],
@@ -210,7 +207,6 @@ const inOneGroup = told(({ edit, undo }) => [
   reloaded,
 ]);
 
-/** Objects of which `bot` in run 1 wrote all, some or no fields that still have its value. */
 const worked = ({ edit }: Story): ReadonlyArray<Op> => [
   ...runsOf(bot(1), cat(2)),
   ...each(
@@ -356,14 +352,16 @@ const byTheirBytes = told(({ edit, undo }) => [
     edit(ann, ...strangeIds.map((id) => make(id, ["week"]))),
     edit(cat(2), ...strangeIds.map((id) => week(1, id))),
   ),
-  strangeIds.map((id) =>
-    held(
-      strangeIds.filter((one) => one !== id),
-      ...strangeIds.map((one) => edit(bot(1), week(one === id ? 2 : 3, one))),
-    ),
-  )
+  strangeIds
+    .map((id) =>
+      held(
+        strangeIds.filter((one) => one !== id),
+        ...strangeIds.map((one) => edit(bot(1), week(one === id ? 2 : 3, one))),
+      ),
+    )
     .flatMap((op) => [op, stored]),
-  strangeIds.map((id) => held([id], ...strangeIds.map((one) => edit(bot(1), week(4, one)))))
+  strangeIds
+    .map((id) => held([id], ...strangeIds.map((one) => edit(bot(1), week(4, one)))))
     .flatMap((op) => [op, stored]),
   held(strangeIds.slice(0, 6), undo(ann, 2)),
   stored,

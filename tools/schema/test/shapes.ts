@@ -118,7 +118,7 @@ const proposalOf = (edit: Edit): Proposal => ({
 
 const inputWith = (kind: "decide" | "preview", proposals: ReadonlyArray<Proposal>): CoreInput =>
   kind === "decide"
-    ? { kind: { case: kind, value: { proposals, savedAt: 1 } } }
+    ? { kind: { case: kind, value: { proposals, savedAt: 1, heldIds: [] } } }
     : { kind: { case: kind, value: { proposals } } };
 
 export const groupOf = (kind: "decide" | "preview", all: ReadonlyArray<Edit>): CoreInput =>

@@ -13,7 +13,7 @@ import { printFailure, printOps } from "./print.ts";
 
 const usage = `node model/src/main.ts --core <file> [options]
 
-  --core <file>      a module that exports openCore(): Core
+  --core <file>      a module that exports openCore(), which gives a Core or a promise of one
   --seed <n>         first seed, 1 when not given
   --sequences <n>    generated sequences, one seed each, 300 when not given
   --steps <n>        steps in each sequence, 60 when not given

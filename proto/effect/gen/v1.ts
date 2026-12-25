@@ -273,9 +273,9 @@ export interface FieldBackJson {
 export interface KeptJson {
   /** Empty for the whole object. */
   readonly field: string;
-  /** 1 changed, 2 deleted. */
+  /** 1 changed, 2 deleted, 3 held. */
   readonly reason: number;
-  /** Who wrote what stays. 0 for a deleted object. */
+  /** Who wrote what stays: the run itself for a held object, and 0 for a deleted one. */
   readonly writer: number;
   readonly unknown?: string;
 }
@@ -307,6 +307,85 @@ export interface EntriesJson {
   readonly unknown?: string;
 }
 
+export interface SnapshotFieldJson {
+  readonly name: string;
+  readonly value: ValueJson;
+  /** As in StoredField. */
+  readonly writer: number;
+  /** The entry that last wrote it. */
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+export interface SnapshotObjectJson {
+  readonly id: string;
+  readonly type: string;
+  readonly fields: readonly SnapshotFieldJson[];
+  /** The last undo that took a field of this object away, or 0. */
+  readonly gonePosition: number;
+  readonly unknown?: string;
+}
+
+export interface SavedNumberJson {
+  readonly number: number;
+  readonly digest: string;
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+/** Only a client with a saved edit. A refusal is in no entry, so it is not here either. */
+export interface SnapshotClientJson {
+  readonly clientId: string;
+  readonly floor: number;
+  readonly saved: readonly SavedNumberJson[];
+  readonly unknown?: string;
+}
+
+/** What an undo puts back. */
+export interface EarlierFieldJson {
+  readonly objectId: string;
+  readonly name: string;
+  /** Absent when the field was not there before the run. */
+  readonly value?: ValueJson;
+  /** As in StoredField. 0 without an earlier value. */
+  readonly writer: number;
+  readonly unknown?: string;
+}
+
+/** The number of the run is in its author. */
+export interface SnapshotRunJson {
+  /** As in StoredField. */
+  readonly author: number;
+  /** 1 open, 2 ended, 3 undone. */
+  readonly stage: number;
+  /** The entry of the undo. 0 in every other stage. */
+  readonly undoneAt: number;
+  /** It created or deleted an object, so its undo is refused. */
+  readonly hasObjects: boolean;
+  /** Sorted by the object id and then by the name. None when no undo needs them. */
+  readonly earlier: readonly EarlierFieldJson[];
+  readonly unknown?: string;
+}
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+export interface SnapshotPartJson {
+  /** Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry. */
+  readonly format: number;
+  /** The head of the copy. The same in all parts. */
+  readonly position: number;
+  /** The first part is 0. */
+  readonly number: number;
+  /** Another part follows. */
+  readonly more: boolean;
+  /** Everybody whom this part names, each once, in the order of the first use. */
+  readonly writers: readonly AuthorJson[];
+  readonly objects: readonly SnapshotObjectJson[];
+  readonly deletedIds: readonly string[];
+  readonly clients: readonly SnapshotClientJson[];
+  readonly runs: readonly SnapshotRunJson[];
+  readonly unknown?: string;
+}
+
 export interface SavedJson {
   readonly position: number;
   readonly unknown?: string;
@@ -318,7 +397,7 @@ export interface ForgottenJson {
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -368,11 +447,23 @@ export interface PingJson {
   readonly unknown?: string;
 }
 
+/** Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet. */
+export interface HoldJson {
+  /** Each grab has a higher number than the one before it on this connection. The same number again renews the hold on the same objects. */
+  readonly grab: number;
+  /** The server grants all or none. Empty when the grab is over. */
+  readonly objectIds: readonly string[];
+  /** It releases everything that this grab holds. */
+  readonly over: boolean;
+  readonly unknown?: string;
+}
+
 export type ClientMessageKindJson =
   | { readonly case: "hello"; readonly value: HelloJson }
   | { readonly case: "edit"; readonly value: EditJson }
   | { readonly case: "drag"; readonly value: DragPreviewJson }
   | { readonly case: "ping"; readonly value: PingJson }
+  | { readonly case: "hold"; readonly value: HoldJson }
   | { readonly case: "unknown" };
 
 export interface ClientMessageJson {
@@ -404,6 +495,13 @@ export interface ReconnectJson {
   readonly unknown?: string;
 }
 
+export interface HoldGrantedJson {
+  readonly grab: number;
+  /** Counted from when the client asked, and not from when this arrives. */
+  readonly lifeMs: number;
+  readonly unknown?: string;
+}
+
 /** The answer to Ping. It says nothing about any edit. */
 export interface PongJson {
   readonly unknown?: string;
@@ -426,6 +524,7 @@ export type ServerMessageKindJson =
   | { readonly case: "drag"; readonly value: PeerDragJson }
   | { readonly case: "compressed"; readonly value: CompressedJson }
   | { readonly case: "pong"; readonly value: PongJson }
+  | { readonly case: "holdGranted"; readonly value: HoldGrantedJson }
   | { readonly case: "unknown" };
 
 export interface ServerMessageJson {
@@ -725,6 +824,81 @@ export const Entries: Schema.Codec<v1.Entries, EntriesJson> = message("Entries",
   entries: list(bytes(1, 4194304), 10000),
 });
 
+export type SnapshotField = v1.SnapshotField;
+
+export const SnapshotField: Schema.Codec<v1.SnapshotField, SnapshotFieldJson> = message("SnapshotField", {
+  name: text(1, 64),
+  value: Value,
+  writer: whole(1, 4294967295),
+  position: whole(1, 9007199254740991),
+});
+
+export type SnapshotObject = v1.SnapshotObject;
+
+export const SnapshotObject: Schema.Codec<v1.SnapshotObject, SnapshotObjectJson> = message("SnapshotObject", {
+  id: text(1, 64),
+  type: text(1, 64),
+  fields: list(SnapshotField, 1015),
+  gonePosition: whole(0, 9007199254740991),
+});
+
+export type SavedNumber = v1.SavedNumber;
+
+export const SavedNumber: Schema.Codec<v1.SavedNumber, SavedNumberJson> = message("SavedNumber", {
+  number: whole(1, 9007199254740991),
+  digest: bytes(32, 32),
+  position: whole(1, 9007199254740991),
+});
+
+/** Only a client with a saved edit. A refusal is in no entry, so it is not here either. */
+export type SnapshotClient = v1.SnapshotClient;
+
+/** Only a client with a saved edit. A refusal is in no entry, so it is not here either. */
+export const SnapshotClient: Schema.Codec<v1.SnapshotClient, SnapshotClientJson> = message("SnapshotClient", {
+  clientId: text(1, 64),
+  floor: whole(1, 9007199254740991),
+  saved: list(SavedNumber, 1000000),
+});
+
+/** What an undo puts back. */
+export type EarlierField = v1.EarlierField;
+
+/** What an undo puts back. */
+export const EarlierField: Schema.Codec<v1.EarlierField, EarlierFieldJson> = message("EarlierField", {
+  objectId: text(1, 64),
+  name: text(1, 64),
+  value: maybe(Value),
+  writer: whole(0, 4294967295),
+});
+
+/** The number of the run is in its author. */
+export type SnapshotRun = v1.SnapshotRun;
+
+/** The number of the run is in its author. */
+export const SnapshotRun: Schema.Codec<v1.SnapshotRun, SnapshotRunJson> = message("SnapshotRun", {
+  author: whole(1, 4294967295),
+  stage: whole(1, 2147483647),
+  undoneAt: whole(0, 9007199254740991),
+  hasObjects: flag,
+  earlier: list(EarlierField, 1000000),
+});
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+export type SnapshotPart = v1.SnapshotPart;
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+export const SnapshotPart: Schema.Codec<v1.SnapshotPart, SnapshotPartJson> = message("SnapshotPart", {
+  format: whole(1, 4294967295),
+  position: whole(0, 9007199254740991),
+  number: whole(0, 4294967295),
+  more: flag,
+  writers: list(Author, 1000000),
+  objects: list(SnapshotObject, 1000000),
+  deletedIds: list(text(1, 64), 1000000),
+  clients: list(SnapshotClient, 1000000),
+  runs: list(SnapshotRun, 1000000),
+}).check(fits(v1.encodeSnapshotPart));
+
 export type Saved = v1.Saved;
 
 export const Saved: Schema.Codec<v1.Saved, SavedJson> = message("Saved", {
@@ -789,6 +963,16 @@ export type Ping = v1.Ping;
 /** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
 export const Ping: Schema.Codec<v1.Ping, PingJson> = message("Ping", {});
 
+/** Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet. */
+export type Hold = v1.Hold;
+
+/** Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet. */
+export const Hold: Schema.Codec<v1.Hold, HoldJson> = message("Hold", {
+  grab: whole(1, 9007199254740991),
+  objectIds: list(text(1, 64), 100),
+  over: flag,
+});
+
 export type ClientMessage = v1.ClientMessage;
 
 export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = message("ClientMessage", {
@@ -798,6 +982,7 @@ export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = 
     option("edit", Edit),
     option("drag", DragPreview),
     option("ping", Ping),
+    option("hold", Hold),
     noOption,
   ]),
 }).check(fits(v1.encodeClientMessage));
@@ -823,6 +1008,13 @@ export type Reconnect = v1.Reconnect;
 
 export const Reconnect: Schema.Codec<v1.Reconnect, ReconnectJson> = message("Reconnect", {
   reason: whole(1, 2147483647),
+});
+
+export type HoldGranted = v1.HoldGranted;
+
+export const HoldGranted: Schema.Codec<v1.HoldGranted, HoldGrantedJson> = message("HoldGranted", {
+  grab: whole(1, 9007199254740991),
+  lifeMs: whole(1, 4294967295),
 });
 
 /** The answer to Ping. It says nothing about any edit. */
@@ -851,6 +1043,7 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("drag", PeerDrag),
     option("compressed", Compressed),
     option("pong", Pong),
+    option("holdGranted", HoldGranted),
     noOption,
   ]),
 }).check(fits(v1.encodeServerMessage));

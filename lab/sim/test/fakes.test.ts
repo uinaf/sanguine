@@ -1,6 +1,7 @@
 import type { Answer, Batch } from "@sanguine.build/journal";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 
+import { person, planner } from "../../authors.ts";
 import { type Disk, openMemory, openSqlite } from "../src/storage.ts";
 import { memoryWires, socketWires, type Wires } from "../src/wire.ts";
 
@@ -89,9 +90,10 @@ describe.each([
   test("a claim forgets nothing, and every server knows a client id", async () => {
     const { disk: opened, clients } = start();
 
-    expect(await clients.knows("canvas", "id-1")).toBe(false);
-    await clients.remember("canvas", "id-1");
-    expect(await opened.open().clients.knows("canvas", "id-1")).toBe(true);
+    expect(await clients.knows("canvas", "id-1", person)).toBe(false);
+    await clients.remember("canvas", "id-1", person);
+    expect(await opened.open().clients.knows("canvas", "id-1", person)).toBe(true);
+    expect(await clients.knows("canvas", "id-1", planner), "somebody else").toBe(false);
   });
 
   test("two canvases never touch each other", async () => {
@@ -99,11 +101,11 @@ describe.each([
 
     await journal.claim("canvas");
     await journal.claim("another");
-    await clients.remember("canvas", "id-1");
+    await clients.remember("canvas", "id-1", person);
     await journal.commit(batch("a", 0));
 
     expect(await journal.claim("another")).toMatchObject({ fence: 2, head: 0 });
-    expect(await clients.knows("another", "id-1")).toBe(false);
+    expect(await clients.knows("another", "id-1", person)).toBe(false);
     expect(await journal.commit(batch("b", 1))).toEqual({ tag: "stored", head: 2 });
     expect([opened.read("canvas", 0), opened.read("another", 0)]).toEqual([
       [bytes(1), bytes(2)],

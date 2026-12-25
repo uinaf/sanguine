@@ -25,6 +25,7 @@ export const maxBytes = {
   edit: 1048576,
   editContent: 1048576,
   entry: 4194304,
+  snapshotPart: 262144,
   clientMessage: 1052672,
   serverMessage: 16777216,
 } as const;
@@ -56,13 +57,28 @@ export const KeptReason = {
   changed: 1,
   /** Somebody else deleted the object. */
   deleted: 2,
+  /** Somebody held the object at that moment. The field stays for good. */
+  held: 3,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type KeptReason = number;
 
 export const isKnownKeptReason = (value: number): value is (typeof KeptReason)[keyof typeof KeptReason] =>
-  Number.isInteger(value) && value >= 0 && value < 3;
+  Number.isInteger(value) && value >= 0 && value < 4;
+
+export const RunStage = {
+  unspecified: 0,
+  open: 1,
+  ended: 2,
+  undone: 3,
+} as const;
+
+/** Also holds numbers that a newer peer sends. */
+export type RunStage = number;
+
+export const isKnownRunStage = (value: number): value is (typeof RunStage)[keyof typeof RunStage] =>
+  Number.isInteger(value) && value >= 0 && value < 4;
 
 /** model/SPEC.md says when each one is given. A newer server can send more of them. */
 export const RefusalReason = {
@@ -91,13 +107,15 @@ export const RefusalReason = {
   fieldsOnly: 16,
   /** Somebody else has written a property of the edit after the agent read it. The client reads all objects of the edit again and makes a new edit with a new number. */
   changed: 17,
+  /** Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it. */
+  held: 18,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type RefusalReason = number;
 
 export const isKnownRefusalReason = (value: number): value is (typeof RefusalReason)[keyof typeof RefusalReason] =>
-  Number.isInteger(value) && value >= 0 && value < 18;
+  Number.isInteger(value) && value >= 0 && value < 19;
 
 export const ReconnectReason = {
   unspecified: 0,
@@ -372,7 +390,7 @@ export interface Kept {
   /** Empty for the whole object. */
   readonly field: string;
   readonly reason: KeptReason;
-  /** Who wrote what stays. 0 for a deleted object. */
+  /** Who wrote what stays: the run itself for a held object, and 0 for a deleted one. */
   readonly writer: number;
   readonly unknown?: Uint8Array | undefined;
 }
@@ -401,6 +419,84 @@ export interface Entries {
   readonly after: number;
   /** Each item is an encoded Entry, so that a host can store and send it without reading it. */
   readonly entries: readonly Uint8Array[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface SnapshotField {
+  readonly name: string;
+  readonly value: Value;
+  /** As in StoredField. */
+  readonly writer: number;
+  /** The entry that last wrote it. */
+  readonly position: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface SnapshotObject {
+  readonly id: string;
+  readonly type: string;
+  readonly fields: readonly SnapshotField[];
+  /** The last undo that took a field of this object away, or 0. */
+  readonly gonePosition: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface SavedNumber {
+  readonly number: number;
+  readonly digest: Uint8Array;
+  readonly position: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** Only a client with a saved edit. A refusal is in no entry, so it is not here either. */
+export interface SnapshotClient {
+  readonly clientId: string;
+  readonly floor: number;
+  readonly saved: readonly SavedNumber[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** What an undo puts back. */
+export interface EarlierField {
+  readonly objectId: string;
+  readonly name: string;
+  /** Absent when the field was not there before the run. */
+  readonly value?: Value | undefined;
+  /** As in StoredField. 0 without an earlier value. */
+  readonly writer: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** The number of the run is in its author. */
+export interface SnapshotRun {
+  /** As in StoredField. */
+  readonly author: number;
+  readonly stage: RunStage;
+  /** The entry of the undo. 0 in every other stage. */
+  readonly undoneAt: number;
+  /** It created or deleted an object, so its undo is refused. */
+  readonly hasObjects: boolean;
+  /** Sorted by the object id and then by the name. None when no undo needs them. */
+  readonly earlier: readonly EarlierField[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+export interface SnapshotPart {
+  /** Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry. */
+  readonly format: number;
+  /** The head of the copy. The same in all parts. */
+  readonly position: number;
+  /** The first part is 0. */
+  readonly number: number;
+  /** Another part follows. */
+  readonly more: boolean;
+  /** Everybody whom this part names, each once, in the order of the first use. */
+  readonly writers: readonly Author[];
+  readonly objects: readonly SnapshotObject[];
+  readonly deletedIds: readonly string[];
+  readonly clients: readonly SnapshotClient[];
+  readonly runs: readonly SnapshotRun[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -464,11 +560,23 @@ export interface Ping {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet. */
+export interface Hold {
+  /** Each grab has a higher number than the one before it on this connection. The same number again renews the hold on the same objects. */
+  readonly grab: number;
+  /** The server grants all or none. Empty when the grab is over. */
+  readonly objectIds: readonly string[];
+  /** It releases everything that this grab holds. */
+  readonly over: boolean;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 export type ClientMessageKind =
   | { readonly case: "hello"; readonly value: Hello }
   | { readonly case: "edit"; readonly value: Edit }
   | { readonly case: "drag"; readonly value: DragPreview }
   | { readonly case: "ping"; readonly value: Ping }
+  | { readonly case: "hold"; readonly value: Hold }
   | { readonly case: "unknown" };
 
 export interface ClientMessage {
@@ -499,6 +607,13 @@ export interface Reconnect {
   readonly unknown?: Uint8Array | undefined;
 }
 
+export interface HoldGranted {
+  readonly grab: number;
+  /** Counted from when the client asked, and not from when this arrives. */
+  readonly lifeMs: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 /** The answer to Ping. It says nothing about any edit. */
 export interface Pong {
   readonly unknown?: Uint8Array | undefined;
@@ -521,6 +636,7 @@ export type ServerMessageKind =
   | { readonly case: "drag"; readonly value: PeerDrag }
   | { readonly case: "compressed"; readonly value: Compressed }
   | { readonly case: "pong"; readonly value: Pong }
+  | { readonly case: "holdGranted"; readonly value: HoldGranted }
   | { readonly case: "unknown" };
 
 export interface ServerMessage {
@@ -2228,6 +2344,497 @@ export const writeEntries = (writer: Writer, value: Entries): void => {
   }
 };
 
+export const readSnapshotField = (reader: Reader, end: number): SnapshotField => {
+  let name: string = "";
+  let value: Value | undefined = undefined;
+  let writer: number = 0;
+  let position: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        name = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        value = readValue(reader, reader.message(end, 9007199254740991));
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        writer = reader.unsigned(end, 1, 4294967295);
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        position = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 26) !== 26) return reader.stop("missing", end);
+  if (value === undefined) return reader.stop("missing", end);
+
+  return { name, value, writer, position, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotField = (writer: Writer, value: SnapshotField): void => {
+  writer.unknown(value.unknown, 30, "SnapshotField.unknown");
+  {
+    writer.unsigned(32, value.position, 1, 9007199254740991, "SnapshotField.position");
+  }
+  {
+    writer.unsigned(24, value.writer, 1, 4294967295, "SnapshotField.writer");
+  }
+  {
+    const before = writer.used;
+    writeValue(writer, value.value);
+    writer.message(18, before);
+  }
+  {
+    writer.text(10, value.name, 1, 64, "SnapshotField.name");
+  }
+};
+
+export const readSnapshotObject = (reader: Reader, end: number): SnapshotObject => {
+  let id: string = "";
+  let type: string = "";
+  const fields: SnapshotField[] = [];
+  let gonePosition: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        id = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        type = reader.text(end, 1, 64);
+        break;
+      case 26:
+        reader.room(fields.length, 1015, start);
+        fields.push(readSnapshotField(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        gonePosition = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { id, type, fields, gonePosition, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotObject = (writer: Writer, value: SnapshotObject): void => {
+  writer.unknown(value.unknown, 30, "SnapshotObject.unknown");
+  if (value.gonePosition !== 0) {
+    writer.unsigned(32, value.gonePosition, 0, 9007199254740991, "SnapshotObject.gonePosition");
+  }
+  writer.count(value.fields.length, 1015, "SnapshotObject.fields");
+
+  for (let index = value.fields.length - 1; index >= 0; index -= 1) {
+    const item = value.fields[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSnapshotField(writer, item);
+      writer.message(26, before);
+    }
+  }
+  {
+    writer.text(18, value.type, 1, 64, "SnapshotObject.type");
+  }
+  {
+    writer.text(10, value.id, 1, 64, "SnapshotObject.id");
+  }
+};
+
+export const readSavedNumber = (reader: Reader, end: number): SavedNumber => {
+  let number: number = 0;
+  let digest: Uint8Array = NO_BYTES;
+  let position: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        number = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        digest = reader.bytes(end, 32, 32);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        position = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 14) !== 14) return reader.stop("missing", end);
+
+  return { number, digest, position, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSavedNumber = (writer: Writer, value: SavedNumber): void => {
+  writer.unknown(value.unknown, 14, "SavedNumber.unknown");
+  {
+    writer.unsigned(24, value.position, 1, 9007199254740991, "SavedNumber.position");
+  }
+  {
+    writer.bytes(18, value.digest, 32, 32, "SavedNumber.digest");
+  }
+  {
+    writer.unsigned(8, value.number, 1, 9007199254740991, "SavedNumber.number");
+  }
+};
+
+export const readSnapshotClient = (reader: Reader, end: number): SnapshotClient => {
+  let clientId: string = "";
+  let floor: number = 0;
+  const saved: SavedNumber[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        clientId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        floor = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 26:
+        reader.room(saved.length, 1000000, start);
+        saved.push(readSavedNumber(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { clientId, floor, saved, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotClient = (writer: Writer, value: SnapshotClient): void => {
+  writer.unknown(value.unknown, 14, "SnapshotClient.unknown");
+  writer.count(value.saved.length, 1000000, "SnapshotClient.saved");
+
+  for (let index = value.saved.length - 1; index >= 0; index -= 1) {
+    const item = value.saved[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSavedNumber(writer, item);
+      writer.message(26, before);
+    }
+  }
+  {
+    writer.unsigned(16, value.floor, 1, 9007199254740991, "SnapshotClient.floor");
+  }
+  {
+    writer.text(10, value.clientId, 1, 64, "SnapshotClient.clientId");
+  }
+};
+
+export const readEarlierField = (reader: Reader, end: number): EarlierField => {
+  let objectId: string = "";
+  let name: string = "";
+  let value: Value | undefined = undefined;
+  let writer: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        objectId = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        name = reader.text(end, 1, 64);
+        break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        value = readValue(reader, reader.message(end, 9007199254740991));
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        writer = reader.unsigned(end, 0, 4294967295);
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { objectId, name, value, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeEarlierField = (writer: Writer, value: EarlierField): void => {
+  writer.unknown(value.unknown, 30, "EarlierField.unknown");
+  if (value.writer !== 0) {
+    writer.unsigned(32, value.writer, 0, 4294967295, "EarlierField.writer");
+  }
+  if (value.value !== undefined) {
+    const before = writer.used;
+    writeValue(writer, value.value);
+    writer.message(26, before);
+  }
+  {
+    writer.text(18, value.name, 1, 64, "EarlierField.name");
+  }
+  {
+    writer.text(10, value.objectId, 1, 64, "EarlierField.objectId");
+  }
+};
+
+export const readSnapshotRun = (reader: Reader, end: number): SnapshotRun => {
+  let author: number = 0;
+  let stage: RunStage = 0;
+  let undoneAt: number = 0;
+  let hasObjects: boolean = false;
+  const earlier: EarlierField[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        author = reader.unsigned(end, 1, 4294967295);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        stage = reader.unsigned(end, 1, 2147483647);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        undoneAt = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        hasObjects = reader.unsigned(end, 0, 1) === 1;
+        break;
+      case 42:
+        reader.room(earlier.length, 1000000, start);
+        earlier.push(readEarlierField(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 62, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { author, stage, undoneAt, hasObjects, earlier, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotRun = (writer: Writer, value: SnapshotRun): void => {
+  writer.unknown(value.unknown, 62, "SnapshotRun.unknown");
+  writer.count(value.earlier.length, 1000000, "SnapshotRun.earlier");
+
+  for (let index = value.earlier.length - 1; index >= 0; index -= 1) {
+    const item = value.earlier[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeEarlierField(writer, item);
+      writer.message(42, before);
+    }
+  }
+  if (value.hasObjects) {
+    writer.flag(32, value.hasObjects);
+  }
+  if (value.undoneAt !== 0) {
+    writer.unsigned(24, value.undoneAt, 0, 9007199254740991, "SnapshotRun.undoneAt");
+  }
+  {
+    writer.unsigned(16, value.stage, 1, 2147483647, "SnapshotRun.stage");
+  }
+  {
+    writer.unsigned(8, value.author, 1, 4294967295, "SnapshotRun.author");
+  }
+};
+
+export const readSnapshotPart = (reader: Reader, end: number): SnapshotPart => {
+  let format: number = 0;
+  let position: number = 0;
+  let number: number = 0;
+  let more: boolean = false;
+  const writers: Author[] = [];
+  const objects: SnapshotObject[] = [];
+  const deletedIds: string[] = [];
+  const clients: SnapshotClient[] = [];
+  const runs: SnapshotRun[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        format = reader.unsigned(end, 1, 4294967295);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        position = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        number = reader.unsigned(end, 0, 4294967295);
+        break;
+      case 32:
+        seen = reader.once(seen, 16, 16, start);
+        more = reader.unsigned(end, 0, 1) === 1;
+        break;
+      case 42:
+        reader.room(writers.length, 1000000, start);
+        writers.push(readAuthor(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 50:
+        reader.room(objects.length, 1000000, start);
+        objects.push(readSnapshotObject(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 58:
+        reader.room(deletedIds.length, 1000000, start);
+        deletedIds.push(reader.text(end, 1, 64));
+        break;
+      case 66:
+        reader.room(clients.length, 1000000, start);
+        clients.push(readSnapshotClient(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 74:
+        reader.room(runs.length, 1000000, start);
+        runs.push(readSnapshotRun(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 1022, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { format, position, number, more, writers, objects, deletedIds, clients, runs, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotPart = (writer: Writer, value: SnapshotPart): void => {
+  writer.unknown(value.unknown, 1022, "SnapshotPart.unknown");
+  writer.count(value.runs.length, 1000000, "SnapshotPart.runs");
+
+  for (let index = value.runs.length - 1; index >= 0; index -= 1) {
+    const item = value.runs[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSnapshotRun(writer, item);
+      writer.message(74, before);
+    }
+  }
+  writer.count(value.clients.length, 1000000, "SnapshotPart.clients");
+
+  for (let index = value.clients.length - 1; index >= 0; index -= 1) {
+    const item = value.clients[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSnapshotClient(writer, item);
+      writer.message(66, before);
+    }
+  }
+  writer.count(value.deletedIds.length, 1000000, "SnapshotPart.deletedIds");
+
+  for (let index = value.deletedIds.length - 1; index >= 0; index -= 1) {
+    const item = value.deletedIds[index];
+
+    if (item !== undefined) {
+      writer.text(58, item, 1, 64, "SnapshotPart.deletedIds");
+    }
+  }
+  writer.count(value.objects.length, 1000000, "SnapshotPart.objects");
+
+  for (let index = value.objects.length - 1; index >= 0; index -= 1) {
+    const item = value.objects[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSnapshotObject(writer, item);
+      writer.message(50, before);
+    }
+  }
+  writer.count(value.writers.length, 1000000, "SnapshotPart.writers");
+
+  for (let index = value.writers.length - 1; index >= 0; index -= 1) {
+    const item = value.writers[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeAuthor(writer, item);
+      writer.message(42, before);
+    }
+  }
+  if (value.more) {
+    writer.flag(32, value.more);
+  }
+  if (value.number !== 0) {
+    writer.unsigned(24, value.number, 0, 4294967295, "SnapshotPart.number");
+  }
+  if (value.position !== 0) {
+    writer.unsigned(16, value.position, 0, 9007199254740991, "SnapshotPart.position");
+  }
+  {
+    writer.unsigned(8, value.format, 1, 4294967295, "SnapshotPart.format");
+  }
+};
+
 export const readSaved = (reader: Reader, end: number): Saved => {
   let position: number = 0;
   let seen = 0;
@@ -2555,6 +3162,60 @@ export const writePing = (writer: Writer, value: Ping): void => {
   writer.unknown(value.unknown, 0, "Ping.unknown");
 };
 
+export const readHold = (reader: Reader, end: number): Hold => {
+  let grab: number = 0;
+  const objectIds: string[] = [];
+  let over: boolean = false;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        grab = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 18:
+        reader.room(objectIds.length, 100, start);
+        objectIds.push(reader.text(end, 1, 64));
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        over = reader.unsigned(end, 0, 1) === 1;
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { grab, objectIds, over, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeHold = (writer: Writer, value: Hold): void => {
+  writer.unknown(value.unknown, 14, "Hold.unknown");
+  if (value.over) {
+    writer.flag(24, value.over);
+  }
+  writer.count(value.objectIds.length, 100, "Hold.objectIds");
+
+  for (let index = value.objectIds.length - 1; index >= 0; index -= 1) {
+    const item = value.objectIds[index];
+
+    if (item !== undefined) {
+      writer.text(18, item, 1, 64, "Hold.objectIds");
+    }
+  }
+  {
+    writer.unsigned(8, value.grab, 1, 9007199254740991, "Hold.grab");
+  }
+};
+
 export const readClientMessage = (reader: Reader, end: number): ClientMessage => {
   let oldestOpenEdit: number = 0;
   let kind: ClientMessageKind = UNKNOWN_CASE;
@@ -2571,23 +3232,27 @@ export const readClientMessage = (reader: Reader, end: number): ClientMessage =>
         oldestOpenEdit = reader.unsigned(end, 1, 9007199254740991);
         break;
       case 18:
-        seen = reader.once(seen, 60, 4, start);
+        seen = reader.once(seen, 124, 4, start);
         kind = { case: "hello", value: readHello(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 60, 8, start);
+        seen = reader.once(seen, 124, 8, start);
         kind = { case: "edit", value: readEdit(reader, reader.message(end, 1048576)) };
         break;
       case 34:
-        seen = reader.once(seen, 60, 16, start);
+        seen = reader.once(seen, 124, 16, start);
         kind = { case: "drag", value: readDragPreview(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 60, 32, start);
+        seen = reader.once(seen, 124, 32, start);
         kind = { case: "ping", value: readPing(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 50:
+        seen = reader.once(seen, 124, 64, start);
+        kind = { case: "hold", value: readHold(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 62, start, end);
+        reader.skip(key, 126, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -2598,7 +3263,7 @@ export const readClientMessage = (reader: Reader, end: number): ClientMessage =>
 };
 
 export const writeClientMessage = (writer: Writer, value: ClientMessage): void => {
-  writer.unknown(value.unknown, 62, "ClientMessage.unknown");
+  writer.unknown(value.unknown, 126, "ClientMessage.unknown");
   switch (value.kind.case) {
     case "hello": {
       const before = writer.used;
@@ -2624,6 +3289,12 @@ export const writeClientMessage = (writer: Writer, value: ClientMessage): void =
       const before = writer.used;
       writePing(writer, value.kind.value);
       writer.message(42, before);
+      break;
+    }
+    case "hold": {
+      const before = writer.used;
+      writeHold(writer, value.kind.value);
+      writer.message(50, before);
       break;
     }
     case "unknown":
@@ -2779,6 +3450,46 @@ export const writeReconnect = (writer: Writer, value: Reconnect): void => {
   }
 };
 
+export const readHoldGranted = (reader: Reader, end: number): HoldGranted => {
+  let grab: number = 0;
+  let lifeMs: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        grab = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        lifeMs = reader.unsigned(end, 1, 4294967295);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { grab, lifeMs, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeHoldGranted = (writer: Writer, value: HoldGranted): void => {
+  writer.unknown(value.unknown, 6, "HoldGranted.unknown");
+  {
+    writer.unsigned(16, value.lifeMs, 1, 4294967295, "HoldGranted.lifeMs");
+  }
+  {
+    writer.unsigned(8, value.grab, 1, 9007199254740991, "HoldGranted.grab");
+  }
+};
+
 export const readPong = (reader: Reader, end: number): Pong => {
   let ranges: Ranges | undefined;
 
@@ -2851,35 +3562,39 @@ export const readServerMessage = (reader: Reader, end: number): ServerMessage =>
 
     switch (key) {
       case 10:
-        seen = reader.once(seen, 254, 2, start);
+        seen = reader.once(seen, 510, 2, start);
         kind = { case: "welcome", value: readWelcome(reader, reader.message(end, 9007199254740991)) };
         break;
       case 18:
-        seen = reader.once(seen, 254, 4, start);
+        seen = reader.once(seen, 510, 4, start);
         kind = { case: "entries", value: readEntries(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 254, 8, start);
+        seen = reader.once(seen, 510, 8, start);
         kind = { case: "answer", value: readAnswer(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 254, 16, start);
+        seen = reader.once(seen, 510, 16, start);
         kind = { case: "reconnect", value: readReconnect(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 254, 32, start);
+        seen = reader.once(seen, 510, 32, start);
         kind = { case: "drag", value: readPeerDrag(reader, reader.message(end, 9007199254740991)) };
         break;
       case 50:
-        seen = reader.once(seen, 254, 64, start);
+        seen = reader.once(seen, 510, 64, start);
         kind = { case: "compressed", value: readCompressed(reader, reader.message(end, 9007199254740991)) };
         break;
       case 58:
-        seen = reader.once(seen, 254, 128, start);
+        seen = reader.once(seen, 510, 128, start);
         kind = { case: "pong", value: readPong(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 66:
+        seen = reader.once(seen, 510, 256, start);
+        kind = { case: "holdGranted", value: readHoldGranted(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 254, start, end);
+        reader.skip(key, 510, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -2888,7 +3603,7 @@ export const readServerMessage = (reader: Reader, end: number): ServerMessage =>
 };
 
 export const writeServerMessage = (writer: Writer, value: ServerMessage): void => {
-  writer.unknown(value.unknown, 254, "ServerMessage.unknown");
+  writer.unknown(value.unknown, 510, "ServerMessage.unknown");
   switch (value.kind.case) {
     case "welcome": {
       const before = writer.used;
@@ -2930,6 +3645,12 @@ export const writeServerMessage = (writer: Writer, value: ServerMessage): void =
       const before = writer.used;
       writePong(writer, value.kind.value);
       writer.message(58, before);
+      break;
+    }
+    case "holdGranted": {
+      const before = writer.used;
+      writeHoldGranted(writer, value.kind.value);
+      writer.message(66, before);
       break;
     }
     case "unknown":
@@ -3146,6 +3867,56 @@ export const hasUnknownKindUndo = (value: Undo): boolean =>
 export const hasUnknownEntries = (value: Entries): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
+export const hasUnknownSnapshotField = (value: SnapshotField): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownValue(value.value);
+
+export const hasUnknownKindSnapshotField = (value: SnapshotField): boolean =>
+  hasUnknownKindValue(value.value);
+
+export const hasUnknownSnapshotObject = (value: SnapshotObject): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.fields.some(hasUnknownSnapshotField);
+
+export const hasUnknownKindSnapshotObject = (value: SnapshotObject): boolean =>
+  value.fields.some(hasUnknownKindSnapshotField);
+
+export const hasUnknownSavedNumber = (value: SavedNumber): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownSnapshotClient = (value: SnapshotClient): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.saved.some(hasUnknownSavedNumber);
+
+export const hasUnknownEarlierField = (value: EarlierField): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  (value.value !== undefined && hasUnknownValue(value.value));
+
+export const hasUnknownKindEarlierField = (value: EarlierField): boolean =>
+  (value.value !== undefined && hasUnknownKindValue(value.value));
+
+export const hasUnknownSnapshotRun = (value: SnapshotRun): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownRunStage(value.stage) ||
+  value.earlier.some(hasUnknownEarlierField);
+
+export const hasUnknownKindSnapshotRun = (value: SnapshotRun): boolean =>
+  !isKnownRunStage(value.stage) ||
+  value.earlier.some(hasUnknownKindEarlierField);
+
+/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
+export const hasUnknownSnapshotPart = (value: SnapshotPart): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.writers.some(hasUnknownAuthor) ||
+  value.objects.some(hasUnknownSnapshotObject) ||
+  value.clients.some(hasUnknownSnapshotClient) ||
+  value.runs.some(hasUnknownSnapshotRun);
+
+/** Whether a oneof or an enum in here has a value that this schema does not have. */
+export const hasUnknownKindSnapshotPart = (value: SnapshotPart): boolean =>
+  value.objects.some(hasUnknownKindSnapshotObject) ||
+  value.runs.some(hasUnknownKindSnapshotRun);
+
 export const hasUnknownSaved = (value: Saved): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
@@ -3187,13 +3958,17 @@ export const hasUnknownKindDragPreview = (value: DragPreview): boolean =>
 export const hasUnknownPing = (value: Ping): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
+export const hasUnknownHold = (value: Hold): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 /** Whether anything in here is not in this schema: a field, a kind or a number of an enum. It does not look into Edit. */
 export const hasUnknownClientMessage = (value: ClientMessage): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.kind.case === "unknown" ||
   (value.kind.case === "hello" && hasUnknownHello(value.kind.value)) ||
   (value.kind.case === "drag" && hasUnknownDragPreview(value.kind.value)) ||
-  (value.kind.case === "ping" && hasUnknownPing(value.kind.value));
+  (value.kind.case === "ping" && hasUnknownPing(value.kind.value)) ||
+  (value.kind.case === "hold" && hasUnknownHold(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
 export const hasUnknownKindClientMessage = (value: ClientMessage): boolean =>
@@ -3219,6 +3994,9 @@ export const hasUnknownReconnect = (value: Reconnect): boolean =>
 export const hasUnknownKindReconnect = (value: Reconnect): boolean =>
   !isKnownReconnectReason(value.reason);
 
+export const hasUnknownHoldGranted = (value: HoldGranted): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 export const hasUnknownPong = (value: Pong): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
@@ -3235,7 +4013,8 @@ export const hasUnknownServerMessage = (value: ServerMessage): boolean =>
   (value.kind.case === "reconnect" && hasUnknownReconnect(value.kind.value)) ||
   (value.kind.case === "drag" && hasUnknownPeerDrag(value.kind.value)) ||
   (value.kind.case === "compressed" && hasUnknownCompressed(value.kind.value)) ||
-  (value.kind.case === "pong" && hasUnknownPong(value.kind.value));
+  (value.kind.case === "pong" && hasUnknownPong(value.kind.value)) ||
+  (value.kind.case === "holdGranted" && hasUnknownHoldGranted(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindServerMessage = (value: ServerMessage): boolean =>
@@ -3287,12 +4066,32 @@ export const itemsInUndo = (value: Undo): number =>
 export const itemsInEntries = (value: Entries): number =>
   value.entries.length;
 
+export const itemsInSnapshotObject = (value: SnapshotObject): number =>
+  value.fields.length;
+
+export const itemsInSnapshotClient = (value: SnapshotClient): number =>
+  value.saved.length;
+
+export const itemsInSnapshotRun = (value: SnapshotRun): number =>
+  value.earlier.length;
+
+export const itemsInSnapshotPart = (value: SnapshotPart): number =>
+  value.writers.length +
+  total(value.objects, itemsInSnapshotObject) +
+  value.deletedIds.length +
+  total(value.clients, itemsInSnapshotClient) +
+  total(value.runs, itemsInSnapshotRun);
+
 export const itemsInDragPreview = (value: DragPreview): number =>
   value.fields.length;
 
+export const itemsInHold = (value: Hold): number =>
+  value.objectIds.length;
+
 export const itemsInClientMessage = (value: ClientMessage): number =>
   (value.kind.case === "edit" ? itemsInEdit(value.kind.value) : 0) +
-  (value.kind.case === "drag" ? itemsInDragPreview(value.kind.value) : 0);
+  (value.kind.case === "drag" ? itemsInDragPreview(value.kind.value) : 0) +
+  (value.kind.case === "hold" ? itemsInHold(value.kind.value) : 0);
 
 export const itemsInPeerDrag = (value: PeerDrag): number =>
   itemsInDragPreview(value.drag);
@@ -3318,6 +4117,12 @@ export const encodeEntry = (value: Entry): Encoded =>
 
 export const decodeEntry = (data: Uint8Array): Decoded<Entry> =>
   decode(data, 4194304, readEntry, false);
+
+export const encodeSnapshotPart = (value: SnapshotPart): Encoded =>
+  encode(value, 262144, "SnapshotPart", writeSnapshotPart);
+
+export const decodeSnapshotPart = (data: Uint8Array): Decoded<SnapshotPart> =>
+  decode(data, 262144, readSnapshotPart);
 
 export const encodeClientMessage = (value: ClientMessage): Encoded =>
   encode(value, 1052672, "ClientMessage", writeClientMessage);

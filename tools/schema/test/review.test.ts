@@ -176,7 +176,10 @@ test("the writer stops before its buffer passes the limit", () => {
     assert.deepEqual(
       refusalOf(
         encodeCoreInput({
-          kind: { case: "decide", value: { proposals: [proposal(1, changes)], savedAt: 1 } },
+          kind: {
+            case: "decide",
+            value: { proposals: [proposal(1, changes)], savedAt: 1, heldIds: [] },
+          },
         }),
       ),
       { reason: "too_long", field: "Proposal.edit" },
