@@ -1,0 +1,19 @@
+Break: The key that a page gives for new work is never in its list
+Promise: every-edit-ends
+Rule: E5
+Test: packages/client/test/queue.test.ts > the key that a page gives for new work is the one in its list
+Expected: assertion 1, [0]: "new/1",
+Got: "A/1",
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -876,7 +876,7 @@ export async function openClient(
+     await keepNew(by, { edit, state: "open" }, item, replaces);
+     await sendNew(number);
+ 
+-    return keyOf(edit);
++    return item.key;
+   }
+ 
+   async function putAside(aside: ReadonlyArray<UnseenEdit>, closed?: ClosedRecord): Promise<void> {

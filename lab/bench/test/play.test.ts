@@ -117,7 +117,7 @@ test("a canvas that is not as expected has no numbers", { timeout: 60_000 }, asy
           {
             name: "add another one behind its back",
             run: async (world, { bob }) => {
-              await bob.client.change([create("b")]);
+              await bob.client.add({ kind: "changes", changes: [create("b")] });
               await world.change(bob, [create("c")]);
             },
           },

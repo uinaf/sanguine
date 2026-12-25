@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { afterEach, expect, vi } from "vite-plus/test";
 import {
   type Answer,
+  type Change,
   type ClientMessage,
   decodeClientMessage,
   encodeServerMessage,
@@ -24,6 +25,7 @@ import {
   type Listener,
   openClient,
   type Tab,
+  type Work,
 } from "../src/client.ts";
 
 export type Line = {
@@ -35,6 +37,8 @@ export type Line = {
   isBroken: boolean;
   state: "open" | "closed";
 };
+
+export const work = (changes: ReadonlyArray<Change>): Work => ({ kind: "changes", changes });
 
 type Shown = Pick<Client, "picture" | "close">;
 
@@ -313,9 +317,11 @@ export function digestIn({ said }: Line): Uint8Array {
   return sent.value.digest;
 }
 
-const numberOf = ({ key }: Item): number => Number(key.split("/")[1]);
+export const numberIn = (key: string): number => Number(key.split("/")[1]);
 
-/** What the list says of one edit, without its content. */
+const numberOf = ({ key }: Item): number => numberIn(key);
+
+/** What the list says of one edit, without its content. `isFromBefore` is there when it is true. */
 export function edit({ picture }: Shown, number: number) {
   const item = picture().list.find((each) => numberOf(each) === number);
 
@@ -323,9 +329,13 @@ export function edit({ picture }: Shown, number: number) {
     return undefined;
   }
 
-  const { key: _, changes: __, ...how } = item;
+  const { key: _, work: __, isFromBefore, ...how } = { isFromBefore: false, ...item };
 
-  return how.state === "waiting" ? { state: how.step === "kept" ? "open" : how.step } : how;
+  if (how.state === "waiting") {
+    return { state: how.step === "kept" ? "open" : how.step };
+  }
+
+  return isFromBefore ? { ...how, isFromBefore } : how;
 }
 
 /** The edits of the list that nothing more happens to without the person. */
