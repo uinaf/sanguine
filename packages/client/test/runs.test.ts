@@ -348,6 +348,21 @@ test("an undo waits for what a closed tab sent, and not for what it never sent",
   expect(listOf(page)).toEqual(["A/2 left", "A/1 refused", "N/1 waiting"]);
 });
 
+test("a closed tab that this version cannot read does not hold back an undo", async () => {
+  const store = storeOf({});
+
+  store.unreadableOf = new Set(["ann"]);
+
+  const page = await newPage(store);
+  const server = await page.line(0);
+
+  greet(server, "N");
+  await sees(() => page.client.picture().isClosedTabUnreadable, true);
+  await sees(() => page.client.picture().mayUndo, "yes");
+  await page.client.add(undo);
+  await sees(() => wordsOf(server), ["hello", "edit 1"]);
+});
+
 test("while the canvas loads, an undo waits for a closed tab and not for a connection", async () => {
   const store = storeOf({
     one: recordOf("A", { edits: [{ edit: moveOf("A", 1), state: "sent" }] }),
