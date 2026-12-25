@@ -27,7 +27,7 @@ import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { areOf } from "./match.ts";
 import { newTimes } from "./times.ts";
-import { answerFromLog, blame, findInLog, hold, nameOf, type Traps } from "./traps.ts";
+import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./clock.ts";
 
@@ -119,8 +119,18 @@ class Broken extends Error {
   override readonly name = "Broken";
 }
 
-const nameForOperator = ({ clientId, number }: Edit): string =>
+const nameForOperator = ({ clientId, number }: Pick<Edit, "clientId" | "number">): string =>
   `edit ${number} of client "${clientId}"`;
+
+const areFor = (answers: ReadonlyArray<Answer>, group: ReadonlyArray<Submission>): boolean =>
+  answers.length === group.length &&
+  group.every(({ proposal: { edit } }, index) => {
+    const answer = answers[index];
+
+    return answer?.clientId === edit.clientId && answer.editNumber === edit.number;
+  });
+
+const otherAnswer = "the core answered another edit";
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
@@ -293,23 +303,36 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function release({ answers, toSend }: Released, group: ReadonlyArray<Submission>): void {
-    if (answers.length !== group.length) {
-      throw new Broken(`the core gave ${answers.length} answers to ${group.length} edits`);
-    }
-
+    const areTheirs = areFor(answers, group);
     const before = log.length;
 
     log.push(...(toSend?.entries ?? []));
 
     for (const connection of connections) {
       if (connection.state === "live") {
-        tell(connection, answers, group, before);
+        tell(connection, areTheirs ? answers : [], group, before);
       }
+    }
+
+    if (!areTheirs) {
+      setAside(group, otherAnswer);
+
+      return;
+    }
+
+    for (const { proposal } of group) {
+      letGo(traps, proposal.edit);
     }
   }
 
   function answer(connection: Connection, edit: Edit, outcome: AnswerOutcome): void {
     const value = { clientId: edit.clientId, editNumber: edit.number, outcome };
+
+    letGo(traps, edit);
+
+    if (connection.state !== "live") {
+      return;
+    }
 
     if (outcome.case === "saved") {
       send(connection, { case: "answer", value });
@@ -322,7 +345,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   function closeCanvas(): void {
     const edits = [...traps.heldBy.values()].map(nameForOperator);
 
-    traps.isClosed = true;
+    traps.closed.abort();
     report(
       new Broken(
         `${edits.length} people have edits that this server does not store as they are, so it closes the canvas "${canvas}" until it starts again: ${edits.join(", ")}`,
@@ -335,9 +358,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const known = findInLog(edit, log);
 
     if (known !== undefined) {
-      if (from.state === "live") {
-        answer(from, edit, known);
-      }
+      answer(from, edit, known);
 
       return;
     }
@@ -374,6 +395,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     return nothing;
   }
 
+  function decided(released: Released, group: ReadonlyArray<Submission>): Decision {
+    return areFor(released.answers, group)
+      ? { released, isOwner: false }
+      : setAside(group, otherAnswer);
+  }
+
   function decideAlone(group: ReadonlyArray<Submission>): void {
     waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
   }
@@ -405,7 +432,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     if (output.case !== "toStore") {
-      return { released: releasedFrom(output), isOwner: false };
+      return output.case === "done"
+        ? setAside(group, "the core did not answer it")
+        : decided(releasedFrom(output), group);
     }
 
     const { expectedHead, entries } = output.value;
@@ -451,7 +480,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
 
-    return { released: releasedFrom(dropped), isOwner: false };
+    return decided(releasedFrom(dropped), group);
   }
 
   async function confirmClaim(): Promise<void> {

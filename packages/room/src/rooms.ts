@@ -39,7 +39,12 @@ export function openRooms(host: Host): Rooms {
   const traps = new Map<string, Traps>();
   const clock = withOwnSignals(host.clock);
   const closed = new AbortController();
-  const sleep = (ms: number) => clock.sleep(ms, closed.signal);
+
+  const sleep: Traps["sleep"] = (ms, stopped) =>
+    clock.sleep(ms, AbortSignal.any([closed.signal, stopped]));
+
+  const isShut = (canvas: string): boolean =>
+    closed.signal.aborted || traps.get(canvas)?.closed.signal.aborted === true;
 
   function roomOf(canvas: string): Promise<Room> {
     const known = opening.get(canvas);
@@ -80,7 +85,7 @@ export function openRooms(host: Host): Rooms {
 
   return {
     door: async (canvas) => {
-      if (!closed.signal.aborted) {
+      if (!isShut(canvas)) {
         const { door } = await roomOf(canvas);
 
         if (!door.ended.aborted) {
@@ -88,9 +93,13 @@ export function openRooms(host: Host): Rooms {
         }
       }
 
+      if (closed.signal.aborted) {
+        throw new Error("the server is closed");
+      }
+
       throw new Error(
-        closed.signal.aborted
-          ? "the server is closed"
+        isShut(canvas)
+          ? `this server keeps the canvas "${canvas}" closed`
           : `the room "${canvas}" ended while it opened`,
       );
     },
@@ -107,7 +116,7 @@ export function openRooms(host: Host): Rooms {
       let seat: Seat | "left" | undefined;
 
       const enter = async () => {
-        if (closed.signal.aborted || traps.get(canvas)?.isClosed === true) {
+        if (isShut(canvas)) {
           peer.close();
 
           return;

@@ -7,9 +7,9 @@ Got: 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -273,12 +273,7 @@
-   function answer(connection: Connection, edit: Edit, outcome: AnswerOutcome): void {
-     const value = { clientId: edit.clientId, editNumber: edit.number, outcome };
+@@ -296,12 +296,7 @@
+       return;
+     }
  
 -    if (outcome.case === "saved") {
 -      send(connection, { case: "answer", value });

@@ -1,6 +1,6 @@
 Break: A server that damages the edits of three people goes on
 Promise: only-the-sent-edit-is-stored
-Rule: R2
+Rule: R5
 Test: packages/room/test/held.test.ts > three people with a held edit close the canvas until the server starts again
 Expected: assertion 5, [0]: "reconnect", "reconnect", "reconnect",
 Got: "entry 1 is O1", "entry 1 is O1", "entry 1 is O1",

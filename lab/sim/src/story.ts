@@ -68,6 +68,9 @@ export const troubles = [
   "client id fails",
 ] as const;
 
+/** What can happen when a server asks the journal if its claim still holds. */
+export const questionTroubles = ["question fails", "question unanswered"] as const;
+
 /** Between two steps of the client. Most bugs that the simulator found were here. */
 export const pageMoments = [
   "during a write",
@@ -134,7 +137,7 @@ const Step = variant("do", [
     do: literal("journal"),
     at: whole,
     server: place,
-    how: picklist(troubles),
+    how: picklist([...troubles, ...questionTroubles]),
     times: place,
   }),
   object({ do: literal("route"), at: whole, tab: place, server: place }),

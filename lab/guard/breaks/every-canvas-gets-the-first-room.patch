@@ -7,8 +7,8 @@ Got: stored something else: nobody asked for entry 1: create card card 5: place 
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -21,7 +21,7 @@
-   const sleep = (ms: number) => clock.sleep(ms, closed.signal);
+@@ -26,7 +26,7 @@
+     closed.signal.aborted || traps.get(canvas)?.closed.signal.aborted === true;
  
    function roomOf(canvas: string): Promise<Room> {
 -    const known = opening.get(canvas);

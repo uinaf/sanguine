@@ -1,4 +1,5 @@
 import type { Proposal } from "@sanguine.build/core";
+import { format } from "./format.ts";
 import {
   type Author,
   type Change,
@@ -61,6 +62,7 @@ function isResultOf({ kind: stored }: StoredChange, { kind: asked }: Change): bo
 
 type Given = { readonly savedAt: number; readonly head: number };
 
+<<<<<<< HEAD
 function isAuthor(author: Author, { sender, edit }: Proposal, position: number): boolean {
   const { id, agent } = sender;
   const run = edit.request?.kind.case === "startRun" ? position : edit.run;
@@ -110,6 +112,19 @@ function isEntryOf(entry: Entry, asked: Proposal, savedAt: number, position: num
     author !== undefined &&
     isAuthor(author, asked, position) &&
     entry.savedAt === savedAt &&
+=======
+function isEntryOf(entry: Entry, asked: Proposal, at: number): boolean {
+  const { kind, writers, savedAt } = entry;
+  const { author, edit } = asked;
+  const [first] = writers;
+
+  return (
+    entry.format === format &&
+    kind.case === "edit" &&
+    first !== undefined &&
+    isSameAuthor(first, author) &&
+    savedAt === at &&
+>>>>>>> a5ac737a562267e635219eded7f99337be68d011
     kind.value.clientId === edit.clientId &&
     kind.value.number === edit.number &&
     isSameBytes(kind.value.digest, edit.digest) &&

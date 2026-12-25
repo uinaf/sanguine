@@ -33,8 +33,8 @@ export const heldMs = 60_000;
 export const heldPeople = 3;
 
 /**
- * How many edits that trapped, clients that wait, edits to decide alone and edits that are held a canvas remembers. All
- * together take less than 1 MB. An edit that is forgotten can stop the room again, and a client
- * that is forgotten waits no longer.
+ * How many edits that trapped, clients that wait, edits to decide alone and edits that are held a
+ * canvas remembers. All together take less than 1 MB. An edit that is forgotten can stop the room
+ * again, and a client that is forgotten waits no longer.
  */
 export const maxTraps = 1000;

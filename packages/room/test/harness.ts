@@ -104,7 +104,15 @@ export async function trappingCore(isPoison: (input: CoreInputKind) => boolean):
   };
 }
 
-export type Damage = "another text" | "unreadable" | undefined;
+export type Damage =
+  | "a trap"
+  | "another text"
+  | "doubled"
+  | "missing"
+  | "swapped"
+  | "the number before"
+  | "unreadable"
+  | undefined;
 
 /** A real core that gets some edits damaged, as a broken encoder of the server would send them. */
 export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Promise<Core> {
@@ -120,31 +128,41 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
 
       const { proposals, savedAt } = input.value.kind.value;
 
+      if (proposals.some((each) => damageOf(each) === "a trap")) {
+        throw new CoreTrapped("planted");
+      }
+
       if (proposals.some((each) => damageOf(each) === "unreadable")) {
         return core.step(new Uint8Array([255]));
       }
 
-      const damaged = encodeCoreInput({
+      const wrong = encodeCoreInput({
         kind: {
           case: "decide",
           value: {
             savedAt,
+<<<<<<< HEAD
             proposals: proposals.map((each) =>
               damageOf(each) === undefined ? each : { ...each, edit: damagedEdit(each.edit) },
+=======
+            proposals: swapped(proposals, damageOf).flatMap((each) =>
+              damaged(each, damageOf(each)),
+>>>>>>> a5ac737a562267e635219eded7f99337be68d011
             ),
           },
         },
       });
 
-      if (!damaged.ok) {
-        throw new Error(`the test made a wrong input: ${damaged.refusal.field}`);
+      if (!wrong.ok) {
+        throw new Error(`the test made a wrong input: ${wrong.refusal.field}`);
       }
 
-      return core.step(damaged.bytes);
+      return core.step(wrong.bytes);
     },
   };
 }
 
+<<<<<<< HEAD
 function damagedEdit({ request, ...edit }: Edit): Edit {
   const changes = edit.changes.map(withoutEnd);
 
@@ -163,6 +181,31 @@ function damagedRequest(kind: RunRequestKind): RunRequestKind {
       return { ...kind, value: { run: kind.value.run + 1 } };
     default:
       return kind;
+=======
+function swapped(
+  proposals: ReadonlyArray<Proposal>,
+  damageOf: (proposal: Proposal) => Damage,
+): ReadonlyArray<Proposal> {
+  return proposals.some((each) => damageOf(each) === "swapped")
+    ? proposals.toReversed()
+    : proposals;
+}
+
+function damaged(proposal: Proposal, damage: Damage): Array<Proposal> {
+  const { edit } = proposal;
+
+  switch (damage) {
+    case "another text":
+      return [{ ...proposal, edit: { ...edit, changes: edit.changes.map(withoutEnd) } }];
+    case "the number before":
+      return [{ ...proposal, edit: { ...edit, number: edit.number - 1 } }];
+    case "doubled":
+      return [proposal, proposal];
+    case "missing":
+      return [];
+    default:
+      return [proposal];
+>>>>>>> a5ac737a562267e635219eded7f99337be68d011
   }
 }
 

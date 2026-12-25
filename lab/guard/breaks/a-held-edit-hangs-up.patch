@@ -1,6 +1,6 @@
 Break: A page with a held edit loses its connection with each later edit
 Promise: only-the-sent-edit-is-stored
-Rule: R2
+Rule: R5
 Test: packages/room/test/together.test.ts > a page keeps its held edit, asks again about every 11 seconds, and saves it once the server is right: another text
 Expected: assertion 1, 5
 Got: 55

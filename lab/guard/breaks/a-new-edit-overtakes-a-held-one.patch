@@ -1,6 +1,6 @@
 Break: An edit that comes later overtakes the held one of its page
 Promise: only-the-sent-edit-is-stored
-Rule: R2
+Rule: R5
 Test: packages/room/test/held.test.ts > the later edits of a page wait behind its held one, and the page still hears the others
 Expected: assertion 4, entry 4 is B3
 Got: welcome ann as A at 1, entry 1 is O1, entry 2 is B1, entry 3 is B2, pong, entry 4 is A3, A3 saved, entry 5 is B3

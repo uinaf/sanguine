@@ -3,6 +3,13 @@ import { type AnswerOutcome, type Edit, RefusalReason } from "@sanguine.build/pr
 
 import { blockedMs, heldMs, maxTraps } from "./budget.ts";
 
+type Held = {
+  readonly name: string;
+  readonly clientId: string;
+  readonly number: number;
+  readonly over: AbortController;
+};
+
 /** The newest edits that stopped a core, for the next rooms of the canvas (R3). */
 export type Traps = {
   /** They were together in a group that trapped. The next room decides each one alone. */
@@ -14,19 +21,19 @@ export type Traps = {
   /** The edits that the core gave back wrongly. The operator knows them, and none is stored. */
   readonly held: Set<string>;
   /** The newest of them for each person, from the last minute. */
-  readonly heldBy: Map<string, Edit>;
+  readonly heldBy: Map<string, Held>;
   /** Too many people have one, so no room of this canvas opens until the server starts again. */
-  isClosed: boolean;
-  readonly sleep: (ms: number) => Promise<void>;
+  readonly closed: AbortController;
+  readonly sleep: (ms: number, stopped: AbortSignal) => Promise<void>;
 };
 
-export const newTraps = (sleep: (ms: number) => Promise<void>): Traps => ({
+export const newTraps = (sleep: Traps["sleep"]): Traps => ({
   ...{ alone: new Set(), taken: new Map(), blocked: new Map() },
-  ...{ held: new Set(), heldBy: new Map(), isClosed: false, sleep },
+  ...{ held: new Set(), heldBy: new Map(), closed: new AbortController(), sleep },
 });
 
-export const mustStay = ({ alone, taken, held, isClosed }: Traps): boolean =>
-  alone.size + taken.size + held.size > 0 || isClosed;
+export const mustStay = ({ alone, taken, held, closed }: Traps): boolean =>
+  alone.size + taken.size + held.size > 0 || closed.signal.aborted;
 
 export const nameOf = ({ clientId, number, digest }: Edit): string =>
   `${number} ${digest.join()} ${clientId}`;
@@ -43,33 +50,55 @@ function forgetOldest(names: Set<string> | Map<string, unknown>): void {
   }
 }
 
-async function block({ blocked, sleep }: Traps, clientId: string): Promise<void> {
+async function block({ blocked, closed, sleep }: Traps, clientId: string): Promise<void> {
   const pause = Symbol("pause");
 
   blocked.set(clientId, pause);
   forgetOldest(blocked);
-  await sleep(blockedMs);
+  await sleep(blockedMs, closed.signal);
 
   if (blocked.get(clientId) === pause) {
     blocked.delete(clientId);
   }
 }
 
+async function count({ heldBy, closed, sleep }: Traps, person: string, newest: Held) {
+  heldBy.get(person)?.over.abort();
+  heldBy.set(person, newest);
+  await sleep(heldMs, AbortSignal.any([closed.signal, newest.over.signal]));
+
+  if (heldBy.get(person) === newest) {
+    heldBy.delete(person);
+  }
+}
+
 /** Says whether the operator hears of this edit for the first time. */
 export function hold(traps: Traps, person: string, edit: Edit): boolean {
-  const { held, heldBy, sleep } = traps;
-  const isNew = !held.has(nameOf(edit));
+  const { clientId, number } = edit;
+  const name = nameOf(edit);
+  const isNew = !traps.held.has(name);
 
-  held.add(nameOf(edit));
-  forgetOldest(held);
-  heldBy.set(person, edit);
-  void sleep(heldMs).then(() => {
-    if (heldBy.get(person) === edit) {
-      heldBy.delete(person);
-    }
-  });
+  traps.held.add(name);
+  forgetOldest(traps.held);
+  void count(traps, person, { name, clientId, number, over: new AbortController() });
 
   return isNew;
+}
+
+/** An edit that got its answer is not held any more, and counts no longer. */
+export function letGo({ held, heldBy }: Traps, edit: Edit): void {
+  const name = nameOf(edit);
+
+  if (!held.delete(name)) {
+    return;
+  }
+
+  for (const [person, newest] of heldBy) {
+    if (newest.name === name) {
+      newest.over.abort();
+      heldBy.delete(person);
+    }
+  }
 }
 
 export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {

@@ -1,4 +1,9 @@
+<<<<<<< HEAD
 const format = 3;
+=======
+/** The format that this server writes and reads. */
+export const format = 2;
+>>>>>>> a5ac737a562267e635219eded7f99337be68d011
 const formatField = 0x08;
 const oneByte = 0x80;
 

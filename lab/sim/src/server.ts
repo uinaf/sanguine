@@ -147,7 +147,10 @@ export function newServer(number: number, setting: Setting): Server {
     return at === -1 ? undefined : troubles.splice(at, 1)[0];
   };
 
-  const isAboutCommit = (trouble: Trouble): boolean => !trouble.endsWith(" fails");
+  const isAboutQuestion = (trouble: Trouble): boolean => trouble.startsWith("question ");
+
+  const isAboutCommit = (trouble: Trouble): boolean =>
+    !trouble.endsWith(" fails") && !isAboutQuestion(trouble);
 
   function heardAs(trouble: Trouble | undefined, answer: Answer): Answer | "nothing" | "throws" {
     switch (trouble) {
@@ -356,8 +359,31 @@ export function newServer(number: number, setting: Setting): Server {
       commit: (batch) => commit(journal, me, batch),
       find: (from, ids) =>
         answerLater(stage, me, stage.delay("read"), "find", () => journal.find(from, ids)),
-      renew: (owner) =>
-        answerLater(stage, me, stage.delay("renew"), "renew", () => journal.renew(owner)),
+      renew: (owner) => {
+        const hears = judgeOf(owner.canvas).asksIfOwner(me.name);
+        const trouble = takeTrouble(isAboutQuestion);
+
+        if (trouble !== undefined) {
+          stage.saw(`journal: ${trouble}`);
+        }
+
+        if (trouble === "question unanswered") {
+          return new Promise(() => {});
+        }
+
+        return answerLater(stage, me, stage.delay("renew"), "renew", async () => {
+          if (trouble !== undefined) {
+            throw new Planted(trouble);
+          }
+
+          const answer = await journal.renew(owner);
+
+          stage.saw(`question: ${answer}`);
+          hears(answer === "held");
+
+          return answer;
+        });
+      },
     };
 
     const known: Clients = {

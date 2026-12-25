@@ -46,6 +46,7 @@ export const recipes = {
     packages: ["tools/blood-lint/parser"],
     scripts: [
       "tools/blood-lint/parser/build.ts",
+      "tools/blood-source.ts",
       "tools/blood-lint/src/parser.ts",
       "tools/blood-lint/src/tree.ts",
     ],

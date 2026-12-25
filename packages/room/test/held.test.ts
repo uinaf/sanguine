@@ -187,6 +187,7 @@ test("a held edit that comes again is tried again, and the operator hears of it 
 
   await hears(third, "A2 saved");
   expect(storedIn(here), "in their order, each once").toEqual(["O1", "A1", "A2"]);
+  expect(here.clock.sleeping(), "what still runs").toEqual([]);
   expect(here.problems).toHaveLength(1);
 });
 
@@ -236,9 +237,13 @@ const holdsFor = async (here: World, name: string, author: string): Promise<Tab>
   return tab;
 };
 
-test("a person and two agents of theirs do not close the canvas", async () => {
+test.each([
+  ["three tabs of a person", ["ann", "ann", "ann"]],
+  ["a person and two agents of theirs", ["ann", "bot 7/ann", "cat 8/ann"]],
+] as const)("%s do not close the canvas", async (who, authors) => {
   const { here } = await brokenWorld("another text");
 
+<<<<<<< HEAD
   await holdsFor(here, "A", "ann");
 
   for (const [name, author] of [
@@ -251,6 +256,13 @@ test("a person and two agents of theirs do not close the canvas", async () => {
     agent.edit(asks(`${name}1/x`, author, startRun("Мы вместе")));
     await becomes(() => here.problems.length > before, true);
   }
+=======
+  for (const [index, author] of authors.entries()) {
+    await holdsFor(here, ["A", "B", "C"][index] ?? "", author);
+  }
+
+  expect(`${who}: ${here.rooms.state("canvas")}`).toBe(`${who}: serving`);
+>>>>>>> a5ac737a562267e635219eded7f99337be68d011
 
   const bob = await joined(here, "D", { author: "bob" });
 
@@ -274,6 +286,7 @@ test("three people with a held edit close the canvas until the server starts aga
     'canvas: 3 people have edits that this server does not store as they are, so it closes the canvas "canvas" until it starts again: edit 1 of client "A", edit 1 of client "B", edit 1 of client "C"',
   ]);
   server.damage = undefined;
+  expect(here.clock.sleeping(), "what still runs").toEqual([]);
   here.clock.pass(10 * heldMs);
   await settle();
 
@@ -303,7 +316,7 @@ test("a held edit counts for a minute", async () => {
 
   await holdsFor(here, "A", "ann");
   await holdsFor(here, "B", "bob");
-  here.clock.pass(heldMs);
+  here.clock.pass(60_000);
   await settle();
 
   const cy = await holdsFor(here, "C", "cy");
@@ -311,4 +324,189 @@ test("a held edit counts for a minute", async () => {
   cy.say({ case: "ping", value: {} });
   await hears(cy, "pong");
   expect(here.rooms.state("canvas")).toBe("serving");
+});
+
+test("a held edit that comes again counts for a minute from then on", async () => {
+  const { here } = await brokenWorld("another text");
+  const ann = await holdsFor(here, "A", "ann");
+
+  await holdsFor(here, "B", "bob");
+  here.clock.pass(30_000);
+  await settle();
+  ann.leaves();
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(writes("A1", "Мы вместе"));
+  await settle();
+
+  const bob = await joined(here, "B", { author: "bob", position: 1 });
+
+  bob.edit(writes("B1", "Мы вместе", "bob"));
+  await settle();
+  expect(here.clock.sleeping(), "one timer for each person").toEqual([60_000, 60_000]);
+  here.clock.pass(59_999);
+  await settle();
+
+  const cy = await joined(here, "C", { author: "cy" });
+
+  cy.edit(writes("C1", "Мы вместе", "cy"));
+  await hears(cy, "reconnect");
+  expect(messagesOf(here).at(-1)).toContain("3 people have edits");
+});
+
+test("a held edit that is saved later does not count any more", async () => {
+  const { here, server } = await brokenWorld("another text");
+
+  await holdsFor(here, "A", "ann");
+  server.damage = undefined;
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(writes("A1", "Мы вместе"));
+  await hears(again, "A1 saved");
+  server.damage = "another text";
+  await holdsFor(here, "B", "bob");
+
+  const cy = await holdsFor(here, "C", "cy");
+
+  cy.say({ case: "ping", value: {} });
+  await hears(cy, "pong");
+  expect(here.rooms.state("canvas")).toBe("serving");
+});
+
+test("an edit whose number arrives wrong at the core hears no answer of another edit", async () => {
+  const { here, server } = await brokenWorld(undefined);
+  const ann = await joined(here, "A");
+  const bob = await joined(here, "B", { author: "bob" });
+
+  ann.edit(writes("A1", "one"));
+  await hears(ann, "A1 saved");
+  server.damage = "the number before";
+  ann.edit(writes("A2", "Мы вместе"));
+  bob.edit(writes("B1", "two", "bob"));
+  await hears(bob, "B1 saved");
+  expect(answersOf(ann)).toEqual(["A1 saved"]);
+  expect(messagesOf(here)).toEqual([
+    'canvas: "canvas" does not store edit 2 of client "A": the core answered another edit',
+  ]);
+});
+
+test("the operator hears of a held edit once, also when the room opens again", async () => {
+  const { here } = await brokenWorld("another text");
+  const ann = await holdsFor(here, "A", "ann");
+
+  here.answer(async () => ({ tag: "fenced", fence: 2 }));
+
+  const bob = await joined(here, "B", { author: "bob" });
+
+  bob.edit(writes("B1", "one", "bob"));
+  await hears(ann, "reconnect");
+  here.answer((batch, really) => really(batch));
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(writes("A1", "Мы вместе"));
+  again.say({ case: "ping", value: {} });
+  await hears(again, "pong");
+  await settle();
+  expect(here.problems).toHaveLength(1);
+});
+
+test.each(["missing", "doubled", "swapped"] as const)(
+  "nobody hears the answer of another edit when the group arrives wrong at the core: %s",
+  async (damage) => {
+    const { here } = await brokenWorld(damage);
+    const ann = await joined(here, "A");
+    const bob = await joined(here, "B", { author: "bob" });
+    const cy = await joined(here, "C", { author: "cy" });
+
+    await together(
+      here,
+      () => bob.edit(writes("B1", "one", "bob")),
+      () => ann.edit(writes("A1", "Мы вместе")),
+      () => cy.edit(edit("C1/x", "cy", [set("no such card", "text", "three")])),
+      () => bob.edit(writes("B2", "two", "bob")),
+    );
+    await hears(bob, "B2 saved");
+    await hears(cy, "C1 refused objectMissing");
+    expect(answersOf(bob)).toEqual(["B1 saved", "B2 saved"]);
+    expect(answersOf(cy)).toHaveLength(1);
+    expect(answersOf(ann)).toEqual(damage === "missing" ? [] : ["A1 saved"]);
+    expect(new Set(storedIn(here)).size, "each once").toBe(storedIn(here).length);
+  },
+);
+
+test("a later edit does not overtake one that got the answer of another edit", async () => {
+  const { here, server } = await brokenWorld("the number before");
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [set("no such card", "text", "one")]));
+  await hears(ann, "A1 refused objectMissing");
+  ann.edit(writes("A2", "Мы вместе"));
+  await becomes(() => here.problems.length, 1);
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(writes("A2", "Мы вместе"));
+  again.edit(writes("A3", "later"));
+  again.say({ case: "ping", value: {} });
+  await hears(again, "pong");
+  await settle();
+  expect(storedIn(here), "what the journal got").toEqual(["O1"]);
+  server.damage = undefined;
+
+  const last = await joined(here, "A", { position: 1 });
+
+  last.edit(writes("A2", "Мы вместе"));
+  last.edit(writes("A3", "later"));
+  await hears(last, "A3 saved");
+  expect(storedIn(here), "in their order").toEqual(["O1", "A2", "A3"]);
+});
+
+test("a held edit that is refused after a trap does not count any more", async () => {
+  const { here, server } = await brokenWorld("another text");
+
+  await holdsFor(here, "A", "ann");
+  server.damage = "a trap";
+
+  const second = await joined(here, "A", { position: 1 });
+
+  second.edit(writes("A1", "Мы вместе"));
+  await hears(second, "reconnect");
+  server.damage = "another text";
+
+  const third = await joined(here, "A", { position: 1 });
+
+  third.edit(writes("A1", "Мы вместе"));
+  await hears(third, "A1 refused trapped");
+  await holdsFor(here, "B", "bob");
+
+  const cy = await holdsFor(here, "C", "cy");
+
+  cy.say({ case: "ping", value: {} });
+  await hears(cy, "pong");
+  expect(here.rooms.state("canvas")).toBe("serving");
+});
+
+test("a canvas that is closed takes no save of an artifact either", async () => {
+  const { here } = await brokenWorld("another text");
+  const door = await here.rooms.door("canvas");
+
+  await holdsFor(here, "A", "ann");
+  await holdsFor(here, "B", "bob");
+  expect(door.isOpen(), "before").toBe(true);
+  await holdsFor(here, "C", "cy");
+  expect(door.isOpen(), "after").toBe(false);
+
+  const answers = await Promise.all(
+    [1, 2].map(async () => {
+      await settle();
+
+      return here.rooms.door("canvas").then(() => "a door", String);
+    }),
+  );
+
+  expect(answers.at(-1)).toBe('Error: this server keeps the canvas "canvas" closed');
+  expect(here.rooms.state("canvas")).toBe("closed");
 });

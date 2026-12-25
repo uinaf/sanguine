@@ -7,9 +7,9 @@ Got: (nothing)
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -54,9 +54,7 @@
+@@ -61,9 +61,7 @@
    forgetOldest(blocked);
-   await sleep(blockedMs);
+   await sleep(blockedMs, closed.signal);
  
 -  if (blocked.get(clientId) === pause) {
 -    blocked.delete(clientId);
@@ -17,4 +17,4 @@ Got: (nothing)
 +  blocked.delete(clientId);
  }
  
- /** Says whether the operator hears of this edit for the first time. */
+ async function count({ heldBy, closed, sleep }: Traps, person: string, newest: Held) {

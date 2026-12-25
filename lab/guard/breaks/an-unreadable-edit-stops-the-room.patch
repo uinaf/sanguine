@@ -1,6 +1,6 @@
 Break: One damaged edit that the core cannot read stops the room for everybody
 Promise: only-the-sent-edit-is-stored
-Rule: R2
+Rule: R5
 Test: packages/room/test/held.test.ts > an edit that reaches the core damaged is not stored: unreadable
 Expected: assertion 5, C1 saved
 Got: welcome cy as C at 1, entry 1 is O1, entry 2 is B1, reconnect

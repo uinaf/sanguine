@@ -396,7 +396,7 @@ export const promises: Array<Promised> = [
   {
     id: "only-the-sent-edit-is-stored",
     promise:
-      "A room stores an entry only when its changes are those of the edit that it got. Until then the edit stays not saved, and three people with such an edit close the canvas",
+      "A room stores an entry only when its changes are those of the edit that it received. Until then the edit stays not saved, and three people with such an edit close the canvas",
     planned: [],
   },
   {
@@ -443,6 +443,12 @@ export const promises: Array<Promised> = [
     id: "builds-are-new",
     promise: "A build holds the code as it is now, and nothing from before an edit",
     alsoIn: ["tools/blood.ts", "tools/blood-lint/search/compile.ts"],
+    planned: [],
+  },
+  {
+    id: "downloads-are-the-pinned-ones",
+    promise: "A tool has the files that this repository names, and a download always ends",
+    alsoIn: ["tools/install.ts", "tools/git-tree.ts"],
     planned: [],
   },
   {

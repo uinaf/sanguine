@@ -1,15 +1,15 @@
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -91,6 +91,8 @@ const nothing: Decision = { released: undefined, isOwner: false };
+@@ -87,6 +87,8 @@
  class Broken extends Error {
    override readonly name = "Broken";
  }
 +
 +const heard: Array<Uint8Array> = [];
  
- const nameForOperator = ({ clientId, number }: Edit): string =>
+ const nameForOperator = ({ clientId, number }: Pick<Edit, "clientId" | "number">): string =>
    `edit ${number} of client "${clientId}"`;
-@@ -594,6 +596,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -598,6 +600,8 @@
  
            const message = decodeClientMessage(bytes);
  
