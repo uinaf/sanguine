@@ -39,6 +39,12 @@ export const notLoaded = refused(
   true,
 );
 
+export const runIsOver = refused(
+  "other",
+  "This belongs to a run that has ended, and nothing more of it is saved.",
+  "Drop this change.",
+);
+
 function readRefusal(reason: RefusalReason): End {
   switch (reason) {
     case RefusalReason.objectDeleted:
@@ -71,11 +77,7 @@ function readRefusal(reason: RefusalReason): End {
         true,
       );
     case RefusalReason.runEnded:
-      return refused(
-        "other",
-        "This belongs to a run that has ended, and nothing more of it is saved.",
-        "Drop this change.",
-      );
+      return runIsOver;
     case RefusalReason.unavailable:
       return refused(
         "unavailable",
@@ -104,6 +106,21 @@ function readRefusal(reason: RefusalReason): End {
 
 /** `undefined` for work that is saved or still waits. */
 export function readEnd(item: Item): End | undefined {
+  const { work } = item;
+
+  if ("isFromBefore" in item && item.isFromBefore && "run" in work && work.run !== undefined) {
+    return item.state === "unknown"
+      ? {
+          ...undecided(
+            "unknown",
+            "Nobody knows if this was saved, and its run is over since the canvas was restored.",
+            "Look at the canvas. Then drop this change.",
+          ),
+          canSendAgain: false,
+        }
+      : runIsOver;
+  }
+
   switch (item.state) {
     case "waiting":
     case "saved":
