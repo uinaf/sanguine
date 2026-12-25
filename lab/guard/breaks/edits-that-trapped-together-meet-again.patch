@@ -7,7 +7,7 @@ Got: 6 times
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -378,9 +378,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -423,9 +423,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        } else if (connection.hasDropped) {
          drop(connection);
        } else {
@@ -15,6 +15,6 @@ Got: 6 times
 -
 -        waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
 +        waiting.push({ proposal, bytes, from: connection });
-         void decideAll();
+         void answerAll();
        }
      } else if (kind.case !== "drag") {

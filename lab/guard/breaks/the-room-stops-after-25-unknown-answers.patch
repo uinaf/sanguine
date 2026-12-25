@@ -5,7 +5,6 @@ Test: packages/room/test/trouble.test.ts > after 25 unknown answers, the room st
 Expected: assertion 2, A1 saved
 Got: welcome ann as A at 0
 
-diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
 @@ -58,6 +58,11 @@ export async function store(
@@ -19,4 +18,4 @@ diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 +
          break;
        case "failed":
-         tooLarge ||= answer.reason === "too_large";
+         if (answer.reason === "too_large") {

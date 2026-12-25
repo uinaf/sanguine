@@ -108,7 +108,7 @@ type Stored = Pick<Lab, "storage">;
 const fileOf = ({ storage }: Stored): string => join(storage, "lab.db");
 
 /** Reads the file itself, not through the server. */
-export function storedIn(lab: Stored): Array<Entry> {
+export function bytesIn(lab: Stored): Array<Uint8Array> {
   const database = new DatabaseSync(fileOf(lab), { readOnly: true, timeout: 5000 });
 
   try {
@@ -117,11 +117,13 @@ export function storedIn(lab: Stored): Array<Entry> {
       database.prepare("SELECT entry FROM entry ORDER BY position").all(),
     );
 
-    return readEntries(rows.map(({ entry }) => entry));
+    return rows.map(({ entry }) => entry);
   } finally {
     database.close();
   }
 }
+
+export const storedIn = (lab: Stored): Array<Entry> => readEntries(bytesIn(lab));
 
 /** The client ids that the server gave out. */
 export function clientsIn(lab: Lab): Array<string> {
@@ -156,6 +158,20 @@ export function lockFile(lab: Lab): () => void {
 
   return () => {
     database.exec("ROLLBACK");
+    database.close();
+  };
+}
+
+/** The journal says that each new edit is too large, until the answer is called. */
+export function refuseEdits(lab: Lab): () => void {
+  const database = new DatabaseSync(fileOf(lab), { timeout: 5000 });
+
+  database.exec(
+    "CREATE TRIGGER refuse BEFORE INSERT ON entry BEGIN SELECT zeroblob(2147483647); END",
+  );
+
+  return () => {
+    database.exec("DROP TRIGGER refuse");
     database.close();
   };
 }
