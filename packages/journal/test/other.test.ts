@@ -42,7 +42,7 @@ function openStrange(database: DatabaseSync): Journal {
 
       return finding.tag === "found"
         ? {
-            tag: "found",
+            ...finding,
             edits: finding.edits.map(
               (edit) => edit && { ...edit, digest: Buffer.from(edit.digest) },
             ),
@@ -115,6 +115,7 @@ const strange: Adapter<Store> = {
   },
   secondProcess: alone,
   damage: alone,
+  restore: alone,
 };
 
 testJournal(strange);

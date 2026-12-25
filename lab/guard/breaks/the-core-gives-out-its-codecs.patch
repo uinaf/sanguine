@@ -1,7 +1,7 @@
 Break: The package of the core exports everything of its generated file
 Promise: the-core-keeps-its-messages
 Rule: #23
-Test: tools/schema/test/packed.test.ts > the package of the core gives out no codec of its messages
+Test: tools/pack/test/packed.test.ts > the package of the core gives out no codec of its messages
 Expected: assertion 1, [2]: "StateCopy", "ask", "maxBytes", "maxItems", "openCore", "savedEditIn", "withWriters",
 Got: "Fault", "StateCopy", "ask", "decodeCoreInput", "decodeCoreOutput", "encodeCoreInput", "encodeCoreOutput", "hasUnknownBatch", "hasUnknownChanges", "hasUnknownClientRecord", "hasUnknownCoreInput", "has … sha256:59c3618b2ea298e6
 

@@ -30,6 +30,9 @@ export type Damage = {
   gets: (log: Log, position: number, entry: Uint8Array) => Promise<void>;
 };
 
+/** Restores a canvas without the journal, which has no call for it yet (#41). */
+export type Restore = (canvas: string, history: string) => Promise<void>;
+
 /** What a store cannot do, and where the suite says so. */
 export type LeftOut = { leftOut: string; tell: (line: string) => void };
 
@@ -37,6 +40,7 @@ export type Adapter<Given extends Store> = {
   newStore: () => Promise<Given>;
   secondProcess: ((store: Given) => Promise<Writer>) | LeftOut;
   damage: ((store: Given) => Damage) | LeftOut;
+  restore: ((store: Given) => Restore) | LeftOut;
 };
 
 export type Claimed = { journal: Journal; batch: Batch };
@@ -46,6 +50,12 @@ export const bytes = (...content: Array<number>): Uint8Array => new Uint8Array(c
 let decisions = 0;
 
 const newDecision = (): string => `decision ${(decisions += 1)}`;
+
+export const isTaken = (answer: Promise<unknown>): Promise<boolean> =>
+  answer.then(
+    () => true,
+    () => false,
+  );
 
 /** A canvas that this test owns, and its first batch, which is not stored yet. */
 export async function claimed(journal: Journal, canvas = "canvas"): Promise<Claimed> {
@@ -59,6 +69,12 @@ export async function claimed(journal: Journal, canvas = "canvas"): Promise<Clai
     },
   };
 }
+
+const ownBatch = (claim: Claim, round: number, side: number, index: number): Batch => ({
+  ...{ canvas: "canvas", log: "", history: claim.history, fence: claim.fence },
+  ...{ expectedHead: claim.head + index, batchId: newDecision() },
+  entries: [bytes(round, side, index)],
+});
 
 const inLog = (batch: Batch, log: string): Batch => ({
   ...{ ...batch, log, expectedHead: 0 },
@@ -263,6 +279,110 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       "a canvas that nobody claimed",
     ).toMatchObject({ tag: "fenced" });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
+  });
+
+  test("a name that a database cannot keep is refused by every call", async () => {
+    const { store, journal, batch } = await opened();
+    const { canvas, history, fence, log } = batch;
+
+    for (const [what, name] of [
+      ["a zero", "a\0"],
+      ["half of a pair", "a\ud800"],
+      ["513 bytes", `${"é".repeat(256)}a`],
+    ] as const) {
+      const said = [await isTaken(journal.claim(name))];
+
+      for (const wrong of [{ canvas: name }, { log: name }, { history: name }]) {
+        const place = { canvas, log, history, ...wrong };
+
+        said.push(await isTaken(journal.read(place, 0)), await isTaken(journal.find(place, [])));
+        said.push(await isTaken(journal.commit({ ...batch, ...wrong })));
+      }
+
+      said.push(await isTaken(journal.commit({ ...batch, batchId: name })));
+      said.push(await isTaken(journal.renew({ canvas: name, history, fence })));
+      said.push(await isTaken(journal.renew({ canvas, history: name, fence })));
+      expect(`${said.filter(Boolean).length} of ${said.length} calls take it`, what).toBe(
+        "0 of 13 calls take it",
+      );
+    }
+
+    expect(await journal.commit(batch), "nothing was stored").toEqual({ tag: "stored", head: 2 });
+
+    const letters = Array.from({ length: 127 }, (_, index) =>
+      String.fromCodePoint(0x1_00_00 + ((index * index * 7919) % 0xf_00_00)),
+    ).join("");
+
+    const longest = [`${letters}🩸`, `${letters}🎨`];
+
+    for (const [index, name] of longest.entries()) {
+      const { batch: next } = await claimed(await store.open(name), name);
+      const here = { ...next, log: name, batchId: name, edits: [at(1, newEditId(0))] };
+      const theirs = await store.open(name);
+
+      expect(await theirs.commit(here), `the longest name ${index}`).toEqual({
+        ...{ tag: "stored", head: 2 },
+      });
+      expect(await theirs.commit(here), "the same batch again").toEqual({ tag: "stored", head: 2 });
+      expect(await whatItReads(theirs, here)).toBe("1: 1; 2: 2");
+    }
+  });
+
+  test("a strange name is a name, and each one stays its own", async () => {
+    const { store, journal, batch } = await opened();
+
+    const names = [
+      ...["a", "A", "a ", " a", "a\n", "a/b", "a/", "../a", "a%", "a_", "a'", "\ufeffa"],
+      ...[
+        "\u00e9",
+        "e\u0301",
+        "\u212b",
+        "\u00c5",
+        "ı",
+        "i",
+        "ß",
+        "ss",
+        "漢字",
+        "مرحبا",
+        "שלום",
+        "🩸",
+      ],
+    ];
+
+    const refused: Array<string> = [];
+
+    for (const name of names) {
+      if (!(await isTaken((await store.open(name)).claim(name)))) {
+        refused.push(name);
+      }
+    }
+
+    expect(JSON.stringify(refused), "the names that it refuses").toBe("[]");
+
+    const canvases = await Promise.all(
+      names.map(async (name) => claimed(await store.open(name), name)),
+    );
+
+    for (const [index, name] of names.entries()) {
+      const own = canvases[index];
+
+      expect(
+        own && (await own.journal.renew(own.batch)),
+        `after a claim of each other name, ${JSON.stringify(name)} is`,
+      ).toBe("held");
+      await own?.journal.commit({ ...own.batch, batchId: name, entries: [bytes(index)] });
+      await journal.commit({ ...inLog(batch, name), batchId: name, entries: [bytes(index)] });
+    }
+
+    for (const [index, name] of names.entries()) {
+      const own = canvases[index];
+      const what = JSON.stringify(name);
+
+      expect(own && (await whatItReads(own.journal, own.batch)), `the canvas ${what}`).toBe(
+        `1: ${index}`,
+      );
+      expect(await whatItReads(journal, inLog(batch, name)), `the log ${what}`).toBe(`1: ${index}`);
+    }
   });
 
   test("only the newest owner of the present history holds its claim", async () => {
@@ -940,6 +1060,60 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     },
   );
 
+  testWith(
+    "two processes that fight for a canvas store only what each of them stored as its owner",
+    adapter.secondProcess,
+    async (secondProcess) => {
+      const store = await newStore();
+      const journal = await store.open("canvas");
+      const writer = await secondProcess(store);
+      const stored: Array<Uint8Array> = [];
+
+      for (let round = 0; round < 30; round += 1) {
+        const ours = await journal.claim("canvas");
+
+        expect(ours.head, `round ${round}, the head of our claim`).toBe(stored.length);
+
+        const writing = (async () => {
+          for (let index = 0; ; index += 1) {
+            const batch = ownBatch(ours, round, 0, index);
+            const answer = await journal.commit(batch);
+
+            if (answer.tag !== "stored") {
+              return answer;
+            }
+
+            stored.push(...batch.entries);
+            await new Promise((resolve) => {
+              setTimeout(resolve);
+            });
+          }
+        })();
+
+        const theirs = await writer.claims("canvas");
+
+        const batches = Array.from({ length: 5 }, (_, index) => ownBatch(theirs, round, 1, index));
+        const answers = await writer.commits(batches);
+
+        expect(await writing, `round ${round}, our last answer`).toEqual({
+          tag: "fenced",
+          fence: theirs.fence,
+        });
+        expect(theirs.head, `round ${round}, the head of their claim`).toBe(stored.length);
+        expect(answers, `round ${round}, their answers`).toEqual(
+          batches.map((_, index) => ({ tag: "stored", head: theirs.head + index + 1 })),
+        );
+        stored.push(...batches.flatMap(({ entries }) => entries));
+      }
+
+      const { history } = await journal.claim("canvas");
+
+      expect(await whatItReads(journal, { canvas: "canvas", log: "", history })).toBe(
+        inOneLine(1, stored),
+      );
+    },
+  );
+
   for (const step of steps) {
     testWith(
       `a process that is killed ${step} leaves a whole batch or none`,
@@ -1039,6 +1213,69 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       await loses(batch, 5);
       await gets(batch, 9, bytes(9));
       expect(await readsAfter(0), "only an entry beyond the head").toBe("an error");
+    },
+  );
+
+  testWith("a question names the position where the log begins", adapter.damage, async (damage) => {
+    const { store, journal, batch } = await opened();
+    const { loses } = damage(store);
+    const [first, never] = [newEditId(0), newEditId(0)];
+
+    const startOf = async (log: string): Promise<string> => {
+      const finding = await journal.find({ ...batch, log }, [first, never]);
+
+      return finding.tag === "found"
+        ? `${finding.start}, ${finding.edits.map((edit) => edit?.position ?? "none").join(", ")}`
+        : finding.tag;
+    };
+
+    expect(await startOf(""), "an empty log").toBe("1, none, none");
+    await journal.commit({ ...batch, edits: [at(1, first)] });
+    expect(await startOf(""), "a whole log").toBe("1, 1, none");
+    await loses(batch, 1);
+    expect(await startOf(""), "a later beginning").toBe("2, 1, none");
+    await loses(batch, 2);
+    expect(await startOf(""), "no entry is left").toBe("3, 1, none");
+    expect(await startOf("artifact"), "another log").toBe("1, none, none");
+  });
+
+  testWith(
+    "a restored canvas names every history that it had before",
+    adapter.restore,
+    async (restore) => {
+      const { store, journal, batch } = await opened();
+      const others = await claimed(await store.open("other"), "other");
+      const { history: first, canvas } = batch;
+
+      const whatItNames = async (history: string): Promise<string> => {
+        const from = { canvas, log: "", history };
+        const answers = [await journal.read(from, 0), await journal.find(from, [])];
+
+        return answers
+          .map((answer) =>
+            answer.tag === "restored"
+              ? `${answer.history} after ${answer.earlier.join(" and ") || "nothing"}`
+              : answer.tag,
+          )
+          .join(", ");
+      };
+
+      await journal.commit(batch);
+      expect(await whatItNames("newer"), "a reader that knows more than this copy").toBe(
+        `${first} after nothing, ${first} after nothing`,
+      );
+      await restore(store)(canvas, "second");
+      expect(await whatItNames(first)).toBe(`second after ${first}, second after ${first}`);
+      await restore(store)(canvas, "third");
+
+      const both = `third after ${first} and second`;
+
+      expect(await whatItNames(first), "two restores later").toBe(`${both}, ${both}`);
+      expect(await whatItNames("second"), "one restore later").toBe(`${both}, ${both}`);
+      expect(await whatItNames("third"), "the present one").toBe("entries, found");
+      expect(await journal.claim(canvas), "a claim keeps them").toMatchObject({ history: "third" });
+      expect(await whatItNames(first), "after a claim").toBe(`${both}, ${both}`);
+      expect(await whatItReads(others.journal, others.batch), "another canvas").toBe("");
     },
   );
 
