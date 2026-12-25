@@ -272,7 +272,17 @@ export const promises: Array<Promised> = [
   {
     id: "what-is-gone-is-forgotten",
     promise:
-      "A page that left and a room that ended stay in no memory, except for edits that trapped. A sleep of the client that is over leaves no listener on the signal of its page or connection",
+      "A page that left and a room that ended stay in no memory, except for edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",
+    planned: [],
+  },
+  {
+    id: "loading-leaves-little",
+    promise: "A canvas that was loaded takes the memory of its objects, and not of its long log",
+    planned: [],
+  },
+  {
+    id: "a-problem-names-its-canvas",
+    promise: "A problem that the operator hears of names the canvas that has it",
     planned: [],
   },
   {
@@ -325,8 +335,8 @@ export const promises: Array<Promised> = [
   },
   {
     id: "a-break-keeps-its-place",
-    promise: "The guard moves a break only to the one place that is its own",
-    alsoIn: ["lab/guard/fit.ts"],
+    promise: "A break is planted only in the one place that is its own",
+    alsoIn: ["lab/guard/place.ts"],
     planned: [],
   },
   {
