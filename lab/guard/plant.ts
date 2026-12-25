@@ -7,7 +7,6 @@ import { CouldNotRun } from "../../tools/exit.ts";
 import type { Break } from "./break.ts";
 import { type Check, type Copy, type Outcome, runCheck } from "./check.ts";
 import { type Base, fingerprint, withCopy } from "./copy.ts";
-import { onePath } from "./one-path.ts";
 import { notPlain, placeAll, readPatch } from "./place.ts";
 import { findPrograms } from "./programs.ts";
 import { mayBreak } from "./promises.ts";
@@ -128,7 +127,7 @@ export async function buildGood(base: Base): Promise<void> {
 
 async function apply(
   root: string,
-  { file, promise, check }: Break,
+  { file, promise }: Break,
 ): Promise<{ touched: Array<string> } | { problem: string }> {
   const changes = readPatch(await readFile(file, "utf8"));
 
@@ -136,12 +135,12 @@ async function apply(
     return { problem: notPlain };
   }
 
-  const touched = changes.map(({ path }) => onePath(path));
-  const forbidden = touched.find((path) => path === check.file || !mayBreak(promise, path));
+  const touched = changes.map(({ path }) => path);
+  const forbidden = touched.find((path) => !mayBreak(promise, path));
 
   if (forbidden !== undefined) {
     return {
-      problem: `a break may only change code that we ship, and not its own check: ${forbidden}`,
+      problem: `a break may only change code that we ship: ${forbidden}`,
     };
   }
 
@@ -240,9 +239,7 @@ export async function tryBreak(base: Base, good: Good, planted: Break): Promise<
   const before = await good.check(planted.check);
 
   if (before.tag !== "passed") {
-    const why = before.tag === "refuted" ? `it got ${before.values.got}` : before.why;
-
-    return { tag: "could not run", why: `the same check fails without the break: ${why}` };
+    return { tag: "could not run", why: `the same check fails without the break: ${before.why}` };
   }
 
   return withCopy(base, async (copied) => {
@@ -286,8 +283,8 @@ export async function tryBreak(base: Base, good: Good, planted: Break): Promise<
 
     const outcome = await runCheck(copied, planted.check, limitMs);
 
-    return "from" in outcome && mayBreak(planted.promise, outcome.from)
+    return outcome.tag === "refuted" && mayBreak(planted.promise, outcome.from)
       ? { tag: "another reason", why: `the assertion comes from ${outcome.from}, not from a check` }
-      : judge(outcome, planted.values);
+      : judge(outcome);
   });
 }

@@ -2,8 +2,6 @@ Break: The room lets something else happen between the look at the door and the 
 Promise: removed-means-out
 Rule: S9
 Test: packages/room/test/door.test.ts > a save is on its way as soon as it is sent, so that nothing closes the door in between
-Expected: assertion 1, 1
-Got: 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
