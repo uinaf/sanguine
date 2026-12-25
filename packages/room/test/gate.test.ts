@@ -264,6 +264,125 @@ test("who may only look sends no drag and holds nothing, also what they held bef
   expect(ann.connection()).toBe("open");
 });
 
+test("an edit that is with the journal when its pass ends is saved, and the page hears it under the next pass", async () => {
+  const { here } = world({ watches: false });
+  const iat = here.clock.now() / 1000;
+  const ann = await enters(here, { iat, exp: iat + 4 });
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await becomes(() => here.batches.length, 1);
+  here.clock.pass(4000);
+  stored.resolve(undefined);
+  await becomes(ann.connection, "closed");
+  expect(ann.heard.at(-1)).toBe(passNeeded);
+
+  const again = await enters(here);
+
+  await hears(again, "entry 1 is A1");
+  again.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(again, "A1 saved");
+  expect(here.batches).toHaveLength(1);
+});
+
+test("an edit that waits while the page renews its pass is saved, and the old end changes nothing", async () => {
+  const { here } = world();
+  const iat = here.clock.now() / 1000;
+  const ann = await enters(here, { iat, exp: iat + 4 });
+  const ben = await joined(here, "B", { author: "ben" });
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ben.edit(edit("B1/x", "ben", [create("card")]));
+  await becomes(() => here.batches.length, 1);
+  ann.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
+  ann.say({ case: "newPass", value: { pass: passOf(here) } });
+  await becomes(() => ann.heard.filter((line) => line.startsWith("rights")).length, 2);
+  here.clock.pass(4000);
+  stored.resolve(undefined);
+  await hears(ann, "A1 saved");
+  expect(ann.connection()).toBe("open");
+});
+
+test("each tab of a person has the rights of its own pass", async () => {
+  const { here } = world();
+  const [one, other] = [await enters(here), await enters(here, {}, "B")];
+
+  one.say({ case: "newPass", value: { pass: passOf(here, { scope: "view" }) } });
+  await becomes(() => one.heard.at(-1), "rights canView");
+  one.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
+  other.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
+  await hears(other, `hold 1 for ${holdMs}`);
+  expect(one.heard.at(-1)).toBe("rights canView");
+});
+
+test.each([
+  ["two new passes at once", 2, {}],
+  ["a new pass for somebody else", 1, { sub: "ben" }],
+  ["a new pass for an agent of the same person", 1, { act: { sub: "bot", name: "Bot" } }],
+])("%s ends the connection", async (_name, times, claims) => {
+  const { here } = world();
+  const ann = await enters(here);
+  const before = ann.heard.length;
+
+  for (let time = 0; time < times; time += 1) {
+    ann.say({ case: "newPass", value: { pass: passOf(here, claims) } });
+  }
+
+  await becomes(ann.connection, "closed");
+  await settle();
+  expect(ann.heard.slice(before)).toEqual([passNeeded]);
+});
+
+test("a new pass before the hello, and a second hello, end the connection", async () => {
+  const { here, cost } = world();
+  const early = newTab(here, null);
+
+  early.say({ case: "newPass", value: { pass: passOf(here) } });
+  await becomes(early.connection, "closed");
+  expect(cost.claims).toBe(0);
+
+  const ann = await enters(here);
+
+  ann.say({
+    case: "hello",
+    value: { protocol: 4, clientId: "A", historyId: "", position: 0, pass: passOf(here) },
+  });
+  await becomes(ann.connection, "closed");
+});
+
+test("a page that leaves while its pass is read opens nothing and leaves no timer", async () => {
+  const { here, cost } = world();
+  const ann = visits(here, passOf(here));
+
+  ann.leaves();
+  await settle();
+  expect(cost).toEqual({ claims: 0, reads: 0, questions: 0 });
+  expect(here.clock.sleeping()).toEqual([]);
+});
+
+test("a server that closes while a new pass is read says only that it closes", async () => {
+  const { here } = world();
+  const ann = await enters(here);
+  const before = ann.heard.length;
+
+  ann.say({ case: "newPass", value: { pass: passOf(here, {}, otherSecret) } });
+  here.rooms.close();
+  await settle();
+  expect(ann.heard.slice(before)).toHaveLength(1);
+  expect(ann.reason()).toBe(ReconnectReason.steppedDown);
+  expect(here.clock.sleeping()).toEqual([]);
+});
+
 test("until the core checks what a pass allows, a server with passes opens to no network", () => {
   expect(() => openWorld({ passes: { ...usual, reach: "network" } })).toThrow(
     "may only listen on this computer",
