@@ -53,9 +53,9 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
 type Shown = Pick<Client, "add" | "seen"> & {
   readonly picture: () => Omit<
     PagePicture,
-    "hasMore" | "isClosedTabPaused" | "isClosedTabTooLarge"
+    "hasMore" | "isClosedTabPaused" | "isClosedTabTooLarge" | "mayUndo"
   > &
-    Partial<Pick<PagePicture, "hasMore" | "isClosedTabPaused" | "isClosedTabTooLarge">>;
+    Partial<Pick<PagePicture, "hasMore" | "isClosedTabPaused" | "isClosedTabTooLarge" | "mayUndo">>;
   readonly close: () => Promise<void>;
 };
 
