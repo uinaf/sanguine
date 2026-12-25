@@ -7,16 +7,11 @@ Got: welcome ann as A at 1, entry 1 is O1, entry 2 is B1, entry 3 is A2, A2 save
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -318,12 +318,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-     const others = waiting.filter((each) => each.from !== from);
+@@ -410,7 +410,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     }
  
-     from.isHeld = true;
--    waiting.length = 0;
+     submission.free();
+-    forgetWaiting(edit.clientId);
  
--    for (const each of others) {
--      waiting.push(each);
--    }
--
-     const { id, agent } = from.peer.author;
- 
-     if (hold(traps, agent?.personId ?? id, edit)) {
+     for (const connection of connections) {
+       connection.isHeld ||= connection.client === edit.clientId;

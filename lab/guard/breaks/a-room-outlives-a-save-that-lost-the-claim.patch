@@ -7,7 +7,7 @@ Got: the door is open, and its room goes on
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -361,10 +361,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -402,10 +402,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        () => {},
      );
  

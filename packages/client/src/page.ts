@@ -19,6 +19,11 @@ export interface ClosedTabs {
   readonly areWaiting: () => Promise<boolean>;
   /** Takes the lock of the next closed tab, and gives it only to this page. */
   readonly take: () => Promise<ClosedTab | undefined>;
+  /**
+   * Gives back the record of this page and all that it took, once nothing writes any more. Call it as
+   * soon as the page closes, so that whoever opens the canvas next knows to wait.
+   */
+  readonly free: (written: Promise<void>) => Promise<void>;
 }
 
 export type PagePicture = Picture & {
@@ -56,13 +61,19 @@ export async function openPage(
   onChange: (difference: Difference) => void,
 ): Promise<Page> {
   const { closedTabs, report } = tab;
-  const own = await openClient(tab, onChange);
+
+  const own = await openClient(tab, onChange).catch(async (error: unknown) => {
+    await closedTabs.free(Promise.resolve());
+    throw error;
+  });
+
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
   const untouched: Array<ClosedTab> = [];
   let helpers: ReadonlyArray<Helper> = [];
   let saved: ReadonlyArray<Item> = [];
   let hasMore = false;
   let isTooLarge = false;
+  let ending = Promise.resolve();
 
   function listAll(): Array<Item> {
     const { list } = own.picture();
@@ -81,7 +92,7 @@ export async function openPage(
     const { client, closed } = helper;
     const kept = await closed.device.load();
 
-    if (helper.isEnding || kept === undefined) {
+    if (helper.isEnding || kept === undefined || stopped.signal.aborted) {
       return;
     }
 
@@ -102,12 +113,20 @@ export async function openPage(
     }
   }
 
-  async function finishAll(): Promise<void> {
+  async function finishEach(): Promise<void> {
     for (const helper of helpers) {
       if (!helper.client.picture().list.some(isWaiting)) {
         await finish(helper);
       }
     }
+  }
+
+  function finishAll(): Promise<void> {
+    const all = finishEach();
+
+    ending = Promise.allSettled([ending, all]).then(() => {});
+
+    return all;
   }
 
   async function goOn(closed: ClosedTab): Promise<void> {
@@ -208,7 +227,15 @@ export async function openPage(
   }
 
   await look(true);
-  void keepLooking();
+
+  const looking = keepLooking();
+
+  async function closeAll(): Promise<void> {
+    stopped.abort();
+    await looking;
+    await ending;
+    await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ close }) => close()));
+  }
 
   return {
     picture: () => {
@@ -229,9 +256,6 @@ export async function openPage(
 
       await own.seen(key);
     },
-    close: async () => {
-      stopped.abort();
-      await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ close }) => close()));
-    },
+    close: () => closedTabs.free(closeAll()),
   };
 }

@@ -143,7 +143,10 @@ export interface Client {
   readonly announce: () => void;
   /** Takes over what a closed tab left, in one write with the record of that tab. */
   readonly adopt: (unseen: ReadonlyArray<UnseenEdit>, closed: ClosedRecord) => Promise<void>;
-  /** Resolves when nothing writes to the device any more. */
+  /**
+   * Takes nothing more, and resolves once the device has all that `add` took before. It reports what
+   * the device did not keep, because that is lost now.
+   */
   readonly close: () => Promise<void>;
 }
 
@@ -233,6 +236,18 @@ export async function openClient(
     );
 
     return turn;
+  }
+
+  function requireOpen(): void {
+    if (stopped.signal.aborted) {
+      throw new Broken("the canvas is closed");
+    }
+  }
+
+  async function inOpenTurn<T>(work: () => Promise<T>): Promise<T> {
+    requireOpen();
+
+    return inTurn(work);
   }
 
   const announce = () => {
@@ -935,6 +950,8 @@ export async function openClient(
       list: listAll(),
     }),
     add: async (work, replaces) => {
+      requireOpen();
+
       const key = `new/${(lastKey += 1)}`;
       const item = { key, work, state: "waiting", step: "keeping", replaces } as const;
       const clickedIn = historyId;
@@ -957,7 +974,7 @@ export async function openClient(
       }
     },
     seen: (key) =>
-      inTurn(async () => {
+      inOpenTurn(async () => {
         const isOther = isNot(key);
 
         if (listAll().every((item) => item.key !== key)) {
@@ -975,14 +992,20 @@ export async function openClient(
         }
       }),
     adopt: (more, closed) =>
-      inTurn(() => {
+      inOpenTurn(() => {
         if (more.length > 0 && (next ?? shown).position > 0) {
           readAgain();
         }
 
         return putAside([...unseen, ...more], closed);
       }),
-    close: () => {
+    close: async () => {
+      if (stopped.signal.aborted) {
+        await turns;
+
+        return;
+      }
+
       stopped.abort();
 
       const last = connection;
@@ -990,8 +1013,13 @@ export async function openClient(
       connection = undefined;
       last?.over.abort();
       last?.socket?.close();
+      await turns;
 
-      return turns;
+      if (notKept.length > 0) {
+        report(
+          new Broken(`the canvas is closed, and the device did not keep ${notKept.length} changes`),
+        );
+      }
     },
   };
 }

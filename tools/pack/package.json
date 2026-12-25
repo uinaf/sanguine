@@ -10,11 +10,13 @@
   "devDependencies": {
     "@sanguine.build/client": "workspace:*",
     "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/effect": "workspace:*",
     "@sanguine.build/journal": "workspace:*",
     "@sanguine.build/proto": "workspace:*",
     "@sanguine.build/proto-effect": "workspace:*",
     "@sanguine.build/room": "workspace:*",
     "@sanguine.build/server": "workspace:*",
+    "effect": "catalog:",
     "playwright": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

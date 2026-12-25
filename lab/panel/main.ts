@@ -9,13 +9,12 @@ import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
 import { labAddress } from "../../tools/lab-process.ts";
 import { commands } from "./src/commands.ts";
 import { openPanel } from "./src/panel.ts";
-import { Problem, Replayed, Sight } from "./src/schemas.ts";
+import { Problem, Sight } from "./src/schemas.ts";
 
 const usage = `pnpm panel              start the lab and its panel
 pnpm panel <command>    do what a button does, in the panel that runs
 
 ${commands.map(({ name, says }) => `  ${name.padEnd(16)}${says}`).join("\n")}
-  ${"replay <token>".padEnd(16)}Shows a session that the simulator saved.
   ${"sight".padEnd(16)}Prints what is true right now.`;
 
 const PortTaken = object({ code: literal("EADDRINUSE") });
@@ -85,7 +84,7 @@ async function requireOwnPanel(): Promise<void> {
 }
 
 await runMain(async () => {
-  const [name, token, ...rest] = process.argv.slice(2);
+  const [name, ...rest] = process.argv.slice(2);
 
   if (name === undefined) {
     return start();
@@ -97,20 +96,17 @@ await runMain(async () => {
     return exit.ok;
   }
 
-  const isReplay = name === "replay";
-  const isKnown = isReplay || name === "sight" || commands.some((command) => command.name === name);
+  const isKnown = name === "sight" || commands.some((command) => command.name === name);
 
-  if (!isKnown || rest.length > 0 || isReplay !== (token !== undefined)) {
+  if (!isKnown || rest.length > 0) {
     throw new CouldNotRun(`the panel does not know this command\n\n${usage}`);
   }
 
   await requireOwnPanel();
 
-  const said = isReplay
-    ? await ask(Replayed, "replay", { method: "POST", body: token ?? "" })
-    : await ask(Sight, name === "sight" ? name : `do/${name}`, {
-        method: name === "sight" ? "GET" : "POST",
-      });
+  const said = await ask(Sight, name === "sight" ? name : `do/${name}`, {
+    method: name === "sight" ? "GET" : "POST",
+  });
 
   console.log(JSON.stringify(said, null, 2));
 

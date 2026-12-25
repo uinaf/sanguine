@@ -9,7 +9,7 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
 @@ -285,7 +285,7 @@
-     status.textContent = withConnection(text, picture, wasLive);
+     status.textContent = withConnection(text, picture, !wasLive && !isSilent());
      restart.hidden = !picture.isStuck && !canReload(picture);
      question.hidden = asked === undefined;
 -    questionText.textContent = asked === undefined ? "" : ask(asked, place);

@@ -11,7 +11,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | `pnpm verify`       | Installs what is missing and runs every check. CI runs the same, split over three jobs          |
 | `pnpm guard`        | Plants every deliberate break, and its check has to catch it. About 15 minutes. CI runs it, too |
 | `pnpm lab`          | Builds Blood and starts the lab. It stops with the process that started it                      |
-| `pnpm panel`        | Starts the lab with [a panel](lab/panel/README.md) that breaks it and replays a saved session   |
+| `pnpm panel`        | Starts the lab with [a panel](lab/panel/README.md) that breaks it and shows what is true        |
 | `pnpm run teardown` | Stops the lab of this checkout, also after a crash. It keeps its files                          |
 | `pnpm run doctor`   | Names each missing or wrong tool and how to get it                                              |
 | `pnpm blood <verb>` | The pinned Blood compiler. It works only inside `blood/`                                        |
@@ -43,13 +43,14 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | The core: `blood/`                               | Examples from [`SPEC.md`](model/SPEC.md) and [a model](model/README.md) beside it | `pnpm exec vp test packages/core`, then `pnpm exec vp run @sanguine.build/model#verify` |
 | The room: `packages/room/`                       | The shipped room with the real core, a SQLite file and a clock of the test        | `pnpm exec vp test packages/room`                                                       |
 | The client: `packages/client/`                   | The shipped client with the real core and a clock of the test                     | `pnpm exec vp test packages/client`                                                     |
+| The Effect SDK: `packages/effect/`               | The shipped client, on the oldest and on the newest Effect that we take           | `pnpm exec vp test packages/effect`                                                     |
 | A journal: `packages/journal/`                   | [One suite](packages/journal/README.md) for every journal, on SQLite and Postgres | `pnpm exec vp test packages/journal`                                                    |
 | Artifacts: `packages/artifacts/`                 | A pinned entry, odd trees, a process that is killed, and what a power cut takes   | `pnpm exec vp test packages/artifacts`                                                  |
 | The local server: `packages/server/`             | Real processes, a real port, a real file, and a page that is not ours             | `pnpm exec vp test packages/server`                                                     |
 | Packing: `package.json`, `tools/pack/`           | All packages in an empty folder, on the oldest Node that works, ours and Bun      | `pnpm exec vp test tools/pack`                                                          |
 | What a person sees                               | A real browser, a real server and SQLite                                          | `pnpm exec vp test lab/test`                                                            |
 | Reconnects, kills, late answers                  | [Generated stories](lab/sim/README.md), each from one seed                        | `node lab/sim/main.ts`, then `pnpm exec vp test lab/sim`                                |
-| The panel: `lab/panel/`                          | Each button and each command, in a real browser                                   | `pnpm exec vp test lab/panel`                                                           |
+| The panel: `lab/panel/`                          | Each button, in a real browser                                                    | `pnpm exec vp test lab/panel`                                                           |
 | Rules about two events at once                   | [A model of the protocol](model/protocol/README.md) that visits every order       | `pnpm exec vp test model/protocol`                                                      |
 | Work: messages, syncs, rows, allocations         | [Counts](lab/bench/README.md) of seven workloads                                  | `pnpm exec vp run @sanguine.build/bench#verify`                                         |
 | Speed and memory                                 | Two builds that take turns                                                        | `node lab/bench/time/main.ts main`                                                      |

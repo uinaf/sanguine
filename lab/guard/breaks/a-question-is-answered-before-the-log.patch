@@ -14,6 +14,6 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
  
 -    answers.inert = !wasLive;
 +    answers.inert = false;
-     status.textContent = withConnection(text, picture, wasLive);
+     status.textContent = withConnection(text, picture, !wasLive && !isSilent());
      restart.hidden = !picture.isStuck && !canReload(picture);
      question.hidden = asked === undefined;

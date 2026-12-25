@@ -7,12 +7,15 @@ Got: 55
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -530,7 +530,7 @@
-       if (outcome !== undefined) {
-         answer(connection, kind.value, outcome);
-       } else if (connection.isHeld) {
--        return;
+@@ -720,8 +720,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+       } else if (same !== undefined) {
+         same.from = connection;
+-      } else if (isRefused || (outcome === undefined && connection.isHeld)) {
++      } else if (isRefused) {
+         return;
++      } else if (outcome === undefined && connection.isHeld) {
 +        drop(connection);
-       } else if (traps.blocked.has(clientId)) {
+       } else if (outcome === undefined && traps.blocked.has(clientId)) {
          connection.hasDropped = true;
-       } else if (connection.hasDropped) {
+       } else if (outcome === undefined && connection.hasDropped) {
