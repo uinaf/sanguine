@@ -643,7 +643,12 @@ export async function openClient(
 
     try {
       if (sender !== undefined) {
-        preview(shown.core, sender, recorded.edits);
+        const areFromBefore =
+          onDevice.edits.length > 0 &&
+          onDevice.historyId !== historyId &&
+          shown.historyId === historyId;
+
+        preview(shown.core, sender, areFromBefore ? [] : recorded.edits);
       }
 
       objects.follow(shown.core);
@@ -1170,6 +1175,7 @@ export async function openClient(
     } catch (error) {
       ({ edits, unseen, saved } = before);
       showKept();
+      void keepLater();
       lost.add(item);
       throw new Broken("the device did not keep the edit", { cause: error });
     }
