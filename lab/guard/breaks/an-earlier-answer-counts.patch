@@ -2,8 +2,8 @@ Break: The room asks about its claim only before the first refusal
 Promise: every-edit-ends
 Rule: J8
 Test: packages/room/test/refusals.test.ts > a room that lost its claim does not say refused objectMissing, also not again
-Expected: assertion 3, [2]: "reconnect",
-Got: "A1 refused objectMissing",
+Expected: assertion 2, reconnect
+Got: welcome ann as A at 0, A1 refused objectMissing, A1 refused objectMissing
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
@@ -11,18 +11,18 @@ Got: "A1 refused objectMissing",
  
    let state: RoomState = "serving";
    let isDeciding = false;
-+  let isConfirmed = false;
++  let hasAsked = false;
  
    const report = (error: Error) => {
      host.report({ canvas, error });
-@@ -300,8 +301,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-     const { released, isOwner } = group.length > 0 ? await decide(group) : nothing;
-     const isRefusal = repeated.length > 0 || released?.answers.every(isSaved) === false;
+@@ -312,8 +313,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       }
+     }
  
--    if (isRefusal && !isOwner) {
-+    if (isRefusal && !isOwner && !isConfirmed) {
+-    if (!isConfirmed && decided.length + repeated.length > 0) {
++    if (!isConfirmed && !hasAsked && decided.length + repeated.length > 0) {
        await confirmClaim();
-+      isConfirmed = true;
++      hasAsked = true;
      }
  
      if (stopped.signal.aborted) {

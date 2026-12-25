@@ -2,8 +2,8 @@ Break: The room asks about its claim once, and then waits for ever
 Promise: every-edit-ends
 Rule: J8, E5
 Test: packages/room/test/refusals.test.ts > the room asks again until the journal answers, and says refused once
-Expected: assertion 4, A1 refused objectMissing
-Got: welcome ann as A at 0
+Expected: assertion 2, [ 100, ]
+Got: []
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts

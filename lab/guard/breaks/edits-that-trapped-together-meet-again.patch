@@ -7,7 +7,7 @@ Got: 6 times
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -402,9 +402,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -414,9 +414,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
          void answerAll();
        } else if (!traps.blocked.has(clientId)) {

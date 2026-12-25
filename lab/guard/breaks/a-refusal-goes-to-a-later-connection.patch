@@ -2,8 +2,8 @@ Break: A client that came back while the room asked hears the refusal of its old
 Promise: every-edit-ends
 Rule: J9
 Test: packages/room/test/refusals.test.ts > a client that came back while the room asked hears refused only after a new question
-Expected: assertion 3, 2
-Got: 1
+Expected: assertion 3, [1]: (nothing)
+Got: "A1 refused objectMissing",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

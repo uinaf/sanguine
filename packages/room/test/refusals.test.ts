@@ -134,7 +134,7 @@ test("a server that closes asks no more", async () => {
   expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
 });
 
-test("one question is enough for all refusals of a group", async () => {
+test("one question is enough for all refusals that wait, also in several groups", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
   const first = Promise.withResolvers<undefined>();
@@ -145,16 +145,17 @@ test("one question is enough for all refusals of a group", async () => {
     return really();
   });
 
-  for (let number = 1; number <= 257; number += 1) {
+  ann.edit(wrongOf(1));
+  await becomes(here.questions, 1);
+
+  for (let number = 2; number <= 600; number += 1) {
     ann.edit(wrongOf(number));
   }
 
   first.resolve(undefined);
-  await hears(ann, "A257 refused objectMissing");
-  expect(refusalsIn(ann)).toHaveLength(257);
-  expect(here.questions(), "one for the first edit, and one for the 256 that came meanwhile").toBe(
-    2,
-  );
+  await hears(ann, "A600 refused objectMissing");
+  expect(refusalsIn(ann)).toHaveLength(600);
+  expect(here.questions(), "one for the first edit, and one for all that came meanwhile").toBe(2);
 });
 
 test("a stored edit of the same group answers the question", async () => {
@@ -224,35 +225,31 @@ test("a client that came back while the room asked hears refused only after a ne
   expect(refusalsIn(ann)).toEqual([]);
 });
 
-test("in a flood of refused edits, the edit of somebody else waits for one question at most", async () => {
+test("an edit behind 600 refused ones is saved after one question", async () => {
   const here = openWorld();
   const bot = await joined(here, "A", { author: "bot" });
   const ann = await joined(here, "B");
-  const gates: Array<() => void> = [];
+  const first = Promise.withResolvers<undefined>();
 
   here.confirm(async (really) => {
-    await new Promise<void>((resolve) => {
-      gates.push(resolve);
-    });
+    await first.promise;
 
     return really();
   });
 
-  let number = 1;
+  const wrongOfBot = (number: number) => edit(`A${number}/x`, "bot", [remove("none")]);
 
-  const flood = () => {
-    for (let count = 0; count < 100; count += 1) {
-      bot.edit(edit(`A${number}/x`, "bot", [remove("none")]));
-      number += 1;
-    }
-  };
+  bot.edit(wrongOfBot(1));
+  await becomes(here.questions, 1);
 
-  flood();
-  await becomes(() => gates.length, 1);
-  flood();
+  for (let number = 2; number <= 600; number += 1) {
+    bot.edit(wrongOfBot(number));
+  }
+
   ann.edit(edit("B1/x", "ann", [create("card")]));
-  flood();
-  gates[0]?.();
+  first.resolve(undefined);
   await hears(ann, "B1 saved");
-  expect(here.questions(), "questions before the edit was saved").toBeLessThanOrEqual(2);
+  await hears(bot, "A600 refused objectMissing");
+  expect(refusalsIn(bot)).toHaveLength(600);
+  expect(here.questions()).toBe(1);
 });

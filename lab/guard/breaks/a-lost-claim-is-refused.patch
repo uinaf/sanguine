@@ -2,8 +2,8 @@ Break: The room refuses an edit when the journal says that its claim is lost
 Promise: every-edit-ends
 Rule: J8
 Test: packages/room/test/refusals.test.ts > a room that lost its claim does not say refused objectMissing, also not again
-Expected: assertion 3, [2]: "reconnect",
-Got: "A1 refused objectMissing",
+Expected: assertion 2, reconnect
+Got: welcome ann as A at 0, A1 refused objectMissing, A1 refused objectMissing
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts

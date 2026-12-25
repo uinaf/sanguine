@@ -296,11 +296,23 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
   async function answerNext(): Promise<void> {
     const repeated = refusals.splice(0);
-    const group = takeGroup(waiting);
-    const { released, isOwner } = group.length > 0 ? await decide(group) : nothing;
-    const isRefusal = repeated.length > 0 || released?.answers.every(isSaved) === false;
+    const decided: Array<{ released: Released; group: ReadonlyArray<Submission> }> = [];
+    let isConfirmed = false;
 
-    if (isRefusal && !isOwner) {
+    while (waiting.length > 0 && !isConfirmed) {
+      const group = takeGroup(waiting);
+      const { released, isOwner } = await decide(group);
+
+      isConfirmed = isOwner;
+
+      if (released !== undefined && decided.length === 0 && released.answers.every(isSaved)) {
+        release(released, group);
+      } else if (released !== undefined) {
+        decided.push({ released, group });
+      }
+    }
+
+    if (!isConfirmed && decided.length + repeated.length > 0) {
       await confirmClaim();
     }
 
@@ -308,7 +320,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       return;
     }
 
-    if (released !== undefined) {
+    for (const { released, group } of decided) {
       release(released, group);
     }
 

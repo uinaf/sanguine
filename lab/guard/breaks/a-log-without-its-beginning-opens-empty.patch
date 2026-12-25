@@ -5,10 +5,9 @@ Test: packages/room/test/opening.test.ts > a log without its beginning does not 
 Expected: assertion 2, []
 Got: [ "welcome ann as A at 0", ]
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -80,12 +80,8 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+@@ -92,12 +92,8 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
    const claim = await host.journal.claim(canvas);
    const reading = await host.journal.read(canvas, claim.history, 0);
  

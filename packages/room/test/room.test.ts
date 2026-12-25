@@ -593,9 +593,10 @@ test("after a trap, a number still belongs to the edit that is stored under it",
   const again = await joined(here, "A", { position: 2 });
 
   again.edit(other);
-  again.edit(card);
   await hears(again, "A1 refused numberReused");
-  expect(again.heard).toEqual(["welcome ann as A at 2", "A1 saved", "A1 refused numberReused"]);
+  again.edit(card);
+  await hears(again, "A1 saved");
+  expect(again.heard).toEqual(["welcome ann as A at 2", "A1 refused numberReused", "A1 saved"]);
   expect(again.savedAt).toEqual(["A1 at 1"]);
 });
 

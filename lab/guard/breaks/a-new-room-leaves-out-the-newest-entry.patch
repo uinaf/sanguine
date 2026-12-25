@@ -5,10 +5,9 @@ Script: lab/sim/main.ts --promise same-canvas --replay sim1_ZY5LbsJAEAWvgt66Fx6b
 Expected: a welcome names every entry that its server knows
 Got: welcomed to an older canvas: server 1.2 names position 1 to Ann, and it knows of 2 stored entries
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -85,7 +85,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+@@ -97,7 +97,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
    }
  
    const core = await host.openCore();

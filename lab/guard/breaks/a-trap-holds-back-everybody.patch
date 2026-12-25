@@ -7,7 +7,7 @@ Got: welcome bot as B at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -401,7 +401,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -413,7 +413,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        } else if (outcome !== undefined) {
          refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
          void answerAll();
