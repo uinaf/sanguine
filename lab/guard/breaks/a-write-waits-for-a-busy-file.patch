@@ -8,9 +8,9 @@ Got: it waits
 diff --git a/lab/budget.ts b/lab/budget.ts
 --- a/lab/budget.ts
 +++ b/lab/budget.ts
-@@ -2,4 +2,4 @@ export const reloadMs = 1000;
- export const answerMs = 5000;
- 
+@@ -1,4 +1,4 @@
  export const busyMs = 5000;
 -export const writeBusyMs = 0;
 +export const writeBusyMs = 250;
+ 
+ export const agentPauseMs = 50;

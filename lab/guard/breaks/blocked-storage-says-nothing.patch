@@ -8,10 +8,10 @@ Got: "status": "Loading",
 diff --git a/lab/page/page.ts b/lab/page/page.ts
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -377,6 +377,5 @@
-   draw();
- } catch (error) {
+@@ -375,6 +375,5 @@
+   const problem = sayProblem(Error.isError(error) ? error.name : "");
+ 
    console.error(error);
--  status.textContent = is(instance(KeptUnreadable), error) ? unreadable : problem;
+-  status.textContent = problem;
    restart.hidden = false;
  }

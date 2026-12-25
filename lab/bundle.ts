@@ -6,6 +6,7 @@ const types = new Map([
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
   [".css", "text/css; charset=utf-8"],
+  [".wasm", "application/wasm"],
 ]);
 
 export type File = { type: string; body: string | Uint8Array };

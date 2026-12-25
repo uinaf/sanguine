@@ -1,12 +1,11 @@
 import type { Item, WrittenObject } from "@sanguine.build/client";
-import type { Page, PagePicture } from "@sanguine.build/client/page";
+import { openTab } from "@sanguine.build/client/browser";
+import { openPage, type Page, type PagePicture } from "@sanguine.build/client/page";
 import type { Change, Field } from "@sanguine.build/proto/v1";
-import { instance, is, parse } from "valibot";
+import { instance, parse } from "valibot";
 
-import { openCanvas } from "./connect.ts";
-import { KeptUnreadable, openDevice } from "./device.ts";
 import { pauseIn } from "./pause.ts";
-import { canReload, unreadable, versionIn } from "./versions.ts";
+import { canReload, sayProblem, versionIn } from "./versions.ts";
 
 const unit = 64;
 const start = { x: 80 * unit, y: 80 * unit };
@@ -361,14 +360,11 @@ restart.addEventListener("click", () => {
 
 let draw = () => {};
 
-let problem = "The browser does not let this page keep your work";
-
 try {
-  const kept = await openDevice();
+  const tab = await openTab({ url: "/canvas", id: "lab", report });
 
-  problem = "This page cannot start";
   draw = run(
-    await openCanvas("/canvas", kept, report, () => {
+    await openPage(tab, () => {
       requestAnimationFrame(() => {
         draw();
       });
@@ -376,7 +372,9 @@ try {
   );
   draw();
 } catch (error) {
+  const problem = sayProblem(Error.isError(error) ? error.name : "");
+
   console.error(error);
-  status.textContent = is(instance(KeptUnreadable), error) ? unreadable : problem;
+  status.textContent = problem;
   restart.hidden = false;
 }

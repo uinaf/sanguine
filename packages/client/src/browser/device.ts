@@ -1,5 +1,3 @@
-import type { Device, Kept } from "@sanguine.build/client";
-import type { ClosedTabs } from "@sanguine.build/client/page";
 import { decodeEdit, type Edit, encodeEdit } from "@sanguine.build/proto/v1";
 import {
   array,
@@ -19,7 +17,9 @@ import {
   variant,
 } from "valibot";
 
-import { answerMs, reloadMs } from "../budget.ts";
+import type { Device, Kept } from "../client.ts";
+import type { ClosedTabs } from "../page.ts";
+import { answerMs, reloadMs } from "./budget.ts";
 
 const Stored = object({
   clientId: string(),
@@ -51,8 +51,9 @@ function toBytes(edit: Edit): Uint8Array<ArrayBuffer> {
   return new Uint8Array(encoded.bytes);
 }
 
-/** The device keeps something that this version cannot read. Nobody has changed it. */
-export class KeptUnreadable extends Error {}
+class KeptUnreadable extends Error {
+  override readonly name = "KeptUnreadable";
+}
 
 function toEdit(bytes: Uint8Array): Edit {
   const decoded = decodeEdit(bytes);
@@ -153,8 +154,8 @@ const deviceOf = (store: IDBDatabase, name: string): Device => ({
 const namesIn = async (store: IDBDatabase): Promise<Array<string>> =>
   parse(array(string()), await answerOf(reading(store).getAllKeys()));
 
-async function claimName(): Promise<string> {
-  const last = sessionStorage.getItem("tab");
+async function claimName(key: string): Promise<string> {
+  const last = sessionStorage.getItem(key);
   const [navigation] = performance.getEntriesByType("navigation");
   const isAgain = is(object({ type: literal("reload") }), navigation);
 
@@ -168,17 +169,30 @@ async function claimName(): Promise<string> {
     throw new Error("this page cannot hold its record alone");
   }
 
-  sessionStorage.setItem("tab", name);
+  sessionStorage.setItem(key, name);
 
   return name;
 }
 
-/** A record does not name its canvas, so each canvas needs a database of its own. */
+class DeviceUnavailable extends Error {
+  override readonly name = "DeviceUnavailable";
+}
+
+async function openOwn(id: string): Promise<{ store: IDBDatabase; own: string }> {
+  const place = `sanguine ${id}`;
+
+  try {
+    return { store: await openStore(place), own: await claimName(place) };
+  } catch (cause) {
+    throw new DeviceUnavailable("the browser does not let this page keep its work", { cause });
+  }
+}
+
+/** A record does not name its canvas, so each canvas has a database of its own. */
 export async function openDevice(
-  database = "sanguine",
-): Promise<{ device: Device; closedTabs: ClosedTabs }> {
-  const store = await openStore(database);
-  const own = await claimName();
+  id: string,
+): Promise<{ readonly device: Device; readonly closedTabs: ClosedTabs }> {
+  const { store, own } = await openOwn(id);
 
   return {
     device: deviceOf(store, own),

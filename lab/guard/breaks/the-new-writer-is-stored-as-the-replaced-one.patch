@@ -1,18 +1,18 @@
 Break: An entry names the new writer as the replaced one
-Promise: same-canvas
+Promise: saved-stays-saved
 Rule: E13, SPEC 6
 Test: packages/core/test/writers.test.ts > who wrote what, as in the specification
 Expected: assertion 2, [1].changes[0]: "replaced 1 by 2", ], "writers": [ "bot 7/ann", "ann", ], }, { "at": 105, "changes": [ "replaced 2 by 2", "replaced null by 0", ], "writers": [ "bot 8/ann", "bot 7/ann", ], }, { "at": 105, "changes": … sha256:2a245a60b83ec293
 Got: "replaced 1 by 1", ], "writers": [ "bot 7/ann", ], }, { "at": 105, "changes": [ "replaced 2 by 1", "replaced null by 0", ], "writers": [ "bot 8/ann", ], }, { "at": 105, "changes": [ "replaced 3 by 1", … sha256:1fb28376a52c1330
 
---- a/blood/core/decide.blood
-+++ b/blood/core/decide.blood
-@@ -22,7 +22,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
-             let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
-             let old = replaced.value.to_schema()
-             let replaced_writer = match replaced.writer {
--                .Some(writer) => writers.place_of(writer)
-+                .Some(_) => writers.place_of(author)
-                 .None => 0
-             }
-             .FieldSet(schema.v1.FieldSet {
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -253,7 +253,7 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
+         old = std.mem.replace(mut object.fields[at].value, move value)
+         let known = std.mem.replace(mut object.fields[at].writer, by)
+         writer = .Some(known)
+-        place = writers.place_of(object.writers[known])
++        place = writers.place_of(author)
+     } else {
+         let field = WrittenField { name: name.clone(), value: move value, writer: by }
+         let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
