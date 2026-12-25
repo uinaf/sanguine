@@ -27,7 +27,7 @@ import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
 
 import { type Access, openAccess } from "./access.ts";
-import { goodbyeMs, pageMs } from "./budget.ts";
+import { goodbyeMs, mostUnreadBytes, pageMs } from "./budget.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
 import { Refusal } from "./refusal.ts";
@@ -110,7 +110,9 @@ function seat(rooms: Rooms, canvas: string, { name }: Person, connection: WebSoc
     if (isBinary) {
       receive(new Uint8Array(parse(instance(ArrayBuffer), message)));
     } else if (String(message) === quietQuestion) {
-      connection.send(quietAnswer);
+      if (connection.bufferedAmount <= mostUnreadBytes) {
+        connection.send(quietAnswer);
+      }
     } else {
       connection.close();
     }

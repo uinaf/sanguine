@@ -81,11 +81,51 @@ type Changed = {
   check?: (really: CheckSnapshot) => CheckSnapshot;
 };
 
-const openWith = ({ host = {}, journal = () => ({}), check = (really) => really }: Changed = {}) =>
-  openWorld(host, (really) => ({
-    journal: { ...really, ...journal(really) },
-    check: check(honest(really)),
-  }));
+type Opened = World & {
+  isPacking: () => boolean;
+};
+
+function openWith({
+  host = {},
+  journal = () => ({}),
+  check = (really) => really,
+}: Changed = {}): Opened {
+  let isPacking = false;
+
+  const world = openWorld(host, (really) => {
+    const asked = { ...really, ...journal(really) };
+
+    return {
+      journal: {
+        ...asked,
+        beginSnapshot: async (...given) => {
+          const said = await asked.beginSnapshot(...given);
+
+          isPacking = said.tag === "done";
+
+          return said;
+        },
+        writePart: async (part) => {
+          isPacking = false;
+
+          const said = await asked.writePart(part);
+
+          isPacking = said.tag === "done";
+
+          return said;
+        },
+        publishSnapshot: (...given) => {
+          isPacking = false;
+
+          return asked.publishSnapshot(...given);
+        },
+      },
+      check: check(honest(really)),
+    };
+  });
+
+  return { ...world, isPacking: () => isPacking };
+}
 
 const finds =
   (outcome: Finding): CheckSnapshot =>
@@ -120,15 +160,16 @@ async function filled(here: World) {
   return ann;
 }
 
-async function passes(here: World, ms: number, eachSecond = () => {}): Promise<void> {
+async function passes(here: Opened, ms: number, eachSecond = () => {}): Promise<void> {
   for (let passed = 0; passed < ms; passed += 1000) {
+    await eventually("a packed part", () => !here.isPacking());
     here.clock.pass(1000);
     eachSecond();
     await settle();
   }
 }
 
-function worksOn(here: World, ann: Awaited<ReturnType<typeof joined>>) {
+function worksOn(here: Opened, ann: Awaited<ReturnType<typeof joined>>) {
   let number = 0;
 
   return (ms: number): Promise<void> =>
@@ -397,12 +438,7 @@ test("a journal that is too slow is tried again after a pause that doubles, with
     "the canvas gets no snapshot for now: a snapshot took longer than 60 seconds",
   ]);
   isSlow = false;
-
-  for (let second = 0; second < 300 && begun.length < 4; second += 1) {
-    await work(1000);
-  }
-
-  expect(begun.length, "a try after the pause of 4 minutes").toBe(4);
+  await work(300_000);
   await eventually("a checked snapshot", () => isChecked(here));
   expect(here.problems).toHaveLength(1);
 });

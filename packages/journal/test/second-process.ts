@@ -22,9 +22,9 @@ import type { Answer, Batch, Claim } from "../src/journal.ts";
 import type { Step } from "../../testing/src/steps.ts";
 import type { Writer } from "../../testing/src/suite.ts";
 
-const Place = object({ position: number(), digest: instance(Uint8Array) });
+export const Place = object({ position: number(), digest: instance(Uint8Array) });
 
-const Answers = array(
+export const Answers = array(
   variant("tag", [
     object({ tag: literal("stored"), head: number() }),
     object({ tag: literal("fenced"), fence: number() }),
@@ -35,7 +35,7 @@ const Answers = array(
   ]),
 );
 
-const Claimed = object({
+export const Claimed = object({
   ...{ history: string(), fence: number(), head: number() },
   earlier: array(object({ history: string(), backTo: number() })),
 });
