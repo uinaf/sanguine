@@ -1,13 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { thisCheckout } from "./checkout.ts";
 import { CouldNotRun, exit } from "./exit.ts";
-import { type Tool, toolEnvironment, toolFolder, tools } from "./toolchain.ts";
+import { installedTool, type Tool, toolEnvironment, tools } from "./toolchain.ts";
 
 const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
@@ -136,15 +135,8 @@ export function endLike(ended: Ended): number {
   return exit.couldNotRun;
 }
 
-export function findProgram(root: string, tool: Tool, path: string): string {
-  const file = join(toolFolder(root, tool), path);
-
-  if (!existsSync(file)) {
-    throw new CouldNotRun(`${tool.name} is not installed. Run: pnpm run setup`);
-  }
-
-  return file;
-}
+export const findProgram = (root: string, tool: Tool, path: string): string =>
+  join(installedTool(root, tool), path);
 
 function linksCode(args: ReadonlyArray<string>): boolean {
   const [verb = ""] = args;

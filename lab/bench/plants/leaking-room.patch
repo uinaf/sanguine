@@ -1,15 +1,15 @@
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -123,6 +123,8 @@ type Refusal = { readonly to: Connection; readonly value: Answer; readonly free:
- 
- type Decision = { released: Released | undefined; isOwner: boolean };
+@@ -152,6 +152,8 @@ type Decision = {
+   positions: ReadonlyArray<number>;
+ };
  
 +const heard: Array<Uint8Array> = [];
 +
  const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
  
- const nothing: Decision = { released: undefined, isOwner: false };
-@@ -802,6 +804,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ const nothing: Decision = { released: undefined, isOwner: false, positions: [] };
+@@ -962,6 +964,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          (bytes) => {
            const message = decodeClientMessage(bytes);
  

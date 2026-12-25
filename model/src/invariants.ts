@@ -44,6 +44,7 @@ export const invariants = {
   shownResets: "the shown copy is the confirmed one unless a preview is in use",
   lastPreview: "an older preview leaves no trace",
   savedOnce: "an edit is saved at most once",
+  named: "a group names each of its edits in order, with the entry that it made",
   createdOnce: "an object id is created at most once",
   pageOrder: "a page out of turn is refused",
   deletable: "deleting one object is never refused for its size",
@@ -331,7 +332,7 @@ const checkEntries = (
     const { kind } = step.sent ?? {};
 
     if (kind?.case === "decide" && step.seen.output.fault === null) {
-      reader.checkSeen(open, kind.value.proposals, changedSince(before, decided));
+      reader.checkGroup(open, kind.value, refusedSince(before, decided));
     }
 
     if (!same(expected, got)) {
@@ -351,16 +352,13 @@ const checkEntries = (
   }
 };
 
-const changedSince =
+const refusedSince =
   (before: CopyView, decided: CopyView) =>
-  ({ edit: { clientId, number } }: Proposal): boolean => {
+  ({ edit: { clientId, number } }: Proposal): RefusalReason | null => {
     const outcome = outcomeIn(decided, clientId, number);
+    const isNew = outcomeIn(before, clientId, number) === undefined;
 
-    return (
-      outcome?.case === "refused" &&
-      outcome.value.reason === RefusalReason.changed &&
-      outcomeIn(before, clientId, number) === undefined
-    );
+    return isNew && outcome?.case === "refused" ? outcome.value.reason : null;
   };
 
 const isQuestion = ({ after }: Step): boolean => after !== undefined;
@@ -402,6 +400,12 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
       return broken(step, invariants.shownResets, expected, seen.shown);
     }
 
+    const unnamed = checkNames(step);
+
+    if (unnamed) {
+      return unnamed;
+    }
+
     const undeletable = checkDelete(decided, step);
 
     if (undeletable) {
@@ -418,6 +422,33 @@ const keepsFewRefusals = ({ clients }: CopyView): boolean =>
   clients.every(({ settled }) => settled.length > 0) &&
   clients.flatMap(({ settled }) => settled).filter(({ outcome }) => outcome.case !== "saved")
     .length <= 10_000;
+
+const checkNames = (step: Step): Failure | null => {
+  const { sent, seen } = step;
+  const { toStore } = seen.output;
+
+  if (sent?.kind?.case !== "decide" || !toStore) {
+    return null;
+  }
+
+  const makers = toStore.entries.map(({ kind }) =>
+    kind.case === "unknown" ? "" : JSON.stringify([kind.value.clientId, kind.value.number]),
+  );
+
+  const isNamed = new Set<string>();
+
+  const expected = sent.kind.value.proposals.map(({ edit: { clientId, number } }) => {
+    const key = JSON.stringify([clientId, number]);
+    const at = isNamed.has(key) ? -1 : makers.indexOf(key);
+    isNamed.add(key);
+
+    return { clientId, editNumber: number, position: at === -1 ? 0 : toStore.after + at + 1 };
+  });
+
+  return same(expected, toStore.decided)
+    ? null
+    : broken(step, invariants.named, expected, toStore.decided);
+};
 
 const checkDelete = (before: CopyView | null, { op, sent, seen }: Step): Failure | null => {
   if (!before || sent?.kind?.case !== "decide" || seen.output.fault !== null) {
@@ -588,26 +619,27 @@ const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArra
     {
       sender,
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: { ...edit, number, changes: [nowhere], run },
     },
     {
       sender: ann,
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: { ...edit, number: number + 1, request: end },
     },
     {
       sender: ann,
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: { ...edit, number: number + 2, request: undo },
     },
   ];
 };
 
 const answersTo = (core: Core, proposals: ReadonlyArray<Proposal>): Output["answers"] => {
-  const input = encodeInput({ case: "decide", value: { proposals, savedAt: usualTime } });
+  const input = encodeInput({
+    case: "decide",
+    value: { proposals, savedAt: usualTime, heldIds: [] },
+  });
+
   const { output } = send(core, input);
 
   if (!output.toStore) {
@@ -656,11 +688,8 @@ const asItWas: Change = { inputOf: ({ bytes }) => bytes, partOf: (output) => out
 
 const otherTime = (savedAt: number): number => (savedAt === lastNumber ? 1 : lastNumber);
 
-const withoutTimes = (entries: Entries | null): Entries | null =>
-  entries && {
-    ...entries,
-    entries: entries.entries.map((entry) => ({ ...entry, savedAt: usualTime })),
-  };
+const withoutTimes = ({ entries }: Entries): Entries["entries"] =>
+  entries.map((entry) => ({ ...entry, savedAt: usualTime }));
 
 const atAnotherTime: Change = {
   inputOf: ({ kind, bytes }) =>
@@ -672,8 +701,8 @@ const atAnotherTime: Change = {
       : bytes,
   partOf: (output) => ({
     ...output,
-    toStore: withoutTimes(output.toStore),
-    toSend: withoutTimes(output.toSend),
+    toStore: output.toStore && { ...output.toStore, entries: withoutTimes(output.toStore) },
+    toSend: output.toSend && { ...output.toSend, entries: withoutTimes(output.toSend) },
   }),
 };
 

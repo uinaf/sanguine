@@ -25,7 +25,6 @@ const by =
       ? { id: author.id, agent: { personId: author.agent.personId } }
       : { id: author.id },
     oldestOpenEdit: oldest,
-    seenCountsTo: 0,
     edit: {
       clientId,
       number,

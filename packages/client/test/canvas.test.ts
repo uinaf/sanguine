@@ -15,6 +15,7 @@ import { bytesOf, created, deleted, entry, fieldSet, object, set } from "../../c
 import { settle } from "../../room/test/harness.ts";
 import { defineAgent } from "../src/agent.ts";
 import type { Kept } from "../src/client.ts";
+import { patience } from "../src/budget.ts";
 import { openOn } from "../src/inside.ts";
 import {
   answer,
@@ -352,6 +353,19 @@ test("says that only a reload helps a page that is too old", async () => {
     why: "page_too_old",
     hasUnreadable: false,
   });
+});
+
+test("says that too many people are there, until it has a place", async () => {
+  const { canvas, line, clock } = await openPlan(newDevice(keptEdit("A", "open")));
+  const server = await line(0);
+
+  server.tell({ case: "reconnect", value: { reason: ReconnectReason.full } });
+  await sees(canvas.saveState, {
+    ...{ state: "on_this_device", waiting: 1, why: "too_many_people", hasUnreadable: false },
+  });
+  clock.pass(patience.longestPauseMs);
+  greet(await line(1));
+  await sees(() => canvas.saveState().why, null);
 });
 
 test("says that it pauses after an edit that stopped the server", async () => {

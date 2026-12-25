@@ -1276,8 +1276,13 @@
               "description": "Somebody else deleted the object."
             },
             {
+              "const": 3,
+              "title": "held",
+              "description": "Somebody held the object at that moment. The field stays for good."
+            },
+            {
               "type": "integer",
-              "minimum": 3,
+              "minimum": 4,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -1287,7 +1292,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "Who wrote what stays. 0 for a deleted object."
+          "description": "Who wrote what stays: the run itself for a held object, and 0 for a deleted one."
         },
         "unknown": {
           "type": "string",
@@ -1897,8 +1902,13 @@
               "description": "Somebody else has written a property of the edit after the agent read it. The client reads all objects of the edit again and makes a new edit with a new number."
             },
             {
+              "const": 18,
+              "title": "held",
+              "description": "Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it."
+            },
+            {
               "type": "integer",
-              "minimum": 18,
+              "minimum": 19,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -2117,6 +2127,28 @@
       ],
       "additionalProperties": false
     },
+    "Mark": {
+      "description": "Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{8}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
+          "description": "8 bytes."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
     "Ping": {
       "description": "An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored.",
       "type": "object",
@@ -2129,6 +2161,44 @@
         }
       },
       "required": [],
+      "additionalProperties": false
+    },
+    "Hold": {
+      "description": "Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet.",
+      "type": "object",
+      "properties": {
+        "grab": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "Each grab has a higher number than the one before it on this connection. The same number again renews the hold on the same objects."
+        },
+        "objectIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 100,
+          "description": "The server grants all or none. Empty when the grab is over. 1 to 64 bytes in UTF-8 in each item."
+        },
+        "over": {
+          "type": "boolean",
+          "description": "It releases everything that this grab holds."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "grab",
+        "objectIds",
+        "over"
+      ],
       "additionalProperties": false
     },
     "ClientMessage": {
@@ -2199,6 +2269,38 @@
                 },
                 "value": {
                   "$ref": "#/$defs/Ping"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "mark"
+                },
+                "value": {
+                  "$ref": "#/$defs/Mark"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "hold"
+                },
+                "value": {
+                  "$ref": "#/$defs/Hold"
                 }
               },
               "required": [
@@ -2303,6 +2405,74 @@
       ],
       "additionalProperties": false
     },
+    "DragsOver": {
+      "description": "Every drag that this page shows is over. The ones that go on come again with their next place.",
+      "type": "object",
+      "properties": {
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "EntryPart": {
+      "description": "A piece of one entry that is too large for one message. The pieces come in order, and no other entry comes between them. After a new connection the entry begins again.",
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Where this piece begins in the entry."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "The size of the whole entry."
+        },
+        "bytes": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "minLength": 4,
+          "maxLength": 10924,
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 10920
+            },
+            {
+              "type": "string",
+              "pattern": "=$"
+            }
+          ],
+          "description": "1 to 8192 bytes."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "position",
+        "offset",
+        "size",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
     "Reconnect": {
       "type": "object",
       "properties": {
@@ -2327,8 +2497,13 @@
               "description": "The server speaks an older protocol than the page."
             },
             {
+              "const": 5,
+              "title": "full",
+              "description": "The room has as many connections as it can take."
+            },
+            {
               "type": "integer",
-              "minimum": 5,
+              "minimum": 6,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -2343,6 +2518,33 @@
       },
       "required": [
         "reason"
+      ],
+      "additionalProperties": false
+    },
+    "HoldGranted": {
+      "type": "object",
+      "properties": {
+        "grab": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "lifeMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Counted from when the client asked, and not from when this arrives."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "grab",
+        "lifeMs"
       ],
       "additionalProperties": false
     },
@@ -2548,6 +2750,70 @@
                 },
                 "value": {
                   "$ref": "#/$defs/Later"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "part"
+                },
+                "value": {
+                  "$ref": "#/$defs/EntryPart"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "dragsOver"
+                },
+                "value": {
+                  "$ref": "#/$defs/DragsOver"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "mark"
+                },
+                "value": {
+                  "$ref": "#/$defs/Mark"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "holdGranted"
+                },
+                "value": {
+                  "$ref": "#/$defs/HoldGranted"
                 }
               },
               "required": [

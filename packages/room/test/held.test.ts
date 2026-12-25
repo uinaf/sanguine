@@ -1,4 +1,5 @@
 import { type Core, type Proposal, settledIn } from "@sanguine.build/core";
+import { RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import {
@@ -221,6 +222,51 @@ test("a held edit that comes again is tried again, and the operator hears of it 
   expect(storedIn(here), "in their order, each once").toEqual(["O1", "A1", "A2"]);
   expect(here.clock.sleeping(), "what still runs").toEqual([]);
   expect(here.problems).toHaveLength(1);
+});
+
+test("a later edit of a page never overtakes one that the core did not get", async () => {
+  const { here, server } = await brokenWorld("missing");
+  const ann = await joined(here, "A");
+  const bob = await joined(here, "B", { author: "bob" });
+
+  await together(
+    here,
+    () => bob.edit(writes("B1", "one", "bob")),
+    () => ann.edit(writes("A1", "Мы вместе")),
+    () => ann.edit(writes("A2", "later")),
+  );
+  await becomes(() => here.problems.length, 1);
+  server.damage = undefined;
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(writes("A1", "Мы вместе"));
+  again.edit(writes("A2", "later"));
+  await hears(again, "A1 saved");
+  await hears(again, "A2 saved");
+  expect(storedIn(here)).toEqual(["O1", "B1", "A1", "A2"]);
+});
+
+test("an edit that the core missed only once is saved in its place", async () => {
+  const { here, server } = await brokenWorld("missing");
+  const ann = await joined(here, "A");
+  const bob = await joined(here, "B", { author: "bob" });
+
+  await together(
+    here,
+    () => bob.edit(writes("B1", "one", "bob")),
+    () => bob.edit(writes("B2", "two", "bob")),
+    () => ann.edit(writes("A1", "Мы вместе")),
+    () => ann.edit(writes("A2", "later")),
+  );
+  here.answer(async (batch, really) => {
+    server.damage = undefined;
+
+    return really(batch);
+  });
+  await hears(ann, "A2 saved");
+  expect(storedIn(here)).toEqual(["O1", "B1", "B2", "A1", "A2"]);
+  expect(here.problems).toEqual([]);
 });
 
 test("a held edit that comes again does not split the group of the others", async () => {
@@ -508,6 +554,139 @@ test("nobody hears that an edit is saved when the log does not have it", async (
   ]);
 });
 
+async function denyingCore(client: string): Promise<Core> {
+  const core = await newCore();
+
+  return {
+    ...core,
+    step: (bytes) => {
+      const said = core.step(bytes);
+      const output = decodeCoreOutput(said);
+
+      if (!output.ok || output.value.kind.case !== "released") {
+        return said;
+      }
+
+      const { value } = output.value.kind;
+
+      const answers = value.answers.map((each) =>
+        each.clientId === client
+          ? {
+              ...each,
+              outcome: { case: "refused", value: { reason: RefusalReason.objectExists } } as const,
+            }
+          : each,
+      );
+
+      const wrong = encodeCoreOutput({ kind: { case: "released", value: { ...value, answers } } });
+
+      return wrong.ok ? wrong.bytes : new Uint8Array();
+    },
+  };
+}
+
+test.each([["alone"], ["in a group"]])(
+  "nobody hears that an edit is refused when it is stored: %s",
+  async (how) => {
+    const here = openWorld({ openCore: () => denyingCore("A") });
+    const owner = await joined(here, "O", { author: "owner" });
+
+    owner.edit(card);
+    await hears(owner, "O1 saved");
+
+    const ann = await joined(here, "A");
+    const bob = await joined(here, "B", { author: "bob" });
+
+    if (how === "alone") {
+      ann.edit(writes("A1", "one"));
+    } else {
+      await together(
+        here,
+        () => bob.edit(writes("B1", "one", "bob")),
+        () => ann.edit(writes("A1", "two")),
+        () => bob.edit(writes("B2", "three", "bob")),
+      );
+      await hears(bob, "B2 saved");
+    }
+
+    await hears(ann, "A1 saved");
+    expect(answersOf(ann)).toEqual(["A1 saved"]);
+    expect(storedIn(here).filter((name) => name === "A1")).toEqual(["A1"]);
+  },
+);
+
+test("an edit that is stored and called refused frees its place", async () => {
+  const here = openWorld({ openCore: () => denyingCore("A") });
+  const ann = await joined(here, "A");
+  const ids = Array.from({ length: 7 }, (_, at) => `c${at}`);
+  const large = ids.map((id) => set(id, "x", "x".repeat(60_000)));
+
+  ann.edit(
+    edit(
+      "A1/x",
+      "ann",
+      ids.map((id) => create(id)),
+    ),
+  );
+  await hears(ann, "A1 saved");
+
+  for (let number = 2; number <= 45; number += 1) {
+    ann.edit(edit(`A${number}/x`, "ann", large));
+    await hears(ann, `A${number} saved`);
+    here.clock.pass(60_000);
+  }
+});
+
+test("a refused edit and a repeated one stay in the commit of their group", async () => {
+  const { here } = await brokenWorld(undefined);
+  const ann = await joined(here, "A");
+  const bob = await joined(here, "B", { author: "bob" });
+
+  ann.edit(writes("A1", "one"));
+  await hears(ann, "A1 saved");
+
+  const again = await joined(here, "A", { position: 2 });
+
+  await together(
+    here,
+    () => bob.edit(writes("B1", "one", "bob")),
+    () => again.edit(writes("A1", "one")),
+    () => again.edit(edit("A2/x", "ann", [create("card")])),
+    () => again.edit(writes("A3", "three")),
+    () => bob.edit(writes("B2", "two", "bob")),
+  );
+  await hears(bob, "B2 saved");
+  expect(answersOf(again)).toEqual(["A2 refused objectExists", "A1 saved", "A3 saved"]);
+  expect(here.batches.map(({ entries }) => entries.length)).toEqual([1, 1, 1, 2]);
+  expect(here.problems).toEqual([]);
+});
+
+test("an undo that was done before stays in the commit of its group", async () => {
+  const { here } = await brokenWorld(undefined);
+  const ann = await joined(here, "A");
+  const bob = await joined(here, "B", { author: "bob" });
+  const bot = await joined(here, "C", { author: "bot for ann" });
+
+  bot.edit(asks("C1/x", "bot for ann", startRun("one")));
+  await hears(bot, "C1 saved");
+  bot.edit(edit("C2/x", "bot 2/ann", [set("card", "x", 1)]));
+  await hears(bot, "C2 saved");
+  ann.edit(asks("A1/x", "ann", undoRun(2)));
+  await hears(ann, "A1 saved");
+
+  await together(
+    here,
+    () => bob.edit(writes("B1", "one", "bob")),
+    () => ann.edit(asks("A2/x", "ann", undoRun(2))),
+    () => bob.edit(writes("B2", "two", "bob")),
+    () => bob.edit(writes("B3", "three", "bob")),
+  );
+  await hears(bob, "B3 saved");
+  expect(answersOf(ann)).toEqual(["A1 saved", "A2 undone"]);
+  expect(here.batches.slice(-2).map(({ entries }) => entries.length)).toEqual([1, 2]);
+  expect(here.problems).toEqual([]);
+});
+
 test("the operator hears of a held edit once, also when the room opens again", async () => {
   const { here } = await brokenWorld("another text");
   const ann = await holdsFor(here, "A", "ann");
@@ -548,7 +727,7 @@ test.each(["missing", "doubled", "swapped"] as const)(
     await hears(cy, "C1 refused objectMissing");
     expect(answersOf(bob)).toEqual(["B1 saved", "B2 saved"]);
     expect(answersOf(cy)).toHaveLength(1);
-    expect(answersOf(ann)).toEqual(damage === "missing" ? [] : ["A1 saved"]);
+    expect(answersOf(ann)).toEqual(damage === "swapped" ? ["A1 saved"] : []);
     expect(new Set(storedIn(here)).size, "each once").toBe(storedIn(here).length);
   },
 );

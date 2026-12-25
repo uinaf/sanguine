@@ -13,15 +13,15 @@ message Proposal {
   sanguine.v1.Sender sender = 1 [(sanguine.limits.field) = {required: true}];
   uint64 oldest_open_edit = 2 [(sanguine.limits.field) = {min: 1}];
   sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
-  // The highest position that counts, because of a restore. Every seen_up_to of the edit above it counts
-  // as 0. If this is 0, all of them count as 0, and an agent can write only what needs no seen position.
-  uint64 seen_counts_to = 4;
 }
 
 message Decide {
   repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 256}];
   // For every entry of this group. The core copies it and never looks at it.
   uint64 saved_at = 2 [(sanguine.limits.field) = {min: 1}];
+  // Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The
+  // core takes them as they are.
+  repeated string held_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 10000}];
 }
 
 message Stored {
@@ -103,9 +103,9 @@ message ComparePart {
 // The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
 // is refused alone, and the encoded entries and parts.
 //
-// Its items are the proposals and everything that counts for the edits in them, or the entries to
-// load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
-// this.
+// Its items are the proposals, everything that counts for the edits in them and the held ids, or the
+// entries to load. Any edit fits alone, also with every held id. The host splits a group with more
+// items and never refuses an edit for this.
 //
 // Reading an input takes at most three times its bytes and 1.9 KiB for each item, so any input
 // takes less than 284 MiB. That does not count what the core reads from the entries of a load.
@@ -153,11 +153,22 @@ enum Fault {
 // The core did what the input asked and has nothing to say, also after a Decide without proposals.
 message Done {}
 
+// Whether an edit of the group has a new entry. This is no answer: the answers wait for Stored.
+message Decided {
+  string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 edit_number = 2 [(sanguine.limits.field) = {min: 1}];
+  // The position of its new entry. 0 when it has none: it was refused, forgotten, undone or saved before.
+  uint64 position = 3;
+}
+
 // Entries to store in one commit. The answers wait for Stored.
 message Batch {
   uint64 expected_head = 1;
   // Each item is an encoded Entry.
   repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4194304, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
+  // One for each proposal of the Decide, in its order, so that the host sees a missing edit before it
+  // stores anything.
+  repeated Decided decided = 3 [(sanguine.limits.field) = {max_count: 256}];
 }
 
 // Always has at least one answer.

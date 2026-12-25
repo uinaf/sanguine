@@ -5,14 +5,14 @@ Test: lab/test/browser.test.ts > a move in one tab appears in the other
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -286,7 +286,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -444,7 +444,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        }
      }
  
--    sendEntries(connection, sent, log.length);
-+    if (mine.length > 0) {
-+      sendEntries(connection, sent, log.length);
+-    reader?.more();
++    if (answers.some((_, index) => isMine(index))) {
++      reader?.more();
 +    }
  
-     for (const value of mine.filter(isSaved)) {
-       send(connection, { case: "answer", value });
+     for (const [index, value] of answers.entries()) {
+       if (isSaved(value) && isMine(index)) {

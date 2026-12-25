@@ -138,10 +138,9 @@ export const limited: ReadonlyArray<Limited> = [
     kind: {
       case: "decide",
       value: {
-        proposals: [
-          { sender: author, oldestOpenEdit: 1, seenCountsTo: 0, edit: { ...edit, unknown } },
-        ],
+        proposals: [{ sender: author, oldestOpenEdit: 1, edit: { ...edit, unknown } }],
         savedAt: 1,
+        heldIds: [],
       },
     },
   })),
@@ -263,7 +262,7 @@ export const largeItems: ReadonlyArray<LargeItem> = [
     limit: 4_194_304,
     tooLong: "too_long",
     value: (item): CoreOutput => ({
-      kind: { case: "toStore", value: { expectedHead: 0, entries: [item] } },
+      kind: { case: "toStore", value: { expectedHead: 0, entries: [item], decided: [] } },
     }),
   },
   {

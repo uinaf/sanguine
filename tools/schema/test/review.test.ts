@@ -42,7 +42,6 @@ const create = (id: string): Change => ({
 const proposal = (number: number, changes: ReadonlyArray<Change>): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
   edit: { clientId: "c1", number, digest, changes, run: 0, countsIn: "" },
 });
 
@@ -176,7 +175,10 @@ test("the writer stops before its buffer passes the limit", () => {
     assert.deepEqual(
       refusalOf(
         encodeCoreInput({
-          kind: { case: "decide", value: { proposals: [proposal(1, changes)], savedAt: 1 } },
+          kind: {
+            case: "decide",
+            value: { proposals: [proposal(1, changes)], savedAt: 1, heldIds: [] },
+          },
         }),
       ),
       { reason: "too_long", field: "Proposal.edit" },
@@ -218,6 +220,7 @@ const batch = (entries: () => ReadonlyArray<Uint8Array>): CoreOutput => ({
       get entries() {
         return entries();
       },
+      decided: [],
     },
   },
 });

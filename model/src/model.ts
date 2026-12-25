@@ -27,6 +27,7 @@ import {
 import type {
   Answer,
   Author,
+  Change,
   CoreInput,
   CoreOutputKind,
   Edit,
@@ -36,7 +37,7 @@ import type {
   ReadChanges,
   SettledNumber,
 } from "./messages.ts";
-import type { Core } from "./core.ts";
+import type { Core, ToStore } from "./core.ts";
 import {
   applyUndo,
   authorOf,
@@ -236,8 +237,12 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
         return fault(Fault.batchOpen);
       }
 
-      const { proposals } = input.value;
-      const { copy, answers, saved } = decideAll(decided, proposals);
+      const { proposals, heldIds } = input.value;
+
+      const { copy, answers, saved, names } = decideAll(decided, proposals, {
+        held: new Set(heldIds),
+      });
+
       const entries = saved.map((one) => encoded(one, input.value.savedAt));
 
       if (entries.length === 0) {
@@ -252,7 +257,10 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
           shown: confirmed,
           open: { proposals, answers, entries },
         },
-        output: { case: "toStore", value: { expectedHead: confirmed.head, entries } },
+        output: {
+          case: "toStore",
+          value: { expectedHead: confirmed.head, entries, decided: names },
+        },
       };
     }
 
@@ -338,24 +346,29 @@ const dropRefusal = (reason: DropReason): RefusalReason | "unreadable" | null =>
 interface How {
   readonly refuseNew?: RefusalReason;
   readonly isGuess?: boolean;
+  readonly held?: ReadonlySet<string>;
 }
 
 const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = {}) => {
   let copy = before;
   const answers: Array<Answer> = [];
   const saved: Array<NewEntry> = [];
+  const names: Array<ToStore["decided"][number]> = [];
 
   for (const proposal of proposals) {
     const decided = decideEdit(copy, proposal, how);
     copy = decided.copy;
     answers.push(decided.answer);
 
+    const { clientId, number: editNumber } = proposal.edit;
+    names.push({ clientId, editNumber, position: decided.entry ? copy.head : 0 });
+
     if (decided.entry) {
       saved.push(decided.entry);
     }
   }
 
-  return { copy, answers, saved };
+  return { copy, answers, saved, names };
 };
 
 const encoded = ({ writers, kind }: NewEntry, savedAt: number): Uint8Array =>
@@ -368,6 +381,8 @@ const knownAnswer = (confirmed: Copy, proposal: Proposal): ReadonlyArray<Answer>
   return number < floor || settled.has(number) ? [decideEdit(confirmed, proposal).answer] : [];
 };
 
+const nobodyHolds: ReadonlySet<string> = new Set();
+
 /** An entry without its time, because no answer depends on that. */
 export type NewEntry = Pick<Entry, "writers" | "kind">;
 
@@ -379,8 +394,8 @@ export interface Decided {
 
 export const decideEdit = (
   before: Copy,
-  { sender, oldestOpenEdit, seenCountsTo, edit }: Proposal,
-  { refuseNew, isGuess = false }: How = {},
+  { sender, oldestOpenEdit, edit }: Proposal,
+  { refuseNew, isGuess = false, held = nobodyHolds }: How = {},
 ): Decided => {
   const { clientId, number, digest, changes, request } = edit;
 
@@ -449,17 +464,23 @@ export const decideEdit = (
     return refuse(RefusalReason.canvasFull);
   }
 
-  const hasMissed = changes.some((change) => {
-    const seen = change.seenUpTo > seenCountsTo ? 0 : change.seenUpTo;
+  if (sender.agent && changes.some((change) => isHeld(before.document, change, held))) {
+    return refuse(RefusalReason.held);
+  }
 
-    return isUnseen(before.document, change, { by: author, seen, head: before.head });
-  });
+  const hasMissed = changes.some((change) =>
+    isUnseen(before.document, change, {
+      by: author,
+      seen: change.seenUpTo,
+      head: before.head,
+    }),
+  );
 
   if (sender.agent && hasMissed) {
     return refuse(RefusalReason.changed);
   }
 
-  const result = apply(before, edit, { author, position, oldestOpenEdit: floor });
+  const result = apply(before, edit, { author, position, oldestOpenEdit: floor, held });
 
   if (result.tag === "refused") {
     return refuse(result.reason);
@@ -479,6 +500,11 @@ export const decideEdit = (
 
   return { ...saved, copy: withFloor(saved.copy, clientId, floor), entry: result.entry };
 };
+
+const isHeld = ({ objects }: Document, { kind }: Change, held: ReadonlySet<string>): boolean =>
+  (kind.case === "setField" || kind.case === "delete") &&
+  held.has(kind.value.objectId) &&
+  objects.has(kind.value.objectId);
 
 const isImpossible = ({ agent }: Proposal["sender"], { changes, run, request }: Edit): boolean => {
   if (!request) {
@@ -502,12 +528,13 @@ interface Saving {
   readonly author: Author;
   readonly position: number;
   readonly oldestOpenEdit: number;
+  readonly held: ReadonlySet<string>;
 }
 
 const apply = (
   { document, runs }: Copy,
   { clientId, number, digest, changes, request }: Edit,
-  { author, position, oldestOpenEdit }: Saving,
+  { author, position, oldestOpenEdit, held }: Saving,
 ): Applied => {
   const about = { clientId, number, digest, oldestOpenEdit };
 
@@ -558,7 +585,7 @@ const apply = (
 
     case "undoRun": {
       const { run } = request.kind.value;
-      const result = undoRun(document, runs.get(run), author, position);
+      const result = undoRun(document, runs.get(run), author, { position, held });
 
       if (result.tag === "refused") {
         return result;

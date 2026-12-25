@@ -6,7 +6,6 @@ import { expect, test } from "vite-plus/test";
 import type { Field } from "../../../tools/schema/src/model.ts";
 import { readProtocols } from "../../../tools/schema/src/protocol.ts";
 import {
-  type ClientRecord,
   encodeCoreOutput,
   maxItems,
   type Proposal,
@@ -154,6 +153,34 @@ function inGroups(proposals: ReadonlyArray<Proposal>, send: (group: Array<Propos
   }
 }
 
+function savedBy(clientId: string, number: number, position: number): Uint8Array {
+  const { kind, ...rest } = entry("A1/x", "ann", [
+    position === 1
+      ? created("card", { x: position })
+      : fieldSet("card", "x", position, position - 1, "ann"),
+  ]);
+
+  if (kind.case !== "edit") {
+    throw new Error("the test made no edit");
+  }
+
+  return bytesOf({ ...rest, kind: { ...kind, value: { ...kind.value, clientId, number } } });
+}
+
+const cardAfter = (count: number): Whole => ({
+  head: count,
+  objects: [object("card", { x: [count, "ann"] })],
+  ...{ deletedIds: [], clients: [], more: false },
+});
+
+const entriesInOneLoad = mostOf("Entries", "entries");
+
+function loadUpTo(core: Core, log: ReadonlyArray<Uint8Array>, from: number, to: number): void {
+  for (let at = from; at < to; at += entriesInOneLoad) {
+    ask(core, load(at, ...log.slice(at, Math.min(at + entriesInOneLoad, to))));
+  }
+}
+
 const deletedInOneEdit = 1000;
 
 test("deleted ids of 64 bytes, as many as fit in one page and 1 more", async () => {
@@ -205,34 +232,23 @@ test("deleted ids of 64 bytes, as many as fit in one page and 1 more", async () 
   }
 });
 
-test("clients with an id of 64 bytes and 1 refusal, as many as fit in one page and 1 more", async () => {
+test("clients with an id of 64 bytes and 1 saved edit, as many as fit in one page and 1 more", async () => {
   const core = await newCore();
   const length = longestOf("ClientRecord", "client_id");
 
-  const recordsOf = (count: number): Array<ClientRecord> =>
-    numbers(0, count).map((at) => ({
-      clientId: wide(length, at),
-      floor: 1,
-      settled: [refusedAt(lastNumber)],
-    }));
-
   const make = (count: number): Whole => ({
-    head: 0,
-    objects: [],
-    deletedIds: [],
-    clients: recordsOf(count),
-    more: false,
+    ...cardAfter(count),
+    clients: numbers(1, count).map((at) => ({
+      ...{ clientId: wide(length, at), floor: 1, settled: [savedAt(lastNumber, at)] },
+    })),
   });
 
   const most = mostOfThisSizeInOnePage(make);
-  const records = recordsOf(most + 1);
+  const log = numbers(1, most + 1).map((at) => savedBy(wide(length, at), lastNumber, at));
   let done = 0;
 
   for (const count of [most - 1, most, most + 1]) {
-    inGroups(
-      records.slice(done, count).map(({ clientId }) => editOf(clientId, lastNumber)),
-      (group) => ask(core, decide(...group)),
-    );
+    loadUpTo(core, log, done, count);
     done = count;
 
     expect(unfit(core), `pages above the limit with ${count} clients`).toEqual([]);
@@ -243,6 +259,22 @@ test("clients with an id of 64 bytes and 1 refusal, as many as fit in one page a
     expect(whole).toEqual(make(count));
     expect(fitsOnePage(whole)).toBe(count <= most);
   }
+});
+
+test("the newest 10,000 refusals stay, and a client goes with its last one", async () => {
+  const core = await newCore();
+  const ids = numbers(0, 10_300).map((at) => wide(5, at));
+
+  inGroups(
+    ids.map((id) => editOf(id, 1)),
+    (group) => ask(core, decide(...group)),
+  );
+
+  const { clients } = view(core, "confirmed").whole;
+
+  expect(clients).toEqual(
+    ids.slice(300).map((clientId) => ({ clientId, floor: 1, settled: [refusedAt(1)] })),
+  );
 });
 
 function countNumbers(
@@ -270,37 +302,32 @@ function countNumbers(
   return { ended: false, counts };
 }
 
-test("a client in front of another one, with as many refusals as fit in one page and 1 more", async () => {
+test("a client in front of another one, with as many saved edits as fit in one page and 1 more", async () => {
   const core = await newCore();
   const first = 2 ** 21;
 
-  const recordsOf = (count: number): Array<ClientRecord> => [
-    { clientId: "A", floor: 1, settled: numbers(first, count).map((number) => refusedAt(number)) },
-    { clientId: "B", floor: 1, settled: numbers(first, 3).map((number) => refusedAt(number)) },
-  ];
-
   const make = (count: number): Whole => ({
-    head: 0,
-    objects: [],
-    deletedIds: [],
-    clients: recordsOf(count),
-    more: false,
+    ...cardAfter(count + 3),
+    clients: [
+      {
+        ...{ clientId: "A", floor: 1 },
+        settled: numbers(0, count).map((at) => savedAt(first + at, at + 4)),
+      },
+      { clientId: "B", floor: 1, settled: numbers(0, 3).map((at) => savedAt(first + at, at + 1)) },
+    ],
   });
 
   const most = mostOfThisSizeInOnePage(make);
 
-  const settle = (clientId: string, from: number, count: number): void => {
-    inGroups(
-      numbers(from, count).map((number) => editOf(clientId, number)),
-      (group) => ask(core, decide(...group)),
-    );
-  };
+  const log = numbers(1, most + 4).map((at) =>
+    at <= 3 ? savedBy("B", first + at - 1, at) : savedBy("A", first + at - 4, at),
+  );
 
-  settle("B", first, 3);
-  settle("A", first, most - 2);
+  let done = 0;
 
   for (const count of [most - 1, most, most + 1]) {
-    settle("A", first + count - 1, 1);
+    loadUpTo(core, log, done, count + 3);
+    done = count + 3;
 
     expect(countNumbers(core, 5)).toEqual({ ended: true, counts: { A: count, B: 3 } });
 
@@ -311,42 +338,29 @@ test("a client in front of another one, with as many refusals as fit in one page
   }
 });
 
-const entriesInOneLoad = mostOf("Entries", "entries");
-
 test("a client with as many saved edits as fit in one page, and 1 more", async () => {
   const core = await newCore();
   const first = 2 ** 49;
 
   const make = (count: number): Whole => ({
-    head: count,
-    objects: [object("card", { x: [count, "ann"] })],
-    deletedIds: [],
+    ...cardAfter(count),
     clients: [
       {
-        clientId: "A",
-        floor: 1,
+        ...{ clientId: "A", floor: 1 },
         settled: numbers(1, count).map((at) => savedAt(first + at, at)),
       },
     ],
-    more: false,
   });
 
   const most = mostOfThisSizeInOnePage(make);
 
-  const log = numbers(1, most + 1).map((at) =>
-    bytesOf(
-      entry(`A${first + at}/x`, "ann", [
-        at === 1 ? created("card", { x: at }) : fieldSet("card", "x", at, at - 1, "ann"),
-      ]),
-    ),
-  );
+  const log = numbers(1, most + 1).map((at) => savedBy("A", first + at, at));
 
   let done = 0;
 
   for (const count of [most - 1, most, most + 1]) {
-    for (; done < count; done = Math.min(done + entriesInOneLoad, count)) {
-      ask(core, load(done, ...log.slice(done, Math.min(done + entriesInOneLoad, count))));
-    }
+    loadUpTo(core, log, done, count);
+    done = count;
 
     expect(unfit(core), `pages above the limit with ${count} saved edits`).toEqual([]);
 

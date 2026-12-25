@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-// Protocol 4. It can change until the first release. Until then holds, passes, shared text and signed
+// Protocol 4. It can change until the first release. Until then passes, shared text and signed
 // positions are added to it. An undo of 10,000 changes gets limits of its own. The limits of Edit and
 // Entry promise nothing about it.
 package sanguine.v1;
@@ -269,13 +269,15 @@ enum KeptReason {
   KEPT_REASON_CHANGED = 1;
   // Somebody else deleted the object.
   KEPT_REASON_DELETED = 2;
+  // Somebody held the object at that moment. The field stays for good.
+  KEPT_REASON_HELD = 3;
 }
 
 message Kept {
   // Empty for the whole object.
   string field = 1 [(sanguine.limits.field) = {max_bytes: 64}];
   KeptReason reason = 2 [(sanguine.limits.field) = {min: 1}];
-  // Who wrote what stays. 0 for a deleted object.
+  // Who wrote what stays: the run itself for a held object, and 0 for a deleted one.
   uint32 writer = 3;
 }
 
@@ -429,6 +431,9 @@ enum RefusalReason {
   // Somebody else has written a property of the edit after the agent read it. The client reads all
   // objects of the edit again and makes a new edit with a new number.
   REFUSAL_REASON_CHANGED = 17;
+  // Somebody holds an object of the edit. The client waits, reads all objects of the edit again and
+  // makes a new edit with a new number. Only an agent gets it.
+  REFUSAL_REASON_HELD = 18;
 }
 
 message Refused {
@@ -471,10 +476,29 @@ message DragPreview {
   repeated Field fields = 2 [(sanguine.limits.field) = {max_count: 1015}];
 }
 
+// Eight random bytes that the server puts into the stream of one connection. The page sends them back
+// when it has read everything before them. So nobody can confirm what did not come. Each connection
+// gets bytes of its own.
+message Mark {
+  bytes bytes = 1 [(sanguine.limits.field) = {min_bytes: 8, max_bytes: 8}];
+}
+
 // An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when
 // nothing follows the packet, so the client sends this after it. The server answers with Pong as soon
 // as it reads this, and does not wait for an edit that is still being stored.
 message Ping {}
+
+// Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says
+// that a hold is refused: without an answer it is not granted yet.
+message Hold {
+  // Each grab has a higher number than the one before it on this connection. The same number again
+  // renews the hold on the same objects.
+  uint64 grab = 1 [(sanguine.limits.field) = {min: 1}];
+  // The server grants all or none. Empty when the grab is over.
+  repeated string object_ids = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 100}];
+  // It releases everything that this grab holds.
+  bool over = 3;
+}
 
 message ClientMessage {
   option (sanguine.limits.message) = {root: true, max_bytes: 1052672, max_depth: 10};
@@ -485,6 +509,8 @@ message ClientMessage {
     Edit edit = 3;
     DragPreview drag = 4;
     Ping ping = 5;
+    Mark mark = 6;
+    Hold hold = 7;
   }
 }
 
@@ -502,6 +528,20 @@ message PeerDrag {
   DragPreview drag = 3 [(sanguine.limits.field) = {required: true}];
 }
 
+// Every drag that this page shows is over. The ones that go on come again with their next place.
+message DragsOver {}
+
+// A piece of one entry that is too large for one message. The pieces come in order, and no other entry
+// comes between them. After a new connection the entry begins again.
+message EntryPart {
+  uint64 position = 1 [(sanguine.limits.field) = {min: 1}];
+  // Where this piece begins in the entry.
+  uint32 offset = 2;
+  // The size of the whole entry.
+  uint32 size = 3 [(sanguine.limits.field) = {min: 1}];
+  bytes bytes = 4 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8192}];
+}
+
 enum ReconnectReason {
   RECONNECT_REASON_UNSPECIFIED = 0;
   RECONNECT_REASON_STEPPED_DOWN = 1;
@@ -510,10 +550,18 @@ enum ReconnectReason {
   RECONNECT_REASON_PAGE_TOO_OLD = 3;
   // The server speaks an older protocol than the page.
   RECONNECT_REASON_SERVER_TOO_OLD = 4;
+  // The room has as many connections as it can take.
+  RECONNECT_REASON_FULL = 5;
 }
 
 message Reconnect {
   ReconnectReason reason = 1 [(sanguine.limits.field) = {min: 1}];
+}
+
+message HoldGranted {
+  uint64 grab = 1 [(sanguine.limits.field) = {min: 1}];
+  // Counted from when the client asked, and not from when this arrives.
+  uint32 life_ms = 2 [(sanguine.limits.field) = {min: 1}];
 }
 
 // The answer to Ping. It says nothing about any edit.
@@ -550,5 +598,9 @@ message ServerMessage {
     Compressed compressed = 6;
     Pong pong = 7;
     Later later = 8;
+    EntryPart part = 9;
+    DragsOver drags_over = 10;
+    Mark mark = 11;
+    HoldGranted hold_granted = 12;
   }
 }

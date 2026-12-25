@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, glob, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -7,7 +7,7 @@ import { build, createServer } from "vite";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
 import { root } from "../../built.ts";
-import { toolFolder, tools } from "../../toolchain.ts";
+import { installedTool, tools } from "../../toolchain.ts";
 import { packAll, type Packed } from "../src/pack.ts";
 import { openRegistry, type Registry } from "../src/registry.ts";
 import { type Ended, run } from "../src/run.ts";
@@ -17,8 +17,8 @@ import { readTitle, serveFolder } from "./page.ts";
 const why =
   "Take out what no user needs. Change this list only for something that we promise to users";
 
-const oldNode = toolFolder(root, tools.oldNode);
-const bun = join(toolFolder(root, tools.bun), "bin/bun");
+const oldNode = installedTool(root, tools.oldNode);
+const bun = join(installedTool(root, tools.bun), "bin/bun");
 let folder = "";
 let packed: Array<Packed> = [];
 let registry: Registry = { url: "", close: () => {} };
@@ -142,6 +142,7 @@ const lists = [
       "./v1": { types: "./gen/v1.d.ts", default: "./gen/v1.js" },
       "./v1/json": { types: "./gen/v1.json.d.ts", default: "./gen/v1.json.js" },
       "./v1/open": { types: "./ts/open-v1.d.ts", default: "./ts/open-v1.js" },
+      "./v1/pack": { types: "./ts/pack-v1.d.ts", default: "./ts/pack-v1.js" },
       "./v1/parts": { types: "./gen/v1.parts.d.ts", default: "./gen/v1.parts.js" },
       "./v1/schema.json": "./gen/v1.schema.json",
     },
@@ -155,7 +156,9 @@ const lists = [
       "gen/v1.schema.json",
       "limits.proto",
       "package.json",
-      ...["budget", "inflate", "json", "open-v1", "wire"].flatMap((name) => module(`ts/${name}`)),
+      ...["budget", "inflate", "json", "open-v1", "pack-v1", "wire"].flatMap((name) =>
+        module(`ts/${name}`),
+      ),
       "v1/sanguine.proto",
     ],
   },
@@ -188,6 +191,7 @@ const lists = [
       ".": { types: "./src/core.d.ts", default: "./src/core.js" },
       "./core.wasm": "./core.wasm",
       "./define": { types: "./src/define/define.d.ts", default: "./src/define/define.js" },
+      "./inside": { types: "./src/inside.d.ts", default: "./src/inside.js" },
       "./url": { types: "./src/url.d.ts", default: "./src/url.js" },
     },
     files: [
@@ -200,7 +204,7 @@ const lists = [
       ...["canvas", "change", "define", "field", "node", "translate"].flatMap((name) =>
         module(`src/define/${name}`),
       ),
-      ...module("src/entries"),
+      ...["entries", "format", "inside", "messages"].flatMap((name) => module(`src/${name}`)),
       ...module("src/url"),
       ...module("src/version"),
     ],
@@ -310,6 +314,55 @@ test("npm installs all packages in an empty folder, an edit is still there after
   expect(installed).toMatchObject({ code: 0, problems: "" });
   expect(await startTwice(project, node, ["--no-warnings", "app.ts"])).toEqual(bothStarts);
   expect(await startServer(project, node, ["--no-warnings"])).toEqual(answersOnlyItsPage);
+});
+
+async function findEffect(project: string): Promise<Array<string>> {
+  const modules = join(project, "node_modules");
+  const found: Array<string> = [];
+
+  for await (const path of glob("**/{package.json,*.js,*.ts}", { cwd: modules })) {
+    const isOurs = path.startsWith("@sanguine.build/") && !path.includes("/node_modules/");
+
+    if (/(?:^|node_modules\/)(?:effect|@effect\/[^/]+)\/package\.json$/u.test(path)) {
+      found.push(path);
+    } else if (
+      isOurs &&
+      /["'](?:effect|@effect)["'/]/u.test(await readFile(join(modules, path), "utf8"))
+    ) {
+      found.push(path);
+    }
+  }
+
+  return found.toSorted();
+}
+
+async function installAndFindEffect(name: string, wanted: Array<string>): Promise<Array<string>> {
+  const project = await newProject(name);
+  const { code, problems } = await runNpm(project, "install", "--no-audit", "--no-fund", ...wanted);
+
+  expect(code, problems).toBe(0);
+
+  return findEffect(project);
+}
+
+test("only an app that asks for our Effect packages gets Effect", async () => {
+  const withEffect = ["@sanguine.build/effect", "@sanguine.build/proto-effect"];
+  const others = names().filter((name) => !withEffect.includes(name));
+
+  const [none, ...both] = await Promise.all([
+    installAndFindEffect("without-effect", others),
+    ...withEffect.map(async (name) => ({
+      name,
+      found: await installAndFindEffect(basename(name), [name]),
+    })),
+  ]);
+
+  expect(none).toEqual([]);
+
+  for (const { name, found } of both) {
+    expect(found).toContain("effect/package.json");
+    expect(found).toContain(`${name}/package.json`);
+  }
 });
 
 test("Bun installs all packages in an empty folder, an edit is still there after a new start, and the server starts", async () => {
@@ -576,6 +629,13 @@ test("only its own entry loads what only a browser or only a server has", async 
       "./server": ["@sanguine.build/server/inside", "src/server.js"],
     },
   );
+
+  const ofServer = await findLoaded("@sanguine.build/server", /^(?:ws|node:http|node:sqlite)$/u);
+
+  expect(ofServer).toEqual({
+    ".": ["node:http", "node:sqlite", "ws"],
+    "./inside": ["node:http", "node:sqlite", "ws"],
+  });
 });
 
 const compile = (project: string) => run(join(root, "node_modules/.bin/tsc"), ["-p", "."], project);

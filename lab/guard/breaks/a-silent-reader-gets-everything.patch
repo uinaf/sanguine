@@ -1,0 +1,16 @@
+Break: The room sends a reader all entries, also when it confirms nothing
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > a reader that reads nothing gets one window and no more, and the others go on
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -95,7 +95,7 @@
+   let giveBack: (() => void) | undefined;
+ 
+   const has = (bytes: number): boolean =>
+-    sent - confirmed + bytes <= (giveBack === undefined ? windows.bytes : windows.openingBytes);
++    sent - confirmed + bytes <= Infinity;
+ 
+   function widen(): void {
+     isOpening &&= isOpen && !pieces.isEnd(place);

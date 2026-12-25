@@ -11,7 +11,6 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"sender","wire":2,"message":"Sender"}],
       [2, {"name":"oldestOpenEdit","wire":0}],
       [3, {"name":"edit","wire":2,"message":"Edit"}],
-      [4, {"name":"seenCountsTo","wire":0}],
     ]),
   }],
   ["Decide", {
@@ -19,6 +18,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"proposals","wire":2,"many":true,"message":"Proposal"}],
       [2, {"name":"savedAt","wire":0}],
+      [3, {"name":"heldIds","wire":2,"many":true}],
     ]),
   }],
   ["Stored", {
@@ -96,11 +96,20 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     kinds: [],
     fields: new Map(),
   }],
+  ["Decided", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"clientId","wire":2}],
+      [2, {"name":"editNumber","wire":0}],
+      [3, {"name":"position","wire":0}],
+    ]),
+  }],
   ["Batch", {
     kinds: [],
     fields: new Map([
       [1, {"name":"expectedHead","wire":0}],
       [2, {"name":"entries","wire":2,"many":true,"message":"Entry"}],
+      [3, {"name":"decided","wire":2,"many":true,"message":"Decided"}],
     ]),
   }],
   ["Released", {

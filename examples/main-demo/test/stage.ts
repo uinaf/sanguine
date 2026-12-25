@@ -39,6 +39,11 @@ export type Stage = {
   readonly other: Tab;
   readonly kill: () => Promise<void>;
   readonly start: () => Promise<void>;
+  /** The insert of this entry takes long from the next start on. Only for a killed server. */
+  readonly slowDown: (position: number, last?: number) => Promise<void>;
+  /** The server is inside such an insert. */
+  readonly isInside: () => Promise<boolean>;
+  readonly speedUp: () => Promise<void>;
 };
 
 /** Looks until it finds what is wanted, and gives what it saw last. */
@@ -124,7 +129,7 @@ async function tabOf(page: Page): Promise<Tab> {
 
 /** The demo in two real tabs of one browser, with a real server and a real database. */
 export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
-  const { program, settings, readLog } = await openPlace();
+  const { program, settings, readLog, settle, slowDown, speedUp, isInside } = await openPlace();
 
   const app = await startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), {
     env: settings,
@@ -149,11 +154,18 @@ export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
   };
 
   return {
-    log: () => readLog(app.folder),
+    log: async () => {
+      await settle();
+
+      return readLog(app.folder);
+    },
     cutOff: sdk.cutOff,
     printed: app.output,
     ann: await open(),
     other: await open(),
     ...{ kill: app.kill, start: app.start },
+    slowDown: (position, last) => slowDown(app.folder, position, last),
+    isInside: () => isInside(app.url),
+    speedUp: () => speedUp(app.folder),
   };
 }
