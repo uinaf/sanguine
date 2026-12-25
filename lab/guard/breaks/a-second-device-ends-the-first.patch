@@ -5,11 +5,9 @@ Script: lab/sim/main.ts --promise same-canvas --replay sim1_PYw7DsMwDEPvwlmD1U-Q
 Expected: a page is live soon after its server and its network are well
 Got: never live again: Ann is offline
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
-index e5bd2c3..890f560 100644
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -328,7 +328,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -371,7 +371,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      }
  
      for (const older of connections) {
