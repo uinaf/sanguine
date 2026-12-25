@@ -99,7 +99,7 @@ So a new mistake can hide there when it needs two servers, looks like a known ki
 
 ## Deliberate breaks
 
-`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. The daily workflow does, in five jobs. `--part 0/5` does the first fifth. It names each break that it leaves out, and says why. A part with nothing to play is no result, and neither is a run that did not end.
+`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. The daily workflow does, in seven jobs. `--part 0/7` does the first seventh. It names each break that it leaves out, and says why. A part with nothing to play is no result, and neither is a run that did not end.
 
 `verify` runs `--breaks --since origin/main`. That plays each break that the branch adds, that a story runs and that `src/blind.ts` does not list. When the simulator misses one, say why in that file or teach the judge. It leaves out a break that changes no code of a story, or that the bench counts. It does not see a file before `git add`.
 

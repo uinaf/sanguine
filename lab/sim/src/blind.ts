@@ -567,12 +567,20 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
   ...all(
     [
-      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero", "a-strange-name-is-refused"],
+      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero"],
       ...["small-and-large-letters-are-one-canvas", "two-forms-of-a-letter-are-one-canvas"],
       ...["two-odd-names-are-one-canvas", "a-new-history-may-have-any-name"],
     ],
-    ["not seen", "no input", "a story has one canvas, and its names are short and plain"],
+    [
+      "not seen",
+      "no input",
+      "the names in a story are short and plain, and none of these breaks changes them",
+    ],
   ),
+  "a-strange-name-is-refused": [
+    "another promise",
+    "the second canvas of a story has a space in its name, so its room never opens for a page",
+  ],
   "a-restored-canvas-hides-its-past": [
     "not seen",
     "no input",
@@ -742,4 +750,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no input",
     "no page of a story uses the definitions of an app",
   ],
+  ...all(
+    [
+      ...["a-left-out-node-is-not-counted", "a-canvas-has-loaded-too-early"],
+      ...["a-canvas-that-nobody-waits-for-ends-the-process"],
+    ],
+    ["not seen", "no input", "a story opens the client, and not the open canvas around it"],
+  ),
 };
