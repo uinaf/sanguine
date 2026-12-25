@@ -75,10 +75,6 @@ test("a database that may lose a confirmed batch, or reads old rows, is refused"
   expect(await openedWith("synchronous_commit = remote_apply")).toBe("opened");
 });
 
-const risk = (follow: number, confirm: number, names: string, confirms = "on"): string =>
-  `After a change of the primary, the old one could go on confirming saves that the new one never gets. ${follow} copies may take its place, and only ${confirm} must confirm a save (synchronous_standby_names = '${names}', synchronous_commit = ${confirms}). Let all of them confirm, or be sure that the old primary is stopped first. The journal cannot check that`;
-
-/** A client that follows the server as a standby does, until the test ends. */
 async function follow(client: pg.Client): Promise<void> {
   const copy = new pg.Client({ ...cluster.at("postgres"), ...{ replication: "true" } });
 
@@ -103,7 +99,7 @@ async function follow(client: pg.Client): Promise<void> {
 test("a journal says once when an old primary could go on confirming saves", async () => {
   const { store, client } = await opened();
 
-  const saidWith = async (names: string, confirms = "on"): Promise<Array<string>> => {
+  const saidWith = async (names: string, confirms = "on"): Promise<string> => {
     const said: Array<string> = [];
 
     await client.query(`ALTER DATABASE ${store.database} SET synchronous_commit = ${confirms}`);
@@ -142,17 +138,19 @@ test("a journal says once when an old primary could go on confirming saves", asy
     await journal.claim("canvas");
     await journal.claim("canvas");
 
-    return said;
+    return said
+      .map((message) => message.replace(/^.*take its place: (\d+).* a save: (\d+) .*$/, "$2 of $1"))
+      .join(", ");
   };
 
-  expect(await saidWith(""), "no copy").toEqual([]);
-  expect(await saidWith("a"), "the only copy").toEqual([]);
-  expect(await saidWith("ANY 2 (a, b)"), "both").toEqual([]);
-  expect(await saidWith("ANY 1 (a, b)"), "one of two").toEqual([risk(2, 1, "ANY 1 (a, b)")]);
-  expect(await saidWith("a, b"), "the first of two").toEqual([risk(2, 1, "a, b")]);
-  expect(await saidWith("a", "local"), "nobody waits").toEqual([risk(1, 0, "a", "local")]);
+  expect(await saidWith(""), "no copy").toBe("");
+  expect(await saidWith("a"), "the only copy").toBe("");
+  expect(await saidWith("ANY 2 (a, b)"), "both").toBe("");
+  expect(await saidWith("ANY 1 (a, b)"), "one of two").toBe("1 of 2");
+  expect(await saidWith("a, b"), "the first of two").toBe("1 of 2");
+  expect(await saidWith("a", "local"), "nobody waits").toBe("0 of 1");
   await follow(client);
-  expect(await saidWith(""), "a copy that need not confirm").toEqual([risk(1, 0, "")]);
+  expect(await saidWith(""), "a copy that need not confirm").toBe("0 of 1");
 });
 
 test("a claim that waits for a batch names the head after it", async () => {

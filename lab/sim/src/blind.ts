@@ -463,7 +463,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["a-search-hides-where-the-log-begins", "a-search-names-a-later-start"],
     ["not seen", "no effect", "no room asks the journal for an edit yet (#39)"],
   ),
-  "a-restored-canvas-hides-its-past": ["not seen", "no input", "nothing restores a canvas yet (E11)"],
+  "a-restored-canvas-hides-its-past": [
+    "not seen",
+    "no input",
+    "nothing restores a canvas yet (E11)",
+  ],
   "a-file-from-an-older-version-is-changed": [
     "not seen",
     "no input",

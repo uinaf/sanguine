@@ -39,5 +39,5 @@ export function riskOfCopies(
 
   return mustConfirm >= mayFollow
     ? undefined
-    : `After a change of the primary, the old one could go on confirming saves that the new one never gets. ${mayFollow} copies may take its place, and only ${mustConfirm} must confirm a save (synchronous_standby_names = '${setting}', synchronous_commit = ${confirms}). Let all of them confirm, or be sure that the old primary is stopped first. The journal cannot check that`;
+    : `After a change of the primary, the old one could go on confirming saves that the new one never gets. Copies that may take its place: ${mayFollow}. Copies that must confirm a save: ${mustConfirm} (synchronous_standby_names = '${setting}', synchronous_commit = ${confirms}). Let all of them confirm, or be sure that the old primary is stopped first. The journal cannot check that`;
 }

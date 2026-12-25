@@ -2,8 +2,8 @@ Break: The journal says nothing when only one of two copies must confirm a save
 Promise: saved-stays-saved
 Rule: J11
 Test: packages/journal/test/postgres.test.ts > a journal says once when an old primary could go on confirming saves
-Expected: assertion 1, X
-Got: Y
+Expected: assertion 16, 1 of 2
+Got: (nothing)
 
 --- a/packages/journal/src/postgres-copies.ts
 +++ b/packages/journal/src/postgres-copies.ts
@@ -14,5 +14,5 @@ Got: Y
 -  return mustConfirm >= mayFollow
 +  return mustConfirm >= Math.min(1, mayFollow)
      ? undefined
-     : `After a change of the primary, the old one could go on confirming saves that the new one never gets. ${mayFollow} copies may take its place, and only ${mustConfirm} must confirm a save (synchronous_standby_names = '${setting}', synchronous_commit = ${confirms}). Let all of them confirm, or be sure that the old primary is stopped first. The journal cannot check that`;
+     : `After a change of the primary, the old one could go on confirming saves that the new one never gets. Copies that may take its place: ${mayFollow}. Copies that must confirm a save: ${mustConfirm} (synchronous_standby_names = '${setting}', synchronous_commit = ${confirms}). Let all of them confirm, or be sure that the old primary is stopped first. The journal cannot check that`;
  }

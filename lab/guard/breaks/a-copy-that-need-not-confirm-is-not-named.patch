@@ -2,8 +2,8 @@ Break: The journal says nothing of a copy that follows and need not confirm a sa
 Promise: saved-stays-saved
 Rule: J11
 Test: packages/journal/test/postgres.test.ts > a journal says once when an old primary could go on confirming saves
-Expected: assertion 1, X2
-Got: Y2
+Expected: assertion 29, 0 of 1
+Got: (nothing)
 
 --- a/packages/journal/src/postgres-copies.ts
 +++ b/packages/journal/src/postgres-copies.ts

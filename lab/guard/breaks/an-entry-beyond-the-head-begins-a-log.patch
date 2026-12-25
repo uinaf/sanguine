@@ -7,12 +7,12 @@ Got: starts at 9
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -285,7 +285,7 @@
+@@ -294,7 +294,7 @@
        const head = logOf(from)?.head ?? 0;
-       const { position: first } = parse(First, findFirst.get(canvas, log));
+       const start = startOf(from, head);
  
--      if (first !== null && first > after + 1 && first <= head) {
-+      if (first !== null && first > after + 1) {
-         return { tag: "starts_at", position: first };
+-      if (start > after + 1 && start <= head) {
++      if (start > after + 1) {
+         return { tag: "starts_at", position: start };
        }
  
