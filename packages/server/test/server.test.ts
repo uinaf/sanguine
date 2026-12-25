@@ -21,7 +21,11 @@ import {
   open,
   openTab,
   sees,
-  startApp, addTask, isSaved, titles } from "./harness.ts";
+  startApp,
+  addTask,
+  isSaved,
+  titles,
+} from "./harness.ts";
 import { Odd, Plan } from "./plan.ts";
 
 test("an edit that is saved survives a kill, and the page goes on with the next server", async () => {

@@ -299,7 +299,8 @@ export const addTask = async (tab: Page, id: string): Promise<void> => {
   });
 };
 
-export const isSaved = (tab: Page): boolean => tab.picture().list.every(({ state }) => state === "saved");
+export const isSaved = (tab: Page): boolean =>
+  tab.picture().list.every(({ state }) => state === "saved");
 
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
 export function newAgentTabs() {
