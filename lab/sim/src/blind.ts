@@ -14,6 +14,14 @@ const all = (names: ReadonlyArray<string>, blind: Blind): Record<string, Blind> 
 
 /** Deliberate breaks that another check must catch, and why this one does not. */
 export const blind: Readonly<Record<string, Blind>> = {
+  ...all(
+    [
+      ...["a-save-has-no-name-in-the-journal", "the-door-takes-a-moment-to-send"],
+      ...["a-room-outlives-a-save-that-lost-the-claim", "the-door-of-an-ended-room-is-open"],
+      "a-closed-server-opens-a-door",
+    ],
+    ["not seen", "no input", "no story saves an artifact"],
+  ),
   "a-refusal-goes-to-a-later-connection": [
     "another promise",
     "the same code sends saved, and then a page hears of an edit that another page sent",

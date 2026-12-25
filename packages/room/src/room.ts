@@ -5,7 +5,7 @@ import {
   DropReason,
   type Released,
 } from "@sanguine.build/core";
-import type { Claim, Journal } from "@sanguine.build/journal";
+import type { Claim, EditId, Journal, Known, Owner } from "@sanguine.build/journal";
 import {
   type Answer,
   type ClientMessage,
@@ -63,7 +63,28 @@ export interface Room {
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
   readonly stepDown: () => void;
   readonly ended: Promise<void>;
+  readonly door: Door;
 }
+
+/** The save of an artifact: one entry for its log, with the id by which `find` knows it. */
+export type Sending = {
+  readonly log: string;
+  readonly expectedHead: number;
+  readonly entry: Uint8Array;
+  readonly edit: EditId & Known;
+};
+
+/** What the saves of artifacts get from the room, which alone has the claim of the canvas. */
+export type Door = {
+  readonly owner: Owner;
+  /** Ends when the claim is lost or the room stops. Drop everything that is not sent then (O8). */
+  readonly ended: AbortSignal;
+  readonly isOpen: () => boolean;
+  /** Returns when the claim holds or the room has ended, so look at `ended` after it (J8). */
+  readonly renew: () => Promise<void>;
+  /** Calls `commit` before its first `await`, and returns only what is final. */
+  readonly send: (sending: Sending) => Promise<"stored" | "too large" | "stepped down">;
+};
 
 type Connection = {
   peer: Peer;
@@ -331,6 +352,22 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
+  async function sendSave({ log: artifact, expectedHead, entry, edit }: Sending) {
+    const { tag } = await store(
+      journal,
+      { ...owner, log: artifact, expectedHead, batchId: newId(), entries: [entry], edits: [edit] },
+      clock,
+      stopped.signal,
+      () => {},
+    );
+
+    if (tag === "stepped down") {
+      stepDown();
+    }
+
+    return tag;
+  }
+
   async function answerNext(): Promise<void> {
     const repeated = refusals.splice(0);
     const decided: Array<{ released: Released; group: ReadonlyArray<Submission> }> = [];
@@ -469,6 +506,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     state: () => state,
     ended,
     stepDown,
+    door: {
+      ...{ owner, ended: stopped.signal, renew: confirmClaim, send: sendSave },
+      isOpen: () => !stopped.signal.aborted,
+    },
     join: (peer) => {
       const connection: Connection = { peer, state: "hello", client: "", hasDropped: false };
 
