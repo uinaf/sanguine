@@ -1,0 +1,19 @@
+Break: One client may move as many objects at the same time as it likes
+Promise: many-readers-cost-little
+Rule: #40
+Test: packages/room/test/readers.test.ts > one client moves a limited number of objects, and dropped ones make room
+Expected: assertion 3, [100]: (nothing)
+Got: "drags one",
+
+diff --git a/packages/room/src/drags.ts b/packages/room/src/drags.ts
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -149,7 +149,7 @@
+     if (known !== undefined) {
+       known.waits = drag;
+       known.isDropped = false;
+-    } else if (mine.objects.size < dragObjects) {
++    } else if (mine.objects.size < Infinity) {
+       mine.objects.set(objectId, { waits: drag, isShown: false, isDropped: false });
+     } else {
+       endDropped(drag.clientId, mine);

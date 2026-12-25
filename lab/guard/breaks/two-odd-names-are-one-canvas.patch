@@ -7,11 +7,11 @@ Got: 13 of 13 calls take it
 
 --- a/packages/journal/src/names.ts
 +++ b/packages/journal/src/names.ts
-@@ -6,7 +6,6 @@
- function requireName(name: string): string {
-   if (
-     name.length > nameBytes ||
--    !name.isWellFormed() ||
-     name.includes("\0") ||
-     encoder.encode(name).length > nameBytes
-   ) {
+@@ -6,7 +6,6 @@ const encoder = new TextEncoder();
+ /** Whether a journal takes this name. The empty one is the log of the canvas itself. */
+ export const isName = (name: string): boolean =>
+   name.length <= nameBytes &&
+-  name.isWellFormed() &&
+   !name.includes("\0") &&
+   encoder.encode(name).length <= nameBytes;
+ 

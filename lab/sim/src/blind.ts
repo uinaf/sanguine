@@ -19,20 +19,9 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-save-has-no-name-in-the-journal", "the-door-takes-a-moment-to-send"],
       ...["a-room-outlives-a-save-that-lost-the-claim", "the-door-of-an-ended-room-is-open"],
       ...["a-closed-server-opens-a-door", "a-room-that-ended-while-it-opened-has-a-door"],
-      "a-save-without-a-name-goes-into-the-canvas",
+      ...["a-save-without-a-name-goes-into-the-canvas", "a-canvas-kept-closed-has-a-door"],
     ],
     ["not seen", "no input", "no story saves an artifact"],
-  ),
-  ...all(
-    [
-      ...["a-repeated-refusal-leaves-at-once", "a-refusal-for-its-size-leaves-at-once"],
-      "an-earlier-answer-counts",
-    ],
-    ["not seen", "no check", "the claim still holds in each story, so the refusal is true (#38)"],
-  ),
-  ...all(
-    ["the-room-asks-only-once", "no-answer-counts-as-held"],
-    ["not seen", "no input", "the journal always answers this question"],
   ),
   "a-new-client-id-is-not-stored": [
     "another promise",
@@ -67,13 +56,20 @@ export const blind: Readonly<Record<string, Blind>> = {
     "the judge sees the forbidden message (E7). The page ignores it, so no promise breaks",
   ],
   "a-resend-gets-a-new-batch-id": [
-    "another promise",
-    "the journal compares the head, so nothing is stored twice. But no batch is tried again",
+    "stopped",
+    "the judge sees the forbidden batch (J1). The journal compares the head and stores nothing twice",
   ],
   "two-batches-are-open-at-once": [
-    "stopped",
-    "the core refuses a second batch, the room stops, and the next one reads the log",
+    "another promise",
+    "the core refuses a second batch, the room stops, and an edit is refused too early",
   ],
+  ...all(
+    ["a-trap-holds-back-nobody", "a-new-room-forgets-the-minute", "a-trapped-edit-hears-nothing"],
+    [
+      "another promise",
+      "a later edit is refused before the one that trapped has its end, and the judge sees only that",
+    ],
+  ),
   "a-commit-moves-other-canvases": [
     "another promise",
     "the other log seems to have a gap, so its room does not open and no page there is live",
@@ -165,16 +161,30 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no other program locks the file of a story"],
   ),
   ...all(
+    [
+      ...["each-reader-gets-a-copy-of-a-drag", "every-drag-goes-out", "an-older-drag-wins"],
+      ...["one-client-fills-a-round", "a-room-without-a-drag-wakes-up"],
+      ...["a-drag-comes-after-its-drop", "an-object-waits-for-ever", "one-client-fills-the-room"],
+      ...["a-drop-hides-the-end-of-a-drag", "an-end-comes-before-its-drop"],
+      ...["a-page-that-left-still-drags", "an-unseen-drag-has-an-end"],
+      ...["one-client-moves-every-object", "dropped-objects-make-no-room"],
+      ...["small-drags-cost-nothing", "all-ends-go-out-at-once", "a-drag-for-nobody-has-an-end"],
+      ...["a-failed-round-stops-all-drags", "an-edit-takes-out-one-place"],
+    ],
+    ["not seen", "no input", "no page sends a drag yet (#89)"],
+  ),
+  "each-reader-has-its-own-encoding": [
+    "not seen",
+    "no effect",
+    "every reader gets the same entries, and nobody asks how often they are encoded",
+  ],
+  ...all(
     ["a-paused-client-hangs-up"],
     ["not seen", "no check", "the page connects again without need, and still sends nothing"],
   ),
   ...all(
     ["a-page-hides-the-pause-of-a-closed-tab"],
     ["not seen", "no check", "only a text is missing. packages/client/test/page.test.ts reads it"],
-  ),
-  ...all(
-    ["a-lost-claim-is-refused"],
-    ["not seen", "no input", "a server alone keeps its claim while it lives (#38)"],
   ),
   ...all(
     ["a-new-client-uses-a-number-again"],
@@ -184,6 +194,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["no-history-check", "a-restore-hides-a-sent-edit", "a-shorter-history-never-shows"],
       ...["a-lost-card-stays-after-a-restore", "a-restore-calls-a-saved-edit-refused"],
+      "work-from-before-a-restore-looks-new",
     ],
     ["not seen", "no input", "nothing restores a canvas yet (E11)"],
   ),
@@ -349,7 +360,11 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
   ...all(
     ["one-closed-tab-holds-back-another"],
-    ["not seen", "no input", "it needs two closed tabs, and only one of them still waits"],
+    [
+      "not seen",
+      "no check",
+      "one story has two such tabs, and nothing that its pages show differs",
+    ],
   ),
   ...all(
     ["a-tab-stays-with-an-ended-room"],
@@ -384,18 +399,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "the edit is saved later, and still in time"],
   ),
   ...all(
-    ["the-room-tries-only-twice"],
-    ["not seen", "no check", "two failed answers already prove that nothing is stored"],
-  ),
-  ...all(
-    [
-      ...["a-trap-holds-back-nobody", "a-new-room-forgets-the-minute"],
-      "the-minute-after-a-trap-has-10-seconds",
-    ],
+    ["the-minute-after-a-trap-has-10-seconds"],
     ["not seen", "no check", "the room answers sooner than it may, and each answer is true"],
   ),
   ...all(
-    ["a-trap-holds-back-everybody", "a-trapped-edit-hears-nothing"],
+    ["a-trap-holds-back-everybody"],
     ["not seen", "no check", "the page connects again, and hears its answer after the minute"],
   ),
   ...all(
@@ -412,6 +420,24 @@ export const blind: Readonly<Record<string, Blind>> = {
       "no check",
       "the page hangs up by itself after 10 s, and then its edits are saved",
     ],
+  ),
+  ...all(
+    [
+      ...["a-damaged-edit-is-stored", "an-unreadable-edit-stops-the-room"],
+      ...["a-new-edit-overtakes-a-held-one", "later-edits-overtake-a-held-one"],
+      ...["a-held-edit-hangs-up", "a-held-edit-counts-forever", "three-tabs-close-a-canvas"],
+      ...["three-agents-close-a-canvas", "an-entry-with-another-run-is-stored"],
+      ...["an-entry-for-another-person-is-stored", "an-entry-with-another-time-is-stored"],
+      ...["a-broken-server-goes-on", "a-closed-canvas-opens-again"],
+      ...[
+        "a-saved-edit-still-counts",
+        "a-refused-edit-still-counts",
+        "an-edit-overtakes-one-with-a-wrong-answer",
+      ],
+      ...["a-page-hears-the-answer-of-another", "each-try-starts-a-timer"],
+      ...["a-timer-outlives-a-closed-canvas", "another-format-is-stored"],
+    ],
+    ["not seen", "no input", "no story has a server that damages an edit"],
   ),
   ...all(
     ["a-second-trap-does-not-count"],
@@ -436,13 +462,13 @@ export const blind: Readonly<Record<string, Blind>> = {
     "SQLite reads a table by its key, so the entries come in order anyway",
   ],
   ...all(
-    [
-      ...["a-renewal-forgets-the-fence", "a-renewal-forgets-the-history"],
-      ...["a-renewal-holds-a-canvas-without-an-owner", "a-renewal-takes-a-new-fence"],
-      ...["a-renewal-misses-another-process", "a-renewal-believes-the-last-commit"],
-      ...["a-renewal-creates-the-canvas", "a-renewal-without-an-answer-holds"],
-    ],
-    ["not seen", "no effect", "no room asks if its claim still holds yet (#37)"],
+    ["a-renewal-holds-a-canvas-without-an-owner", "a-renewal-creates-the-canvas"],
+    ["not seen", "no effect", "a room asks only about a canvas that it has claimed"],
+  ),
+  ...all(["a-renewal-forgets-the-history"], ["not seen", "no input", "no story restores a canvas"]),
+  ...all(
+    ["a-renewal-without-an-answer-holds"],
+    ["not seen", "no input", "a planted failure ends the question before it reaches SQLite"],
   ),
   ...all(
     [
@@ -532,12 +558,20 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
   ...all(
     [
-      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero", "a-strange-name-is-refused"],
+      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero"],
       ...["small-and-large-letters-are-one-canvas", "two-forms-of-a-letter-are-one-canvas"],
       ...["two-odd-names-are-one-canvas", "a-new-history-may-have-any-name"],
     ],
-    ["not seen", "no input", "a story has one canvas, and its names are short and plain"],
+    [
+      "not seen",
+      "no input",
+      "the names in a story are short and plain, and none of these breaks changes them",
+    ],
   ),
+  "a-strange-name-is-refused": [
+    "another promise",
+    "the second canvas of a story has a space in its name, so its room never opens for a page",
+  ],
   "a-restored-canvas-hides-its-past": [
     "not seen",
     "no input",
@@ -612,6 +646,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       "a-failed-flush-above-is-skipped",
       ...["a-save-is-refused-without-asking", "a-late-file-is-still-named"],
       ...["a-known-save-is-decided-again", "a-bad-name-reaches-the-journal"],
+      "an-artifact-without-a-name-is-the-canvas",
       ...["a-refused-save-waits-for-memory", "a-stopped-save-is-called-unknown"],
       ...["a-folder-is-trusted-before-its-flush", "two-canvases-get-the-same-space"],
       ...["a-file-without-an-answer-frees-its-space", "a-file-that-just-landed-does-not-count"],
@@ -692,6 +727,15 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no effect",
     "no page reads yet what a preview already knows",
   ],
+  ...all(
+    ["a-new-page-calls-all-work-old", "an-unknown-history-proves-a-restore"],
+    ["not seen", "no effect", "nobody in a story reads `isFromBefore`"],
+  ),
+  "a-page-never-says-who-it-is": [
+    "not seen",
+    "no effect",
+    "nobody in a story asks a page who it is",
+  ],
   "a-page-announces-by-itself": [
     "not seen",
     "no input",
@@ -706,4 +750,15 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no input",
     "no page of a story uses the definitions of an app",
   ],
+  ...all(
+    ["a-core-of-another-version-answers", "the-core-says-another-version"],
+    ["not seen", "no input", "all code of a story has one version"],
+  ),
+  ...all(
+    [
+      ...["a-left-out-node-is-not-counted", "a-canvas-has-loaded-too-early"],
+      ...["a-canvas-that-nobody-waits-for-ends-the-process"],
+    ],
+    ["not seen", "no input", "a story opens the client, and not the open canvas around it"],
+  ),
 };

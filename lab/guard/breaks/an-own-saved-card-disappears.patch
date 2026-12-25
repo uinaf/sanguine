@@ -7,7 +7,7 @@ Got: (nothing)
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -324,7 +324,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -333,7 +333,7 @@ export async function openClient(
        next = undefined;
      }
  
@@ -15,4 +15,4 @@ Got: (nothing)
 +    landed = [];
  
      try {
-       if (author !== undefined) {
+       if (you !== undefined) {

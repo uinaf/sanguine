@@ -2,8 +2,8 @@ Break: Under a new client id, the tab counts its edits from 1 again
 Promise: every-edit-ends
 Rule: E3
 Test: packages/client/test/client.test.ts > another client id makes a sent edit unknown, never refused
-Expected: assertion 3, 3
-Got: 1
+Expected: assertion 3, Z/3
+Got: Z/1
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
