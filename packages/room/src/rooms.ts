@@ -24,19 +24,23 @@ export function openRooms(host: Host): Rooms {
   function roomOf(canvas: string): Promise<Room> {
     const known = opening.get(canvas);
 
-    if (known !== undefined) {
+    if (known !== undefined && open.get(canvas)?.state() !== "stepped down") {
       return known;
     }
 
     const remembered = traps.get(canvas) ?? newTraps(minute);
 
+    traps.set(canvas, remembered);
+
     const forget = () => {
+      if (opening.get(canvas) !== next) {
+        return;
+      }
+
       opening.delete(canvas);
       open.delete(canvas);
 
-      if (remembered.alone.size + remembered.taken.size > 0) {
-        traps.set(canvas, remembered);
-      } else {
+      if (remembered.alone.size + remembered.taken.size === 0) {
         traps.delete(canvas);
       }
     };
@@ -78,7 +82,8 @@ export function openRooms(host: Host): Rooms {
           return;
         }
 
-        const room = await roomOf(canvas);
+        const first = await roomOf(canvas);
+        const room = first.state() === "stepped down" ? await roomOf(canvas) : first;
 
         if (seat !== "left") {
           seat = room.join(peer);

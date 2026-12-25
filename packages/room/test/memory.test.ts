@@ -4,7 +4,7 @@ import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
-import { patience } from "../src/budget.ts";
+import { patience, unusedMs } from "../src/budget.ts";
 import {
   becomes,
   hears,
@@ -170,6 +170,17 @@ test.each<[string, Step]>([
         throw new Error("the database does not answer");
       });
       await reacts(newTab(here, "ann", `canvas ${time}`));
+    },
+  ],
+  [
+    "is not used any more",
+    async (here, time) => {
+      const canvas = `canvas ${time}`;
+      const tab = await joinedUnproven(here, "A", { canvas });
+
+      tab.leaves();
+      here.clock.pass(unusedMs);
+      await becomes(() => here.rooms.state(canvas), "closed");
     },
   ],
 ])("a server keeps nothing of a canvas whose room %s", async (_, visit) => {

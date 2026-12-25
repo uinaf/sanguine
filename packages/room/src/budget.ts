@@ -29,3 +29,6 @@ export const blockedMs = 60_000;
  * that is forgotten waits no longer.
  */
 export const maxTraps = 1000;
+
+/** How long a canvas stays in memory after the last person left and the last edit had its end. */
+export const unusedMs = 60_000;

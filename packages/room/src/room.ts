@@ -16,6 +16,7 @@ import {
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
+import { unusedMs } from "./budget.ts";
 import { type Clock, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
@@ -131,15 +132,33 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
   let state: RoomState = "serving";
   let isDeciding = false;
+  let unused: AbortController | undefined;
 
   const report = (error: Error) => {
     host.report({ canvas, error });
   };
 
+  /** Ends the room when nobody was here and nothing was open for a minute. */
+  async function watchUse(): Promise<void> {
+    if (connections.size > 0 || isDeciding || stopped.signal.aborted) {
+      unused?.abort();
+      unused = undefined;
+    } else if (unused === undefined) {
+      const { signal } = (unused = new AbortController());
+
+      await clock.sleep(unusedMs, signal);
+
+      if (!signal.aborted) {
+        stepDown();
+      }
+    }
+  }
+
   function drop(connection: Connection): void {
     connection.state = "offline";
     connections.delete(connection);
     connection.peer.close();
+    void watchUse();
   }
 
   function send(connection: Connection, kind: ServerMessageKind): void {
@@ -164,6 +183,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     state = "stepped down";
     stopped.abort();
+    unused?.abort();
     waiting.length = 0;
     refusals.length = 0;
 
@@ -347,6 +367,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       stepDown();
     } finally {
       isDeciding = false;
+      void watchUse();
     }
   }
 
@@ -424,6 +445,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
+  void watchUse();
+
   return {
     state: () => state,
     ended,
@@ -435,6 +458,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         drop(connection);
       } else {
         connections.add(connection);
+        void watchUse();
       }
 
       return {
