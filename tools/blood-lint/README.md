@@ -27,7 +27,7 @@ Blood refuses most changes to a name from an `is` test itself since 0.0.22. `is-
 
 When the lint is not sure, it refuses and says how to write the line so that it is sure: a written type, a name of its own, `.clone()` or `move`. So it also refuses some code that is right, such as `v.push(v.len())`.
 
-Every rule has wrong and safe files in [`examples`](examples). A rule or an example may go only after a second review.
+Every rule has wrong and safe files in [`examples`](examples). When a rule or an example goes, the pull request says why.
 
 ### Copies
 

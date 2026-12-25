@@ -3,7 +3,7 @@ Promise: nothing-gets-slower-unseen
 Rule: #28
 Test: tools/test/review.test.ts > a number of the budget costs time only when it gets larger
 Expected: assertion 2, "code": 1, "output": StringContaining "\"lab/bench/budget.json\"  Compare the two builds",
-Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at 03d9e4e7b9f036da1c00a60558cef9dadfe5740d: https://github.com/uinaf/sanguine/pull/7#issuecomment-1 ",
+Got: "code": 0, "output": "",
 
 diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
 --- a/tools/timed-policy.ts
