@@ -192,7 +192,7 @@ test("an edit without an answer at the end is not called saved, and not left out
   let isSilent = false;
 
   const runs = openRuns({
-    ...{ agents: [agent], canvases: [Weeks], personId: "you" },
+    ...{ agents: [agent], canvases: [Weeks] },
     openTab: () => {
       const tab = newTab(port, "weeks");
 
@@ -223,7 +223,7 @@ test("an edit without an answer at the end is not called saved, and not left out
     },
   };
 
-  runs.start(silent);
+  runs.start(silent, "you");
   await expect.poll(() => isSilent, { timeout: deadlineMs }).toBe(true);
   await runs[Symbol.asyncDispose]();
   expect(notes[1]).toMatch(

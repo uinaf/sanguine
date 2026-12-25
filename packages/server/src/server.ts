@@ -19,10 +19,14 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { type Access, openAccess } from "./access.ts";
 import { goodbyeMs, pageMs } from "./budget.ts";
 import { listen } from "./listen.ts";
+import { checkNames } from "./names.ts";
 import { Refusal } from "./refusal.ts";
 import { type AnyAgent, openRuns } from "./runs.ts";
 import { openStorage } from "./storage.ts";
 import { openInnerTab } from "./tab.ts";
+
+/** The name is the author of everything that this person changes. It protects nothing. */
+export type Person = { readonly name: string };
 
 /** What answers for the page. The dev server of Vite fits as it is. */
 export type Page = {
@@ -40,6 +44,9 @@ export type Options = {
    * port. It is there for the event `upgrade`, so the page needs no port of its own for a WebSocket.
    */
   readonly page?: (server: Server) => Promise<Page>;
+  /** Each has a port of their own. One person with the name `you` when it is missing. */
+  readonly people?: readonly [Person, ...ReadonlyArray<Person>];
+  /** Of the first person. The others get the ports after it, or any free ones when it is 0. */
   readonly port: number;
   readonly file: string;
   /** Hears what fails while the server runs. An `Error` alone belongs to no canvas. */
@@ -48,9 +55,11 @@ export type Options = {
   readonly note: (line: string) => void;
 };
 
-export type LocalServer = AsyncDisposable & { readonly url: string };
-
-const person = { id: "you" };
+export type LocalServer = AsyncDisposable & {
+  /** Where the first person works. */
+  readonly url: string;
+  readonly people: ReadonlyArray<Person & { readonly url: string }>;
+};
 
 const ourPath = "/sanguine/";
 const agentsPath = `${ourPath}agents`;
@@ -76,9 +85,9 @@ function nameCanvases(canvases: ReadonlyArray<AnyCanvas>): ReadonlyMap<string, s
   return paths;
 }
 
-function seat(rooms: Rooms, canvas: string, connection: WebSocket): void {
+function seat(rooms: Rooms, canvas: string, { name }: Person, connection: WebSocket): void {
   const { receive, leave } = rooms.join(canvas, {
-    author: person,
+    author: { id: name },
     send: (message) => {
       connection.send(message);
     },
@@ -139,17 +148,23 @@ async function sayGoodbye(sockets: WebSocketServer): Promise<void> {
   }
 }
 
-/** The port opens last, so nobody comes in before everything is ready. */
+/** The ports open last, so nobody comes in before everything is ready. */
 export async function openLocalServer(options: Options): Promise<LocalServer> {
   const paths = nameCanvases(options.canvases);
-  const agents = options.agents ?? [];
-  const door: { access?: Access; page?: Page } = {};
+  const { agents = [], people = [{ name: "you" }] } = options;
+  const shown: { page?: Page } = {};
+
+  checkNames(
+    people.map(({ name }) => name),
+    "a person",
+    "people",
+  );
 
   await using parts = new AsyncDisposableStack();
 
   parts.defer(async () => {
-    if (door.page !== undefined) {
-      await closePage(door.page, options.report);
+    if (shown.page !== undefined) {
+      await closePage(shown.page, options.report);
     }
   });
 
@@ -174,7 +189,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   const runs = parts.use(
     openRuns({
-      ...{ agents, canvases: options.canvases, personId: person.id, note: options.note },
+      ...{ agents, canvases: options.canvases, note: options.note },
       openTab: (canvas, author) =>
         openInnerTab({
           ...{ clock, openCore: () => openCore(module) },
@@ -190,85 +205,115 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     agents.map((agent) => [`${agentsPath}/${encodeURIComponent(agent.name)}`, agent]),
   );
 
-  function answer(request: IncomingMessage, response: ServerResponse): void {
-    const agent = byPath.get(pathOf(request));
-
-    if (request.method === "GET" && pathOf(request) === agentsPath) {
-      response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-      response.end(
-        JSON.stringify(
-          agents.map((agent) => ({
-            ...{ name: agent.name, task: agent.task, canvas: agent.canvas.name },
-            isWorking: runs.isWorking(agent),
-          })),
-        ),
-      );
-    } else if (request.method !== "POST" || agent === undefined) {
-      say(response, 404, "There is nothing here.");
-    } else if (door.access?.isFromOurPage(request) !== true) {
-      say(response, 403, "Only a page of this server can start an agent.");
-    } else if (runs.start(agent)) {
-      say(response, 202, `${agent.name} starts.`);
-    } else {
-      say(response, 409, `${agent.name} still works.`);
-    }
-  }
-
   const forPage = createServer();
 
-  const server = createServer((request, response) => {
-    if (door.access?.isForUs(request) !== true) {
-      say(response, 403, "This server answers only to localhost.");
-    } else if (isOurs(request)) {
-      answer(request, response);
-    } else if (door.page === undefined) {
-      say(
-        response,
-        404,
-        'The server runs, but it has no page. Give it one with the option "page".',
-      );
-    } else {
-      door.page.middlewares(request, response);
+  function openDoor(person: Person) {
+    const door: { access?: Access } = {};
+
+    function answer(request: IncomingMessage, response: ServerResponse): void {
+      const agent = byPath.get(pathOf(request));
+
+      if (request.method === "GET" && pathOf(request) === agentsPath) {
+        response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+        response.end(
+          JSON.stringify(
+            agents.map((agent) => ({
+              ...{ name: agent.name, task: agent.task, canvas: agent.canvas.name },
+              isWorking: runs.isWorking(agent),
+            })),
+          ),
+        );
+      } else if (request.method !== "POST" || agent === undefined) {
+        say(response, 404, "There is nothing here.");
+      } else if (door.access?.isFromOurPage(request) !== true) {
+        say(response, 403, "Only a page of this server can start an agent.");
+      } else if (runs.start(agent, person.name)) {
+        say(response, 202, `${agent.name} starts.`);
+      } else {
+        say(response, 409, `${agent.name} still works.`);
+      }
     }
-  });
 
-  parts.defer(() => {
-    server.closeAllConnections();
-  });
-
-  server.on("upgrade", (request, socket, head) => {
-    const canvas = paths.get(request.url ?? "");
-
-    socket.on("error", () => {
-      socket.destroy();
+    const server = createServer((request, response) => {
+      if (door.access?.isForUs(request) !== true) {
+        say(response, 403, "This server answers only to localhost.");
+      } else if (isOurs(request)) {
+        answer(request, response);
+      } else if (shown.page === undefined) {
+        say(
+          response,
+          404,
+          'The server runs, but it has no page. Give it one with the option "page".',
+        );
+      } else {
+        shown.page.middlewares(request, response);
+      }
     });
 
-    const isWelcome = door.access?.isFromOurPage(request) === true;
+    server.on("upgrade", (request, socket, head) => {
+      const canvas = paths.get(request.url ?? "");
 
-    if (isWelcome && canvas !== undefined) {
-      sockets.handleUpgrade(request, socket, head, (connection) => {
-        seat(rooms, canvas, connection);
-      });
-    } else if (!isWelcome || isOurs(request) || !forPage.emit("upgrade", request, socket, head)) {
-      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", () => {
+      socket.on("error", () => {
         socket.destroy();
       });
-    }
-  });
 
-  if (options.page !== undefined) {
-    door.page = await options.page(forPage);
+      const isWelcome = door.access?.isFromOurPage(request) === true;
+
+      if (isWelcome && canvas !== undefined) {
+        sockets.handleUpgrade(request, socket, head, (connection) => {
+          seat(rooms, canvas, person, connection);
+        });
+      } else if (!isWelcome || isOurs(request) || !forPage.emit("upgrade", request, socket, head)) {
+        socket.end(
+          "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+          () => {
+            socket.destroy();
+          },
+        );
+      }
+    });
+
+    parts.defer(() => {
+      server.closeAllConnections();
+    });
+
+    return {
+      server,
+      letIn: (port: number) => {
+        door.access = openAccess(port);
+
+        return { name: person.name, url: `http://localhost:${port}` };
+      },
+    };
   }
 
-  const { port, close } = await listen(server, options.port);
+  const doors = people.map(openDoor);
 
-  parts.defer(close);
-  door.access = openAccess(port);
+  if (options.page !== undefined) {
+    shown.page = await options.page(forPage);
+  }
+
+  const ready: Array<() => Person & { readonly url: string }> = [];
+
+  for (const [at, { server, letIn }] of doors.entries()) {
+    const { port, close } = await listen(server, options.port === 0 ? 0 : options.port + at);
+
+    parts.defer(close);
+    ready.push(() => letIn(port));
+  }
+
+  const places = ready.map((letIn) => letIn());
+  const [first] = places;
+
+  if (first === undefined) {
+    throw new Refusal('"people" is empty. Name at least one person, or leave it out.');
+  }
 
   const open = parts.move();
 
   return {
-    url: `http://localhost:${port}`,
+    url: first.url,
+    people: places,
     [Symbol.asyncDispose]: () => open.disposeAsync(),
   };
 }

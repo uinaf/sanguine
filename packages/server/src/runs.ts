@@ -8,7 +8,8 @@ import { type LiveCanvas, openOn } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import type { Author } from "@sanguine.build/proto/v1";
 
-import { nameBytes, stopMs } from "./budget.ts";
+import { stopMs } from "./budget.ts";
+import { checkNames } from "./names.ts";
 import { Refusal } from "./refusal.ts";
 
 /** What `defineAgent` gives, for any canvas. */
@@ -17,14 +18,13 @@ export type AnyAgent = Agent<AnyCanvas, unknown> & { readonly canvas: AnyCanvas 
 type Parts = {
   readonly agents: ReadonlyArray<AnyAgent>;
   readonly canvases: ReadonlyArray<AnyCanvas>;
-  readonly personId: string;
   readonly openTab: (canvas: string, author: Author) => Tab;
   readonly note: (line: string) => void;
 };
 
 export interface Runs extends AsyncDisposable {
-  /** False while that agent still works. */
-  readonly start: (agent: AnyAgent) => boolean;
+  /** False while that agent still works, also when it works for somebody else. */
+  readonly start: (agent: AnyAgent, personId: string) => boolean;
   readonly isWorking: (agent: AnyAgent) => boolean;
 }
 
@@ -37,17 +37,13 @@ type Tally = {
 const newRun = (): number => 1 + Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
 
 function check({ agents, canvases }: Parts): void {
-  const names = agents.map(({ name }) => name);
-
-  if (new Set(names).size < names.length) {
-    throw new Refusal("Two agents have the same name. Give each its own.");
-  }
+  checkNames(
+    agents.map(({ name }) => name),
+    "an agent",
+    "agents",
+  );
 
   for (const { name, canvas } of agents) {
-    if (name === "" || Buffer.byteLength(name) > nameBytes) {
-      throw new Refusal(`The name of an agent has 1 to ${nameBytes} bytes, and "${name}" has not.`);
-    }
-
     if (!name.isWellFormed() || name === "." || name === "..") {
       throw new Refusal(
         `An agent cannot have the name "${name}", because no page could ask for it.`,
@@ -120,13 +116,13 @@ function describe(name: string, how: string, { saved, others, open }: Tally): st
 
 /** Runs agents in this process, and each only when a person asks for it. */
 export function openRuns(parts: Parts): Runs {
-  const { openTab, note, personId } = parts;
+  const { openTab, note } = parts;
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Promise<void>>();
 
   check(parts);
 
-  async function work(agent: AnyAgent): Promise<string> {
+  async function work(agent: AnyAgent, personId: string): Promise<string> {
     const { name, canvas: definition } = agent;
     const tally: Tally = { saved: 0, others: new Map(), open: new Set() };
     const over = new AbortController();
@@ -181,14 +177,14 @@ export function openRuns(parts: Parts): Runs {
   }
 
   return {
-    start: (agent) => {
+    start: (agent, personId) => {
       if (working.has(agent)) {
         return false;
       }
 
       working.set(
         agent,
-        work(agent)
+        work(agent, personId)
           .catch(
             (error: unknown) =>
               `${agent.name} ended: ${Error.isError(error) ? error.message : inspect(error)}`,
