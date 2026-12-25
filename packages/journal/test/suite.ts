@@ -31,7 +31,7 @@ export type Damage = {
 };
 
 /** Restores a canvas without the journal, which has no call for it yet (#41). */
-export type Restore = (canvas: string, history: string) => Promise<void>;
+export type Restoring = (canvas: string, history: string, backTo: number) => Promise<void>;
 
 /** What a store cannot do, and where the suite says so. */
 export type LeftOut = { leftOut: string; tell: (line: string) => void };
@@ -40,7 +40,7 @@ export type Adapter<Given extends Store> = {
   newStore: () => Promise<Given>;
   secondProcess: ((store: Given) => Promise<Writer>) | LeftOut;
   damage: ((store: Given) => Damage) | LeftOut;
-  restore: ((store: Given) => Restore) | LeftOut;
+  restore: ((store: Given) => Restoring) | LeftOut;
 };
 
 export type Claimed = { journal: Journal; batch: Batch };
@@ -139,6 +139,34 @@ const at = (position: number, id: EditId): EditId & Known => ({
   digest: Uint8Array.from({ length: 32 }, (_, index) => (position >> (8 * index)) % 256),
 });
 
+const sayPlaces = (edits: ReadonlyArray<Known | undefined>): string =>
+  edits
+    .map((edit) => {
+      if (edit === undefined) {
+        return "none";
+      }
+
+      const { digest } = at(edit.position, { madeAt: 0, random: bytes() });
+
+      return edit.digest.join() === digest.join()
+        ? `${edit.position}`
+        : `${edit.position} with another digest`;
+    })
+    .join(", ");
+
+function sayAnswer(answer: Answer): string {
+  switch (answer.tag) {
+    case "stored":
+      return `stored up to ${answer.head}`;
+    case "conflict":
+      return `conflict at ${answer.head}`;
+    case "known":
+      return `known: ${sayPlaces(answer.edits)}`;
+    default:
+      return answer.tag;
+  }
+}
+
 const whereTheOwnerFinds = (
   journal: Journal,
   from: Place,
@@ -152,19 +180,7 @@ const whereTheOwnerFinds = (
         case "other_fence":
           return `other fence ${finding.fence}`;
         case "found":
-          return finding.edits
-            .map((edit) => {
-              if (edit === undefined) {
-                return "none";
-              }
-
-              const { digest } = at(edit.position, { madeAt: 0, random: bytes() });
-
-              return edit.digest.join() === digest.join()
-                ? `${edit.position}`
-                : `${edit.position} with another digest`;
-            })
-            .join(", ");
+          return sayPlaces(finding.edits);
       }
     },
     () => "an error",
@@ -639,11 +655,8 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     await journal.commit({ ...batch, edits: [at(1, id)] });
 
-    const { tag } = await journal.commit(again);
-
-    expect(tag === "stored" ? `stored: ${await whatItReads(journal, batch)}` : "not stored").toBe(
-      "not stored",
-    );
+    expect(sayAnswer(await journal.commit(again))).toBe("known: 1");
+    expect(await whatItReads(journal, batch), "nothing of that batch").toBe("1: 1; 2: 2");
     expect(await whereItFinds(journal, batch, [id])).toBe("1");
     expect(await journal.commit({ ...again, edits: [] }), "the next batch").toEqual({
       tag: "stored",
@@ -657,9 +670,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       edits: [at(5, twin), at(6, twin)],
     });
 
-    expect(twice.tag === "stored" ? "stored" : "not stored", "twice in one batch").toBe(
-      "not stored",
-    );
+    expect(sayAnswer(twice), "twice in one batch").toBe("known: none, none");
     expect(await whereItFinds(journal, batch, [twin])).toBe("none");
     expect(await whatItReads(journal, batch), "nothing of that batch").toBe(
       "1: 1; 2: 2; 3: 1; 4: 2",
@@ -668,6 +679,36 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       await journal.commit({ ...batch, batchId: newDecision(), expectedHead: 4 }),
       "the batch after it",
     ).toEqual({ tag: "stored", head: 6 });
+  });
+
+  test("a batch with an edit that the log has names each edit that it knows", async () => {
+    const { journal, batch } = await opened();
+    const [saved, ...others] = [newEditId(0), newEditId(0), newEditId(0)];
+
+    const next: Batch = {
+      ...{ ...batch, batchId: newDecision(), expectedHead: 2 },
+      entries: [bytes(3), bytes(4), bytes(5)],
+      edits: [others[0], saved, others[1]].map((id, index) => at(index + 3, id ?? newEditId(9))),
+    };
+
+    await journal.commit({ ...batch, edits: [at(2, saved ?? newEditId(9))] });
+    expect(sayAnswer(await journal.commit(next)), "the second of three").toBe(
+      "known: none, 2, none",
+    );
+    expect(await whatItReads(journal, batch), "the log").toBe("1: 1; 2: 2");
+    expect(await whereItFinds(journal, batch, others), "the other two").toBe("none, none");
+
+    const last = await journal.commit({ ...batch, edits: [at(2, saved ?? newEditId(9))] });
+
+    expect(sayAnswer(last), "the last stored batch again").toBe("stored up to 2");
+    expect(sayAnswer(await journal.commit({ ...next, expectedHead: 1 })), "an old head").toBe(
+      "conflict at 2",
+    );
+    expect(sayAnswer(await journal.commit({ ...next, history: "old" })), "an old history").toBe(
+      "fenced",
+    );
+    await journal.claim(batch.canvas);
+    expect(sayAnswer(await journal.commit(next)), "an old fence").toBe("fenced");
   });
 
   test("the same edit on two canvases is two edits", async () => {
@@ -773,8 +814,8 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     const found = (await whereItFinds(journal, batch, ids.toReversed())).split(", ").toReversed();
     const wrong = found.find((place, index) => place !== `${index + 1}`);
 
-    expect(`${found.length} edits, wrong: ${wrong ?? "none"}`).toBe(
-      `${ids.length} edits, wrong: none`,
+    expect(`${found.length} edits, wrong: ${wrong ?? "no edit"}`).toBe(
+      `${ids.length} edits, wrong: no edit`,
     );
   });
 
@@ -997,11 +1038,12 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
       const asking = (async () => {
         while (isWriting && wrong.length === 0) {
-          const places = (await whereItFinds(journal, batch, ids)).split(", ");
-          const stored = places.filter((place) => place !== "none").length;
+          const finding = await journal.find(batch, ids);
+          const head = finding.tag === "found" ? finding.head : 0;
+          const places = finding.tag === "found" ? finding.edits.map((edit) => edit?.position) : [];
 
-          if (places.some((place, index) => place !== (index < stored ? `${index + 1}` : "none"))) {
-            wrong.push(places.join());
+          if (places.some((place, index) => place !== (index < head ? index + 1 : undefined))) {
+            wrong.push("another edit than the head says");
           }
 
           await new Promise((resolve) => {
@@ -1225,18 +1267,18 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       const finding = await journal.find({ ...batch, log }, [first, never]);
 
       return finding.tag === "found"
-        ? `${finding.start}, ${finding.edits.map((edit) => edit?.position ?? "none").join(", ")}`
+        ? `${finding.start} to ${finding.head}, ${finding.edits.map((edit) => edit?.position ?? "none").join(", ")}`
         : finding.tag;
     };
 
-    expect(await startOf(""), "an empty log").toBe("1, none, none");
+    expect(await startOf(""), "an empty log").toBe("1 to 0, none, none");
     await journal.commit({ ...batch, edits: [at(1, first)] });
-    expect(await startOf(""), "a whole log").toBe("1, 1, none");
+    expect(await startOf(""), "a whole log").toBe("1 to 2, 1, none");
     await loses(batch, 1);
-    expect(await startOf(""), "a later beginning").toBe("2, 1, none");
+    expect(await startOf(""), "a later beginning").toBe("2 to 2, 1, none");
     await loses(batch, 2);
-    expect(await startOf(""), "no entry is left").toBe("3, 1, none");
-    expect(await startOf("artifact"), "another log").toBe("1, none, none");
+    expect(await startOf(""), "no entry is left").toBe("3 to 2, 1, none");
+    expect(await startOf("artifact"), "another log").toBe("1 to 0, none, none");
   });
 
   testWith(
@@ -1246,6 +1288,11 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       const { store, journal, batch } = await opened();
       const others = await claimed(await store.open("other"), "other");
       const { history: first, canvas } = batch;
+
+      expect(
+        (await others.journal.claim("other")).earlier,
+        "a canvas that nobody restored",
+      ).toEqual([]);
 
       const whatItNames = async (history: string): Promise<string> => {
         const from = { canvas, log: "", history };
@@ -1264,16 +1311,22 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       expect(await whatItNames("newer"), "a reader that knows more than this copy").toBe(
         `${first} after nothing, ${first} after nothing`,
       );
-      await restore(store)(canvas, "second");
+      await restore(store)(canvas, "second", 2);
       expect(await whatItNames(first)).toBe(`second after ${first}, second after ${first}`);
-      await restore(store)(canvas, "third");
+      await restore(store)(canvas, "third", 1);
 
       const both = `third after ${first} and second`;
 
       expect(await whatItNames(first), "two restores later").toBe(`${both}, ${both}`);
       expect(await whatItNames("second"), "one restore later").toBe(`${both}, ${both}`);
       expect(await whatItNames("third"), "the present one").toBe("entries, found");
-      expect(await journal.claim(canvas), "a claim keeps them").toMatchObject({ history: "third" });
+      expect(await journal.claim(canvas), "a claim keeps them").toMatchObject({
+        history: "third",
+        earlier: [
+          { history: first, backTo: 2 },
+          { history: "second", backTo: 1 },
+        ],
+      });
       expect(await whatItNames(first), "after a claim").toBe(`${both}, ${both}`);
       expect(await whatItReads(others.journal, others.batch), "another canvas").toBe("");
     },

@@ -34,7 +34,7 @@ type State = Item extends infer Each
 type Act = Parameters<typeof changesOf>[0];
 
 const [Ann, Bo] = [authorOf({}, 1), authorOf({}, 2)];
-const claim = { history: "history", fence: 1, head: 0 };
+const claim = { history: "history", fence: 1, head: 0, earlier: [] };
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
