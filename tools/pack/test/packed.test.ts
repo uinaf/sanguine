@@ -332,31 +332,30 @@ async function findEffect(project: string): Promise<Array<string>> {
   return found.toSorted();
 }
 
+async function installAndFindEffect(name: string, wanted: Array<string>): Promise<Array<string>> {
+  const project = await newProject(name);
+  const { code, problems } = await runNpm(project, "install", "--no-audit", "--no-fund", ...wanted);
+
+  expect(code, problems).toBe(0);
+
+  return findEffect(project);
+}
+
 test("only an app that asks for our Effect packages gets Effect", async () => {
   const withEffect = ["@sanguine.build/effect", "@sanguine.build/proto-effect"];
   const others = names().filter((name) => !withEffect.includes(name));
 
-  const install = async (folder: string, wanted: Array<string>): Promise<Array<string>> => {
-    const project = await newProject(folder);
+  const [none, ...both] = await Promise.all([
+    installAndFindEffect("without-effect", others),
+    ...withEffect.map(async (name) => ({
+      name,
+      found: await installAndFindEffect(basename(name), [name]),
+    })),
+  ]);
 
-    const { code, problems } = await runNpm(
-      project,
-      "install",
-      "--no-audit",
-      "--no-fund",
-      ...wanted,
-    );
+  expect(none).toEqual([]);
 
-    expect(code, problems).toBe(0);
-
-    return findEffect(project);
-  };
-
-  expect(await install("without-effect", others)).toEqual([]);
-
-  for (const name of withEffect) {
-    const found = await install(basename(name), [name]);
-
+  for (const { name, found } of both) {
     expect(found).toContain("effect/package.json");
     expect(found).toContain(`${name}/package.json`);
   }
