@@ -15,7 +15,6 @@ import {
   settledIn,
 } from "@sanguine.build/core";
 import {
-  type Sender,
   type Change,
   type ClientMessageKind,
   decodeServerMessage,
