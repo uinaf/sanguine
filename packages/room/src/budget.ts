@@ -90,18 +90,26 @@ export const dragRoomBytes = 896 * 1024;
 /** How many objects of one client can move at the same time. The others jump when they are dropped. */
 export const dragObjects = 100;
 
-/**
- * How much may be on its way to one reader without a confirmation, so what the server holds for one that
- * reads nothing. On a round trip of 40 ms it lets 800 KB/s through. #9 needs a smaller one.
- */
-export const windowBytes = 32 * 1024;
+/** What may be on its way to the readers of one room. A host with less memory can give smaller numbers. */
+export type Windows = {
+  /**
+   * For one reader without a confirmation, so what the server holds for one that reads nothing. On a
+   * round trip of 40 ms, 32 KiB let 800 KB/s through. #9 needs a smaller one.
+   */
+  readonly bytes: number;
+  /**
+   * For a page that opens the canvas, until it has the whole log. 10,000 objects are 1.4 MB. On a round
+   * trip of 40 ms they took 1.7 s with 32 KiB, and 0.13 s with 1 MiB and with no window at all.
+   */
+  readonly openingBytes: number;
+  /** So many pages have the larger one at once. The others open with the usual one until one is free. */
+  readonly openingPlaces: number;
+};
 
-/**
- * The window of a page that opens the canvas, until it has the whole log. 10,000 objects are 1.4 MB. On a
- * round trip of 40 ms they took 1.7 s with the window above, and 0.13 s with this one and with none. At
- * most so many pages have it at once, so 16 MiB. The others open with the window above until one is free.
- */
-export const opening = { windowBytes: 1024 * 1024, places: 16 };
+/** With 512 connections this is 32 MiB, half of it for pages that open. */
+export const usualWindows: Windows = {
+  ...{ bytes: 32 * 1024, openingBytes: 1024 * 1024, openingPlaces: 16 },
+};
 
 /**
  * What a message counts at least. While it waits in the socket, `ws` holds about 400 bytes more than the
@@ -118,13 +126,19 @@ export const pieceBytes = 8 * 1024;
  */
 export const markEach = { bytes: 12 * 1024, answers: 32 };
 
+/** A round of drags: its places, the end of some, and the frames. */
+export const roundBytes = dragBytes + 4 * leastMessageBytes;
+
+/** In a smaller window, a round of drags would wait for ever behind messages that have no mark yet. */
+export const leastWindowBytes = markEach.bytes + roundBytes + leastMessageBytes;
+
 /** A page that sends no mark back for this long is gone. The client waits as long for a message. */
 export const silenceMs = 10_000;
 
 /** How many edits of one connection the room decides before their answers are confirmed. */
 export const openEdits = 64;
 
-/** All windows of this size are 16 MiB. As many more may wait for their welcome. */
+/** As many more may wait for their welcome. */
 export const maxConnections = 512;
 
 /** Encoded pieces that the room keeps for the readers that are behind. */

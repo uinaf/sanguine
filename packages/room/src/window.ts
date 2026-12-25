@@ -1,13 +1,14 @@
 import type { Answer, ServerMessageKind } from "@sanguine.build/proto/v1";
 
 import {
-  dragBytes,
   leastMessageBytes,
   markEach,
   openEdits,
-  opening,
+  roundBytes,
   silenceMs,
-  windowBytes,
+  leastWindowBytes,
+  usualWindows,
+  type Windows,
 } from "./budget.ts";
 import { type Clock, later } from "./clock.ts";
 import { encode, type Pieces, type Place } from "./sending.ts";
@@ -48,6 +49,7 @@ type Way = {
   readonly pieces: Pieces;
   readonly clock: Clock;
   readonly newMark: () => Uint8Array;
+  readonly windows: Windows;
   readonly write: (message: Uint8Array) => void;
   readonly isSilent: () => void;
   readonly borrow: () => (() => void) | undefined;
@@ -55,14 +57,26 @@ type Way = {
 
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
 
-const roundBytes = dragBytes + 4 * leastMessageBytes;
+/** Refuses numbers with which a reader would never get everything. */
+export function windowsOf(chosen: Partial<Windows> = {}): Windows {
+  const windows = { ...usualWindows, ...chosen };
+  const { bytes, openingBytes, openingPlaces } = windows;
+
+  if (!(bytes >= leastWindowBytes && openingBytes >= bytes && openingPlaces >= 0)) {
+    throw new RangeError(
+      `a window needs ${leastWindowBytes} bytes or more, a page that opens no less than the others, and the places cannot be negative: ${JSON.stringify(windows)}`,
+    );
+  }
+
+  return windows;
+}
 
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
 
 export function openReader(
   after: number,
-  { pieces, clock, newMark, write, isSilent, borrow }: Way,
+  { pieces, clock, newMark, windows, write, isSilent, borrow }: Way,
 ): Reader {
   const refused: Array<{ after: number; value: Answer }> = [];
   let marks: ReadonlyArray<Mark> = [];
@@ -78,14 +92,14 @@ export function openReader(
   let giveBack: (() => void) | undefined;
 
   const has = (bytes: number): boolean =>
-    sent - confirmed + bytes <= (giveBack === undefined ? windowBytes : opening.windowBytes);
+    sent - confirmed + bytes <= (giveBack === undefined ? windows.bytes : windows.openingBytes);
 
   function widen(): void {
     isOpening &&= isOpen && !pieces.isEnd(place);
 
     if (isOpening) {
       giveBack ??= borrow();
-    } else if (!isOpen || sent - confirmed <= windowBytes) {
+    } else if (!isOpen || sent - confirmed <= windows.bytes) {
       giveBack?.();
       giveBack = undefined;
     }
