@@ -12,3 +12,13 @@ test.each<[string, (here: World, tab: Tab) => Promise<void>]>([
 
   await expect(wait(here, tab)).rejects.toThrow('nobody heard exactly "A1 saved"');
 });
+
+test.each<[string, (here: World, tab: Tab) => Promise<void>]>([
+  ["hears", (_, tab) => hears(tab, "A1 saved")],
+  ["passUntil", (here, tab) => passUntil(here, tab, "A1 saved")],
+])("%s fails when the connection ends before the line", async (_, wait) => {
+  const here = openWorld();
+  const tab: Tab = { ...newTab(here), heard: ["reconnect"], connection: () => "closed" };
+
+  await expect(wait(here, tab)).rejects.toThrow("the connection ended before: A1 saved");
+});

@@ -2,15 +2,15 @@ Break: The room answers a client at once after its edit trapped
 Promise: a-trap-holds-back-its-sender
 Rule: R3
 Test: packages/room/test/room.test.ts > for a minute after a trap, only the new edits of its sender get no answer
-Expected: assertion 5, [1]: (nothing)
-Got: "A2 saved", "A2 saved",
+Expected: assertion 5, [0]: "A1 refused trapped",
+Got: "A2 saved", "A1 refused trapped", "A2 saved",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -373,10 +373,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
- 
-       if (outcome !== undefined) {
-         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+@@ -418,10 +418,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       } else if (outcome !== undefined) {
+         refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
+         void answerAll();
 -      } else if (traps.blocked.has(clientId)) {
 -        connection.hasDropped = true;
 -      } else if (connection.hasDropped) {
