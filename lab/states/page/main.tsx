@@ -9,7 +9,7 @@ import { Unsaved } from "../../../examples/main-demo/page/Unsaved.tsx";
 import { Plan, Task } from "../../../examples/main-demo/plan.ts";
 import "../../../examples/main-demo/page/style.css";
 import { List, listPath, type Setup, wirePath } from "../src/shape.ts";
-import { fillDevice, leaveUnreadable, refuseDevice } from "./device.ts";
+import { fillDevice, forgetVisits, leaveUnreadable, refuseDevice } from "./device.ts";
 
 const views = { task: TaskCard };
 const floodCards = 40;
@@ -52,12 +52,12 @@ function Change({ change, changesOnce, device }: Setup) {
 
 type One = List[number];
 
-const One = ({ name, setup }: One) => (
+const One = ({ name, setup, visit }: One & { visit: string }) => (
   <LiveCanvas
     canvas={Plan}
     views={views}
-    id={name}
-    url={`${wirePath}${name}/${crypto.randomUUID()}`}
+    id={visit}
+    url={`${wirePath}${name}/${visit}`}
     {...(setup.isWithoutCore === "yes" && { coreUrl: "/states/no-core.wasm" })}
   >
     <Unsaved />
@@ -91,10 +91,14 @@ const list = parse(List, await (await fetch(listPath)).json());
 const chosen = new URLSearchParams(location.search).get("state");
 const one = list.find(({ name }) => name === chosen);
 
-if (one?.setup.device === "refuses") {
+const visit = crypto.randomUUID();
+
+if (one === undefined) {
+  await forgetVisits();
+} else if (one.setup.device === "refuses") {
   refuseDevice();
-} else if (one !== undefined) {
-  await leaveUnreadable(`sanguine ${one.name}`, one.setup.device === "unreadable");
+} else if (one.setup.device === "unreadable") {
+  await leaveUnreadable(visit);
 }
 
-createRoot(root).render(one === undefined ? <All list={list} /> : <One {...one} />);
+createRoot(root).render(one === undefined ? <All list={list} /> : <One {...one} visit={visit} />);
