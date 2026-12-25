@@ -639,6 +639,23 @@ export interface HoldGranted {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** Somebody holds objects of an agent's edit, so the edit is refused (H9). The room sends this in place of an Answer with REFUSAL_REASON_HELD, because the core does not know who holds something. */
+export interface RefusedHeld {
+  readonly clientId: string;
+  readonly editNumber: number;
+  /** The first 8 of them. */
+  readonly held: readonly Held[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface Held {
+  readonly objectId: string;
+  readonly holder: Sender;
+  /** The hold ends after this time, unless its page renews it before. */
+  readonly leftMs: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 /** The answer to Ping. It says nothing about any edit. */
 export interface Pong {
   readonly unknown?: Uint8Array | undefined;
@@ -672,6 +689,7 @@ export type ServerMessageKind =
   | { readonly case: "dragsOver"; readonly value: DragsOver }
   | { readonly case: "mark"; readonly value: Mark }
   | { readonly case: "holdGranted"; readonly value: HoldGranted }
+  | { readonly case: "refusedHeld"; readonly value: RefusedHeld }
   | { readonly case: "unknown" };
 
 export interface ServerMessage {
@@ -3644,6 +3662,113 @@ export const writeHoldGranted = (writer: Writer, value: HoldGranted): void => {
   }
 };
 
+export const readRefusedHeld = (reader: Reader, end: number): RefusedHeld => {
+  let clientId: string = "";
+  let editNumber: number = 0;
+  const held: Held[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        clientId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        editNumber = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 26:
+        reader.room(held.length, 8, start);
+        held.push(readHeld(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { clientId, editNumber, held, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeRefusedHeld = (writer: Writer, value: RefusedHeld): void => {
+  writer.unknown(value.unknown, 14, "RefusedHeld.unknown");
+  writer.count(value.held.length, 8, "RefusedHeld.held");
+
+  for (let index = value.held.length - 1; index >= 0; index -= 1) {
+    const item = value.held[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeHeld(writer, item);
+      writer.message(26, before);
+    }
+  }
+  {
+    writer.unsigned(16, value.editNumber, 1, 9007199254740991, "RefusedHeld.editNumber");
+  }
+  {
+    writer.text(10, value.clientId, 1, 64, "RefusedHeld.clientId");
+  }
+};
+
+export const readHeld = (reader: Reader, end: number): Held => {
+  let objectId: string = "";
+  let holder: Sender | undefined = undefined;
+  let leftMs: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        objectId = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        holder = readSender(reader, reader.message(end, 9007199254740991));
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        leftMs = reader.unsigned(end, 1, 4294967295);
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 10) !== 10) return reader.stop("missing", end);
+  if (holder === undefined) return reader.stop("missing", end);
+
+  return { objectId, holder, leftMs, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeHeld = (writer: Writer, value: Held): void => {
+  writer.unknown(value.unknown, 14, "Held.unknown");
+  {
+    writer.unsigned(24, value.leftMs, 1, 4294967295, "Held.leftMs");
+  }
+  {
+    const before = writer.used;
+    writeSender(writer, value.holder);
+    writer.message(18, before);
+  }
+  {
+    writer.text(10, value.objectId, 1, 64, "Held.objectId");
+  }
+};
+
 export const readPong = (reader: Reader, end: number): Pong => {
   let ranges: Ranges | undefined;
 
@@ -3748,55 +3873,59 @@ export const readServerMessage = (reader: Reader, end: number): ServerMessage =>
 
     switch (key) {
       case 10:
-        seen = reader.once(seen, 8190, 2, start);
+        seen = reader.once(seen, 16382, 2, start);
         kind = { case: "welcome", value: readWelcome(reader, reader.message(end, 9007199254740991)) };
         break;
       case 18:
-        seen = reader.once(seen, 8190, 4, start);
+        seen = reader.once(seen, 16382, 4, start);
         kind = { case: "entries", value: readEntries(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 8190, 8, start);
+        seen = reader.once(seen, 16382, 8, start);
         kind = { case: "answer", value: readAnswer(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 8190, 16, start);
+        seen = reader.once(seen, 16382, 16, start);
         kind = { case: "reconnect", value: readReconnect(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 8190, 32, start);
+        seen = reader.once(seen, 16382, 32, start);
         kind = { case: "drag", value: readPeerDrag(reader, reader.message(end, 9007199254740991)) };
         break;
       case 50:
-        seen = reader.once(seen, 8190, 64, start);
+        seen = reader.once(seen, 16382, 64, start);
         kind = { case: "compressed", value: readCompressed(reader, reader.message(end, 9007199254740991)) };
         break;
       case 58:
-        seen = reader.once(seen, 8190, 128, start);
+        seen = reader.once(seen, 16382, 128, start);
         kind = { case: "pong", value: readPong(reader, reader.message(end, 9007199254740991)) };
         break;
       case 66:
-        seen = reader.once(seen, 8190, 256, start);
+        seen = reader.once(seen, 16382, 256, start);
         kind = { case: "later", value: readLater(reader, reader.message(end, 9007199254740991)) };
         break;
       case 74:
-        seen = reader.once(seen, 8190, 512, start);
+        seen = reader.once(seen, 16382, 512, start);
         kind = { case: "part", value: readEntryPart(reader, reader.message(end, 9007199254740991)) };
         break;
       case 82:
-        seen = reader.once(seen, 8190, 1024, start);
+        seen = reader.once(seen, 16382, 1024, start);
         kind = { case: "dragsOver", value: readDragsOver(reader, reader.message(end, 9007199254740991)) };
         break;
       case 90:
-        seen = reader.once(seen, 8190, 2048, start);
+        seen = reader.once(seen, 16382, 2048, start);
         kind = { case: "mark", value: readMark(reader, reader.message(end, 9007199254740991)) };
         break;
       case 98:
-        seen = reader.once(seen, 8190, 4096, start);
+        seen = reader.once(seen, 16382, 4096, start);
         kind = { case: "holdGranted", value: readHoldGranted(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 106:
+        seen = reader.once(seen, 16382, 8192, start);
+        kind = { case: "refusedHeld", value: readRefusedHeld(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 8190, start, end);
+        reader.skip(key, 16382, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -3805,7 +3934,7 @@ export const readServerMessage = (reader: Reader, end: number): ServerMessage =>
 };
 
 export const writeServerMessage = (writer: Writer, value: ServerMessage): void => {
-  writer.unknown(value.unknown, 8190, "ServerMessage.unknown");
+  writer.unknown(value.unknown, 16382, "ServerMessage.unknown");
   switch (value.kind.case) {
     case "welcome": {
       const before = writer.used;
@@ -3877,6 +4006,12 @@ export const writeServerMessage = (writer: Writer, value: ServerMessage): void =
       const before = writer.used;
       writeHoldGranted(writer, value.kind.value);
       writer.message(98, before);
+      break;
+    }
+    case "refusedHeld": {
+      const before = writer.used;
+      writeRefusedHeld(writer, value.kind.value);
+      writer.message(106, before);
       break;
     }
     case "unknown":
@@ -4233,6 +4368,14 @@ export const hasUnknownKindReconnect = (value: Reconnect): boolean =>
 export const hasUnknownHoldGranted = (value: HoldGranted): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
+export const hasUnknownRefusedHeld = (value: RefusedHeld): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.held.some(hasUnknownHeld);
+
+export const hasUnknownHeld = (value: Held): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownSender(value.holder);
+
 export const hasUnknownPong = (value: Pong): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
@@ -4257,7 +4400,8 @@ export const hasUnknownServerMessage = (value: ServerMessage): boolean =>
   (value.kind.case === "part" && hasUnknownEntryPart(value.kind.value)) ||
   (value.kind.case === "dragsOver" && hasUnknownDragsOver(value.kind.value)) ||
   (value.kind.case === "mark" && hasUnknownMark(value.kind.value)) ||
-  (value.kind.case === "holdGranted" && hasUnknownHoldGranted(value.kind.value));
+  (value.kind.case === "holdGranted" && hasUnknownHoldGranted(value.kind.value)) ||
+  (value.kind.case === "refusedHeld" && hasUnknownRefusedHeld(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindServerMessage = (value: ServerMessage): boolean =>
@@ -4339,9 +4483,13 @@ export const itemsInClientMessage = (value: ClientMessage): number =>
 export const itemsInPeerDrag = (value: PeerDrag): number =>
   itemsInDragPreview(value.drag);
 
+export const itemsInRefusedHeld = (value: RefusedHeld): number =>
+  value.held.length;
+
 export const itemsInServerMessage = (value: ServerMessage): number =>
   (value.kind.case === "entries" ? itemsInEntries(value.kind.value) : 0) +
-  (value.kind.case === "drag" ? itemsInPeerDrag(value.kind.value) : 0);
+  (value.kind.case === "drag" ? itemsInPeerDrag(value.kind.value) : 0) +
+  (value.kind.case === "refusedHeld" ? itemsInRefusedHeld(value.kind.value) : 0);
 
 export const encodeEdit = (value: Edit): Encoded =>
   encode(value, 1048576, "Edit", writeEdit);

@@ -564,6 +564,22 @@ message HoldGranted {
   uint32 life_ms = 2 [(sanguine.limits.field) = {min: 1}];
 }
 
+// Somebody holds objects of an agent's edit, so the edit is refused (H9). The room sends this in place
+// of an Answer with REFUSAL_REASON_HELD, because the core does not know who holds something.
+message RefusedHeld {
+  string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 edit_number = 2 [(sanguine.limits.field) = {min: 1}];
+  // The first 8 of them.
+  repeated Held held = 3 [(sanguine.limits.field) = {max_count: 8}];
+}
+
+message Held {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  Sender holder = 2 [(sanguine.limits.field) = {required: true}];
+  // The hold ends after this time, unless its page renews it before.
+  uint32 left_ms = 3 [(sanguine.limits.field) = {min: 1}];
+}
+
 // The answer to Ping. It says nothing about any edit.
 message Pong {}
 
@@ -602,5 +618,6 @@ message ServerMessage {
     DragsOver drags_over = 10;
     Mark mark = 11;
     HoldGranted hold_granted = 12;
+    RefusedHeld refused_held = 13;
   }
 }
