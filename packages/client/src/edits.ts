@@ -11,7 +11,7 @@ import {
 import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
-import type { Client, Item, Picture } from "./client.ts";
+import type { Client, Item, Picture, Work } from "./client.ts";
 import { type End, invalid, notLoaded, readEnd, type Refusal, tooMany } from "./ends.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
 
@@ -38,6 +38,8 @@ type Parts = {
   readonly report: (problem: Error) => void;
   readonly announce: () => void;
 };
+
+type Asked = Extract<Work, { kind: "changes" }>;
 
 type Untaken = {
   readonly id: string;
@@ -80,8 +82,7 @@ const idsOf = (changes: ReadonlyArray<SavedChange>): Array<string> => [
   ...new Set(changes.map(idOf)),
 ];
 
-const changesIn = ({ work }: Item): ReadonlyArray<SavedChange> | undefined =>
-  work.kind === "changes" ? work.changes : undefined;
+const askedIn = ({ work }: Item): Asked | undefined => (work.kind === "changes" ? work : undefined);
 
 const newId = (): string =>
   [...crypto.getRandomValues(new Uint8Array(16))]
@@ -190,10 +191,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   }
 
   async function send(
-    changes: ReadonlyArray<SavedChange>,
+    { changes, ...rest }: Asked,
     replaces?: string,
   ): Promise<EditResult<ReadonlyArray<string>>> {
-    const work = { kind: "changes", changes } as const;
+    const work = { ...rest, changes };
     let key = "";
 
     adding += 1;
@@ -265,7 +266,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return turnAway(tooMany);
     }
 
-    const ended = await send(written.changes);
+    const ended = await send({ kind: "changes", changes: written.changes });
 
     if (ended.status !== "saved") {
       return ended;
@@ -288,9 +289,11 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const own = untaken.find((each) => each.id === id);
     const item = client.picture().list.find(({ key }) => key === id);
     const end = own?.end ?? (item && readEnd(item));
-    const changes = own?.changes ?? (item && changesIn(item));
 
-    if (end === undefined || changes === undefined) {
+    const work: Asked | undefined =
+      own === undefined ? item && askedIn(item) : { kind: "changes", changes: own.changes };
+
+    if (end === undefined || work === undefined) {
       throw new Error(`there is no unsaved work ${id}`);
     }
 
@@ -304,7 +307,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     untaken = untaken.filter((each) => each !== own);
 
-    const ended = await send(changes, own === undefined ? id : undefined);
+    const ended = await send(work, own === undefined ? id : undefined);
 
     return ended.status === "saved"
       ? { status: "saved", nodes: ended.nodes.map((each) => find(each) ?? null) }
@@ -314,15 +317,15 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   function readUnsaved(): ReadonlyArray<Unsaved> {
     const ofClient = client.picture().list.flatMap((item): Array<Unsaved> => {
       const end = readEnd(item);
-      const changes = changesIn(item);
+      const asked = askedIn(item);
 
-      return end === undefined || changes === undefined
+      return end === undefined || asked === undefined
         ? []
         : [
             {
               ...end,
               id: item.key,
-              work: readWork(changes),
+              work: readWork(asked.changes),
               isOnDevice: !item.key.startsWith("new/"),
             },
           ];

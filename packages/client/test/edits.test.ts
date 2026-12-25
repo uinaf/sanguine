@@ -445,6 +445,19 @@ test("what a closed tab never sent waits for the person", async () => {
   expect(first(plan).week).toBe(7);
 });
 
+test("a change that is sent again stays in its run", async () => {
+  const { unseen, ...rest } = endedEdits(1);
+  const ofRun = unseen.map((each) => ({ ...each, edit: { ...each.edit, run: 7 } }));
+  const plan = await openPlan(newDevice({ ...rest, unseen: ofRun }));
+  const server = await plan.line(0);
+
+  greet(server);
+  await plan.canvas.loaded;
+  void plan.canvas.sendAgain("A/1");
+  await arrives(server, 1);
+  expect(sentTo(server)[0]?.run).toBe(7);
+});
+
 test("a closed tab that does not fit keeps its work until there is room", async () => {
   const [own, old] = [endedEdits(300), endedEdits(300, 1, "x", "O")];
   const store: Store = { records: new Map([["old", old]]), locks: new Set() };
