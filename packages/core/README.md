@@ -27,7 +27,7 @@ Task.create({ title: "Paint the door" }, { x: 40, y: 40 }); // a value, it saves
 
 - **A place and a size are in pixels.** A canvas keeps them in steps of 1/64 pixel.
 - **A number is whole.** A list or an object cannot be stored.
-- **A field can come from another library** with [Standard Schema](https://standardschema.dev), such as Valibot. It must check at once and must not change the value.
+- **A field can come from another library** with [Standard Schema](https://standardschema.dev), such as Valibot. It must check at once and must not change the value. If it throws an error for a saved value, that node does not fit.
 - **A default is also what an older saved node shows** for a field that it does not have. Without a default, such a node does not fit and is left out.
 - **A node that is left out stays saved as it is.** Nobody changes or deletes it, and it comes back when the definition fits again.
 - **`readNode`, `writeChanges` and `readChange` are internal.** Our own packages turn saved objects and changes into yours with them. Do not call them.

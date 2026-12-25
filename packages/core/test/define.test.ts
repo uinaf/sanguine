@@ -4,7 +4,7 @@ import {
   type CanvasObject,
   type Change as SavedChange,
 } from "@sanguine.build/proto/v1";
-import { minLength, pipe, string, toLowerCase } from "valibot";
+import { check, minLength, pipe, string, toLowerCase } from "valibot";
 import { describe, expect, test } from "vite-plus/test";
 
 import {
@@ -13,6 +13,7 @@ import {
   defineCanvas,
   defineNode,
   field,
+  type FieldSchema,
   type KnownChanges,
   type NodeOf,
   readChange,
@@ -102,6 +103,15 @@ describe("a node that is written and read again", () => {
     });
   });
 
+  test("has the size of its type when a part of the place is undefined", () => {
+    // @ts-expect-error an app without exactOptionalPropertyTypes can write this
+    const change = Note.create({ text: "ok" }, { x: 1, y: 2, width: undefined });
+
+    expect(readNode(Plan, objectFrom(saved(change)))).toMatchObject({
+      ...{ x: 1, y: 2, width: 100, height: 100 },
+    });
+  });
+
   test("fits the messages of the protocol", () => {
     const changes = saved(
       Task.create({ title: "é 漢字 🎈", week: 1 }),
@@ -169,6 +179,57 @@ describe("an object that does not fit is no node", () => {
     const strange = fields.map((each) => (each.name === "done" ? { ...each, name: "old" } : each));
 
     expect(readNode(Plan, { ...object, fields: strange })).toEqual(task);
+  });
+});
+
+const isLink = (text: string): boolean => new URL(text).host !== "";
+
+const linkPlan = (url: FieldSchema<string>) => {
+  const Link = defineNode("link", { fields: { url }, size: { width: 1, height: 1 } });
+
+  return { Link, Links: defineCanvas("links", { nodes: [Link] }) };
+};
+
+describe("a check of another library that throws an error", () => {
+  const throwing = pipe(string(), check(isLink));
+
+  const rejecting: FieldSchema<string> = {
+    "~standard": {
+      ...{ version: 1, vendor: "zod" },
+      validate: async (value) => throwing["~standard"].validate(value),
+    },
+  };
+
+  const object = {
+    ...objectFrom(saved(Note.create({ text: "no link" }))),
+    type: "link",
+  };
+
+  const link = {
+    ...object,
+    fields: object.fields.map((each) => (each.name === "text" ? { ...each, name: "url" } : each)),
+  };
+
+  test.each([
+    ["at once, as in Valibot", throwing],
+    ["as a promise, as in Zod", rejecting],
+  ])("leaves the node out: %s", (_, url) => {
+    expect(readNode(linkPlan(url).Links, link)).toBeUndefined();
+  });
+
+  test("is not hidden while an app writes", () => {
+    const { Link, Links } = linkPlan(throwing);
+    const late = linkPlan(rejecting);
+
+    expect(() => writeChanges(Links, [Link.create({ url: "no link" })], newIds())).toThrow(
+      "Invalid URL",
+    );
+    expect(
+      writeChanges(late.Links, [late.Link.create({ url: "no link" })], newIds()),
+    ).toMatchObject({
+      message:
+        "url of link has a check that takes time or throws an error, and a field must be checked at once.",
+    });
   });
 });
 

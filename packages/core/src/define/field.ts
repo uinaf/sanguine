@@ -42,7 +42,9 @@ export function findProblem(
   const checked = schema["~standard"].validate(value);
 
   if ("then" in checked) {
-    return "has a check that takes time, and a field must be checked at once";
+    checked.then(undefined, () => undefined);
+
+    return "has a check that takes time or throws an error, and a field must be checked at once";
   }
 
   if (checked.issues !== undefined) {

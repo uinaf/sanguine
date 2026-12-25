@@ -9,7 +9,7 @@ import { boolean, instance, is, null_, number, pipe, safeInteger, string, union 
 
 import type { AnyCanvas, AnyNodeOf, ChangeFor, NodesIn } from "./canvas.ts";
 import type { At, Change } from "./change.ts";
-import { findProblem, type StoredValue } from "./field.ts";
+import { type FieldSchema, findProblem, type StoredValue } from "./field.ts";
 import { type AnyNode, type NodeOf, placeNames } from "./node.ts";
 
 const Stored = union([null_(), boolean(), pipe(number(), safeInteger()), string()]);
@@ -51,16 +51,25 @@ function toValue(value: StoredValue): Value {
 const inPixels = (name: string, value: StoredValue): StoredValue =>
   isPlaceName(name) && is(number(), value) ? value / partsOfAPixel : value;
 
+function fits(schema: FieldSchema, value: StoredValue | undefined): boolean {
+  try {
+    return findProblem(schema, value) === undefined;
+  } catch {
+    return false;
+  }
+}
+
 const isNode = <N extends AnyNode>(
   { "~definition": { fields } }: N,
   node: { readonly [name: string]: StoredValue | undefined },
 ): node is NodeOf<N> & typeof node =>
   placeNames.every((name) => is(number(), node[name])) &&
-  [...fields].every(([name, schema]) => findProblem(schema, node[name]) === undefined);
+  [...fields].every(([name, schema]) => fits(schema, node[name]));
 
 /**
  * One saved object as a node of this canvas. `undefined` when the canvas has no such type, or a
- * field does not fit it.
+ * field does not fit it. A check that throws an error counts as a value that does not fit, so one old
+ * value cannot hide all others.
  */
 export function readNode<C extends AnyCanvas>(
   canvas: C,
@@ -134,8 +143,11 @@ function writeFields({ name: type, "~definition": { fields } }: AnyNode, given: 
   );
 }
 
+const withoutUndefined = (given: object): object =>
+  Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
+
 function writePlace({ name: type, "~definition": { size } }: AnyNode, at: At | undefined) {
-  const place = { x: 0, y: 0, ...size, ...at };
+  const place = { x: 0, y: 0, ...size, ...withoutUndefined(at ?? {}) };
 
   return placeNames.map((name): Field => {
     const value = Math.round(place[name] * partsOfAPixel);
@@ -155,8 +167,7 @@ function writePlace({ name: type, "~definition": { size } }: AnyNode, at: At | u
 
 function writeCreate(type: AnyNode, given: object, at: At | undefined): Array<Field> {
   const { fields, defaults } = type["~definition"];
-  const named = Object.entries(given).filter(([, value]) => value !== undefined);
-  const all = { ...Object.fromEntries(defaults), ...Object.fromEntries(named) };
+  const all = { ...Object.fromEntries(defaults), ...withoutUndefined(given) };
   const missing = [...fields.keys()].find((name) => !Object.hasOwn(all, name));
 
   if (missing !== undefined) {
