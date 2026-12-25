@@ -33,7 +33,7 @@ export function riskOfCopies(
   copies: number,
 ): string | undefined {
   const [, count = "1", list = setting] = counted.exec(setting) ?? [];
-  const names = list.match(oneName) ?? [];
+  const names: ReadonlyArray<string> = list.match(oneName) ?? [];
   const mayFollow = names.length === 0 || names.includes("*") ? copies : names.length;
   const mustConfirm = names.length === 0 || confirms === "local" ? 0 : Number(count);
 

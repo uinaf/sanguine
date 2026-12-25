@@ -11,4 +11,12 @@ const At = object({
 
 const pool = new pg.Pool({ ...parse(At, JSON.parse(process.argv[2] ?? "")), max: 1 });
 
-serve(await openPostgresJournal(pool, () => "a history that nobody asked for", fail));
+const journal = await openPostgresJournal(
+  pool,
+  () => "a history that nobody asked for",
+  (problem) => {
+    throw problem;
+  },
+);
+
+serve(journal);
