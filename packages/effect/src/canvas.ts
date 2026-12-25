@@ -151,9 +151,9 @@ export const mustSave = <Nodes, E, R>(
       }
 
       case "refused": {
-        const { id, code, message, next } = result;
+        const { status: _, ...why } = result;
 
-        return Effect.fail(new EditRefused({ id, code, message, next }));
+        return Effect.fail(new EditRefused(why));
       }
 
       case "undecided": {
