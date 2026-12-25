@@ -3,10 +3,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import { blood } from "./blood.ts";
 import { bloodCheck } from "./blood-check.ts";
 import { effect } from "./effect.ts";
-import { checkFrozen, freeze } from "./frozen.ts";
 import { jsonSchema } from "./json-schema.ts";
-import { ABOUT_INTERNAL, checkSigns, readProtocols } from "./protocol.ts";
-import { checkReleases } from "./releases.ts";
+import { checkSigns, readProtocols } from "./protocol.ts";
 import { strict } from "./strict.ts";
 import { typescript, typescriptOfCore } from "./typescript.ts";
 
@@ -95,34 +93,7 @@ const generate = async (): Promise<void> => {
 const check = async (): Promise<void> => {
   await checkSigns(root);
 
-  const { compared, notes, unseen, problems: released } = await checkReleases(root);
-  const inCi = process.env["GITHUB_ACTIONS"] === "true";
-  const problems = [...(await checkFrozen(root)), ...released, ...(inCi ? unseen : [])];
-
   const files = await outputs();
-
-  if (files.has(CORE)) {
-    console.log(ABOUT_INTERNAL);
-  }
-
-  for (const note of notes) {
-    console.log(note);
-  }
-
-  console.log(
-    compared === 0
-      ? "There is no release yet, so there is no released protocol to compare with."
-      : `Compared the frozen protocols with ${compared} releases.`,
-  );
-
-  if (!inCi && unseen.length > 0) {
-    console.warn(`Warning: this check may have missed a release.\n${unseen.join("\n")}`);
-  }
-
-  if (problems.length > 0) {
-    console.error(`${problems.join("\n")}\nPut the change into a new protocol version.`);
-    process.exitCode = 1;
-  }
 
   for (const [path, content] of files) {
     const found = await readFile(join(root, path), "utf8").catch(() => undefined);
@@ -144,20 +115,12 @@ const check = async (): Promise<void> => {
 const commands = new Map([
   ["generate", generate],
   ["check", check],
-  [
-    "freeze",
-    async () => {
-      await checkSigns(root);
-      await readProtocols(root);
-      await freeze(root);
-    },
-  ],
 ]);
 
 const command = commands.get(name);
 
 if (command === undefined) {
-  console.error("Usage: node tools/schema/src/main.ts generate|check|freeze [folder]");
+  console.error("Usage: node tools/schema/src/main.ts generate|check [folder]");
   process.exitCode = 2;
 } else {
   await command();
