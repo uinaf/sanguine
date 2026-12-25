@@ -24,7 +24,7 @@ export const Attempt = object({
   comparison: object({
     old: string(),
     new: string(),
-    bench: string(),
+    judge: string(),
     plant: optional(string()),
   }),
   machine: string(),
@@ -57,7 +57,7 @@ export async function keepAttempt(
   const { comparison } = attempt;
 
   const key = sha256(
-    [comparison.old, comparison.new, comparison.bench, comparison.plant ?? "none"].join("\n"),
+    [comparison.old, comparison.new, comparison.judge, comparison.plant ?? "none"].join("\n"),
   );
 
   const mine = join(folder, key.slice(0, 16));
