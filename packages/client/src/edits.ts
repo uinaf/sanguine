@@ -11,7 +11,7 @@ import {
 import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
-import { type Client, type Item, personOf, type Picture, type Work } from "./client.ts";
+import { type Client, type Item, personOf, type Picture, runIn, type Work } from "./client.ts";
 import {
   type End,
   invalid,
@@ -119,7 +119,7 @@ const askedIn = ({ work }: Item): Asked | undefined => (work.kind === "changes" 
 type Request = Extract<Work, { target: number }>;
 
 const requestIn = ({ work }: Item): UnsavedWork | undefined =>
-  (work.kind === "end" || work.kind === "undo") && work.run === undefined
+  (work.kind === "end" || work.kind === "undo") && runIn(work) === undefined
     ? { kind: work.kind === "end" ? "stop" : "undo", run: work.target }
     : undefined;
 
@@ -174,9 +174,9 @@ type Settled = {
 };
 
 function again(work: Work, replaces: string | undefined) {
-  const runOf = work.kind === "start" ? undefined : work.countsIn;
-
-  return runOf === undefined ? { replaces } : { replaces, runOf };
+  return runIn(work) === undefined || work.kind === "start" || !work.countsIn
+    ? { replaces }
+    : { replaces, runOf: work.countsIn };
 }
 
 /** Turns what an app asks for into work of the client, and each end of that work into an answer. */

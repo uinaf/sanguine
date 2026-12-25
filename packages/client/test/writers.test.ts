@@ -245,6 +245,18 @@ test("work about a run names the history of its number, and an agent has to say 
   expect(agent.named()).toEqual(["history", "", ""]);
 });
 
+test.each([
+  ["old", ["old", "old"]],
+  [undefined, ["history", "history"]],
+])("a request by hand in run 0 that names the history %s", async (countsIn, expected) => {
+  const { tab, named } = await liveFor({ id: "ann" });
+  const byHand = { run: 0, ...(countsIn !== undefined && { countsIn }) };
+
+  await tab.client.add({ ...stop, ...byHand });
+  await tab.client.add({ ...undo, ...byHand });
+  expect(named()).toEqual(expected);
+});
+
 test("what is clicked while the next person signs in is nobody's work", async () => {
   const store: Store = { records: new Map(), locks: new Set() };
   const device = newDevice(undefined, store);

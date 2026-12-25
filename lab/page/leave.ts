@@ -57,10 +57,21 @@ const createCard = (): Change => {
   };
 };
 
+const createLargeCard = (): Change => {
+  const text = Array.from({ length: 1000 }, () => crypto.randomUUID()).join("");
+  const field = { name: "text", value: { kind: { case: "text", value: text } } } as const;
+  const value = { objectId: crypto.randomUUID(), type: "card", fields: [field] };
+
+  return { seenUpTo: 0, kind: { case: "create", value } };
+};
+
 const acts: Record<string, () => Promise<void>> = {
   open: start,
   move: async () => {
     await page?.add({ kind: "changes", changes: [createCard()] });
+  },
+  large: async () => {
+    await page?.add({ kind: "changes", changes: [createLargeCard()] });
   },
   leave: async () => {
     const last = page;

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import pg from "pg";
 import { array, instance, object, parse } from "valibot";
@@ -32,6 +33,28 @@ export type Place = {
   readonly settings: Readonly<Record<string, string>>;
   readonly readLog: (folder: string) => Promise<Log>;
 };
+
+const deadlineMs = 10_000;
+
+async function waitForLastWrites(client: pg.Client): Promise<void> {
+  const deadline = performance.now() + deadlineMs;
+
+  for (;;) {
+    const { rowCount } = await client.query(
+      "SELECT FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()",
+    );
+
+    if (rowCount === 0) {
+      return;
+    }
+
+    if (performance.now() > deadline) {
+      throw new Error("Postgres still has sessions of the killed server.");
+    }
+
+    await sleep(10);
+  }
+}
 
 const Rows = array(object({ entry: instance(Uint8Array) }));
 
@@ -68,6 +91,8 @@ async function onPostgres(): Promise<Place> {
       await client.connect();
 
       try {
+        await waitForLastWrites(client);
+
         const { rows } = await client.query("SELECT entry FROM sanguine.entry ORDER BY position");
 
         return parse(Rows, rows).map(({ entry }) => entry);
