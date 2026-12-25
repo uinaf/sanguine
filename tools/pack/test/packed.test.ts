@@ -16,6 +16,7 @@ const why =
   "Take out what no user needs. Change this list only for something that we promise to users";
 
 const oldNode = toolFolder(root, tools.oldNode);
+const bun = join(toolFolder(root, tools.bun), "bin/bun");
 let folder = "";
 let packed: Array<Packed> = [];
 let registry: Registry = { url: "", close: () => {} };
@@ -186,6 +187,18 @@ test("the package of the core gives out no codec of its messages", async () => {
   ]);
 });
 
+async function startTwice(project: string, program: string, args: Array<string>) {
+  await copyFile(join(import.meta.dirname, "app.ts"), join(project, "app.ts"));
+
+  return [await run(program, args, project), await run(program, args, project)];
+}
+
+const bothStarts = ["[]", '["card-1"]'].map((before) => ({
+  code: 0,
+  output: `{"before":${before},"states":["saved"]}\n`,
+  problems: "",
+}));
+
 test("npm installs all packages in an empty folder, and an edit is still there after a new start", async () => {
   const project = await newProject("oldest");
   const node = join(oldNode, "bin/node");
@@ -193,17 +206,20 @@ test("npm installs all packages in an empty folder, and an edit is still there a
   const installed = await runNpm(project, "install", "--no-audit", "--no-fund", ...names());
 
   expect(installed).toMatchObject({ code: 0, problems: "" });
-  await copyFile(join(import.meta.dirname, "app.ts"), join(project, "app.ts"));
+  expect(await startTwice(project, node, ["--no-warnings", "app.ts"])).toEqual(bothStarts);
+});
 
-  const first = await run(node, ["--no-warnings", "app.ts"], project);
-  const second = await run(node, ["--no-warnings", "app.ts"], project);
+test("Bun installs all packages in an empty folder, and an edit is still there after a new start", async () => {
+  const project = await newProject("bun");
 
-  expect(first).toEqual({ code: 0, output: '{"before":[],"states":["saved"]}\n', problems: "" });
-  expect(second).toEqual({
-    code: 0,
-    output: '{"before":["card-1"],"states":["saved"]}\n',
-    problems: "",
+  const installed = await run(bun, ["add", ...names()], project, {
+    HOME: project,
+    BUN_CONFIG_REGISTRY: registry.url,
+    BUN_INSTALL_CACHE_DIR: join(project, ".bun"),
   });
+
+  expect(installed.code, installed.problems).toBe(0);
+  expect(await startTwice(project, bun, ["app.ts"])).toEqual(bothStarts);
 });
 
 const load = `
