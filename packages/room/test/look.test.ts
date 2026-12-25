@@ -113,6 +113,59 @@ test("one edit from two pages at once is stored once", async () => {
   expect(here.problems).toEqual([]);
 });
 
+test.for(["after the look", "before the look", "unknown first"] as const)(
+  "an edit whose batch is on its way is stored once when it comes again, and the batch ends %s",
+  async (when) => {
+    const { here, ann } = await withCard();
+    const move = named(edit("A2/x", "ann", [set("card", "x", 1)]).edit);
+
+    await takeOver(here, ann);
+
+    const [first, bob] = [await joined(here, "A"), await joined(here, "B")];
+    const [batch, look] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let commits = 0;
+
+    here.answer(async (sent, really) => {
+      commits += 1;
+
+      if (when === "unknown first" && commits === 1) {
+        await really(sent);
+        await batch.promise;
+
+        return { tag: "unknown" };
+      }
+
+      await batch.promise;
+
+      return really(sent);
+    });
+    send(first, move);
+    await becomes(() => commits, 1);
+    here.finds(async (really) => {
+      const finding = await really();
+
+      await look.promise;
+
+      return finding;
+    });
+    send(bob, { ...move, clientId: "B", number: 7 });
+    await becomes(() => here.looks, [1, 1]);
+
+    const [early, late] = when === "before the look" ? [batch, look] : [look, batch];
+
+    early.resolve();
+    await settle();
+    expect(bob.savedAt, "only the batch says it").toEqual(early === batch ? ["B7 at 2"] : []);
+    late.resolve();
+    await settle();
+    await passUntil(here, bob, "B7 saved");
+    await hears(first, "A2 saved");
+    expect([...first.savedAt, ...bob.savedAt]).toEqual(["A2 at 2", "B7 at 2"]);
+    expect(entriesIn(here)).toBe(2);
+    expect(here.problems).toEqual([]);
+  },
+);
+
 test("an edit id with another content is refused, from memory and from the log", async () => {
   const { here, ann } = await withCard();
   const changed = withRandom(other, card.random);
@@ -369,6 +422,31 @@ test("a page asks about an edit, and nothing is stored", async () => {
   asks(again, { ...note, number: 6 });
   await hears(again, "found 6 not up to 1");
   expect(entriesIn(here)).toBe(1);
+});
+
+test("a question about an entry that is not confirmed yet waits for its batch", async () => {
+  const { here, ann } = await withCard();
+
+  await takeOver(here, ann);
+
+  const [first, bob] = [await joined(here, "A"), await joined(here, "B")];
+  const { promise, resolve } = Promise.withResolvers<void>();
+
+  here.answer(async (sent, really) => {
+    const answer = await really(sent);
+
+    await promise;
+
+    return answer;
+  });
+  send(first, { ...note, clientId: "A", number: 2 });
+  await becomes(() => here.batches.length, 3);
+  asks(bob, { ...note, number: 5 });
+  await becomes(() => here.looks, [1, 1]);
+  await settle();
+  expect(bob.heard.filter((line) => line.startsWith("found"))).toEqual([]);
+  resolve();
+  await hears(bob, "found 5 at 2");
 });
 
 test("an edit with the digest of another one ends the connection", async () => {
