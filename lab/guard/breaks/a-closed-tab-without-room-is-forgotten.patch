@@ -2,8 +2,8 @@ Break: The page forgets the work of a closed tab when its list has no room
 Promise: every-edit-ends
 Rule: S2, #52
 Test: packages/client/test/edits.test.ts > a closed tab that does not fit keeps its work until there is room
-Expected: assertion 5, x
-Got: y
+Expected: assertion 3, "state": "on_this_device", "waiting": 1, "why": "too_many_unsaved",
+Got: "state": "saved", "waiting": 0, "why": null,
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts

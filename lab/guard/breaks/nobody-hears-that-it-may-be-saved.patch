@@ -2,8 +2,8 @@ Break: The page tells a person to send an edit again that may be saved already
 Promise: every-edit-ends
 Rule: E12, #52
 Test: packages/client/test/edits.test.ts > after a restore, nobody knows about a sent edit, and an edit that never went out asks
-Expected: assertion 2, x
-Got: y
+Expected: assertion 6, It may already be saved
+Got: Send it again.
 
 --- a/packages/client/src/ends.ts
 +++ b/packages/client/src/ends.ts

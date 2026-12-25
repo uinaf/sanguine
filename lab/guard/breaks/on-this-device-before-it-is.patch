@@ -2,8 +2,8 @@ Break: The page says that this device has an edit while the device still writes 
 Promise: every-edit-ends
 Rule: #53
 Test: packages/client/test/edits.test.ts > says that an edit is on this device only when the device has it
-Expected: assertion 4, x
-Got: y
+Expected: assertion 1, saving
+Got: on_this_device
 
 --- a/packages/client/src/inside.ts
 +++ b/packages/client/src/inside.ts

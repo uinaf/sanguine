@@ -1,5 +1,5 @@
 import type { Edit } from "@sanguine.build/proto/v1";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { bytesOf, created, entry, set, withEdit } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
@@ -194,6 +194,9 @@ test("says that an edit is on this device only when the device has it", async ()
   const plan = await livePlan(task("one"));
   const written = Promise.withResolvers<void>();
 
+  onTestFinished(() => {
+    written.resolve();
+  });
   plan.device.slow = written.promise;
   plan.server.cut();
   await sees(() => plan.canvas.saveState().why, "offline");
