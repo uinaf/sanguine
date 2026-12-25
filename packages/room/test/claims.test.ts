@@ -7,9 +7,11 @@ import { keepWithTimer } from "../src/claims.ts";
 import { newClock } from "./harness.ts";
 
 type Question = { attempt: string; why: Why | undefined };
+
 type Asked = ({ tag: "claimed" } & Claim) | Held;
 
 const claimed: Asked = { tag: "claimed", history: "history", fence: 7, head: 0, earlier: [] };
+const held = async (): Promise<Extension> => "held";
 const never = () => new Promise<never>(() => {});
 
 const heldBy = (attempt: string, address = "there", leftMs = 4000): Asked => ({
@@ -21,7 +23,7 @@ function newServer(claimFor: (question: Question, count: number) => Promise<Aske
   const questions: Array<Question> = [];
   const givenBack: Array<Owner> = [];
   const steady = { ms: 0 };
-  let extend = async (): Promise<Extension> => "held";
+  let extend = held;
   let extensions = 0;
   let ids = 0;
 
@@ -64,12 +66,12 @@ function newServer(claimFor: (question: Question, count: number) => Promise<Aske
 }
 
 const passes = async (server: ReturnType<typeof newServer>, ms: number): Promise<void> => {
+  await setImmediate();
+
   for (let passed = 0; passed < ms; passed += 100) {
     await server.pass(100);
   }
 };
-
-const sayError = (error: unknown): string => String(error);
 
 test("one timer extends the claims of all canvases, and the room may always send", async () => {
   const server = newServer(async () => claimed);
@@ -132,6 +134,8 @@ test("a claim ends 5 seconds after the question, however late the answer comes",
     "quiet",
   );
 
+  server.extends(never);
+
   const stored = kept.extending();
 
   await passes(server, 1000);
@@ -178,7 +182,7 @@ test("a room waits for the claim of another server, and asks with a new id each 
 
 test("a room gives up when the other server lives, and says where it is", async () => {
   const server = newServer(async () => heldBy("other"));
-  const opening = server.claims.open("canvas").catch(sayError);
+  const opening = server.claims.open("canvas").catch(String);
 
   await passes(server, 6200);
   expect(await opening).toBe('Error: another server has the canvas "canvas": there');
@@ -240,7 +244,7 @@ test("a late answer counts, and a second one gives nothing back", async () => {
 test("a claim that comes after the room gave up is given back", async () => {
   const late = Promise.withResolvers<Asked>();
   const server = newServer(() => late.promise);
-  const opening = server.claims.open("canvas").catch(sayError);
+  const opening = server.claims.open("canvas").catch(String);
 
   await passes(server, 10_400);
   expect(await opening).toBe('Error: nobody answers who has the canvas "canvas"');

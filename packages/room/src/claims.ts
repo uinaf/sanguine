@@ -75,7 +75,7 @@ export function keepWithTimer(host: TimerHost): Claims {
         }
       }
     } catch {
-      // No answer proves nothing. The claims run out by themselves.
+      return;
     } finally {
       flying -= 1;
     }
