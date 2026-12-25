@@ -7,15 +7,15 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -17,6 +17,7 @@
-   encodeServerMessage,
+@@ -16,6 +16,7 @@
+   type Edit,
    type Hello,
    ReconnectReason,
 +  RefusalReason,
    type ServerMessageKind,
  } from "@sanguine.build/proto/v1";
  
-@@ -198,6 +199,7 @@
+@@ -220,6 +221,7 @@
  
    let state: RoomState = "serving";
    let isDeciding = false;
@@ -23,7 +23,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
  
    const report = (error: Error) => {
      host.report({ canvas, error });
-@@ -451,6 +453,8 @@
+@@ -477,6 +479,8 @@
        return nothing;
      }
  
@@ -32,7 +32,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
      const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
  
      return decided(releasedFrom(dropped), group);
-@@ -574,7 +578,11 @@
+@@ -641,7 +645,11 @@
        const { clientId } = kind.value;
        const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
  
@@ -43,5 +43,5 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
 +          ? ({ case: "refused", value: { reason: RefusalReason.tooLarge } } as const)
 +          : undefined);
  
-       if (outcome !== undefined) {
-         answer(connection, kind.value, outcome);
+       drags.passedBy(kind.value);
+ 

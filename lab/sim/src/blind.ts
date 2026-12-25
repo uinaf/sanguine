@@ -166,6 +166,24 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no other program locks the file of a story"],
   ),
   ...all(
+    [
+      ...["each-reader-gets-a-copy-of-a-drag", "every-drag-goes-out", "an-older-drag-wins"],
+      ...["one-client-fills-a-round", "a-room-without-a-drag-wakes-up"],
+      ...["a-drag-comes-after-its-drop", "an-object-waits-for-ever", "one-client-fills-the-room"],
+      ...["a-drop-hides-the-end-of-a-drag", "an-end-comes-before-its-drop"],
+      ...["a-page-that-left-still-drags", "an-unseen-drag-has-an-end"],
+      ...["one-client-moves-every-object", "dropped-objects-make-no-room"],
+      ...["small-drags-cost-nothing", "all-ends-go-out-at-once", "a-drag-for-nobody-has-an-end"],
+      ...["a-failed-round-stops-all-drags", "an-edit-takes-out-one-place"],
+    ],
+    ["not seen", "no input", "no page sends a drag yet (#89)"],
+  ),
+  "each-reader-has-its-own-encoding": [
+    "not seen",
+    "no effect",
+    "every reader gets the same entries, and nobody asks how often they are encoded",
+  ],
+  ...all(
     ["a-paused-client-hangs-up"],
     ["not seen", "no check", "the page connects again without need, and still sends nothing"],
   ),
@@ -545,12 +563,20 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
   ...all(
     [
-      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero", "a-strange-name-is-refused"],
+      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero"],
       ...["small-and-large-letters-are-one-canvas", "two-forms-of-a-letter-are-one-canvas"],
       ...["two-odd-names-are-one-canvas", "a-new-history-may-have-any-name"],
     ],
-    ["not seen", "no input", "a story has one canvas, and its names are short and plain"],
+    [
+      "not seen",
+      "no input",
+      "the names in a story are short and plain, and none of these breaks changes them",
+    ],
   ),
+  "a-strange-name-is-refused": [
+    "another promise",
+    "the second canvas of a story has a space in its name, so its room never opens for a page",
+  ],
   "a-restored-canvas-hides-its-past": [
     "not seen",
     "no input",
@@ -729,6 +755,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no input",
     "no page of a story uses the definitions of an app",
   ],
+  ...all(
+    ["a-core-of-another-version-answers", "the-core-says-another-version"],
+    ["not seen", "no input", "all code of a story has one version"],
+  ),
   ...all(
     [
       ...["a-left-out-node-is-not-counted", "a-canvas-has-loaded-too-early"],
