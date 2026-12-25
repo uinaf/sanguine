@@ -1,14 +1,15 @@
 import { chromium, type Page } from "playwright";
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { cleanUp, clientsIn, type Lab, later, namesIn, newLab } from "./lab.ts";
+import { readEntries } from "../../packages/core/test/words.ts";
+import { bytesIn, cleanUp, clientsIn, type Lab, later, namesIn, newLab } from "./lab.ts";
 
 const limitMs = 60_000;
 
 afterEach(cleanUp);
 
-async function openLab(): Promise<{ lab: Lab; page: Page }> {
-  const lab = await newLab();
+async function openLab(env?: Record<string, string>): Promise<{ lab: Lab; page: Page }> {
+  const lab = await newLab(undefined, undefined, env);
   const browser = await chromium.launch();
 
   later(() => browser.close());
@@ -44,6 +45,9 @@ function editsIn(lab: Lab): Array<string> {
     return `client ${clients.indexOf(client) + 1}, edit ${number}`;
   });
 }
+
+const authorsIn = (lab: Lab): Array<string | undefined> =>
+  readEntries(bytesIn(lab)).map(({ writers: [author] }) => author?.id);
 
 const editsOfOne = (count: number): Array<string> =>
   Array.from({ length: count }, (_, at) => `client 1, edit ${at + 1}`);
@@ -130,6 +134,41 @@ test(
     await clicks(page, "leave");
     await clicks(page, "open");
     await says(page, "live");
+  },
+  limitMs,
+);
+
+test(
+  "who signs in after somebody else neither sees nor sends their unsent work",
+  async () => {
+    const visitor = { SANGUINE_VISITOR: "ann" };
+    const { lab, page } = await openLab(visitor);
+
+    const comesBackAs = async (person: string) => {
+      await lab.kill();
+      visitor.SANGUINE_VISITOR = person;
+      await clicks(page, "leave");
+      await lab.start();
+      await clicks(page, "open");
+    };
+
+    await clicks(page, "open");
+    await says(page, "live");
+    await lab.kill();
+    await says(page, "offline");
+    await clicks(page, "move");
+    await says(page, "offline, 1 waiting");
+
+    await comesBackAs("bob");
+    await says(page, "live");
+    await clicks(page, "move");
+    await says(page, "live, 1 saved");
+    expect(authorsIn(lab)).toEqual(["bob"]);
+    expect(await read(page, "problem")).toBe("");
+
+    await comesBackAs("ann");
+    await says(page, "live, 1 left");
+    expect(authorsIn(lab)).toEqual(["bob"]);
   },
   limitMs,
 );
