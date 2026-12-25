@@ -101,7 +101,7 @@ const readValue = (schema: Schema, field: Field): string => {
     case "unsigned":
       return `reader.unsigned(end, ${type.min}, ${type.max})`;
     case "signed":
-      return "reader.signed(end)";
+      return `reader.signed(end, ${type.max})`;
     case "text":
       return `reader.text(end, ${type.minBytes}, ${type.maxBytes})`;
     case "bytes":
@@ -244,7 +244,7 @@ const writeValue = (
     case "enum":
       return `${indent}writer.unsigned(${key}, ${value}, ${type.min}, ${MAX_ENUM}, ${where});`;
     case "signed":
-      return `${indent}writer.signed(${key}, ${value}, ${where});`;
+      return `${indent}writer.signed(${key}, ${value}, ${type.max}, ${where});`;
     case "text":
     case "bytes":
       return `${indent}writer.${type.kind}(${key}, ${value}, ${type.minBytes}, ${type.maxBytes}, ${where});`;
@@ -511,6 +511,11 @@ const limitsOf = (messages: ReadonlyArray<Message>): ReadonlyArray<string> => {
       "Most items in all lists of one message, together. The codec checks them.",
       "maxItems",
       ({ maxItems }) => maxItems,
+    ),
+    ...table(
+      "Most levels of a tree, 1 for one at the top. The core checks them.",
+      "maxLevels",
+      ({ maxLevels }) => maxLevels,
     ),
   ];
 };
