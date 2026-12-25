@@ -330,6 +330,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "the-simulator-knows-each-break",
+    promise: "The simulator catches a new break, or its list says why not",
+    alsoIn: ["lab/sim/src/breaks.ts"],
+    planned: [],
+  },
+  {
     id: "nothing-gets-slower-unseen",
     promise: "A change that can cost time was compared with main, or its text says why not",
     alsoIn: ["tools/review.ts", "tools/timed-policy.ts"],

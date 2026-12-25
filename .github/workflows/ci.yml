@@ -31,6 +31,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-tags: true
+          # the simulator looks for the breaks that main does not have
+          fetch-depth: ${{ matrix.part != 'programs' && 1 || 0 }}
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

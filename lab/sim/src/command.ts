@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
-import { tryBreaks } from "./breaks.ts";
+import { tryBreaks, tryNewBreaks } from "./breaks.ts";
 import { findGaps } from "./cases.ts";
 import { known, knownKinds, mostKnown } from "./fixed.ts";
 import { openModule } from "./module.ts";
@@ -31,6 +31,7 @@ export type Values = {
   readonly known: boolean;
   readonly breaks: boolean;
   readonly part: string;
+  readonly since?: string | undefined;
   readonly core?: string | undefined;
   readonly planted?: string | undefined;
   /** The command that plays the story of a token again. */
@@ -260,6 +261,10 @@ async function playStories(options: Options, values: Values): Promise<number> {
 }
 
 export async function runCommand(values: Values, onStart: (story: Story) => void): Promise<number> {
+  if (values.breaks && values.since !== undefined) {
+    return tryNewBreaks(root, values.since);
+  }
+
   if (values.breaks) {
     const [part = 0, parts = 0] = /^\d+\/\d+$/u.test(values.part)
       ? values.part.split("/").map(Number)
