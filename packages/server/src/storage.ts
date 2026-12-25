@@ -98,4 +98,4 @@ export const openStorage = async (
   place: Place,
   report: (problem: Error) => void,
 ): Promise<Storage> =>
-  "file" in place ? openFile(place.file) : openPostgres(place.postgres, report);
+  "postgres" in place ? openPostgres(place.postgres, report) : openFile(place.file);

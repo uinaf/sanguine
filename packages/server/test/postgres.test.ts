@@ -14,7 +14,7 @@ test("on Postgres, the server says at the start what the journal finds wrong", a
 
   onTestFinished(() => pool.end());
 
-  const { problems } = await open({ place: { postgres: pool } });
+  const { problems } = await open({ postgres: pool });
 
   expect(problems).toEqual([
     expect.stringContaining("connectionTimeoutMillis"),
@@ -26,7 +26,7 @@ test("a Postgres that does not answer is refused, and the port stays free", asyn
   const port = await freePort();
   const pool = new pg.Pool({ host: "/nowhere" });
 
-  await expect(open({ port, place: { postgres: pool } })).rejects.toThrow(
+  await expect(open({ port, postgres: pool })).rejects.toThrow(
     /^Postgres does not open: connect ENOENT/u,
   );
   await open({ port });

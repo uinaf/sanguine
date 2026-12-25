@@ -57,14 +57,14 @@ export async function freePort(): Promise<number> {
 export const deadlineMs = 10_000;
 
 /** A server in this process, on a free port and a new file. */
-export async function open({ file: given, ...options }: Partial<Options> & { file?: string } = {}) {
+export async function open(options: Partial<Options> & { readonly file?: string } = {}) {
   const port = options.port ?? (await freePort());
-  const file = given ?? join(newFolder(), "canvas.db");
+  const file = options.file ?? join(newFolder(), "canvas.db");
   const problems: Array<string> = [];
   const notes: Array<string> = [];
 
   const server = await openLocalServer({
-    ...{ canvases: [Plan], port, place: { file } },
+    ...{ canvases: [Plan], port, file },
     report: (problem) => {
       problems.push(Error.isError(problem) ? problem.message : problem.error.message);
     },

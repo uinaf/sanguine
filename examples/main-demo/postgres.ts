@@ -14,7 +14,7 @@ const pool = new pg.Pool({
 const { url } = await openLocalServer({
   ...{ canvases: [Plan], agents: [planner], page },
   port: Number(process.env["PORT"] ?? 4000),
-  place: { postgres: pool },
+  postgres: pool,
   ...{ report: tell, note: tellTime },
 });
 
