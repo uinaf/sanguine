@@ -161,14 +161,26 @@ for (const text of ["Straße und Öl", "Мы вместе. ".repeat(40), "a漢 �
 }
 
 const tooLong = [
-  { field: "Value.text", first: { text: "é".repeat(MOST_BYTES / 2 + 1) } },
-  { field: "Field.name", first: { name: "é".repeat(33) } },
-  { field: "SetField.objectId", first: { objectId: "é".repeat(33) } },
+  { field: "Value.text", first: { text: `${"é".repeat(MOST_BYTES / 2)}x` } },
+  { field: "Field.name", first: { name: `${"é".repeat(32)}x` } },
+  { field: "SetField.objectId", first: { objectId: `${"é".repeat(32)}x` } },
 ];
 
 for (const { field, first } of tooLong) {
-  test(`at the limit of the message, a text that is too long is still refused: ${field}`, () => {
+  test(`at the limit of the message, one byte too many is still refused: ${field}`, () => {
     expect(refusalOf(written(upToTheLimit(first)))).toEqual({ reason: "too_long", field });
+  });
+}
+
+const withHalf = [
+  { field: "Value.text", first: { text: `${"é".repeat(30)}\ud800` } },
+  { field: "Field.name", first: { name: `${"é".repeat(30)}\ud800` } },
+  { field: "SetField.objectId", first: { objectId: `${"é".repeat(30)}\ud800` } },
+];
+
+for (const { field, first } of withHalf) {
+  test(`at the limit of the message, half of a pair is still refused: ${field}`, () => {
+    expect(refusalOf(written(upToTheLimit(first)))).toEqual({ reason: "bad_text", field });
   });
 }
 
