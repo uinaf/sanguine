@@ -62,7 +62,10 @@ async function takeInstalled(modules: string, name: string): Promise<Array<Entry
   }
 }
 
-/** The part of a registry that npm and pnpm need to install, on this computer only. */
+/**
+ * The part of a registry that npm and pnpm need to install, on this computer only. The first version
+ * of a package is its latest.
+ */
 export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Registry> {
   const own = new Set(packed.map(({ manifest }) => manifest.name));
 
@@ -74,7 +77,7 @@ export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Regis
     ),
   );
 
-  const entries = new Map(
+  const entries = Map.groupBy(
     [
       ...(await Promise.all(
         packed.map(async ({ manifest, tarball }) => ({ manifest, body: await readFile(tarball) })),
@@ -82,35 +85,53 @@ export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Regis
       ...(
         await Promise.all([...others].map(([name, modules]) => takeInstalled(modules, name)))
       ).flat(),
-    ].map((entry): [string, Entry] => [entry.manifest.name, entry]),
+    ],
+    ({ manifest }: Entry) => manifest.name,
   );
 
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? "/").slice(1);
-    const entry = entries.get(path.replace(/\/-\/it\.tgz$/u, ""));
+    const [name = "", tarball] = path.split("/-/");
+    const versions = entries.get(name);
 
-    if (entry === undefined) {
+    if (versions === undefined) {
       response.writeHead(404, { "content-type": "application/json" }).end("{}");
 
       return;
     }
 
-    if (path.endsWith("/-/it.tgz")) {
-      response.end(entry.body);
+    if (tarball !== undefined) {
+      const found = versions.find(({ manifest }) => `${manifest.version}.tgz` === tarball);
+
+      if (found === undefined) {
+        response.writeHead(404).end();
+      } else {
+        response.end(found.body);
+      }
 
       return;
     }
 
-    const { manifest, body } = entry;
-    const integrity = `sha512-${createHash("sha512").update(body).digest("base64")}`;
-    const dist = { integrity, tarball: `http://${request.headers.host}/${path}/-/it.tgz` };
+    const described = versions.map(({ manifest, body }) => {
+      const { version } = manifest;
+      const integrity = `sha512-${createHash("sha512").update(body).digest("base64")}`;
+
+      const dist = {
+        integrity,
+        tarball: `http://${request.headers.host}/${name}/-/${version}.tgz`,
+      };
+
+      return [version, { ...manifest, dist }] as const;
+    });
 
     response.writeHead(200, { "content-type": "application/json" }).end(
       JSON.stringify({
-        name: manifest.name,
-        "dist-tags": { latest: manifest.version },
-        versions: { [manifest.version]: { ...manifest, dist } },
-        time: { [manifest.version]: "2020-01-01T00:00:00.000Z" },
+        name,
+        "dist-tags": { latest: versions[0]?.manifest.version },
+        versions: Object.fromEntries(described),
+        time: Object.fromEntries(
+          described.map(([version]) => [version, "2020-01-01T00:00:00.000Z"]),
+        ),
       }),
     );
   }).listen(0, "127.0.0.1");

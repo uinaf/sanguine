@@ -7,7 +7,7 @@ Got: taken
 
 --- a/packages/journal/src/names.ts
 +++ b/packages/journal/src/names.ts
-@@ -32,7 +32,7 @@
+@@ -34,7 +34,7 @@ export function withNames(
    newHistory: () => string,
    open: (newHistory: () => string) => Journal,
  ): Journal {

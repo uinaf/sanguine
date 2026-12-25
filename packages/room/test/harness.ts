@@ -9,6 +9,7 @@ import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import { type Core, type CoreInputKind, CoreTrapped, type Proposal } from "@sanguine.build/core";
 import {
+  type Change,
   type ClientMessageKind,
   decodeServerMessage,
   encodeClientMessage,
@@ -17,7 +18,7 @@ import {
 } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished } from "vite-plus/test";
 
-import { decodeCoreInput } from "../../core/gen/core.ts";
+import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { authorOf, nameOfAuthor, newCore, readEdits } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
@@ -83,6 +84,7 @@ export async function trappingCore(isPoison: (input: CoreInputKind) => boolean):
   const core = await newCore();
 
   return {
+    ...core,
     step: (bytes) => {
       const input = decodeCoreInput(bytes);
 
@@ -91,6 +93,102 @@ export async function trappingCore(isPoison: (input: CoreInputKind) => boolean):
       }
 
       return core.step(bytes);
+    },
+  };
+}
+
+export type Damage =
+  | "a trap"
+  | "another text"
+  | "doubled"
+  | "missing"
+  | "swapped"
+  | "the number before"
+  | "unreadable"
+  | undefined;
+
+/** A real core that gets some edits damaged, as a broken encoder of the server would send them. */
+export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Promise<Core> {
+  const core = await newCore();
+
+  return {
+    ...core,
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (!input.ok || input.value.kind.case !== "decide") {
+        return core.step(bytes);
+      }
+
+      const { proposals, savedAt } = input.value.kind.value;
+
+      if (proposals.some((each) => damageOf(each) === "a trap")) {
+        throw new CoreTrapped("planted");
+      }
+
+      if (proposals.some((each) => damageOf(each) === "unreadable")) {
+        return core.step(new Uint8Array([255]));
+      }
+
+      const wrong = encodeCoreInput({
+        kind: {
+          case: "decide",
+          value: {
+            savedAt,
+            proposals: swapped(proposals, damageOf).flatMap((each) =>
+              damaged(each, damageOf(each)),
+            ),
+          },
+        },
+      });
+
+      if (!wrong.ok) {
+        throw new Error(`the test made a wrong input: ${wrong.refusal.field}`);
+      }
+
+      return core.step(wrong.bytes);
+    },
+  };
+}
+
+function swapped(
+  proposals: ReadonlyArray<Proposal>,
+  damageOf: (proposal: Proposal) => Damage,
+): ReadonlyArray<Proposal> {
+  return proposals.some((each) => damageOf(each) === "swapped")
+    ? proposals.toReversed()
+    : proposals;
+}
+
+function damaged(proposal: Proposal, damage: Damage): Array<Proposal> {
+  const { edit } = proposal;
+
+  switch (damage) {
+    case "another text":
+      return [{ ...proposal, edit: { ...edit, changes: edit.changes.map(withoutEnd) } }];
+    case "the number before":
+      return [{ ...proposal, edit: { ...edit, number: edit.number - 1 } }];
+    case "doubled":
+      return [proposal, proposal];
+    case "missing":
+      return [];
+    default:
+      return [proposal];
+  }
+}
+
+function withoutEnd({ kind }: Change): Change {
+  if (kind.case !== "setField" || kind.value.field.value.kind.case !== "text") {
+    return { kind };
+  }
+
+  const { objectId, field } = kind.value;
+  const text = `${field.value.kind.case === "text" ? field.value.kind.value.slice(0, -1) : ""}\u0000`;
+
+  return {
+    kind: {
+      case: "setField",
+      value: { objectId, field: { ...field, value: { kind: { case: "text", value: text } } } },
     },
   };
 }
@@ -220,6 +318,10 @@ export type Tab = {
   heard: Array<string>;
   /** Where each saved edit is in the log, such as `A1 at 1`, as often as the tab heard it. */
   savedAt: Array<string>;
+  /** A number for each message. Two messages have the same one when they share their bytes. */
+  blocks: Array<number>;
+  /** How many bytes it got. */
+  bytes: () => number;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
   sayBytes: (bytes: Uint8Array) => void;
   edit: (proposal: Proposal) => void;
@@ -256,15 +358,42 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
       ];
     }
 
+    case "drag": {
+      const { clientId, drag } = kind.value;
+
+      const places = drag.fields.map(({ value: { kind } }) =>
+        kind.case === "whole" ? kind.value : kind.case,
+      );
+
+      return [
+        places.length === 0
+          ? `${clientId} ends its drag of ${drag.objectId}`
+          : `${clientId} drags ${drag.objectId} to ${places.join()}`,
+      ];
+    }
+
     default:
       return [kind.case];
   }
+}
+
+const numbers = new WeakMap<Uint8Array, number>();
+let newest = 0;
+
+function numberOf(bytes: Uint8Array): number {
+  const number = numbers.get(bytes) ?? (newest += 1);
+
+  numbers.set(bytes, number);
+
+  return number;
 }
 
 export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
   let isBroken = false;
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
+  const blocks: Array<number> = [];
+  let received = 0;
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
@@ -283,6 +412,8 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
 
       const { kind } = message.value;
 
+      blocks.push(numberOf(bytes));
+      received += bytes.length;
       heard.push(...wordsOf(message.value));
 
       if (kind.case === "answer" && kind.value.outcome.case === "saved") {
@@ -309,6 +440,8 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   return {
     heard,
     savedAt,
+    blocks,
+    bytes: () => received,
     say,
     sayBytes: seat.receive,
     edit: ({ edit, oldestOpenEdit }) => {

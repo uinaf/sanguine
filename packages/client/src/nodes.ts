@@ -6,9 +6,9 @@ import {
   type NodesIn,
   readNode,
 } from "@sanguine.build/core/define";
-import type { WrittenObject } from "@sanguine.build/core";
 
 import type { OpenCanvas } from "./canvas.ts";
+import type { WrittenObject } from "./client.ts";
 
 export type Nodes<C extends AnyCanvas> = Pick<OpenCanvas<C>, "get" | "list" | "leftOut"> & {
   /** Reads these objects again. All answers change together, and only here. */

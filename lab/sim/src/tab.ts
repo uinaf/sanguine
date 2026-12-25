@@ -191,6 +191,7 @@ export function newTab(number: number, room: Room): Tab {
     let isFirst = true;
 
     return {
+      ...core,
       step: (input) => {
         if (mustStop && stopped === undefined) {
           mustStop = false;
