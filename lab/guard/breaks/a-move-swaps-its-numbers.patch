@@ -6,15 +6,14 @@ Expected: assertion 3, "edit": "in the file",
 Got: "edit": "never sent",
 
 diff --git a/lab/page/page.ts b/lab/page/page.ts
-index f31e5a2..76c712a 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -308,7 +308,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -293,7 +293,7 @@ function run(client: Page): () => void {
    }
  
    const moveTo = ({ x, y }: Place) => {
--    client.change([set("x", x), set("y", y)]).catch(report);
-+    client.change([set("x", x), set("y", x)]).catch(report);
+-    client.add({ kind: "changes", changes: [set("x", x), set("y", y)] }).catch(report);
++    client.add({ kind: "changes", changes: [set("x", x), set("y", x)] }).catch(report);
      draw();
    };
  

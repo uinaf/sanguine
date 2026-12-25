@@ -6,14 +6,13 @@ Expected: assertion 3, "card": "280 180", "question": "This tab could not keep a
 Got: "card": "330 180", "question": "This tab could not keep a move to 330 180", "status": "Needs your answer. Do not close this tab",
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 01eda7f..a9b4ed5 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -881,7 +881,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -917,7 +917,6 @@ export async function openClient(
        } catch (error) {
          const failed = replaces ?? key;
  
 -        keeping = keeping.filter((other) => other !== item);
          notKept = [
            ...notKept.filter((other) => other.key !== failed),
-           { key: failed, changes, state: "refused", reason: "not kept" },
+           { key: failed, work, historyId: clickedIn },

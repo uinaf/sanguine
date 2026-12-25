@@ -1,5 +1,3 @@
-import type { Change } from "@sanguine.build/proto/v1";
-
 import {
   type Client,
   type Device,
@@ -31,7 +29,7 @@ export type PagePicture = Picture & {
 
 export interface Page {
   readonly picture: () => PagePicture;
-  readonly change: (changes: ReadonlyArray<Change>, replaces?: string) => Promise<number>;
+  readonly add: Client["add"];
   readonly seen: (key: string) => Promise<void>;
   readonly close: () => Promise<void>;
 }
@@ -44,7 +42,7 @@ const isWaiting = (item: Item): boolean =>
 const itemOfHelper = (item: Item): Item =>
   item.state === "saved"
     ? item
-    : { key: item.key, changes: item.changes, state: "waiting", step: "sent" };
+    : { key: item.key, work: item.work, state: "waiting", step: "sent" };
 
 /**
  * The client of one page, with everything that closed tabs left. An edit that was never sent waits
@@ -117,7 +115,7 @@ export async function openPage(
 
     const left = edits
       .filter(({ state }) => state === "open")
-      .map(({ edit }) => ({ edit, how: { state: "left" } }) as const);
+      .map(({ edit }) => ({ edit, how: { state: "left" }, historyId: kept.historyId }) as const);
 
     await own.adopt([...unseen, ...left], {
       name: closed.name,
@@ -198,7 +196,7 @@ export async function openPage(
         isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
       };
     },
-    change: own.change,
+    add: own.add,
     seen: async (key) => {
       if (saved.some((item) => item.key === key)) {
         saved = saved.filter((item) => item.key !== key);
