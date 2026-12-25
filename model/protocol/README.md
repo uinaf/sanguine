@@ -50,7 +50,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **A reader can lose the snapshot that it reads.** That is no damage, and it begins again with the newest one.
 - **A program that makes every snapshot wrong** tries for ever, if two wrong ones in a row do not stop it.
 - **One mark is enough.** A room opens from a snapshot and reads what comes after it. So nothing depends on where new entries end and old ones begin.
-- **A late server without the fence breaks nothing here,** because the newest snapshot is the one with the highest position. The rules ask for the fence in every step all the same. The part with a restore, which [#35](https://github.com/uinaf/sanguine/issues/35) adds next, has to show the reason.
+- **Every step checks the fence.** Otherwise a late server drops the oldest of three snapshots, after the new owner has removed a damaged one and deleted entries. Then one is left, and one damaged part is enough. This needs four entries, so only the daily run searches for it. Each pull request plays the saved story.
 - An owner looks at both snapshots once, and not again in the step that moves the start or drops the oldest. It does one step at a time, so only the disk can change something in between. A second look would only make that time shorter.
 
 A canvas may refuse to open in one case only: both snapshots were damaged after the last look, and the log does not start at entry 1 any more.
@@ -100,6 +100,6 @@ Two designs are here that the rules do not use, because they show the reason: a 
 
 ## When you change it
 
-- **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no such story. Three guards have none, because nothing breaks without them: in `room` an owner looks for its batch in the log, in `logs` an owner reads again when a read has a lower head, and in `snapshots` every step checks the fence.
+- **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no such story. Two guards have none, because nothing breaks without them: in `room` an owner looks for its batch in the log, and in `logs` an owner reads again when a read has a lower head.
 - **A number of states changes** when you add a step or a field. Say in the pull request why. A smaller number can mean that the search does not reach something any more.
 - `forget` in [`room/change.ts`](room/change.ts) drops what can not matter any more, so that equal states become one. A mistake there can hide a broken promise. The numbers of most cases come from an older program in Blood. It took a gap in the stored numbers for a refusal, so the cases with a refusal, and "edits are taken in any order", have new numbers. So has "the journal fails twice", because `unavailable` refuses nothing any more. Another one in TypeScript, which stored states in another way, agreed on every case that both had. The new numbers come only from this program.

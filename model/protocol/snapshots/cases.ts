@@ -18,7 +18,6 @@ interface Setting {
   readonly hasReader?: boolean;
   readonly mustEnd?: boolean;
   readonly isWide?: boolean;
-  readonly without?: ReadonlyArray<Guard>;
 }
 
 const configOf = ({ faults = {}, edits = 3, hasReader = true }: Setting): Config => ({
@@ -33,15 +32,14 @@ const holds = (
   setting: Setting,
   [states, steps]: readonly [states: number, steps: number],
 ): Case => {
-  const { mustEnd = false, isWide = false, without = [] } = setting;
-  const guarded = snapshotsModel(configOf(setting));
+  const { mustEnd = false, isWide = false } = setting;
+  const model = snapshotsModel(configOf(setting));
 
   return caseOf({
     name,
-    model: snapshotsModel({ ...configOf(setting), without: new Set(without) }),
-    guarded,
+    model,
+    guarded: model,
     expected: { tag: "holds", states, steps },
-    without,
     mustEnd,
     isWide,
   });
@@ -49,7 +47,7 @@ const holds = (
 
 const breaks = (name: string, setting: Setting, guard: Guard): Case => {
   const config = configOf({ hasReader: false, ...setting });
-  const { mustEnd = false } = setting;
+  const { mustEnd = false, isWide = false } = setting;
 
   return caseOf({
     name,
@@ -58,6 +56,7 @@ const breaks = (name: string, setting: Setting, guard: Guard): Case => {
     expected: storyOf(snapshotsStories, name),
     without: [guard],
     mustEnd,
+    isWide,
   });
 };
 
@@ -81,11 +80,6 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     "a program that makes every snapshot wrong",
     { faults: { wrong: Infinity, takeover: 1 }, mustEnd: true },
     [97_913, 320_002],
-  ),
-  holds(
-    "a late server goes on without the fence",
-    { ...damaged, hasReader: false, without: ["every step checks the fence"] },
-    [67_652, 191_306],
   ),
   holds(
     "a damaged snapshot, a crash and a takeover",
@@ -176,5 +170,10 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     "a snapshot goes while somebody reads it",
     { hasReader: true, edits: 5 },
     "a snapshot that goes while it is read is no damage",
+  ),
+  breaks(
+    "a late server drops one of the last two snapshots",
+    { faults: { damage: 2, crash: 1, takeover: 1 }, edits: 4, isWide: true },
+    "every step checks the fence",
   ),
 ];
