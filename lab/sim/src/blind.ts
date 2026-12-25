@@ -91,6 +91,19 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no check",
     "the closed tab only opens more cores, and no promise is about that",
   ],
+  ...all(
+    ["a-lost-edit-waits-for-tcp", "a-ping-has-no-answer"],
+    [
+      "not seen",
+      "no check",
+      "a story loses no packets, so an edit is only late, and no judge times it",
+    ],
+  ),
+  "pings-pile-up": [
+    "not seen",
+    "no check",
+    "it only costs messages. packages/client/test/server.test.ts counts them",
+  ],
   "an-answer-must-come-before-the-log": [
     "not seen",
     "no check",

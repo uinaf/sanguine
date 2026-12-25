@@ -7,7 +7,7 @@ Got: batch, move 1 object, and 8 in the batch after it: writes to the devices 52
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -226,6 +226,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -229,6 +229,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    }
  
    async function keep(closed?: ClosedRecord): Promise<void> {
