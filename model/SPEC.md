@@ -162,7 +162,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 - An edit has the same digest each time it is sent. The digest does not cover the oldest open number, because that can change between two sends.
 - The host gives the ids of all objects that somebody holds at this moment (`held_ids`), in byte order and each once (H1). They count for the whole group. There are at most 10,000, so a host grants no hold above that. **Chosen here.**
 - The server sets the sender. It takes the id and the responsible person from the signed-in connection, never from a message of the client. The run comes from the edit, because a late edit must keep the run that it was made in.
-- After a restore, the host sends no edit in a run, no end and no stop whose run number counts in another history. It sends an undo from another history only when the run is at or below the restore point, so that the number still means the same run (E11, E15). The core cannot know this, because the run is open in the log, or another run has the number now.
+- After a restore, the host sends no edit in a run, no end and no stop whose run number counts in another history. It sends an undo from another history only when the run is at or below the restore point, so that the number still means the same run (E11). The core cannot know this, because the run is open in the log, or another run has the number now.
 - The server that owns the canvas sets the time: its clock, or the time of the last entry if that is later. So the host never gives an older time than before. It keeps the last time also over a snapshot and a cut of the log.
 - There is one time for a group. When the host sends the same batch to the journal again, it keeps the same bytes, so also the time.
 
