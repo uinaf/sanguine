@@ -7,13 +7,13 @@ Got: 13 of 13 calls take it
 
 --- a/packages/journal/src/names.ts
 +++ b/packages/journal/src/names.ts
-@@ -7,8 +7,7 @@
-   if (
-     name.length > nameBytes ||
-     !name.isWellFormed() ||
--    name.includes("\0") ||
--    encoder.encode(name).length > nameBytes
-+    name.includes("\0")
-   ) {
-     throw new Error(
-       `the journal takes a name of at most ${nameBytes} bytes, without half of a surrogate pair and without U+0000, and not ${JSON.stringify(name.slice(0, 40))}`,
+@@ -7,8 +7,7 @@ const encoder = new TextEncoder();
+ export const isName = (name: string): boolean =>
+   name.length <= nameBytes &&
+   name.isWellFormed() &&
+-  !name.includes("\0") &&
+-  encoder.encode(name).length <= nameBytes;
++  !name.includes("\0");
+ 
+ function requireName(name: string): string {
+   if (!isName(name)) {

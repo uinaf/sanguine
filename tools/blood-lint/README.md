@@ -81,7 +81,7 @@ When it finds an escape, add the program to `examples`, watch the test fail, the
 
 The lint reads Blood with the compiler's own parser, built from the same version as the pinned compiler. The build stops when the two versions differ.
 
-1. Set the version and the commit of its tag in [`parser/build.ts`](parser/build.ts).
+1. Set the version, the commit of its tag and the three tree ids in [`blood-source.ts`](../blood-source.ts). In a clone of Blood, `git rev-parse COMMIT:std` gives the id of `std`.
 2. Build. If a `match` in [`parser/parser.blood`](parser/parser.blood) misses a new kind of syntax, add it there and decide which rules must see it.
 3. Run `pnpm exec vp run @sanguine.build/blood-lint#probe` with Clang 16 or newer to check the examples marked `// right:`. It prints which patterns are still wrong.
 4. Run a long search.
