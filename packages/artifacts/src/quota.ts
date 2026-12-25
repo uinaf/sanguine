@@ -39,7 +39,8 @@ export type CanvasSpace = {
 
 type Canvas = { opening: symbol | undefined; used: number; running: number; failed: number };
 
-const weigh = (size: number): number => Math.max(1, Math.ceil(size / limits.block)) * limits.block;
+export const weigh = (size: number): number =>
+  Math.max(1, Math.ceil(size / limits.block)) * limits.block;
 
 const weighAll = (sizes: ReadonlyArray<number>): number =>
   sizes.reduce((sum, size) => sum + weigh(size), 0);

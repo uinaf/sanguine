@@ -26,4 +26,10 @@ export const quota = {
   servers: 8,
 };
 
+/**
+ * What the saves of one server may hold of their files at once, in whole blocks as in the quota. The
+ * others wait in line, and after `waiting` of them a save hears `busy`. The largest save must fit.
+ */
+export const memory = { bytes: 64 * 1024 * 1024, waiting: 32 };
+
 export const folder = { pageFiles: 1000, rememberedFolders: 10_000 };
