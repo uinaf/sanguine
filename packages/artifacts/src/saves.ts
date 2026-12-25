@@ -200,7 +200,11 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
         goOn();
       }
 
-      return room.find(artifact, random);
+      const known = await room.find(artifact, random);
+
+      goOn();
+
+      return known;
     }
 
     async function answerKnown({ position, digest }: Known): Promise<SaveAnswer> {

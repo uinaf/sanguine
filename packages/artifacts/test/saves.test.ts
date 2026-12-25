@@ -31,6 +31,7 @@ async function newWorld() {
   const hooks = {
     put: async (): Promise<void> => {},
     get: async (): Promise<void> => {},
+    found: (): void => {},
     renew: async (): Promise<void> => {},
     send: async (): Promise<"stored" | "too large" | "stepped down"> => "stored",
     free: 1024 ** 4,
@@ -57,6 +58,7 @@ async function newWorld() {
     isOpen: ({ run }) => !closed.has(run),
     find: async (log, random) => {
       steps.push("find");
+      hooks.found();
 
       return logs.get(log)?.find(({ edit }) => toHex(edit.random) === toHex(random))?.edit;
     },
@@ -438,6 +440,20 @@ test("a save from another history is only looked up", async () => {
     tag: "unknown",
   });
   expect(world.steps).toEqual(["renew", "find"]);
+});
+
+test("a save from another history is not called unknown after a Stop", async () => {
+  for (const rest of [{}, { start: "none.html" }]) {
+    const world = await newWorld();
+
+    world.hooks.found = () => {
+      world.closed.add("r1");
+    };
+
+    expect(await world.saves.save(await saveOf(page, { ...rest, history: "before" }))).toEqual({
+      tag: "open",
+    });
+  }
 });
 
 test("a full disk is not a refusal: the same save can come again", async () => {
