@@ -287,29 +287,47 @@ export function watchOwners(
     }
   }
 
-  function isPassedOver({ line, tab, server }: Mail, edit: Edit, reason: string): boolean {
+  function olderOf({ line, tab, server }: Mail, edit: Edit): Array<Edit> {
     const since = (each: Edit) => owners.get(server)?.arrivals.get(each.digest)?.waitsSince ?? 0;
-    const newest = canvases.at(-1) ?? empty;
-    let now = newest;
-
     const came = cameOn.get(line) ?? [];
 
-    for (const number of came.slice(0, came.indexOf(edit.number ?? 0))) {
+    return came.slice(0, came.indexOf(edit.number ?? 0)).flatMap((number) => {
       const older = people.editAt(tab, edit.client, number);
 
-      if (
-        !answered.has(`${line} ${number}`) &&
+      return !answered.has(`${line} ${number}`) &&
         older !== undefined &&
         since(older) < since(edit) &&
         placeOf(older) === undefined
-      ) {
-        const decision = decide(now, older);
+        ? [older]
+        : [];
+    });
+  }
 
-        now = decision.ok ? decision.canvas : now;
-      }
+  function isPassedOver(mail: Mail, edit: Edit, reason: string): boolean {
+    const newest = canvases.at(-1) ?? empty;
+    const owner = owners.get(mail.server);
+    const older = olderOf(mail, edit);
+
+    const isGoodAfter = (tried: ReadonlyArray<Edit>) =>
+      breaks(newest, edit, reason) && !breaks(playedOn(newest, tried), edit, reason);
+
+    if (owner === undefined || !isGoodAfter(older)) {
+      return false;
     }
 
-    return breaks(newest, edit, reason) && !breaks(now, edit, reason);
+    const refusedBefore = older.filter((each) => {
+      const cameAt = owner.arrivals.get(each.digest)?.entries ?? canvases.length;
+
+      return canvases.slice(cameAt).some((canvasThen) => breaks(canvasThen, each));
+    });
+
+    if (isGoodAfter(older.filter((each) => !refusedBefore.includes(each)))) {
+      return true;
+    }
+
+    owner.trusted = [...owner.trusted, { ...{ tab: mail.tab, edit, reason }, refusedBefore }];
+
+    return false;
   }
 
   function refuse(mail: Mail, edit: Edit, value: number): void {
