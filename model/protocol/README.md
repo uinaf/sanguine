@@ -13,7 +13,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **With every guard,** all promises hold, and the number of states is the expected one. A mistake that hides a part of the search changes this number.
 - **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard. Then one of its steps is not possible any more, or nothing breaks.
 
-## The seven parts
+## The eight parts
 
 | Folder                   | Who is in it                                                                                                                                                                                                         | Rules                                                                                                   |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -23,6 +23,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 | [`owner`](owner)         | Two or three servers that claim one canvas, two people, a Stop at each server. No time and no fences                                                                                                                 | `claim`, O2, O5, O9, O10 and S2                                                                         |
 | [`lease`](lease)         | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                                                                                             | H1 to H6, O3, S3, S4, and an undo against a hold                                                        |
 | [`readers`](readers)     | One reader who gets the log in parts, with a window. One edit of the reader is saved and one refused. A connection is lost, the reader is removed, and it names marks that it did not get                            | W1 to W8 (a draft for [#40](https://github.com/uinaf/sanguine/issues/40)), S4 and S5                    |
+| [`sending`](sending)     | One page with more edits than places for them, a stop, an undo, or the own end of an agent. Somebody else undoes the same run, and connections are lost                                                              | W4 (the same draft) and E14                                                                             |
 | [`drags`](drags)         | One person who drags an object, drops it and lets it go, and one reader who watches                                                                                                                                  | W9 (the same draft)                                                                                     |
 
 `room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
@@ -73,6 +74,12 @@ A canvas may refuse to open in one case only: every usable snapshot was damaged 
 - **A page goes on after its last whole entry,** never after the last part that came.
 - **Two sizes must fit together.** The server sets a mark after half a window at the latest, and a part has at most half a window. Otherwise the server waits for a mark that it never sent, and no deadline is wrong.
 
+`sending` asks what a page sends next, when it may have only so many edits on their way. The server decides them in the order in which they come. What the cases show:
+
+- **Only a stop goes first.** An agent with changes that wait says that its run is finished. When that end goes first, the run is over, and the server refuses the changes. So the own end of an agent keeps its turn, and so does an undo, which must see the person's own changes.
+- **A stop needs a place of its own.** Otherwise it waits for an answer to an earlier edit, although it goes first.
+- **An undo can be done before its answer comes,** because somebody else undid the run. Its place is free from then on, or the next stop waits for an answer that nobody needs.
+
 `drags` asks if the reader ever sees an older place again, and if every drag ends on the screen. What the cases show:
 
 - **An edit takes out what waits for its object,** and its entry ends the drag. An entry with a number from before the drag does not end it, or the next drag of the same object jumps back.
@@ -119,7 +126,7 @@ Two designs are here that the rules do not use, because they show the reason: a 
   - A server that sends its clients away after 30 seconds without the database (O7).
   - All of Cloudflare: the object as the claim and its checks (O6), and the wait after each start (H5).
 - **Parts of O9, O10 and S2.** `owner` has no fence or history id that a claim can get wrong, no answer `held` with an address and a time, no restore, and no database that is away. A removal is the same as a Stop. A server looks if somebody answers at the address of the owner, but nothing breaks without that: a missed renewal is enough to come to rest.
-- **Parts of W1 to W9.** `readers` has one reader, so the bounds for all readers and for the encoded blocks are missing. It has no time, so the deadline (W6) is missing, and a story that waits for ever stands for it. It has two answers and no limit for them (W4), and it does not count them in the window. `drags` has one object, one reader and no limits, and nobody restarts the server: then every reader has a new connection.
+- **Parts of W1 to W9.** `readers` has one reader, so the bounds for all readers and for the encoded blocks are missing. It has no time, so the deadline (W6) is missing, and a story that waits for ever stands for it. `sending` has 2 places and 1 more, not 64 and 4, and its server never refuses for another reason. `readers` has two answers and no limit for them (W4), and it does not count them in the window. `drags` has one object, one reader and no limits, and nobody restarts the server: then every reader has a new connection.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
 - **Parts of section 9.** In `snapshots` a snapshot is right or wrong as a whole, and has two parts. So what a snapshot holds (P3) is missing, and so is a mistake that replay and snapshot share. A server reads a snapshot in one step, and only a reader without a claim can lose it. When a snapshot is taken (P1), the 90 days, a clock that jumps, undo (P5), and the alerts are missing too. When no snapshot is usable and the log does not start at entry 1, the owner keeps the damaged ones, as P8 says. Nothing can check its next one, because the mark "not checked" is missing. A reader waits there until a snapshot is usable. It tells nobody of a damaged part, so a snapshot that is damaged and one that is gone look the same to it.
