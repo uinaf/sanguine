@@ -1,0 +1,18 @@
+Break: The room stores an agent without its run and person
+Promise: same-canvas
+Rule: E13
+Test: packages/room/test/times.test.ts > the room says who wrote an edit, with the run and the person of an agent
+Expected: assertion 4, [1][0]: "bot 7/ann",
+Got: "bot",
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -543,7 +543,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       kind.value.clientId === connection.client
+     ) {
+       const { clientId } = kind.value;
+-      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
++      const proposal = { author: { id: connection.peer.author.id }, oldestOpenEdit, edit: kind.value };
+ 
+       const outcome = answerFromLog(traps, kind.value, log);
+ 

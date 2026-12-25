@@ -1,0 +1,18 @@
+Break: On Postgres, a renewal reads the claim and writes nothing, so an old primary can answer it
+Promise: every-edit-ends
+Rule: J8
+Test: packages/journal/test/postgres.test.ts > a server whose copies never confirm holds no claim and stores nothing, also when asked again
+Expected: assertion 3, no answer
+Got: held
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -151,7 +151,7 @@
+ BEGIN
+   PERFORM sanguine.require_safe();
+ 
+-  UPDATE sanguine.canvas c SET fence = c.fence
++  PERFORM FROM sanguine.canvas c
+   WHERE c.id = in_canvas AND c.history = in_history AND c.fence = in_fence;
+ 
+   RETURN FOUND;

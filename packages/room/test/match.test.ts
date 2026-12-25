@@ -2,8 +2,11 @@ import { decodeEntry, type Entry } from "@sanguine.build/proto/v1";
 import { ask, type Proposal } from "@sanguine.build/core";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, create, edit, newCore, remove, set } from "../../core/test/words.ts";
-import { areOf } from "../src/match.ts";
+import { bytesOf, create, edit, newCore, remove, set, usualTime } from "../../core/test/words.ts";
+import { areOf as areOfAt } from "../src/match.ts";
+
+const areOf = (entries: ReadonlyArray<Uint8Array>, proposals: Array<Proposal>): boolean =>
+  areOfAt(entries, proposals, usualTime);
 
 const everyValue = {
   ...{ nothing: null, flag: true, whole: -64, text: "Мы 漢字 🩸" },
@@ -16,8 +19,11 @@ const group = [
   edit("B2/x", "bob", [remove("old"), set("card", "data", new Uint8Array([7]))]),
 ];
 
-async function entriesOf(proposals: Array<Proposal>): Promise<ReadonlyArray<Uint8Array>> {
-  const output = ask(await newCore(), { case: "decide", value: { proposals } });
+async function entriesOf(
+  proposals: Array<Proposal>,
+  savedAt = usualTime,
+): Promise<ReadonlyArray<Uint8Array>> {
+  const output = ask(await newCore(), { case: "decide", value: { proposals, savedAt } });
 
   if (output.case !== "toStore") {
     throw new Error(`the core gave ${output.case}`);
@@ -78,6 +84,30 @@ test.each(Object.entries(others))(
   },
 );
 
+const end = (isRight: boolean | undefined): string => (isRight === true ? "stored" : "held");
+
+const by = (author: string) => edit("A1/x", author, [create("card")]);
+
+test.each([
+  ["another run", "bot 8/ann"],
+  ["another person", "bot 7/ben"],
+  ["another agent", "cat 7/ann"],
+  ["a person in place of an agent", "bot"],
+])("an entry with %s is not the one of the edit of an agent", async (_, author) => {
+  const right = by("bot 7/ann");
+
+  expect(end(areOf(await entriesOf([right]), [right]))).toBe("stored");
+  expect(end(areOf(await entriesOf([by(author)]), [right]))).toBe("held");
+  expect(end(areOf(await entriesOf([right]), [by(author)]))).toBe("held");
+});
+
+test("an entry with another time is not the one of the edit", async () => {
+  const right = edit("A1/x", "ann", [create("card")]);
+
+  expect(end(areOf(await entriesOf([right], usualTime), [right]))).toBe("stored");
+  expect(end(areOf(await entriesOf([right], usualTime + 1), [right]))).toBe("held");
+});
+
 const start = create("card", { x: 1, data: new Uint8Array([1, 2]) });
 
 test.each([
@@ -103,13 +133,22 @@ test("another type is found, and bytes that are no entry are never one", async (
   const right = edit("A1/x", "ann", [create("card")]);
   const [entry] = await entriesOf([right]);
 
-  const other = changed(entry, (each) => ({
+  const other = changed(entry, ({ kind: edit, ...each }) => ({
     ...each,
-    changes: each.changes.map(({ kind }) =>
-      kind.case === "created"
-        ? { kind: { ...kind, value: { ...kind.value, type: "?" } } }
-        : { kind },
-    ),
+    kind:
+      edit.case === "edit"
+        ? {
+            case: "edit",
+            value: {
+              ...edit.value,
+              changes: edit.value.changes.map(({ kind }) =>
+                kind.case === "created"
+                  ? { kind: { ...kind, value: { ...kind.value, type: "?" } } }
+                  : { kind },
+              ),
+            },
+          }
+        : edit,
   }));
 
   expect(areOf([other], [right])).toBe(false);
@@ -123,5 +162,5 @@ test("an entry of another format is not the one of the edit", async () => {
   const fits = (format: number): boolean =>
     areOf([changed(entry, (each) => ({ ...each, format }))], [right]);
 
-  expect([1, 2, 3].filter(fits), "the formats that fit").toEqual([1]);
+  expect([1, 2, 3].filter(fits), "the formats that fit").toEqual([2]);
 });

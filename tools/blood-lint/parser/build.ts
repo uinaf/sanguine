@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -20,22 +20,74 @@ const source = {
 const folders = ["std", "compiler", "pkg"];
 
 const run = promisify(execFile);
+const fetchAttempts = 2;
+const fetchLimitMs = 60_000;
+const listLimitMs = 5000;
 const { root } = thisCheckout();
 const cache = join(cacheFolder(root), "blood-lint");
 
-async function fetchCompiler(): Promise<string> {
-  const target = join(cache, source.commit);
+class TookTooLong extends Error {
+  override readonly name = "TookTooLong";
+}
 
-  if (existsSync(target)) {
-    return target;
+async function childrenOf(pid: number): Promise<Array<number>> {
+  const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid="], { timeout: listLimitMs });
+  const all = stdout.split("\n").map((line) => line.trim().split(/\s+/u).map(Number));
+  const family = [pid];
+
+  for (const parent of family) {
+    family.push(...all.flatMap(([child, its]) => (child && its === parent ? [child] : [])));
   }
 
-  await mkdir(cache, { recursive: true });
+  return family.slice(1);
+}
 
-  const scratch = await mkdtemp(join(cache, ".new-"));
+async function stopWithChildren({ pid, stdout, stderr }: ChildProcess): Promise<void> {
+  if (pid === undefined) {
+    return;
+  }
 
-  const git = (...args: Array<string>): Promise<{ stdout: string }> =>
-    run("git", ["-C", scratch, ...args]);
+  const children = await childrenOf(pid).catch(() => []);
+
+  for (const each of [pid, ...children]) {
+    try {
+      process.kill(each, "SIGKILL");
+    } catch {}
+  }
+
+  stdout?.destroy();
+  stderr?.destroy();
+}
+
+async function fetchOnce(folder: string, limitMs: number): Promise<string> {
+  const target = join(folder, source.commit);
+  const scratch = await mkdtemp(join(folder, ".new-"));
+  let running: ChildProcess | undefined;
+  let isLate = false;
+
+  const timer = setTimeout(() => {
+    isLate = true;
+
+    if (running !== undefined) {
+      void stopWithChildren(running);
+    }
+  }, limitMs);
+
+  const git = async (...args: Array<string>): Promise<void> => {
+    if (isLate) {
+      throw new TookTooLong();
+    }
+
+    const command = run("git", ["-C", scratch, ...args]);
+
+    running = command.child;
+
+    try {
+      await command;
+    } finally {
+      running = undefined;
+    }
+  };
 
   try {
     await git("init", "--quiet");
@@ -49,13 +101,48 @@ async function fetchCompiler(): Promise<string> {
         throw error;
       }
     });
-  } catch (error) {
-    throw new CouldNotRun(`cannot fetch the source of Blood ${source.version}`, { cause: error });
+  } catch (cause) {
+    throw isLate ? new TookTooLong("git was stopped", { cause }) : cause;
   } finally {
+    clearTimeout(timer);
     await rm(scratch, { recursive: true, force: true });
   }
 
   return target;
+}
+
+async function fetchInTries(folder: string, limitMs: number): Promise<string> {
+  const what = `cannot fetch the source of Blood ${source.version}`;
+
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fetchOnce(folder, limitMs);
+    } catch (cause) {
+      if (!Error.isError(cause) || cause.name !== TookTooLong.name) {
+        throw new CouldNotRun(what, { cause });
+      }
+
+      const why = `${what} in ${limitMs / 1000} s, try ${attempt} of ${fetchAttempts}`;
+
+      if (attempt === fetchAttempts) {
+        throw new CouldNotRun(why, { cause });
+      }
+
+      console.error(why);
+    }
+  }
+}
+
+export async function fetchCompiler(folder = cache, limitMs = fetchLimitMs): Promise<string> {
+  const target = join(folder, source.commit);
+
+  if (existsSync(target)) {
+    return target;
+  }
+
+  await mkdir(folder, { recursive: true });
+
+  return fetchInTries(folder, limitMs);
 }
 
 async function bloodFiles(folder: string): Promise<Array<string>> {

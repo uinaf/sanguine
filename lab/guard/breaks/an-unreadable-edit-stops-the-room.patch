@@ -7,9 +7,9 @@ Got: welcome cy as C at 1, entry 1 is O1, entry 2 is B1, reconnect
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -353,7 +353,7 @@
-   async function decide(group: ReadonlyArray<Submission>): Promise<Decision> {
-     const output = askToDecide(group);
+@@ -373,7 +373,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     const savedAt = nextTime();
+     const output = askToDecide(group, savedAt);
  
 -    if (output.case === "fault" && output.value === Fault.unreadable) {
 +    if (output.case === "fault" && output.value === Fault.badEntry) {

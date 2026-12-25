@@ -1,0 +1,20 @@
+Break: A room that lost its canvas while it opened still gives its door to a save
+Promise: old-server-writes-nothing
+Rule: O8
+Test: packages/room/test/door.test.ts > no door opens when another server takes the canvas while the room opens
+Expected: assertion 1, Error: the room "canvas" ended while it opened
+Got: the door is closed, and its room has ended
+
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -88,9 +88,7 @@
+       if (!isShut(canvas)) {
+         const { door } = await roomOf(canvas);
+ 
+-        if (!door.ended.aborted) {
+-          return door;
+-        }
++        return door;
+       }
+ 
+       if (closed.signal.aborted) {

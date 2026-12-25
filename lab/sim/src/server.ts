@@ -45,6 +45,10 @@ export type Setting = {
 
 const graceMs = 3000;
 
+const clocksDifferMs = 10_000;
+
+const startOfTime = 1_700_000_000_000;
+
 const isPoisoned = ({ edit }: Proposal): boolean =>
   edit.changes.some(({ kind }) => kind.case === "setField" && kind.value.field.name === poison);
 
@@ -367,9 +371,12 @@ export function newServer(number: number, setting: Setting): Server {
       },
     };
 
+    const clockAt = startOfTime + clocksDifferMs * stage.luck("clock");
+
     process = me;
     rooms = openRooms({
-      ...{ journal: guarded, clients: known, newId, clock: clockOf(stage, me) },
+      ...{ journal: guarded, clients: known, newId },
+      clock: { ...clockOf(stage, me), now: () => clockAt + stage.now() },
       openCore: () => {
         dieIf("at a new core");
 
@@ -403,7 +410,11 @@ export function newServer(number: number, setting: Setting): Server {
       trap = how;
     },
     visit: (canvas) => {
-      const seat = rooms?.join(canvas, { author: "stranger", send: () => {}, close: () => {} });
+      const seat = rooms?.join(canvas, {
+        author: { id: "stranger" },
+        send: () => {},
+        close: () => {},
+      });
 
       stage.saw("stranger");
       stage.after(1000, `the stranger leaves server ${number}`, () => {

@@ -9,7 +9,7 @@ diff --git a/packages/core/package.json b/packages/core/package.json
 index 2fd74e9c..062b8bbd 100644
 --- a/packages/core/package.json
 +++ b/packages/core/package.json
-@@ -3,6 +3,13 @@
+@@ -3,6 +3,14 @@
    "version": "0.0.0",
    "private": true,
    "license": "MIT",
@@ -17,6 +17,7 @@ index 2fd74e9c..062b8bbd 100644
 +    "exports": {
 +      ".": "./src/core.ts",
 +      "./core.wasm": "./core.wasm",
++      "./define": "./src/define/define.ts",
 +      "./codec": "./gen/core.ts"
 +    }
 +  },

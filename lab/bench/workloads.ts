@@ -301,6 +301,30 @@ const restart = define({
   ],
 });
 
+const small = define({
+  name: "small",
+  start: { objects: 0, tabs: 2 },
+  prepare: async (world): Promise<Room> => {
+    await world.startServer();
+
+    return { random: newRandom(), ann: await world.openTab(), bob: await world.openTab() };
+  },
+  steps: [
+    {
+      name: "create 400 objects in one edit",
+      run: (world, { ann, random }) => fill(world, ann, random, { objects: 400, perEdit: 400 }),
+    },
+    {
+      name: "move 10 objects, one by one",
+      run: async (world, { bob, random }) => {
+        for (const index of count(10)) {
+          await world.change(bob, move(random, index * 40));
+        }
+      },
+    },
+  ],
+});
+
 const largest = define({
   name: "largest",
   start: { objects: 0, tabs: 2 },
@@ -377,5 +401,6 @@ export const workloads = [
   pack(batch),
   pack(idle),
   pack(restart),
+  pack(small),
   pack(largest),
 ];

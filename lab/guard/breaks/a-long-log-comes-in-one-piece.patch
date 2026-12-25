@@ -7,7 +7,7 @@ Got: 12,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -304,7 +304,7 @@
+@@ -309,7 +309,7 @@
          last = position;
          size += entry.length;
  

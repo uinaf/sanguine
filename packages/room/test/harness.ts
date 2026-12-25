@@ -20,12 +20,14 @@ import { expect, onTestFinished } from "vite-plus/test";
 
 import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
-import { newCore, readEntries } from "../../core/test/words.ts";
+import { authorOf, nameOfAuthor, newCore, readEdits } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import { type Clock, type Host, openRooms, type Problem, type Rooms } from "../src/rooms.ts";
 
 export type TestClock = Clock & {
   pass: (ms: number) => void;
+  /** Another time on the clock. Nobody wakes for it. */
+  jump: (to: number) => void;
   sleeping: () => Array<number>;
   /** Something began to sleep after the last wake. */
   hasNewWake: () => boolean;
@@ -33,11 +35,16 @@ export type TestClock = Clock & {
 
 /** Time passes only when a test says so. */
 export function newClock(): TestClock {
-  let now = 0;
+  let now = 1000;
   let isNew = false;
   let sleepers: Array<{ until: number; wake: () => void }> = [];
 
   return {
+    now: () => now,
+    jump: (to) => {
+      sleepers = sleepers.map(({ until, wake }) => ({ until: until - now + to, wake }));
+      now = to;
+    },
     sleeping: () => sleepers.map(({ until }) => until - now),
     hasNewWake: () => isNew && sleepers.length > 0,
     sleep: (ms, stopped) =>
@@ -111,7 +118,7 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
         return core.step(bytes);
       }
 
-      const { proposals } = input.value.kind.value;
+      const { proposals, savedAt } = input.value.kind.value;
 
       if (proposals.some((each) => damageOf(each) === "a trap")) {
         throw new CoreTrapped("planted");
@@ -125,6 +132,7 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
         kind: {
           case: "decide",
           value: {
+            savedAt,
             proposals: swapped(proposals, damageOf).flatMap((each) =>
               damaged(each, damageOf(each)),
             ),
@@ -321,11 +329,13 @@ export type Tab = {
 export function wordsOf({ kind }: ServerMessage): Array<string> {
   switch (kind.case) {
     case "welcome":
-      return [`welcome ${kind.value.you.id} as ${kind.value.clientId} at ${kind.value.position}`];
+      return [
+        `welcome ${nameOfAuthor(kind.value.you)} as ${kind.value.clientId} at ${kind.value.position}`,
+      ];
     case "entries":
-      return readEntries(kind.value.entries).map(
-        ({ clientId, editNumber }, index) =>
-          `entry ${kind.value.after + index + 1} is ${clientId}${editNumber}`,
+      return readEdits(kind.value.entries).map(
+        ({ clientId, number }, index) =>
+          `entry ${kind.value.after + index + 1} is ${clientId}${number}`,
       );
     case "answer": {
       const { clientId, editNumber, outcome } = kind.value;
@@ -354,7 +364,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
-    author,
+    author: authorOf(author),
     send: (bytes) => {
       if (isBroken) {
         isBroken = false;
@@ -420,7 +430,7 @@ async function arrives(
   world.clients.add(clientId);
   tab.say({
     case: "hello",
-    value: { protocol: 1, clientId, historyId: position === 0 ? "" : "history", position },
+    value: { protocol: 2, clientId, historyId: position === 0 ? "" : "history", position },
   });
   await happens(() => tab.heard.length > 0);
 

@@ -1,0 +1,20 @@
+Break: A whole answer comes on top of the old canvas
+Promise: same-canvas
+Rule: #132
+Test: packages/client/test/objects.test.ts > another history names exactly what differs
+Expected: assertion 1, [0]: "card changed, new appeared, pin went",
+Got: "card changed, new appeared",
+
+diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
+index 471bf40d..fc4c481b 100644
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -129,7 +129,7 @@ export function newObjects(): Objects {
+     follow: (core) => {
+       const news = readNews(core, number);
+ 
+-      if (news.isWhole) {
++      if (news.isWhole && all.size === 0) {
+         const present = new Set(news.objects.map(({ id }) => id));
+ 
+         for (const id of [...all.keys()].filter((each) => !present.has(each))) {

@@ -1,5 +1,7 @@
 import type { Proposal } from "@sanguine.build/core";
+import { format } from "./format.ts";
 import {
+  type Author,
   type Change,
   decodeEntry,
   type Entry,
@@ -56,18 +58,28 @@ function isResultOf({ kind: stored }: StoredChange, { kind: asked }: Change): bo
   );
 }
 
-const format = 1;
+const isSameAuthor = (one: Author, other: Author): boolean =>
+  one.id === other.id &&
+  one.agent?.run === other.agent?.run &&
+  one.agent?.personId === other.agent?.personId;
 
-function isEntryOf(entry: Entry, { author, edit }: Proposal): boolean {
+function isEntryOf(entry: Entry, asked: Proposal, at: number): boolean {
+  const { kind, writers, savedAt } = entry;
+  const { author, edit } = asked;
+  const [first] = writers;
+
   return (
     entry.format === format &&
-    entry.clientId === edit.clientId &&
-    entry.editNumber === edit.number &&
-    entry.author.id === author.id &&
-    isSameBytes(entry.digest, edit.digest) &&
-    entry.changes.length === edit.changes.length &&
+    kind.case === "edit" &&
+    first !== undefined &&
+    isSameAuthor(first, author) &&
+    savedAt === at &&
+    kind.value.clientId === edit.clientId &&
+    kind.value.number === edit.number &&
+    isSameBytes(kind.value.digest, edit.digest) &&
+    kind.value.changes.length === edit.changes.length &&
     edit.changes.every((change, index) => {
-      const stored = entry.changes[index];
+      const stored = kind.value.changes[index];
 
       return stored !== undefined && isResultOf(stored, change);
     })
@@ -75,19 +87,20 @@ function isEntryOf(entry: Entry, { author, edit }: Proposal): boolean {
 }
 
 /**
- * Whether each entry has the changes of its own edit, in the order of the group. An edit without an
- * entry was refused or saved before. Replaced values and the content of a deleted object come from
- * the core alone, so nobody can compare them here.
+ * Whether each entry has the changes, the author and the time of its own edit, in the order of the
+ * group. An edit without an entry was refused or saved before. Earlier writers, replaced values and
+ * the content of a deleted object come from the core alone, so nobody can compare them here.
  */
 export function areOf(
   entries: ReadonlyArray<Uint8Array>,
   proposals: ReadonlyArray<Proposal>,
+  savedAt: number,
 ): boolean {
   const left = proposals.values();
 
   return entries.every((bytes) => {
     const entry = decodeEntry(bytes);
 
-    return entry.ok && left.some((proposal) => isEntryOf(entry.value, proposal));
+    return entry.ok && left.some((proposal) => isEntryOf(entry.value, proposal, savedAt));
   });
 }

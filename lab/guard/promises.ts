@@ -40,7 +40,7 @@ export const promises: Array<Promised> = [
   {
     id: "every-edit-ends",
     promise: "Every edit ends as saved or refused, or as unknown after a restore, and that is true",
-    alsoIn: ["lab/budget.ts", "lab/page/device.ts", "lab/page/page.ts"],
+    alsoIn: ["lab/budget.ts", "lab/page/device.ts", "lab/page/page.ts", "lab/page/pause.ts"],
     planned: [
       {
         name: "unknown-is-refused-after-a-restore",
@@ -327,6 +327,11 @@ export const promises: Array<Promised> = [
       "packages/core/package.json",
       "tools/pack/src/pack.ts",
     ],
+    planned: [],
+  },
+  {
+    id: "a-node-reads-as-written",
+    promise: "An app reads the same values and pixels of a node that it wrote",
     planned: [],
   },
   {

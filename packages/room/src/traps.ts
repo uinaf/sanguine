@@ -1,9 +1,5 @@
-import {
-  type AnswerOutcome,
-  decodeEntry,
-  type Edit,
-  RefusalReason,
-} from "@sanguine.build/proto/v1";
+import { savedEditIn } from "@sanguine.build/core";
+import { type AnswerOutcome, type Edit, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { blockedMs, heldMs, maxTraps } from "./budget.ts";
 
@@ -128,14 +124,10 @@ export function findInLog(edit: Edit, log: ReadonlyArray<Uint8Array>): AnswerOut
   const digest = edit.digest.join();
 
   for (const [index, bytes] of log.entries()) {
-    const entry = decodeEntry(bytes);
+    const saved = savedEditIn(bytes);
 
-    if (
-      entry.ok &&
-      entry.value.clientId === edit.clientId &&
-      entry.value.editNumber === edit.number
-    ) {
-      return entry.value.digest.join() === digest
+    if (saved?.clientId === edit.clientId && saved.number === edit.number) {
+      return saved.digest.join() === digest
         ? { case: "saved", value: { position: index + 1 } }
         : reused;
     }

@@ -7,7 +7,7 @@ Got: welcome ann as A at 2, A1 refused trapped
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -99,6 +99,10 @@
+@@ -95,6 +95,10 @@ export function findInLog(edit: Edit, log: ReadonlyArray<Uint8Array>): AnswerOut
    const digest = edit.digest.join();
  
    for (const [index, bytes] of log.entries()) {
@@ -15,6 +15,6 @@ Got: welcome ann as A at 2, A1 refused trapped
 +      continue;
 +    }
 +
-     const entry = decodeEntry(bytes);
+     const saved = savedEditIn(bytes);
  
-     if (
+     if (saved?.clientId === edit.clientId && saved.number === edit.number) {

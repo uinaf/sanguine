@@ -1,0 +1,17 @@
+Break: An object that the same agent wrote for another person counts as unchanged
+Promise: same-canvas
+Rule: E13
+Test: packages/client/test/objects.test.ts > two objects that differ in agent.personId are not equal
+Expected: assertion 1, not equal
+Got: equal
+
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -58,7 +58,6 @@ const isAgentEqual = (one: Agent | undefined, other: Agent | undefined): boolean
+   (one !== undefined &&
+     other !== undefined &&
+     one.run === other.run &&
+-    one.personId === other.personId &&
+     isUnknownEqual(one, other));
+ 
+ const isWriterEqual = (one: Author, other: Author): boolean =>

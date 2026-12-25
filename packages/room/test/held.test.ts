@@ -1,7 +1,7 @@
 import type { Proposal } from "@sanguine.build/core";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, readEntries, set } from "../../core/test/words.ts";
+import { create, edit, readEdits, set } from "../../core/test/words.ts";
 import { heldMs } from "../src/budget.ts";
 import {
   becomes,
@@ -29,8 +29,8 @@ const wrongText = ({ edit: { changes } }: Proposal): boolean =>
   );
 
 const storedIn = ({ batches }: World): Array<string> =>
-  readEntries(batches.flatMap(({ entries }) => entries)).map(
-    ({ clientId, editNumber }) => `${clientId}${editNumber}`,
+  readEdits(batches.flatMap(({ entries }) => entries)).map(
+    ({ clientId, number }) => `${clientId}${number}`,
   );
 
 const answersOf = ({ heard }: Tab): Array<string> =>
@@ -204,12 +204,17 @@ const holdsFor = async (here: World, name: string, author: string): Promise<Tab>
   return tab;
 };
 
-test("three tabs of one person do not close the canvas", async () => {
+test.each([
+  ["three tabs of a person", ["ann", "ann", "ann"]],
+  ["a person and two agents of theirs", ["ann", "bot 7/ann", "cat 8/ann"]],
+] as const)("%s do not close the canvas", async (who, authors) => {
   const { here } = await brokenWorld("another text");
 
-  for (const name of ["A", "B", "C"]) {
-    await holdsFor(here, name, "ann");
+  for (const [index, author] of authors.entries()) {
+    await holdsFor(here, ["A", "B", "C"][index] ?? "", author);
   }
+
+  expect(`${who}: ${here.rooms.state("canvas")}`).toBe(`${who}: serving`);
 
   const bob = await joined(here, "D", { author: "bob" });
 
@@ -240,7 +245,7 @@ test("three people with a held edit close the canvas until the server starts aga
   let closed = 0;
 
   const late = here.rooms.join("canvas", {
-    author: "ann",
+    author: { id: "ann" },
     send: () => {},
     close: () => {
       closed += 1;
@@ -434,4 +439,26 @@ test("a held edit that is refused after a trap does not count any more", async (
   cy.say({ case: "ping", value: {} });
   await hears(cy, "pong");
   expect(here.rooms.state("canvas")).toBe("serving");
+});
+
+test("a canvas that is closed takes no save of an artifact either", async () => {
+  const { here } = await brokenWorld("another text");
+  const door = await here.rooms.door("canvas");
+
+  await holdsFor(here, "A", "ann");
+  await holdsFor(here, "B", "bob");
+  expect(door.isOpen(), "before").toBe(true);
+  await holdsFor(here, "C", "cy");
+  expect(door.isOpen(), "after").toBe(false);
+
+  const answers = await Promise.all(
+    [1, 2].map(async () => {
+      await settle();
+
+      return here.rooms.door("canvas").then(() => "a door", String);
+    }),
+  );
+
+  expect(answers.at(-1)).toBe('Error: this server keeps the canvas "canvas" closed');
+  expect(here.rooms.state("canvas")).toBe("closed");
 });

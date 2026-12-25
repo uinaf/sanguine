@@ -3,18 +3,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { ask, openCore, StateCopy } from "@sanguine.build/core";
 import {
-  type CanvasObject,
-  type Change,
-  decodeEntry,
-  type RefusalReason,
-} from "@sanguine.build/proto/v1";
+  ask,
+  openCore,
+  savedEditIn,
+  StateCopy,
+  withWriters,
+  type WrittenObject,
+} from "@sanguine.build/core";
+import { type Change, decodeEntry, type RefusalReason } from "@sanguine.build/proto/v1";
 import { array, type InferOutput, instance, number, object, parse } from "valibot";
 
 import { readBuilt } from "../../tools/built.ts";
 import { type CoreWork, watchCores } from "./allocations.ts";
-import { apply, type Canvas, compare, type Difference } from "./canvas.ts";
+import { apply, type Canvas, compare, inByteOrder, type Difference } from "./canvas.ts";
 import { runOut } from "./clock.ts";
 import { readLoad, settleMemory } from "./load.ts";
 import type { Inside, Load } from "./orders.ts";
@@ -87,10 +89,10 @@ const tabCores = watchCores();
 async function readCanvas(
   module: WebAssembly.Module,
   entries: Array<Uint8Array>,
-): Promise<Array<CanvasObject>> {
+): Promise<Array<WrittenObject>> {
   const core = await openCore(module);
   const loaded = ask(core, { case: "load", value: { after: 0, entries } });
-  const found: Array<CanvasObject> = [];
+  const found: Array<WrittenObject> = [];
 
   if (loaded.case !== "done") {
     throw new Error(`the core does not take the stored entries: ${loaded.case}`);
@@ -103,7 +105,7 @@ async function readCanvas(
       throw new Error(`the core does not show the stored canvas: ${output.case}`);
     }
 
-    found.push(...output.value.objects);
+    found.push(...withWriters(output.value));
 
     if (!output.value.more) {
       return found;
@@ -115,14 +117,11 @@ const nameEntry = (position: number, edit: string, author: string): string =>
   `position ${position}: edit ${edit} by ${author}`;
 
 function describe(position: number, bytes: Uint8Array): string {
-  const entry = decodeEntry(bytes);
+  const [entry, edit] = [decodeEntry(bytes), savedEditIn(bytes)];
+  const author = entry.ok ? entry.value.writers[0]?.id : undefined;
 
-  return entry.ok
-    ? nameEntry(
-        position,
-        `${entry.value.clientId}/${entry.value.editNumber}`,
-        entry.value.author.id,
-      )
+  return edit !== undefined && author !== undefined
+    ? nameEntry(position, `${edit.clientId}/${edit.number}`, author)
     : `position ${position}: an unreadable entry`;
 }
 
@@ -135,7 +134,9 @@ function readLog(file: string): InferOutput<typeof Rows> {
     return parse(
       Rows,
       database
-        .prepare("SELECT position, entry FROM entry WHERE canvas = ? ORDER BY position")
+        .prepare(
+          "SELECT position, entry FROM entry WHERE canvas = ? AND log = '' ORDER BY position",
+        )
         .all(lab.canvas),
     );
   } finally {
@@ -304,7 +305,7 @@ export async function openWorld(): Promise<Watched> {
     world,
     rest,
     state: async () => ({
-      objects: tabs.all.map(({ client }) => client.picture().objects.length),
+      objects: tabs.all.map(({ client }) => [...client.picture().objects.values()].length),
       tabsClockMs: tabs.clock.now(),
       serverClockMs: (await server.look()).clockMs,
     }),
@@ -336,7 +337,10 @@ export async function openWorld(): Promise<Watched> {
           };
         }
 
-        const difference = compare(expected, objects);
+        const difference = compare(
+          expected,
+          [...objects.values()].toSorted((one, other) => inByteOrder(one.id, other.id)),
+        );
 
         if (difference !== undefined) {
           return difference;

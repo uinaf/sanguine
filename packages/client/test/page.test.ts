@@ -1,7 +1,7 @@
 import { type Edit, RefusalReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
 import { expect, test, vi } from "vite-plus/test";
 
-import { bytesOf, created, entry, fieldSet, set } from "../../core/test/words.ts";
+import { bytesOf, created, entry, fieldSet, set, withEdit } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
@@ -165,10 +165,9 @@ test("a move that a closed tab sent says saved only when its entry is there", as
   const page = await livePage(store);
   const other = await page.line(1);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
-    digest: edit.digest,
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), { digest: edit.digest }),
+  );
 
   expect(listOf(page)).toEqual(["A/1 waiting"]);
   greet(other, "A", mine);
@@ -185,10 +184,9 @@ test("a saved move of a closed tab leaves the device once it has room", async ()
   const page = await livePage(store);
   const other = await page.line(1);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
-    digest: edit.digest,
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), { digest: edit.digest }),
+  );
 
   store.isFull = true;
   greet(other, "A", mine);
@@ -205,10 +203,9 @@ test("a saved move of a closed tab leaves the device once it has room", async ()
 test("a page reads the log again for what a closed tab calls refused", async () => {
   const edit = move("A", 1, 1);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
-    digest: edit.digest,
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), { digest: edit.digest }),
+  );
 
   const store = storeOf({});
   const page = await newPage(store);
@@ -312,10 +309,11 @@ test("the page hears of every end of a closed tab, and shows each move once", as
   const page = await pageWithTwoClosedTabs();
   const sights = sightsOf(page);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
-    digest: move("A", 1, 1).digest,
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), {
+      digest: move("A", 1, 1).digest,
+    }),
+  );
 
   page.other.tell(turnedDown("B", 1));
   await sees(() => sights.at(-1), "B/1 refused, A/1 waiting", "after a refusal");
@@ -397,4 +395,63 @@ test("a page takes over a closed tab only when nothing writes its record any mor
   await sees(() => listOf(page), ["A/1 refused"]);
   await looks(page);
   expect(recordsIn(store)).toEqual({ own: "A/1 refused" });
+});
+
+const steps = async (count: number) => {
+  for (let step = 0; step < count; step += 1) {
+    await Promise.resolve();
+  }
+};
+
+test("each call explains the whole picture, however a closed tab and an entry meet", async () => {
+  const unexplained: Array<string> = [];
+  const reach = 40;
+
+  for (let offset = -reach; offset <= reach; offset += 1) {
+    const store = storeOf({});
+    const page = await livePage(store);
+    const { objects } = page.client.picture();
+    const copy = new Map(objects);
+    let calls = 0;
+
+    page.watchers.push(({ changed, appeared, went }) => {
+      calls += 1;
+
+      for (const id of [...changed, ...appeared]) {
+        const now = objects.get(id);
+
+        if (now !== undefined) {
+          copy.set(id, now);
+        }
+      }
+
+      for (const id of went) {
+        copy.delete(id);
+      }
+
+      if (copy.get("card") !== objects.get("card")) {
+        unexplained.push(`entry ${offset} steps after the look`);
+      }
+    });
+
+    store.records.set("late", recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "open" }] }));
+
+    const looks = steps(Math.max(0, -offset)).then(() => {
+      page.clock.pass(lookMs);
+    });
+
+    const hears = steps(Math.max(0, offset)).then(() => {
+      page.server.tell(
+        entries(1, bytesOf(entry("B1/x", "bob", [fieldSet("card", "x", 7, 0, "ann")]))),
+      );
+    });
+
+    await Promise.all([looks, hears]);
+    await settle();
+    expect(page.shows(), `offset ${offset}`).toEqual({ card: { x: 7 } });
+    expect(calls, `calls at offset ${offset}`).toBeGreaterThan(1);
+    await page.client.close();
+  }
+
+  expect(unexplained).toEqual([]);
 });

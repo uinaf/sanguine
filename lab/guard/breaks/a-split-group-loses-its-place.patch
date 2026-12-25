@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, entry 1 is A1, A1 saved, A4 refused objectMissing, e
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -329,7 +329,7 @@
+@@ -348,7 +348,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
    }
  
    function decideAlone(group: ReadonlyArray<Submission>): void {
@@ -15,4 +15,4 @@ Got: welcome ann as A at 0, entry 1 is A1, A1 saved, A4 refused objectMissing, e
 +    waiting.push(...group.map((each) => ({ ...each, bytes: Infinity })));
    }
  
-   function askToDecide(group: ReadonlyArray<Submission>): CoreOutputKind {
+   function askToDecide(group: ReadonlyArray<Submission>, savedAt: number): CoreOutputKind {

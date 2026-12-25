@@ -6,9 +6,10 @@ import {
   Fault,
   type Released,
 } from "@sanguine.build/core";
-import type { Claim, Journal } from "@sanguine.build/journal";
+import type { Claim, EditId, Journal, Known, Owner } from "@sanguine.build/journal";
 import {
   type Answer,
+  type Author,
   type AnswerOutcome,
   type ClientMessage,
   decodeClientMessage,
@@ -22,13 +23,15 @@ import {
 import { heldPeople } from "./budget.ts";
 import { type Clock, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
+import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { areOf } from "./match.ts";
+import { newTimes } from "./times.ts";
 import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./clock.ts";
 
-const protocol = 1;
+const protocol = 2;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 
@@ -52,7 +55,8 @@ export type Host = {
 
 /** One connection, as the network gives it. `close` can be called more than once. */
 export type Peer = {
-  readonly author: string;
+  /** Who is on this connection. The host knows it, and no message of the client can change it. */
+  readonly author: Author;
   readonly send: (message: Uint8Array) => void;
   readonly close: () => void;
 };
@@ -68,7 +72,31 @@ export interface Room {
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
   readonly stepDown: () => void;
   readonly ended: Promise<void>;
+  readonly door: Door;
 }
+
+/** The save of an artifact: one entry for its log, with the id by which `find` knows it. */
+export type Sending = {
+  readonly log: string;
+  readonly expectedHead: number;
+  readonly entry: Uint8Array;
+  readonly edit: EditId & Known;
+};
+
+/** What the saves of artifacts get from the room, which alone has the claim of the canvas. */
+export type Door = {
+  readonly owner: Owner;
+  /** Ends when the claim is lost or the room stops. Drop everything that is not sent then (O8). */
+  readonly ended: AbortSignal;
+  readonly isOpen: () => boolean;
+  /** Returns when the claim holds or the room has ended, so look at `ended` after it (J8). */
+  readonly renew: () => Promise<void>;
+  /**
+   * Calls `commit` before its first `await`, and returns only what is final. The saves of one
+   * artifact take turns: a wrong `expectedHead` means that somebody else writes, and ends the room.
+   */
+  readonly send: (sending: Sending) => Promise<"stored" | "too large" | "stepped down">;
+};
 
 type Connection = {
   peer: Peer;
@@ -134,6 +162,12 @@ async function readLog(
       log.push(entry);
     }
 
+    const problem = explainFormat(log);
+
+    if (problem !== null) {
+      throw new Broken(problem);
+    }
+
     if (log.length >= reading.head) {
       return log;
     }
@@ -179,6 +213,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const { journal, clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
   const clock = withOwnSignals(host.clock);
+  const nextTime = newTimes(clock.now, log);
   const connections = new Set<Connection>();
   const waiting: Array<Submission> = [];
   const refusals: Array<{ to: Connection; value: Answer }> = [];
@@ -334,7 +369,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       waiting.push(each);
     }
 
-    if (hold(traps, from.peer.author, edit)) {
+    const { id, agent } = from.peer.author;
+
+    if (hold(traps, agent?.personId ?? id, edit)) {
       report(new Broken(`"${canvas}" does not store ${nameForOperator(edit)}: ${why}`));
     }
 
@@ -365,12 +402,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
   }
 
-  function askToDecide(group: ReadonlyArray<Submission>): CoreOutputKind {
+  function askToDecide(group: ReadonlyArray<Submission>, savedAt: number): CoreOutputKind {
     const proposals = group.map(({ proposal }) => proposal);
     const edits = proposals.map(({ edit }) => edit);
 
     try {
-      const output = ask(core, { case: "decide", value: { proposals } });
+      const output = ask(core, { case: "decide", value: { proposals, savedAt } });
 
       for (const edit of edits) {
         traps.alone.delete(nameOf(edit));
@@ -384,7 +421,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   async function decide(group: ReadonlyArray<Submission>): Promise<Decision> {
-    const output = askToDecide(group);
+    const savedAt = nextTime();
+    const output = askToDecide(group, savedAt);
 
     if (output.case === "fault" && output.value === Fault.unreadable) {
       return setAside(group, "the core cannot read it");
@@ -400,7 +438,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const head = expectedHead + entries.length;
     const proposals = group.map(({ proposal }) => proposal);
 
-    if (!areOf(entries, proposals)) {
+    if (!areOf(entries, proposals, savedAt)) {
       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
 
       return setAside(group, "the core made an entry with other content");
@@ -446,6 +484,26 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     if (!(await stillOwns(journal, owner, clock, stopped.signal))) {
       stepDown();
     }
+  }
+
+  async function sendSave({ log: artifact, expectedHead, entry, edit }: Sending) {
+    if (artifact === "") {
+      throw new Error("a save names no artifact, and the log without a name is the canvas");
+    }
+
+    const { tag } = await store(
+      journal,
+      { ...owner, log: artifact, expectedHead, batchId: newId(), entries: [entry], edits: [edit] },
+      clock,
+      stopped.signal,
+      () => {},
+    );
+
+    if (tag === "stepped down") {
+      stepDown();
+    }
+
+    return tag;
   }
 
   async function answerNext(): Promise<void> {
@@ -535,7 +593,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     send(connection, {
       case: "welcome",
       value: {
-        ...{ you: { id: connection.peer.author }, clientId: client },
+        ...{ you: connection.peer.author, clientId: client },
         ...{ historyId: claim.history, position: log.length },
       },
     });
@@ -558,7 +616,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       kind.value.clientId === connection.client
     ) {
       const { clientId } = kind.value;
-      const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
+      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
 
       const outcome = answerFromLog(traps, kind.value, log);
 
@@ -586,6 +644,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     state: () => state,
     ended,
     stepDown,
+    door: {
+      ...{ owner, ended: stopped.signal, renew: confirmClaim, send: sendSave },
+      isOpen: () => !stopped.signal.aborted,
+    },
     join: (peer) => {
       const connection: Connection = {
         peer,

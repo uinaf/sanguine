@@ -9,7 +9,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import "../../core/test/whole.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
 import { sqliteFile } from "./sqlite-file.ts";
-import { bytes, type Claimed, claimed, testJournal, whatItReads } from "./suite.ts";
+import { bytes, type Claimed, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
 
 const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
 
@@ -107,7 +107,7 @@ test("a store that does not answer neither keeps a claim nor ends it, and finds 
   expect(await search()).toBe("no answer");
   theirs.exec("ROLLBACK");
   expect(await journal.renew(batch)).toBe("held");
-  expect(await search()).toEqual({ tag: "found", edits: [undefined] });
+  expect(await search()).toEqual({ tag: "found", start: 1, edits: [undefined] });
 });
 
 test("a question about edits does not wait for a writer", async () => {
@@ -118,7 +118,7 @@ test("a question about edits does not wait for a writer", async () => {
   theirs.exec("BEGIN IMMEDIATE");
   expect(
     await journal.find(batch, [{ madeAt: 0, random: new Uint8Array(16) }]).catch(() => "no answer"),
-  ).toEqual({ tag: "found", edits: [undefined] });
+  ).toEqual({ tag: "found", start: 1, edits: [undefined] });
   theirs.exec("ROLLBACK");
 });
 
@@ -148,11 +148,13 @@ test("a log is read in order, also when SQLite finds it with another index", asy
   expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
 });
 
+const afterTheCheck = 2;
+
 test("a question about edits is answered from one moment, also when the canvas is restored", async () => {
   const digest = new Uint8Array(32);
   const names = [new Uint8Array(16).fill(1), new Uint8Array(16).fill(2)];
 
-  for (const restoredAt of [1, 0]) {
+  for (const restoredAt of ["edit 2", "edit 1", "the log"]) {
     const open = newFile();
     const [ours, theirs] = [open(), open()];
     const { journal, batch } = await claimed(openSqliteJournal(ours, () => "history"));
@@ -162,14 +164,32 @@ test("a question about edits is answered from one moment, also when the canvas i
       edits: names.map((random, index) => ({ madeAt: 0, random, position: index + 1, digest })),
     });
 
+    const restoreAt = (place: string): void => {
+      if (place === restoredAt) {
+        theirs.exec("DELETE FROM edit; DELETE FROM entry; UPDATE canvas SET history = 'restored'");
+      }
+    };
+
+    const { canvas, history, fence } = batch;
+    let named = 0;
+
     const finding = await journal.find(
-      batch,
+      {
+        ...{ canvas, history, fence },
+        get log() {
+          named += 1;
+
+          if (named === afterTheCheck) {
+            restoreAt("the log");
+          }
+
+          return "";
+        },
+      },
       names.map((random, index) => ({
         random,
         get madeAt() {
-          if (index === restoredAt) {
-            theirs.exec("DELETE FROM edit; UPDATE canvas SET history = 'restored'");
-          }
+          restoreAt(`edit ${index + 1}`);
 
           return 0;
         },
@@ -177,12 +197,13 @@ test("a question about edits is answered from one moment, also when the canvas i
     );
 
     expect(
-      finding.tag === "found" ? finding.edits.map((edit) => edit?.position) : finding,
-      `restored just before edit ${restoredAt + 1}`,
-    ).toEqual([1, 2]);
+      finding.tag === "found"
+        ? [finding.start, ...finding.edits.map((edit) => edit?.position)]
+        : finding,
+      `restored just before it reads ${restoredAt}`,
+    ).toEqual([1, 1, 2]);
     expect(await journal.find(batch, [])).toEqual({
-      tag: "restored",
-      history: "restored",
+      ...{ tag: "restored", history: "restored", earlier: [] },
     });
   }
 });
@@ -195,15 +216,20 @@ test("a read is answered from one moment, also when the canvas is restored", asy
   await journal.commit(batch);
 
   const { canvas, history, fence } = batch;
+  let named = 0;
 
   const reading = await journal.read(
     {
       ...{ canvas, history, fence },
       get log() {
-        theirs.exec(`
-          BEGIN; DELETE FROM entry; DELETE FROM log;
-          UPDATE canvas SET history = 'restored', fence = 1; COMMIT
-        `);
+        named += 1;
+
+        if (named === afterTheCheck) {
+          theirs.exec(`
+            BEGIN; DELETE FROM entry; DELETE FROM log;
+            UPDATE canvas SET history = 'restored', fence = 1; COMMIT
+          `);
+        }
 
         return "";
       },
@@ -269,6 +295,16 @@ function startWith(database: DatabaseSync, platform?: string): string {
   }
 }
 
+test("a new history id that a database cannot keep is refused", async () => {
+  const journal = openSqliteJournal(newFile()(), () => "a\ud800");
+
+  expect((await isTaken(journal.claim("canvas"))) ? "taken" : "refused").toBe("refused");
+});
+
+test.for(["WAL", "DELETE", "TRUNCATE", "PERSIST"])("a journal in mode %s starts", (mode) => {
+  expect(startWith(newFile()(mode))).toBe("the journal starts");
+});
+
 test.for([
   ["WAL", "NORMAL", "synchronous is 1"],
   ["WAL", "OFF", "synchronous is 0"],
@@ -292,6 +328,17 @@ test("on macOS a journal starts only when a flush reaches the disk", () => {
   expect(startWith(late), "on this machine").toContain(
     process.platform === "darwin" ? refusal : "the journal starts",
   );
+});
+
+test("an old Node hears which one it needs, and the file stays as it was", () => {
+  const database = newFile()();
+
+  const old = new Proxy(database, { get: () => undefined });
+
+  expect(() => openSqliteJournal(old, () => "history")).toThrow(
+    `needs Node 24.15 or newer, but not 25.0 to 25.7. This is Node ${process.versions.node}`,
+  );
+  expect(database.prepare("SELECT name FROM sqlite_schema").all()).toEqual([]);
 });
 
 test("a journal starts only when the largest entry fits in a row", async () => {

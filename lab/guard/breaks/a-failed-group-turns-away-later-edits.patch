@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -16,6 +16,7 @@
+@@ -17,6 +17,7 @@
    encodeServerMessage,
    type Hello,
    ReconnectReason,
@@ -15,7 +15,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
    type ServerMessageKind,
  } from "@sanguine.build/proto/v1";
  
-@@ -187,6 +188,7 @@
+@@ -198,6 +199,7 @@
  
    let state: RoomState = "serving";
    let isDeciding = false;
@@ -23,7 +23,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
  
    const report = (error: Error) => {
      host.report({ canvas, error });
-@@ -435,6 +437,8 @@
+@@ -451,6 +453,8 @@
        return nothing;
      }
  
@@ -32,9 +32,9 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
      const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
  
      return decided(releasedFrom(dropped), group);
-@@ -558,7 +562,11 @@
+@@ -574,7 +578,11 @@
        const { clientId } = kind.value;
-       const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
+       const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
  
 -      const outcome = answerFromLog(traps, kind.value, log);
 +      const outcome =

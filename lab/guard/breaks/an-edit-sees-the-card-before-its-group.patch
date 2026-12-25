@@ -2,8 +2,8 @@ Break: An edit takes an object that a refused edit opened, and not the newer one
 Promise: same-canvas
 Rule: SPEC 4
 Test: packages/core/test/packed.test.ts > an edit after a refused one sees what is there, and not what the refused one had
-Expected: assertion 1, [1][0]: 3, "bob",
-Got: 1, "ann",
+Expected: assertion 1, [0].kind.value.changes[0].kind.value.field: "value": { "kind": { "case": "whole", "value": 3, }, }, }, "objectId": "card", "replaced": { "kind": { "case": "whole", "value": 1, }, }, "replacedWriter": 2, }, }, }, ], "clientId": "B", "digest": Ui … sha256:c3934bd9d02bba24
+Got: "unknown": undefined, "value": { "kind": { "case": "whole", "value": 3, }, "unknown": undefined, }, }, "objectId": "card", "replaced": { "kind": { "case": "whole", "value": 1, }, "unknown": undefined, … sha256:aff69626d94ba287
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood

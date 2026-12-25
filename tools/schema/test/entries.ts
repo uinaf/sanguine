@@ -1,4 +1,5 @@
 import {
+  type Author,
   type CanvasObject,
   type Entry,
   maxSize,
@@ -46,24 +47,72 @@ const changeSize = ({ kind }: StoredChange): number => {
   }
 };
 
-export const entrySize = ({ changes }: Entry): number =>
-  changes.reduce((size, change) => size + changeSize(change), 1024);
+export const changesOf = ({ kind }: Entry): ReadonlyArray<StoredChange> =>
+  kind.case === "edit" ? kind.value.changes : [];
 
-export const deletion = (fields: ReadonlyArray<StoredField>): Entry => ({
-  format: 1,
-  author: { id: "x".repeat(128) },
-  clientId: "x".repeat(64),
-  editNumber: Number.MAX_SAFE_INTEGER,
-  digest: new Uint8Array(32),
-  changes: [{ kind: { case: "deleted", value: { object: { id: "o", type: "t", fields } } } }],
+export const entrySize = (entry: Entry): number =>
+  changesOf(entry).reduce((size, change) => size + changeSize(change), 1024);
+
+/** As long as an author can be, and another one for each number. */
+export const longAuthor = (number: number): Author => ({
+  id: number.toString(36).padStart(64, "x"),
+  agent: { run: Number.MAX_SAFE_INTEGER, personId: "x".repeat(64) },
 });
+
+const entryOf = (writers: number, changes: ReadonlyArray<StoredChange>): Entry => ({
+  format: 2,
+  writers: Array.from({ length: writers }, (_, at) => longAuthor(at)),
+  savedAt: Number.MAX_SAFE_INTEGER,
+  kind: {
+    case: "edit",
+    value: {
+      clientId: "x".repeat(64),
+      number: Number.MAX_SAFE_INTEGER,
+      digest: new Uint8Array(32),
+      changes,
+    },
+  },
+});
+
+/** Deletes an object of which somebody else wrote each field. */
+export const deletion = (all: ReadonlyArray<StoredField>): Entry => {
+  const fields = all.map((field, at) => ({ ...field, writer: at + 2 }));
+
+  return entryOf(1 + all.length, [
+    { kind: { case: "deleted", value: { object: { id: "o", type: "t", fields } } } },
+  ]);
+};
+
+const nothing: Value = { kind: { case: "nothing", value: {} } };
+
+const smallest = (at: number): StoredChange => ({
+  kind: {
+    case: "fieldSet",
+    value: {
+      objectId: "o",
+      field: { name: "n", value: nothing },
+      replaced: nothing,
+      replacedWriter: at + 2,
+    },
+  },
+});
+
+/** As many changes as the size of an entry leaves room for, and somebody else in each of them. */
+export const mostWriters = (): Entry => {
+  const count = Math.floor((maxSize.entry - 1024) / changeSize(smallest(0)));
+
+  return entryOf(
+    1 + count,
+    Array.from({ length: count }, (_, at) => smallest(at)),
+  );
+};
 
 export const fill = (value: Value): ReadonlyArray<StoredField> => {
   const fields: Array<StoredField> = [];
   let size = 256 + 2;
 
   for (;;) {
-    const field = { name: fields.length.toString(36), value, writer: { id: "x".repeat(128) } };
+    const field = { name: fields.length.toString(36), value, writer: 1 };
     size += 256 + length(field.name) + valueSize(value);
 
     if (size > maxSize.canvasObject) {
@@ -88,28 +137,26 @@ const longField = (length: number): StoredChange => ({
       objectId: "o",
       field: { name: "n", value: { kind: { case: "text", value: "x".repeat(length) } } },
       replaced: { kind: { case: "nothing", value: {} } },
-      replacedWriter: undefined,
+      replacedWriter: 0,
     },
   },
 });
 
 export const largestEntry = (): Entry => {
   const full = Array.from({ length: 15 }, () => longField(65_536));
-  const start = { ...deletion([]), changes: full };
+  const last = longField(maxSize.entry - entrySize(entryOf(1, full)) - 258);
 
-  return { ...start, changes: [...full, longField(maxSize.entry - entrySize(start) - 258)] };
+  return entryOf(1, [...full, last]);
 };
+
+const field = (name: string, length: number): StoredField => ({
+  name,
+  value: { kind: { case: "text", value: "x".repeat(length) } },
+  writer: 1,
+});
 
 /** One object of exactly the largest size. */
 export const largestObject = (): CanvasObject => {
-  const writer = { id: "x".repeat(128) };
-
-  const field = (name: string, length: number): StoredField => ({
-    name,
-    value: { kind: { case: "text", value: "x".repeat(length) } },
-    writer,
-  });
-
   const full = ["a", "b", "c"].map((name) => field(name, 65_536));
   const last = maxSize.canvasObject - objectSize("o", "t", full) - 257;
 
@@ -118,5 +165,6 @@ export const largestObject = (): CanvasObject => {
 
 export const fullEntries: ReadonlyArray<readonly [string, Entry]> = [
   ...fullObjects.map(([what, value]) => [`an object with ${what}`, deletion(fill(value))] as const),
+  ["the most writers", mostWriters()],
   ["an entry of the largest size", largestEntry()],
 ];
