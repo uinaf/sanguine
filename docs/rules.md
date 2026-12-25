@@ -268,7 +268,7 @@ type Answer =
 - H7. A hold covers the object, everything that it lies in, and everything that lies inside it. An agent puts nothing into a held object or into something inside it, and takes nothing out. Beside a held object, agents work on. In text it covers only the lines being typed in. Those lines move with other people's edits, like any position in the text.
 - H8. A hold starts at 4 seconds and is renewed every second. This is a guess. [#45](https://github.com/uinaf/sanguine/issues/45) measures how often a person loses a hold on the 40 ms link with stalls, and changes both numbers if it is more than 1 in 100 drags.
 - H9. **An agent's edit that touches a held object is refused with `held`,** whoever holds it, also the person for whom the agent works. A person's edit is never refused for a hold. The check comes before that of E15. Afterwards the agent reads again and makes a new edit with a new number.
-- H10. **An undo changes nothing on an object that a hold covers, and puts nothing into it.** What would have gone back stays, with the reason `held`, whoever asks for the undo. What somebody else has written since then has the reason `changed`, also when it is held. **A deleted object whose parent is held comes back above it,** with `elsewhere`, so it is never lost. A run has only one undo (U3), so what was skipped stays for good. The list on the page says so, and that a person can change it by hand.
+- H10. **An undo changes nothing on an object that a hold covers, and puts nothing into it.** What would have gone back stays, with the reason `held`, whoever asks for the undo. What somebody else has written since then has the reason `changed`, also when it is held. **A deleted object whose parent is held comes back above it,** so it is never lost. A run has only one undo (U3), so what was skipped stays for good. The list on the page says so, and that a person can change it by hand.
 - H11. **A release counts only after the edits that the same client sent before it are decided.** Otherwise an agent's edit could slip in between the release and the drop. A closed connection releases everything in the same way.
 - H12. **A hold that waits because of H2 goes before the next group.** Otherwise an agent that edits one card again and again would keep the person out for ever.
 
@@ -297,9 +297,9 @@ type Answer =
 | `deleted` | Someone else deleted the object |
 | `held` | Someone was holding it at the moment of the undo |
 | `blocked` | Its old place is gone or full, or moving it back would make a loop |
-| `elsewhere` | It came back in another object, because its own is gone, held or full |
-| `clamped` | It came back, but its point was cut at the bound |
 | `object_full` | The object has no room for the earlier value, so the value of the run stays |
+
+A deleted object that comes back is no skip, but the list says two things about it: that it lies **elsewhere,** because its own parent is gone, held or full, and that its point was **cut** at the bound.
 
 **The model that checks undo follows U1 to U9**, with added and removed objects, objects that the run made and someone used, and holds. "Replay the log without the run" is not that model. It is right only for stories with field changes, so it is an extra check there.
 
