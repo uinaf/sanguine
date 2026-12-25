@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { CouldNotRun } from "./exit.ts";
 
 const firstPort = 10_240;
-const lastPort = 32_767;
+const lastPort = 17_999;
 
 export type Checkout = {
   root: string;

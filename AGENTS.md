@@ -8,7 +8,7 @@ Sanguine is a library and server for canvases that people and agents edit togeth
 
 Install Node from [`.node-version`](.node-version) and [pnpm](https://pnpm.io/installation), then run `pnpm run setup`. `pnpm run doctor` names what is missing.
 
-- `pnpm verify` runs every check except the deliberate breaks and the longest random runs. `pnpm exec vp check --fix` formats and lints.
+- `pnpm verify` runs every check except the deliberate breaks and the longest random runs. It replays the last result of a slow check when no file that the check read has changed. `pnpm exec vp check --fix` formats and lints.
 - `pnpm lab` starts the lab, `pnpm panel` starts it with buttons that break it, and `pnpm run teardown` stops it.
 - Run Blood only as `pnpm blood <verb>`, one command at a time in a checkout, and never beside `pnpm verify`. Plain Blood [can link old code](https://github.com/anomalyco/blood/issues/2519).
 - Exit code 2 means that a check could not run. It proves nothing.

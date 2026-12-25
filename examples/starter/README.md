@@ -2,7 +2,7 @@
 
 A canvas with cards that you and an agent change at the same time. The agent is a script, so you need no account, no key and no Docker.
 
-**The packages are not on npm yet,** so for now it starts only inside our repository. You need [Node](https://nodejs.org) and [pnpm](https://pnpm.io/installation):
+**The packages are not on npm yet,** so for now it starts only inside our repository. You need [Node](https://nodejs.org), in the version of [`.node-version`](https://github.com/uinaf/sanguine/blob/main/.node-version), and [pnpm](https://pnpm.io/installation):
 
 ```sh
 git clone https://github.com/uinaf/sanguine
@@ -12,7 +12,7 @@ pnpm starter
 
 The first start takes longer, because it installs and builds everything. Later, a copy of this folder will need only `npm install` and `npm start`.
 
-Open <http://localhost:4000>, add the cards and press **Move every task one week later**. Change a week while the agent works, and then press **Undo**: your change stays. Open a second tab to see both.
+Open <http://localhost:4000>, add the cards and press **Move every task one week later**. When the agent has finished, change a week, and then press **Undo**: your change stays. Open a second tab to see both.
 
 ## Where to begin
 

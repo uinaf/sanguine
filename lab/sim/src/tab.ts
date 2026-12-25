@@ -591,7 +591,20 @@ export function newTab(number: number, room: Room): Tab {
         return;
       }
 
+      if (how === "undo" && page.picture().mayUndo !== "yes") {
+        stage.saw(`undo has to wait: ${page.picture().mayUndo}`);
+
+        return;
+      }
+
       stage.saw(`asked to ${how} a run`);
+
+      if (how === "undo") {
+        change({ kind: "undo", target, ...acting() }, id, page);
+
+        return;
+      }
+
       change(
         how === "start"
           ? { kind: "start", name: `edit ${id}`, plannedObjects: 0 }

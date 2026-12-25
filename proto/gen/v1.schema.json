@@ -2677,6 +2677,12 @@
           "maxItems": 1014,
           "description": "Empty when the drag is over."
         },
+        "nextEdit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The number that the next edit of this page gets. The entry of an edit of this page with this number or a higher one ends the drag of each object that it changes. An older entry does not."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -2686,7 +2692,8 @@
       },
       "required": [
         "objectId",
-        "fields"
+        "fields",
+        "nextEdit"
       ],
       "additionalProperties": false
     },

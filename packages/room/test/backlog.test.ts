@@ -24,6 +24,16 @@ const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 
 const moveOf = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 
+function seeded(seed: number): () => number {
+  let state = seed;
+
+  return () => {
+    state = (state * 48_271) % 2_147_483_647;
+
+    return state / 2_147_483_647;
+  };
+}
+
 const isWaiting = ({ state }: { state: string }): boolean => state === "waiting";
 
 const largeOf = (number: number, client = "B") =>
@@ -88,7 +98,7 @@ function outage(): Outage {
     ends: async () => {
       await eventually("the wait before the next attempt", () => here.clock.sleeping().length > 0);
       isAway = false;
-      here.clock.pass(5000);
+      await passes(here, 5000);
     },
   };
 }
@@ -227,13 +237,14 @@ test("a refusal that a page asks for again and again waits once", async () => {
 test("50 pages wait a minute for the journal, and then each edit is saved once", async () => {
   const { here, decided, ends } = outage();
   const states = new Set<string>();
+  const random = seeded(1);
   const pages: Array<Awaited<ReturnType<typeof openClient>>> = [];
 
   for (let page = 0; page < 50; page += 1) {
     pages.push(
       await openClient(
         {
-          ...{ openCore: newCore, device: newDevice(), clock: here.clock, random: Math.random },
+          ...{ openCore: newCore, device: newDevice(), clock: here.clock, random },
           report: (error) => here.problems.push({ canvas: "canvas", error }),
           digest: async (content) =>
             new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
@@ -291,7 +302,7 @@ test("50 pages wait a minute for the journal, and then each edit is saved once",
     pages.some((page) => page.picture().list.some(isWaiting))
   ) {
     await settle();
-    here.clock.pass(50);
+    here.clock.pass(250);
   }
 
   const often = new Map<string, number>();

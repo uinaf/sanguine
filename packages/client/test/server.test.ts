@@ -204,6 +204,9 @@ test("an edit of an older client is saved as soon as its entry loads", async () 
   expect(statesOf(tab)[0], "before the last entry").toBe("saved");
 });
 
+const editsTo = (server: Line): Array<string> =>
+  wordsOf(server).filter((word) => word.startsWith("edit"));
+
 test("a ping follows an edit without an answer, and only one is under way", async () => {
   const tab = await liveTab();
   const { client, clock, server } = tab;
@@ -246,6 +249,161 @@ test("a ping waits for the device, and then names the oldest open edit", async (
   expect(server.said.at(-1)?.oldestOpenEdit).toBe(2);
 });
 
+test("a page that only looks notices a dead connection, and is live again on the next one", async () => {
+  const tab = await liveTab();
+  const { client, clock, lines, server } = tab;
+
+  const passes = async (ms: number): Promise<string> => {
+    clock.pass(ms);
+    await settle();
+
+    return `${client.picture().connection} after ${wordsOf(server).slice(1).join(" ")}`;
+  };
+
+  expect(await passes(patience.quietMs - 1), "just before").toBe("live after ");
+  server.tell({ case: "later", value: { editNumber: 1 } });
+  expect(await passes(patience.quietMs - 1), "a message starts the time again").toBe("live after ");
+  expect(await passes(1), "after 15 s").toBe("live after ping");
+  server.tell({ case: "pong", value: {} });
+  expect(await passes(patience.answerMs), "with a pong").toBe("live after ping");
+  expect(await passes(patience.quietMs - patience.answerMs)).toBe("live after ping ping");
+  expect(await passes(patience.answerMs - 1), "no word yet").toBe("live after ping ping");
+  expect(await passes(1), "no word within 10 s").toBe("offline after ping ping");
+  expect(server.state).toBe("closed");
+
+  const again = await reconnected(tab);
+
+  again.tell(welcome(1));
+  await sees(() => client.picture().connection, "live");
+  expect(lines).toHaveLength(2);
+});
+
+test("a quiet page asks the host when the connection has one, and never the room", async () => {
+  const tab = await liveTab();
+  const { client, clock, network } = tab;
+
+  network.hasHost = true;
+
+  const server = await reconnected(tab);
+
+  const passes = async (ms: number): Promise<string> => {
+    clock.pass(ms);
+    await settle();
+
+    return `${client.picture().connection}, asked ${server.asked}`;
+  };
+
+  server.tell(welcome(1));
+  await sees(() => client.picture().connection, "live");
+  expect(await passes(patience.quietMs), "after 15 s").toBe("live, asked 1");
+  server.answer();
+  expect(await passes(patience.quietMs - 1), "an answer starts the time again").toBe(
+    "live, asked 1",
+  );
+  expect(await passes(1)).toBe("live, asked 2");
+  expect(await passes(patience.answerMs), "without an answer").toBe("offline, asked 2");
+  expect(wordsOf(server), "what reached the room").toEqual(["hello"]);
+});
+
+test.each(["the room", "the host"])(
+  "an edit without an answer ends the connection after 10 seconds, also when %s answers every ping",
+  async (who) => {
+    const tab = await liveTab();
+    const { client, clock, network } = tab;
+
+    network.hasHost = who === "the host";
+
+    const server = await reconnected(tab);
+
+    server.tell(welcome(1));
+    await sees(() => client.picture().connection, "live");
+    clock.pass(patience.quietMs - 1000);
+    await settle();
+    await client.add(work([set("card", "x", 64)]));
+
+    const answers = async (ms: number): Promise<void> => {
+      for (let left = ms; left > 0; left -= 500) {
+        clock.pass(500);
+        await settle();
+        server.answer();
+        server.tell({ case: "pong", value: {} });
+        await settle();
+      }
+    };
+
+    await answers(patience.answerMs - 500);
+    expect(server.state, "just before").toBe("open");
+    await answers(500);
+    expect(server.state, "after 10 s").toBe("closed");
+    expect(edit(client, 1), "the edit").toEqual({ state: "sent" });
+  },
+);
+
+const byOthers = (count: number): Array<Uint8Array> =>
+  Array.from({ length: count }, (_, at) =>
+    bytesOf(entry(`S${at + 2}/s`, "bob", [created(`other ${at}`, { x: at })])),
+  );
+
+test("a pong that comes late, behind a long download, does not end the connection", async () => {
+  const { client, clock, lines, server } = await liveTab();
+
+  clock.pass(patience.quietMs);
+  await settle();
+  expect(wordsOf(server), "after 15 s").toEqual(["hello", "ping"]);
+
+  for (const [at, each] of byOthers(4).entries()) {
+    clock.pass(patience.answerMs - 1);
+    await settle();
+    server.tell(entries(at + 1, each));
+    await settle();
+  }
+
+  server.tell({ case: "pong", value: {} });
+  await settle();
+  expect([client.picture().connection, server.state, lines.length]).toEqual(["live", "open", 1]);
+  expect(wordsOf(server), "asked while it loads").toEqual(["hello", "ping"]);
+});
+
+test("entries that are missing end the connection after 10 seconds, also when every ping is answered", async () => {
+  const tab = await liveTab();
+  const { clock, network } = tab;
+
+  network.hasHost = true;
+
+  const server = await reconnected(tab);
+
+  server.tell(welcome(3));
+  await settle();
+
+  for (let left = patience.answerMs; left > 0; left -= 500) {
+    expect(server.state, `${left} ms before`).toBe("open");
+    clock.pass(500);
+    await settle();
+    server.answer();
+    server.tell({ case: "pong", value: {} });
+    await settle();
+  }
+
+  expect(server.state, "after 10 s").toBe("closed");
+});
+
+test("a server that sends all the time but never answers an edit loses the connection", async () => {
+  const { client, clock, server } = await liveTab();
+
+  await client.add(work([set("card", "x", 64)]));
+
+  for (const [at, each] of byOthers(patience.answerMs / 1000).entries()) {
+    expect(server.state, `after ${at} s`).toBe("open");
+    clock.pass(1000);
+    await settle();
+    server.tell(entries(at + 1, each));
+    await settle();
+  }
+
+  expect(server.state, "after 10 s").toBe("closed");
+  expect(edit(client, 1)).toEqual({ state: "sent" });
+});
+
 test("a connection that does not take a ping is left", async () => {
   const tab = await liveTab();
   const { client, clock, server } = tab;
@@ -284,17 +442,18 @@ test("a client whose edit trapped sends nothing for a minute, also after a recon
   clock.pass(patience.answerMs);
   await settle();
   expect(server.state, "after the time for an answer").toBe("open");
-  expect(wordsOf(server).filter((word) => word !== "ping")).toEqual(["hello", "edit 1", "edit 2"]);
+  expect(editsTo(server)).toEqual(["edit 1", "edit 2"]);
 
   const again = await reconnected(tab);
 
   again.tell(welcome(1));
   clock.pass(patience.trappedMs - patience.answerMs - patience.longestPauseMs - 1);
   await settle();
-  expect(wordsOf(again), "just before the minute is over").toEqual(["hello"]);
+  again.tell({ case: "pong", value: {} });
+  expect(editsTo(again), "just before the minute is over").toEqual([]);
   clock.pass(1);
   await settle();
-  expect(wordsOf(again), "after a minute").toEqual(["hello", "edit 2", "edit 3"]);
+  expect(editsTo(again), "after a minute").toEqual(["edit 2", "edit 3"]);
   expect(pauseOf(client), "after a minute").toBe("sends");
   expect(statesOf(tab)).toEqual(["refused", "sent", "sent"]);
 });
@@ -408,7 +567,8 @@ test("a trap counts also when the device cannot keep its answer", async () => {
   device.isFull = true;
   server.tell(refused(1, "trapped"));
   await settle();
-  expect(server.state).toBe("closed");
+  expect(edit(client, 1), "an end that the device does not have").toEqual({ state: "sent" });
+  expect(server.state).toBe("open");
   expect(pauseOf(client)).toBe("pauses");
 });
 
@@ -509,13 +669,15 @@ async function withOlderPicture(
 ): Promise<Line> {
   const again = await loadingAgain(tab);
 
-  again.tell(welcome(4));
+  again.tell(welcome(5));
   await taken(tab);
   tab.device.isFull = true;
   again.tell(entries(0, card, ...own(tab.server), byOther));
   await taken(tab);
-  expect(again.state).toBe("closed");
   expect(tab.problems.at(-1)).toContain("the device is full");
+  again.tell(entries(9, card));
+  await taken(tab);
+  expect(again.state).toBe("closed");
   tab.device.isFull = false;
 
   return reconnected(tab);
@@ -536,24 +698,7 @@ test("all own saved cards stay while the log loads again", async () => {
   again.tell(welcome(4));
   again.tell(entries(0, card));
   await taken(tab);
-  expect(tab.shows()).toEqual({ card: { x: 0 }, one: {}, two: {} });
-});
-
-test("the newest own move is on top while the log loads again", async () => {
-  const tab = await liveTab();
-
-  await tab.client.add(work([set("card", "x", 64)]));
-  await tab.client.add(work([set("card", "x", 65)]));
-  await tab.client.add(work([set("card", "y", 1)]));
-
-  const again = await withOlderPicture(tab, (server) => [
-    ownEntry(server, 2, fieldSet("card", "x", 65, 0, "ann")),
-  ]);
-
-  again.tell(welcome(4));
-  again.tell(entries(0, card));
-  await taken(tab);
-  expect(tab.shows()).toEqual({ card: { x: 65 } });
+  expect(tab.shows()).toEqual({ card: { x: 0 }, one: {}, two: {}, other: {} });
 });
 
 test("a card that a restore took away does not stay on the screen", async () => {
@@ -574,7 +719,7 @@ test("a card that a restore took away does not stay on the screen", async () => 
   expect(tab.shows()).toEqual({ card: { x: 0 } });
 });
 
-test("a tab is not live under a new client id that the device did not take", async () => {
+test("a tab under a new client id that the device did not take reads, and sends nothing", async () => {
   const tab = await liveTab();
 
   await tab.client.add(work([set("card", "x", 64)]));
@@ -588,10 +733,13 @@ test("a tab is not live under a new client id that the device did not take", asy
 
   again.tell(welcome(2, "Z"));
   await taken(tab);
-  expect([sightOf(tab), tab.device.kept?.clientId]).toEqual(["offline with card", "A"]);
+  expect(sightOf(tab)).toBe("live with card");
+  await expect(tab.client.add(work([set("card", "x", 65)]))).rejects.toThrow("did not keep");
+  expect(wordsOf(again)).toEqual(["hello"]);
+  expect(tab.device.kept?.clientId).toBe("A");
   tab.device.isFull = false;
-  await loadsAll(tab, "Z");
-  expect(tab.device.kept?.clientId).toBe("Z");
+  tab.clock.pass(patience.fullMs);
+  await sees(() => tab.device.kept?.clientId, "Z");
 });
 
 test("a server that asks for a new connection gets one", async () => {

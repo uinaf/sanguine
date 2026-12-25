@@ -79,11 +79,17 @@ export type Clock = {
 
 export type Socket = {
   readonly send: (message: Uint8Array) => void;
+  /**
+   * Asks the host whether the connection lives. The answer goes to `answered`. Without this, the client
+   * asks the room.
+   */
+  readonly ask?: () => void;
   readonly close: () => void;
 };
 
 export type Listener = {
   readonly opened: () => void;
+  readonly answered: () => void;
   readonly received: (message: Uint8Array) => void;
   /** Also when the connection never opened. */
   readonly closed: () => void;
@@ -153,6 +159,8 @@ export type Picture = {
   isFull?: boolean;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
+  /** The device takes nothing more. What it lacks waits on this page and is not sent. */
+  isDeviceFull: boolean;
   /**
    * The server has open edits of this page and saves them later, because their author saves more than
    * everybody can follow. Nothing is lost, and the page need not send anything again.
@@ -233,6 +241,7 @@ type Connection = {
   parts: number;
   later: number;
   told: number;
+  quiet: AbortController;
   over: AbortController;
 };
 
@@ -419,9 +428,10 @@ export async function openClient(
   let failedCores = 0;
   let lastKey = 0;
   let peopleBefore = 0;
-  let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let connection: Connection | undefined;
   let pause: symbol | undefined;
+  let isKeepingLater = false;
+  let lacksRoom = false;
   let tooOld: Picture["tooOld"];
   let isFull = false;
   let turns: Promise<void> = Promise.resolve();
@@ -494,18 +504,82 @@ export async function openClient(
     );
   }
 
-  async function keepIfPossible(): Promise<void> {
+  function recordedAnyway(): typeof recorded {
+    const isSameClient = onDevice.clientId === clientId && onDevice.historyId === historyId;
+
+    if (!isSameClient && onDevice.edits.length > 0) {
+      return recorded;
+    }
+
+    const over = new Set([
+      ...edits.flatMap(({ edit, state }) => (state === "saved" ? [edit] : [])),
+      ...saved.map(({ key }) => key),
+      ...unseen.flatMap((each) => (onDevice.unseen.includes(each) ? [each.edit] : [])),
+    ]);
+
+    return {
+      saved,
+      unseen: unseen.filter((each) => onDevice.unseen.includes(each)),
+      edits: [
+        ...edits.filter(({ state }) => state === "saved"),
+        ...onDevice.edits.filter(({ edit }) => !over.has(edit) && !over.has(keyOf(edit))),
+      ].toSorted((one, other) => one.edit.number - other.edit.number),
+    };
+  }
+
+  async function keepIfPossible(): Promise<boolean> {
     try {
       await keep();
+      lacksRoom = false;
+
+      return true;
     } catch (error) {
-      if (!isCovered()) {
-        throw error;
+      if (!isKeepingLater) {
+        report(
+          new Broken("the device did not take a note, and the next one brings it", {
+            cause: error,
+          }),
+        );
       }
 
-      report(
-        new Broken("the device did not take a note, and the next one brings it", { cause: error }),
-      );
-      recorded = { edits, unseen, saved };
+      if (isCovered()) {
+        recorded = { edits, unseen, saved };
+        lacksRoom = false;
+
+        return true;
+      }
+
+      recorded = recordedAnyway();
+      lacksRoom = true;
+      void keepLater();
+
+      return false;
+    }
+  }
+
+  async function keepLater(): Promise<void> {
+    if (isKeepingLater) {
+      return;
+    }
+
+    isKeepingLater = true;
+    announce();
+
+    while (isKeepingLater && !stopped.signal.aborted) {
+      await clock.sleep(patience.fullMs, stopped.signal);
+      await inTurn(async () => {
+        if (stopped.signal.aborted || !(await keepIfPossible())) {
+          return;
+        }
+
+        showKept();
+        await sendNow();
+
+        if (!lacksRoom) {
+          isKeepingLater = false;
+          announce();
+        }
+      });
     }
   }
 
@@ -529,16 +603,9 @@ export async function openClient(
     onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
   function preview(core: Core, by: Sender, list: ReadonlyArray<OpenEdit>): void {
-    const onTop = new Map(
-      [...landed.filter(({ position }) => position > shown.position), ...list].map(({ edit }) => [
-        edit.number,
-        edit,
-      ]),
-    );
+    const inOrder = list.toSorted((one, other) => one.edit.number - other.edit.number);
 
-    const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
-
-    const proposals = inOrder.map((edit) => ({ sender: by, oldestOpenEdit: 1, edit }));
+    const proposals = inOrder.map(({ edit }) => ({ sender: by, oldestOpenEdit: 1, edit }));
 
     const output = ask(core, { case: "preview", value: { proposals } });
 
@@ -552,8 +619,6 @@ export async function openClient(
       shown = { ...next, core: next.core };
       next = undefined;
     }
-
-    landed = landed.filter(({ position }) => position > shown.position);
 
     try {
       if (sender !== undefined) {
@@ -621,6 +686,22 @@ export async function openClient(
     return next;
   }
 
+  async function keepMarked(
+    now: Connection,
+    marked: ReadonlyArray<OpenEdit>,
+  ): Promise<ReadonlyArray<OpenEdit>> {
+    if (await keepIfPossible()) {
+      return marked;
+    }
+
+    const wereOpen = new Set(marked.flatMap(({ edit, state }) => (state === "open" ? [edit] : [])));
+
+    edits = edits.map((each) => (wereOpen.has(each.edit) ? { ...each, state: "open" } : each));
+    now.onWay = stillWaiting(now.onWay);
+
+    return marked.filter(({ edit }) => !wereOpen.has(edit));
+  }
+
   function sendMarked(now: Connection, marked: ReadonlyArray<OpenEdit>): void {
     if (connection !== now || marked.length === 0) {
       return;
@@ -640,9 +721,10 @@ export async function openClient(
     const marked = markNext(now);
 
     if (marked.length > 0) {
-      await keepIfPossible();
+      const ready = await keepMarked(now, marked);
+
       showStates();
-      sendMarked(now, marked);
+      sendMarked(now, ready);
     }
   }
 
@@ -655,21 +737,61 @@ export async function openClient(
   }
 
   function ping(now: Connection): void {
-    if (
-      connection !== now ||
-      now.isAsking ||
-      stillWaiting(now.late.difference(now.asked)).size === 0
-    ) {
-      return;
-    }
+    const isLate = stillWaiting(now.late.difference(now.asked)).size > 0;
 
-    now.asked = now.late;
+    if (connection === now && !now.isAsking && isLate) {
+      now.asked = now.late;
+      askServer(now);
+    }
+  }
+
+  function askServer(now: Connection): void {
     now.isAsking = true;
 
     try {
       send({ case: "ping", value: {} });
     } catch (error) {
       report(new Broken("the tab cannot ask for an answer", { cause: error }));
+      now.socket?.close();
+      hangUp(now);
+    }
+  }
+
+  function askHost(now: Connection, asks: () => void): void {
+    try {
+      asks();
+    } catch (error) {
+      report(new Broken("the tab cannot ask whether the server is there", { cause: error }));
+      now.socket?.close();
+      hangUp(now);
+    }
+  }
+
+  async function askWhenQuiet(now: Connection): Promise<void> {
+    now.quiet.abort();
+
+    if (connection !== now) {
+      return;
+    }
+
+    const quiet = new AbortController();
+
+    now.quiet = quiet;
+    await clock.sleep(patience.quietMs, quiet.signal);
+
+    if (quiet.signal.aborted) {
+      return;
+    }
+
+    if (now.socket?.ask !== undefined) {
+      askHost(now, now.socket.ask);
+    } else if (!now.isAsking) {
+      askServer(now);
+    }
+
+    await clock.sleep(patience.answerMs, quiet.signal);
+
+    if (!quiet.signal.aborted) {
       now.socket?.close();
       hangUp(now);
     }
@@ -824,7 +946,7 @@ export async function openClient(
     peopleBefore += 1;
     keeping = [];
     [person, clientId, nextNumber] = [undefined, "", 1];
-    [edits, unseen, saved, landed, notKept] = [[], [], [], [], []];
+    [edits, unseen, saved, notKept] = [[], [], [], []];
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
     sender = newcomer;
@@ -852,7 +974,6 @@ export async function openClient(
         ...{ runs: newRuns(), historyId: value.historyId },
       };
       saved = [];
-      landed = [];
     }
 
     if (isOtherClient || isOtherHistory) {
@@ -921,7 +1042,6 @@ export async function openClient(
 
         if (mine !== undefined && isSame(mine.edit.digest, stored)) {
           end(mine, { state: "saved", position });
-          landed = [...landed, { edit: mine.edit, position }];
         } else if (mine !== undefined) {
           end(mine, { state: "unknown" });
         }
@@ -942,11 +1062,10 @@ export async function openClient(
     const isLoaded = copy.position >= now.newest;
 
     if (isLoaded || edits !== before.edits || unseen !== before.unseen) {
-      const marked = markNext(now);
+      const ready = await keepMarked(now, markNext(now));
 
-      await keepIfPossible();
       show();
-      sendMarked(now, marked);
+      sendMarked(now, ready);
     }
 
     if (isLoaded) {
@@ -995,11 +1114,10 @@ export async function openClient(
       void pauseSending();
     }
 
-    const marked = markNext(now);
+    const ready = await keepMarked(now, markNext(now));
 
-    await keepIfPossible();
     show();
-    sendMarked(now, marked);
+    sendMarked(now, ready);
   }
 
   async function keepNew(
@@ -1147,9 +1265,14 @@ export async function openClient(
     }
   }
 
+  function leave({ over, quiet }: Connection): void {
+    over.abort();
+    quiet.abort();
+  }
+
   function dialAgain(last: Connection): void {
     connection = undefined;
-    last.over.abort();
+    leave(last);
     announce();
     void inTurn(dial);
   }
@@ -1160,7 +1283,7 @@ export async function openClient(
     }
 
     connection = undefined;
-    now.over.abort();
+    leave(now);
     announce();
     void dialLater(pauseMs);
   }
@@ -1221,7 +1344,7 @@ export async function openClient(
       loaded: Promise.withResolvers(),
       ...{ onWay: new Set(), late: new Set(), asked: new Set(), isAsking: false },
       ...{ unfinished: undefined, parts: 0, later: 0, told: 0 },
-      over: new AbortController(),
+      ...{ quiet: new AbortController(), over: new AbortController() },
     };
 
     connection = now;
@@ -1233,7 +1356,11 @@ export async function openClient(
             greet(now);
           });
         },
+        answered: () => {
+          void askWhenQuiet(now);
+        },
         received: (bytes) => {
+          void askWhenQuiet(now);
           void inTurn(() => receive(now, bytes));
         },
         closed: () => {
@@ -1410,6 +1537,7 @@ export async function openClient(
       ...{ tooOld, isFull },
       isSlowed: connection !== undefined && hasSent(connection.later),
       isPaused: pause !== undefined,
+      isDeviceFull: isKeepingLater,
       you: sender,
       objects: objects.all,
       list: listAll(),
@@ -1512,7 +1640,11 @@ export async function openClient(
       const last = connection;
 
       connection = undefined;
-      last?.over.abort();
+
+      if (last !== undefined) {
+        leave(last);
+      }
+
       last?.socket?.close();
       await turns;
 
