@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 
+import type { Bytes } from "../src/digest.ts";
 import { type Files, hexOf } from "../src/files.ts";
 
 export type Store = {
@@ -17,7 +18,7 @@ export async function nameIn(canvas: string, artifact = "artifact"): Promise<str
   return `${await hexOf(canvas)}/${await hexOf(artifact)}/${name}`;
 }
 
-export const bytes = (...content: Array<number>): Uint8Array => new Uint8Array(content);
+export const bytes = (...content: Array<number>): Bytes => new Uint8Array(content);
 
 export async function whatItHas(files: Files, name: string): Promise<string> {
   const content = await files.get(name);

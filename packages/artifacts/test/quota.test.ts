@@ -178,6 +178,14 @@ test("a server says once, at the start, that its disk has no space for files", a
   ]);
 });
 
+test("a server that does not know the number of servers does not start", async () => {
+  for (const servers of [Number.NaN, 0, 1.5]) {
+    await expect(openQuota(newFake(0).files, { servers, tell: () => {} })).rejects.toThrow(
+      "must be the number of servers",
+    );
+  }
+});
+
 test("a save that does not fit hears what is full, what it needs and what is left", async () => {
   const fake = newFake(gibibyte + 8192);
 
