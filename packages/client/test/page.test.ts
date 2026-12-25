@@ -143,13 +143,14 @@ test("an edit of a closed tab that trapped holds back that tab, and not the page
 
   const page = await livePage(store);
   const other = await page.line(1);
+  const closed = () => (page.client.picture().isClosedTabPaused ? "the closed tab waits" : "sends");
 
   greet(other, "A");
   await settle();
-  expect(page.client.picture().isClosedTabPaused, "before the trap").toBe(false);
+  expect(closed(), "before the trap").toBe("sends");
   other.tell(refused(1, "trapped"));
   await settle();
-  expect(page.client.picture().isClosedTabPaused, "after the trap").toBe(true);
+  expect(closed(), "after the trap").toBe("the closed tab waits");
   expect(pauseOf(page.client), "the page itself").toBe("sends");
 
   const own = await page.line(0);
