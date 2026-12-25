@@ -330,8 +330,9 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
     expect(await says(journal.allowSnapshots({ canvas: "nobody's", history }, ["a"]))).toBe(
       "not_now",
     );
+    expect([await allow(), await allow("unused")], "nothing to remove").toEqual(["done", "done"]);
     expect(await store(journal, owner, "c", 3), "nothing has changed").toBe("not_now");
-    expect([await allow("a", "b"), await allow("a", "b")]).toEqual(["done", "done"]);
+    expect([await allow("a", "a"), await allow("a", "b")]).toEqual(["done", "done"]);
     expect(await listOf(journal, owner)).toBe("good 2 checked");
     await storeWrong("c", "d");
     expect(await allow("a", "b"), "a late copy").toBe("done");
@@ -489,6 +490,8 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
       "publish no number": () => journal.publishSnapshot(owner, "a", Number.NaN),
       verdict: () => journal.storeVerdict(owner, half, true),
       remove: () => journal.removeSnapshot(owner, half, "damaged"),
+      allow: () => journal.allowSnapshots(owner, ["a", half]),
+      "allow in a history": () => journal.allowSnapshots({ ...owner, history: half }, ["a"]),
       "delete a leftover": () => journal.deleteLeftover(half),
       list: () => journal.listSnapshots({ ...owner, history: half }),
       read: () => journal.readPart(owner, half, 0),

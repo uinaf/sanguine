@@ -223,14 +223,15 @@ CREATE OR REPLACE FUNCTION sanguine.allow_snapshots(
   in_canvas text, in_history text, in_names text[],
   OUT tag text
 ) LANGUAGE plpgsql AS $$
+DECLARE
+  present text;
 BEGIN
   PERFORM sanguine.require_safe();
   tag := 'not_now';
 
-  PERFORM FROM sanguine.canvas c
-  WHERE c.id = in_canvas AND c.history = in_history FOR NO KEY UPDATE;
+  SELECT c.history INTO present FROM sanguine.canvas c WHERE c.id = in_canvas FOR NO KEY UPDATE;
 
-  IF NOT FOUND OR EXISTS (
+  IF present IS DISTINCT FROM in_history OR EXISTS (
     SELECT FROM sanguine.snapshot s
     WHERE s.canvas = in_canvas AND s.name = ANY (in_names) AND s.state <> 'wrong'
   ) THEN

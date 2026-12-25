@@ -237,10 +237,10 @@ export interface Snapshots {
   ) => Promise<Done>;
   /**
    * The operator has looked at these wrong snapshots, and allows the next one (P2). They go away, so
-   * keep a copy of what you still need. It takes no fence, because the operator owns nothing. The
-   * names make a late or doubled call harmless: it never allows more than what the operator saw.
+   * keep a copy of what you still need. It takes no fence, because the operator owns nothing. No
+   * name is used twice, so a late or doubled call never allows more than what the operator saw.
    *
-   * `not_now` under another history id, and when one of them is there and is not wrong.
+   * It does nothing for a name that is gone. `not_now` under another history id, and when one of them is there and is not wrong.
    */
   readonly allowSnapshots: (
     place: Pick<Owner, "canvas" | "history">,
