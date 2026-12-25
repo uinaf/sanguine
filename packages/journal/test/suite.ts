@@ -367,23 +367,22 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       const { store, journal, batch } = await opened();
       const writer = await secondProcess(store);
       const answers = [await journal.renew(batch)];
-      let isClaimed = false;
+      let isAsking = true;
 
-      const claiming = writer.claims("canvas").then((claim) => {
-        isClaimed = true;
+      const asking = (async () => {
+        while (isAsking) {
+          answers.push(await journal.renew(batch));
+          await new Promise((resolve) => {
+            setTimeout(resolve);
+          });
+        }
+      })();
 
-        return claim;
+      const { fence } = await writer.claims("canvas").finally(() => {
+        isAsking = false;
       });
 
-      while (!isClaimed) {
-        answers.push(await journal.renew(batch));
-        await new Promise((resolve) => {
-          setTimeout(resolve);
-        });
-      }
-
-      const { fence } = await claiming;
-
+      await asking;
       answers.push(await journal.renew(batch));
 
       const inTurn = answers.filter((answer, index) => answer !== answers[index - 1]);
