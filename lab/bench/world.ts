@@ -118,7 +118,7 @@ const nameEntry = (position: number, edit: string, author: string): string =>
 
 function describe(position: number, bytes: Uint8Array): string {
   const [entry, edit] = [decodeEntry(bytes), savedEditIn(bytes)];
-  const author = entry.ok ? entry.value.writers[0]?.id : undefined;
+  const author = entry.ok ? (entry.value.writers?.[0] ?? entry.value.author)?.id : undefined;
 
   return edit !== undefined && author !== undefined
     ? nameEntry(position, `${edit.clientId}/${edit.number}`, author)
