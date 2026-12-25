@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -248,7 +248,7 @@ await writeFile(join(folder, "list.txt"), [...list, `file '${last.file}'`, ""].j
 
 await mkdir(dirname(target), { recursive: true });
 
-const unfinished = `${target}.unfinished.mp4`;
+const finished = join(folder, "film.mp4");
 
 await run("ffmpeg", [
   ...["-y", "-loglevel", "error", "-f", "concat", "-safe", "0"],
@@ -259,9 +259,15 @@ await run("ffmpeg", [
     "fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv,format=yuv420p",
   ],
   ...["-c:v", "libx264", "-crf", "20", "-preset", "slow", "-color_range", "tv"],
-  ...["-movflags", "+faststart", unfinished],
+  ...["-movflags", "+faststart", finished],
 ]);
 
-await rename(unfinished, target);
+await rename(finished, target).catch(async (error: unknown) => {
+  if (!Error.isError(error) || !("code" in error) || error.code !== "EXDEV") {
+    throw error;
+  }
+
+  await copyFile(finished, target);
+});
 
 console.log(target);
