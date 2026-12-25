@@ -1,4 +1,4 @@
-import { type Change, changesIn, type Weeks, weeksIn } from "./log.ts";
+import { type Change, changesIn, undosIn, type Weeks, weeksIn } from "./log.ts";
 import { lookFor, type Stage, type Tab } from "./stage.ts";
 
 export type Fact = { readonly what: string; readonly wanted: string; readonly got: string };
@@ -18,6 +18,12 @@ const five = [
 
 const askPlanner = "Move every task one week later";
 const movedLater = "35 on week 11, 5 on week 20";
+const undone = `Planner, for you: ${askPlanner}. Undone by you. 35 cards are back. 5 cards stay as they are:`;
+
+const fiveStay = five
+  .map((title) => `${title}: week 20, by you`)
+  .toSorted()
+  .join(" | ");
 
 function countWeeks(weeks: Weeks): string {
   const byWeek = Map.groupBy(Object.values(weeks), (week) => week);
@@ -46,11 +52,6 @@ async function onScreen(what: string, tab: Tab, wanted: string): Promise<Fact> {
 async function hasStatus(what: string, tab: Tab, wanted: string): Promise<Fact> {
   return { what, wanted, got: await lookFor(tab.status, wanted) };
 }
-
-const missing = (what: string, wanted: string): Fact => ({
-  ...{ what, wanted },
-  got: "a test that does not look yet",
-});
 
 async function* sameAsLog({ ann, other }: Stage, weeks: Weeks): AsyncGenerator<Fact> {
   const wanted = inWords(weeks);
@@ -119,31 +120,100 @@ export const steps: ReadonlyArray<Step<Stage>> = [
         wanted: "1 and 1",
         got: `${ann.loads()} and ${other.loads()}`,
       };
-      yield missing("the button for the undo", "the name of the run");
+      yield {
+        what: "the run and its buttons",
+        wanted: `Planner, for you: ${askPlanner}. 40 cards. Finished | Undo`,
+        got: await ann.run(),
+      };
     },
   },
   {
     name: "one click",
-    async *play() {
-      yield missing("the file", "35 on week 10, 5 on week 20, in one new entry");
+    async *play({ log, ann, other, kill, start }) {
+      await other.disconnects();
+      yield await hasStatus(
+        "what her second tab says without a connection",
+        other,
+        "No connection",
+      );
+      await ann.clicks("Undo");
+      yield await onScreen("the weeks that Ann sees", ann, "35 on week 10, 5 on week 20");
+      yield await hasStatus("what her page says", ann, "Saved");
+      await kill();
+      yield {
+        what: "the undo in the log",
+        wanted: "1 undo, then nothing",
+        got: undosIn(await log()),
+      };
+      yield {
+        what: "the weeks in the log",
+        wanted: "35 on week 10, 5 on week 20",
+        got: countWeeks(weeksIn(await log())),
+      };
+      await start();
     },
   },
   {
     name: "the list",
-    async *play() {
-      yield missing("the list of what stayed", "exactly the five cards, by title, with week 20");
+    async *play({ ann }) {
+      yield await hasStatus("what her page says after a new start", ann, "Saved");
+      yield { what: "the line of the run", wanted: undone, got: await ann.run() };
+      yield { what: "the list of what stayed", wanted: fiveStay, got: await ann.kept() };
     },
   },
   {
     name: "a click in the other tab after a second kill",
-    async *play() {
-      yield missing("the second answer", "the same list and no new entry");
+    async *play({ log, other, kill, start }) {
+      await other.clicks("Undo");
+      yield {
+        what: "the click without a connection",
+        wanted: `Planner, for you: ${askPlanner}. 40 cards. Finished | Not undone yet. No connection`,
+        got: await other.run(),
+      };
+      await kill();
+      other.connects();
+      await start();
+      yield {
+        what: "the line of the run in the second tab",
+        wanted: undone,
+        got: await lookFor(other.run, undone),
+      };
+      yield await hasStatus("what the second tab says", other, "Saved");
+      yield { what: "the list in the second tab", wanted: fiveStay, got: await other.kept() };
+      await kill();
+      yield {
+        what: "the undo in the log",
+        wanted: "1 undo, then nothing",
+        got: undosIn(await log()),
+      };
+      await start();
     },
   },
   {
     name: "a late change of the run arrives",
-    async *play() {
-      yield missing("the late change", "a refusal and the same file");
+    async *play({ log, ann, other, kill, printed }) {
+      const late = /^Planner could not go on: (?<why>.*)$/mu;
+
+      yield await hasStatus("what her page says after a new start", ann, "Saved");
+      await ann.clicks(askPlanner);
+      yield {
+        what: "the button for the undo while the agent works",
+        wanted: "on",
+        got: await lookFor(() => ann.button("Undo"), "on"),
+      };
+      await ann.clicks("Undo");
+      yield {
+        what: "what the agent hears about its next change",
+        wanted: "Error: the agent was stopped",
+        got: await lookFor(
+          async () => late.exec(printed())?.groups?.["why"] ?? printed(),
+          "Error: the agent was stopped",
+        ),
+      };
+      yield await onScreen("the weeks that Ann sees", ann, "35 on week 10, 5 on week 20");
+      yield await onScreen("the weeks in her second tab", other, "35 on week 10, 5 on week 20");
+      await kill();
+      yield { what: "the late change", wanted: "2 undo, then nothing", got: undosIn(await log()) };
     },
   },
   {

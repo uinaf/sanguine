@@ -43,6 +43,14 @@ const writerOf = ({ writers: [author] }: Entry): string =>
     ? (author?.id ?? "nobody")
     : `${author.id} in run ${author.agent.run} for ${author.agent.personId}`;
 
+/** Such as `1 undo, then nothing`. */
+export function undosIn(log: Log): string {
+  const kinds = readEntries([...log]).map(({ kind }) => kind.case);
+  const after = kinds.slice(kinds.lastIndexOf("undo") + 1);
+
+  return `${kinds.filter((kind) => kind === "undo").length} undo, then ${after.join(", ") || "nothing"}`;
+}
+
 /** Each change of a week that the log holds, in order. */
 export const changesIn = (log: Log): Array<Change> =>
   readEntries([...log]).flatMap((entry) =>

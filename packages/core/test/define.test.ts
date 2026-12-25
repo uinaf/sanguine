@@ -129,7 +129,7 @@ describe("a node that is written and read again", () => {
       Task.remove(task),
     );
 
-    const encoded = encodeEditContent({ run: 0, changes });
+    const encoded = encodeEditContent({ run: 0, seenIn: "", changes });
 
     expect(encoded.ok && decodeEditContent(encoded.bytes)).toMatchObject({
       ok: true,
@@ -147,6 +147,7 @@ test("each change has the id of its node, in order", () => {
 test("an update writes only the fields that it names", () => {
   expect(saved(Task.update(task, { week: 4 }))).toEqual([
     {
+      seenUpTo: 0,
       kind: {
         case: "setField",
         value: {
@@ -156,6 +157,47 @@ test("an update writes only the fields that it names", () => {
       },
     },
   ]);
+});
+
+const whole = (name: string, value: number) => ({
+  seenUpTo: 0,
+  kind: {
+    case: "setField",
+    value: { objectId: "node-1", field: { name, value: { kind: { case: "whole", value } } } },
+  },
+});
+
+describe("a move", () => {
+  test("writes only the parts that it names, in steps of 1/64 pixel", () => {
+    expect(saved(Task.move(task, { x: -10.5, y: 0.01 }))).toEqual([
+      whole("x", -672),
+      whole("y", 1),
+    ]);
+    expect(saved(Task.move(task, { width: 20 }))).toEqual([whole("width", 1280)]);
+    expect(saved(Task.move(task, { x: 0, y: 1, width: 2, height: 3 }))).toEqual([
+      ...[whole("x", 0), whole("y", 64), whole("width", 128), whole("height", 192)],
+    ]);
+  });
+
+  test("leaves a part alone that is undefined", () => {
+    // @ts-expect-error an app without exactOptionalPropertyTypes can write this
+    expect(saved(Task.move(task, { x: 1, width: undefined }))).toEqual([whole("x", 64)]);
+  });
+
+  test("refuses a name that it does not know, and moves nothing", () => {
+    const to = { x: 80, wisth: 240 };
+
+    expect(write(Task.move(task, to))).toEqual({
+      ...{ tag: "invalid", field: "wisth" },
+      message: "A move of task has no wisth. It takes x, y, width, height.",
+    });
+  });
+
+  test("goes into one edit with a changed field", () => {
+    expect(write(Task.move(task, { x: 1 }), Task.update(task, { week: 4 }))).toMatchObject({
+      ...{ tag: "changes", ids: ["node-1", "node-1"] },
+    });
+  });
 });
 
 describe("an object that does not fit is no node", () => {
@@ -300,6 +342,14 @@ describe("a wrong value is an answer that names the field", () => {
     ],
     ["title", Task.update(task, { title: "\uD800" }), "title is too long, or it is no valid text."],
     ["", Task.update(task, {}), "There is nothing to save."],
+    // @ts-expect-error a move needs one part
+    ["", Task.move(task, {}), "There is nothing to save."],
+    ["x", Task.move(task, { x: Number.NaN }), "x of task must be a number of pixels."],
+    [
+      "height",
+      Task.move(task, { x: 1, height: 0 }),
+      "height of task must be a number of pixels above 0.",
+    ],
   ])("%s: %#", (name, change, message) => {
     expect(write(change)).toEqual({ tag: "invalid", field: name, message });
   });
@@ -351,7 +401,7 @@ describe("a change of an edit in the words of the app", () => {
   });
 
   test("never throws for one that this version does not know", () => {
-    expect(readChange(Plan, { kind: { case: "unknown" } }, undefined)).toEqual({
+    expect(readChange(Plan, { seenUpTo: 0, kind: { case: "unknown" } }, undefined)).toEqual({
       ...{ kind: "update", node: "", type: undefined, fields: {} },
     });
   });
@@ -422,6 +472,10 @@ test("a wrong use does not compile", () => {
     () => Task.update(task, { color: "green" }),
     // @ts-expect-error a remove needs the node that was read
     () => Task.remove(task.id),
+    // @ts-expect-error a move needs the node that was read
+    () => Task.move(task.id, { x: 0 }),
+    // @ts-expect-error a move changes no field
+    () => Task.move(task, { x: 0, week: 4 }),
     // @ts-expect-error a task is no note
     () => Note.remove(task),
     // @ts-expect-error a type needs a size
@@ -440,5 +494,5 @@ test("a wrong use does not compile", () => {
   const results: Results = [task, null];
   const names: Array<AnyNodeOf<typeof Plan>["type"]> = ["task", "note"];
 
-  expect([uses.length, results.length, names.length]).toEqual([9, 2, 2]);
+  expect([uses.length, results.length, names.length]).toEqual([11, 2, 2]);
 });

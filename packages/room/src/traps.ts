@@ -118,6 +118,14 @@ export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
   }
 }
 
+export function isEntryFor(entry: Uint8Array, { clientId, number, digest }: Edit): boolean {
+  const saved = settledIn(entry);
+
+  return (
+    saved?.clientId === clientId && saved.number === number && saved.digest.join() === digest.join()
+  );
+}
+
 const reused = { case: "refused", value: { reason: RefusalReason.numberReused } } as const;
 
 export function findInLog(edit: Edit, log: ReadonlyArray<Uint8Array>): AnswerOutcome | undefined {

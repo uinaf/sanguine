@@ -4,6 +4,7 @@ import {
   type Difference,
   type Item,
   openClient,
+  type OpenEdit,
   type Picture,
   personOf,
   type Tab,
@@ -39,13 +40,21 @@ export type PagePicture = Picture & {
   isClosedTabPaused: boolean;
   /** What a closed tab left does not fit into the list. It waits on the device until there is room. */
   isClosedTabTooLarge: boolean;
+  /**
+   * An undo has to see what the person did before it, so it waits until the server has answered what a
+   * closed tab sent (E14). Edits of this page need no waiting, because they go out in order.
+   */
+  mayUndo: "yes" | "saving first" | "no connection";
   /** A closed tab left work that this version cannot read. It stays on the device as it is. */
   isClosedTabUnreadable: boolean;
 };
 
 export interface Page {
   readonly picture: () => PagePicture;
+  readonly confirmed: Client["confirmed"];
+  /** As in the client. It also rejects an undo while `mayUndo` is not `yes`. */
   readonly add: Client["add"];
+  readonly history: Client["history"];
   readonly seen: (key: string) => Promise<void>;
   readonly close: () => Promise<void>;
 }
@@ -60,10 +69,14 @@ const itemOfHelper = (item: Item): Item =>
     ? item
     : { key: item.key, work: item.work, state: "waiting", step: "sent" };
 
+const isGoingOut = ({ edit, state }: OpenEdit): boolean =>
+  state !== "open" || edit.request?.kind.case === "endRun";
+
 /**
  * The client of one page, with everything that closed tabs of the same person left. An edit that was
- * never sent waits for the person, because it could undo newer work. What somebody else left stays on
- * the device, so nothing is taken over before the server has said who this is.
+ * never sent waits for the person, because it could undo newer work. Only the end of a run goes out by
+ * itself. What somebody else left stays on the device, so nothing is taken over before the server has
+ * said who this is.
  */
 export async function openPage(
   tab: Tab & { closedTabs: ClosedTabs },
@@ -90,7 +103,7 @@ export async function openPage(
     onChange(difference);
   };
 
-  const own = await openClient({ ...tab, device: ownDevice }, hear).catch(
+  const own = await openClient({ ...tab, device: ownDevice }, hear, checkUndo).catch(
     async (error: unknown) => {
       await closedTabs.free(Promise.resolve());
       throw error;
@@ -102,6 +115,7 @@ export async function openPage(
   let helpers: ReadonlyArray<Helper> = [];
   let saved: ReadonlyArray<Item> = [];
   let hasMore = false;
+  let looked: { readonly person: string | undefined } | undefined;
   let isTooLarge = false;
   let isUnreadable = false;
   let ending = Promise.resolve();
@@ -111,6 +125,7 @@ export async function openPage(
 
     ending = Promise.allSettled([ending, ...closing]).then(() => {});
     [helpers, saved, hasMore, isTooLarge, isUnreadable] = [[], [], false, false, false];
+    looked = undefined;
     untouched.length = 0;
   }
 
@@ -198,19 +213,19 @@ export async function openPage(
     }
 
     const { edits, unseen, ...rest } = kept;
-    const sent = edits.filter(({ state }) => state !== "open");
+    const sent = edits.filter(isGoingOut);
 
     const left = edits
-      .filter(({ state }) => state === "open")
+      .filter((each) => !isGoingOut(each))
       .map(({ edit }) => ({ edit, how: { state: "left" }, historyId: kept.historyId }) as const);
 
     const asked = [...unseen, ...left];
 
-    const sizes = [...asked, ...sent].map(({ edit: { changes } }) =>
-      weigh({ kind: "changes", changes }),
+    const sizes = [...asked, ...sent].flatMap(({ edit: { changes, request } }) =>
+      request === undefined ? [weigh({ kind: "changes", changes })] : [],
     );
 
-    if (sizes.length > 0 && kept.person !== person) {
+    if (asked.length + sent.length > 0 && kept.person !== person) {
       return true;
     }
 
@@ -260,7 +275,7 @@ export async function openPage(
 
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
-    const before = [hasMore, isTooLarge, isUnreadable].join();
+    const before = [hasMore, isTooLarge, isUnreadable, mayUndo()].join();
 
     try {
       hasMore = await lookForMore(person);
@@ -270,12 +285,13 @@ export async function openPage(
         hasMore = await lookForMore(person);
       }
 
+      looked = { person };
       await finishAll();
     } catch (error) {
       report(new Error("the work of a closed tab is not on the list", { cause: error }));
     }
 
-    if ([hasMore, isTooLarge, isUnreadable].join() !== before) {
+    if ([hasMore, isTooLarge, isUnreadable, mayUndo()].join() !== before) {
       own.announce();
     }
   }
@@ -303,6 +319,36 @@ export async function openPage(
     }
   }
 
+  function mayUndo(): PagePicture["mayUndo"] {
+    const hasLooked =
+      looked !== undefined && looked.person !== undefined && looked.person === personNow();
+
+    if (
+      hasLooked &&
+      !hasMore &&
+      !helpers.some(({ client }) => client.picture().list.some(isWaiting))
+    ) {
+      return "yes";
+    }
+
+    return own.picture().isWelcome ? "saving first" : "no connection";
+  }
+
+  async function checkUndo(): Promise<void> {
+    if (await lookForMore(personNow())) {
+      hasMore = true;
+      own.announce();
+    }
+
+    requireUndo();
+  }
+
+  function requireUndo(): void {
+    if (mayUndo() !== "yes") {
+      throw new Error("the edits of a closed tab are saved first, and then this can be undone");
+    }
+  }
+
   await look(false);
 
   const looking = keepLooking();
@@ -323,10 +369,19 @@ export async function openPage(
         hasMore,
         isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
         isClosedTabTooLarge: isTooLarge,
+        mayUndo: mayUndo(),
         isClosedTabUnreadable: isUnreadable,
       };
     },
-    add: own.add,
+    confirmed: own.confirmed,
+    add: async (work, ...rest) => {
+      if (work.kind === "undo") {
+        requireUndo();
+      }
+
+      return own.add(work, ...rest);
+    },
+    history: own.history,
     seen: async (key) => {
       if (saved.some((item) => item.key === key)) {
         saved = saved.filter((item) => item.key !== key);

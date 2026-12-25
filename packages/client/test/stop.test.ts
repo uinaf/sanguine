@@ -1,0 +1,371 @@
+import type { Entry } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import {
+  bytesOf,
+  deleted,
+  ended,
+  entry,
+  fieldSet,
+  line,
+  object,
+  started,
+  undone,
+} from "../../core/test/words.ts";
+import { settle } from "../../room/test/harness.ts";
+import { startRun } from "../src/inside.ts";
+import {
+  answer,
+  entries,
+  type Line,
+  newDevice,
+  refused,
+  sees,
+  type Store,
+  welcome,
+} from "./harness.ts";
+import { Note, openPlan, Task, task } from "./plan.ts";
+
+const planner = "planner 2/ann";
+
+const log: ReadonlyArray<Entry> = [
+  entry("S1/s", "ann", [task("one", { week: 1 }), task("two", { week: 1, x: 640 })]),
+  started("P1/p", planner, "Move by a week", 2),
+  entry("P2/p", planner, [
+    fieldSet("one", "week", 5, 1, "ann"),
+    fieldSet("two", "x", 1280, 640, "ann"),
+  ]),
+  entry("B1/b", "ben", [fieldSet("two", "x", 1920, 1280, planner)]),
+];
+
+const bensUndo = undone(
+  "B2/b",
+  "ben",
+  2,
+  line("one", { week: [5, 1, "ann"] }),
+  line("two", {}, { x: "ben" }),
+);
+
+const asked = ({ said }: Line) =>
+  said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value.request?.kind] : []));
+
+const asks = (server: Line, count: number) => sees(() => asked(server).length, count);
+
+const adds = (server: Line, after: number, ...more: ReadonlyArray<Entry>) => {
+  server.tell(entries(after, ...more.map(bytesOf)));
+};
+
+function greet(server: Line, clientId = "A", historyId = "history", all = log): void {
+  server.tell(welcome(all.length, clientId, historyId));
+  adds(server, 0, ...all);
+}
+
+async function planWithRun(store?: Store) {
+  const plan = await openPlan(newDevice(), store);
+  const server = await plan.line(0);
+
+  greet(server);
+  await plan.canvas.loaded;
+
+  return { ...plan, server };
+}
+
+const stateOf = ({ canvas }: Pick<Awaited<ReturnType<typeof openPlan>>, "canvas">) =>
+  canvas.runs()[0]?.state;
+
+test("two clicks on Stop send one request, and both hear when it is saved", async () => {
+  const plan = await planWithRun();
+  const answered = Promise.all([plan.canvas.stop(2), plan.canvas.stop(2)]);
+
+  await asks(plan.server, 1);
+  await settle();
+  expect(asked(plan.server)).toEqual([{ case: "endRun", value: { run: 2, reason: 2 } }]);
+  expect(plan.canvas.saveState().waiting).toBe(1);
+  expect(plan.canvas.runs()[0]?.waiting).toBe("stop");
+  plan.server.tell(answer(1, { case: "saved", value: { position: 5 } }));
+  await settle();
+  expect(plan.canvas.runs()[0]?.waiting, "answered, and not in the log yet").toBe("stop");
+  adds(plan.server, 4, ended("A1/a", "ann", 2, "stopped"));
+  expect(await answered).toEqual([{ status: "saved" }, { status: "saved" }]);
+  expect(plan.canvas.unsaved()).toEqual([]);
+  expect(stateOf(plan)).toMatchObject({ case: "ended", reason: "stopped", by: { id: "ann" } });
+  expect(plan.canvas.runs()[0]?.waiting).toBeNull();
+  expect(await plan.canvas.stop(2)).toEqual({ status: "saved" });
+  expect(asked(plan.server)).toHaveLength(1);
+});
+
+test("an undo says what stayed in the words of the definition", async () => {
+  const plan = await planWithRun();
+  const answered = plan.canvas.undo(2);
+
+  await asks(plan.server, 1);
+  expect(asked(plan.server)).toEqual([{ case: "undoRun", value: { run: 2 } }]);
+  adds(plan.server, 4, bensUndo);
+  expect(await answered).toEqual({ status: "saved" });
+  expect(stateOf(plan)).toMatchObject({
+    ...{ case: "undone", back: 1 },
+    kept: [
+      { node: "two", gone: undefined, why: "changed", field: "x", value: 30, by: { id: "ben" } },
+    ],
+  });
+  expect(plan.canvas.list(Task).map(({ week }) => week)).toEqual([1, 1]);
+
+  const state = stateOf(plan);
+  const [kept = expect.fail()] = state?.case === "undone" ? state.kept : [];
+
+  expect(plan.canvas.get(Task, kept.node)?.title).toBe("two");
+  expect(plan.canvas.get(Note, kept.node)).toBeUndefined();
+
+  const before = plan.canvas.runs();
+
+  adds(plan.server, 5, entry("B3/b", "ben", [fieldSet("one", "week", 9, 1, "ann")]));
+  await sees(() => plan.canvas.list(Task).some(({ week }) => week === 9), true);
+  expect(plan.canvas.runs()).toBe(before);
+
+  const last = object(
+    "two",
+    {
+      ...{ height: [5120, "ann"], title: ["two", "ann"], week: [1, "ann"] },
+      ...{ width: [11_520, "ann"], x: [1920, "ben"], y: [-32, "ann"] },
+    },
+    "task",
+  );
+
+  adds(plan.server, 6, entry("B4/b", "ben", [deleted(last)]));
+  await sees(() => plan.canvas.runs() !== before, true);
+  expect(stateOf(plan)).toMatchObject({ kept: [{ node: "two", gone: { title: "two", x: 30 } }] });
+});
+
+test("after a reload, the run still says that its undo waits", async () => {
+  const device = newDevice();
+  const first = await openPlan(device);
+  const server = await first.line(0);
+
+  greet(server);
+  await first.canvas.loaded;
+  void first.canvas.stop(2);
+  void first.canvas.undo(2);
+  await asks(server, 2);
+  await first.canvas[Symbol.asyncDispose]();
+
+  const again = await openPlan(newDevice(device.kept));
+
+  greet(await again.line(0));
+  await again.canvas.loaded;
+
+  const [run] = again.canvas.runs();
+
+  expect(run).toMatchObject({ number: 2, waiting: "undo", state: { case: "open" } });
+  expect(again.canvas.runs()[0]).toBe(run);
+});
+
+test("the page knows who it is once the server has said it", async () => {
+  const plan = await openPlan();
+
+  expect(plan.canvas.you()).toBeNull();
+
+  const server = await plan.line(0);
+
+  greet(server);
+  await plan.canvas.loaded;
+
+  const you = plan.canvas.you();
+
+  expect(you).toEqual({ id: "ann" });
+  server.cut();
+  plan.clock.pass(10_000);
+  (await plan.line(1)).tell(welcome(log.length));
+  await sees(() => plan.canvas.saveState().why, null);
+  expect(plan.canvas.you()).toBe(you);
+});
+
+test("a stop that was not saved is on the list, and can be sent again", async () => {
+  const plan = await planWithRun();
+  const answered = plan.canvas.stop(2);
+
+  await asks(plan.server, 1);
+  plan.server.tell(refused(1, "canvasFull"));
+  expect(await answered).toMatchObject({ status: "refused", id: "A/1", code: "canvas_full" });
+
+  const [listed] = plan.canvas.unsaved();
+
+  expect(listed).toMatchObject({ id: "A/1", work: { kind: "stop", run: 2 }, canSendAgain: true });
+  void plan.canvas.edit(Task.update(plan.canvas.list(Task)[0] ?? expect.fail(), { week: 4 }));
+  await asks(plan.server, 2);
+  expect(plan.canvas.unsaved()[0]).toBe(listed);
+
+  const again = plan.canvas.sendAgain("A/1");
+
+  await asks(plan.server, 3);
+  adds(plan.server, 4, ended("A3/a", "ann", 2, "stopped"));
+  expect(await again).toEqual({ status: "saved", nodes: [] });
+  expect(plan.canvas.unsaved()).toEqual([]);
+});
+
+test.for([
+  ["fieldsOnly", "other"],
+  ["runMissing", "missing"],
+  ["editTooLarge", "too_large"],
+  ["objectTooLarge", "too_large"],
+] as const)("nobody can send an undo again that was refused with %s", async ([reason, code]) => {
+  const plan = await planWithRun();
+  const answered = plan.canvas.undo(2);
+
+  await asks(plan.server, 1);
+  plan.server.tell(refused(1, reason));
+  expect(await answered).toMatchObject({ status: "refused", code });
+  expect(plan.canvas.unsaved()).toMatchObject([
+    { work: { kind: "undo", run: 2 }, canSendAgain: false },
+  ]);
+  expect(await plan.canvas.sendAgain("A/1")).toMatchObject({ status: "refused", code });
+  await settle();
+  expect(asked(plan.server)).toHaveLength(1);
+});
+
+test("a run that the page does not know is refused, and nothing is sent", async () => {
+  const plan = await openPlan();
+  const server = await plan.line(0);
+
+  expect(await plan.canvas.stop(2)).toMatchObject({ code: "unavailable", id: null });
+  greet(server);
+  await plan.canvas.loaded;
+  expect(await plan.canvas.undo(3)).toMatchObject({ code: "missing", id: null });
+  await settle();
+  expect(asked(server)).toEqual([]);
+  expect(plan.canvas.unsaved()).toEqual([]);
+});
+
+test("after a restore, nobody can send an old stop again, because its number can be another run", async () => {
+  const plan = await planWithRun();
+  const answered = plan.canvas.stop(2);
+
+  await asks(plan.server, 1);
+  plan.server.cut();
+  plan.clock.pass(10_000);
+  greet(await plan.line(1), "B", "another history");
+  expect(await answered).toMatchObject({ status: "undecided", id: "A/1" });
+  expect(plan.canvas.unsaved()).toMatchObject([{ id: "A/1", canSendAgain: false }]);
+  expect(await plan.canvas.sendAgain("A/1")).toMatchObject({ status: "undecided" });
+  await settle();
+  expect(asked(await plan.line(1))).toEqual([]);
+});
+
+test("a refused stop on the list says after a restore that nobody can send it again", async () => {
+  const plan = await planWithRun();
+  const answered = plan.canvas.stop(2);
+
+  await asks(plan.server, 1);
+  plan.server.tell(refused(1, "canvasFull"));
+  await answered;
+  expect(plan.canvas.unsaved()).toMatchObject([{ canSendAgain: true }]);
+  plan.server.cut();
+  plan.clock.pass(10_000);
+  greet(await plan.line(1), "B", "another history");
+  await sees(() => plan.canvas.unsaved()[0]?.canSendAgain, false);
+  expect(plan.canvas.unsaved()[0]?.next).toContain("The canvas was restored since then.");
+});
+
+test("a page hears when it may undo, also when nothing else changes", async () => {
+  const plan = await openPlan(newDevice(), { records: new Map(), locks: new Set() });
+  const heard: Array<string> = [];
+
+  plan.canvas.subscribe(() => {
+    heard.push(plan.canvas.mayUndo());
+  });
+  (await plan.line(0)).tell(welcome(0));
+  await sees(plan.canvas.mayUndo, "yes");
+  await settle();
+  expect(heard).toContain("saving first");
+  expect(heard.at(-1)).toBe("yes");
+});
+
+test("an undo waits for what a closed tab sent, and a stop does not", async () => {
+  const store: Store = { records: new Map(), locks: new Set() };
+
+  store.records.set("closed", {
+    ...{ clientId: "C", historyId: "history", person: "ann", nextNumber: 2, unseen: [] },
+    edits: [
+      {
+        state: "sent",
+        edit: {
+          ...{ clientId: "C", number: 1, digest: new Uint8Array(32).fill(1), run: 0, seenIn: "" },
+          changes: [],
+        },
+      },
+    ],
+  });
+
+  const plan = await planWithRun(store);
+
+  expect(plan.canvas.mayUndo()).toBe("saving first");
+  expect(await plan.canvas.undo(2)).toMatchObject({ code: "unavailable", id: null });
+  expect(asked(plan.server)).toEqual([]);
+  void plan.canvas.stop(2);
+  await asks(plan.server, 1);
+});
+
+function sentIn({ said }: Line, number: number, entry: Entry): Entry {
+  const sent = said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value] : []))[number - 1];
+  const { kind } = entry;
+
+  if (sent === undefined || (kind.case !== "runStarted" && kind.case !== "runEnded")) {
+    throw new Error(`the client did not send ${number}`);
+  }
+
+  return kind.case === "runStarted"
+    ? { ...entry, kind: { ...kind, value: { ...kind.value, digest: sent.digest } } }
+    : { ...entry, kind: { ...kind, value: { ...kind.value, digest: sent.digest } } };
+}
+
+const planRun = async () => {
+  const plan = await openPlan();
+  const server = await plan.line(0);
+
+  server.tell({
+    case: "welcome",
+    value: {
+      ...{ you: { id: "planner", agent: { personId: "ann" } }, clientId: "P" },
+      ...{ historyId: "history", position: 1 },
+    },
+  });
+  adds(server, 0, ...log.slice(0, 1));
+  await plan.canvas.loaded;
+
+  const starting = startRun(plan.canvas, { name: "Move by a week", plannedObjects: 2 });
+
+  await asks(server, 1);
+  expect(asked(server)).toEqual([
+    { case: "startRun", value: { name: "Move by a week", plannedObjects: 2 } },
+  ]);
+  adds(server, 1, sentIn(server, 1, started("P1/p", planner, "Move by a week", 2)));
+
+  return { ...plan, server, run: await starting };
+};
+
+test.for([
+  ["stopped", ended("B1/b", "ben", 2, "stopped")],
+  ["undone", undone("B1/b", "ben", 2)],
+] as const)("an agent hears that its run was %s, and cannot edit any more", async ([how, end]) => {
+  const { server, run, canvas } = await planRun();
+
+  expect(run.number).toBe(2);
+  expect(run.stopped.aborted).toBe(false);
+  adds(server, 2, end);
+  await sees(() => run.stopped.aborted, true);
+  expect(run.stopped.reason).toBe(how);
+
+  const [first = expect.fail()] = canvas.list(Task);
+
+  await expect(run.canvas.edit(Task.update(first, { week: 9 }))).rejects.toThrow(how);
+  expect(asked(server)).toHaveLength(1);
+});
+
+test("an agent that ends its own run was not stopped", async () => {
+  const { server, run } = await planRun();
+  const over = run.end("finished");
+
+  await asks(server, 2);
+  adds(server, 2, sentIn(server, 2, ended("P2/p", planner, 2, "finished")));
+  await over;
+  expect(run.stopped.aborted).toBe(false);
+});

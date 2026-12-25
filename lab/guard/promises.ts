@@ -33,6 +33,10 @@ export const promises: Array<Promised> = [
     alsoIn: ["lab/server.ts"],
   },
   {
+    id: "an-agent-sees-before-it-writes",
+    promise: "An agent never overwrites a value that somebody else wrote and it has not seen",
+  },
+  {
     id: "an-agent-waits-to-be-asked",
     promise:
       "An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing",
@@ -59,6 +63,10 @@ export const promises: Array<Promised> = [
     promise: "After Stop, nothing more from the run is saved",
   },
   {
+    id: "a-stop-reaches-the-agent",
+    promise: "After Stop or undo, the agent stops its work",
+  },
+  {
     id: "undo-keeps-later-work",
     promise: "Undo keeps later work and lists it",
   },
@@ -70,6 +78,10 @@ export const promises: Array<Promised> = [
   {
     id: "everybody-gets-a-turn",
     promise: "Many edits of one person do not hold up the edits of the others",
+  },
+  {
+    id: "nobody-floods-the-canvas",
+    promise: "One author saves only as much as everybody else can follow, and loses nothing",
   },
   {
     id: "same-canvas",

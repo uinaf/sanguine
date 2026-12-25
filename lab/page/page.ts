@@ -68,6 +68,7 @@ function placeIn(changes: ReadonlyArray<Change>): Place | undefined {
 }
 
 const set = (name: keyof Place, value: number): Change => ({
+  seenUpTo: 0,
   kind: {
     case: "setField",
     value: { objectId: "card", field: { name, value: { kind: { case: "whole", value } } } },
@@ -75,6 +76,7 @@ const set = (name: keyof Place, value: number): Change => ({
 });
 
 const write = (value: string): Change => ({
+  seenUpTo: 0,
   kind: {
     case: "setField",
     value: { objectId: "card", field: { name: "text", value: { kind: { case: "text", value } } } },
@@ -82,6 +84,7 @@ const write = (value: string): Change => ({
 });
 
 const create: Change = {
+  seenUpTo: 0,
   kind: {
     case: "create",
     value: {

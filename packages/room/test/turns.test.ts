@@ -4,6 +4,7 @@ import { expect, test } from "vite-plus/test";
 
 import { create, edit, readEdits, set } from "../../core/test/words.ts";
 import { becomes, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
+import { passes } from "./people.ts";
 
 const turnBytes = 16 * 1024;
 const many = Array.from({ length: 1000 }, (_, index) => index + 1);
@@ -162,12 +163,12 @@ test(
 
     ann.edit(edit("A21/x", "ann", [create("small")]));
     goOn();
-    await becomes(() => answersIn(ann).length >= 17, true);
-    await settle();
+    await passes(here, 90_000);
 
     const saved = await savedIn(here);
 
     expect(saved).toEqual(names.slice(0, saved.length));
+    expect(saved.length).toBeGreaterThan(0);
     expect(saved.length).toBeLessThan(20);
   },
 );
