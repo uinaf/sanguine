@@ -1,0 +1,19 @@
+Break: A page that does not know its history yet says that all work is from before a restore
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/queue.test.ts > what a closed tab left says from which history it is
+Expected: assertion 1, [0]: "A/1 left", "B/1 left",
+Got: "A/1 left, from before", "B/1 left, from before",
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -827,7 +827,7 @@ export async function openClient(
+   }
+ 
+   const isFromBefore = (its: string): boolean =>
+-    its !== "" && historyId !== "" && its !== historyId;
++    its !== "" && its !== historyId;
+ 
+   function listAll(): Array<Item> {
+     const hidden = new Set([

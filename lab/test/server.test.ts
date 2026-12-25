@@ -21,10 +21,10 @@ test("kill -9 at any moment loses no edit and saves none twice", async () => {
   await ann.isLive();
   const count = 60;
 
-  await ann.client.change([create("card", { x: 0 })]);
+  await ann.client.add({ kind: "changes", changes: [create("card", { x: 0 })] });
 
   for (let edit = 1; edit <= count; edit += 1) {
-    await ann.client.change([set("card", "x", edit)]);
+    await ann.client.add({ kind: "changes", changes: [set("card", "x", edit)] });
 
     if (edit % 12 === 0) {
       await sleep(edit % 5);

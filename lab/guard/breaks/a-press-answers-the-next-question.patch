@@ -6,30 +6,29 @@ Expected: assertion 8, A closed tab has a move to 230 80 that was not saved. The
 Got: This tab could not keep a move to 110 80. The card is at 230 80
 
 diff --git a/lab/page/page.ts b/lab/page/page.ts
-index f31e5a2..e404bbc 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -263,14 +263,15 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -228,14 +228,15 @@ function run(client: Page): () => void {
      return button;
    }
  
--  function answersTo({ key, changes }: Item): Array<HTMLElement> {
--    const target = placeIn(changes);
+-  function answersTo({ key, work }: Item): Array<HTMLElement> {
+-    const target = placeIn(work.changes);
 +  function answersTo(first: Item): Array<HTMLElement> {
 +    const now = () => questionIn(client.picture(), start) ?? first;
-+    const target = placeIn(first.changes);
++    const target = placeIn(first.work.changes);
  
      return [
        newButton(target === undefined ? "Try again" : `Move it to ${words(target)}`, async () => {
--        await client.change(changes, key);
-+        await client.change(now().changes, now().key);
+-        await client.add(work, key);
++        await client.add(now().work, now().key);
        }),
 -      newButton("Drop it", () => client.seen(key)),
 +      newButton("Drop it", () => client.seen(now().key)),
      ];
    }
  
-@@ -301,7 +302,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -286,7 +287,7 @@ function run(client: Page): () => void {
      question.hidden = asked === undefined;
      questionText.textContent = asked === undefined ? "" : ask(asked, place);
  

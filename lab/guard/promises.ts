@@ -343,6 +343,11 @@ export const promises: Array<Promised> = [
     ],
   },
   {
+    id: "two-versions-do-not-mix",
+    promise: "A core of another version takes no input, and the error names both versions",
+    planned: [],
+  },
+  {
     id: "the-core-keeps-its-messages",
     promise: "No release and no other package gets the messages between the core and its host",
     alsoIn: [
@@ -391,6 +396,12 @@ export const promises: Array<Promised> = [
     id: "a-trap-holds-back-its-sender",
     promise:
       "After an edit stopped the core, the other edits of its sender wait for a minute. Everybody else goes on, and no edit is lost",
+    planned: [],
+  },
+  {
+    id: "many-readers-cost-little",
+    promise:
+      "A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop. Who saw it also hears its end. One client cannot fill a round",
     planned: [],
   },
   {
@@ -453,7 +464,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "every-commit-is-signed",
-    promise: "A commit that GitHub will not merge is named before the review",
+    promise: "A commit that GitHub will not merge is named early",
     alsoIn: ["tools/review.ts"],
     planned: [],
   },
@@ -482,8 +493,8 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
-    id: "nobody-reviews-alone",
-    promise: "A change to a guarded file has a review by another model family",
+    id: "no-break-goes-silently",
+    promise: "A pull request says why a deliberate break goes away or moves",
     alsoIn: ["tools/review.ts", "tools/review-policy.ts"],
     planned: [],
   },

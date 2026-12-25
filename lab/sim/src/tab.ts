@@ -191,6 +191,7 @@ export function newTab(number: number, room: Room): Tab {
     let isFirst = true;
 
     return {
+      ...core,
       step: (input) => {
         if (mustStop && stopped === undefined) {
           mustStop = false;
@@ -492,7 +493,7 @@ export function newTab(number: number, room: Room): Tab {
     const me = process;
 
     judge.asks(number, id, changes, replaces);
-    now.change(changes, replaces).then(
+    now.add({ kind: "changes", changes }, replaces).then(
       (given) => {
         if (me.isAlive) {
           judge.takes(id, given);
@@ -544,7 +545,7 @@ export function newTab(number: number, room: Room): Tab {
           return;
         }
 
-        change(again(chosen.changes, id), id, now, chosen.key);
+        change(again(chosen.work.changes, id), id, now, chosen.key);
 
         return;
       }

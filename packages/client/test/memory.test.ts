@@ -5,7 +5,17 @@ import { expect, test } from "vite-plus/test";
 import { set } from "../../core/test/words.ts";
 import { keptEachTime } from "../../room/test/kept.ts";
 import { lookMs, patience } from "../src/budget.ts";
-import { card, entries, liveTab, newPage, refused, sees, welcome } from "./harness.ts";
+import {
+  card,
+  entries,
+  liveTab,
+  newPage,
+  numberIn,
+  refused,
+  sees,
+  welcome,
+  work,
+} from "./harness.ts";
 
 async function happens(isTrue: () => boolean): Promise<void> {
   const deadline = performance.now() + 5000;
@@ -39,7 +49,7 @@ test("an open tab keeps nothing of a refused edit that the person has seen", asy
   const { client, clock, device, server } = await liveTab();
 
   const kept = await keptEachTime(async () => {
-    const number = await client.change([set("card", "x", 1)]);
+    const number = numberIn(await client.add(work([set("card", "x", 1)])));
     const list = () => client.picture().list;
 
     await happens(() => server.said.length > 0);

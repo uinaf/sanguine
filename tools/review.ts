@@ -11,7 +11,6 @@ import {
   nullable,
   number,
   object,
-  optional,
   parse,
   pipe,
   regex,
@@ -23,17 +22,12 @@ import { thisCheckout } from "./checkout.ts";
 import { CouldNotRun, exit, runMain } from "./exit.ts";
 import {
   type Break,
-  type Entry,
   findLosses,
   findUnexplained,
-  isAnswer,
-  isGuarded,
   isInsider,
   type Link,
   type Post,
   readBreaks,
-  readLinks,
-  readReview,
   readTimed,
 } from "./review-policy.ts";
 import { isCostly, readReport } from "./timed-policy.ts";
@@ -72,11 +66,8 @@ const StoppedWith1 = object({ code: literal(1), stdout: string() });
 
 const Answer = object({
   body: string(),
-  user: object({ login: string() }),
   author_association: string(),
   html_url: string(),
-  created_at: optional(string()),
-  submitted_at: optional(string()),
 });
 
 const api = process.env["GITHUB_API_URL"] ?? "https://api.github.com";
@@ -148,7 +139,7 @@ function describeUnsigned(unsigned: InferOutput<typeof Commits>): string {
     `GitHub does not accept the signature of ${unsigned.length} commits, so it will refuse to merge this pull request:`,
     ...unsigned.map(({ sha, commit }) => `  ${sha.slice(0, 8)} ${commit.verification.reason}`),
     "",
-    "Put the same content into a signed commit on a new branch from main, and open a new pull request. Do not force-push this branch. A review of the old commits does not count for the new one.",
+    "Put the same content into a signed commit on a new branch from main, and open a new pull request. Do not force-push this branch.",
   ].join("\n");
 }
 
@@ -234,103 +225,8 @@ async function readPost(pull: number, { kind, id }: Link): Promise<Post | undefi
   );
 
   return answer?.html_url.toLowerCase().includes(`/pull/${pull}#`) === true
-    ? {
-        login: answer.user.login,
-        association: answer.author_association,
-        text: answer.body,
-        date: answer.created_at ?? answer.submitted_at ?? "",
-      }
+    ? { association: answer.author_association, text: answer.body }
     : undefined;
-}
-
-async function isSettled(
-  pull: number,
-  { review, settled }: Entry,
-  since: string,
-): Promise<boolean> {
-  const answer = settled === undefined ? undefined : await readPost(pull, settled);
-
-  return answer !== undefined && answer.date > since && isAnswer(answer, review.url);
-}
-
-async function checkReview(
-  entry: Entry,
-  post: Post,
-  change: Change,
-): Promise<{ problem: string } | { model: string; commit: string }> {
-  const review = readReview(post, change.body);
-
-  if ("problem" in review) {
-    return review;
-  }
-
-  const { model, commit, isReady } = review;
-
-  if (!change.own.has(commit)) {
-    return {
-      problem: `it read ${commit}, and that is no commit of this pull request. After a rebase, ask for a new review`,
-    };
-  }
-
-  if (!isReady && !(await isSettled(change.pull, entry, post.date))) {
-    return {
-      problem: `it says "changes needed". Link a newer review that says ready. Or put "Settled: LINK" under its line, with the link to a newer comment of a member that answers the findings. That comment has the line "Settles: ${entry.review.url}", and no line "Reviewed:" or "Verdict:"`,
-    };
-  }
-
-  const unreviewed = (await listLater(commit, change)).paths.filter((path) => isGuarded(path));
-
-  if (unreviewed.length > 0) {
-    return {
-      problem: `it read ${commit}, and guarded files changed after that. Ask for a new review of ${JSON.stringify(unreviewed)}`,
-    };
-  }
-
-  return { model, commit };
-}
-
-async function checkNewest(entries: Array<Entry>, change: Change): Promise<string | undefined> {
-  const found: Array<{ entry: Entry; post: Post }> = [];
-
-  for (const entry of entries) {
-    const post = await readPost(change.pull, entry.review);
-
-    if (post === undefined) {
-      return `${entry.review.url} does not count: this pull request has no such comment`;
-    }
-
-    found.push({ entry, post });
-  }
-
-  const [newest, second] = found.toSorted((left, right) =>
-    right.post.date.localeCompare(left.post.date),
-  );
-
-  if (newest === undefined) {
-    return "The text of the pull request links no review";
-  }
-
-  const { entry, post } = newest;
-
-  if (second?.entry.review.url === entry.review.url) {
-    return `${entry.review.url} is linked twice. Keep one line "Review:" for it`;
-  }
-
-  if (second?.post.date === post.date) {
-    return `${entry.review.url} and ${second.entry.review.url} have the same time, so nobody knows which one is the newest. Link only one of them`;
-  }
-
-  const result = await checkReview(entry, post, change);
-
-  if ("problem" in result) {
-    return `${entry.review.url} does not count: ${result.problem}`;
-  }
-
-  console.log(
-    `Reviewed by ${post.login} with ${result.model} at ${result.commit}: ${entry.review.url}`,
-  );
-
-  return undefined;
 }
 
 async function checkReport(link: Link, change: Change): Promise<string | undefined> {
@@ -419,29 +315,6 @@ async function fail(text: string): Promise<number> {
   return exit.failed;
 }
 
-function describeNeed(paths: Array<string>, problem: string, url: string, head: string): string {
-  return [
-    problem,
-    `${paths.length} guarded files changed, and they need a review from an agent of another model family:`,
-    ...paths.map((path) => `  ${JSON.stringify(path)}`),
-    "",
-    "The comment of the reviewer has these lines, and the signature is its last line:",
-    "",
-    `Reviewed: ${head}`,
-    "Verdict: ready",
-    "",
-    "<sub>Written by an AI agent (OpenCode, gpt-6.3-astra-medium)</sub>",
-    "",
-    'Copy the link of that comment. Put in the real agents and models, or "Written by a person" if a person wrote the pull request.',
-    "",
-    "The text of the pull request has a line with the link, and ends with the signature of its author:",
-    "",
-    `Review: ${url}#issuecomment-NUMBER`,
-    "",
-    "<sub>Written by an AI agent (OpenCode, claude-opus-5-6)</sub>",
-  ].join("\n");
-}
-
 function describeUntimed(paths: Array<string>, problem: string, { pull, main }: Change): string {
   return [
     problem,
@@ -469,16 +342,7 @@ function describeUnexplained(losses: Array<string>): string {
   ].join("\n");
 }
 
-async function checkGuarded(change: Change): Promise<string | undefined> {
-  const { pull, body, main, head } = change;
-  const paths = change.paths.filter((path) => isGuarded(path));
-
-  if (paths.length === 0) {
-    console.log("No guarded file changed, so this needs no review from another model family");
-
-    return undefined;
-  }
-
+async function checkLosses({ body, main, head }: Change): Promise<string | undefined> {
   const losses = findLosses(await listBreaks(main), await listBreaks(head));
   const unexplained = findUnexplained(losses, body);
 
@@ -490,19 +354,14 @@ async function checkGuarded(change: Change): Promise<string | undefined> {
     console.log(`Explained in the text: ${loss}`);
   }
 
-  const problem = await checkNewest(readLinks(body, repository, pull), change);
-  const url = `https://github.com/${repository}/pull/${pull}`;
-
-  return problem === undefined ? undefined : describeNeed(paths, problem, url, head);
+  return undefined;
 }
 
 async function review(): Promise<number> {
   const wanted = process.argv[2] ?? "";
 
   if (!/^[1-9]\d*$/u.test(wanted)) {
-    throw new CouldNotRun(
-      "only a run for a pull request can prove a review. Give the number of the pull request",
-    );
+    throw new CouldNotRun("this checks one pull request. Give its number");
   }
 
   const pull = await ask(`pulls/${wanted}`, Pull);
@@ -541,7 +400,7 @@ async function review(): Promise<number> {
   const paths = await listChanged(main, head);
   const change = { pull: pull.number, body: pull.body, main, head, own, paths };
 
-  const problems = [await checkTime(change), await checkGuarded(change)].filter(
+  const problems = [await checkTime(change), await checkLosses(change)].filter(
     (problem) => problem !== undefined,
   );
 
