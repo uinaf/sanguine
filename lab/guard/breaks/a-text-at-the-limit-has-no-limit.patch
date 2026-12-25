@@ -1,0 +1,19 @@
+Break: Near the limit of a message, the codec writes a text that is too long
+Promise: messages-are-checked
+Rule: #23
+Test: tools/schema/test/texts.test.ts > at the limit of the message, a text that is too long is still refused: Field.name
+Expected: assertion 1, { "field": "Field.name", "reason": "too_long", }
+Got: "accepted"
+
+diff --git a/proto/ts/wire.ts b/proto/ts/wire.ts
+--- a/proto/ts/wire.ts
++++ b/proto/ts/wire.ts
+@@ -513,7 +513,7 @@ export class Writer {
+     const most = value.length * MOST_BYTES_FOR_ONE_UNIT;
+ 
+     if (this.used + most > this.budget.end) {
+-      this.bytes(key, toUtf8.encode(value), min, max, field);
++      this.bytes(key, toUtf8.encode(value), 0, this.budget.end, field);
+ 
+       return;
+     }

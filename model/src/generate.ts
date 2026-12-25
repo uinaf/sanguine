@@ -31,6 +31,21 @@ const strangeTexts = [
   "\u00e9".repeat(idLimit / 2),
 ] as const;
 
+const scripts = [
+  "\u041c\u044b \u0432\u043c\u0435\u0441\u0442\u0435. ",
+  "\u0646\u0631\u0633\u0645 \u0645\u0639\u0627 ",
+  "\u00e9x",
+  "\u6211\u4eec",
+  "\u{1fa78}\u{1f3a8}",
+  "a\u011f\u6f22\u{1fa78}",
+];
+
+const longTexts = scripts.flatMap((script) =>
+  [258, 331, 700].map((length) => script.repeat(Math.ceil(length / script.length))),
+);
+
+const valueTexts = ["Card", ...strangeTexts, ...longTexts] as const;
+
 const alikeNames = ["a", "A", " a", "\u00e9", "e\u0301", "aa"];
 
 const commonNumbers = [
@@ -633,12 +648,7 @@ class World {
       case "whole":
         return valueOf({ case: "whole", value: this.#whole() });
       case "text": {
-        const value = random.pick([
-          "",
-          "Hello",
-          random.pick(strangeTexts),
-          random.pick(strangeTexts),
-        ]);
+        const value = random.pick(["", "Hello", random.pick(valueTexts), random.pick(valueTexts)]);
 
         return valueOf({ case: "text", value });
       }

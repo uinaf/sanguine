@@ -9,6 +9,7 @@ import type { Address, Network } from "./network.ts";
 import { Planted } from "./server.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
 import { authorOf, type effects, nameOf, poison, type Step } from "./story.ts";
+import { textOf } from "./texts.ts";
 
 type Act = Extract<Step, { do: "edit" }>["act"];
 
@@ -64,10 +65,10 @@ const set = (objectId: string, name: string, value: string): Change => ({
   kind: { case: "setField", value: { objectId, field: field(name, value) } },
 });
 
-/** Every change carries the id of its edit, so that the judge can find it without the product. */
+/** The text of every change begins with the id of its edit, so that the judge can find it without the product. */
 export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Change> {
   const objectId = `card ${card}`;
-  const mark = `edit ${id}`;
+  const mark = textOf(id);
 
   const create: Change = {
     kind: {
@@ -112,7 +113,7 @@ const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change
             ...kind,
             value: {
               ...kind.value,
-              fields: kind.value.fields.map(({ name }) => field(name, `edit ${id}`)),
+              fields: kind.value.fields.map(({ name }) => field(name, textOf(id))),
             },
           },
         };
@@ -120,7 +121,7 @@ const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change
         return {
           kind: {
             ...kind,
-            value: { ...kind.value, field: field(kind.value.field.name, `edit ${id}`) },
+            value: { ...kind.value, field: field(kind.value.field.name, textOf(id)) },
           },
         };
       default:
