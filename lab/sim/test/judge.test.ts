@@ -135,7 +135,8 @@ function court() {
   let unseen: Kept["unseen"] = [];
 
   let picture: PagePicture = {
-    ...{ connection: "live", isStuck: false, hasMore: false },
+    ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
+    isClosedTabPaused: false,
     ...{ objects: [], list: [] },
   };
 
@@ -305,6 +306,10 @@ function court() {
       greets();
       welcomes(log.length);
     },
+    passes: (ms: number) => {
+      run.stage.after(ms, "time passes", () => {});
+      void run.step();
+    },
     works: (now: boolean) => {
       isBusy = now;
     },
@@ -355,6 +360,15 @@ function savesOne(now: Court): void {
   now.gives();
   now.answers(1, savedAt(1));
   now.ends(1, saved(1), card("card 1", "edit 1"));
+}
+
+function trapsOne(now: Court): void {
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.asks(2, "create");
 }
 
 function goesBackToARefusal(now: Court): void {
@@ -568,6 +582,11 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "names an ended edit as open": (now) => {
     savesOne(now);
     now.greets({}, 1);
+  },
+  "sent too soon after a trap": (now) => {
+    trapsOne(now);
+    now.passes(59_999);
+    now.sends(2);
   },
   "one number for two edits": (now) => {
     savesOne(now);
@@ -1183,6 +1202,48 @@ test.each([
 
   now.judge.claims("next", { ...claim, fence: 2 });
   now.judge.reached({ ...batch(1), ...old }, 0, { tag: "fenced", fence: 2 });
+
+  expect(whats(now)).toEqual([]);
+});
+
+test("a client whose edit trapped may not send right after it", () => {
+  const now = court();
+
+  trapsOne(now);
+  now.sends(2);
+
+  expect(whats(now)).toEqual(["sent too soon after a trap"]);
+});
+
+test("a trap counts only when the client has taken the answer", () => {
+  const now = court();
+
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.passes(6000);
+  now.asks(2, "create", 2);
+  now.sends(2);
+
+  expect(whats(now)).toEqual([]);
+});
+
+test.each([
+  { name: "after the minute", waits: 60_000, again: false },
+  { name: "a minute after the first of two equal answers", waits: 60_000, again: true },
+])("a client whose edit trapped may send $name", ({ waits, again }) => {
+  const now = court();
+
+  trapsOne(now);
+  now.passes(waits - 1000);
+
+  if (again) {
+    now.answers(1, refusedFor(RefusalReason.trapped));
+  }
+
+  now.passes(1000);
+  now.sends(2);
 
   expect(whats(now)).toEqual([]);
 });
