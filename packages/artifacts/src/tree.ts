@@ -8,6 +8,7 @@ export type Tree = {
 export type Refusal =
   | { tag: "too_many_files"; files: number; most: number }
   | { tag: "bad_path"; path: string }
+  | { tag: "bad_size"; path: string; size: number }
   | { tag: "file_too_large"; path: string; size: number; most: number }
   | { tag: "revision_too_large"; size: number; most: number }
   | { tag: "same_path"; paths: [string, string] }
@@ -66,6 +67,12 @@ export function checkTree({ start, files }: Tree): Refusal | undefined {
 
   if (bad !== undefined) {
     return { tag: "bad_path", path: bad.path };
+  }
+
+  const wrong = files.find((file) => !Number.isSafeInteger(file.size) || file.size < 0);
+
+  if (wrong !== undefined) {
+    return { tag: "bad_size", path: wrong.path, size: wrong.size };
   }
 
   const large = files.find((file) => file.size > limits.fileBytes);

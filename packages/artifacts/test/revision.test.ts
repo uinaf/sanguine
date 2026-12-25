@@ -143,6 +143,13 @@ test.for([
     stored.replace('{"path"', '{"mode":7,"path"'),
     "mode",
   ],
+  ["a short digest", stored.replace("e2c6c0ea", ""), "not a digest"],
+  ["a long digest", stored.replace("e2c6", "e2c6e2c6"), "not a digest"],
+  ["a short name", stored.replace('"name":"0000', '"name":"'), "stored file"],
+  ["a long name", stored.replace('"name":"0', '"name":"00'), "stored file"],
+  ["no save id", stored.replace('"save 1"', '""'), "!0"],
+  ["no runtime", stored.replace('"html"', '""'), "!0"],
+  ["a time before all others", stored.replace("1766620800000", "-1"), ">=0"],
   ["no author", stored.replace('"ann"', '""'), "!0"],
   ["a base before the first", stored.replace('"6-', '"0-'), "not a revision"],
   ["half of a file", stored.slice(0, 300), "JSON"],
@@ -157,6 +164,34 @@ test("an entry with damaged text is refused", () => {
 
   damaged[stored.indexOf("söz") + 1] = 0xff;
   expect(whyRefused(damaged)).toContain("not valid");
+});
+
+test("a stored entry can be read when a new tree like it is refused", () => {
+  const mebibyte = 1024 * 1024;
+
+  const many = (count: number, size: number) =>
+    Array.from({ length: count }, (_, index) => ({ ...page, path: `${index}`, size }));
+
+  const trees = {
+    bad_path: [{ ...page, path: "a".repeat(201) }],
+    too_many_files: many(501, 1),
+    file_too_large: many(1, 10 * mebibyte + 1),
+    revision_too_large: many(6, 10 * mebibyte),
+    same_path: [page, { ...page, path: "INDEX.html" }],
+    file_is_folder: [page, { ...page, path: "index.html/a" }],
+  };
+
+  for (const [refusal, files] of Object.entries(trees)) {
+    const old = { ...revision, start: files[0]?.path ?? "", files };
+
+    expect(checkTree(old)?.tag).toBe(refusal);
+    expect(readRevision(written(old))).toEqual(old);
+  }
+
+  const long = { ...revision, runtime: "r".repeat(600_000) };
+
+  expect(writeRevision(long).tag).toBe("too_large");
+  expect(readRevision(bytes(stored.replace("html", long.runtime)))).toEqual(long);
 });
 
 test("nothing is written that cannot be read", () => {
