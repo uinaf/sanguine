@@ -7,7 +7,7 @@ Got: only heard: welcome ann as A at 0, A1 refused unavailable
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -21,7 +21,7 @@ async function ask(journal: Journal, batch: Batch, clock: Clock): Promise<Answer
+@@ -17,7 +17,7 @@ async function ask(journal: Journal, batch: Batch, clock: Clock): Promise<Answer
    const late = async (): Promise<Answer> => {
      await clock.sleep(patience.answerMs, answered.signal);
  

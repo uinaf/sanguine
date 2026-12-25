@@ -133,7 +133,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "the IndexedDB of a story never fails while a write ends"],
   ),
   ...all(
-    ["a-long-log-is-one-message"],
+    ["a-long-log-is-one-message", "a-log-loads-in-large-pieces"],
     ["not seen", "no input", "no story has a log of more than 64 KiB"],
   ),
   ...all(
@@ -229,6 +229,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["the-longest-bytes-count-one-less", "a-group-has-1-item-too-many"],
       ...["an-edit-is-not-counted-as-an-item", "a-long-name-makes-a-group-too-large"],
       ...["the-room-does-not-count-bytes", "only-the-first-part-of-a-log-is-loaded"],
+      ...["a-group-is-as-large-as-one-message", "the-fields-of-a-new-object-do-not-count"],
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
       "a-page-repeats-the-last-deleted-id",
     ],
@@ -267,7 +268,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no connection fails while it takes a message"],
   ),
   ...all(
-    ["the-room-stops-after-ten-timeouts"],
+    ["the-room-stops-after-ten-timeouts", "the-room-stops-after-25-unknown-answers"],
     ["not seen", "no input", "the journal is silent for six attempts at most"],
   ),
   ...all(
@@ -341,6 +342,10 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["the-room-does-not-wait-to-the-end"],
     ["not seen", "no check", "the room sends the same batch again, and the journal knows it"],
+  ),
+  ...all(
+    ["a-room-that-ended-waits-on"],
+    ["not seen", "no check", "the ended room sleeps to the end of its wait and then saves nothing"],
   ),
   ...all(
     ["the-room-waits-longer-and-longer"],
@@ -427,9 +432,18 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no effect", "only a page reads the shown copy, and its core never has a group"],
   ),
   ...all(
+    ["a-problem-names-another-canvas"],
+    [
+      "not seen",
+      "no effect",
+      "a fault of the story explains the problem to the judge of any canvas",
+    ],
+  ),
+  ...all(
     [
       ...["a-page-that-left-stays-in-memory", "a-sleep-stays-on-the-signal"],
       "every-canvas-keeps-its-traps",
+      "each-failed-save-stays-in-memory",
     ],
     [
       ...(["not seen", "no effect"] as const),
