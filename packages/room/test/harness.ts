@@ -5,7 +5,14 @@ import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
-import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine.build/journal";
+import type {
+  Answer as Stored,
+  Batch,
+  Journal,
+  Place,
+  Reading,
+  Snapshots,
+} from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import {
   type Core,
@@ -31,7 +38,14 @@ import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
-import { type Clock, type Host, openRooms, type Problem, type Rooms } from "../src/rooms.ts";
+import {
+  type Clock,
+  type Host,
+  openRooms,
+  type Problem,
+  type Rooms,
+  type SnapshotHost,
+} from "../src/rooms.ts";
 
 export type TestClock = Clock & {
   pass: (ms: number) => void;
@@ -143,7 +157,7 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
         kind: {
           case: "decide",
           value: {
-            savedAt,
+            ...{ savedAt, heldIds: [] },
             proposals: swapped(proposals, damageOf).flatMap((each) =>
               damaged(each, damageOf(each)),
             ),
@@ -237,7 +251,7 @@ type Read = (from: Place, after: number, really: Journal["read"]) => Promise<Rea
 export type World = {
   rooms: Rooms;
   clock: ReturnType<typeof newClock>;
-  journal: Journal;
+  journal: Journal & Snapshots;
   /** The file under the journal. */
   database: DatabaseSync;
   /** Every batch that the room sent, in order. */
@@ -262,7 +276,10 @@ const honest: Commit = (batch, really) => really(batch);
 const reachable: Renew = (really) => really();
 const honestRead: Read = (from, after, really) => really(from, after);
 
-export function newWorld(changed: Partial<Host> = {}): World {
+export function newWorld(
+  changed: Partial<Host> = {},
+  snapshots?: (journal: Journal & Snapshots) => SnapshotHost,
+): World {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-room-"));
   const database = new DatabaseSync(join(folder, "canvas.db"));
   const clock = newClock();
@@ -313,6 +330,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
     newMark: () => crypto.getRandomValues(new Uint8Array(8)),
     nextTurn: setImmediate,
     clock,
+    snapshots: snapshots?.(journal),
     report: (problem) => {
       problems.push(problem);
     },
@@ -343,8 +361,8 @@ export function newWorld(changed: Partial<Host> = {}): World {
 }
 
 /** The same, and it closes when the test ends. */
-export function openWorld(changed?: Partial<Host>): World {
-  const world = newWorld(changed);
+export function openWorld(...given: Parameters<typeof newWorld>): World {
+  const world = newWorld(...given);
 
   onTestFinished(world.close);
 
@@ -369,6 +387,8 @@ export type Tab = {
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
   sayBytes: (bytes: Uint8Array) => void;
   edit: (proposal: Proposal) => void;
+  /** The number after its newest edit. */
+  nextEdit: () => number;
   leaves: () => void;
   /** Its connection throws at the next message. */
   breaks: () => void;
@@ -425,6 +445,18 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
 
     case "mark":
       return [];
+
+    case "holdGranted":
+      return [`hold ${kind.value.grab} for ${kind.value.lifeMs}`];
+    case "refusedHeld": {
+      const { clientId, editNumber, held } = kind.value;
+
+      const list = held.map(
+        ({ objectId, holder, leftMs }) => `${objectId} by ${nameOfSender(holder)} for ${leftMs}`,
+      );
+
+      return [`${clientId}${editNumber} refused held: ${list.join(", ")}`];
+    }
 
     case "later":
       return [`later ${kind.value.editNumber}`];
@@ -500,6 +532,8 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
     },
   });
 
+  let nextEdit = 1;
+
   const say: Tab["say"] = (kind, oldestOpenEdit = 1) => {
     const message = encodeClientMessage({ oldestOpenEdit, kind });
 
@@ -522,7 +556,9 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
     bytes: () => received,
     say,
     sayBytes: seat.receive,
+    nextEdit: () => nextEdit,
     edit: ({ edit, oldestOpenEdit }) => {
+      nextEdit = Math.max(nextEdit, edit.number + 1);
       say({ case: "edit", value: edit }, oldestOpenEdit);
     },
     leaves: seat.leave,

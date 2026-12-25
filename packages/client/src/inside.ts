@@ -26,16 +26,26 @@ export type SaveState = {
    * Why nothing can be saved now, also when nothing waits. `loading`: there is a connection, and what
    * was saved before is still on its way. Edits are saved meanwhile. `page_too_old`: the page stopped trying, so ask the person to reload
    * it. A reload loses what the device does not have: while the state is `saving`, and each unsaved
-   * work with `isOnDevice: false`. `too_fast`: the server has the edits and saves them later, because
-   * this person or their agents save more than everybody can follow. It comes after all others.
+   * work with `isOnDevice: false`. `too_many_people`: nobody else fits on this canvas, and the page goes
+   * on trying until a place is free. `too_fast`: the server has the edits and saves them later, because
+   * this person or their agents save more than everybody can follow. `server_quiet`: the server has the
+   * edits and does not know if the canvas is still its own, so it saves them later or another server
+   * does. `read_only`: a saved change cannot be read, so nobody can save until the operator has
+   * repaired the canvas. `device_full`: the browser takes
+   * nothing more, so what it lacks waits on this page. The page tries again by itself. Only the first
+   * of these reasons that holds is given: no connection, then the device, then the rest.
    */
   readonly why:
     | "offline"
     | "loading"
     | "paused"
     | "page_too_old"
+    | "too_many_people"
     | "too_many_unsaved"
     | "too_fast"
+    | "server_quiet"
+    | "read_only"
+    | "device_full"
     | null;
   /**
    * A closed tab left changes that this version cannot read. They stay on the device as they are and
@@ -64,11 +74,10 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly stop: (run: number) => Promise<WriteResult>;
   /**
    * Puts back every field that the run changed and nobody else changed later, and stops the run. What
-   * stayed is in `kept` of that run.
+   * stayed is in `kept` of that run. Nobody can take an undo back. It is refused when `canUndo` of the
+   * run has become false since the page showed it.
    */
   readonly undo: (run: number) => Promise<WriteResult>;
-  /** While it is not `yes`, `undo` refuses, because changes of a closed tab have to be saved first. */
-  readonly mayUndo: () => "yes" | "saving first" | "no connection";
   /**
    * Who this page is for the server, or `null` until the server has said it. Compare its `id` with
    * `person` and `by` of a run. Stays the same value until somebody else is here.
@@ -220,12 +229,18 @@ function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const steps = list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
   const waiting = steps.length + (hasMore === true ? 1 : 0);
   const isPausing = isPaused || isClosedTabPaused === true;
-  const whyNot = now.tooOld === "page" ? "page_too_old" : "offline";
+  const whyNotYet = now.isFull === true ? "too_many_people" : "offline";
+  const whyNot = now.tooOld === "page" ? "page_too_old" : whyNotYet;
   const stopped = isWelcome ? (isPausing ? "paused" : null) : whyNot;
   const unready = stopped ?? (connection === "live" ? null : "loading");
   const isTooMuch = isClosedTabTooLarge === true || isFull;
-  const why = unready ?? (isTooMuch ? "too_many_unsaved" : now.isSlowed ? "too_fast" : null);
-  const isHeldBack = stopped !== null || (isClosedTabTooLarge === true && steps.length === 0);
+  const isFullDevice = now.isDeviceFull ? "device_full" : null;
+  const why = unready ?? isFullDevice ?? (isTooMuch ? "too_many_unsaved" : now.whyLate);
+  const isUnsent = now.isDeviceFull && steps.every((step) => step !== "sent");
+
+  const isHeldBack =
+    stopped !== null || isUnsent || (isClosedTabTooLarge === true && steps.length === 0);
+
   const isOnDevice = !steps.includes("keeping");
   const hasUnreadable = now.isClosedTabUnreadable === true;
 
@@ -334,7 +349,6 @@ export async function openOn<C extends AnyCanvas>(
 
       return you;
     },
-    mayUndo: () => client.picture().mayUndo ?? "yes",
     subscribe: (hear) => {
       const listener = { hear };
 

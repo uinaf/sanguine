@@ -145,15 +145,6 @@ export const movesOf = (log: Log): Array<Move> =>
 
 export const movesIn = (lab: Lab): Array<Move> => movesOf(bytesIn(lab));
 
-/** Such as `ann and the planner in run 7 for ann`, or `the planner in one run for ann`. */
-export function writersOf(moves: ReadonlyArray<Move>): string {
-  const [first = "nobody", ...others] = new Set(moves.map(({ writer }) => writer));
-
-  return others.length === 0
-    ? first.replace(/ in run \d+ /u, " in one run ")
-    : [first, ...others].join(" and ");
-}
-
 const cardId = (card: number): string => `card-${String(card).padStart(2, "0")}`;
 
 async function openTab(

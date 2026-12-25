@@ -8,13 +8,14 @@ import {
   type FieldSchema,
   type NodeId,
 } from "@sanguine.build/core/define";
-import { ReconnectReason } from "@sanguine.build/proto/v1";
+import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { bytesOf, created, deleted, entry, fieldSet, object, set } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { defineAgent } from "../src/agent.ts";
 import type { Kept } from "../src/client.ts";
+import { patience } from "../src/budget.ts";
 import { openOn } from "../src/inside.ts";
 import {
   answer,
@@ -354,6 +355,37 @@ test("says that only a reload helps a page that is too old", async () => {
   });
 });
 
+test("says that too many people are there, until it has a place", async () => {
+  const { canvas, line, clock } = await openPlan(newDevice(keptEdit("A", "open")));
+  const server = await line(0);
+
+  server.tell({ case: "reconnect", value: { reason: ReconnectReason.full } });
+  await sees(canvas.saveState, {
+    ...{ state: "on_this_device", waiting: 1, why: "too_many_people", hasUnreadable: false },
+  });
+  clock.pass(patience.longestPauseMs);
+  greet(await line(1));
+  await sees(() => canvas.saveState().why, null);
+});
+
+test.each([
+  ["too_fast", LaterReason.tooFast],
+  ["too_fast", LaterReason.unspecified],
+  ["server_quiet", LaterReason.quiet],
+  ["read_only", LaterReason.readOnly],
+  ["server_quiet", 99],
+] as const)("says %s when the server saves an edit later for reason %i", async (why, reason) => {
+  const { canvas, line } = await openPlan(newDevice(keptEdit("A", "open")));
+  const server = await line(0);
+
+  greet(server);
+  await canvas.loaded;
+  await sees(() => server.said.some(({ kind }) => kind.case === "edit"), true);
+  expect(canvas.saveState().why).toBeNull();
+  server.tell({ case: "later", value: { editNumber: 1, reason } });
+  await sees(canvas.saveState, { state: "saving", waiting: 1, why, hasUnreadable: false });
+});
+
 test("says that it pauses after an edit that stopped the server", async () => {
   const { canvas, line } = await openPlan(newDevice(keptEdit("A", "open")));
   const server = await line(0);
@@ -403,6 +435,22 @@ test("says that something waits as soon as it sees what a closed tab left", asyn
     why: null,
     hasUnreadable: false,
   });
+});
+
+test("says why the server saves an edit of a closed tab later", async () => {
+  const store: Store = { records: new Map([["old", keptEdit("A", "sent")]]), locks: new Set() };
+  const { canvas, line } = await openPlan(newDevice(undefined, store), store);
+
+  greet(await line(0), "N");
+  await canvas.loaded;
+
+  const other = await line(1);
+
+  greet(other, "A");
+  await sees(() => other.said.some(({ kind }) => kind.case === "edit"), true);
+  expect(canvas.saveState().why).toBeNull();
+  other.tell({ case: "later", value: { editNumber: 1, reason: LaterReason.readOnly } });
+  await sees(() => canvas.saveState().why, "read_only");
 });
 
 test("says that it pauses when an edit of a closed tab stopped the server", async () => {

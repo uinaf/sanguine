@@ -25,7 +25,7 @@ Run `accept` in the change that causes the new number. The reason goes next to e
 
 The seed is 27. Each step is counted alone, and what comes before the first step is not counted.
 
-- **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until no timer waits. A timer that repeats never ends, so there it stops after ten minutes, and the step holds that work too.
+- **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until no timer waits, or for 7 seconds. A page asks a quiet server after 15 seconds, again and again, so a longer rest would count these questions in other steps. What comes later than that shows in the idle hour only.
 - **People who come back** stay offline until the step in which they come back. The clock of the tabs stands still until then. The start of the server is in the same step, because the room loads when the first person joins, so a start alone costs nothing.
 - **Edits that share a batch** wait in front of the server until all of them are there. Then it gets them in one go: the first one is a batch, and the others wait for it and are the next batch. The bench counts them and knows no pause, so no timing decides this.
 - **What a page confirms** (W5) waits in front of the server until the server has nothing else to do. So the count never depends on whether a mark or a decision is faster. A step ends when nothing is on its way any more.
@@ -33,23 +33,25 @@ The seed is 27. Each step is counted alone, and what comes before the first step
 - **A step that costs nothing** fails, unless the workload says `isQuiet`. A quiet step must name the time that passes in it, and that time must be above zero.
 - **The end of the server** is the last step of each workload, because work can wait for it.
 - **The start** is checked: each workload says how many tabs and objects it stands on.
+- **Snapshots** are off in every workload but `snapshot`, so they change no other count. There, the first step waits until a snapshot is checked. It does not count the allocations in the server's core, because edits and parts take turns as they come, and that decides a few of them. The core of the check runs in its own thread and is not counted either.
 - **The idle hour** is checked: the clocks of the tabs and of the server must both move by one hour.
 
-| Name      | What happens                                                                                                                                                                                               |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `open`    | The server starts, one person comes back to 200 objects, a new person opens them                                                                                                                           |
-| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once                                                                                                                   |
-| `batch`   | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone                                                                                                     |
-| `crowded` | Two tabs, 40 objects, each with 1,000 fields by 1,000 people: 8 edits of 3,800 changes on one object, 32 refused edits that add 900 fields each, 32 edits on all 40. One small edit goes before each group |
-| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                                                                                                                                   |
-| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                                                                                                                                             |
-| `small`   | 400 objects: create them, move 10. A tab must do the same work for a move as in `largest`                                                                                                                  |
-| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                                                                                                                    |
+| Name       | What happens                                                                                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open`     | The server starts, one person comes back to 200 objects, a new person opens them                                                                                                                           |
+| `edit`     | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once                                                                                                                   |
+| `batch`    | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone                                                                                                     |
+| `crowded`  | Two tabs, 40 objects, each with 1,000 fields by 1,000 people: 8 edits of 3,800 changes on one object, 32 refused edits that add 900 fields each, 32 edits on all 40. One small edit goes before each group |
+| `idle`     | Two tabs, 100 objects: nobody does anything for an hour. Each page asks four times a minute whether the server is there                                                                                    |
+| `restart`  | Two tabs, 100 objects: stop, start, come back, move one object                                                                                                                                             |
+| `small`    | 400 objects: create them, move 10. A tab must do the same work for a move as in `largest`                                                                                                                  |
+| `largest`  | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                                                                                                                    |
+| `snapshot` | Two tabs, 10,000 objects: move 25 while a snapshot is taken and checked, then move 25 others without one                                                                                                   |
 
 Two parts are smaller than the finished product will be:
 
 - 10,000 objects is the target for the largest canvas. Each one is a small card. When a limit for a canvas exists, use the limit.
-- There are no snapshots yet. After a restart, the server reads its whole log.
+- No canvas opens from a snapshot yet. After a restart, the server reads its whole log.
 
 After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) works out without the core: each object and each field once, with its writer, in the order that [section 8 of `SPEC.md`](../../model/SPEC.md) promises. Each page must say the position at which its edit is saved. At the end, the bench reads the log through the journal, as the next server would. It must hold each edit once, at its position and with its author, and give the same canvas. If not, the bench gives no numbers.
 

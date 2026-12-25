@@ -1,6 +1,9 @@
 import { defineConfig } from "vite-plus";
 
-/** The tests of this package once more, on the oldest Effect that it takes. */
+/**
+ * The tests of this package once more, on the oldest Effect that it takes. Those in a real browser
+ * run once, on the newest.
+ */
 export default defineConfig({
   run: {
     tasks: {
@@ -14,6 +17,7 @@ export default defineConfig({
   resolve: { alias: { effect: "effect-oldest" } },
   test: {
     include: ["test/**/*.test.ts"],
+    exclude: ["test/{browser,runs}.test.ts"],
     env: { EFFECT: "effect-oldest" },
     testTimeout: 120_000,
     hookTimeout: 120_000,

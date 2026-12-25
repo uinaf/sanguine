@@ -226,7 +226,6 @@ export function edit(
       ...{ clientId, number: Number(number), digest: digestOf(digest), changes, run },
       countsIn: run === 0 ? "" : "history",
     },
-    seenCountsTo: Number.MAX_SAFE_INTEGER,
   };
 }
 
@@ -271,10 +270,19 @@ export const usualTime = 1000;
 export const decideAt = (
   savedAt: number,
   ...proposals: ReadonlyArray<Proposal>
-): CoreInputKind => ({ case: "decide", value: { proposals, savedAt } });
+): CoreInputKind => ({ case: "decide", value: { proposals, savedAt, heldIds: [] } });
 
 export const decide = (...proposals: ReadonlyArray<Proposal>): CoreInputKind =>
   decideAt(usualTime, ...proposals);
+
+/** A group while somebody holds these objects. */
+export const decideWhile = (
+  held: ReadonlyArray<string>,
+  ...proposals: ReadonlyArray<Proposal>
+): CoreInputKind => ({
+  case: "decide",
+  value: { proposals, savedAt: usualTime, heldIds: held },
+});
 
 export const preview = (...proposals: ReadonlyArray<Proposal>): CoreInputKind => ({
   case: "preview",
@@ -386,7 +394,7 @@ export const line =
   (
     objectId: string,
     back: Readonly<Record<string, readonly [replaced: Plain, ...([] | [Plain, string])]>>,
-    kept: Readonly<Record<string, string>> = {},
+    kept: Readonly<Record<string, string | { readonly held: string }>> = {},
   ): NamedLine =>
   (place) => ({
     objectId,
@@ -397,10 +405,10 @@ export const line =
         ? { writer: 0 }
         : { value: value(earlier), writer: place(writer) }),
     })),
-    keptParts: Object.entries(kept).map(([field, writer]) => ({
+    keptParts: Object.entries(kept).map(([field, by]) => ({
       field,
-      reason: KeptReason.changed,
-      writer: place(writer),
+      reason: is(string(), by) ? KeptReason.changed : KeptReason.held,
+      writer: place(is(string(), by) ? by : by.held),
     })),
   });
 

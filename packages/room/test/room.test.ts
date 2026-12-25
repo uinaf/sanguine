@@ -1,9 +1,10 @@
 import type { CoreInputKind, Proposal } from "@sanguine.build/core";
 import type { Answer } from "@sanguine.build/journal";
+import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { bytesOf, create, created, edit, entry, remove, set } from "../../core/test/words.ts";
-import { patience } from "../src/budget.ts";
+import { helloBytes, maxConnections, patience, silenceMs } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import {
   becomes,
@@ -18,6 +19,7 @@ import {
   trappingCore,
   until,
   type World,
+  settle,
 } from "./harness.ts";
 
 const worlds: Array<World> = [];
@@ -837,7 +839,7 @@ test("a drag keeps its connection open", async () => {
   const here = world();
   const ann = await joined(here, "A");
 
-  ann.say({ case: "drag", value: { objectId: "card", fields: [] } });
+  ann.say({ case: "drag", value: { objectId: "card", fields: [], nextEdit: 1 } });
   ann.edit(card);
   await hears(ann, "A1 saved");
   expect(ann.connection()).toBe("open");
@@ -907,6 +909,79 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   await reacts(late);
   expect(late.connection()).toBe("closed");
   expect(claims).toBe(1);
+});
+
+test("while a room opens, a connection can leave one hello there and no more", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+
+  here.beforeClaim(() => opened.promise);
+
+  const [ann, large, second, other] = [newTab(here), newTab(here), newTab(here), newTab(here)];
+
+  for (const tab of [ann, second]) {
+    tab.say({ case: "hello", value: hello });
+  }
+
+  large.sayBytes(new Uint8Array(helloBytes + 1));
+  other.say({ case: "ping", value: {} });
+  second.say({ case: "hello", value: hello });
+  expect([ann, large, second, other].map((tab) => tab.connection())).toEqual([
+    "open",
+    "closed",
+    "closed",
+    "closed",
+  ]);
+  opened.resolve();
+  await becomes(() => ann.heard.length, 1);
+  await settle();
+  expect([ann, large, second, other].map(({ heard }) => heard.length)).toEqual([1, 0, 0, 0]);
+});
+
+test("while a room opens, 512 connections wait for it, and one more hears that the canvas is full", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+
+  here.beforeClaim(() => opened.promise);
+
+  const [gone = expect.fail(), ...others] = Array.from({ length: maxConnections }, () =>
+    newTab(here),
+  );
+
+  const more = newTab(here);
+
+  await becomes(more.connection, "closed");
+  expect(more.reason()).toBe(ReconnectReason.full);
+  gone.leaves();
+
+  const waiting = [...others, newTab(here)];
+
+  for (const tab of waiting) {
+    tab.say({ case: "hello", value: hello });
+  }
+
+  opened.resolve();
+  await becomes(() => waiting.filter(({ heard }) => heard.length === 1).length, maxConnections);
+  expect(waiting.every((tab) => tab.connection() === "open")).toBe(true);
+});
+
+test("while a room opens, a connection that says no hello for 10 seconds ends", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+
+  here.beforeClaim(() => opened.promise);
+
+  const [ann, silent] = [newTab(here), newTab(here)];
+
+  ann.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  await settle();
+  here.clock.pass(silenceMs);
+  await becomes(silent.connection, "closed");
+  expect(ann.connection()).toBe("open");
+  opened.resolve();
+  await becomes(() => ann.heard.length, 1);
 });
 
 test("the newest connection of a client counts, and the older one is closed", async () => {

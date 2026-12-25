@@ -4,9 +4,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { join } from "node:path";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
+import { checkSnapshot } from "@sanguine.build/checker";
+import { openThread } from "@sanguine.build/checker/thread";
 import { openCore } from "@sanguine.build/core";
+import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { maxBytes } from "@sanguine.build/proto/v1";
-import { type Clock, openRooms } from "@sanguine.build/room";
+import { type Clock, openRooms, type SnapshotHost } from "@sanguine.build/room";
 import pg from "pg";
 import { instance, parse } from "valibot";
 import { WebSocketServer } from "ws";
@@ -17,6 +20,7 @@ import { agentPauseMs, agentWaitMs, poolTimes } from "./budget.ts";
 import { bundlePages } from "./bundle.ts";
 import { openPostgresStorage } from "./postgres.ts";
 import { openStorage } from "./storage.ts";
+import { watchFile, watchStorage } from "./watch.ts";
 
 const host = "127.0.0.1";
 const board = "board";
@@ -45,9 +49,11 @@ if (connectionString === "") {
   throw new Error("SANGUINE_POSTGRES is empty. Give it the address of a database, or unset it");
 }
 
-const storage =
+const folder = setting("SANGUINE_STORAGE");
+
+const opened =
   connectionString === undefined
-    ? openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId)
+    ? openStorage(join(folder, "lab.db"), newId)
     : await openPostgresStorage(
         new pg.Pool({ connectionString, ...poolTimes }),
         newId,
@@ -56,6 +62,7 @@ const storage =
         },
       );
 
+const storage = watchStorage(join(folder, watchFile), opened);
 const core = await readFile(join(import.meta.dirname, "../blood/dist/core.wasm"));
 const module = await WebAssembly.compile(core);
 const files = await bundlePages();
@@ -66,10 +73,20 @@ const clock: Clock = {
   sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
 };
 
+const snapshots: SnapshotHost = {
+  journal: storage.journal,
+  check: (from, name, stopped) =>
+    checkSnapshot({
+      ...{ journal: storage.journal, place: from, name, stopped, sleep: clock.sleep },
+      openCore: () => openThread(module),
+    }),
+};
+
 const rooms = openRooms({
   ...{ journal: storage.journal, clients: storage.clients, newId, nextTurn },
   newMark: () => new Uint8Array(randomBytes(8)),
   openCore: () => openCore(module),
+  ...(process.env["SANGUINE_SNAPSHOTS"] !== "off" && { snapshots }),
   clock,
   report: (problem) => {
     console.error(problem);
@@ -153,6 +170,12 @@ server.on("upgrade", (request, socket, head) => {
 
     connection.binaryType = "arraybuffer";
     connection.on("message", (message, isBinary) => {
+      if (!isBinary && String(message) === quietQuestion) {
+        connection.send(quietAnswer);
+
+        return;
+      }
+
       if (!isBinary) {
         connection.close();
 
