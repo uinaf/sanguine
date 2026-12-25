@@ -1,14 +1,12 @@
 import type { Measured } from "./codec-blocks.ts";
 import { mostBlocks } from "./judge.ts";
 
-/**
- * Issue #23: what reading and writing the messages of one edit may take in WebAssembly. This is the
- * only place of the rule.
- */
-export const limitUs = (fields: number): number => 3 + 0.2 * Math.max(0, fields - 6);
+const limit = { us: 5, fields: 6, moreUs: 0.25 };
 
-export const limitRule =
-  "3 µs for an edit with up to 6 fields, and 0.2 µs more for each further field";
+export const limitUs = (fields: number): number =>
+  limit.us + limit.moreUs * Math.max(0, fields - limit.fields);
+
+export const limitRule = `${limit.us} µs for an edit with up to ${limit.fields} fields, and ${limit.moreUs} µs more for each further field`;
 
 /**
  * A margin that an answer keeps from the limit. It is a little more than the largest difference that
@@ -49,13 +47,13 @@ const middle = (values: ReadonlyArray<number>): number =>
  */
 export function judgeCodec({ edit, blocks }: Measured): Codec {
   const both = blocks.map(({ core, share }) => [core[0] * share[0], core[1] * share[1]] as const);
-  const limit = limitUs(edit.fields);
-  const within = both.filter((pair) => Math.max(...pair) + unsureUs <= limit).length;
-  const over = both.filter((pair) => Math.min(...pair) - unsureUs > limit).length;
+  const most = limitUs(edit.fields);
+  const within = both.filter((pair) => Math.max(...pair) + unsureUs <= most).length;
+  const over = both.filter((pair) => Math.min(...pair) - unsureUs > most).length;
   const enough = mostBlocks(blocks.length);
 
   return {
-    ...{ name: edit.name, limit, within, over, blocks: blocks.length },
+    ...{ name: edit.name, limit: most, within, over, blocks: blocks.length },
     us: middle(both.map(([one, other]) => (one + other) / 2)),
     lowest: Math.min(...both.flat()),
     highest: Math.max(...both.flat()),

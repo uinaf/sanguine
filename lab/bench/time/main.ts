@@ -1,14 +1,10 @@
-import { rmSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseArgs } from "node:util";
 
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
-import { stopEverything } from "../../guard/run.ts";
 import { type Attempt, keepAttempt } from "./attempts.ts";
-import { type Block, judge, usualBlocks } from "./judge.ts";
+import { blocksUsage, readCommand, workInFolder } from "./command.ts";
+import { type Block, judge } from "./judge.ts";
 import type { Steps } from "./reading.ts";
 import { machineKind, writeReport } from "./report.ts";
 import {
@@ -25,7 +21,7 @@ import {
 const usage = `use: node lab/bench/time/main.ts OLD [NEW] [--plant PATCH] [--blocks NUMBER]
   OLD, NEW   revisions. NEW is HEAD when it is missing
   --plant    changes the new build, to see that the bench finds it
-  --blocks   an even number, ${usualBlocks} or more. More blocks can answer what ${usualBlocks} cannot`;
+  ${blocksUsage}`;
 
 class WrongCanvas extends Error {
   override readonly name = "WrongCanvas";
@@ -86,33 +82,17 @@ async function measure({
   return measured;
 }
 
-function readBlocks(given: string | undefined): number {
-  const blocks = given === undefined ? usualBlocks : Number(given);
-
-  if (!Number.isSafeInteger(blocks) || blocks < usualBlocks || blocks % 2 !== 0) {
-    throw new CouldNotRun(usage);
-  }
-
-  return blocks;
-}
-
 await runMain(async () => {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: { plant: { type: "string" }, blocks: { type: "string" } },
-  });
-
-  const [oldName, newName = "HEAD", ...rest] = positionals;
+  const { revisions, blocks, ...command } = readCommand(usage);
+  const [oldName, newName = "HEAD", ...rest] = revisions;
 
   if (oldName === undefined || rest.length > 0) {
     throw new CouldNotRun(usage);
   }
 
-  const blocks = readBlocks(values.blocks);
-
   await requireReady();
 
-  const plant = values.plant === undefined ? undefined : await readPlant(resolve(values.plant));
+  const plant = command.plant === undefined ? undefined : await readPlant(resolve(command.plant));
   const bench = await findRevision("HEAD");
   const steps = await readExpectedSteps(bench);
 
@@ -121,17 +101,7 @@ await runMain(async () => {
     ...(plant === undefined ? null : { plant: plant.digest }),
   };
 
-  const parent = await mkdtemp(join(tmpdir(), "sanguine-time-"));
-
-  const stop = () => {
-    stopEverything();
-    rmSync(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    process.exit(exit.couldNotRun);
-  };
-
-  process.once("SIGINT", stop).once("SIGTERM", stop);
-
-  try {
+  return workInFolder("sanguine-time", async (parent) => {
     const folders = { parent, benchFolder: await takeBench(bench, parent) };
 
     const old = await makeSide(
@@ -180,7 +150,5 @@ await runMain(async () => {
 
       throw error;
     }
-  } finally {
-    await rm(parent, { recursive: true, force: true });
-  }
+  });
 });
