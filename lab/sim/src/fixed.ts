@@ -292,6 +292,19 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "after the minute, a room decides no edit before an older one that it dropped",
+    rule: "E6, R3",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Ann", 1, "trap", 1),
+        { do: "close", at: 5000, tab: 1, lasts: 100, crashes: false, forGood: false },
+        edit(57_000, "Ann", 2, "create", 2),
+        edit(63_000, "Ann", 3, "move", 2),
+      ]),
+      lasts: 64_000,
+    },
+  },
+  {
     name: "a device that goes back twice does not call a stored edit refused",
     rule: "E4",
     story: calm(1, 1, [

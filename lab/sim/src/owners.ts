@@ -94,6 +94,7 @@ export function watchOwners(
   const lineOf = new Map<string, string>();
   const reachOf = new Map<string, number>();
   const arrivals = new Map<string, string>();
+  const answered = new Set<string>();
   const digestsOf = new Map<string, Set<string>>();
   const triesOf = new Map<string, Open>();
   const trapped = new Set<string>();
@@ -281,6 +282,26 @@ export function watchOwners(
     }
   }
 
+  function isPassedOver(line: string, tab: number, edit: Edit, reason: string): boolean {
+    let now = canvases.at(-1) ?? empty;
+    let isAny = false;
+
+    for (let number = 1; number < (edit.number ?? 0); number += 1) {
+      const key = `${line} ${number}`;
+      const older = people.editAt(tab, edit.client, number);
+      const isOpen = arrivals.has(key) && !answered.has(key);
+
+      if (isOpen && older !== undefined && placeOf(older) === undefined) {
+        const decision = decide(now, older.author, older.changes);
+
+        now = decision.ok ? decision.canvas : now;
+        isAny = true;
+      }
+    }
+
+    return isAny && !breaks(now, edit, reason);
+  }
+
   function refuse({ tab, line, server }: Mail, edit: Edit, value: number): void {
     const [reason = String(value)] =
       Object.entries(RefusalReason).find(([, known]) => known === value) ?? [];
@@ -295,6 +316,8 @@ export function watchOwners(
       const kind = placeOf(edit) === undefined ? "refused a good edit" : "refused but stored";
 
       failRefusal(kind, tab, edit, reason, lie);
+    } else if (canvasReasons.has(reason) && isPassedOver(line, tab, edit, reason)) {
+      failRefusal("refused a good edit", tab, edit, reason, passedOver);
     } else if (
       canvasReasons.has(reason) &&
       !canvases.slice(0, (reachOf.get(line) ?? 0) + 1).some((each) => breaks(each, edit, reason))
@@ -394,6 +417,7 @@ export function watchOwners(
         const edit = people.editAt(tab, clientId, editNumber);
         const digest = arrivals.get(`${line} ${editNumber}`);
 
+        answered.add(`${line} ${editNumber}`);
         expect(
           clientId === client && digest !== undefined,
           `${server} answers number ${editNumber} on ${line}, and nobody sent it there (E3)`,

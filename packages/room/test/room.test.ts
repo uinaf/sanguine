@@ -444,6 +444,33 @@ test("for a minute after a trap, only the new edits of its sender get no answer"
   expect(here.problems, "the times that the room stopped").toHaveLength(1);
 });
 
+test("a client that never sends a dropped edit again is heard on its next connection", async () => {
+  let isPoison = true;
+  const here = worldWithTraps((kind) => isPoison && kind.case === "decide");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  isPoison = false;
+
+  const again = await joined(here, "A");
+
+  again.edit(edit("A2/x", "ann", [create("later")]));
+  here.clock.pass(60_000);
+  await becomes(here.clock.sleeping, []);
+  again.edit(edit("A3/x", "ann", [create("other")]));
+  again.say({ case: "ping", value: {} });
+  await hears(again, "pong");
+  expect(here.batches, "what the room decided on that connection").toEqual([]);
+  again.leaves();
+
+  const next = await joined(here, "A");
+
+  next.edit(edit("A3/x", "ann", [create("other")]));
+  await hears(next, "A3 saved");
+  expect(next.savedAt).toEqual(["A3 at 1"]);
+});
+
 test("the minute after a trap ends with the server", async () => {
   const here = worldWithTraps((kind) => kind.case === "decide");
   const ann = await joined(here, "A");
