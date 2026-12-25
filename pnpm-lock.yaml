@@ -417,6 +417,9 @@ importers:
 
   packages/artifacts:
     dependencies:
+      '@sanguine.build/journal':
+        specifier: workspace:*
+        version: link:../journal
       valibot:
         specifier: 'catalog:'
         version: 1.6.0(typescript@7.1.2)

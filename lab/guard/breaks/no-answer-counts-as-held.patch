@@ -1,0 +1,20 @@
+Break: The room refuses an edit when the journal does not answer
+Promise: every-edit-ends
+Rule: J8, E5
+Test: packages/room/test/refusals.test.ts > the room asks again until the journal answers, and says refused once
+Expected: assertion 2, [0]: "asks again in 100 ms",
+Got: "A1 refused objectMissing",
+
+--- a/packages/room/src/commit.ts
++++ b/packages/room/src/commit.ts
+@@ -93,8 +93,8 @@ export async function stillOwns(
+   for (let attempt = 1; !stopped.aborted; attempt += 1) {
+     const answer = await answerTo(() => journal.renew(owner), clock, stopped);
+ 
+-    if (answer !== undefined) {
+-      return answer === "held" && !stopped.aborted;
++    if (attempt > 0) {
++      return answer !== "lost" && !stopped.aborted;
+     }
+ 
+     await pauseAfter(attempt, clock, stopped);

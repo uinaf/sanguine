@@ -1,38 +1,47 @@
-import type { Answer, Batch, Journal } from "@sanguine.build/journal";
+import type { Batch, Journal, Owner } from "@sanguine.build/journal";
 
 import { patience } from "./budget.ts";
 import type { Clock } from "./clock.ts";
 
 export type BatchState = "waiting" | "unsure";
 
-/** What a batch came to. `unknown` is not among them, because it never ends a batch. */
-export type Outcome =
-  | { tag: "stored"; head: number }
-  | { tag: "stepped down" }
-  | { tag: "not stored"; reason: "unavailable" | "too_large"; tooLarge: boolean };
+/** What a batch came to. Neither `unknown` nor `unavailable` is here, because they never end one. */
+export type Outcome = { tag: "stored"; head: number } | { tag: "stepped down" | "too large" };
 
-async function ask(journal: Journal, batch: Batch, clock: Clock): Promise<Answer> {
-  const answered = new AbortController();
+async function answerTo<Answer>(
+  call: () => Promise<Answer>,
+  clock: Clock,
+  stopped: AbortSignal,
+): Promise<Answer | undefined> {
+  const over = new AbortController();
 
-  const late = async (): Promise<Answer> => {
-    await clock.sleep(patience.answerMs, answered.signal);
-
-    return { tag: "unknown" };
+  const end = () => {
+    over.abort();
   };
 
+  const late = async (): Promise<undefined> => {
+    await clock.sleep(patience.answerMs, over.signal);
+  };
+
+  stopped.addEventListener("abort", end, { once: true });
+
   try {
-    return await Promise.race([
-      journal.commit(batch).catch((): Answer => ({ tag: "unknown" })),
-      late(),
-    ]);
+    return await Promise.race([call().catch(() => undefined), late()]);
   } finally {
-    answered.abort();
+    stopped.removeEventListener("abort", end);
+    end();
   }
 }
 
+const pauseAfter = (attempt: number, clock: Clock, stopped: AbortSignal): Promise<void> =>
+  clock.sleep(
+    Math.min(patience.betweenMs * 2 ** Math.min(attempt - 1, 16), patience.longestBetweenMs),
+    stopped,
+  );
+
 /**
- * Sends one batch until its end is known. Only an answer to every attempt that says "failed" proves
- * that it is not stored. After one "unknown" it can still land, so only the journal ends it.
+ * Sends one batch until its end is known. After one "unknown" it can still land, so then only
+ * "stored" or a lost claim ends it.
  */
 export async function store(
   journal: Journal,
@@ -42,12 +51,13 @@ export async function store(
   onState: (state: BatchState) => void,
 ): Promise<Outcome> {
   let isUnsure = false;
-  let tooLarge = false;
 
   onState("waiting");
 
   for (let attempt = 1; !stopped.aborted; attempt += 1) {
-    const answer = await ask(journal, batch, clock);
+    const answer = (await answerTo(() => journal.commit(batch), clock, stopped)) ?? {
+      tag: "unknown",
+    };
 
     switch (answer.tag) {
       case "stored":
@@ -60,20 +70,35 @@ export async function store(
         onState("unsure");
         break;
       case "failed":
-        tooLarge ||= answer.reason === "too_large";
-
-        if (!isUnsure && attempt >= patience.attempts) {
-          return { tag: "not stored", reason: answer.reason, tooLarge };
+        if (answer.reason === "too_large") {
+          return { tag: isUnsure ? "stepped down" : "too large" };
         }
 
         break;
     }
 
-    await clock.sleep(
-      Math.min(patience.betweenMs * 2 ** Math.min(attempt - 1, 16), patience.longestBetweenMs),
-      stopped,
-    );
+    await pauseAfter(attempt, clock, stopped);
   }
 
   return { tag: "stepped down" };
+}
+
+/** Asks until the journal says if the claim still holds (J8). After a stop it says no. */
+export async function stillOwns(
+  journal: Journal,
+  owner: Owner,
+  clock: Clock,
+  stopped: AbortSignal,
+): Promise<boolean> {
+  for (let attempt = 1; !stopped.aborted; attempt += 1) {
+    const answer = await answerTo(() => journal.renew(owner), clock, stopped);
+
+    if (answer !== undefined) {
+      return answer === "held" && !stopped.aborted;
+    }
+
+    await pauseAfter(attempt, clock, stopped);
+  }
+
+  return false;
 }
