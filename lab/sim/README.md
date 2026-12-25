@@ -6,7 +6,7 @@ It runs the shipped room loop, client loop and Blood core in one process, and co
 node lab/sim/main.ts                       # 1,000 stories
 node lab/sim/main.ts --from 5000 --stories 100000 --all --counts
 node lab/sim/main.ts --replay <token>      # one story again. --trace prints every event
-node lab/sim/main.ts --real --stories 1000 # real SQLite, a real socket, the device of the lab page
+node lab/sim/main.ts --real --stories 1000 # real SQLite, a real socket, the device of a browser
 node lab/sim/main.ts --help                # every option and exit code
 ```
 
