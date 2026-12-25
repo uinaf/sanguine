@@ -2,8 +2,8 @@ Break: The room makes a copy of a drag for each reader
 Promise: many-readers-cost-little
 Rule: #40
 Test: packages/room/test/readers.test.ts > all readers of one message get the same bytes, encoded once
-Expected: ?
-Got: ?
+Expected: assertion 7, 1
+Got: 2
 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts

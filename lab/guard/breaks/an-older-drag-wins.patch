@@ -2,8 +2,8 @@ Break: The first drag of an object in a round stays, and the newer ones are lost
 Promise: many-readers-cost-little
 Rule: #40
 Test: packages/room/test/readers.test.ts > others see where a drag begins at once, and then only its newest place
-Expected: ?
-Got: ?
+Expected: assertion 4, [0]: "A drags card to 3", "A drags other to 8",
+Got: "A drags card to 2", "A drags other to 7",
 
 diff --git a/packages/room/src/drags.ts b/packages/room/src/drags.ts
 --- a/packages/room/src/drags.ts
