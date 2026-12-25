@@ -7,12 +7,12 @@ Got: "A2 refused objectMissing", "entry 2 is B1",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -195,8 +195,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -256,7 +256,7 @@
        if (value.outcome.case === "saved") {
          decided = Math.max(decided, value.outcome.value.position);
-       } else if (mine.includes(value)) {
--        sendEntries(connection, sent, decided);
--        sent = decided;
-         send(connection, { case: "answer", value });
+       } else if (isMine(index)) {
+-        reader?.answerAfter(decided, value);
++        reader?.answer(value);
        }
      }
+ 

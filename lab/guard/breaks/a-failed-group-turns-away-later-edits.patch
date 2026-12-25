@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -13,6 +13,7 @@
+@@ -14,6 +14,7 @@
    decodeClientMessage,
    type Hello,
    ReconnectReason,
@@ -15,7 +15,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
    type ServerMessageKind,
  } from "@sanguine.build/proto/v1";
  
-@@ -177,6 +178,7 @@
+@@ -187,6 +188,7 @@
  
    let state: RoomState = "serving";
    let isDeciding = false;
@@ -23,7 +23,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
  
    const report = (error: Error) => {
      host.report({ canvas, error });
-@@ -333,6 +335,8 @@
+@@ -344,6 +346,8 @@
        return nothing;
      }
  
@@ -32,16 +32,16 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
      const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
  
      return { released: releasedFrom(dropped), isOwner: false };
-@@ -477,7 +481,11 @@
-       const { clientId, number } = kind.value;
-       const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
+@@ -483,7 +487,11 @@
  
--      const outcome = answerFromLog(traps, kind.value, log);
-+      const outcome =
-+        answerFromLog(traps, kind.value, log) ??
-+        (hasFailed
-+          ? ({ case: "refused", value: { reason: RefusalReason.tooLarge } } as const)
-+          : undefined);
+   function takeEdit(connection: Connection, { edit, oldestOpenEdit, bytes }: Held): void {
+     const { clientId, number } = edit;
+-    const outcome = answerFromLog(traps, edit, log);
++    const outcome =
++      answerFromLog(traps, edit, log) ??
++      (hasFailed
++        ? ({ case: "refused", value: { reason: RefusalReason.tooLarge } } as const)
++        : undefined);
  
-       drags.passedBy(kind.value);
- 
+     if (outcome?.case === "saved") {
+       connection.reader?.expectAnswer();

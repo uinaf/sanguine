@@ -7,16 +7,18 @@ Got: 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -470,11 +470,8 @@
+@@ -485,13 +485,9 @@
+     const { clientId, number } = edit;
+     const outcome = answerFromLog(traps, edit, log);
  
-       drags.passedBy(kind.value);
- 
--      if (outcome?.case === "saved") {
-+      if (outcome !== undefined) {
-         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
--      } else if (outcome !== undefined) {
--        refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
--        void answerAll();
-       } else if (traps.blocked.has(clientId)) {
-         connection.hasDropped = true;
-       } else if (connection.hasDropped) {
+-    if (outcome?.case === "saved") {
++    if (outcome !== undefined) {
+       connection.reader?.expectAnswer();
+       connection.reader?.answer({ clientId, editNumber: number, outcome });
+-    } else if (outcome !== undefined) {
+-      connection.reader?.expectAnswer();
+-      refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
+-      void answerAll();
+     } else if (traps.blocked.has(clientId)) {
+       connection.hasDropped = true;
+     } else if (connection.hasDropped) {

@@ -5,14 +5,13 @@ Test: packages/room/test/readers.test.ts > small drags and their ends share one 
 Expected: assertion 67, 54
 Got: 62
 
-diff --git a/packages/room/src/drags.ts b/packages/room/src/drags.ts
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
 @@ -24,7 +24,7 @@
  
  const isEnd = ({ drag }: PeerDrag): boolean => drag.fields.length === 0;
  
--const costOf = ({ length }: Uint8Array): number => Math.max(length, dragLeastBytes);
+-const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
 +const costOf = ({ length }: Uint8Array): number => Math.max(length, 1);
  
  /**

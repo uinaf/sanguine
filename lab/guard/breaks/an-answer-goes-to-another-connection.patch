@@ -7,12 +7,12 @@ Got: "A1 saved",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -187,7 +187,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-     group: ReadonlyArray<Submission>,
-     before: number,
-   ): void {
--    const mine = answers.filter((_, index) => group[index]?.from === connection);
-+    const mine = answers.filter(({ clientId }) => clientId === connection.client);
-     let sent = before;
-     let decided = before;
+@@ -280,7 +280,7 @@
  
+     for (const connection of connections) {
+       if (connection.state === "live") {
+-        tell(connection, answers, (index) => group[index]?.from === connection, before);
++        tell(connection, answers, (index) => answers[index]?.clientId === connection.client, before);
+       }
+     }
+   }

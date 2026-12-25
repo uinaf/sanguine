@@ -7,12 +7,12 @@ Got: welcome ann as A at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -415,7 +415,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
- 
-       if (outcome?.case === "saved") {
-         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
--      } else if (outcome !== undefined) {
-+      } else if (outcome !== undefined && !traps.blocked.has(clientId)) {
-         refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
-         void answerAll();
-       } else if (traps.blocked.has(clientId)) {
+@@ -488,7 +488,7 @@
+     if (outcome?.case === "saved") {
+       connection.reader?.expectAnswer();
+       connection.reader?.answer({ clientId, editNumber: number, outcome });
+-    } else if (outcome !== undefined) {
++    } else if (outcome !== undefined && !traps.blocked.has(clientId)) {
+       connection.reader?.expectAnswer();
+       refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
+       void answerAll();

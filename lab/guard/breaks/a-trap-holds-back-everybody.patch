@@ -7,12 +7,12 @@ Got: welcome bot as B at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -418,7 +418,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       } else if (outcome !== undefined) {
-         refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
-         void answerAll();
--      } else if (traps.blocked.has(clientId)) {
-+      } else if (traps.blocked.size > 0) {
-         connection.hasDropped = true;
-       } else if (connection.hasDropped) {
-         drop(connection);
+@@ -492,7 +492,7 @@
+       connection.reader?.expectAnswer();
+       refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
+       void answerAll();
+-    } else if (traps.blocked.has(clientId)) {
++    } else if (traps.blocked.size > 0) {
+       connection.hasDropped = true;
+     } else if (connection.hasDropped) {
+       drop(connection);

@@ -54,7 +54,10 @@ const roundBytes = dragBytes + 4 * leastMessageBytes;
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
 
-export function openReader(after: number, { pieces, clock, newMark, write, isSilent }: Way): Reader {
+export function openReader(
+  after: number,
+  { pieces, clock, newMark, write, isSilent }: Way,
+): Reader {
   const refused: Array<{ after: number; value: Answer }> = [];
   let marks: ReadonlyArray<Mark> = [];
   let place: Place = { position: after, offset: 0 };

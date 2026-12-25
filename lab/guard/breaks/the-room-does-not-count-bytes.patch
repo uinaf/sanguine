@@ -7,12 +7,12 @@ Got: welcome ann as A at 0, entry 1 is A1, A1 saved, reconnect
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -425,7 +425,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       } else {
-         const isAlone = traps.alone.has(nameOf(kind.value));
+@@ -501,7 +501,7 @@
+       const isAlone = traps.alone.has(nameOf(edit));
  
--        waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
-+        waiting.push({ proposal, bytes: isAlone ? Infinity : 0, from: connection });
-         void answerAll();
-       }
-     } else if (kind.case !== "drag") {
+       connection.reader?.expectAnswer();
+-      waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
++      waiting.push({ proposal, bytes: isAlone ? Infinity : 0, from: connection });
+       void answerAll();
+     }
+   }

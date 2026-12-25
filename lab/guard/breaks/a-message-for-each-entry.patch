@@ -5,16 +5,14 @@ Script: lab/bench/main.ts check batch
 Expected: batch, move 1 object, and 8 in the batch after it: messages to the tabs 17
 Got: batch, move 1 object, and 8 in the batch after it: messages to the tabs 45
 
---- a/packages/room/src/room.ts
-+++ b/packages/room/src/room.ts
-@@ -201,7 +201,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       }
+--- a/packages/room/src/sending.ts
++++ b/packages/room/src/sending.ts
+@@ -55,7 +55,7 @@
+   for (let entry: Uint8Array | undefined = first; entry !== undefined;) {
+     size += entry.length;
+ 
+-    if (size > pieceBytes) {
++    if (size > first.length) {
+       break;
      }
  
--    sendEntries(connection, sent, log.length);
-+    for (let position = sent; position < log.length; position += 1) {
-+      sendEntries(connection, position, position + 1);
-+    }
- 
-     for (const value of mine.filter(isSaved)) {
-       send(connection, { case: "answer", value });

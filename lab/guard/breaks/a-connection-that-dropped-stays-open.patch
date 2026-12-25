@@ -7,14 +7,14 @@ Got: open
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -420,9 +420,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-         void answerAll();
-       } else if (traps.blocked.has(clientId)) {
-         connection.hasDropped = true;
--      } else if (connection.hasDropped) {
--        drop(connection);
--      } else {
-+      } else if (!connection.hasDropped) {
-         const isAlone = traps.alone.has(nameOf(kind.value));
+@@ -494,9 +494,7 @@
+       void answerAll();
+     } else if (traps.blocked.has(clientId)) {
+       connection.hasDropped = true;
+-    } else if (connection.hasDropped) {
+-      drop(connection);
+-    } else {
++    } else if (!connection.hasDropped) {
+       const proposal = { author: connection.peer.author, oldestOpenEdit, edit };
+       const isAlone = traps.alone.has(nameOf(edit));
  
-         waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });

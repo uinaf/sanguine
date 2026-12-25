@@ -7,11 +7,11 @@ Got: (nothing)
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -178,6 +178,7 @@
- 
-     connection.state = "offline";
+@@ -201,6 +201,7 @@
+     connection.stopWaiting();
+     connection.held.length = 0;
      connections.delete(connection);
 +    waiting.splice(0, waiting.length, ...waiting.filter(({ from }) => from !== connection));
+     connection.reader?.close();
      connection.peer.close();
    }
- 

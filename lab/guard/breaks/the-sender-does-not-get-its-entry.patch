@@ -7,14 +7,14 @@ Got: saved before its entry: Ann is told that number 1 is saved at 1, and line 1
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -201,7 +201,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -260,7 +260,9 @@
        }
      }
  
--    sendEntries(connection, sent, log.length);
-+    if (mine.length === 0) {
-+      sendEntries(connection, sent, log.length);
+-    reader?.more();
++    if (!answers.some((_, index) => isMine(index))) {
++      reader?.more();
 +    }
  
-     for (const value of mine.filter(isSaved)) {
-       send(connection, { case: "answer", value });
+     for (const [index, value] of answers.entries()) {
+       if (isSaved(value) && isMine(index)) {

@@ -7,14 +7,14 @@ Got: "A2 saved", "A1 refused trapped", "A2 saved",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -418,10 +418,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       } else if (outcome !== undefined) {
-         refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
-         void answerAll();
--      } else if (traps.blocked.has(clientId)) {
--        connection.hasDropped = true;
--      } else if (connection.hasDropped) {
--        drop(connection);
-       } else {
-         const isAlone = traps.alone.has(nameOf(kind.value));
- 
+@@ -492,10 +492,6 @@
+       connection.reader?.expectAnswer();
+       refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
+       void answerAll();
+-    } else if (traps.blocked.has(clientId)) {
+-      connection.hasDropped = true;
+-    } else if (connection.hasDropped) {
+-      drop(connection);
+     } else {
+       const proposal = { author: connection.peer.author, oldestOpenEdit, edit };
+       const isAlone = traps.alone.has(nameOf(edit));
