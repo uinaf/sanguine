@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
-import { newShares, type Shares } from "../src/shares.ts";
+import { usualMemory } from "../src/budget.ts";
+import { memoryOf, newShares, type Shares } from "../src/shares.ts";
 
 const [KiB, MiB] = [1024, 1024 * 1024];
 
@@ -15,14 +16,14 @@ function fill({ take }: Shares, client: string, bytes: number): number {
 }
 
 test("one client gets the shared half and its own place, and no more", () => {
-  const shares = newShares();
+  const shares = newShares(usualMemory);
 
   expect(fill(shares, "bob", MiB) / MiB, "MiB in large edits").toBe(16);
   expect(fill(shares, "bob", KiB) / KiB, "KiB in small edits after them").toBe(32);
 });
 
 test("while others flood the canvas, 512 clients still get 32 KiB each", () => {
-  const shares = newShares();
+  const shares = newShares(usualMemory);
 
   fill(shares, "bob", MiB);
 
@@ -33,11 +34,19 @@ test("while others flood the canvas, 512 clients still get 32 KiB each", () => {
 });
 
 test("what is free again fits again, in the place and in the shared half", () => {
-  const shares = newShares();
+  const shares = newShares(usualMemory);
   const free = [MiB, KiB].map((bytes) => shares.take("bob", bytes));
 
   fill(shares, "bob", MiB);
   fill(shares, "bob", KiB);
   free.forEach((each) => each?.());
   expect([fill(shares, "bob", MiB) / MiB, fill(shares, "bob", KiB) / KiB]).toEqual([1, 1]);
+});
+
+test("numbers with which an edit of 1 MiB never fits are refused", () => {
+  expect(() => memoryOf({ sharedBytes: MiB })).toThrow(RangeError);
+  expect(() => memoryOf({ connections: 0 })).toThrow(RangeError);
+  expect(() => memoryOf({ placeBytes: -1 })).toThrow(RangeError);
+  expect(() => memoryOf({ keptPieceBytes: Number.NaN })).toThrow(RangeError);
+  expect(memoryOf({ connections: 3 })).toEqual({ ...usualMemory, connections: 3 });
 });
