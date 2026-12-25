@@ -144,6 +144,7 @@ const lists = [
       ...module("gen/core"),
       "package.json",
       ...module("src/core"),
+      ...module("src/entries"),
     ],
   },
 ];
@@ -183,6 +184,8 @@ test("the package of the core gives out no codec of its messages", async () => {
     "maxBytes",
     "maxItems",
     "openCore",
+    "savedEditIn",
+    "withWriters",
   ]);
 });
 

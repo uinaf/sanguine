@@ -7,7 +7,7 @@ Got: starts at 4 | 4: 4; 5: 5
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -295,6 +295,10 @@
+@@ -300,6 +300,10 @@
  
        for (const row of list.iterate(canvas, log, after)) {
          const { position, entry } = parse(Row, row);

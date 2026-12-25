@@ -13,6 +13,9 @@ import { isWanted, plantedNames } from "./planted.ts";
 import { isWide, range } from "./seeds.ts";
 
 const slow: ReadonlySet<string> = new Set([
+  "frame: a list of writers for each page",
+  "frame: as many writers as an entry can have",
+  "changes: each page of a long answer out of turn",
   "one client with more settled numbers than a group has edits",
   "as many items as an input can have",
   "as many entries as a load can have",

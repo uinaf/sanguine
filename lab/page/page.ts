@@ -1,6 +1,6 @@
-import type { Item } from "@sanguine.build/client";
+import type { Item, WrittenObject } from "@sanguine.build/client";
 import type { Page, PagePicture } from "@sanguine.build/client/page";
-import type { CanvasObject, Change, Field } from "@sanguine.build/proto/v1";
+import type { Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { openCanvas } from "./connect.ts";
@@ -51,7 +51,7 @@ const textOf = ({ list, objects }: PagePicture): string =>
   textIn(objects.get("card")?.fields ?? []) ??
   "";
 
-const placeOf = (objects: ReadonlyMap<string, CanvasObject>): Place | undefined => {
+const placeOf = (objects: ReadonlyMap<string, WrittenObject>): Place | undefined => {
   const found = objects.get("card");
 
   return found && { x: numberIn(found.fields, "x") ?? 0, y: numberIn(found.fields, "y") ?? 0 };

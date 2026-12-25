@@ -95,7 +95,13 @@ const withWhole = (bytes: Uint8Array, wrongFor: ReadonlyMap<number, number>): Ui
     throw new Error(entry.refusal.reason);
   }
 
-  const changes = entry.value.changes.map((change): StoredChange => {
+  const { kind: edit } = entry.value;
+
+  if (edit.case !== "edit") {
+    throw new Error("an entry without an edit");
+  }
+
+  const changes = edit.value.changes.map((change): StoredChange => {
     if (change.kind.case !== "fieldSet") {
       return change;
     }
@@ -117,7 +123,10 @@ const withWhole = (bytes: Uint8Array, wrongFor: ReadonlyMap<number, number>): Ui
         };
   });
 
-  const encoded = encodeEntry({ ...entry.value, changes });
+  const encoded = encodeEntry({
+    ...entry.value,
+    kind: { case: "edit", value: { ...edit.value, changes } },
+  });
 
   if (encoded.ok) {
     return encoded.bytes;
@@ -273,7 +282,7 @@ test("the first values stay, and other values at the same place are named as suc
     return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
   });
 
-  for (const seed of isWide ? range(1, 200) : [6]) {
+  for (const seed of isWide ? range(1, 200) : [13]) {
     const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found?.first.expected !== 128 || found.first.got !== 129) {
@@ -369,7 +378,7 @@ test("a reading after a left one is checked again", () => {
     answers += 1;
 
     return answers === 3
-      ? write({ kind: { case: "changes", value: { ...kind.value, objects: [] } } })
+      ? write({ kind: { case: "changes", value: { ...kind.value, objects: [], writers: [] } } })
       : bytes;
   });
 

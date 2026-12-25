@@ -1,0 +1,27 @@
+Break: The journal reports its settings before it refuses the database, so a host hears the wrong problem
+Promise: saved-stays-saved
+Rule: J6
+Test: packages/journal/test/postgres.test.ts > a journal says once when the settings alone do not stop an old primary
+Expected: assertion 2, because synchronous_commit is off
+Got: The journal cannot check that a confirmed save outlives a change of the primary. Copies that may take its place: 2. Copies that must confirm a save: 1 (synchronous_standby_names = 'a, b', synchronous_ … sha256:c06079e0ce49c516
+
+--- a/packages/journal/src/postgres.ts
++++ b/packages/journal/src/postgres.ts
+@@ -281,8 +281,6 @@
+   pool.on("error", ignore);
+ 
+   const { confirms, names, copies } = await rowOf(pool, Copies, copiesQuestion);
+-
+-  await rowOf(pool, unknown(), schema);
+ 
+   const risk = riskOfCopies(confirms, names, copies);
+ 
+@@ -290,6 +288,8 @@
+     report(new Error(risk));
+   }
+ 
++  await rowOf(pool, unknown(), schema);
++
+   return withNames(newHistory, (named) => ({
+     claim: (canvas) =>
+       rowOf(pool, Claimed, "SELECT * FROM sanguine.claim($1, $2)", [canvas, named()]),

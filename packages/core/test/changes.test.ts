@@ -25,6 +25,7 @@ import {
   set,
   stored,
   tell,
+  withNames,
 } from "./words.ts";
 
 function pagesAfter(core: Core, after: number): Array<Changes> {
@@ -51,7 +52,7 @@ const changedAfter = (core: Core, after: number) => {
   return {
     number: pages[0]?.number,
     whole: pages[0]?.whole,
-    objects: Object.fromEntries(pages.flatMap(({ objects }) => objects.map(plainFields))),
+    objects: Object.fromEntries(pages.flatMap((page) => withNames(page).map(plainFields))),
     removed: pages.flatMap(({ removedIds }) => removedIds),
   };
 };

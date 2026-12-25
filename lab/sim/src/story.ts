@@ -1,5 +1,6 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
+import type { Author } from "@sanguine.build/proto/v1";
 import {
   array,
   boolean,
@@ -237,8 +238,20 @@ const names = ["Ann", "Bo", "Cem", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy"];
 
 export const nameOf = (tab: number): string => names[tab - 1] ?? `tab ${tab}`;
 
-export const authorOf = ({ authors }: Pick<Story, "authors">, tab: number): string =>
-  nameOf(authors?.[tab - 1] ?? tab);
+const ownerOf = ({ authors }: Pick<Story, "authors">, tab: number): number =>
+  authors?.[tab - 1] ?? tab;
+
+const agents: Readonly<Record<string, Author>> = {
+  Bo: { id: "Bo", agent: { run: 1, personId: "Ann" } },
+  Cem: { id: "Bo", agent: { run: 2, personId: "Ann" } },
+  Dee: { id: "Bo", agent: { run: 2, personId: "Eli" } },
+};
+
+export function authorOf(story: Pick<Story, "authors">, tab: number): Author {
+  const id = nameOf(ownerOf(story, tab));
+
+  return agents[id] ?? { id };
+}
 
 const whenKilled: Record<(typeof moments)[number], string> = {
   now: "",
@@ -325,7 +338,7 @@ export const tell = (story: Story): string => {
     ...authors.flatMap((author, index) =>
       author === index + 1
         ? []
-        : [`  ${nameOf(index + 1)} is another device of ${authorOf(story, index + 1)}`],
+        : [`  ${nameOf(index + 1)} is another device of ${nameOf(ownerOf(story, index + 1))}`],
     ),
     ...steps.map((step) => `  ${(step.at / 1000).toFixed(3)} s  ${inWords(step)}`),
     `  ${(lasts / 1000).toFixed(3)} s  the bad day is over${servers > 1 ? `, and everyone goes to server ${last}` : ""}`,

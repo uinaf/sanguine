@@ -1,4 +1,6 @@
 export type Clock = {
+  /** Milliseconds since 1970 in UTC. It may jump. */
+  readonly now: () => number;
   /** Ends early when `stopped` does. */
   readonly sleep: (ms: number, stopped: AbortSignal) => Promise<void>;
 };
@@ -8,6 +10,7 @@ export type Clock = {
  * nothing once the sleep is over.
  */
 export const withOwnSignals = (clock: Clock): Clock => ({
+  now: () => clock.now(),
   sleep: async (ms, stopped) => {
     if (stopped.aborted) {
       return;

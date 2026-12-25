@@ -15,15 +15,25 @@ Got: "edit": "not in the file",
  import {
    array,
    type InferOutput,
-@@ -232,7 +232,12 @@
+@@ -233,7 +233,22 @@ export function openSqliteJournal(
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {
 -        insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
 +        const read = decodeEntry(entry);
-+        const isMove = read.ok && read.value.changes.every(({ kind }) => kind.case === "fieldSet");
-+        const other = isMove ? encodeEntry({ ...read.value, digest: new Uint8Array(32) }) : read;
-+        const bytes = "bytes" in other ? other.bytes : entry;
++        const saved = read.ok && read.value.kind.case === "edit" ? read.value : undefined;
++        const edit = saved?.kind.case === "edit" ? saved.kind.value : undefined;
++        const isMove = edit?.changes.every(({ kind }) => kind.case === "fieldSet") === true;
++
++        const other =
++          saved && edit && isMove
++            ? encodeEntry({
++                ...saved,
++                kind: { case: "edit", value: { ...edit, digest: new Uint8Array(32) } },
++              })
++            : undefined;
++
++        const bytes = other?.ok === true ? other.bytes : entry;
 +
 +        insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, bytes);
        }

@@ -7,15 +7,15 @@ Got: 12
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -159,6 +159,7 @@
-   const owner = { canvas, history: claim.history, fence: claim.fence };
+@@ -170,6 +170,7 @@
    const clock = withOwnSignals(host.clock);
+   const nextTime = newTimes(clock.now, log);
    const connections = new Set<Connection>();
 +  const gone: Array<Connection> = [];
    const waiting: Array<Submission> = [];
    const refusals: Array<{ to: Connection; value: Answer }> = [];
    const stopped = new AbortController();
-@@ -178,6 +179,7 @@
+@@ -189,6 +190,7 @@
  
      connection.state = "offline";
      connections.delete(connection);

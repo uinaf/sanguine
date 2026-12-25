@@ -7,12 +7,12 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -19,7 +19,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
-             match set.replaced_writer {
-                 .Some(writer) => {
-                     let .Some(before) = replaced.writer else { fail BadEntry {} }
--                    fits(before == writer.id)?
-+                    let _ = before == writer.id
-                 }
-                 .None => fits(replaced.writer is .None)?
+@@ -20,7 +20,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+                 .Some(writer) => writers.place_of(writer)
+                 .None => 0
              }
+-            fits(place == set.replaced_writer)?
++            fits((place == 0) == (set.replaced_writer == 0))?
+         }
+         .Deleted(delete) => {
+             let object = d.delete(base.document, top.document, delete.object.id)?

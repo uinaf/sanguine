@@ -1,0 +1,17 @@
+import { afterAll, beforeAll } from "vite-plus/test";
+
+import "../../core/test/whole.ts";
+import { tools } from "../../../tools/toolchain.ts";
+import { type Cluster, startCluster } from "./cluster.ts";
+import { postgresIn } from "./postgres-store.ts";
+import { testJournal } from "./suite.ts";
+
+let cluster: Cluster;
+
+beforeAll(async () => {
+  cluster = await startCluster(tools.oldestPostgres);
+});
+
+afterAll(() => cluster.stop());
+
+testJournal(postgresIn(() => cluster));

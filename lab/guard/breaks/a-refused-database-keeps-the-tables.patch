@@ -1,0 +1,16 @@
+Break: A Postgres that the journal refuses keeps the tables of the journal
+Promise: saved-stays-saved
+Rule: J6
+Test: packages/journal/test/postgres.test.ts > a database that is refused stays as it was
+Expected: assertion 2, [0]: "found": null,
+Got: "found": "sanguine",
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -213,5 +213,6 @@
+     AND e.made_at = asked.made_at AND e.random = asked.random;
+ END $$;
+ 
++COMMIT;
+ SELECT sanguine.require_safe();
+ `;

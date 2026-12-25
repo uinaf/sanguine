@@ -1,7 +1,9 @@
-import { damages, lateDamages, strangeField } from "./damage.ts";
+import { damages, frameDamages, lateDamages, strangeField } from "./damage.ts";
+import type { Damage } from "./damage.ts";
 import { lastNumber, valueLimit } from "./messages.ts";
 import type { Change, Field, Proposal } from "./messages.ts";
-import { badTurns } from "./run.ts";
+import { isBadFrame } from "./raw.ts";
+import { badTurns, strangeInputs } from "./run.ts";
 import type { InputOp, Op, StrangeInput, Target } from "./run.ts";
 import { nothing, valueOf } from "./values.ts";
 
@@ -44,20 +46,30 @@ const preview = (proposals: ReadonlyArray<Proposal>): InputOp => ({ tag: "previe
 
 const kept: ReadonlyArray<Op> = [stored, { tag: "restart", landed: false, chunk: 0 }];
 
+const byText = (number: number, changes: ReadonlyArray<Change>): Proposal => ({
+  ...proposal(number, changes, text),
+  author: { id: text, agent: { run: 1, personId: text } },
+});
+
+const ask: Op = { tag: "changes", after: "own", isLost: false };
+
 const texts: ReadonlyArray<Op> = [
-  preview([proposal(1, [create(text, text, [textField(text, text)])], text)]),
-  decide([proposal(1, [create(text, text, [textField(text, text)])], text)]),
+  ask,
+  preview([byText(1, [create(text, text, [textField(text, text)])])]),
+  ask,
+  decide([byText(1, [create(text, text, [textField(text, text)])])]),
   ...kept,
   preview([
-    proposal(1, [create("new", "t", [])], text),
-    proposal(2, [set(text, textField(text, other)), set(text, textField(other, text))], text),
+    byText(1, [create("new", "t", [])]),
+    byText(2, [set(text, textField(text, other)), set(text, textField(other, text))]),
   ]),
-  decide([proposal(2, [set(text, textField(text, other))], text)]),
+  ask,
+  decide([byText(2, [set(text, textField(text, other))])]),
   ...kept,
-  decide([proposal(3, [set(text, textField(text, text))], text)]),
+  decide([byText(3, [set(text, textField(text, text))])]),
   ...kept,
-  preview([proposal(4, [remove(text)], text)]),
-  decide([proposal(4, [remove(text)], text)]),
+  preview([byText(4, [remove(text)])]),
+  decide([byText(4, [remove(text)])]),
   ...kept,
 ];
 
@@ -92,6 +104,14 @@ const unknownParts: ReadonlyArray<Op> = [
   decide([proposal(1, [create("o", "t", [textField("a", "v")])])]),
   stored,
   ...strangeProposals().flatMap((one) => [preview([one]), decide([one])]),
+];
+
+const isSmall = (what: StrangeInput): boolean => what.startsWith("unknown_in") || isBadFrame(what);
+
+const strangeParts: ReadonlyArray<Op> = [
+  decide([proposal(1, [create("o", "t", [])])]),
+  ...strangeInputs.filter(isSmall).map((what): Op => ({ tag: "strange", what })),
+  stored,
 ];
 
 const twoFields = [textField("a", "v"), one];
@@ -213,12 +233,15 @@ const longValues: ReadonlyArray<Op> = [
   ...kept,
 ];
 
+const isOfFrame = (kind: Damage): boolean => frameDamages.some((name) => name === kind);
+
 export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "a text that other rules would change, in every place": texts,
   "an unknown part in each place of an edit": unknownParts,
+  "an unknown part and a wrong author or time in an input": strangeParts,
   "each damage of an entry, loaded into a new core": [
     ...damages
-      .filter((kind) => kind !== "none" && kind !== "created_deleted_id")
+      .filter((kind) => kind !== "none" && kind !== "created_deleted_id" && !isOfFrame(kind))
       .map((damage, at) => load({ proposals: toDamage(at + 1), damage })),
     load({}),
   ],

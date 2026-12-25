@@ -107,9 +107,13 @@ export const smallEdits: ReadonlyArray<NamedEdit> = [
 
 const proposalOf = (edit: Edit): Proposal => ({ author: { id: "a" }, oldestOpenEdit: 1, edit });
 
-export const groupOf = (kind: "decide" | "preview", all: ReadonlyArray<Edit>): CoreInput => ({
-  kind: { case: kind, value: { proposals: all.map(proposalOf) } },
-});
+const inputWith = (kind: "decide" | "preview", proposals: ReadonlyArray<Proposal>): CoreInput =>
+  kind === "decide"
+    ? { kind: { case: kind, value: { proposals, savedAt: 1 } } }
+    : { kind: { case: kind, value: { proposals } } };
+
+export const groupOf = (kind: "decide" | "preview", all: ReadonlyArray<Edit>): CoreInput =>
+  inputWith(kind, all.map(proposalOf));
 
 const LARGEST_INPUT = 33_554_000;
 
@@ -148,14 +152,14 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
   };
 
   const small: Proposal = {
-    author: { id, unknown: newer },
+    author: { id, agent: { run: 1, personId: id, unknown: newer }, unknown: newer },
     oldestOpenEdit: 1,
     edit: { ...editOf(times(kind === "decide" ? 2049 : 1, change), newer), clientId: id },
     unknown: newer,
   };
 
   const long = proposalOf(unluckyTexts);
-  const smallSize = sizeOf(small.edit) + 64;
+  const smallSize = sizeOf(small.edit) + 128;
   const longSize = sizeOf(long.edit) + 64;
   const items = 1 + itemsInEdit(small.edit);
   let count = Math.floor(coreItems.coreInput / items);
@@ -166,9 +170,7 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
     rest = Math.floor((LARGEST_INPUT - count * smallSize) / longSize);
   }
 
-  return {
-    kind: { case: kind, value: { proposals: [...times(rest, long), ...times(count, small)] } },
-  };
+  return inputWith(kind, [...times(rest, long), ...times(count, small)]);
 };
 
 /** As many copies of the edit as one input can hold. */
