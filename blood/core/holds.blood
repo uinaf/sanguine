@@ -1,0 +1,26 @@
+/// What people hold at the moment of a group. The host says it, and the core never remembers it.
+namespace core.holds
+
+/// Whether this id is on the list. The host sorts it by the bytes of the ids.
+pub fn has(held: Vec<str>, id: str) -> bool {
+    let low: u64 = 0
+    let high = held.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        match held[middle].cmp(id) {
+            .Equal => return true
+            .Less => { low = middle + 1 }
+            .Greater => { high = middle }
+        }
+    }
+    false
+}
+
+test "an id is found at each place of the list, and no other one is" {
+    let none: Vec<str> = []
+    assert !has(none, "a")
+    let held: Vec<str> = ["b", "bb", "d", "Ж"]
+    for id in held { assert has(held, id) }
+    let others: Vec<str> = ["", "a", "ba", "bbb", "c", "e", "ж"]
+    for id in others { assert !has(held, id) }
+}

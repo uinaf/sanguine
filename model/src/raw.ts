@@ -33,7 +33,8 @@ const time = (field: number, name: BadTime): Uint8Array =>
 const decide = (
   proposals: Uint8Array,
   savedAt: Uint8Array = Uint8Array.from([16, 1]),
-): Uint8Array => part(2, join(proposals, savedAt));
+  heldIds: Uint8Array = new Uint8Array(),
+): Uint8Array => part(2, join(proposals, savedAt, heldIds));
 
 const badTimes = {
   time_missing: [],
@@ -149,6 +150,8 @@ const above = {
   too_many_changes: () => decide(proposalOf(times(maxCount.changes + 1, set))),
   too_many_fields: () => decide(proposalOf(createWith(maxCount.fields + 1))),
   too_many_items: () => decide(proposalOf(itemsOf(maxItems.edit + 1))),
+  too_many_held_ids: () =>
+    decide(proposalOf(set), undefined, times(maxCount.heldIds + 1, text(3, "o"))),
   too_many_items_together: () => {
     const whole = maxItems.edit + 1;
     const edits = Math.floor(maxItems.coreInput / whole);

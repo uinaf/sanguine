@@ -178,14 +178,14 @@ priv fn ids_of(base: core.state.State, top: core.state.Layer, number: u64) -> Ve
 }
 
 /// The sizes after an undo. The entry grows, and an object can grow above its limit.
-priv fn sizes_after(object: core.document.Object, before: core.document.Object, number: u64) -> (u64, u64) {
+priv fn sizes_after(object: core.document.Object, before: core.document.Object, number: u64, is_held: bool) -> (u64, u64) {
     let size = object.size
     let line: u64 = 0
     for field in before.fields {
         let (found, at) = object.find(field.name)
         if !found { continue }
         line += PART_BASE + field.name.len()
-        if object.writer_at(at).run != number { continue }
+        if is_held || object.writer_at(at).run != number { continue }
         let old = object.fields[at].value.size()
         let new = field.value.size()
         line += old + new
@@ -195,8 +195,9 @@ priv fn sizes_after(object: core.document.Object, before: core.document.Object, 
     (size, line)
 }
 
-/// Gives the fields back that still have this run as their writer. The undo is at `position`.
-priv fn put_back(mut object: core.document.Object, before: core.document.Object, number: u64, position: u64, mut writers: core.writers.Listing) -> schema.v1.UndoneObject {
+/// Gives the fields back that still have this run as their writer, unless somebody holds the object. The
+/// undo is at `position`.
+priv fn put_back(mut object: core.document.Object, before: core.document.Object, number: u64, is_held: bool, position: u64, mut writers: core.writers.Listing) -> schema.v1.UndoneObject {
     let back: Vec<schema.v1.FieldBack> = []
     let kept: Vec<schema.v1.Kept> = []
     let stays: Vec<u64> = []
@@ -204,7 +205,7 @@ priv fn put_back(mut object: core.document.Object, before: core.document.Object,
         let field = before.fields[index]
         let (found, at) = object.find(field.name)
         if !found { continue }
-        if object.writer_at(at).run != number {
+        if is_held || object.writer_at(at).run != number {
             stays.push(index)
             continue
         }
@@ -223,20 +224,21 @@ priv fn put_back(mut object: core.document.Object, before: core.document.Object,
     for index in stays {
         let name = before.fields[index].name.clone()
         let (_, at) = object.find(name)
-        let writer = writers.place_of(object.writer_at(at))
-        kept.push(schema.v1.Kept { field: move name, reason: .Changed, writer })
+        let writer = object.writer_at(at)
+        let reason: schema.v1.KeptReason = if writer.run == number { .Held } else { .Changed }
+        kept.push(schema.v1.Kept { field: move name, reason, writer: writers.place_of(writer) })
     }
     schema.v1.UndoneObject { object_id: object.id.clone(), back: move back, kept_parts: move kept }
 }
 
 /// Whether everything that only this run changed can go back. Changes nothing.
-priv fn measure(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, number: u64, ids: Vec<str>) fails { core.document.Refusal } {
+priv fn measure(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, held: Vec<str>, number: u64, ids: Vec<str>) fails { core.document.Refusal } {
     for id in ids {
         d.size += LINE_BASE + id.len()
         if core.document.is_deleted(base.document, top.document, id) { continue }
         let object = d.take(base.document, mut top.document, id)?
         let before = before_of(base, top, number, id)
-        let (size, parts) = sizes_after(object, before, number)
+        let (size, parts) = sizes_after(object, before, number, core.holds.has(held, id))
         d.leave(mut top.document, move object)
         if !core.document.is_within(size) { fail core.document.Refusal { reason: .ObjectTooLarge } }
         d.size += parts
@@ -244,10 +246,10 @@ priv fn measure(mut d: core.document.Draft, base: core.state.State, mut top: cor
     if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
 }
 
-/// Puts everything back that only this run changed, and says what the log stores about it.
-pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, number: u64, mut writers: core.writers.Listing) -> Vec<schema.v1.UndoneObject> fails { core.document.Refusal } {
+/// Puts everything back that only this run changed and nobody holds, and says what the log stores about it.
+pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, held: Vec<str>, number: u64, mut writers: core.writers.Listing) -> Vec<schema.v1.UndoneObject> fails { core.document.Refusal } {
     let ids = ids_of(base, top, number)
-    measure(mut d, base, mut top, number, ids)?
+    measure(mut d, base, mut top, held, number, ids)?
     let lines: Vec<schema.v1.UndoneObject> = []
     for id in ids {
         if core.document.is_deleted(base.document, top.document, id) {
@@ -258,7 +260,7 @@ pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.st
         }
         let object = d.take(base.document, mut top.document, id)?
         let before = before_of(base, top, number, id)
-        let line = put_back(mut object, before, number, d.position, mut writers)
+        let line = put_back(mut object, before, number, core.holds.has(held, id), d.position, mut writers)
         if line.back.len() > 0 { top.document.objects.insert(id.clone(), move object) } else { d.leave(mut top.document, move object) }
         lines.push(move line)
     }

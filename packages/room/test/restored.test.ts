@@ -165,6 +165,36 @@ test("a run from between two restores is over", async () => {
   await hears(again, "D1 refused runEnded");
 });
 
+const inNewRun = (name: string) => seenUpTo(1, edit(name, "bot 2/ann", [set("card", "x", 2)]));
+
+test("an agent's edit counts only in the present history, whatever it has seen", async () => {
+  const here = openWorld();
+  const first = await joined(here, "O", { author: "owner" });
+
+  first.edit(edit("O1/x", "owner", [create("card", { x: 1 })]));
+  await hears(first, "O1 saved");
+  restore(here, 1);
+
+  const before = await joined(here, "O", { author: "owner" });
+
+  before.edit(edit("O2/x", "owner", [create("note")]));
+  await hears(before, "reconnect");
+
+  const bot = await joined(here, "B", { author: "bot for ann" });
+
+  bot.edit(asks("B1/x", "bot for ann", startRun("new")));
+  await hears(bot, "B1 saved");
+
+  bot.edit(from("history", inNewRun("B2/x")));
+  await hears(bot, "B2 refused runEnded");
+  bot.edit(from("nobody knows it", inNewRun("B3/x")));
+  await hears(bot, "B3 refused runEnded");
+  bot.edit(from("", inNewRun("B4/x")));
+  await hears(bot, "B4 refused runEnded");
+  bot.edit(from("restored", inNewRun("B5/x")));
+  await hears(bot, "B5 saved");
+});
+
 test("nothing from a lost run reaches the new run with its number", async () => {
   const { bot, ann } = await restored(1);
   const late = [create("late")];

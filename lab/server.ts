@@ -7,6 +7,7 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 import { checkSnapshot } from "@sanguine.build/checker";
 import { openThread } from "@sanguine.build/checker/thread";
 import { openCore } from "@sanguine.build/core";
+import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { type Clock, keepWithTimer, openRooms, type SnapshotHost } from "@sanguine.build/room";
 import pg from "pg";
@@ -19,6 +20,7 @@ import { agentPauseMs, agentWaitMs, poolTimes } from "./budget.ts";
 import { bundlePages } from "./bundle.ts";
 import { openPostgresStorage } from "./postgres.ts";
 import { openStorage } from "./storage.ts";
+import { watchFile, watchStorage } from "./watch.ts";
 
 const host = "127.0.0.1";
 const board = "board";
@@ -47,9 +49,11 @@ if (connectionString === "") {
   throw new Error("SANGUINE_POSTGRES is empty. Give it the address of a database, or unset it");
 }
 
-const storage =
+const folder = setting("SANGUINE_STORAGE");
+
+const opened =
   connectionString === undefined
-    ? openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId)
+    ? openStorage(join(folder, "lab.db"), newId)
     : await openPostgresStorage(
         new pg.Pool({ connectionString, ...poolTimes }),
         newId,
@@ -58,6 +62,7 @@ const storage =
         },
       );
 
+const storage = watchStorage(join(folder, watchFile), opened);
 const core = await readFile(join(import.meta.dirname, "../blood/dist/core.wasm"));
 const module = await WebAssembly.compile(core);
 const files = await bundlePages();
@@ -171,6 +176,12 @@ server.on("upgrade", (request, socket, head) => {
 
     connection.binaryType = "arraybuffer";
     connection.on("message", (message, isBinary) => {
+      if (!isBinary && String(message) === quietQuestion) {
+        connection.send(quietAnswer);
+
+        return;
+      }
+
       if (!isBinary) {
         connection.close();
 

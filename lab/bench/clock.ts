@@ -85,7 +85,7 @@ export type Side = {
 };
 
 /**
- * Moves all sides from one timer to the next until none waits, or until the limit. No side may go
+ * Moves all sides from one timer to the next until none waits before the limit. No side may go
  * further than the next timer of any of them, because that timer can start or stop work in another.
  * They move one after the other, so what one starts in another can start up to one step early.
  */
@@ -101,7 +101,7 @@ export async function runOut(limitMs: number, sides: ReadonlyArray<Side>): Promi
       }
     }
 
-    if (waits.length === 0) {
+    if (waits.length === 0 || Math.min(...waits) > left) {
       return;
     }
 

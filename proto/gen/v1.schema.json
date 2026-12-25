@@ -1276,8 +1276,13 @@
               "description": "Somebody else deleted the object."
             },
             {
+              "const": 3,
+              "title": "held",
+              "description": "Somebody held the object at that moment. The field stays for good."
+            },
+            {
               "type": "integer",
-              "minimum": 3,
+              "minimum": 4,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -1287,7 +1292,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "Who wrote what stays. 0 for a deleted object."
+          "description": "Who wrote what stays: the run itself for a held object, and 0 for a deleted one."
         },
         "unknown": {
           "type": "string",
@@ -1897,8 +1902,13 @@
               "description": "Somebody else has written a property of the edit after the agent read it. The client reads all objects of the edit again and makes a new edit with a new number."
             },
             {
+              "const": 18,
+              "title": "held",
+              "description": "Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it."
+            },
+            {
               "type": "integer",
-              "minimum": 18,
+              "minimum": 19,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -2160,6 +2170,44 @@
       "required": [],
       "additionalProperties": false
     },
+    "Hold": {
+      "description": "Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet.",
+      "type": "object",
+      "properties": {
+        "grab": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "Each grab has a higher number than the one before it on this connection. The same number again renews the hold on the same objects."
+        },
+        "objectIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 100,
+          "description": "The server grants all or none. Empty when the grab is over. 1 to 64 bytes in UTF-8 in each item."
+        },
+        "over": {
+          "type": "boolean",
+          "description": "It releases everything that this grab holds."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "grab",
+        "objectIds",
+        "over"
+      ],
+      "additionalProperties": false
+    },
     "ClientMessage": {
       "description": "At most 1052672 bytes in the binary form.",
       "type": "object",
@@ -2244,6 +2292,22 @@
                 },
                 "value": {
                   "$ref": "#/$defs/Mark"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "hold"
+                },
+                "value": {
+                  "$ref": "#/$defs/Hold"
                 }
               },
               "required": [
@@ -2461,6 +2525,33 @@
       },
       "required": [
         "reason"
+      ],
+      "additionalProperties": false
+    },
+    "HoldGranted": {
+      "type": "object",
+      "properties": {
+        "grab": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "lifeMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Counted from when the client asked, and not from when this arrives."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "grab",
+        "lifeMs"
       ],
       "additionalProperties": false
     },
@@ -2714,6 +2805,22 @@
                 },
                 "value": {
                   "$ref": "#/$defs/Mark"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "holdGranted"
+                },
+                "value": {
+                  "$ref": "#/$defs/HoldGranted"
                 }
               },
               "required": [

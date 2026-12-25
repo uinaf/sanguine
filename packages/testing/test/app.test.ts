@@ -1,6 +1,9 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { expect, onTestFinished, test } from "vite-plus/test";
 
@@ -41,6 +44,32 @@ test("each person has a tab of their own, also after a kill", async () => {
   await expect(app.openTab(Plan, "Cem")).rejects.toThrow(
     'This app has no person "Cem", only Ada, Ben.',
   );
+});
+
+const systemPorts = async (): Promise<string> =>
+  process.platform === "darwin"
+    ? promisify(execFile)("sysctl", [
+        ...["-n", "net.inet.ip.portrange.first", "net.inet.ip.portrange.last"],
+      ]).then(({ stdout }) => stdout)
+    : readFile("/proc/sys/net/ipv4/ip_local_port_range", "utf8");
+
+test("an app starts again also when the system gave all its ports to other programs", async () => {
+  await using app = await startApp(server);
+  const port = Number(new URL(app.url).port);
+  const [first = 0, last = 0] = (await systemPorts()).trim().split(/\s+/u).map(Number);
+
+  expect(last).toBeGreaterThan(first);
+  await app.kill();
+
+  if (port >= first && port <= last) {
+    const other = createServer().listen(port, "127.0.0.1");
+
+    onTestFinished(() => void other.close());
+    await once(other, "listening");
+  }
+
+  await app.start();
+  expect(await isUp(app.url)).toBe(true);
 });
 
 test("the only person of an app has a name too", async () => {

@@ -54,6 +54,15 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a page that only looks notices that its connection is dead",
+    rule: "E8",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "cut", at: 3000, tab: 1, how: "half-open" },
+      edit(5000, "Bo", 2, "create", 2),
+    ]),
+  },
+  {
     name: "a page that loads again leaves a server that goes silent",
     rule: "E8",
     story: calm(1, 1, [

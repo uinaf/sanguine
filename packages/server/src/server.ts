@@ -15,6 +15,7 @@ import { openThread } from "@sanguine.build/checker/thread";
 import { openCore } from "@sanguine.build/core";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { maxBytes } from "@sanguine.build/proto/v1";
+import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import {
   type Clock,
   keepWithTimer,
@@ -108,6 +109,8 @@ function seat(rooms: Rooms, canvas: string, { name }: Person, connection: WebSoc
   connection.on("message", (message, isBinary) => {
     if (isBinary) {
       receive(new Uint8Array(parse(instance(ArrayBuffer), message)));
+    } else if (String(message) === quietQuestion) {
+      connection.send(quietAnswer);
     } else {
       connection.close();
     }

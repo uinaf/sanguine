@@ -55,7 +55,7 @@ test("a timer of one side happens before a later timer of another side stops it"
   expect([pings, tabs.now(), server.now()]).toEqual([1, 20_000, 20_000]);
 });
 
-test("a timer that repeats runs until the limit", async () => {
+test("a timer that repeats runs until its last time before the limit", async () => {
   const clock = newFakeClock();
   let ticks = 0;
 
@@ -67,7 +67,7 @@ test("a timer that repeats runs until the limit", async () => {
   clock.add(1000, tick);
   await runOut(10_500, [sideOf(clock)]);
 
-  expect([ticks, clock.now()]).toEqual([10, 10_500]);
+  expect([ticks, clock.now()]).toEqual([10, 10_000]);
 });
 
 test("timers that never end are left out, and one more of the same length is not", async () => {
