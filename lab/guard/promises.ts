@@ -49,7 +49,6 @@ export const promises: Array<Promised> = [
   {
     id: "a-client-id-has-one-owner",
     promise: "Nobody takes the connection of another person",
-    planned: [],
   },
   {
     id: "no-claim-no-sending",
