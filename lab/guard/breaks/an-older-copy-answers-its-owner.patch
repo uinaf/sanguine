@@ -1,0 +1,18 @@
+Break: A database that does not know the claim yet answers its owner
+Promise: saved-stays-saved
+Rule: J10
+Test: packages/journal/test/sqlite.test.ts > an owner with another fence reads and finds nothing, and the history counts first
+Expected: assertion 3, other fence 2, and other fence 2
+Got: 1: 1; 2: 2, and 1
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -261,7 +261,7 @@
+         return { tag: "restored", history: canvas.history };
+       }
+ 
+-      return fence === undefined || canvas.fence === fence
++      return fence === undefined || canvas.fence <= fence
+         ? work()
+         : { tag: "other_fence", fence: canvas.fence };
+     } finally {

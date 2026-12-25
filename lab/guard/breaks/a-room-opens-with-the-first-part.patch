@@ -1,0 +1,18 @@
+Break: A room opens with the first part of its log
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/room/test/opening.test.ts > a room reads on until the head when the journal gives its log in parts
+Expected: assertion 2, [ "welcome ann as A at 5", "entry 5 is S5", ]
+Got: []
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -98,7 +98,7 @@
+       log.push(entry);
+     }
+ 
+-    if (log.length >= reading.head) {
++    if (log.length > 0 || reading.head === 0) {
+       return log;
+     }
+ 

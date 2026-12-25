@@ -7,12 +7,12 @@ Got: stored: 1: 1; 2: 9
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -121,7 +121,7 @@
-     RETURNING history, fence, head, batch
+@@ -158,7 +158,7 @@
    `);
  
--  const insert = database.prepare("INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)");
-+  const insert = database.prepare("INSERT OR IGNORE INTO entry (canvas, position, entry) VALUES (?, ?, ?)");
+   const insert = database.prepare(
+-    "INSERT INTO entry (canvas, log, position, entry) VALUES (?, ?, ?, ?)",
++    "INSERT OR IGNORE INTO entry (canvas, log, position, entry) VALUES (?, ?, ?, ?)",
+   );
  
    const insertEdit = database.prepare(
-     "INSERT INTO edit (canvas, made_at, random, position, digest) VALUES (?, ?, ?, ?, ?)",

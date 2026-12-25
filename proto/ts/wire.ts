@@ -41,6 +41,7 @@ const FIXED32 = 5;
 const MAX_KEY = 0xff_ff_ff_ff;
 const MAX_FIELD_NUMBER_IN_SCHEMA = 30;
 const SHORT_TEXT = 32;
+const MOST_BYTES_FOR_ONE_UNIT = 3;
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const toUtf8 = new TextEncoder();
@@ -351,22 +352,14 @@ interface Items {
 
 const NO_BUDGET: Budget = { end: 0, reason: "message_too_large", field: "" };
 
-const sizeOf = (text: string): number => {
-  let size = text.length;
-
+const isAscii = (text: string): boolean => {
   for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-
-    if (code >= 0xd8_00 && code < 0xe0_00) {
-      size += 1;
-    } else if (code >= 0x8_00) {
-      size += 2;
-    } else if (code >= 0x80) {
-      size += 1;
+    if (text.charCodeAt(index) >= 0x80) {
+      return false;
     }
   }
 
-  return size;
+  return true;
 };
 
 export class Writer {
@@ -517,17 +510,27 @@ export class Writer {
       this.stop("bad_text", field);
     }
 
-    const size = sizeOf(value);
+    const most = value.length * MOST_BYTES_FOR_ONE_UNIT;
+
+    if (this.used + most > this.budget.end) {
+      this.bytes(key, toUtf8.encode(value), min, max, field);
+
+      return;
+    }
+
+    this.reserve(most);
+
+    const isShort = value.length <= SHORT_TEXT && isAscii(value);
+    const size = isShort ? value.length : toUtf8.encodeInto(value, this.data).written;
     this.sized(size, min, max, field);
-    this.reserve(size);
     this.at -= size;
 
-    if (size === value.length && size <= SHORT_TEXT) {
+    if (isShort) {
       for (let index = 0; index < size; index += 1) {
         this.data[this.at + index] = value.charCodeAt(index);
       }
     } else {
-      toUtf8.encodeInto(value, this.data.subarray(this.at, this.at + size));
+      this.data.copyWithin(this.at, 0, size);
     }
 
     this.varint(size);

@@ -5,9 +5,11 @@ Test: packages/journal/test/sqlite.test.ts > a journal starts only when the larg
 Expected: assertion 1, cannot store an entry
 Got: the journal starts
 
-diff --git a/packages/journal/src/budget.ts b/packages/journal/src/budget.ts
 --- a/packages/journal/src/budget.ts
 +++ b/packages/journal/src/budget.ts
-@@ -1 +1 @@
+@@ -1,4 +1,4 @@
 -export const rowBytes = 1024;
 +export const rowBytes = 0;
+ 
+ /** A part of a log ends with the entry that reaches this size. */
+ export const partBytes = 1024 * 1024;
