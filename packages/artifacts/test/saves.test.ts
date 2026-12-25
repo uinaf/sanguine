@@ -10,7 +10,7 @@ import { type Bytes, toHex } from "../src/digest.ts";
 import type { Files } from "../src/files.ts";
 import { openMemory } from "../src/memory.ts";
 import { openQuota } from "../src/quota.ts";
-import { readRevision } from "../src/revision.ts";
+import { readRevision, writeRevision } from "../src/revision.ts";
 import { openSaves, type Room, type Sending } from "../src/saves.ts";
 import { findWhole } from "../src/stored.ts";
 import { revisionIn, saveOf } from "./save.ts";
@@ -442,17 +442,16 @@ test("a save from another history is only looked up", async () => {
   expect(world.steps).toEqual(["renew", "find"]);
 });
 
-test("a save from another history is not called unknown after a Stop", async () => {
+test.for<[string, (world: World) => void]>([
+  ["a Stop", ({ closed }) => void closed.add("r1")],
+  ["a lost claim", ({ ended }) => ended.abort()],
+])("a save from another history is not called unknown after %s", async ([, end]) => {
   for (const rest of [{}, { start: "none.html" }]) {
     const world = await newWorld();
+    const save = await saveOf(page, { ...rest, history: "before" });
 
-    world.hooks.found = () => {
-      world.closed.add("r1");
-    };
-
-    expect(await world.saves.save(await saveOf(page, { ...rest, history: "before" }))).toEqual({
-      tag: "open",
-    });
+    world.hooks.found = () => end(world);
+    expect(await world.saves.save(save)).toEqual({ tag: "open" });
   }
 });
 
@@ -633,6 +632,29 @@ test("a save that is refused today but was stored waits for the memory to be rea
     tag: "unknown",
   });
   await expectNothingHeld(world);
+});
+
+test("a stored file that no longer fits into the memory is not read, and not an error", async () => {
+  const world = await newWorld();
+
+  await world.saves.save(await saveOf(page));
+
+  const stored = (world.logs.get("page") ?? []).map((sending) => {
+    const { files, ...rest } = readRevision(sending.entry);
+    const large = { ...rest, files: files.map((file) => ({ ...file, size: everything + 1 })) };
+    const written = writeRevision(large);
+
+    return written.tag === "entry" ? { ...sending, entry: written.entry } : expect.fail();
+  });
+
+  const { pathBytes } = limits;
+
+  onTestFinished(() => {
+    limits.pathBytes = pathBytes;
+  });
+  limits.pathBytes = 5;
+  world.logs.set("page", stored);
+  expect(await world.saves.save(await saveOf(page))).toEqual({ tag: "busy" });
 });
 
 test("a tree with any number of files and any size is refused, and never throws", async () => {

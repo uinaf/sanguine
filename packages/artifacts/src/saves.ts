@@ -1,5 +1,6 @@
 import type { EditId, Known } from "@sanguine.build/journal";
 
+import { memory as limits } from "./budget.ts";
 import { type Bytes, digestForm, digestOf, fromHex, toHex } from "./digest.ts";
 import type { Files } from "./files.ts";
 import type { Logs } from "./logs.ts";
@@ -219,7 +220,8 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
       }
 
       if (slots.length === 0) {
-        const end = await takePlace(largestIn(stored.revision.files));
+        const largest = largestIn(stored.revision.files);
+        const end = largest > limits.bytes ? { tag: "busy" as const } : await takePlace(largest);
 
         if (end !== undefined) {
           return end;

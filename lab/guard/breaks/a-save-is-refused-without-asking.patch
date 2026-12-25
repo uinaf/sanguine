@@ -7,7 +7,7 @@ Got: "tag": "refused", "why": { "start": "none.html", "tag": "no_start", },
 
 --- a/packages/artifacts/src/saves.ts
 +++ b/packages/artifacts/src/saves.ts
-@@ -176,7 +176,6 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
+@@ -177,7 +177,6 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
      };
  
      async function refuse(why: Refusal): Promise<SaveAnswer> {

@@ -7,7 +7,7 @@ Got: "renew",
 
 --- a/packages/artifacts/src/saves.ts
 +++ b/packages/artifacts/src/saves.ts
-@@ -306,7 +306,7 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
+@@ -312,7 +312,7 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
  
        const known = await lookUp();
  
