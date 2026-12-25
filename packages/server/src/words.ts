@@ -8,15 +8,20 @@ const inColumns = (rows: ReadonlyArray<readonly [string, string]>): string => {
 
 type Started = {
   readonly canvases: ReadonlyArray<string>;
-  readonly url: string;
+  readonly people: ReadonlyArray<{ readonly name: string; readonly url: string }>;
   readonly file: string;
   readonly agents: ReadonlyArray<{ readonly name: string; readonly task: string }>;
 };
 
-export const describe = ({ canvases, url, file, agents }: Started): string =>
+export const describe = ({ canvases, people, file, agents }: Started): string =>
   [
     inColumns([
-      ...canvases.map((name) => [`Canvas "${name}"`, url] as const),
+      ...canvases.flatMap((canvas) =>
+        people.map(
+          ({ name, url }) =>
+            [`Canvas "${canvas}"${people.length === 1 ? "" : ` as ${name}`}`, url] as const,
+        ),
+      ),
       ["Saved in", file],
       ...agents.map(
         ({ name, task }) => ["Agent", `${name}: ${task}. Start it on the page.`] as const,
