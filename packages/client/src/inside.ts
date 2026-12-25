@@ -1,4 +1,5 @@
 import type { AnyCanvas } from "@sanguine.build/core/define";
+import type { Sender } from "@sanguine.build/proto/v1";
 
 import type { EditResult, OpenCanvas } from "./canvas.ts";
 import { type Client, type Difference, openClient, type Tab } from "./client.ts";
@@ -52,6 +53,11 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly undo: (run: number) => Promise<WriteResult>;
   /** While it is not `yes`, `undo` refuses, because changes of a closed tab have to be saved first. */
   readonly mayUndo: () => "yes" | "saving first" | "no connection";
+  /**
+   * Who this page is for the server, or `null` until the server has said it. Compare its `id` with
+   * `person` and `by` of a run. Stays the same value until somebody else is here.
+   */
+  readonly you: () => Sender | null;
   /** Every run of an agent, newest first. Stays the same value until one of them changes. */
   readonly runs: () => ReadonlyArray<Run<C>>;
   /** Forgets one of them. */
@@ -80,6 +86,9 @@ type InRun<C extends AnyCanvas> = {
   readonly stopped: AbortSignal;
   readonly end: (reason: "finished" | "stopped") => Promise<void>;
 };
+
+const isSameSender = (one: Sender | null, other: Sender | null): boolean =>
+  one?.id === other?.id && one?.agent?.personId === other?.agent?.personId;
 
 const insides = new WeakMap<object, ReturnType<typeof newEdits>>();
 
@@ -232,12 +241,23 @@ export async function openOn<C extends AnyCanvas>(
 
   let state = readSaveState(client, edits.isFull());
 
+  let you: Sender | null = null;
+
   const live: LiveCanvas<C> = {
     ...{ canvas, id, loaded: loaded.promise },
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
     ...{ stop: edits.stop, undo: edits.undo },
     runs: () => readRuns(client.picture()),
+    you: () => {
+      const now = client.picture().you ?? null;
+
+      if (!isSameSender(now, you)) {
+        you = now;
+      }
+
+      return you;
+    },
     mayUndo: () => client.picture().mayUndo ?? "yes",
     subscribe: (hear) => {
       const listener = { hear };

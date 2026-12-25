@@ -81,11 +81,15 @@ test("two clicks on Stop send one request, and both hear when it is saved", asyn
   await settle();
   expect(asked(plan.server)).toEqual([{ case: "endRun", value: { run: 2, reason: 2 } }]);
   expect(plan.canvas.saveState().waiting).toBe(1);
+  expect(plan.canvas.runs()[0]?.waiting).toBe("stop");
   plan.server.tell(answer(1, { case: "saved", value: { position: 5 } }));
+  await settle();
+  expect(plan.canvas.runs()[0]?.waiting, "answered, and not in the log yet").toBe("stop");
   adds(plan.server, 4, ended("A1/a", "ann", 2, "stopped"));
   expect(await answered).toEqual([{ status: "saved" }, { status: "saved" }]);
   expect(plan.canvas.unsaved()).toEqual([]);
   expect(stateOf(plan)).toMatchObject({ case: "ended", reason: "stopped", by: { id: "ann" } });
+  expect(plan.canvas.runs()[0]?.waiting).toBeNull();
   expect(await plan.canvas.stop(2)).toEqual({ status: "saved" });
   expect(asked(plan.server)).toHaveLength(1);
 });
@@ -124,6 +128,49 @@ test("an undo says what stayed in the words of the definition", async () => {
   adds(plan.server, 6, entry("B4/b", "ben", [deleted(last)]));
   await sees(() => plan.canvas.runs() !== before, true);
   expect(stateOf(plan)).toMatchObject({ kept: [{ node: "two", gone: { title: "two", x: 30 } }] });
+});
+
+test("after a reload, the run still says that its undo waits", async () => {
+  const device = newDevice();
+  const first = await openPlan(device);
+  const server = await first.line(0);
+
+  greet(server);
+  await first.canvas.loaded;
+  void first.canvas.stop(2);
+  void first.canvas.undo(2);
+  await asks(server, 2);
+  await first.canvas[Symbol.asyncDispose]();
+
+  const again = await openPlan(newDevice(device.kept));
+
+  greet(await again.line(0));
+  await again.canvas.loaded;
+
+  const [run] = again.canvas.runs();
+
+  expect(run).toMatchObject({ number: 2, waiting: "undo", state: { case: "open" } });
+  expect(again.canvas.runs()[0]).toBe(run);
+});
+
+test("the page knows who it is once the server has said it", async () => {
+  const plan = await openPlan();
+
+  expect(plan.canvas.you()).toBeNull();
+
+  const server = await plan.line(0);
+
+  greet(server);
+  await plan.canvas.loaded;
+
+  const you = plan.canvas.you();
+
+  expect(you).toEqual({ id: "ann" });
+  server.cut();
+  plan.clock.pass(10_000);
+  (await plan.line(1)).tell(welcome(log.length));
+  await sees(() => plan.canvas.saveState().why, null);
+  expect(plan.canvas.you()).toBe(you);
 });
 
 test("a stop that was not saved is on the list, and can be sent again", async () => {

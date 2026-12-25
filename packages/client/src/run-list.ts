@@ -2,7 +2,7 @@ import type { AnyCanvas, AnyNodeOf, StoredValue } from "@sanguine.build/core/def
 import { readChange, readNode } from "@sanguine.build/core/define";
 import type { Author } from "@sanguine.build/proto/v1";
 
-import type { KeptPart, Picture, Run as SavedRun } from "./client.ts";
+import type { Item, KeptPart, Picture, Run as SavedRun } from "./client.ts";
 
 /** Something of a run that its undo left as it was, because somebody else came later. */
 export type Kept<C extends AnyCanvas> = {
@@ -29,7 +29,30 @@ export type Run<C extends AnyCanvas> = Omit<SavedRun, "state"> & {
   readonly state:
     | Exclude<SavedState, Undone>
     | (Omit<Undone, "kept"> & { readonly kept: ReadonlyArray<Kept<C>> });
+  /** What a person asked for on this device, until the log has it. It is still there after a reload. */
+  readonly waiting: "stop" | "undo" | null;
 };
+
+const isOnItsWay = (item: Item): boolean =>
+  item.state === "waiting" || (item.state === "saved" && item.position === undefined);
+
+function readWaiting(list: Picture["list"]): ReadonlyMap<number, "stop" | "undo"> {
+  const waiting = new Map<number, "stop" | "undo">();
+
+  for (const item of list) {
+    const { work } = item;
+
+    if ((work.kind !== "end" && work.kind !== "undo") || work.run !== undefined) {
+      continue;
+    }
+
+    if (isOnItsWay(item) && waiting.get(work.target) !== "undo") {
+      waiting.set(work.target, work.kind === "undo" ? "undo" : "stop");
+    }
+  }
+
+  return waiting;
+}
 
 function readKept<C extends AnyCanvas>(
   canvas: C,
@@ -57,9 +80,9 @@ function readKept<C extends AnyCanvas>(
 /** Gives the runs in the words of the definition. What did not change stays the same value. */
 export function newRunList<C extends AnyCanvas>(canvas: C) {
   const known = new WeakMap<SavedRun, Run<C>>();
-  let last: { runs: Picture["runs"]; list: ReadonlyArray<Run<C>> } = { runs: [], list: [] };
+  let last: ReadonlyArray<Run<C>> = [];
 
-  function read(run: SavedRun, objects: Picture["objects"]): Run<C> {
+  function read(run: SavedRun, objects: Picture["objects"]): Omit<Run<C>, "waiting"> {
     const { state, ...rest } = run;
 
     if (state.case !== "undone") {
@@ -73,19 +96,32 @@ export function newRunList<C extends AnyCanvas>(canvas: C) {
     return { ...rest, state: { ...state, kept } };
   }
 
-  return ({ runs, objects }: Pick<Picture, "runs" | "objects">): ReadonlyArray<Run<C>> => {
-    if (runs !== last.runs) {
-      const list = runs.map((run) => {
-        const seen = known.get(run) ?? read(run, objects);
+  return ({
+    runs,
+    objects,
+    list,
+  }: Pick<Picture, "runs" | "objects" | "list">): ReadonlyArray<Run<C>> => {
+    const requests = readWaiting(list);
 
-        known.set(run, seen);
+    const now = runs.map((run) => {
+      const seen = known.get(run);
+      const waiting = requests.get(run.number) ?? null;
 
+      if (seen?.waiting === waiting) {
         return seen;
-      });
+      }
 
-      last = { runs, list };
+      const next = { ...(seen ?? read(run, objects)), waiting };
+
+      known.set(run, next);
+
+      return next;
+    });
+
+    if (now.length !== last.length || now.some((run, at) => run !== last[at])) {
+      last = now;
     }
 
-    return last.list;
+    return last;
   };
 }
