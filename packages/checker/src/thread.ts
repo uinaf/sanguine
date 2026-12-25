@@ -34,7 +34,7 @@ export function openThread(module: WebAssembly.Module, limits = threadLimits): A
     waiting = undefined;
   };
 
-  worker.on("message", (message: unknown) => {
+  worker.on("message", (message) => {
     const heard = parse(Heard, message);
 
     if (is(instance(Uint8Array), heard)) {

@@ -263,7 +263,7 @@ test("a snapshot in a format of another version gets no verdict", async () => {
   });
 });
 
-test.each<[string, string, (canvas: Canvas) => unknown]>([
+test.each<[string, string, (canvas: Canvas) => Promise<object> | void]>([
   ["another server owns the canvas", "other_fence", ({ journal }) => journal.claim("canvas")],
   [
     "a restore came",

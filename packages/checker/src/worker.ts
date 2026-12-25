@@ -10,7 +10,7 @@ const { module, coreBytes } = parse(
 
 const core = await openCore(module, coreBytes);
 
-parentPort?.on("message", (input: unknown) => {
+parentPort?.on("message", (input) => {
   try {
     parentPort?.postMessage(core.step(parse(instance(Uint8Array), input)));
   } catch (error) {

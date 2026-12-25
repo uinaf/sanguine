@@ -188,9 +188,9 @@ async function replay(
   }
 }
 
-async function compare(check: Check, core: AwayCore, snapshot: Snapshot): Promise<Outcome> {
-  const wrong = (message: string): Outcome => ({ tag: "wrong", message });
+const wrong = (message: string): Outcome => ({ tag: "wrong", message });
 
+async function compare(check: Check, core: AwayCore, snapshot: Snapshot): Promise<Outcome> {
   for (let number = 0; number < snapshot.parts; number += 1) {
     const part = await partOf(check, snapshot, number);
 
