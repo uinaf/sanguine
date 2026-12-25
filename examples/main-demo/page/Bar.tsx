@@ -20,6 +20,8 @@ const reasons = {
   too_many_unsaved: "Too many changes are not saved yet",
   device_full: "This browser has no room left for your changes",
   too_fast: "You write faster than this canvas can save. Your changes wait",
+  server_quiet: "This canvas cannot save right now. Your changes wait",
+  read_only: "This canvas can only be read right now. Your changes wait",
 };
 
 export function Bar() {
