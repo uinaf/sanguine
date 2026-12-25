@@ -122,7 +122,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     Object.assign(speaker, { clientId, position, sent: [], isLost: false, complaint: undefined });
   }
 
-  function sendsEdit({ tab, client }: From, sent: Asked): void {
+  function sendsEdit({ tab, client }: From, line: string, sent: Asked): void {
     const { number, digest, changes, clientId } = sent;
     const { own, closed } = people.recordsOf(tab);
     const edit = devices.own(tab, sent);
@@ -168,6 +168,12 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     }
 
     speaker.sent = [...speaker.sent, number];
+
+    const sameEdit = `${clientId} ${number}`;
+
+    if (speaker.trapped.get(sameEdit)?.line !== line && isOpen({ tab, client }, clientId, number)) {
+      speaker.trapped.delete(sameEdit);
+    }
 
     for (const trapped of speaker.trapped.values()) {
       const since = now() - trapped.at;
@@ -227,7 +233,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
         }
       }
     },
-    sends: ({ tab, client, bytes }) => {
+    sends: ({ tab, client, line, bytes }) => {
       const message = decodeClientMessage(bytes);
 
       if (!message.ok) {
@@ -245,7 +251,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       if (kind.case === "hello") {
         greets({ tab, client }, kind.value);
       } else if (kind.case === "edit") {
-        sendsEdit({ tab, client }, kind.value);
+        sendsEdit({ tab, client }, line, kind.value);
       }
     },
     hears: ({ tab, client, line, bytes }) => {

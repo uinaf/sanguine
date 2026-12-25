@@ -136,11 +136,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["a-long-log-is-one-message", "a-log-loads-in-large-pieces"],
     ["not seen", "no input", "no story has a log of more than 64 KiB"],
   ),
-  "a-long-text-loses-its-end": [
-    "not seen",
-    "no input",
-    "every text of a story is short and in ASCII (#227)",
-  ],
   ...all(
     ["a-silent-storage-is-waited-for"],
     ["not seen", "no input", "the IndexedDB of a story always answers"],
@@ -244,6 +239,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
       ...["a-page-goes-on-with-the-last-list", "every-page-has-the-writers-of-the-first"],
       ...["a-page-repeats-the-last-deleted-id", "writers-count-in-the-size"],
+      "a-text-at-the-limit-has-no-limit",
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),

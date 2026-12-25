@@ -9,6 +9,8 @@ import {
   type Value,
 } from "@sanguine.build/proto/v1";
 
+import { idIn, sayText } from "./texts.ts";
+
 /** An entry as the journal has it. Its first writer made it. */
 export type Stored = SavedEdit & {
   readonly author: string;
@@ -60,7 +62,9 @@ export type Difference = {
 export const empty: Canvas = { cards: new Map(), deleted: new Set() };
 
 const plain = (value: Value | undefined): string =>
-  value?.kind.case === "text" ? value.kind.value : `a value of the kind ${value?.kind.case}`;
+  value?.kind.case === "text"
+    ? sayText(value.kind.value)
+    : `a value of the kind ${value?.kind.case}`;
 
 const sayField = (name: string, { value, writer }: Field): string =>
   `${name}: ${value} by ${writer}`;
@@ -292,5 +296,3 @@ export const marksOf = ({ changes }: Pick<Stored, "changes">): Set<number> =>
       })
       .map(idIn),
   );
-
-export const idIn = (text: string): number => Number(/^edit (\d+)$/u.exec(text)?.[1] ?? Number.NaN);

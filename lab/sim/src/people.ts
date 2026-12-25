@@ -4,10 +4,11 @@ import { RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, keyOf, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
-import { compare, decide, idIn, objectIn, sayCanvas, say, shown } from "./canvas.ts";
+import { compare, decide, objectIn, sayCanvas, say, shown } from "./canvas.ts";
 import { about, type Devices, lineOf, nameOfReason, sayEnd } from "./devices.ts";
 import type { Stage } from "./stage.ts";
 import { nameOf } from "./story.ts";
+import { idIn } from "./texts.ts";
 
 export type Watched = {
   readonly page: () => Pick<Client, "picture"> | undefined;

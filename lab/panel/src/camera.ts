@@ -5,6 +5,7 @@ import { RefusalReason, type Value } from "@sanguine.build/proto/v1";
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { openModule } from "../../sim/src/module.ts";
 import { fromToken, inWords, type Story } from "../../sim/src/story.ts";
+import { sayText } from "../../sim/src/texts.ts";
 import { runStory } from "../../sim/src/world.ts";
 import type { Film, Frame } from "./schemas.ts";
 import { verdictOf } from "./verdict.ts";
@@ -12,7 +13,11 @@ import { verdictOf } from "./verdict.ts";
 type Person = Frame["people"][number];
 
 const valueInWords = ({ kind }: Value): string =>
-  kind.case === "text" || kind.case === "whole" ? String(kind.value) : (kind.case ?? "nothing");
+  kind.case === "text"
+    ? sayText(kind.value)
+    : kind.case === "whole"
+      ? String(kind.value)
+      : (kind.case ?? "nothing");
 
 const cardsOf = (objects: ReadonlyMap<string, WrittenObject>): Person["cards"] =>
   [...objects.values()]
