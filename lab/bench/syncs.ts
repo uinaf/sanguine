@@ -35,7 +35,7 @@ export async function countSyncs(folder: string, slow?: SlowDisk): Promise<SyncC
     env: {
       BENCH_SYNCS: file,
       ...(slow === undefined
-        ? {}
+        ? null
         : { BENCH_SYNC_MS: String(slow.slowerMs), BENCH_DISK: slow.disk }),
       ...(process.platform === "darwin"
         ? { DYLD_INSERT_LIBRARIES: library }
