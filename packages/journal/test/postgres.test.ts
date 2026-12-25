@@ -286,11 +286,15 @@ test("a journal says once when the settings alone do not stop an old primary", a
 
   onTestFinished(() => late.end());
   await waitForCopies(client, late, "a, b");
-  await expect(
-    openPostgresJournal(late, () => "history", fail),
-    "a database that is refused anyway",
-  ).rejects.toThrow("because synchronous_commit is off");
-  await waitForCopies(client, late, "");
+
+  try {
+    await expect(
+      openPostgresJournal(late, () => "history", fail),
+      "a database that is refused anyway",
+    ).rejects.toThrow("because synchronous_commit is off");
+  } finally {
+    await waitForCopies(client, late, "");
+  }
 
   const saidWith = async (names: string, confirms = "on"): Promise<string> => {
     const said: Array<string> = [];

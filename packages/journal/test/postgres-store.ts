@@ -100,11 +100,16 @@ async function startWriter(store: PostgresStore): Promise<Writer> {
         await answers;
       }
 
-      process.kill(await pidOf(client, writerName, !isStored), "SIGKILL");
+      const pid = await pidOf(client, writerName, !isStored);
+      const isCut = new Promise<void>((resolve) => {
+        client.once("end", resolve);
+      });
+
+      process.kill(pid, "SIGKILL");
+      await isCut;
 
       const [answer] = await answers;
 
-      await client.end().catch(() => {});
       await cluster.isBack();
 
       expect(answer?.tag, `the answer, when the server was killed ${step}`).toBe(
