@@ -2,8 +2,8 @@ Break: A page gives its record back while it still writes
 Promise: every-edit-ends
 Rule: E1
 Test: packages/client/test/close.test.ts > a page gives its records back only after its last write
-Expected: assertion 1, x
-Got: y
+Expected: assertion 2, [1]: "frees",
+Got: "writes own",
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
