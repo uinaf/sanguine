@@ -11,7 +11,16 @@ import {
 import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { bytesOf, created, deleted, entry, fieldSet, object, set } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  created,
+  deleted,
+  entry,
+  fieldSet,
+  object,
+  pointSet,
+  set,
+} from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { defineAgent } from "../src/agent.ts";
 import type { Kept } from "../src/client.ts";
@@ -99,6 +108,15 @@ test("a node that did not change stays the same value, and so does its list", as
   expect(tasks[1]).toMatchObject({ id: "two", week: 1 });
 });
 
+test("a node that was moved is another value, with its new point in pixels", async () => {
+  const { canvas, load } = await livePlan(task("one"));
+  const tasks = canvas.list(Task);
+
+  await load(pointSet("one", 128, 96, { x: 64, y: -32 }, "ann"));
+  expect(canvas.list(Task)).toMatchObject([{ id: "one", x: 2, y: 1.5, width: 180 }]);
+  expect(tasks).toMatchObject([{ id: "one", x: 1, y: -0.5 }]);
+});
+
 test("a node stays the same value when only a field without a definition changed", async () => {
   const { canvas, load } = await livePlan(task("one"));
   const tasks = canvas.list(Task);
@@ -136,11 +154,14 @@ const goneTask = (id: string) =>
     object(
       id,
       Object.fromEntries(
-        Object.entries({ height: 5120, title: id, width: 11_520, x: 64, y: -32 }).map(
-          ([name, value]) => [name, [value, "ann"]],
-        ),
+        Object.entries({ height: 5120, title: id, width: 11_520 }).map(([name, value]) => [
+          name,
+          [value, "ann"],
+        ]),
       ),
       "task",
+      "ann",
+      { x: 64, y: -32 },
     ),
   );
 

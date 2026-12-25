@@ -452,8 +452,8 @@ describe("a mistake in a definition is found at the start", () => {
   });
 
   test("too many fields for one node", () => {
-    expect(withFields(1011)).not.toThrow();
-    expect(withFields(1012)).toThrow("has too many fields for one node.");
+    expect(withFields(1012)).not.toThrow();
+    expect(withFields(1013)).toThrow("has too many fields for one node.");
   });
 
   test("a default that does not fit", () => {

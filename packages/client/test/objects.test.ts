@@ -239,7 +239,9 @@ test("the picture has what the core shows after each step, and names each differ
     [
       "the end of a card",
       () => {
-        server.tell(entries(3, byBob(3, deleted(object("note", { x: [5, "bob"] })))));
+        server.tell(
+          entries(3, byBob(3, deleted(object("note", { x: [5, "bob"] }, "card", "bob")))),
+        );
       },
       ["note went"],
     ],
@@ -442,7 +444,7 @@ test("two answers before the page hears make one difference", async () => {
 
   takes(load(1, byBob(2, created("pin", { x: 1 }), created("short", { x: 1 }))));
   takes(load(2, byBob(3, fieldSet("note", "x", 6, 5, "bob"))));
-  takes(load(3, byBob(4, deleted(object("short", { x: [1, "bob"] })))));
+  takes(load(3, byBob(4, deleted(object("short", { x: [1, "bob"] }, "card", "bob")))));
   takes(load(4, byBob(5, fieldSet("card", "x", 9, 0, "bob"))));
   takes(load(5, byBob(6, fieldSet("card", "x", 0, 9, "bob"))));
   expect(say(takeDifference())).toBe("note changed, pin appeared");

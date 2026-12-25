@@ -140,8 +140,8 @@ test("a canvas that is not as expected has no numbers", { timeout: 60_000 }, asy
     tag: "wrong",
     where: "wrong, add another one behind its back",
     difference: {
-      expected: "object 2 of 2: card c: ",
-      got: "object 2 of 3: card b: ",
+      expected: "object 2 of 2: card c at 0 0 by visitor: ",
+      got: "object 2 of 3: card b at 0 0 by visitor: ",
     },
   });
 });

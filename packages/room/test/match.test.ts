@@ -6,11 +6,15 @@ import {
   asks,
   bytesOf,
   create,
+  createAt,
   edit,
   endRun,
+  move,
   newCore,
   remove,
   set,
+  setOrder,
+  setPoint,
   startRun,
   undoRun,
   usualTime,
@@ -248,6 +252,17 @@ test.each([
   ["another object removed", remove("card"), remove("other")],
   ["a removed object in place of a field", set("card", "x", 5), remove("card")],
   ["nothing in place of false", set("card", "x", false), set("card", "x", null)],
+  ["another point", setPoint("card", 5), setPoint("card", 6)],
+  ["a point of another object", setPoint("card", 5), setPoint("other", 5)],
+  ["another order key", setOrder("card", "70"), setOrder("card", "71")],
+  ["an order key of another object", setOrder("card", "70"), setOrder("other", "70")],
+  ["a move to another parent", move("card", { in: "other" }), move("card", {})],
+  ["a move to another point", move("card", { x: 1 }), move("card", { x: 2 })],
+  ["a move with another order key", move("card", { order: "70" }), move("card", {})],
+  ["a move of another object", move("card", {}), move("other", {})],
+  ["an order set in place of a move", move("card", { order: "70" }), setOrder("card", "70")],
+  ["a new object in another parent", createAt("new", { in: "card" }), createAt("new", {})],
+  ["a new object at another point", createAt("new", { y: 1 }), createAt("new", {})],
 ])("a later change with %s is found", async (_, asked, stored) => {
   const right = edit("A1/x", "ann", [start, create("other"), asked]);
   const wrong = edit("A1/x", "ann", [start, create("other"), stored]);
@@ -289,5 +304,5 @@ test("an entry of another format is not the one of the edit", async () => {
   const fits = (format: number): boolean =>
     areOf([changed(entry, (each) => ({ ...each, format }))], [right]);
 
-  expect([3, 4, 5].filter(fits), "the formats that fit").toEqual([4]);
+  expect([4, 5, 6].filter(fits), "the formats that fit").toEqual([5]);
 });

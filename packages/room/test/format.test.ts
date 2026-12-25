@@ -63,8 +63,8 @@ const inOlder = (named: string): string =>
 
 test.for<[name: string, log: Array<Array<number>>, said: string | null]>([
   ["nothing", [], null],
-  ["this format", [[8, 4]], null],
-  ["a newer format", [[8, 5]], inNewer("5")],
+  ["this format", [[8, 5]], null],
+  ["a newer format", [[8, 6]], inNewer("6")],
   ["a format of two bytes", [[8, 0xac, 0x02]], inNewer("300")],
   ["the largest format", [[8, 0xff, 0xff, 0xff, 0xff, 0x0f]], inNewer("4294967295")],
   ["a format above 32 bits", [[8, 0xff, 0xff, 0xff, 0xff, 0x10]], null],
@@ -72,26 +72,26 @@ test.for<[name: string, log: Array<Array<number>>, said: string | null]>([
   [
     "an old format after this one",
     [
-      [8, 4],
+      [8, 5],
       [8, 1],
     ],
-    inOlder("1 and 4"),
+    inOlder("1 and 5"),
   ],
   [
     "a new format after this one",
     [
-      [8, 4],
       [8, 5],
+      [8, 6],
     ],
-    inNewer("4 and 5"),
+    inNewer("5 and 6"),
   ],
   [
     "an old and a new format",
     [
-      [8, 5],
+      [8, 6],
       [8, 1],
     ],
-    inNewer("1 and 5"),
+    inNewer("1 and 6"),
   ],
   ["an entry without a format", [[18, 1]], null],
   ["an entry that is cut", [[8]], null],

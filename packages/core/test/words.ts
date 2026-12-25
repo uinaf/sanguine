@@ -22,6 +22,7 @@ import {
   type Entry,
   type EntryKind,
   KeptReason,
+  type Point,
   RunEnd,
   type RunRequestKind,
   type Sender,
@@ -365,9 +366,18 @@ export const changes = (after: number, page = 0): CoreInputKind => ({
 export type NamedChange = (place: (writer: string) => number) => StoredChange;
 
 export const created =
-  (objectId: string, fields: Fields = {}, type = "card"): NamedChange =>
+  (objectId: string, fields: Fields = {}, type = "card", spot: Spot = {}): NamedChange =>
   () => ({
-    kind: { case: "created", value: { objectId, type, fields: listed(fields), ...spotted() } },
+    kind: { case: "created", value: { objectId, type, fields: listed(fields), ...spotted(spot) } },
+  });
+
+export const pointSet =
+  (objectId: string, x: number, y: number, replaced: Point, writer: string): NamedChange =>
+  (place) => ({
+    kind: {
+      case: "pointSet",
+      value: { objectId, point: { x, y }, replaced, replacedWriter: place(writer) },
+    },
   });
 
 export const fieldSet =
@@ -389,8 +399,9 @@ export const object = (
   fields: Readonly<Record<string, readonly [Plain, string]>> = {},
   type = "card",
   by = "ann",
+  spot: Spot = {},
 ): NamedObject => ({
-  ...{ id, type, ...spotted(), placeWriter: by, pointWriter: by },
+  ...{ id, type, ...spotted(spot), placeWriter: by, pointWriter: by },
   fields: Object.entries(fields).map(([name, [content, writer]]) => ({
     name,
     value: value(content),
