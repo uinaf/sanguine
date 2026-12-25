@@ -150,7 +150,7 @@ const greets = (server: Line, you: Sender, clientId: string) => {
 const runOfAnn: EntryKind = {
   case: "runStarted",
   value: {
-    ...{ clientId: "Z", number: 1, digest: new Uint8Array(32) },
+    ...{ clientId: "Z", number: 1, oldestOpenEdit: 1, digest: new Uint8Array(32) },
     ...{ name: "Tidy up", plannedObjects: 1 },
   },
 };
