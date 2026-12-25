@@ -430,7 +430,7 @@ test("an entry outranks a refusal that the device remembers, but only for the sa
 
   const refusedEdit = (clientId: string, number: number, digest: Uint8Array) => ({
     ...{ how: refusal, historyId: "history" },
-    edit: { clientId, number, digest, changes: [set("card", "x", 9)], run: 0, seenIn: "" },
+    edit: { clientId, number, digest, changes: [set("card", "x", 9)], run: 0, countsIn: "" },
   });
 
   const { client, device, line } = await newTab(
@@ -477,7 +477,7 @@ test("an edit that is sent again and not kept hides the first one, also when tha
         {
           how: { state: "refused", reason: RefusalReason.unavailable },
           historyId: "history",
-          edit: { clientId: "A", number: 1, digest: digestOf("x"), changes, run: 0, seenIn: "" },
+          edit: { clientId: "A", number: 1, digest: digestOf("x"), changes, run: 0, countsIn: "" },
         },
       ],
     }),

@@ -11,21 +11,21 @@ const bot: Sender = { id: "Bot", agent: { personId: "Ann" } };
 
 const work = (
   act: "create" | "move" | "delete",
-  { run = 0, seen = 0, seenIn = "history" } = {},
+  { run = 0, seen = 0, countsIn = "history" } = {},
 ): Task => ({
-  ...{ run, seenIn },
+  ...{ run, countsIn },
   changes: changesOf(act, 1, 1).map((change) => ({ ...change, seenUpTo: seen })),
 });
 
 const changesIn = (act: "create" | "move") => ({ changes: work(act).changes });
 
 const start: Task = {
-  ...{ changes: [], run: 0, seenIn: "" },
+  ...{ changes: [], run: 0, countsIn: "" },
   request: { kind: { case: "startRun", value: { name: "edit 2", plannedObjects: 0 } } },
 };
 
 const stop = (run: number, reason = 2): Task => ({
-  ...{ changes: [], run: 0, seenIn: "" },
+  ...{ changes: [], run: 0, countsIn: "" },
   request: { kind: { case: "endRun", value: { run, reason } } },
 });
 
@@ -110,8 +110,8 @@ test.each<[what: string, story: Partial<Story>, gone: number, left: ReadonlyArra
 test("the judge lets no agent overwrite what it has not seen", () => {
   const moved = after([ann, work("create")], [bot, start], [ann, work("move")]);
 
-  const by = (act: "move" | "delete", seen: number, seenIn = "history") =>
-    says(moved, bot, work(act, { run: 2, seen, seenIn }));
+  const by = (act: "move" | "delete", seen: number, countsIn = "history") =>
+    says(moved, bot, work(act, { run: 2, seen, countsIn }));
 
   expect([by("move", 2), by("delete", 2)]).toEqual(["changed", "changed"]);
   expect(by("move", 3)).toBe("saved by Bot in run 2 for Ann");

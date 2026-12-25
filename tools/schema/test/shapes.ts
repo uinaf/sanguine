@@ -56,7 +56,7 @@ export const editOf = (changes: ReadonlyArray<Change>, unknown?: Uint8Array): Ed
   digest,
   changes,
   run: 0,
-  seenIn: "",
+  countsIn: "",
   unknown,
 });
 

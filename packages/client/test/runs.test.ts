@@ -104,7 +104,14 @@ const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
 });
 
 const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), changes: [], run: 0, seenIn: "" },
+  ...{
+    clientId,
+    number,
+    digest: new Uint8Array(32).fill(number),
+    changes: [],
+    run: 0,
+    countsIn: "",
+  },
   request: {
     kind:
       work === "undo"
@@ -114,7 +121,7 @@ const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edi
 });
 
 const moveOf = (clientId: string, number: number): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, seenIn: "" },
+  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, countsIn: "" },
   changes: [set("one", "x", number)],
 });
 

@@ -288,7 +288,7 @@ test("an undo waits for what a closed tab sent, and a stop does not", async () =
       {
         state: "sent",
         edit: {
-          ...{ clientId: "C", number: 1, digest: new Uint8Array(32).fill(1), run: 0, seenIn: "" },
+          ...{ clientId: "C", number: 1, digest: new Uint8Array(32).fill(1), run: 0, countsIn: "" },
           changes: [],
         },
       },

@@ -1,0 +1,12 @@
+{
+  "name": "@sanguine.build/film",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Records the main demo in a real browser. It never ships.",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@sanguine.build/testing": "workspace:*",
+    "playwright": "catalog:"
+  }
+}

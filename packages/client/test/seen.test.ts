@@ -84,7 +84,7 @@ async function working() {
       });
 
       return {
-        ...{ answer: await answered, run: sent.run, seenIn: sent.seenIn },
+        ...{ answer: await answered, run: sent.run, countsIn: sent.countsIn },
         seen: sent.changes.map(({ seenUpTo }) => seenUpTo),
       };
     },
@@ -117,7 +117,7 @@ test("an agent that has read nothing says so, and hears what to do", async () =>
       message: "Somebody else has changed this since the agent read it.",
       next: "Read it again, and make a new change.",
     },
-    ...{ run: 2, seenIn: "history", seen: [0, 0, 0] },
+    ...{ run: 2, countsIn: "history", seen: [0, 0, 0] },
   });
 });
 

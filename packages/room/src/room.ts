@@ -811,7 +811,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       const proposal = {
         ...{ sender: connection.peer.sender, oldestOpenEdit, edit: kind.value },
-        seenCountsTo: countsTo(claim, kind.value.seenIn),
+        seenCountsTo: countsTo(claim, kind.value.countsIn),
       };
 
       const name = nameOf(kind.value);

@@ -12,6 +12,7 @@ import {
   listOf,
   newDevice,
   newPage,
+  newTab,
   pauseOf,
   refused,
   sees,
@@ -29,7 +30,7 @@ const move = (clientId: string, number: number, x: number): Edit => ({
   ...{ clientId, number, digest: new Uint8Array(32).fill(x) },
   changes: [set("card", "x", x)],
   run: 0,
-  seenIn: "",
+  countsIn: "",
 });
 
 const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
@@ -183,6 +184,7 @@ describe("two people at one computer", () => {
       "edit 1",
     );
     expect(recordsIn(store)).toEqual({ ...{ ann: "A/1 sent", own: "N/1 sent" }, "own again": "" });
+    await sees(() => [...store.locks], ["own again"], "what the page still holds");
   });
 
   test("a record that arrives after somebody else has signed in stays where it is", async () => {
@@ -223,6 +225,58 @@ describe("two people at one computer", () => {
     await settle();
     expect(listOf(page)).toEqual([]);
     expect(recordsIn(store)).toMatchObject({ ann: "A/1 open", "own again": "" });
+    expect([...store.locks], "what the page still holds").toEqual(["own again"]);
+  });
+
+  test("a device that cannot start a new record asks once a minute for its person", async () => {
+    const store = storeOf({});
+    const { startAnew: _, ...device } = newDevice(recordOf("A", {}), store);
+    const page = await newTab(device);
+
+    (await page.line(0)).tell(welcome(1, "A", "history", "bob"));
+    await sees(() => page.client.picture().connection, "offline");
+    page.clock.pass(patience.otherPersonMs - 1);
+    await settle();
+    expect(page.lines, "within the minute").toHaveLength(1);
+    page.clock.pass(1);
+    greet(await page.line(1), "A");
+    await sees(() => page.client.picture().connection, "live");
+    expect(page.problems).toEqual([
+      "somebody else is signed in, and this device cannot start a new record: ",
+    ]);
+  });
+
+  test("a connection that drops while the new record starts is replaced by one", async () => {
+    const store = storeOf({});
+    const device = newDevice(undefined, store);
+    const [asked, given] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+
+    const page = await livePage(store, {
+      ...device,
+      load: device.load,
+      keep: device.keep,
+      startAnew: async () => {
+        asked.resolve();
+        await given.promise;
+        await device.startAnew?.();
+      },
+    });
+
+    const before = page.lines.length;
+
+    page.server.cut();
+    page.clock.pass(patience.longestPauseMs);
+
+    const last = await lineOf(page, "N", before);
+
+    last.tell(welcome(1, "N", "history", "bob"));
+    await asked.promise;
+    last.cut();
+    given.resolve();
+    (await lineOf(page, "", before)).tell(welcome(1, "M", "history", "bob"));
+    page.clock.pass(patience.longestPauseMs);
+    await settle();
+    expect(page.lines.slice(before).map(clientOn), "who says hello").toEqual(["N", ""]);
   });
 });
 

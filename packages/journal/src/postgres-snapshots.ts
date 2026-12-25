@@ -219,6 +219,29 @@ BEGIN
   END IF;
 END $$;
 
+CREATE OR REPLACE FUNCTION sanguine.allow_snapshots(
+  in_canvas text, in_history text, in_names text[],
+  OUT tag text
+) LANGUAGE plpgsql AS $$
+DECLARE
+  present text;
+BEGIN
+  PERFORM sanguine.require_safe();
+  tag := 'not_now';
+
+  SELECT c.history INTO present FROM sanguine.canvas c WHERE c.id = in_canvas FOR NO KEY UPDATE;
+
+  IF present IS DISTINCT FROM in_history OR EXISTS (
+    SELECT FROM sanguine.snapshot s
+    WHERE s.canvas = in_canvas AND s.name = ANY (in_names) AND s.state <> 'wrong'
+  ) THEN
+    RETURN;
+  END IF;
+
+  DELETE FROM sanguine.snapshot s WHERE s.canvas = in_canvas AND s.name = ANY (in_names);
+  tag := 'done';
+END $$;
+
 CREATE OR REPLACE FUNCTION sanguine.delete_leftover(in_canvas text) RETURNS boolean
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -303,6 +326,8 @@ const Stepped = union([
   object({ tag: literal("fenced"), value: Whole }),
 ]);
 
+const Allowed = object({ tag: picklist(["done", "not_now"]) });
+
 const Emptied = object({ deleted: boolean() });
 
 const Listed = object({
@@ -368,6 +393,20 @@ export function openSnapshots(reads: Way, writes: Way): Snapshots {
       step("SELECT * FROM sanguine.remove_snapshot($1, $2, $3, $4, $5)", [
         ...[canvas, history, fence, name, why],
       ]),
+    allowSnapshots: async ({ canvas, history }, wrong) => {
+      const heard = await ask(writes, "SELECT * FROM sanguine.allow_snapshots($1, $2, $3)", [
+        ...[canvas, history, wrong],
+      ]);
+
+      switch (heard.tag) {
+        case "row":
+          return parse(Allowed, heard.row);
+        case "refused":
+          return { tag: "failed", reason: "unavailable" };
+        case "unheard":
+          return { tag: "unknown" };
+      }
+    },
     deleteLeftover: async (canvas): Promise<Deleted> => {
       const heard = await ask(writes, "SELECT sanguine.delete_leftover($1) AS deleted", [canvas]);
 

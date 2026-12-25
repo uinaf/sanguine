@@ -1,0 +1,397 @@
+import {
+  type Author,
+  decodeSnapshotPart,
+  encodeSnapshotPart,
+  RunStage,
+  type SnapshotPart,
+} from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import type { CoreInputKind } from "../gen/core.ts";
+import { ask, type Core } from "../src/core.ts";
+import {
+  asks,
+  authorOf,
+  brief,
+  bytesOf,
+  create,
+  created,
+  decide,
+  deleted,
+  digestOf,
+  edit,
+  endRun,
+  entry,
+  fieldSet,
+  load,
+  nameOfAuthor,
+  newCore,
+  object,
+  type Plain,
+  plain,
+  preview,
+  read,
+  remove,
+  seenUpTo,
+  set,
+  startRun,
+  stored,
+  undoRun,
+  view,
+} from "./words.ts";
+
+const givePart = (part: number): CoreInputKind => ({ case: "snapshot", value: { part } });
+const loadPart = (part: Uint8Array): CoreInputKind => ({ case: "loadPart", value: { part } });
+const comparePart = (part: Uint8Array): CoreInputKind => ({ case: "comparePart", value: { part } });
+
+function take(core: Core, number: number): { bytes: Uint8Array; more: boolean } {
+  const output = ask(core, givePart(number));
+
+  if (output.case !== "part") {
+    throw new Error(`the core gave ${output.case} and not part ${number}`);
+  }
+
+  return { bytes: output.value.part, more: output.value.more };
+}
+
+function takeAll(core: Core, between: (number: number) => void = () => {}): Array<Uint8Array> {
+  const parts: Array<Uint8Array> = [];
+
+  for (;;) {
+    const { bytes, more } = take(core, parts.length);
+
+    parts.push(bytes);
+
+    if (!more) {
+      return parts;
+    }
+
+    between(parts.length - 1);
+  }
+}
+
+function answerTo(core: Core, part: Uint8Array): { equal: boolean; more: boolean } {
+  const output = ask(core, comparePart(part));
+
+  if (output.case !== "compared") {
+    throw new Error(`the core gave ${output.case} and did not compare`);
+  }
+
+  const { equal, more } = output.value;
+
+  return { equal, more };
+}
+
+const compared = (core: Core, part: Uint8Array): boolean => answerTo(core, part).equal;
+
+function decoded(bytes: Uint8Array): SnapshotPart {
+  const part = decodeSnapshotPart(bytes);
+
+  if (!part.ok) {
+    throw new Error("the core gave a part that the schema refuses");
+  }
+
+  return part.value;
+}
+
+function encoded(part: Partial<SnapshotPart>): Uint8Array {
+  const made = encodeSnapshotPart({
+    format: 1,
+    position: 2,
+    number: 0,
+    more: false,
+    writers: [],
+    objects: [],
+    deletedIds: [],
+    clients: [],
+    runs: [],
+    ...part,
+  });
+
+  if (!made.ok) {
+    throw new Error(`the test made a wrong part: ${JSON.stringify(made.refusal)}`);
+  }
+
+  return made.bytes;
+}
+
+type Written = readonly [value: Plain, writer: string, position: number];
+
+function joined(parts: ReadonlyArray<Uint8Array>) {
+  const objects: Record<string, Record<string, Written>> = {};
+  const saved: Record<string, Array<string>> = {};
+  const runs: Record<string, { stage: string; earlier: Array<string> }> = {};
+  const deletedIds: Array<string> = [];
+
+  for (const part of parts.map(decoded)) {
+    const nameAt = (at: number): string => {
+      const author: Author | undefined = part.writers[at - 1];
+
+      return author ? nameOfAuthor(author) : "nobody";
+    };
+
+    for (const { id, fields } of part.objects) {
+      objects[id] = Object.fromEntries(
+        fields.map(({ name, value, writer, position }) => [
+          name,
+          [plain(value), nameAt(writer), position],
+        ]),
+      );
+    }
+
+    deletedIds.push(...part.deletedIds);
+
+    for (const client of part.clients) {
+      (saved[`${client.clientId} from ${client.floor}`] ??= []).push(
+        ...client.saved.map(({ number, position }) => `${number} at ${position}`),
+      );
+    }
+
+    for (const run of part.runs) {
+      const name = nameAt(run.author);
+      const stage = Object.entries(RunStage).find(([, known]) => known === run.stage)?.[0] ?? "?";
+
+      (runs[name] ??= { stage, earlier: [] }).earlier.push(
+        ...run.earlier.map(
+          ({ objectId, name: field, value, writer }) =>
+            `${objectId}.${field} was ${value ? String(plain(value)) : "not there"} by ${nameAt(writer)}`,
+        ),
+      );
+    }
+  }
+
+  return { objects, deletedIds, saved, runs };
+}
+
+function save(core: Core, head: number, ...proposals: ReadonlyArray<ReturnType<typeof edit>>) {
+  ask(core, decide(...proposals));
+
+  return brief(core, stored(head));
+}
+
+const first = entry("A1/x", "ann", [created("card", { x: 1 })]);
+const second = entry("A2/x", "ann", [created("note")]);
+
+const third = entry("A4/x", "ann", [fieldSet("card", "x", 5, 1, "ann"), deleted(object("note"))]);
+
+const byHand = [
+  encoded({
+    more: true,
+    writers: [authorOf("ann")],
+    objects: [
+      {
+        id: "card",
+        type: "card",
+        fields: [
+          { name: "x", value: { kind: { case: "whole", value: 1 } }, writer: 1, position: 1 },
+        ],
+        gonePosition: 0,
+      },
+    ],
+  }),
+  encoded({
+    number: 1,
+    more: true,
+    objects: [{ id: "note", type: "card", fields: [], gonePosition: 0 }],
+  }),
+  encoded({
+    number: 2,
+    clients: [
+      {
+        clientId: "A",
+        floor: 1,
+        saved: [
+          { number: 1, digest: digestOf("x"), position: 1 },
+          { number: 2, digest: digestOf("x"), position: 2 },
+        ],
+      },
+    ],
+  }),
+] as const;
+
+async function loaded(...entries: ReadonlyArray<Uint8Array>): Promise<Core> {
+  const core = await newCore();
+
+  expect(brief(core, load(0, ...entries))).toBe("nothing");
+
+  return core;
+}
+
+test("a core opens from parts, and refuses everything else until the last one", async () => {
+  const core = await newCore();
+
+  expect(brief(core, loadPart(byHand[0]))).toBe("nothing");
+
+  for (const input of [read("confirmed"), decide(), preview(), givePart(0), load(0)]) {
+    expect(brief(core, input)).toBe("fault opening");
+  }
+
+  expect(brief(core, loadPart(byHand[2]))).toBe("fault badPart");
+  expect(brief(core, loadPart(byHand[1]))).toBe("fault badPart");
+  expect(brief(core, read("confirmed"))).toBe("fault opening");
+
+  for (const part of byHand) {
+    expect(brief(core, loadPart(part))).toBe("nothing");
+  }
+
+  expect(view(core, "confirmed").whole.head).toBe(2);
+  expect(brief(core, load(2, bytesOf(third)))).toBe("nothing");
+  expect(view(core, "confirmed")).toEqual(
+    view(await loaded(...[first, second, third].map(bytesOf)), "confirmed"),
+  );
+  expect(brief(core, loadPart(byHand[0]))).toBe("fault wrongPosition");
+});
+
+test("a core compares parts that somebody else has cut", async () => {
+  const core = await loaded(bytesOf(first), bytesOf(second));
+
+  expect(byHand.map((part) => compared(core, part))).toEqual([true, true, true]);
+  expect(brief(core, comparePart(byHand[1]))).toBe("fault readInterrupted");
+  expect(compared(core, byHand[0])).toBe(true);
+  expect(brief(core, comparePart(byHand[2]))).toBe("fault readInterrupted");
+  expect(brief(core, comparePart(Uint8Array.of(1)))).toBe("fault badPart");
+
+  expect(brief(core, load(2, bytesOf(third)))).toBe("nothing");
+  expect(compared(core, byHand[0])).toBe(false);
+});
+
+test("only `more` in the answer tells a host that the last part is missing", async () => {
+  const core = await loaded(bytesOf(first), bytesOf(second));
+
+  expect(byHand.map((part) => answerTo(core, part))).toEqual([
+    { equal: true, more: true },
+    { equal: true, more: true },
+    { equal: true, more: false },
+  ]);
+
+  expect(brief(core, load(2, bytesOf(third)))).toBe("nothing");
+  expect(answerTo(core, byHand[0])).toEqual({ equal: false, more: true });
+});
+
+test("a last part that comes too early is not equal", async () => {
+  const core = await loaded(bytesOf(first), bytesOf(second));
+
+  const early = encoded({ ...decoded(byHand[1]), more: false });
+
+  expect([byHand[0], early].map((part) => compared(core, part))).toEqual([true, false]);
+});
+
+const cards = 30;
+const words = "w".repeat(20_000);
+const cardId = (at: number): string => `card ${String(at).padStart(2, "0")}`;
+const all = Array.from({ length: cards }, (_, at) => at);
+
+async function largeCanvas(): Promise<Core> {
+  const core = await newCore();
+
+  for (const at of all) {
+    const changes = [create(cardId(at), { x: at, y: words })];
+
+    save(core, at + 1, edit(`A${at + 1}/x`, "ann", changes, at + 1));
+  }
+
+  save(core, cards + 1, edit("C1/x", "ben", [create("old")]));
+  save(core, cards + 2, edit("C2/x", "ben", [remove("old")]));
+
+  return core;
+}
+
+const largeObjects = Object.fromEntries(
+  all.map((at) => [cardId(at), { x: [at, "ann", at + 1], y: [words, "ann", at + 1] }]),
+);
+
+test("a snapshot stays as it was at its first part, whatever is saved between two parts", async () => {
+  const core = await largeCanvas();
+  let head = cards + 2;
+
+  const change = (number: number): void => {
+    for (const round of [0, 1]) {
+      head += 1;
+
+      const changes = all
+        .filter((at) => at !== 29 || (number === 0 && round === 0))
+        .map((at) =>
+          at === 29 ? remove(cardId(at)) : set(cardId(at), "x", 1000 * (number + 1) + round),
+        );
+
+      const who = `B${head}/x`;
+
+      expect(save(core, head, edit(who, "ben", changes, head))).toBe(`B${head} saved at ${head}`);
+    }
+
+    head += 1;
+    save(
+      core,
+      head,
+      edit(`A${head}/x`, "ann", [create(`card ${number}9 new`), create(`a${number}`)], head),
+    );
+  };
+
+  const parts = takeAll(core, change);
+
+  expect(parts.length).toBe(3);
+  expect(parts.map((part) => decoded(part).position)).toEqual([32, 32, 32]);
+  expect(joined(parts)).toEqual({
+    objects: largeObjects,
+    deletedIds: ["old"],
+    saved: { "A from 30": ["30 at 30"], "C from 1": ["1 at 31", "2 at 32"] },
+    runs: {},
+  });
+
+  const opened = await newCore();
+
+  for (const part of parts) {
+    expect(brief(opened, loadPart(part))).toBe("nothing");
+  }
+
+  expect(joined(takeAll(opened))).toEqual(joined(parts));
+});
+
+test.for([
+  ["ends", endRun(33)],
+  ["is undone", undoRun(33)],
+] as const)("a run that %s between two parts is open in the snapshot", async ([, request]) => {
+  const core = await largeCanvas();
+
+  save(core, 33, asks("R1/x", "bot for ann", startRun()));
+  save(
+    core,
+    34,
+    seenUpTo(33, edit("R2/x", "bot 33/ann", [set(cardId(3), "x", 7), set(cardId(29), "new", 1)])),
+  );
+
+  const parts = takeAll(core, (number) => {
+    if (number === 0) {
+      save(core, 35, seenUpTo(34, edit("R3/x", "bot 33/ann", [set(cardId(4), "x", 8)])));
+      expect(save(core, 36, asks("C3/x", "ann", request))).toBe("C3 saved at 36");
+    }
+  });
+
+  expect(joined(parts).runs).toEqual({
+    "bot 33/ann": {
+      stage: "open",
+      earlier: ["card 03.x was 3 by ann", "card 29.new was not there by nobody"],
+    },
+  });
+});
+
+test("a new snapshot, a stop and a wrong number end the one before", async () => {
+  const core = await largeCanvas();
+
+  expect(brief(core, givePart(0))).toBe("part");
+  expect(brief(core, { case: "stopSnapshot", value: {} })).toBe("nothing");
+  expect(brief(core, givePart(1))).toBe("fault readInterrupted");
+
+  expect(brief(core, givePart(0))).toBe("part");
+  expect(brief(core, givePart(2))).toBe("fault readInterrupted");
+  expect(brief(core, givePart(1))).toBe("fault readInterrupted");
+
+  expect(brief(core, givePart(0))).toBe("part");
+  save(core, 33, edit("B1/x", "ben", [set(cardId(29), "x", 5)]));
+  expect(brief(core, givePart(0))).toBe("part");
+  expect(joined([take(core, 1).bytes, take(core, 2).bytes]).objects[cardId(29)]?.["x"]).toEqual([
+    5,
+    "ben",
+    33,
+  ]);
+});

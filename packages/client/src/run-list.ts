@@ -2,7 +2,7 @@ import type { AnyCanvas, AnyNodeOf, NodeId, StoredValue } from "@sanguine.build/
 import { readChange, readNode } from "@sanguine.build/core/define";
 import type { Author } from "@sanguine.build/proto/v1";
 
-import type { Item, KeptPart, Picture, Run as SavedRun } from "./client.ts";
+import { type Item, type KeptPart, type Picture, type Run as SavedRun, runIn } from "./client.ts";
 
 /** Something of a run that its undo left as it was, because somebody else came later. */
 export type Kept<C extends AnyCanvas> = {
@@ -43,7 +43,7 @@ function readWaiting(list: Picture["list"]): ReadonlyMap<number, "stop" | "undo"
   for (const item of list) {
     const { work } = item;
 
-    if ((work.kind !== "end" && work.kind !== "undo") || work.run !== undefined) {
+    if ((work.kind !== "end" && work.kind !== "undo") || runIn(work) !== undefined) {
       continue;
     }
 
