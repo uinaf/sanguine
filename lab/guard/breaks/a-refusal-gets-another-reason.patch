@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 01eda7f..38b82f9 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -522,7 +522,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -557,7 +557,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      if (outcome.case === "saved") {
        edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
      } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
