@@ -116,8 +116,10 @@ export function openAgent({ join, openCore, clock, pauseMs, report }: Place): Ag
           return;
         }
 
-        await save(id, Math.min(card.week + 1, lastWeek));
-        await clock.sleep(pauseMs, stopped.signal);
+        if (card.week < lastWeek) {
+          await save(id, card.week + 1);
+          await clock.sleep(pauseMs, stopped.signal);
+        }
       }
     } finally {
       stopped.signal.removeEventListener("abort", wake);

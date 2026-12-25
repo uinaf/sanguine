@@ -77,3 +77,21 @@ test(
       { SANGUINE_AGENT_PAUSE_MS: "200" },
     ),
 );
+
+test("the planner leaves a card alone that cannot move", { timeout: limitMs }, ({ task }) =>
+  withBoard(task.name, async ({ lab, opens }) => {
+    const ann = await opens();
+
+    await ann.clicks("Add 40 cards");
+    await ann.sets(1, 52);
+    expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+    await ann.clicks("Ask the planner");
+
+    const wanted = "39 on week 11, 1 on week 52";
+
+    expect(await lookFor(() => countWeeks(weeksInFile(lab)), wanted)).toBe(wanted);
+    expect(movesIn(lab).filter(({ card }) => card === "card-01")).toEqual([
+      { writer: "ann", card: "card-01", week: 52 },
+    ]);
+  }),
+);
