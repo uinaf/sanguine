@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import pg from "pg";
 import { array, instance, object, parse } from "valibot";
@@ -37,6 +38,10 @@ export type Place = {
   readonly isInside: (url: string) => Promise<boolean>;
   /** Ends that insert from the side of the database, so nothing of its commit is stored. */
   readonly rollBack: () => Promise<void>;
+  /** Waits until the database has done everything that a dead server sent. */
+  readonly settle: () => Promise<void>;
+  /** The last use. Many stories share one cluster. */
+  readonly remove: () => Promise<void>;
 };
 
 const Rows = array(object({ entry: instance(Uint8Array) }));
@@ -72,16 +77,19 @@ export const onSqlite = async (): Promise<Place> => ({
     change(folder, "DROP TRIGGER slow");
   },
   isInside: (url) =>
-    fetch(`${url}/sanguine/agents`, { signal: AbortSignal.timeout(300) }).then(
+    fetch(`${url}/sanguine/agents`, { signal: AbortSignal.timeout(1000) }).then(
       () => false,
-      () => true,
+      (error: unknown) => Error.isError(error) && error.name === "TimeoutError",
     ),
   rollBack: async () => {},
+  settle: async () => {},
+  remove: async () => {},
 });
 
 /** An empty database on this cluster. */
 export async function onCluster(cluster: Cluster): Promise<Place> {
-  const { host, user, database } = cluster.at(await cluster.newDatabase());
+  const name = await cluster.newDatabase();
+  const { host, user, database } = cluster.at(name);
 
   async function ask(text: string) {
     const client = new pg.Client({ host, user, database });
@@ -122,6 +130,20 @@ export async function onCluster(cluster: Cluster): Promise<Place> {
 
       return rowCount === 1;
     },
+    settle: async () => {
+      for (;;) {
+        const { rowCount } = await ask(
+          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'",
+        );
+
+        if (rowCount === 0) {
+          return;
+        }
+
+        await sleep(5);
+      }
+    },
+    remove: () => cluster.drop(name).then(() => {}),
     rollBack: async () => {
       await ask(
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'",

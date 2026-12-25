@@ -83,15 +83,17 @@ type Wire = {
   asked: number;
   hearsAfter: Promise<void>;
   head: number;
-  isWelcome: boolean;
+  mustHave: number;
 };
 
 const whole = { sendsUntil: Infinity, hearsUntil: Infinity };
 
-async function openTab(url: string): Promise<{ canvas: LiveCanvas<typeof Plan>; wire: Wire }> {
+type Tab = { readonly canvas: LiveCanvas<typeof Plan>; readonly wire: Wire };
+
+async function openTab(url: string): Promise<Tab> {
   const wire: Wire = {
     ...{ ...whole, lost: 0, asked: 0, head: 0 },
-    ...{ hearsAfter: Promise.resolve(), isWelcome: false },
+    ...{ hearsAfter: Promise.resolve(), mustHave: Infinity },
   };
 
   const tab = newTab(() => url, Plan.name);
@@ -116,7 +118,10 @@ async function openTab(url: string): Promise<{ canvas: LiveCanvas<typeof Plan>; 
         }
 
         if (!isDeaf) {
-          wire.isWelcome ||= message.ok && message.value.kind.case === "welcome";
+          if (message.ok && message.value.kind.case === "welcome") {
+            wire.mustHave = message.value.kind.value.position;
+          }
+
           listener.received(bytes);
         }
       }
@@ -151,6 +156,9 @@ async function openTab(url: string): Promise<{ canvas: LiveCanvas<typeof Plan>; 
 
   return { canvas, wire };
 }
+
+const knowsAll = ({ canvas, wire }: Tab): boolean =>
+  wire.head >= wire.mustHave && canvas.saveState().why === null;
 
 const weeksOf = (canvas: LiveCanvas<typeof Plan>): Weeks =>
   Object.fromEntries(canvas.list(Task).map(({ title, week }) => [title, week]));
@@ -205,7 +213,13 @@ async function play(
         () => ann.wire.lost > 0 || watcher.wire.head >= position,
       );
     } else if (isInside) {
+      const deadline = performance.now() + deadlineMs;
+
       while (!(await place.isInside(app.url))) {
+        if (performance.now() > deadline) {
+          throw new Error(`waited too long: the insert of entry ${position}`);
+        }
+
         await sleep(5);
       }
     } else if (moment === "after") {
@@ -218,11 +232,15 @@ async function play(
       await place.rollBack();
     }
 
+    if (moment !== "during") {
+      await place.settle();
+    }
+
     atKill = linesIn(await readLog());
     deadUntil = moment === "during" && place.canLandLate ? position : atKill.length;
 
     for (const wire of wires) {
-      Object.assign(wire, whole, { isWelcome: false });
+      Object.assign(wire, whole, { mustHave: Infinity });
     }
 
     if (isInside && !place.canLandLate) {
@@ -244,10 +262,7 @@ async function play(
         "a run, or a new start",
         () => ann.canvas.runs().length > 0 || isBack !== wasBack,
       );
-      await until(
-        "a page that knows everything",
-        () => !isBack || (ann.wire.isWelcome && ann.canvas.saveState().why === null),
-      );
+      await until("a page that knows everything", () => !isBack || knowsAll(ann));
 
       const [run] = ann.canvas.runs();
 
@@ -287,10 +302,7 @@ async function play(
     await until("the end of the run", () => isRunOver() || isAgentDead());
     await until("the run in the other tab", () => other.canvas.runs().length > 0);
 
-    await until(
-      "a connection of the other tab",
-      () => other.wire.isWelcome && other.canvas.saveState().why === null,
-    );
+    await until("a connection of the other tab", () => knowsAll(other));
 
     const bothAsked = Promise.withResolvers<void>();
     const before = other.wire.asked;
@@ -325,6 +337,8 @@ async function play(
 
   const log = await readLog();
 
+  await place.remove();
+
   return {
     atKill: atKill ?? [],
     deadUntil,
@@ -335,10 +349,13 @@ async function play(
   };
 }
 
+const isEachCardMoved = (moves: number, cards: number, isCutOff: boolean): boolean =>
+  isCutOff ? moves <= cards : moves === cards;
+
 const isOfAgent = ({ writer }: Line): boolean => writer.includes(" in run ");
 
 export type Verdict = {
-  /** False when the server died a commit too late. The promises count all the same. */
+  /** False when the server died at another commit. The promises count all the same. */
   readonly isHit: boolean;
   readonly broken: ReadonlyArray<string>;
 };
@@ -348,6 +365,8 @@ export async function playWithKill(setup: Setup, story: Story, kill: Kill): Prom
   const { atKill, deadUntil, atEnd, model, seen, answers } = await play(setup, story, kill);
   const starts = atEnd.flatMap(({ kind }, at) => (kind === "runStarted" ? [at] : []));
   const isRunOfTheDead = starts.some((at) => at < deadUntil);
+
+  const moves = atEnd.filter((line) => line.kind === "edit" && isOfAgent(line)).length;
 
   const facts: ReadonlyArray<readonly [what: string, got: unknown, wanted: unknown]> = [
     ["what Ann was told", answers, answers.map(() => "saved")],
@@ -359,6 +378,11 @@ export async function playWithKill(setup: Setup, story: Story, kill: Kill): Prom
       atEnd.filter((line) => !isOfAgent(line)).flatMap(({ weeks }) => weeks),
       story.changes.map(({ week }) => week),
     ],
+    [
+      `each of ${story.cards} cards moved once, after ${moves} moves`,
+      isEachCardMoved(moves, story.cards, isRunOfTheDead),
+      true,
+    ],
     ["the undos", atEnd.filter(({ kind }) => kind === "undo").length, 1],
     ["the runs", starts.length, 1],
     [
@@ -369,10 +393,7 @@ export async function playWithKill(setup: Setup, story: Story, kill: Kill): Prom
   ];
 
   return {
-    isHit:
-      kill.moment === "after"
-        ? atKill.length >= kill.position
-        : atKill.length === kill.position - 1,
+    isHit: atKill.length === (kill.moment === "after" ? kill.position : kill.position - 1),
     broken: facts.flatMap(([what, got, wanted]) =>
       isDeepStrictEqual(got, wanted)
         ? []
