@@ -10,7 +10,7 @@ export type Agent = {
   readonly task: string;
   readonly isWorking: boolean;
   /**
-   * False while it works, without a connection, on a page that is too old, and while a change of
+   * False while it works, without a connection, while the canvas loads, on a page that is too old, and while a change of
    * this page is not saved.
    */
   readonly canStart: boolean;
@@ -50,7 +50,8 @@ async function readList(): Promise<List | null> {
 
 type Why = ReturnType<Opened["saveState"]>["why"];
 
-const isConnected = (why: Why): boolean => why !== "offline" && why !== "page_too_old";
+const isConnected = (why: Why): boolean =>
+  why !== "offline" && why !== "loading" && why !== "page_too_old";
 
 function newKnown(open: Opened): Known {
   const listeners = new Set<() => void>();
@@ -157,6 +158,10 @@ function newKnown(open: Opened): Known {
 
       if (why === "page_too_old") {
         return `This page is too old, so ${name} cannot start. Reload it.`;
+      }
+
+      if (why === "loading") {
+        return `The canvas is still loading. Start ${name} when it is there.`;
       }
 
       if (!isConnected(why)) {

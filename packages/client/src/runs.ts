@@ -3,6 +3,7 @@ import {
   type Author,
   type Entry,
   KeptReason,
+  isKnownRunEnd,
   RunEnd,
   type StoredChange,
   type Undo,
@@ -52,6 +53,21 @@ export type Runs = {
   /** Newest first. It stays the same value until a run changes, and so does each run in it. */
   readonly list: () => ReadonlyArray<Run>;
 };
+
+type KnownEnd = Exclude<(typeof RunEnd)[keyof typeof RunEnd], typeof RunEnd.unspecified>;
+
+const ends = {
+  [RunEnd.finished]: "finished",
+  [RunEnd.stopped]: "stopped",
+} as const satisfies Record<KnownEnd, string>;
+
+function endOf(reason: RunEnd): (typeof ends)[KnownEnd] {
+  if (!isKnownRunEnd(reason) || reason === RunEnd.unspecified) {
+    throw new RangeError(`the log has an end of a run that nobody knows: ${reason}`);
+  }
+
+  return ends[reason];
+}
 
 type Written = { readonly value: Value; readonly writer: Author };
 
@@ -199,7 +215,7 @@ export function newRuns(): Runs {
           change(run, {
             state: {
               ...{ case: "ended", position, by, at },
-              reason: reason === RunEnd.finished ? "finished" : "stopped",
+              reason: endOf(reason),
             },
           });
           break;

@@ -315,7 +315,7 @@ export async function openPage(
       return "yes";
     }
 
-    return own.picture().connection === "live" ? "saving first" : "no connection";
+    return own.picture().isWelcome ? "saving first" : "no connection";
   }
 
   await look(false);
@@ -341,12 +341,12 @@ export async function openPage(
         mayUndo: mayUndo(),
       };
     },
-    add: async (work, replaces) => {
+    add: async (work, ...rest) => {
       if (work.kind === "undo" && mayUndo() !== "yes") {
         throw new Error("the edits of a closed tab are saved first, and then this can be undone");
       }
 
-      return own.add(work, replaces);
+      return own.add(work, ...rest);
     },
     seen: async (key) => {
       if (saved.some((item) => item.key === key)) {
