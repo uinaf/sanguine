@@ -154,6 +154,10 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   const { agents = [], people = [{ name: "you" }] } = options;
   const shown: { page?: Page } = {};
 
+  if (people.length === 0) {
+    throw new Refusal('"people" is empty. Name at least one person, or leave it out.');
+  }
+
   checkNames(
     people.map(({ name }) => name),
     "a person",
@@ -287,33 +291,34 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     };
   }
 
-  const doors = people.map(openDoor);
-
   if (options.page !== undefined) {
     shown.page = await options.page(forPage);
   }
 
-  const ready: Array<() => Person & { readonly url: string }> = [];
-
-  for (const [at, { server, letIn }] of doors.entries()) {
-    const { port, close } = await listen(server, options.port === 0 ? 0 : options.port + at);
+  async function openPort(person: Person, wanted: number) {
+    const { server, letIn } = openDoor(person);
+    const { port, close } = await listen(server, wanted);
 
     parts.defer(close);
-    ready.push(() => letIn(port));
+
+    return () => letIn(port);
   }
 
-  const places = ready.map((letIn) => letIn());
-  const [first] = places;
+  const [first, ...others] = people;
+  const letFirstIn = await openPort(first, options.port);
+  const letOthersIn: Array<typeof letFirstIn> = [];
 
-  if (first === undefined) {
-    throw new Refusal('"people" is empty. Name at least one person, or leave it out.');
+  for (const [at, person] of others.entries()) {
+    letOthersIn.push(await openPort(person, options.port === 0 ? 0 : options.port + 1 + at));
   }
+
+  const place = letFirstIn();
 
   const open = parts.move();
 
   return {
-    url: first.url,
-    people: places,
+    url: place.url,
+    people: [place, ...letOthersIn.map((letIn) => letIn())],
     [Symbol.asyncDispose]: () => open.disposeAsync(),
   };
 }

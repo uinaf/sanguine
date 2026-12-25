@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { createServer as createGate } from "node:net";
 import { join } from "node:path";
 
@@ -66,8 +66,34 @@ test("a page of one person cannot come in as another", async () => {
   expect(notes).toEqual([]);
 });
 
+async function isFree(port: number): Promise<boolean> {
+  const gate = createGate();
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+
+  gate.once("error", () => {
+    resolve(false);
+  });
+  gate.listen(port, "127.0.0.1", () => {
+    gate.close(() => {
+      resolve(true);
+    });
+  });
+
+  return promise;
+}
+
+async function freePair(): Promise<number> {
+  for (;;) {
+    const port = await freePort();
+
+    if (port < 65_535 && (await isFree(port + 1))) {
+      return port;
+    }
+  }
+}
+
 test("when the port of the second person is taken, the first one gets none either", async () => {
-  const port = await freePort();
+  const port = await freePair();
   const file = join(newFolder(), "canvas.db");
   const gate = createGate();
 
@@ -87,7 +113,11 @@ test("people that nobody could tell apart are refused", async () => {
   await expect(open({ people: [{ name: "" }] })).rejects.toThrow("1 to 64 bytes");
   await expect(open({ people: [{ name: "é".repeat(33) }] })).rejects.toThrow("1 to 64 bytes");
   await expect(open({ people: [{ name: "Ada \uD83D" }] })).rejects.toThrow("surrogate pair");
-  await expect(open({ people: JSON.parse("[]") })).rejects.toThrow("at least one person");
+
+  const file = join(newFolder(), "canvas.db");
+
+  await expect(open({ people: JSON.parse("[]"), file })).rejects.toThrow("at least one person");
+  expect(existsSync(file), "nothing began").toBe(false);
 });
 
 test("one dev server of Vite reloads the pages of all people", async () => {
