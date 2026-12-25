@@ -16,9 +16,11 @@ import {
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
+import { backlog } from "./budget.ts";
 import { type Clock, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
+import { newShares } from "./shares.ts";
 import { answerFromLog, blame, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./clock.ts";
@@ -72,7 +74,9 @@ type Connection = {
   hasDropped: boolean;
 };
 
-type Submission = Waiting & { from: Connection };
+type Submission = Waiting & { from: Connection; readonly name: string; readonly cost: number };
+
+type Refusal = { to: Connection; readonly value: Answer };
 
 type Decision = { released: Released | undefined; isOwner: boolean };
 
@@ -162,7 +166,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const clock = withOwnSignals(host.clock);
   const connections = new Set<Connection>();
   const waiting: Array<Submission> = [];
-  const refusals: Array<{ to: Connection; value: Answer }> = [];
+  const waitingByName = new Map<string, Submission>();
+  const refusals = new Map<string, Refusal>();
+  const shares = newShares();
   const stopped = new AbortController();
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
 
@@ -202,7 +208,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     state = "stepped down";
     stopped.abort();
     waiting.length = 0;
-    refusals.length = 0;
+    waitingByName.clear();
+    refusals.clear();
 
     for (const connection of connections) {
       send(connection, { case: "reconnect", value: { reason: ReconnectReason.steppedDown } });
@@ -253,6 +260,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const before = log.length;
 
     log.push(...(toSend?.entries ?? []));
+
+    for (const { proposal, cost } of group) {
+      shares.give(proposal.edit.clientId, cost);
+    }
 
     for (const connection of connections) {
       if (connection.state === "live") {
@@ -317,6 +328,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
       waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
 
+      for (const each of waiting.slice(0, group.length)) {
+        if (!waitingByName.has(each.name)) {
+          waitingByName.set(each.name, each);
+        }
+      }
+
       return nothing;
     }
 
@@ -332,12 +349,22 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   async function answerNext(): Promise<void> {
-    const repeated = refusals.splice(0);
+    const repeated = [...refusals.values()];
+
+    refusals.clear();
+
     const decided: Array<{ released: Released; group: ReadonlyArray<Submission> }> = [];
     let isConfirmed = false;
 
     while (waiting.length > 0 && !isConfirmed) {
       const group = takeGroup(waiting);
+
+      for (const each of group) {
+        if (waitingByName.get(each.name) === each) {
+          waitingByName.delete(each.name);
+        }
+      }
+
       const { released, isOwner } = await decide(group);
 
       isConfirmed = isOwner;
@@ -362,6 +389,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     for (const { to, value } of repeated) {
+      shares.give(value.clientId, backlog.eachBytes);
+
       if (to.state === "live") {
         send(to, { case: "answer", value });
       }
@@ -376,8 +405,14 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     isDeciding = true;
 
     try {
-      while (waiting.length > 0 || refusals.length > 0) {
+      while (waiting.length > 0 || refusals.size > 0) {
         await answerNext();
+      }
+
+      for (const connection of connections) {
+        if (connection.hasDropped && !traps.blocked.has(connection.client)) {
+          drop(connection);
+        }
       }
     } catch (error) {
       report(new Broken(`the room "${canvas}" stopped`, { cause: error }));
@@ -443,22 +478,34 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       const { clientId, number } = kind.value;
       const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
 
+      const name = nameOf(kind.value);
       const outcome = answerFromLog(traps, kind.value, log);
+      const same = waitingByName.get(name);
+      const refusal = refusals.get(name);
 
       if (outcome?.case === "saved") {
         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
-      } else if (outcome !== undefined) {
-        refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
+      } else if (same !== undefined) {
+        same.from = connection;
+      } else if (refusal !== undefined) {
+        refusal.to = connection;
+      } else if (outcome !== undefined && shares.take(clientId, backlog.eachBytes)) {
+        refusals.set(name, { to: connection, value: { clientId, editNumber: number, outcome } });
         void answerAll();
-      } else if (traps.blocked.has(clientId)) {
+      } else if (outcome !== undefined || traps.blocked.has(clientId) || connection.hasDropped) {
         connection.hasDropped = true;
-      } else if (connection.hasDropped) {
-        drop(connection);
-      } else {
-        const isAlone = traps.alone.has(nameOf(kind.value));
-
-        waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
         void answerAll();
+      } else if (shares.take(clientId, bytes + backlog.eachBytes)) {
+        const next = {
+          ...{ proposal, bytes: traps.alone.has(name) ? Infinity : bytes, from: connection },
+          ...{ name, cost: bytes + backlog.eachBytes },
+        };
+
+        waiting.push(next);
+        waitingByName.set(name, next);
+        void answerAll();
+      } else {
+        connection.hasDropped = true;
       }
     } else if (kind.case !== "drag") {
       drop(connection);

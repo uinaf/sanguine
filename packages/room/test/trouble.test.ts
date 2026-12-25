@@ -1,7 +1,7 @@
 import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, readEntries, set } from "../../core/test/words.ts";
+import { create, edit, newCore, readEntries, set } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import {
   becomes,
@@ -263,8 +263,23 @@ test("an edit that arrived is stored, also when its sender left before its turn"
   await becomes(() => storedIn(here), ["A1", "A2"]);
 });
 
-test("many large edits at once do not stop the room", async () => {
-  const here = openWorld();
+test("many large edits at once reach the core in groups of at most 8 MiB", async () => {
+  const groups: Array<number> = [];
+
+  const here = openWorld({
+    openCore: async () => {
+      const core = await newCore();
+
+      return {
+        step: (bytes) => {
+          groups.push(bytes.length);
+
+          return core.step(bytes);
+        },
+      };
+    },
+  });
+
   const ann = await joined(here, "A");
   const first = Promise.withResolvers<undefined>();
   const text = "t".repeat(65_536);
@@ -277,12 +292,12 @@ test("many large edits at once do not stop the room", async () => {
   });
   ann.edit(card);
 
-  for (let number = 2; number <= 36; number += 1) {
+  for (let number = 2; number <= 16; number += 1) {
     ann.edit(edit(`A${number}/x`, "ann", large));
   }
 
   first.resolve(undefined);
-  await hears(ann, "A36 refused objectMissing");
-  expect(ann.heard.at(-1)).toBe("A36 refused objectMissing");
+  await hears(ann, "A16 refused objectMissing");
+  expect(Math.max(...groups) / 1024 ** 2, "MiB in the largest group").toBeLessThanOrEqual(8);
   expect(here.problems).toEqual([]);
 });

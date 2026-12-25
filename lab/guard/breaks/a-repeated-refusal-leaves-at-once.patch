@@ -7,16 +7,13 @@ Got: 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -413,11 +413,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
- 
-       const outcome = answerFromLog(traps, kind.value, log);
- 
--      if (outcome?.case === "saved") {
-+      if (outcome !== undefined) {
-         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
--      } else if (outcome !== undefined) {
--        refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
+@@ -490,8 +490,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       } else if (refusal !== undefined) {
+         refusal.to = connection;
+       } else if (outcome !== undefined && shares.take(clientId, backlog.eachBytes)) {
+-        refusals.set(name, { to: connection, value: { clientId, editNumber: number, outcome } });
 -        void answerAll();
-       } else if (traps.blocked.has(clientId)) {
++        send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+       } else if (outcome !== undefined || traps.blocked.has(clientId) || connection.hasDropped) {
          connection.hasDropped = true;
-       } else if (connection.hasDropped) {
+         void answerAll();

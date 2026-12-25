@@ -29,3 +29,15 @@ export const blockedMs = 60_000;
  * that is forgotten waits no longer.
  */
 export const maxTraps = 1000;
+
+/**
+ * What a room keeps of edits and refusals without an answer, for example while the database is away.
+ * Above `commonBytes`, only a client with less than `shareBytes` gets more, up to `roomBytes`. So 64
+ * clients always have their share. Each edit counts with its message and `eachBytes` around it.
+ */
+export const backlog = {
+  commonBytes: 16 * 1024 * 1024,
+  roomBytes: 32 * 1024 * 1024,
+  shareBytes: 256 * 1024,
+  eachBytes: 1536,
+};
