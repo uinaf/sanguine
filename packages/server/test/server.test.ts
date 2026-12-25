@@ -50,14 +50,17 @@ const titles = (tab: Tab): Array<string> =>
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
 const addTask = async (tab: Tab, id: string): Promise<void> => {
-  await tab.change([
-    {
-      kind: {
-        case: "create",
-        value: { objectId: id, type: "task", fields: [{ name: "title", value: text(id) }] },
+  await tab.add({
+    kind: "changes",
+    changes: [
+      {
+        kind: {
+          case: "create",
+          value: { objectId: id, type: "task", fields: [{ name: "title", value: text(id) }] },
+        },
       },
-    },
-  ]);
+    ],
+  });
 };
 
 const isSaved = (tab: Tab): boolean => tab.picture().list.every(({ state }) => state === "saved");
