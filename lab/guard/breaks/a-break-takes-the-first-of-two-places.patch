@@ -1,20 +1,19 @@
-Break: A break moves to the first of two places that look the same
+Break: A break goes to the first of two places that look the same
 Promise: a-break-keeps-its-place
-Rule: #29
-Test: lab/guard/test/fit.test.ts > a second place that is new is not taken either
-Expected: assertion 1, more than one place in code.ts looks like its own
-Got: 0 fit, 1 moved, 0 need a person
+Rule: #213
+Test: lab/guard/test/place.test.ts > a similar place is never taken instead, also when the number fits
+Expected: one
+Got: two
 
-diff --git a/lab/guard/fit.ts b/lab/guard/fit.ts
-index c8852f4..302fccd 100644
---- a/lab/guard/fit.ts
-+++ b/lab/guard/fit.ts
-@@ -99,7 +99,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
-   }
+diff --git a/lab/guard/place.ts b/lab/guard/place.ts
+--- a/lab/guard/place.ts
++++ b/lab/guard/place.ts
+@@ -89,7 +89,7 @@
+       );
+     }
  
-   const isUnique = [...places, ...hunks.map((hunk) => findPlaces(hunk, old))].every(
--    (each) => each.length === 1,
-+    (each) => each.length > 0,
-   );
- 
-   const found = places.flat();
+-    if (another !== undefined) {
++    if (another !== undefined && another < at) {
+       return refused(
+         `more than one place in ${path} looks like its own. Make it again with more lines around it: git diff -U10`,
+       );

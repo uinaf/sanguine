@@ -112,7 +112,7 @@ test.each([
   ["the last line", last, last.replace("last", "other")],
   ["a line after the last one", last, `${last}more();\n`],
   ["Windows line ends", windows(body("one")), windows(turn(body("one")))],
-])("%s is planted where its lines stand, whatever the number says", async (_, from, to) => {
+])("planted where its lines stand, whatever the number says: %s", async (_, from, to) => {
   const patch = await makePatch(from, to);
   const [before, after] = from.includes("\r") ? [windows(top), windows(far)] : [top, far];
 
@@ -151,7 +151,7 @@ test("a break whose lines are gone is refused", async () => {
   expect(plant(patch, windows(body("one")))).toBe(
     "code.ts has no such line any more: return left;",
   );
-  expect(plant(addition, body("one").replace("e()", "g()"))).toBe(othersAround);
+  expect(plant(addition, body("one").replace("  e()", "  g()"))).toBe(othersAround);
 });
 
 test("a mistake that the code already has is refused, and never taken out", async () => {

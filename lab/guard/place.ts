@@ -62,10 +62,13 @@ function findPlaces(lines: Array<string>, { before }: Part): Array<number> {
   );
 }
 
+function refused(why: string): Placed {
+  return { tag: "refused", why };
+}
+
 /** The numbers of a patch decide nothing: a part belongs where its old lines stand exactly once. */
 export function place({ path, parts }: Change, source: string): Placed {
   const lines = splitLines(source);
-  const refused = (why: string): Placed => ({ tag: "refused", why });
   const made: Array<string> = [];
   let end = 0;
 
