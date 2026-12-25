@@ -2,8 +2,8 @@ Break: A field points at the place that its writer had before others left the ob
 Promise: same-canvas
 Rule: SPEC 2
 Test: packages/core/test/packed.test.ts > each field keeps its writer when others lose their last field
-Expected: assertion 1, ?
-Got: ?
+Expected: assertion 1, not known yet
+Got: nobody ran it
 
 --- a/blood/core/pack.blood
 +++ b/blood/core/pack.blood
