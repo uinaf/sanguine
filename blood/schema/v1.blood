@@ -445,6 +445,7 @@ pub struct Entry {
     pub unknown: Vec<u8> = []
 }
 
+/// In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39).
 @derive(Eq, Show)
 pub struct SavedEdit {
     pub client_id: str

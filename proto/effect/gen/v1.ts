@@ -221,6 +221,7 @@ export interface EntryJson {
   readonly unknown?: string;
 }
 
+/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
 export interface SavedEditJson {
   readonly clientId: string;
   readonly number: number;
@@ -611,8 +612,10 @@ export const StoredChange: Schema.Codec<v1.StoredChange, StoredChangeJson> = mes
   ]),
 });
 
+/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
 export type SavedEdit = v1.SavedEdit;
 
+/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
 export const SavedEdit: Schema.Codec<v1.SavedEdit, SavedEditJson> = message("SavedEdit", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),

@@ -312,6 +312,7 @@ export interface Entry {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
 export interface SavedEdit {
   readonly clientId: string;
   readonly number: number;
