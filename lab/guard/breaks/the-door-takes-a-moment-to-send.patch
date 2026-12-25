@@ -7,7 +7,7 @@ Got: 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -356,6 +356,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -390,6 +390,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
    }
  
    async function sendSave({ log: artifact, expectedHead, entry, edit }: Sending) {
