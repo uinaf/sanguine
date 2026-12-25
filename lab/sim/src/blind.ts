@@ -374,6 +374,40 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "two failed answers already prove that nothing is stored"],
   ),
   ...all(
+    [
+      ...["a-trap-holds-back-nobody", "a-new-room-forgets-the-minute"],
+      "the-minute-after-a-trap-has-10-seconds",
+    ],
+    ["not seen", "no check", "the room answers sooner than it may, and each answer is true"],
+  ),
+  ...all(
+    ["a-trap-holds-back-everybody", "a-trapped-edit-hears-nothing"],
+    ["not seen", "no check", "the page connects again, and hears its answer after the minute"],
+  ),
+  ...all(
+    [
+      ...["every-number-that-trapped-is-kept", "every-paused-client-is-kept"],
+      ...["every-suspect-is-kept", "an-old-minute-ends-a-new-one"],
+    ],
+    ["not seen", "no input", "no story has 1,000 edits that trap"],
+  ),
+  ...all(
+    ["a-connection-that-dropped-stays-open"],
+    [
+      "not seen",
+      "no check",
+      "the page hangs up by itself after 10 s, and then its edits are saved",
+    ],
+  ),
+  ...all(
+    ["a-second-trap-does-not-count"],
+    ["not seen", "no input", "in that minute, the room decides no other edit of the client"],
+  ),
+  ...all(
+    ["the-minute-after-a-trap-outlives-the-server"],
+    ["not seen", "no check", "a server that closed only keeps a timer, and answers nobody"],
+  ),
+  ...all(
     ["edits-that-trapped-together-meet-again", "the-last-edit-of-a-trapped-group-is-no-suspect"],
     ["not seen", "no check", "the room stops more often, and each edit gets its true answer"],
   ),
@@ -434,7 +468,7 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     [
       ...["a-room-opens-with-the-first-part", "a-part-of-a-log-names-its-own-end"],
-      ...["a-long-log-stops-the-other-canvases", "a-long-log-comes-in-one-piece"],
+      "a-long-log-stops-the-other-canvases",
       "a-full-part-takes-one-more-entry",
     ],
     ["not seen", "no input", "no story has a log that is longer than one part"],
@@ -522,7 +556,12 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-revision-is-named-by-its-beginning", "another-file-is-the-same-save"],
       ...["the-order-of-files-makes-another-save", "two-paths-differ-only-in-case"],
       ...["a-path-climbs-out", "a-path-counts-characters", "a-file-is-also-a-folder"],
-      "an-entry-loses-what-nobody-knows",
+      ...["an-entry-loses-what-nobody-knows", "a-stored-file-is-overwritten"],
+      ...["a-stored-file-is-not-flushed", "a-found-folder-is-not-flushed"],
+      "a-failed-flush-above-is-skipped",
+      ...["a-folder-is-trusted-before-its-flush", "two-canvases-get-the-same-space"],
+      ...["a-file-without-an-answer-frees-its-space", "a-file-that-just-landed-does-not-count"],
+      ...["a-server-sends-files-without-a-limit", "many-servers-keep-no-more-space"],
     ],
     ["not seen", "no effect", "no room loads the package of artifacts yet (#80)"],
   ),

@@ -1,0 +1,18 @@
+Break: The minute after a trap goes on when the server closes
+Promise: a-trap-holds-back-its-sender
+Rule: R3
+Test: packages/room/test/room.test.ts > the minute after a trap ends with the server
+Expected: assertion 4, []
+Got: [ 60000, ]
+
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -19,7 +19,7 @@ export function openRooms(host: Host): Rooms {
+   const traps = new Map<string, Traps>();
+   const clock = withOwnSignals(host.clock);
+   const closed = new AbortController();
+-  const minute = () => clock.sleep(blockedMs, closed.signal);
++  const minute = () => clock.sleep(blockedMs, new AbortController().signal);
+ 
+   function roomOf(canvas: string): Promise<Room> {
+     const known = opening.get(canvas);

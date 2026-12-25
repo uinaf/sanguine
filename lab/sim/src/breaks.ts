@@ -286,6 +286,17 @@ export async function tryNewBreaks(root: string, since: string): Promise<number>
   return judgeNew(seen);
 }
 
+/** The rows of `blind` that no run can prove: the simulator does not play a break of that name. */
+export async function findStrangers(root: string): Promise<ReadonlyArray<string>> {
+  const known = await readBreaks(join(root, "lab/guard/breaks"));
+
+  const played = new Set(
+    known.filter(({ leftOut }) => leftOut === undefined).map(({ name }) => name),
+  );
+
+  return Object.keys(blind).filter((name) => !played.has(name));
+}
+
 /** Says for each deliberate break of the repository whether the judge catches it. */
 export async function tryBreaks(
   root: string,
@@ -308,7 +319,7 @@ export async function tryBreaks(
   }
 
   const reasons = new Map(Object.entries(blind));
-  const names = new Set(all.map(({ name }) => name));
+  const strangers = await findStrangers(root);
   const [fakes, real] = await Promise.all([play(false), play(true)]);
 
   if (fakes.troubles.length + real.troubles.length > 0 || [fakes, real].some(isCut)) {
@@ -337,8 +348,8 @@ export async function tryBreaks(
 
       return lie === undefined ? [] : [`${name}: lab/sim/src/blind.ts says "${why}", ${lie}`];
     }),
-    ...[...reasons.keys()].flatMap((name) =>
-      names.has(name) ? [] : [`lab/sim/src/blind.ts names a break that does not exist: ${name}`],
+    ...strangers.map(
+      (name) => `lab/sim/src/blind.ts names a break that the simulator does not play: ${name}`,
     ),
   ];
 
