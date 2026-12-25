@@ -579,7 +579,9 @@ export function newTab(number: number, room: Room): Tab {
     },
     run: () => run,
     changeRun: (how, target, id) => {
-      if (page === undefined || (how !== "start" && target === 0)) {
+      const isKnown = page?.picture().runs.some((each) => each.number === target);
+
+      if (page === undefined || (how !== "start" && isKnown !== true)) {
         stage.saw("no run to change");
 
         return;

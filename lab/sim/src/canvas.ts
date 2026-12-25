@@ -209,6 +209,12 @@ export function taskOf(work: Work): Task {
         request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
+
+    case "undo":
+      return {
+        ...{ changes: [], run: work.run ?? 0, seenIn: "" },
+        request: { kind: { case: "undoRun", value: { run: work.target } } },
+      };
   }
 }
 
