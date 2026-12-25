@@ -1,0 +1,19 @@
+Break: A change packs its object at once, and not the group at its end
+Promise: work-is-counted
+Rule: #132
+Test: packages/core/test/packed.test.ts > an edit opens a card once, however often it changes it
+Expected: assertion 1, ?
+Got: ?
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -257,7 +257,8 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str,
+     object.size = object.size + after - before
+     within(object.size)?
+     d.size += SET_BASE + id.len() + name.len() + after + before
+-    d.layer.objects.insert(id.clone(), move object)
++    let packed = core.pack.pack(object)
++    d.layer.objects.insert(id.clone(), packed.open(id))
+     replaced
+ }
+ 

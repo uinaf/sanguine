@@ -1,0 +1,18 @@
+Break: An object is read one byte past the end of each text
+Promise: same-canvas
+Rule: SPEC 2
+Test: packages/core/test/packed.test.ts > a confirmed object keeps nothing, and the field after it
+Expected: assertion 1, ?
+Got: ?
+
+--- a/blood/core/pack.blood
++++ b/blood/core/pack.blood
+@@ -121,7 +121,7 @@ priv fn take_number(bytes: [u8], mut at: u64) -> u64 {
+ priv fn skip_bytes(bytes: [u8], mut at: u64) -> u64 {
+     let length = take_number(bytes, mut at)
+     let start = at
+-    at = start + length
++    at = start + length + 1
+     start
+ }
+ 

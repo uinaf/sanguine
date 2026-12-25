@@ -1,0 +1,18 @@
+Break: A refused edit does not leave its objects open for the next one
+Promise: work-is-counted
+Rule: #132
+Test: packages/core/test/packed.test.ts > a group opens a card once, also when it refuses all edits
+Expected: assertion 1, ?
+Got: ?
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -180,7 +180,7 @@ pub fn Layer.absorb(mut below: Layer, move above: Layer) {
+ 
+ /// After a refusal. Without this, each refused edit would open the same objects again.
+ pub fn Layer.keep_open(mut top: Layer, base: Document, refused: Draft) {
+-    for id in refused.opened {
++    for id in refused.opened[0..0] {
+         let .Some(packed) = base.objects.get_view(id) else { continue }
+         let object = packed.open(id)
+         top.opened.insert(id.clone(), move object)

@@ -1,0 +1,18 @@
+Break: A field points at the place that its writer had before others left the object
+Promise: same-canvas
+Rule: SPEC 2
+Test: packages/core/test/packed.test.ts > each field keeps its writer when others lose their last field
+Expected: assertion 1, ?
+Got: ?
+
+--- a/blood/core/pack.blood
++++ b/blood/core/pack.blood
+@@ -93,7 +93,7 @@ pub fn pack(object: core.document.Object) -> Packed {
+             continue
+         }
+         put_bytes(mut out, field.name)
+-        put_number(mut out, place)
++        put_number(mut out, if place < field.writer { field.writer } else { place })
+         put_value(mut out, field.value)
+     }
+ 

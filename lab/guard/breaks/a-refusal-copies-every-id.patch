@@ -7,7 +7,7 @@ Got: largest, refuse 10 edits on 10,000 objects: allocations in the server's cor
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -94,7 +94,11 @@ pub fn decide(base: core.state.State, mut top: core.state.State, asked: schema.v
+@@ -105,7 +105,11 @@ pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v
              let entry = save(base, mut top, asked)?
              Decided { outcome: .Saved(top.head), entry: .Some(move entry) }
          } catch {
