@@ -45,7 +45,7 @@ async function setBrowser(state: string): Promise<void> {
 function start(script: string, env: Record<string, string> = {}) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [join(root, "tools", script)], {
     encoding: "utf8",
-    env: { ...process.env, ...env },
+    env: { ...process.env, SANGUINE_BROWSER: "chromium", ...env },
   });
 
   return { code: status, output: stdout + stderr };
