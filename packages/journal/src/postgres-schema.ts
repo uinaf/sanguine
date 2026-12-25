@@ -1,3 +1,5 @@
+import { lateWrites } from "./budget.ts";
+
 const requirePrimary = `
   IF pg_is_in_recovery() THEN
     RAISE EXCEPTION 'this database is a copy, and the journal needs the primary';
@@ -21,7 +23,10 @@ DECLARE
 BEGIN
   IF to_regclass('sanguine.journal') IS NOT NULL THEN
     SELECT j.version INTO present FROM sanguine.journal j;
-  ELSIF NOT EXISTS (SELECT FROM pg_class c WHERE c.relnamespace = to_regnamespace('sanguine')) THEN
+  ELSIF NOT EXISTS (
+    SELECT FROM pg_class c WHERE c.relnamespace = to_regnamespace('sanguine')
+      AND c.relname IN ('canvas', 'log', 'entry', 'edit')
+  ) THEN
     CREATE SCHEMA IF NOT EXISTS sanguine;
     CREATE TABLE sanguine.journal (version integer NOT NULL);
     INSERT INTO sanguine.journal (version) VALUES (${version});
@@ -87,6 +92,14 @@ BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'the journal needs the isolation level read committed, and it is %',
       current_setting('transaction_isolation');
+  END IF;
+
+  IF (
+    SELECT count(*) FROM pg_stat_get_activity(NULL) a
+    WHERE a.wait_event = 'SyncRep'
+      AND a.query_start < clock_timestamp() - interval '${lateWrites.afterMs} ms'
+  ) >= ${lateWrites.most} THEN
+    RAISE EXCEPTION 'at least ${lateWrites.most} writes wait for a standby that does not confirm them, so no other write begins';
   END IF;
 END $$;
 

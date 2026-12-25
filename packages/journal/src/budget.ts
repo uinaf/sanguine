@@ -6,5 +6,11 @@ export const partBytes = 1024 * 1024;
 /** Of one name. A row of an index in Postgres takes about 2,700 bytes, and four names fit in it. */
 export const nameBytes = 512;
 
-/** The room asks again after 5 s, so an answer that comes later than this helps nobody. */
+/** The room already asks again after 5 s. An answer that comes after these 10 s helps nobody. */
 export const patience = { answerMs: 10_000 };
+
+/**
+ * When so many writes have waited this long for a standby, Postgres refuses every other write of the
+ * journal. Nothing but the standby ends such a write, and each one keeps a connection of the server.
+ */
+export const lateWrites = { most: 10, afterMs: 1000 };

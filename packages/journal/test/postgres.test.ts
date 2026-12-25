@@ -12,7 +12,7 @@ import "../../core/test/whole.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import type { Answer } from "../src/journal.ts";
 import { schema } from "../src/postgres-schema.ts";
-import { patience as shipped } from "../src/budget.ts";
+import { lateWrites, patience as shipped } from "../src/budget.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
 import { patience, poolTimes } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
@@ -417,6 +417,21 @@ test("a database with tables of another version is refused, and stays as it was"
   }
 });
 
+test("a table of somebody else in the schema stops nothing", async () => {
+  const database = await cluster.newDatabase();
+  const pool = new pg.Pool({ ...cluster.at(database), ...poolTimes });
+
+  onTestFinished(async () => {
+    await pool.end();
+    await cluster.drop(database);
+  });
+  await pool.query("CREATE SCHEMA sanguine; CREATE TABLE sanguine.notes (note text)");
+
+  const answer = whyNot(openPostgresJournal(pool, () => "history", fail).then(() => "opened"));
+
+  expect(await answer).toBe('"opened"');
+});
+
 test("a change of the schema gives it a new version", async () => {
   const { client } = await opened();
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
@@ -626,6 +641,68 @@ async function unconfirmed(
 
   return answer;
 }
+
+test("writes that wait for a standby stop the others and no read, until it confirms", async () => {
+  const { store, client } = await opened();
+
+  const pool = new pg.Pool({
+    ...cluster.at(store.database),
+    ...poolTimes,
+    ...{ application_name: "many", max: lateWrites.most + 2 },
+  });
+
+  onTestFinished(() => pool.end());
+
+  const journal = await openPostgresJournal(pool, () => "history", fail);
+  const { batch } = await claimed(journal);
+
+  const others = await Promise.all(
+    Array.from({ length: lateWrites.most }, async (_, index) => {
+      const canvas = `another canvas ${index}`;
+
+      return { ...batch, canvas, fence: (await journal.claim(canvas)).fence };
+    }),
+  );
+
+  const write = (batches: typeof others, waiting: number): Promise<void> => {
+    batches.forEach((each) => void journal.commit(each));
+
+    return expect
+      .poll(
+        async () => {
+          const { rowCount } = await client.query(
+            "SELECT FROM pg_stat_activity WHERE application_name = 'many' AND wait_event = 'SyncRep' AND query_start < clock_timestamp() - $1 * interval '1 ms'",
+            [lateWrites.afterMs],
+          );
+
+          return rowCount;
+        },
+        { timeout: patience.lockMs },
+      )
+      .toBe(waiting);
+  };
+
+  await waitForCopies(client, pool, "nobody");
+
+  try {
+    await write(others.slice(1), lateWrites.most - 1);
+    await write(others.slice(0, 1), lateWrites.most);
+    expect(await journal.commit(batch), "one more save").toEqual({
+      ...{ tag: "failed", reason: "unavailable" },
+    });
+    expect(await whyNot(journal.renew(batch)), "a renewal").toContain("no other write begins");
+    expect(await whyNot(journal.claim("canvas")), "a claim").toContain("no other write begins");
+    expect(await whatItReads(journal, batch), "a read").toBe("");
+  } finally {
+    await waitForCopies(client, pool, "");
+  }
+
+  const again = await Promise.all([batch, ...others].map((each) => journal.commit(each)));
+
+  expect(new Set(again.map((answer) => JSON.stringify(answer)))).toEqual(
+    new Set([JSON.stringify({ tag: "stored", head: 2 })]),
+  );
+});
 
 test("a server whose copies never confirm holds no claim and stores nothing, also when asked again", async () => {
   const { store, client } = await opened();

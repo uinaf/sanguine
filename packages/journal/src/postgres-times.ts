@@ -14,7 +14,7 @@ export function missingTimes(
     ...(statementMs > 0 && statementMs < patience.answerMs
       ? []
       : [
-          `The pool has a statement_timeout of ${statementMs} ms, and 0 means none. The journal gives up a question after ${patience.answerMs} ms, but Postgres goes on with it. While a standby is away, these pile up until the server takes no more connections. Set it below ${patience.answerMs}, for example to 8000`,
+          `The pool has a statement_timeout of ${statementMs} ms, and 0 means none. The journal gives up a question after ${patience.answerMs} ms, but Postgres goes on when the question waits for a lock, and each one keeps a connection. Set it below ${patience.answerMs}, for example to 8000`,
         ]),
   ];
 }
