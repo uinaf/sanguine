@@ -1,3 +1,0 @@
-namespace example
-
-struct Counter { n: Atomic<u64>, all: Shared<Mutex<u64>> }
