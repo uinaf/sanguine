@@ -7,6 +7,7 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 import { checkSnapshot } from "@sanguine.build/checker";
 import { openThread } from "@sanguine.build/checker/thread";
 import { openCore } from "@sanguine.build/core";
+import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { type Clock, openRooms, type SnapshotHost } from "@sanguine.build/room";
 import pg from "pg";
@@ -169,6 +170,12 @@ server.on("upgrade", (request, socket, head) => {
 
     connection.binaryType = "arraybuffer";
     connection.on("message", (message, isBinary) => {
+      if (!isBinary && String(message) === quietQuestion) {
+        connection.send(quietAnswer);
+
+        return;
+      }
+
       if (!isBinary) {
         connection.close();
 
