@@ -1005,9 +1005,17 @@ test("a part that comes while its snapshot is published changes nothing in it", 
 
   const late = journal.writePart({ ...part, bytes: bytes(2) });
 
-  await pidOf(client, name, true).finally(() => client.query("COMMIT"));
+  try {
+    await pidOf(client, name, true);
+  } finally {
+    await client.query("COMMIT");
+  }
+
   expect(await late).toEqual({ tag: "not_now" });
-  expect(await journal.readPart(batch, "a", 0)).toEqual({ tag: "part", bytes: bytes(1) });
+  expect(await journal.readPart(batch, "a", 0)).toEqual({
+    tag: "part",
+    bytes: Buffer.from(bytes(1)),
+  });
 });
 
 test("a commit that the database takes back at its end is a failure, and can be sent again", async () => {
