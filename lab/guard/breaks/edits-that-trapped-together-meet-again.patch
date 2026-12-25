@@ -7,7 +7,7 @@ Got: 6 times
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -559,7 +559,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -560,7 +560,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
            const next = {
              proposal,

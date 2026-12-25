@@ -16,7 +16,7 @@ type Open = { readonly batch: Batch; readonly attempts: Array<Attempt>; isTooLar
 type Arrival = {
   readonly edit: Edit | undefined;
   readonly first: number;
-  /** When it came first after its last answer. An edit that comes again keeps this place. */
+  /** When it came first since its last answer. An edit that comes again keeps this place. */
   waitsSince: number | undefined;
   last: number;
   readonly tries: number;

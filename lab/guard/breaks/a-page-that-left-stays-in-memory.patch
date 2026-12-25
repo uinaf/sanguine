@@ -7,7 +7,7 @@ Got: 1
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -203,6 +203,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -204,6 +204,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
    const clock = withOwnSignals(host.clock);
    const nextTime = newTimes(clock.now, log);
    const connections = new Set<Connection>();
@@ -15,7 +15,7 @@ Got: 1
    const waiting: Array<Submission> = [];
    const waitingByName = new Map<string, Submission>();
    const refusals = new Map<string, Refusal>();
-@@ -223,6 +224,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -224,6 +225,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      connection.state = "offline";
      connection.peer = nobody;
      connections.delete(connection);
