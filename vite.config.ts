@@ -34,13 +34,23 @@ export default defineConfig({
         cache: false,
         dependsOn: ["@sanguine.build/blood#build"],
       },
-      "test-lint": {
-        command: "vp test run --dir tools/blood-lint",
+      "test-browser": {
+        command: "vp test run --dir lab/test",
         cache: false,
-        dependsOn: ["@sanguine.build/blood#build", "@sanguine.build/blood-lint#build"],
+        dependsOn: builds,
+      },
+      "test-lab": {
+        command: "vp test run --dir lab --exclude 'test/**'",
+        cache: false,
+        dependsOn: builds,
+      },
+      "test-tools": {
+        command: "vp test run --dir tools",
+        cache: false,
+        dependsOn: builds,
       },
       "test-rest": {
-        command: "vp test run --exclude 'model/**' --exclude 'tools/blood-lint/**'",
+        command: "vp test run --exclude 'lab/**' --exclude 'model/**' --exclude 'tools/**'",
         cache: false,
         dependsOn: builds,
       },
