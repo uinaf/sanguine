@@ -229,10 +229,16 @@ BEGIN
     WHERE o.canvas = in_canvas AND NOT EXISTS (
       SELECT FROM sanguine.snapshot s WHERE s.canvas = o.canvas AND s.name = o.name
     )
-    LIMIT 1
+    LIMIT 1 FOR UPDATE SKIP LOCKED
   );
 
-  RETURN FOUND;
+  IF NOT FOUND THEN
+    PERFORM sanguine.wait_for_copies();
+
+    RETURN false;
+  END IF;
+
+  RETURN true;
 END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.list_snapshots(

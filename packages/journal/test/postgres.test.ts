@@ -984,6 +984,26 @@ test("a server that is not there makes a commit fail, and it can be sent again",
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
 });
 
+test("two servers that delete leftovers at once each find another one", async () => {
+  const { store, client, journal, batch } = await opened();
+  const snapshots = await store.open("canvas");
+
+  await journal.commit(batch);
+  await snapshots.beginSnapshot(batch, "a", 2);
+
+  for (const number of [0, 1, 2]) {
+    await snapshots.writePart({ canvas: "canvas", name: "a", number, bytes: bytes(1) });
+  }
+
+  await snapshots.removeSnapshot(batch, "a", "damaged");
+  await client.query("BEGIN");
+  await client.query("SELECT sanguine.delete_leftover('canvas')");
+  expect(await snapshots.deleteLeftover("canvas")).toEqual({ tag: "deleted" });
+  await client.query("COMMIT");
+  expect(await snapshots.deleteLeftover("canvas")).toEqual({ tag: "deleted" });
+  expect(await snapshots.deleteLeftover("canvas")).toEqual({ tag: "nothing_left" });
+});
+
 test("a part that comes while its snapshot is published changes nothing in it", async () => {
   const { store, client } = await opened();
   const name = "a late part";

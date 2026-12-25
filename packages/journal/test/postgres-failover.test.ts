@@ -182,6 +182,14 @@ test("no step of a snapshot counts without a standby, also when it is sent again
     states.push(list.tag === "snapshots" ? list.snapshots.map(({ state }) => state).join() : "");
   }
 
+  expect(
+    await unconfirmed(client, "the old server", () => old.deleteLeftover("canvas")),
+    "the only part goes",
+  ).toEqual({ tag: "unknown" });
+  expect(
+    await unconfirmed(client, "the old server", () => old.deleteLeftover("canvas")),
+    "nothing is left, and no standby knows it",
+  ).toEqual({ tag: "unknown" });
   expect(states, "what the old primary has").toEqual(["", "", "stored", "checked", ""]);
   expect(
     await unconfirmed(client, "a follower", async () => (await follower.listSnapshots(place)).tag),
