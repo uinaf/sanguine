@@ -409,11 +409,15 @@ export async function openPage(
 
   return {
     picture: () => {
+      const mine = own.picture();
+      const others = helpers.map(({ client }) => client.picture());
+
       return {
-        ...own.picture(),
+        ...mine,
+        whyLate: [mine, ...others].find(({ whyLate }) => whyLate !== null)?.whyLate ?? null,
         list: listAll(),
         hasMore,
-        isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
+        isClosedTabPaused: others.some(({ isPaused }) => isPaused),
         isClosedTabTooLarge: isTooLarge,
         mayUndo: mayUndo(),
         isClosedTabUnreadable: isUnreadable,

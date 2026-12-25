@@ -437,6 +437,22 @@ test("says that something waits as soon as it sees what a closed tab left", asyn
   });
 });
 
+test("says why the server saves an edit of a closed tab later", async () => {
+  const store: Store = { records: new Map([["old", keptEdit("A", "sent")]]), locks: new Set() };
+  const { canvas, line } = await openPlan(newDevice(undefined, store), store);
+
+  greet(await line(0), "N");
+  await canvas.loaded;
+
+  const other = await line(1);
+
+  greet(other, "A");
+  await sees(() => other.said.some(({ kind }) => kind.case === "edit"), true);
+  expect(canvas.saveState().why).toBeNull();
+  other.tell({ case: "later", value: { editNumber: 1, reason: LaterReason.readOnly } });
+  await sees(() => canvas.saveState().why, "read_only");
+});
+
 test("says that it pauses when an edit of a closed tab stopped the server", async () => {
   const [first] = keptEdit("A", "sent").edits;
 
