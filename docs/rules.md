@@ -26,6 +26,7 @@ Each rule needs that test before the first release. `pnpm guard --list` lists th
 | Journal | The code that stores and reads the log in a database, with the calls of section 1 |
 | Trap | The core stops in the middle of an input. That core is lost (R3) |
 | Hold | Temporarily blocks agent edits to an object, its parents and its children. In text it covers only the lines being typed in (H7) |
+| Author | Who acted. For an agent also its run, and the person who is responsible for it |
 | Run | One piece of work of an agent. It can be stopped (S8) and undone (section 7) |
 | Pass | The signed permission to use a canvas, with an end time (S6) |
 | "In the test", "in the model" | Our experiments before this repository, with small test cores, models and real databases. They are not public, so nobody can check their numbers here |
@@ -152,7 +153,7 @@ type Answer =
 - E10. **Forgetting a client is an entry.** The server stores when it last saw each client, at most once an hour while the client is connected. The owner writes the entry when 24 hours have passed since then, plus one hour. So a client can be forgotten late but never early, and a new owner does not start counting again. The server's clock decides, never the device's. The same entry forgets old deleted ids.
 - E11. Each canvas has a history id. Restoring a backup creates a new one. `claim`, `commit`, `renew`, the client's first message and every pass carry it. So do `read` and the stored position of every follower, which starts again after a restore. A client with an old history id is disconnected when it reaches the restored canvas, or when its old server learns that it lost its claim. It then follows E12. The server that signs passes for the team's app also gives it the current history id. A late write from before the restore is refused, even when its fence and head match.
 - E12. A server that does not know a client id answers `expired`, and never saves under it again. The client gets a new id and loads the canvas. Edits that it never sent, it shows to the person, who sends or drops them. For each edit that it sent without an answer, the server looks up the old id and number in the log and history. Found means saved. Not found means not saved, but only if the history still reaches back to when the edit was sent. After a restore, or when that history is gone, the answer is `unknown`, and the person is told that it may already be saved. A save of an artifact names the history id that its author had when it started. If the server has another history id, it never decides the save, also when it arrives for the first time. Nobody can see from two history ids which one is newer, so the server asks the journal with `renew`. After `lost` it steps down, and the save stays open. After `held` the save is from before a restore, and the server looks only in the restored log: found means saved, and not found means `unknown`. So a save that was "saved" before the restore can now be `unknown`, and here this rule goes before the first answer of E3. A server that has not learned of the restore yet can still say "saved" about a save that is in its old log. If the save is not there, it decides it, and the journal answers `fenced`.
-- E13. **Each entry stores the value that it replaced, and who wrote that value.** A delete stores the whole object. Undo then never needs an entry from before the run.
+- E13. **Each entry stores the value that it replaced, and who wrote that value, with the run and the responsible person if it was an agent.** A delete stores the whole object. Undo then never needs an entry from before the run.
 
 ## 5. Stop, removal and passes
 
@@ -215,7 +216,7 @@ type Answer =
 
 - P1. Take a snapshot when the log since the last one is as large as that snapshot, and at least 1 MB.
 - P2. Store the parts, move the pointer with a fence check, then cut below the **older** of the two snapshots.
-- P3. A snapshot holds the confirmed objects, who last wrote each field, exact edit numbers and answers, stopped runs, undo answers, people and their permissions, recent text entries, forgotten clients, and the history id.
+- P3. A snapshot holds the confirmed objects, who last wrote each field, the time of the last entry, exact edit numbers and answers, stopped runs, undo answers, people and their permissions, recent text entries, forgotten clients, and the history id.
 - P4. **Cutting moves entries from the hot log to history. It never loses one.** Copy first, then delete, both with a fence check. When history is stored as files, each file gets a new name and is never overwritten. The server first records the name with a fenced write, and only then deletes the entries. A reader matches entries by position and reads again when it sees a gap. History keeps every change for 90 days. Named versions stay until someone deletes them. A team can change this.
 - P5. Undo reads history and the hot log as one, from one position to one position.
 - P6. A follower has a stored position. If the hot log no longer reaches it, the follower reads from history or starts again from a snapshot. It is told which.
