@@ -1,11 +1,13 @@
 import { expect, test } from "vite-plus/test";
 
+import type { Core } from "../src/core.ts";
 import { CoreStopped } from "../src/failure.ts";
 import { each, make, reloaded, Story } from "../src/story.ts";
+import { openCore } from "./fixture-core.ts";
 import { sweep } from "./sensitive.ts";
 import type { Source } from "./sensitive.ts";
 
-const errorOf = (work: () => unknown): string => {
+const errorOf = (work: () => void): string => {
   try {
     work();
   } catch (error) {
@@ -27,22 +29,29 @@ test("a wrong core ends the search at the first source that shows it", () => {
     },
   });
 
+  const stopped: Core = {
+    step: () => {
+      throw new CoreStopped("it stops at once");
+    },
+  };
+
   const { takeNext, resultOf } = sweep(
     [{ name: "a change", run: () => "unseen" }],
-    [sourceOf("first"), sourceOf("second"), sourceOf("third")],
-    () => ({
-      step: () => {
-        throw new CoreStopped("it stops at once");
-      },
-    }),
+    ["first", "second", "third", "fourth"].map(sourceOf),
+    () => (made.length === 1 ? openCore() : stopped),
   );
 
-  const errors = [errorOf(takeNext), errorOf(takeNext), errorOf(() => resultOf("a change"))];
+  const errors = [
+    errorOf(takeNext),
+    errorOf(takeNext),
+    errorOf(takeNext),
+    errorOf(() => resultOf("a change")),
+  ];
+
+  const wrong = "Error: the core is wrong without any change: second, step 1, no output";
 
   expect({ made, errors }).toEqual({
-    made: ["first"],
-    errors: Array.from(errors, () => errors[0]),
+    made: ["first", "second"],
+    errors: ["no error", wrong, wrong, wrong],
   });
-
-  expect(errors[0]).toBe("Error: the core is wrong without any change: first, step 1, no output");
 });

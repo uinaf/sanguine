@@ -36,7 +36,7 @@ const invisible: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     /^CoreInput\.(?:read|changes)\.page, (?:at most 3|without its lowest bit)$/u,
-    "it needs an answer of 4 pages",
+    "it needs an answer of 4 or 5 pages, and the pages of the Blood core are too large for that",
   ],
   [
     /^CoreInput\.(?:load|preview)\b.*\.(?:create|created)\.fields, backwards$/u,
