@@ -540,6 +540,9 @@ importers:
       '@sanguine.build/core':
         specifier: workspace:*
         version: link:../core
+      valibot:
+        specifier: 'catalog:'
+        version: 1.6.0(typescript@7.1.2)
     devDependencies:
       '@types/react':
         specifier: 'catalog:'

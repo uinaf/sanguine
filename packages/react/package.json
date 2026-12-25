@@ -12,7 +12,8 @@
   },
   "dependencies": {
     "@sanguine.build/client": "workspace:*",
-    "@sanguine.build/core": "workspace:*"
+    "@sanguine.build/core": "workspace:*",
+    "valibot": "catalog:"
   },
   "devDependencies": {
     "@types/react": "catalog:",
