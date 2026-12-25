@@ -71,7 +71,7 @@ const canvasReasons: ReadonlySet<string> = new Set<Reason>([
 ]);
 
 const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
-  const decision = decide(now, nameOf(edit.tab), edit.changes);
+  const decision = decide(now, edit.author, edit.changes);
 
   return (
     !decision.ok &&
@@ -110,7 +110,7 @@ export function watchOwners(
 
   function isRefusedBeside(edit: Edit, { expectedHead, entries: tried }: Batch): boolean {
     let now = canvases[expectedHead] ?? empty;
-    const isRefused = () => !decide(now, nameOf(edit.tab), edit.changes).ok;
+    const isRefused = () => !decide(now, edit.author, edit.changes).ok;
 
     return (
       isRefused() ||
@@ -118,7 +118,7 @@ export function watchOwners(
         const entry = decodeEntry(bytes);
         const [id = Number.NaN] = entry.ok ? marksOf(entry.value) : [];
         const other = edits.get(id);
-        const next = other && decide(now, nameOf(other.tab), other.changes);
+        const next = other && decide(now, other.author, other.changes);
 
         now = next?.ok === true ? next.canvas : now;
 
@@ -221,7 +221,7 @@ export function watchOwners(
 
       const isTrue = on.some((each) => {
         const now = waited.reduce((canvasNow, next) => {
-          const decision = decide(canvasNow, nameOf(next.tab), next.changes);
+          const decision = decide(canvasNow, next.author, next.changes);
 
           return decision.ok ? decision.canvas : canvasNow;
         }, each);

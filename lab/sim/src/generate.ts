@@ -158,6 +158,17 @@ function newHomes(seed: number, tabs: number): Array<number> | undefined {
   return Array.from({ length: tabs }, (_, index) => 1 + ((mix >> index) & 1));
 }
 
+function newAuthors(seed: number, tabs: number): Array<number> | undefined {
+  if (tabs === 1 || luckOf(seed, "authors") >= 0.25) {
+    return undefined;
+  }
+
+  const second = 2 + Math.floor(luckOf(seed, "second device") * (tabs - 1));
+  const first = 1 + Math.floor(luckOf(seed, "first device") * (second - 1));
+
+  return Array.from({ length: tabs }, (_, index) => (index + 1 === second ? first : index + 1));
+}
+
 /** The same seed always gives the same story. */
 export function newStory(seed: number, servers: number): Story {
   const random = newRandom(seed);
@@ -168,6 +179,7 @@ export function newStory(seed: number, servers: number): Story {
   const editCount = between(3, 24);
   const tabs = between(1, 4);
   const homes = newHomes(seed, tabs);
+  const authors = newAuthors(seed, tabs);
 
   for (let id = 1; id <= editCount; id += 1) {
     edits.push({
@@ -320,6 +332,7 @@ export function newStory(seed: number, servers: number): Story {
   return {
     ...{ seed, calm: false, tabs, servers, last: between(1, servers) },
     ...(homes && { homes }),
+    ...(authors && { authors }),
     lasts,
     steps: [...edits, ...decided].toSorted((one, other) => one.at - other.at),
   };
