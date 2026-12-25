@@ -36,6 +36,8 @@ type Way = {
   readonly isSilent: () => void;
 };
 
+const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
+
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
 
@@ -50,7 +52,6 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
   let [edits, answers, answersAtMark, confirmedAnswers] = [0, 0, 0, 0];
   let stopWaiting: (() => void) | undefined;
 
-  const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
   const has = (bytes: number, most = windowBytes): boolean => sent - confirmed + bytes <= most;
 
   function waitAgain(): void {
