@@ -2,6 +2,7 @@ import type { CoreInputKind, CoreOutputKind } from "../gen/core.ts";
 import { decoded, encoded } from "./messages.ts";
 
 export { formatIn } from "./format.ts";
+
 export { version } from "./version.ts";
 
 /** The same as `ask`, for a core that is not in this thread. */

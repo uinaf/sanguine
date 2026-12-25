@@ -39,7 +39,6 @@ export class CoreTrapped extends Error {
   override readonly name = "CoreTrapped";
 }
 
-/** The core took more memory than its host allows. It gets no more inputs. */
 class CoreTooLarge extends Error {
   override readonly name = "CoreTooLarge";
 }
