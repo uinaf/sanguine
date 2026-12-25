@@ -7,7 +7,7 @@ Got: "head": 3, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -129,7 +129,7 @@
+@@ -148,7 +148,7 @@
        const canvas = canvasOf(owner.canvas);
  
        done =
