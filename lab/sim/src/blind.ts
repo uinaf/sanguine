@@ -356,6 +356,21 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "two failed answers already prove that nothing is stored"],
   ),
   ...all(
+    [
+      ...["a-trap-holds-back-nobody", "a-new-room-forgets-the-minute"],
+      "the-minute-after-a-trap-has-10-seconds",
+    ],
+    ["not seen", "no check", "the room answers sooner than it may, and each answer is true"],
+  ),
+  ...all(
+    ["a-trap-holds-back-everybody", "a-trapped-edit-hears-nothing"],
+    ["not seen", "no check", "the page connects again, and hears its answer after the minute"],
+  ),
+  ...all(
+    ["the-minute-after-a-trap-outlives-the-server"],
+    ["not seen", "no check", "a server that closed only keeps a timer, and answers nobody"],
+  ),
+  ...all(
     ["edits-that-trapped-together-meet-again", "the-last-edit-of-a-trapped-group-is-no-suspect"],
     ["not seen", "no check", "the room stops more often, and each edit gets its true answer"],
   ),

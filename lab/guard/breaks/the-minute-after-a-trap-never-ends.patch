@@ -1,5 +1,5 @@
 Break: The room never answers a client again after its edit trapped
-Promise: a-trap-holds-back-its-sender
+Promise: every-edit-ends
 Rule: R3
 Test: packages/room/test/room.test.ts > for a minute after a trap, only the new edits of its sender get no answer
 Expected: assertion 7, A2 saved

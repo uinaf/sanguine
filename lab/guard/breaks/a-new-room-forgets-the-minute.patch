@@ -2,8 +2,8 @@ Break: The minute after a trap ends with the room that stopped
 Promise: a-trap-holds-back-its-sender
 Rule: R3
 Test: packages/room/test/together.test.ts > after a trap, a real client loses no edit, and its next one is saved after a minute
-Expected: assertion 1, x
-Got: y
+Expected: assertion 1, [2]: "3 waiting",
+Got: "3 saved",
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
