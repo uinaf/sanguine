@@ -36,6 +36,7 @@ export const guards = [
   "the server knows an edit that comes again",
   "the server remembers exact numbers",
   "the server remembers its refusals",
+  "the server keeps a refusal that the client has heard",
   "edits are taken in order",
   "the server ignores old connections",
   "the client ignores old connections",

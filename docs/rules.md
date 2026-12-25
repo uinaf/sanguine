@@ -37,8 +37,10 @@ interface Journal {
   commit(batch: Batch): Promise<Answer>
   read(canvas: string, history: string, after: number): Promise<Entries | { tag: "starts_at"; position: number } | { tag: "restored"; history: string }>
 
-  // Modelled in issue #35 before they are written.
+  // Not written yet. The model in model/protocol has it.
   renew(owner: Owner): Promise<"held" | "lost">
+
+  // Modelled in issue #35 before they are written.
   saveSnapshot(owner: Owner, position: number, parts: Uint8Array[]): Promise<"stored" | "fenced">
   cut(owner: Owner, below: number): Promise<"cut" | "fenced">
 }
@@ -72,7 +74,8 @@ type Answer =
 |---|---|
 | `stored` | Confirms the edits and sends them out |
 | `fenced`, `conflict` | Steps down and tells clients to reconnect. Refuses nothing, because the batch may be stored |
-| `failed` | Sends the same batch again. Refuses only when every attempt answered `failed` |
+| `failed`, `unavailable` | Sends the same batch again. Refuses nothing |
+| `failed`, `too_large` | Steps down if an earlier attempt was `unknown`, because the batch may be stored. Otherwise refuses the edits, after J8 |
 | `unknown` | Sends the same batch again. Every timeout is `unknown` |
 
 - J1. One open batch per canvas. Decide the next one only after an answer.
@@ -82,6 +85,8 @@ type Answer =
 - J5. Not finding a batch in the log proves nothing. It can still land.
 - J6. An adapter refuses to start when the database may confirm before the disk has the data. Postgres with `synchronous_commit = off` lost 5,082 saved batches in the test. SQLite below `synchronous = FULL` is refused too.
 - J7. The journal has no access version. Stop, removal and undo are log entries, so the head check covers them. **The permission race and all fault runs must pass with this contract.**
+- J8. **A server refuses an edit only after the journal has said that its claim still holds.** An older owner cannot know that the newer one stored this edit. `held` from `renew` says it, and so does `stored` for other edits of the same decision. After `lost` the server steps down and refuses nothing. This check comes before each refusal, also before one that the server repeats.
+- J9. A refusal goes only to a connection that was open when the server asked. A client that connected later may come from a newer owner, which stored the edit. It hears nothing of this refusal. It has sent its open edits again when it connected (E6), so the server asks the journal again and then answers.
 
 ## 2. Ownership
 
@@ -105,8 +110,8 @@ type Answer =
 - E1. Each open editor has its own client id from the server. Two tabs never share one. A new tab may take over the id and the unsent edits of a closed one, under an exclusive lock on the device.
 - E2. A client numbers its edits. The entry stores the client id, the number and a digest of the request. The device marks an edit as sent before it sends it.
 - E3. The same number with the same digest gets the first answer again. The same number with another digest is refused. This check comes before every other check, also in text. A room tries the edits of a canvas in the order in which they reached it, also after it split a group. When a room stops, each client sends its open edits again in their own order, and nothing promises an order between clients.
-- E4. The server remembers exact numbers and their answers, never only the highest. They are part of every snapshot. Each message from a client names its oldest open edit, and the server forgets the answers below it. A refusal is not an entry, so a crash can forget it. The new server then decides that edit again. A client that heard "refused" does not send it again, but a device that was set back to an older copy does, and then the edit can be stored. **A stored entry outranks a refusal that the device remembers.** When a page finds its own edit in what the server sends, with the same client id, number and digest, the edit is saved.
-- E5. A client keeps an edit on the device until it hears "saved" or "refused" for that exact edit. A slow reader that is reset to the current canvas keeps its id and its unsent edits.
+- E4. The server remembers exact numbers and their answers, never only the highest. They are part of every snapshot. Each message from a client names its oldest open edit, and the server forgets the answers below it. It never forgets an answer because the client has heard it, because the same edit can still be on its way. A refusal is not an entry, so a crash can forget it. The new server then decides that edit again. A client that heard "refused" does not send it again, but a device that was set back to an older copy does, and then the edit can be stored. **A stored entry outranks a refusal that the device remembers.** When a page finds its own edit in what the server sends, with the same client id, number and digest, the edit is saved.
+- E5. A client keeps an edit on the device until it hears "saved" or "refused" for that exact edit. **Until then the person sees "not saved" and can keep working.** If the journal does not answer, neither to the batch nor to `renew`, nothing changes for the person: the server asks again, goes quiet when its claim runs out (O3), and after 30 seconds sends its clients to another server (O7). That server decides the edit again, so it can still be saved or refused. A slow reader that is reset to the current canvas keeps its id and its unsent edits.
 - E6. When a client reconnects, it names the history id, its last position and its oldest open edit.
 - E7. Both sides ignore messages from an older connection.
 - E8. A client that waits too long for an answer reconnects and sends the same edit with the same number. On Cloudflare a socket can close with 1006 at any time, also on a canvas that nobody touches, and 1013 means overload. The client waits a random moment before it reconnects.
@@ -190,6 +195,7 @@ type Answer =
 - Power loss. The tests killed processes. No disk lost power.
 - Undoing an undo, two undos, undo inside shared text.
 - Snapshots, history, cutting, forgetting and restore: P1 to P9, E10 to E13 and J4. [#35](https://github.com/uinaf/sanguine/issues/35) models them before they are written.
+- J8, J9, and the answers to `failed`. The model has them. Today a server has no `renew` and also refuses after `unavailable`. [#36](https://github.com/uinaf/sanguine/issues/36) adds `renew` to the journal, and [#37](https://github.com/uinaf/sanguine/issues/37) uses it in the room.
 - Going quiet after a lost claim (O3) while clients stay connected, and O7. [#38](https://github.com/uinaf/sanguine/issues/38) tests both.
 - The 4-second hold and H4, in [#45](https://github.com/uinaf/sanguine/issues/45). T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
 - O6 and H5 on Cloudflare. They were measured on a real deployment, and [#71](https://github.com/uinaf/sanguine/issues/71) models them. Nobody can cut the network between Cloudflare's machines in a test.

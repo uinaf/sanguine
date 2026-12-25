@@ -372,6 +372,21 @@ export const roomStories: SavedStories = {
       "the journal gets batch 2.0.0",
     ],
   },
+  "a server forgets a refusal that Ann has heard": {
+    promise: "a refused edit is saved",
+    story: [
+      "Ann makes a1",
+      "Ann loses the connection",
+      "A decides a1",
+      "Ann connects to A",
+      "the journal finds batch 1.0.0 too large",
+      "the journal gets renew 1.0.1",
+      "A hears the answer to renew 1.0.1",
+      "Ann hears on connection 2: a1 is refused",
+      "A decides a1",
+      "the journal gets batch 1.0.2",
+    ],
+  },
   "a repeated refusal leaves at once": {
     promise: "a refused edit is saved",
     story: [
