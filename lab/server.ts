@@ -41,6 +41,10 @@ const port = Number(setting("SANGUINE_PORT"));
 const newId = () => randomUUID();
 const connectionString = process.env["SANGUINE_POSTGRES"];
 
+if (connectionString === "") {
+  throw new Error("SANGUINE_POSTGRES is empty. Give it the address of a database, or unset it");
+}
+
 const storage =
   connectionString === undefined
     ? openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId)
