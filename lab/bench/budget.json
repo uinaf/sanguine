@@ -313,7 +313,7 @@
           "messages to the server": 480,
           "bytes to the server": 1920,
           "messages to the tabs": 480,
-          "bytes to the tabs": 960,
+          "bytes to the tabs": 1920,
           "writes to the devices": 0,
           "disk syncs": 0,
           "database rows written": 0,

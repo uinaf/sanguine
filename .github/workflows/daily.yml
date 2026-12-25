@@ -247,16 +247,19 @@ jobs:
             gh api --paginate "repos/$GH_REPO/$RUN/jobs" --jq '.jobs[]
               | select(.conclusion | IN(null, "success", "skipped") | not)
               | [.id, .conclusion, .html_url, .name] | @tsv' |
-              sed 's/\tcancelled\t/\tout of time, or stopped by hand\t/' > jobs.tsv
+              sed 's/\tcancelled\t/\tstopped, most likely out of time\t/' > jobs.tsv ||
+              printf '\nGitHub did not name every red job.\n'
             while IFS=$'\t' read -r id conclusion url name; do
               printf '\n**[%s](%s): %s**\n\n' "$name" "$url" "$conclusion"
               # gh refuses a log with colors
-              if curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o log.txt \
+              if curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -o log.txt \
                 "$GITHUB_API_URL/repos/$GH_REPO/actions/jobs/$id/logs"; then
-                sed 's/\x1b\[[0-9;]*m//g' log.txt | grep -oE '(Replay|Again): .*|node .* --seed .*' |
-                  sort -u | head -5 | cut -c1-500 | sed 's/^/    /' || echo "Its log names no seed."
+                # one line that breaks out of the indent could mention people
+                tr '\r' '\n' < log.txt | sed 's/\x1b\[[0-9;]*m//g' |
+                  grep -oE '(Replay|Again): .*|node .* --seed .*' |
+                  sort -u | sed -n '1,5p' | cut -c1-500 | sed 's/^/    /' || echo "Its log names no seed."
               else
-                echo "It has no log."
+                echo "Its log could not be read."
               fi
             done < jobs.tsv
           } > told.md
