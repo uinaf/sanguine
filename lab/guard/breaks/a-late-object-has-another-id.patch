@@ -8,7 +8,7 @@ Got: [ "wrong t49999 0", ]
 diff --git a/blood/core/view.blood b/blood/core/view.blood
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -127,6 +127,7 @@ pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.Stat
+@@ -155,6 +155,7 @@ pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.Stat
      let objects: Vec<schema.v1.CanvasObject> = []
      while r.next_object < r.objects.len() {
          let object = object_of(base, top, r.objects[r.next_object])

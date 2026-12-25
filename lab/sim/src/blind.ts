@@ -145,6 +145,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
   ),
   ...all(
+    ["a-late-number-goes-to-the-end"],
+    ["not seen", "no input", "a page sends its edits in the order of their numbers"],
+  ),
+  ...all(
     ["a-failed-end-counts-as-failed"],
     ["not seen", "no input", "no disk fails while SQLite ends a transaction"],
   ),
@@ -190,6 +194,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["an-edit-is-not-counted-as-an-item", "a-long-name-makes-a-group-too-large"],
       ...["the-room-does-not-count-bytes", "only-the-first-part-of-a-log-is-loaded"],
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
+      "a-page-repeats-the-last-deleted-id",
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),

@@ -7,7 +7,7 @@ Got: 1000
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -49,6 +49,7 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
+@@ -62,6 +62,7 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
          let clients_below = base.clients.keys_cloned()
          let clients_above = top.clients.keys_cloned()
          clients = merged(move clients_below, clients_above)
