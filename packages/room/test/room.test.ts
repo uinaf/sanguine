@@ -426,7 +426,13 @@ test("for a minute after a trap, only the new edits of its sender get no answer"
   here.clock.pass(1);
   await becomes(here.clock.sleeping, []);
   again.edit(later);
-  await hears(again, "A2 saved");
+  expect(again.connection(), "after the minute").toBe("closed");
+
+  const next = await joined(here, "A");
+
+  next.edit(later);
+  await hears(next, "A2 saved");
+  expect(next.savedAt).toEqual(["A2 at 3"]);
   expect(here.problems, "the times that the room stopped").toHaveLength(1);
 });
 
