@@ -26,6 +26,7 @@ const newestPostgres = "19.0.0";
 const oldestPostgres = "15.20.0";
 const oldNodeVersion = "24.15.0";
 const bunVersion = "1.4.5";
+const workerdVersion = "1.20261223.1";
 
 const bloodRelease = `https://github.com/anomalyco/blood/releases/download/v${bloodVersion}/blood-${bloodVersion}`;
 const wasiRelease = `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${wasiVersion}/wasi-sdk-${wasiVersion}.0`;
@@ -35,6 +36,9 @@ const oldNodeRelease = `https://nodejs.org/dist/v${oldNodeVersion}/node-v${oldNo
 
 const bunRelease = (platform: string) =>
   `https://registry.npmjs.org/@oven/bun-${platform}/-/bun-${platform}-${bunVersion}.tgz`;
+
+const workerdRelease = (platform: string) =>
+  `https://registry.npmjs.org/@cloudflare/workerd-${platform}/-/workerd-${platform}-${workerdVersion}.tgz`;
 
 const wasiPlatform: Record<Platform, string> = {
   "darwin-arm64": "arm64-macos",
@@ -250,6 +254,28 @@ export const tools = {
     strip: 1,
     members: () => ["package/bin/bun"],
     programs: [{ path: "bin/bun", reports: bunVersion }],
+  },
+  workerd: {
+    name: "workerd",
+    version: workerdVersion,
+    license: "Apache-2.0",
+    archives: {
+      "darwin-arm64": {
+        url: workerdRelease("darwin-arm64"),
+        sha256: "f91bfc8d2f648b415ab359df470694f1bd5e2a611596601b5f4c7365796d1472",
+      },
+      "linux-x64": {
+        url: workerdRelease("linux-64"),
+        sha256: "b0504de2040bb5abfd552f88cfb60b7965bf5aef67dd013202c39aa7054e9285",
+      },
+      "linux-arm64": {
+        url: workerdRelease("linux-arm64"),
+        sha256: "5d24990a93a44970c9523d15e4b72f9ecf6ce7073e2e848cccc7384380651895",
+      },
+    },
+    strip: 1,
+    members: () => ["package/bin/workerd"],
+    programs: [{ path: "bin/workerd", reports: "workerd 2026-12-23" }],
   },
 } as const satisfies Record<string, Tool>;
 
