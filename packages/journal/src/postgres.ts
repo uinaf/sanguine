@@ -124,7 +124,6 @@ export type PostgresPool = {
   options?: { connectionTimeoutMillis?: number | undefined; max?: number | undefined };
 };
 
-/** Where a question goes. One that may wait for a standby has to wait for its turn. */
 type Way = { pool: PostgresPool; turns?: Turns };
 
 type Heard = { tag: "row"; row: unknown } | { tag: "refused" | "unheard"; error: unknown };
@@ -327,10 +326,7 @@ async function read(way: Way, from: Place, after: number): Promise<Reading> {
   };
 }
 
-async function find(
-  way: Way,
-  ...[from, ids]: Parameters<Journal["find"]>
-): Promise<Finding> {
+async function find(way: Way, ...[from, ids]: Parameters<Journal["find"]>): Promise<Finding> {
   const found = await rowOf(way, Found, "SELECT * FROM sanguine.find($1, $2, $3, $4)", [
     ...[from.canvas, from.log],
     ids.map(({ madeAt }) => madeAt),

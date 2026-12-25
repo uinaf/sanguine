@@ -30,10 +30,13 @@ function newTurns({ options }: PostgresPool): Turns {
 
     waiting.add(resolve);
 
-    const timer = setTimeout(() => {
-      waiting.delete(resolve);
-      reject(new Error("every connection for writes is in use"));
-    }, (options?.connectionTimeoutMillis ?? 0) || patience.answerMs);
+    const timer = setTimeout(
+      () => {
+        waiting.delete(resolve);
+        reject(new Error("every connection for writes is in use"));
+      },
+      (options?.connectionTimeoutMillis ?? 0) || patience.answerMs,
+    );
 
     try {
       await promise;
