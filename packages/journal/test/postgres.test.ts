@@ -455,7 +455,7 @@ test("a database with tables of another version is refused, and stays as it was"
     const before = await whatIsThere();
 
     expect(await start()).toBe(
-      `the tables of the journal in this database have the version ${version}, and this server needs 5. Nothing was changed`,
+      `the tables of the journal in this database have the version ${version}, and this server needs 6. Nothing was changed`,
     );
     expect(await whatIsThere(), change).toEqual(before);
   }
