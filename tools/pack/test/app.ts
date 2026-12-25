@@ -34,6 +34,7 @@ const rooms = openRooms({
     },
   },
   ...{ openCore: () => openCore(module), newId: randomUUID, nextTurn, clock, report },
+  newMark: () => crypto.getRandomValues(new Uint8Array(8)),
 });
 
 let kept: Kept | undefined;
