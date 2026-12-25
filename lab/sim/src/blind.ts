@@ -358,6 +358,16 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["shown-has-the-open-group", "a-forgotten-group-stays-on-the-screen"],
     ["not seen", "no effect", "only a page reads the shown copy, and its core never has a group"],
   ),
+  ...all(
+    [
+      ...["a-page-that-left-stays-in-memory", "a-sleep-stays-on-the-signal"],
+      "every-canvas-keeps-its-traps",
+    ],
+    [
+      ...(["not seen", "no effect"] as const),
+      "it only keeps something in memory. The memory tests of the client and the room count that",
+    ],
+  ),
   "a-reading-changes-its-copy": [
     "not seen",
     "no effect",
