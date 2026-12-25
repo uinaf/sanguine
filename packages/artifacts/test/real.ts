@@ -7,7 +7,7 @@ import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 
 import { settings } from "../../journal/test/sqlite-file.ts";
 import { patience } from "../../room/src/budget.ts";
-import { store } from "../../room/src/commit.ts";
+import { stillOwns, store } from "../../room/src/commit.ts";
 import { hexOf } from "../src/files.ts";
 import { type Disk, openFolder } from "../src/folder.ts";
 import { openLogs } from "../src/logs.ts";
@@ -48,18 +48,18 @@ export async function openReal(
   const owner = { canvas: "canvas", history, fence };
   const ended = new AbortController();
 
-  const renew = async (): Promise<void> => {
-    if ((await journal.renew(owner)) === "lost") {
-      ended.abort();
-    }
-  };
-
   const clock = {
     sleep: async (ms: number, stopped: AbortSignal): Promise<void> => {
       if (ms === patience.answerMs && !stopped.aborted) {
         await once(stopped, "abort");
       }
     },
+  };
+
+  const renew = async (): Promise<void> => {
+    if (!(await stillOwns(journal, owner, clock, ended.signal))) {
+      ended.abort();
+    }
   };
 
   const room: Room = {
@@ -83,8 +83,8 @@ export async function openReal(
           ended.abort();
 
           return "stepped down";
-        case "not stored":
-          return outcome.tooLarge ? "too large" : failNow("the journal is not there");
+        case "too large":
+          return "too large";
       }
     },
   };
