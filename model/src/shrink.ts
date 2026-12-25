@@ -201,8 +201,20 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
         ...(op.isLost ? [{ ...op, isLost: false }] : []),
         ...(op.after === "own" ? [] : [{ ...op, after: "own" as const }]),
       ];
+    case "open":
+      return [
+        ...(op.misfit === "none" ? [] : [{ ...op, misfit: "none" as const }]),
+        ...(op.after === 0 ? [] : [{ ...op, after: 0 }]),
+        ...(op.landed ? [{ ...op, landed: false }] : []),
+      ];
+    case "check":
+      return [
+        ...(op.wrong.tag === "nothing" ? [] : [{ ...op, wrong: { tag: "nothing" as const } }]),
+        ...(op.by === "itself" ? [] : [{ ...op, by: "itself" as const }]),
+      ];
     case "strange":
     case "read":
+    case "part":
       return [];
     case "interrupt":
       return [op.by];

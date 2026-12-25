@@ -1,5 +1,8 @@
 import {
+  askAllParts,
+  askPart,
   ChangesReader,
+  comparePart,
   CopyReader,
   encodeInput,
   itemsOf,
@@ -14,6 +17,8 @@ import {
 import type { Changed, Core, CopyName, CopyView, Output, Page } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
+import { misfit, oneThingOther } from "./damage-parts.ts";
+import type { Misfit } from "./damage-parts.ts";
 import { RuleBroken } from "./failure.ts";
 import { Host } from "./host.ts";
 import type { Question } from "./host.ts";
@@ -24,6 +29,7 @@ import {
   Fault,
   format,
   maxBytes,
+  maxCount,
   StateCopy,
   usualTime,
 } from "./messages.ts";
@@ -118,7 +124,55 @@ export type Op =
   | { readonly tag: "restart"; readonly landed: boolean; readonly chunk: number }
   | ({ readonly tag: "changes" } & Question)
   | ({ readonly tag: "read"; readonly copy: Target; readonly turn: BadTurn } & Long)
-  | ({ readonly tag: "interrupt"; readonly copy: Target; readonly by: InputOp } & Long);
+  | ({ readonly tag: "interrupt"; readonly copy: Target; readonly by: InputOp } & Long)
+  | { readonly tag: "part"; readonly turn: PartTurn }
+  | {
+      /** A new core opens from a snapshot of the log and loads the last entries after it. */
+      readonly tag: "open";
+      /** It gets a snapshot with this mistake first. */
+      readonly misfit: Misfit | "none";
+      readonly after: number;
+      readonly landed: boolean;
+    }
+  | { readonly tag: "check"; readonly by: "replay" | "itself"; readonly wrong: Wrong };
+
+/** `next` begins a snapshot when none goes on, or asks for a part that nobody can give. */
+export const partTurns = ["start", "next", "rest", "skipped", "stopped"] as const;
+
+export type PartTurn = (typeof partTurns)[number];
+
+export const checkTurns = [
+  "no_start",
+  "skipped",
+  "interrupted",
+  "again",
+  "after_the_last",
+] as const;
+
+/** What is wrong with the parts that a core compares, or with their order. */
+export type Wrong =
+  | { readonly tag: "nothing" }
+  | { readonly tag: "misfit"; readonly misfit: Misfit }
+  | { readonly tag: "other"; readonly at: number }
+  | { readonly tag: "behind" }
+  | { readonly tag: "turn"; readonly turn: (typeof checkTurns)[number] };
+
+/** The parts for a comparison. Between two of them something else can be read. */
+export interface Comparison {
+  readonly parts: ReadonlyArray<Uint8Array | "a page">;
+  /** What the core has replayed. Without it, the core of the run compares its own copy. */
+  readonly log: ReadonlyArray<Uint8Array> | null;
+  /** False when it is the right snapshot in the right order. */
+  readonly isWrong: boolean;
+}
+
+export interface Taken {
+  readonly seen: Seen;
+  /** True when this step began a snapshot. */
+  readonly isNew: boolean;
+  readonly parts: ReadonlyArray<Uint8Array>;
+  readonly more: boolean;
+}
 
 interface Timed {
   readonly savedAt?: number | undefined;
@@ -145,6 +199,8 @@ export interface Sent extends Long {
   readonly isDamaged: boolean;
   /** The reading that it interrupts. */
   readonly during?: Target;
+  /** The entries before the snapshot, when this is its last part. */
+  readonly opens?: ReadonlyArray<Uint8Array>;
 }
 
 /** Told what only the pages of a core show. */
@@ -184,6 +240,8 @@ export class Run<C extends Core> {
   readonly host = new Host();
   /** The readings of `changes` that the last input or the last reading out of turn left. */
   begun: ReadonlyArray<Begun> = [];
+
+  #taking: { readonly parts: ReadonlyArray<Uint8Array>; readonly more: boolean } | null = null;
 
   readonly #watcher: PageWatcher | undefined;
 
@@ -235,8 +293,12 @@ export class Run<C extends Core> {
 
       case "strange":
         return { fresh: false, inputs: [this.#strange(op.what)] };
+      case "open":
+        return { fresh: true, inputs: this.#opening(op) };
       case "read":
       case "changes":
+      case "part":
+      case "check":
         return { fresh: false, inputs: [] };
       case "interrupt": {
         const { fresh, inputs } = this.plan(op.by);
@@ -252,8 +314,159 @@ export class Run<C extends Core> {
     this.log = [];
     this.open = [];
     this.forgotten = [];
+    this.#taking = null;
 
     return this.look(quiet);
+  }
+
+  /** Reads parts of a snapshot of this core. It asks for the next one as long as there is one. */
+  take(turn: PartTurn): Taken {
+    const before = this.#taking;
+    const isGoing = before?.more === true;
+
+    if (turn === "stopped") {
+      const { output } = send(this.core, encodeInput({ case: "stopSnapshot", value: {} }));
+      this.#expectQuiet(output);
+      this.#expectNoPart(before?.parts.length ?? 1);
+    } else if (turn === "skipped" || (turn === "next" && !isGoing)) {
+      const next = before?.parts.length ?? 1;
+      this.#expectNoPart(turn === "skipped" && isGoing ? next + 1 : next);
+      this.#expectNoPart(next);
+    } else {
+      const isNew = turn === "start" || !isGoing;
+      const parts = isNew ? [] : [...before.parts];
+      const more = this.#takeOne(parts, turn === "rest");
+      this.#taking = { parts, more };
+
+      return { seen: this.look(quiet), isNew, parts, more };
+    }
+
+    this.#taking = null;
+
+    return { seen: this.look(quiet), isNew: true, parts: [], more: true };
+  }
+
+  #takeOne(parts: Array<Uint8Array>, isRest: boolean): boolean {
+    for (;;) {
+      const reply = askPart(this.core, parts.length);
+
+      if (reply.tag === "fault") {
+        throw new RuleBroken("snapshot: the part that follows", "a part", reply.fault);
+      }
+
+      parts.push(reply.part);
+
+      if (!reply.more || !isRest) {
+        return reply.more;
+      }
+    }
+  }
+
+  #expectNoPart(number: number): void {
+    const reply = askPart(this.core, number);
+    const got = reply.tag === "fault" ? reply.fault : "a part";
+
+    if (got !== Fault.readInterrupted) {
+      const rule = "snapshot: no part that is not the next one";
+      throw new RuleBroken(rule, Fault.readInterrupted, got);
+    }
+  }
+
+  #expectQuiet(output: Output): void {
+    const found = findDifference(quiet, output);
+
+    if (found) {
+      throw new RuleBroken(`output: nothing to say: ${found.path}`, found.model, found.core);
+    }
+  }
+
+  #replayed(log: ReadonlyArray<Uint8Array>): C {
+    const other = this.#open();
+
+    for (const { bytes } of chunks(log, maxCount.entries)) {
+      send(other, bytes);
+    }
+
+    return other;
+  }
+
+  #opening({ misfit: wrong, after, landed }: Extract<Op, { readonly tag: "open" }>) {
+    const last = this.open.length > 0 ? this.open : this.forgotten;
+    const log = landed ? [...this.log, ...last] : this.log;
+    const position = Math.max(0, log.length - after);
+    const before = log.slice(0, position);
+    const parts = askAllParts(this.#replayed(before));
+    const bad = wrong === "none" ? null : misfit(parts, wrong);
+    const good = parts.map(loadPart);
+
+    return [
+      ...(bad ? [...bad.map(loadPart), ...whileOpening()] : []),
+      ...good.slice(0, -1),
+      ...good.slice(-1).map((sent): Sent => ({ ...sent, opens: before })),
+      ...chunks(log.slice(position), maxCount.entries, position),
+    ];
+  }
+
+  /** The parts that a core gets to compare. */
+  comparison({ by, wrong }: Extract<Op, { readonly tag: "check" }>): Comparison {
+    const { log } = this;
+    const good = askAllParts(this.#replayed(log));
+    const own = by === "itself" ? null : log;
+    const right = { parts: good, log: own, isWrong: false };
+
+    switch (wrong.tag) {
+      case "nothing":
+        return right;
+      case "behind":
+        return log.length === 0 ? right : { ...right, log: log.slice(0, -1), isWrong: true };
+      case "misfit": {
+        const parts = misfit(good, wrong.misfit);
+        const isFound = wrong.misfit !== "last_missing";
+
+        return parts ? { ...right, parts, isWrong: isFound } : right;
+      }
+
+      case "other": {
+        const others = oneThingOther(good);
+        const parts = others[wrong.at % Math.max(1, others.length)]?.();
+
+        return parts ? { ...right, parts, isWrong: true } : right;
+      }
+
+      case "turn": {
+        const [first, second, ...rest] = good;
+
+        if (!first || !second) {
+          return right;
+        }
+
+        const parts = {
+          no_start: [second],
+          skipped: [first, ...(rest.length > 0 ? rest : [first, second, second])],
+          interrupted: [first, "a page" as const, second],
+          again: [first, second, first, second, ...rest],
+          after_the_last: [...good, good.at(-1) ?? first],
+        }[wrong.turn];
+
+        return { ...right, parts, isWrong: wrong.turn !== "again" };
+      }
+    }
+  }
+
+  compare({ parts, log }: Comparison): Seen {
+    const core = log ? this.#replayed(log) : this.core;
+
+    const compared = parts.flatMap((part) => {
+      if (part !== "a page") {
+        return [comparePart(core, part)];
+      }
+
+      readPage(core, "shown", 0);
+
+      return [];
+    });
+
+    return this.look({ ...quiet, compared });
   }
 
   send(sent: Sent): Seen {
@@ -271,6 +484,10 @@ export class Run<C extends Core> {
     if (output.fault === null && kind) {
       if (kind.case === "load") {
         this.log = [...this.log, ...kind.value.entries];
+      }
+
+      if (sent.opens) {
+        this.log = sent.opens;
       }
 
       if (kind.case === "stored") {
@@ -625,6 +842,25 @@ const load = (after: number, entries: ReadonlyArray<Uint8Array>): Sent => {
   return { bytes: encodeInput(kind), kind, isDamaged: false };
 };
 
+const loadPart = (part: Uint8Array): Sent => {
+  const kind = { case: "loadPart", value: { part } } as const;
+
+  return { bytes: encodeInput(kind), kind, isDamaged: false };
+};
+
+const whileOpening = (): ReadonlyArray<Sent> =>
+  [
+    groupOf({ proposals: [] }),
+    { case: "preview", value: { proposals: [] } } as const,
+    { case: "load", value: { after: 0, entries: [] } } as const,
+    { case: "stored", value: { head: 1 } } as const,
+    { case: "dropped", value: { head: 1, reason: DropReason.forget } } as const,
+    { case: "changes", value: { after: 0, page: 0 } } as const,
+    { case: "snapshot", value: { part: 0 } } as const,
+    { case: "stopSnapshot", value: {} } as const,
+    { case: "comparePart", value: { part: Uint8Array.of(1) } } as const,
+  ].flatMap((kind) => one(kind).inputs);
+
 const sameAgain = (editNumber: number, isFirst: boolean): Uint8Array => {
   const value = valueOf({ case: "whole", value: 1 });
   const field = { name: "x", value };
@@ -653,7 +889,11 @@ const sameAgain = (editNumber: number, isFirst: boolean): Uint8Array => {
   throw new Error(`the schema refuses this entry: ${entry.refusal.reason}`);
 };
 
-export const chunks = (log: ReadonlyArray<Uint8Array>, size: number): ReadonlyArray<Sent> => {
+export const chunks = (
+  log: ReadonlyArray<Uint8Array>,
+  size: number,
+  start = 0,
+): ReadonlyArray<Sent> => {
   if (size === 0) {
     return [load(0, log)];
   }
@@ -661,7 +901,7 @@ export const chunks = (log: ReadonlyArray<Uint8Array>, size: number): ReadonlyAr
   const loads: Array<Sent> = [];
 
   for (let at = 0; at < log.length; at += size) {
-    loads.push(load(at, log.slice(at, at + size)));
+    loads.push(load(start + at, log.slice(at, at + size)));
   }
 
   return loads;

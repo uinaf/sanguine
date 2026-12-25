@@ -135,7 +135,7 @@ for (const [what, edit] of unknownEdits) {
 }
 
 const unknownInputs: ReadonlyArray<readonly [string, CoreInput]> = [
-  ["a kind of input", { kind: { case: "unknown" }, unknown: bytes(0x4a, 0) }],
+  ["a kind of input", { kind: { case: "unknown" }, unknown: bytes(0x7a, 0) }],
   ["no kind of input", { kind: { case: "unknown" } }],
   ["a field of the input", { ...decide(editWith(plainChange)), unknown: newField }],
   ["a field of a proposal", decide(editWith(plainChange), { unknown: newField })],

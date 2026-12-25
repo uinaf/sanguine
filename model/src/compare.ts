@@ -3,12 +3,25 @@ import { quiet } from "./core.ts";
 import type { OpenCore } from "./core.ts";
 import { failureOf, RuleBroken } from "./failure.ts";
 import type { Failure } from "./failure.ts";
-import { openModel } from "./model.ts";
-import type { State } from "./model.ts";
+import { newState, openModel } from "./model.ts";
+import type { Copy, State } from "./model.ts";
 import type { Part } from "./pages.ts";
 import { Run } from "./run.ts";
 import type { Held, Question } from "./host.ts";
-import type { BadTurn, Begun, Op, PageWatcher, Seen, Sent, Target } from "./run.ts";
+import type {
+  BadTurn,
+  Begun,
+  Comparison,
+  Op,
+  PageWatcher,
+  PartTurn,
+  Seen,
+  Sent,
+  Taken,
+  Target,
+} from "./run.ts";
+import { itemsIn, openWith, readPart } from "./snapshot.ts";
+import type { Opening } from "./snapshot.ts";
 import { findDifference } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
 
@@ -19,7 +32,48 @@ export interface Watcher extends PageWatcher {
   readonly readOutOfTurn: (copy: Target, turn: BadTurn, more: boolean) => void;
   /** `held` is what the host had before the answer. */
   readonly asked: (question: Question, held: Held, before: State, seen: Seen) => void;
+  /** `entries` came in since the snapshot began. */
+  readonly took: (turn: PartTurn, taken: Taken, entries: number) => void;
+  readonly compared: (op: Extract<Op, { readonly tag: "check" }>, comparison: Comparison) => void;
 }
+
+const checkParts = (copy: Copy, { parts, more }: Taken): void => {
+  let opening: Opening | null = null;
+  let whole: Copy | null = null;
+
+  for (const [at, bytes] of parts.entries()) {
+    const part = readPart(bytes);
+    const next: Opening | Copy | null = part && openWith(opening, part);
+
+    if (!part || !next) {
+      throw new RuleBroken(`snapshot: a part that ${part ? "fits" : "can be read"}`, "a part", at);
+    }
+
+    if (part.more !== (more || at + 1 < parts.length)) {
+      throw new RuleBroken(
+        "snapshot: the same more in the part and beside it",
+        !part.more,
+        part.more,
+      );
+    }
+
+    if ("head" in next) {
+      whole = next;
+    } else {
+      opening = next;
+    }
+  }
+
+  const got = whole ? itemsIn(whole) : (opening?.items ?? []);
+  const position = whole ? whole.head : (opening?.position ?? copy.head);
+  const all = itemsIn(copy);
+  const expected = { position: copy.head, items: whole ? all : all.slice(0, got.length) };
+  const found = findDifference(expected, { position, items: got });
+
+  if (found) {
+    throw new RuleBroken(`snapshot: ${found.path}`, found.model, found.core);
+  }
+};
 
 const itemOf = (part: Part): ReadonlyArray<NamedObject | string> => {
   if (part.tag === "object") {
@@ -73,6 +127,7 @@ export const compare = (
 ): Failure | null => {
   const model = new Run(openModel);
   let opened: Run<ReturnType<OpenCore>> | null = null;
+  let begunWith = newState.confirmed;
   const core = () => (opened ??= new Run(open, watcher));
 
   for (const [step, op] of ops.entries()) {
@@ -106,6 +161,39 @@ export const compare = (
       watcher?.asked(op, held, before, expected);
 
       const failure = check(expected, () => core().ask(op));
+
+      if (failure) {
+        return failure;
+      }
+
+      continue;
+    }
+
+    if (op.tag === "part") {
+      const { confirmed } = model.core.state();
+      const expected = model.take(op.turn);
+
+      const failure = check(expected.seen, () => {
+        const got = core().take(op.turn);
+        begunWith = got.isNew ? confirmed : begunWith;
+        checkParts(begunWith, got);
+        watcher?.took(op.turn, got, confirmed.head - begunWith.head);
+
+        return got.seen;
+      });
+
+      if (failure) {
+        return failure;
+      }
+
+      continue;
+    }
+
+    if (op.tag === "check") {
+      const comparison = model.comparison(op);
+      const expected = model.compare(comparison);
+      watcher?.compared(op, comparison);
+      const failure = check(expected, () => core().compare(comparison));
 
       if (failure) {
         return failure;
