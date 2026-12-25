@@ -5,7 +5,7 @@ Test: packages/room/test/look.test.ts > an edit with the digest of another one e
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1320,8 +1320,7 @@
+@@ -1408,8 +1408,7 @@
        kind.case === "edit" &&
        connection.state === "live" &&
        kind.value.clientId === connection.client &&

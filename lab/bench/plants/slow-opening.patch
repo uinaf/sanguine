@@ -1,14 +1,13 @@
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1088,6 +1088,11 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
-     connection.client = client;
-     connection.page = hello.page.join();
+@@ -1143,6 +1143,10 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
+     connection.page = page;
      connection.state = "live";
-+
+ 
 +    const end = performance.now() + 20;
 +
 +    while (performance.now() < end) {}
 +
-     forgetWaiting(({ from }) => from.client === client && from.page === connection.page);
-     connection.reader = openReader(after, {
-       ...{ pieces, clock, newMark: host.newMark, windows, borrow },
+     for (const each of waiting) {
+       if (isFrom(each, connection)) {
+         each.isAway = true;

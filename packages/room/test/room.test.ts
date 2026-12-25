@@ -608,7 +608,7 @@ test("a stored edit that comes again in the minute does not hold back a new one 
   next.edit(later(3));
   next.edit(card);
   await hears(next, "A1 saved");
-  expect(next.savedAt).toEqual(["A3 at 2", "A1 at 1"]);
+  expect(next.savedAt).toEqual(["A1 at 1", "A3 at 2"]);
 });
 
 test("the minute after a trap ends with the server", async () => {

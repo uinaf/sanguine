@@ -16,7 +16,7 @@ Test: packages/room/test/look.test.ts > an edit that is in the log is saved wher
      if (lowest === undefined || (seen !== undefined && lowest < seen.start - 1)) {
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -804,7 +804,7 @@
+@@ -845,7 +845,7 @@
  
      const outcome = await store(
        journal,

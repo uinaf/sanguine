@@ -484,6 +484,18 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
     case "mark":
       return [];
 
+    case "holdGranted":
+      return [`hold ${kind.value.grab} for ${kind.value.lifeMs}`];
+    case "refusedHeld": {
+      const { clientId, editNumber, held } = kind.value;
+
+      const list = held.map(
+        ({ objectId, holder, leftMs }) => `${objectId} by ${nameOfSender(holder)} for ${leftMs}`,
+      );
+
+      return [`${clientId}${editNumber} refused held: ${list.join(", ")}`];
+    }
+
     case "later":
       return [`later ${kind.value.editNumber}`];
     default:

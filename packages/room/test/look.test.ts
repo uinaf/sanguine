@@ -278,10 +278,60 @@ test("a page that connects again gives up what its older connection still waits 
 
   letGo();
   await hears(again, "entry 2 is E1");
-  send(again, { ...madeAt(named(edit("B2/x", "ann", [create("last")]).edit), 2), number: 2 });
+  again.say(
+    {
+      case: "edit",
+      value: { ...madeAt(named(edit("B2/x", "ann", [create("last")]).edit), 2), number: 2 },
+    },
+    2,
+  );
   await hears(again, "B2 saved");
   expect(again.savedAt).toEqual(["B2 at 3"]);
   expect(entriesIn(here)).toBe(3);
+});
+
+test("an edit keeps its turn when its page connects again and sends it again", async () => {
+  const { here, ann } = await withCard();
+
+  await takeOver(here, ann);
+
+  const letGo = holdFinds(here);
+  const bob = await joined(here, "B", { page: 1 });
+
+  send(bob, note);
+  await eventually("a question", () => here.looks.length > 0);
+
+  const again = await joined(here, "B", { page: 1 });
+  const third = await joined(here, "B", { page: 1 });
+
+  letGo();
+  await settle();
+  expect(again.connection()).toBe("closed");
+  expect(entriesIn(here), "it was not sent again yet").toBe(1);
+  send(third, note);
+  await hears(third, "B1 saved");
+  expect(third.savedAt).toEqual(["B1 at 2"]);
+  expect(entriesIn(here)).toBe(2);
+});
+
+test("a page that connects again and leaves takes back what it did not send again", async () => {
+  const { here, ann } = await withCard();
+
+  await takeOver(here, ann);
+
+  const letGo = holdFinds(here);
+  const bob = await joined(here, "B", { page: 1 });
+
+  send(bob, note);
+  await eventually("a question", () => here.looks.length > 0);
+  (await joined(here, "B", { page: 1 })).leaves();
+
+  const next = await joined(here, "B", { page: 2 });
+
+  letGo();
+  send(next, { ...madeAt(named(edit("B2/x", "ann", [create("last")]).edit), 1), number: 2 });
+  await hears(next, "B2 saved");
+  expect(next.savedAt).toEqual(["B2 at 2"]);
 });
 
 test("a page asks about an edit, and nothing is stored", async () => {

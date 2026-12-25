@@ -9,6 +9,7 @@ import {
   encodeEditContent,
   type Entries,
   type EntryPart,
+  type Held,
   LaterReason,
   ReconnectReason,
   RefusalReason,
@@ -57,7 +58,7 @@ export type OpenEdit = { edit: Edit; state: "open" | "sent" | "saved" };
 
 /** Nobody saved it, or nobody knows. `left` and `not sent` never reached a server. */
 export type Problem =
-  | { state: "refused"; reason: RefusalReason | "not sent" }
+  | { state: "refused"; reason: RefusalReason | "not sent"; held?: ReadonlyArray<Held> }
   | { state: "unknown" }
   | { state: "left" };
 
@@ -156,6 +157,8 @@ export type Item = { key: string; work: Work } & (
   | {
       state: "refused";
       reason: RefusalReason | "not sent" | "not kept";
+      /** Only when somebody holds an object of the edit. */
+      held?: ReadonlyArray<Held>;
       isFromBefore: boolean;
     }
   | { state: "unknown"; isFromBefore: boolean }
@@ -1115,6 +1118,7 @@ export async function openClient(
   async function hear(
     now: Connection,
     { clientId: to, editNumber, outcome }: Answer,
+    held?: ReadonlyArray<Held>,
   ): Promise<void> {
     const mine = edits.find(({ edit }) => edit.number === editNumber);
 
@@ -1128,7 +1132,7 @@ export async function openClient(
     if (outcome.case === "saved" || isDone(work, outcome, sender, run)) {
       edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
     } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
-      end(mine, { state: "refused", reason: outcome.value.reason });
+      end(mine, { state: "refused", reason: outcome.value.reason, ...(held && { held }) });
     } else {
       end(mine, { state: "unknown" });
     }
@@ -1224,6 +1228,14 @@ export async function openClient(
       case "answer":
         await hear(now, kind.value);
         break;
+      case "refusedHeld": {
+        const { clientId: to, editNumber, held } = kind.value;
+        const outcome = { case: "refused", value: { reason: RefusalReason.held } } as const;
+
+        await hear(now, { clientId: to, editNumber, outcome }, held);
+        break;
+      }
+
       case "reconnect":
         now.socket?.close();
         hangUp(now);
