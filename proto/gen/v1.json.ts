@@ -1,0 +1,1715 @@
+// Generated from proto/v1/sanguine.proto by tools/schema. Do not edit.
+
+import {
+  base64,
+  readAnyBytes,
+  readJson,
+  writeJson,
+  type Json,
+  type JsonReader,
+  type ReadJson,
+  type WrittenJson,
+} from "../ts/json.ts";
+import * as v1 from "./v1.ts";
+
+export type {
+  Json,
+  JsonRefusal,
+  JsonRefusalReason,
+  ReadJson,
+  WrittenJson,
+} from "../ts/json.ts";
+
+/** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
+export interface NothingJson {
+  readonly unknown?: string;
+}
+
+export type ValueKindJson =
+  | { readonly case: "nothing"; readonly value: NothingJson }
+  | { readonly case: "flag"; readonly value: boolean }
+  /** Lengths are whole numbers of 1/64 pixel. */
+  | { readonly case: "whole"; readonly value: number }
+  | { readonly case: "text"; readonly value: string }
+  | { readonly case: "data"; readonly value: string }
+  | { readonly case: "unknown" };
+
+export interface ValueJson {
+  /** No case means a kind that this peer does not know. It is kept and passed on. */
+  readonly kind: ValueKindJson;
+  readonly unknown?: string;
+}
+
+/** Who acted. The core makes it from the sender and the run of an edit. Two are the same only if every part is equal. */
+export interface AuthorJson {
+  /** The person, or the agent itself. */
+  readonly id: string;
+  /** Absent for a person who works by hand. */
+  readonly agent?: AgentJson;
+  readonly unknown?: string;
+}
+
+export interface AgentJson {
+  /** The position of the entry that started it. */
+  readonly run: number;
+  /** The person who is responsible for the agent. */
+  readonly personId: string;
+  readonly unknown?: string;
+}
+
+/** Who is connected. The server sets it. The run of an agent is not here, because an edit names it. */
+export interface SenderJson {
+  readonly id: string;
+  /** Absent for a person who works by hand. */
+  readonly agent?: SenderAgentJson;
+  readonly unknown?: string;
+}
+
+export interface SenderAgentJson {
+  /** The person who is responsible for the agent. */
+  readonly personId: string;
+  readonly unknown?: string;
+}
+
+export interface FieldJson {
+  readonly name: string;
+  readonly value: ValueJson;
+  readonly unknown?: string;
+}
+
+export interface StoredFieldJson {
+  readonly name: string;
+  readonly value: ValueJson;
+  /** The place of the writer in the list of writers of the message around it. The first one is 1. */
+  readonly writer: number;
+  readonly unknown?: string;
+}
+
+/** An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit holds for every edit and also for every entry that is loaded. */
+export interface CanvasObjectJson {
+  readonly id: string;
+  readonly type: string;
+  readonly fields: readonly StoredFieldJson[];
+  readonly unknown?: string;
+}
+
+export interface CreateJson {
+  readonly objectId: string;
+  readonly type: string;
+  readonly fields: readonly FieldJson[];
+  readonly unknown?: string;
+}
+
+export interface SetFieldJson {
+  readonly objectId: string;
+  readonly field: FieldJson;
+  readonly unknown?: string;
+}
+
+export interface DeleteJson {
+  readonly objectId: string;
+  readonly unknown?: string;
+}
+
+export type ChangeKindJson =
+  | { readonly case: "create"; readonly value: CreateJson }
+  | { readonly case: "setField"; readonly value: SetFieldJson }
+  | { readonly case: "delete"; readonly value: DeleteJson }
+  | { readonly case: "unknown" };
+
+export interface ChangeJson {
+  readonly kind: ChangeKindJson;
+  /** Only for an agent, and not for a create: the head of the confirmed state in which the agent saw the object (E15). 0 when it has seen nothing. */
+  readonly seenUpTo: number;
+  readonly unknown?: string;
+}
+
+/** It begins a piece of work of an agent. The position of its entry is the number of the run. */
+export interface StartRunJson {
+  /** People choose by it which run to undo. */
+  readonly name: string;
+  /** How many objects the agent plans to change. 0 when it does not know. */
+  readonly plannedObjects: number;
+  readonly unknown?: string;
+}
+
+export interface EndRunJson {
+  readonly run: number;
+  /** 1 finished, 2 stopped, 3 failed. */
+  readonly reason: number;
+  readonly unknown?: string;
+}
+
+export interface UndoRunJson {
+  readonly run: number;
+  readonly unknown?: string;
+}
+
+export type RunRequestKindJson =
+  | { readonly case: "startRun"; readonly value: StartRunJson }
+  | { readonly case: "endRun"; readonly value: EndRunJson }
+  | { readonly case: "undoRun"; readonly value: UndoRunJson }
+  | { readonly case: "unknown" };
+
+export interface RunRequestJson {
+  /** No case means a request that this peer does not know. The edit is refused with unknown_kind. */
+  readonly kind: RunRequestKindJson;
+  readonly unknown?: string;
+}
+
+/** It has changes, or one request about a run, and never both. Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
+export interface EditJson {
+  readonly clientId: string;
+  /** Each client counts from 1. */
+  readonly number: number;
+  /** SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it once, stores it with the edit and sends the same 32 bytes on every resend. The server never computes it again. It only compares. */
+  readonly digest: string;
+  readonly changes: readonly ChangeJson[];
+  /** The run in which the sender acts. 0 for a person, and for a start. */
+  readonly run: number;
+  /** Absent in an edit with changes. */
+  readonly request?: RunRequestJson;
+  /** The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. */
+  readonly seenIn: string;
+  readonly unknown?: string;
+}
+
+/** What the client hashes for the digest of an edit. It is never sent. */
+export interface EditContentJson {
+  readonly changes: readonly ChangeJson[];
+  /** 2 to 4 are for the history id, the position and the random bytes of the edit. The run in which the sender acts. 0 for a person, and for a start. */
+  readonly run: number;
+  /** Absent in an edit with changes. */
+  readonly request?: RunRequestJson;
+  /** As in Edit. It is not the history in which the edit was made. */
+  readonly seenIn: string;
+  readonly unknown?: string;
+}
+
+export interface FieldSetJson {
+  readonly objectId: string;
+  readonly field: FieldJson;
+  readonly replaced: ValueJson;
+  /** As in StoredField. 0 when nobody had written the field. */
+  readonly replacedWriter: number;
+  readonly unknown?: string;
+}
+
+export interface DeletedJson {
+  readonly object: CanvasObjectJson;
+  readonly unknown?: string;
+}
+
+export type StoredChangeKindJson =
+  | { readonly case: "created"; readonly value: CreateJson }
+  | { readonly case: "fieldSet"; readonly value: FieldSetJson }
+  | { readonly case: "deleted"; readonly value: DeletedJson }
+  | { readonly case: "unknown" };
+
+export interface StoredChangeJson {
+  /** No case means a change that this peer does not know. It must not apply the entry. */
+  readonly kind: StoredChangeKindJson;
+  readonly unknown?: string;
+}
+
+export type EntryKindJson =
+  | { readonly case: "edit"; readonly value: SavedEditJson }
+  | { readonly case: "runStarted"; readonly value: RunStartedJson }
+  | { readonly case: "runEnded"; readonly value: RunEndedJson }
+  | { readonly case: "undo"; readonly value: UndoJson }
+  | { readonly case: "unknown" };
+
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+export interface EntryJson {
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 3. */
+  readonly format: number;
+  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
+  readonly writers: readonly AuthorJson[];
+  /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
+  readonly savedAt: number;
+  /** No case means a kind that this peer does not know. It must not apply the entry. */
+  readonly kind: EntryKindJson;
+  readonly unknown?: string;
+}
+
+/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
+export interface SavedEditJson {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: string;
+  readonly changes: readonly StoredChangeJson[];
+  readonly unknown?: string;
+}
+
+/** Its position is the number of the run, also in its first writer. */
+export interface RunStartedJson {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: string;
+  readonly name: string;
+  readonly plannedObjects: number;
+  readonly unknown?: string;
+}
+
+export interface RunEndedJson {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: string;
+  readonly run: number;
+  /** 1 finished, 2 stopped, 3 failed. */
+  readonly reason: number;
+  readonly unknown?: string;
+}
+
+export interface FieldBackJson {
+  readonly name: string;
+  /** Absent when the field was not there before the run. Then it goes away. */
+  readonly value?: ValueJson;
+  /** 0 without an earlier value. */
+  readonly writer: number;
+  /** Its writer was the run. */
+  readonly replaced: ValueJson;
+  readonly unknown?: string;
+}
+
+export interface KeptJson {
+  /** Empty for the whole object. */
+  readonly field: string;
+  /** 1 changed, 2 deleted. */
+  readonly reason: number;
+  /** Who wrote what stays. 0 for a deleted object. */
+  readonly writer: number;
+  readonly unknown?: string;
+}
+
+export interface UndoneObjectJson {
+  readonly objectId: string;
+  readonly back: readonly FieldBackJson[];
+  readonly keptParts: readonly KeptJson[];
+  readonly unknown?: string;
+}
+
+/** It puts back the fields of one run and ends the run. */
+export interface UndoJson {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: string;
+  readonly run: number;
+  /** Every object of which the run wrote a field, sorted by the bytes of the ids. */
+  readonly objects: readonly UndoneObjectJson[];
+  readonly unknown?: string;
+}
+
+/** Entries in order. The first one has position after + 1, and there are no gaps. Positions are not sent, so whoever packs rows of the journal must check first that they are consecutive. */
+export interface EntriesJson {
+  readonly after: number;
+  /** Each item is an encoded Entry, so that a host can store and send it without reading it. */
+  readonly entries: readonly string[];
+  readonly unknown?: string;
+}
+
+export interface SavedJson {
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+/** The number is below the client's floor, so its first answer is gone. */
+export interface ForgottenJson {
+  readonly unknown?: string;
+}
+
+export interface RefusedJson {
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed. */
+  readonly reason: number;
+  readonly unknown?: string;
+}
+
+/** The run was undone before, by the entry at this position. */
+export interface UndoneJson {
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+export type AnswerOutcomeJson =
+  | { readonly case: "saved"; readonly value: SavedJson }
+  | { readonly case: "refused"; readonly value: RefusedJson }
+  | { readonly case: "forgotten"; readonly value: ForgottenJson }
+  | { readonly case: "undone"; readonly value: UndoneJson }
+  | { readonly case: "unknown" };
+
+export interface AnswerJson {
+  readonly clientId: string;
+  readonly editNumber: number;
+  readonly outcome: AnswerOutcomeJson;
+  readonly unknown?: string;
+}
+
+export interface HelloJson {
+  /** The protocol that the client speaks. This file is 3. */
+  readonly protocol: number;
+  /** Empty on a first visit. The server then gives one out. */
+  readonly clientId: string;
+  /** Empty when the client has no entries yet. */
+  readonly historyId: string;
+  /** Last entry that the client has. */
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+/** What a drag shows before it is an edit. It is never stored. */
+export interface DragPreviewJson {
+  readonly objectId: string;
+  /** Empty when the drag is over. */
+  readonly fields: readonly FieldJson[];
+  readonly unknown?: string;
+}
+
+/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
+export interface PingJson {
+  readonly unknown?: string;
+}
+
+export type ClientMessageKindJson =
+  | { readonly case: "hello"; readonly value: HelloJson }
+  | { readonly case: "edit"; readonly value: EditJson }
+  | { readonly case: "drag"; readonly value: DragPreviewJson }
+  | { readonly case: "ping"; readonly value: PingJson }
+  | { readonly case: "unknown" };
+
+export interface ClientMessageJson {
+  /** The lowest number without an answer, or the next number when all have one. */
+  readonly oldestOpenEdit: number;
+  readonly kind: ClientMessageKindJson;
+  readonly unknown?: string;
+}
+
+export interface WelcomeJson {
+  readonly you: SenderJson;
+  readonly clientId: string;
+  readonly historyId: string;
+  /** Newest confirmed entry. The client is live once it has it. */
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+export interface PeerDragJson {
+  readonly sender: SenderJson;
+  readonly clientId: string;
+  readonly drag: DragPreviewJson;
+  readonly unknown?: string;
+}
+
+export interface ReconnectJson {
+  /** 1 steppedDown, 2 tooSlow, 3 pageTooOld, 4 serverTooOld. */
+  readonly reason: number;
+  readonly unknown?: string;
+}
+
+/** The answer to Ping. It says nothing about any edit. */
+export interface PongJson {
+  readonly unknown?: string;
+}
+
+/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+export interface LaterJson {
+  readonly editNumber: number;
+  readonly unknown?: string;
+}
+
+/** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
+export interface CompressedJson {
+  /** Exact size after decompression. */
+  readonly size: number;
+  /** Raw DEFLATE of an encoded ServerMessage that is not compressed itself. */
+  readonly deflate: string;
+  readonly unknown?: string;
+}
+
+export type ServerMessageKindJson =
+  | { readonly case: "welcome"; readonly value: WelcomeJson }
+  | { readonly case: "entries"; readonly value: EntriesJson }
+  | { readonly case: "answer"; readonly value: AnswerJson }
+  | { readonly case: "reconnect"; readonly value: ReconnectJson }
+  | { readonly case: "drag"; readonly value: PeerDragJson }
+  | { readonly case: "compressed"; readonly value: CompressedJson }
+  | { readonly case: "pong"; readonly value: PongJson }
+  | { readonly case: "later"; readonly value: LaterJson }
+  | { readonly case: "unknown" };
+
+export interface ServerMessageJson {
+  readonly kind: ServerMessageKindJson;
+  readonly unknown?: string;
+}
+
+const readNothing = (r: JsonReader, json: Json): v1.Nothing => {
+  const from = r.fields(json);
+
+  r.only(from, "unknown");
+
+  return {
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readValueKind = (r: JsonReader, json: Json): v1.ValueKind => {
+  const from = r.fields(json);
+
+  switch (from.get("case")) {
+    case "nothing":
+      r.only(from, "case", "value");
+
+      return { case: "nothing", value: r.inside(from, "value", readNothing) };
+    case "flag":
+      r.only(from, "case", "value");
+
+      return { case: "flag", value: r.inside(from, "value", (r, json) => r.flag(json)) };
+    case "whole":
+      r.only(from, "case", "value");
+
+      return { case: "whole", value: r.inside(from, "value", (r, json) => r.whole(json, -9007199254740991, 9007199254740991)) };
+    case "text":
+      r.only(from, "case", "value");
+
+      return { case: "text", value: r.inside(from, "value", (r, json) => r.text(json, 0, 65536)) };
+    case "data":
+      r.only(from, "case", "value");
+
+      return { case: "data", value: r.inside(from, "value", (r, json) => r.bytes(json, 0, 65536)) };
+    case "unknown":
+      r.only(from, "case");
+
+      return { case: "unknown" };
+    default:
+      return r.stop(from.has("case") ? "unknown_case" : "missing", "case");
+  }
+};
+
+const readValue = (r: JsonReader, json: Json): v1.Value => {
+  const from = r.fields(json);
+
+  r.only(from, "kind", "unknown");
+
+  return {
+    kind: r.inside(from, "kind", readValueKind),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readAuthor = (r: JsonReader, json: Json): v1.Author => {
+  const from = r.fields(json);
+
+  r.only(from, "id", "agent", "unknown");
+
+  return {
+    id: r.inside(from, "id", (r, json) => r.text(json, 1, 64)),
+    agent: r.maybe(from, "agent", readAgent),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readAgent = (r: JsonReader, json: Json): v1.Agent => {
+  const from = r.fields(json);
+
+  r.only(from, "run", "personId", "unknown");
+
+  return {
+    run: r.inside(from, "run", (r, json) => r.whole(json, 1, 9007199254740991)),
+    personId: r.inside(from, "personId", (r, json) => r.text(json, 1, 64)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readSender = (r: JsonReader, json: Json): v1.Sender => {
+  const from = r.fields(json);
+
+  r.only(from, "id", "agent", "unknown");
+
+  return {
+    id: r.inside(from, "id", (r, json) => r.text(json, 1, 64)),
+    agent: r.maybe(from, "agent", readSenderAgent),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readSenderAgent = (r: JsonReader, json: Json): v1.SenderAgent => {
+  const from = r.fields(json);
+
+  r.only(from, "personId", "unknown");
+
+  return {
+    personId: r.inside(from, "personId", (r, json) => r.text(json, 1, 64)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readField = (r: JsonReader, json: Json): v1.Field => {
+  const from = r.fields(json);
+
+  r.only(from, "name", "value", "unknown");
+
+  return {
+    name: r.inside(from, "name", (r, json) => r.text(json, 1, 64)),
+    value: r.inside(from, "value", readValue),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readStoredField = (r: JsonReader, json: Json): v1.StoredField => {
+  const from = r.fields(json);
+
+  r.only(from, "name", "value", "writer", "unknown");
+
+  return {
+    name: r.inside(from, "name", (r, json) => r.text(json, 1, 64)),
+    value: r.inside(from, "value", readValue),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 1, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readCanvasObject = (r: JsonReader, json: Json): v1.CanvasObject => {
+  const from = r.fields(json);
+
+  r.only(from, "id", "type", "fields", "unknown");
+
+  return {
+    id: r.inside(from, "id", (r, json) => r.text(json, 1, 64)),
+    type: r.inside(from, "type", (r, json) => r.text(json, 1, 64)),
+    fields: r.inside(from, "fields", (r, json) => r.list(json, 1015, readStoredField)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readCreate = (r: JsonReader, json: Json): v1.Create => {
+  const from = r.fields(json);
+
+  r.only(from, "objectId", "type", "fields", "unknown");
+
+  return {
+    objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
+    type: r.inside(from, "type", (r, json) => r.text(json, 1, 64)),
+    fields: r.inside(from, "fields", (r, json) => r.list(json, 1015, readField)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readSetField = (r: JsonReader, json: Json): v1.SetField => {
+  const from = r.fields(json);
+
+  r.only(from, "objectId", "field", "unknown");
+
+  return {
+    objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
+    field: r.inside(from, "field", readField),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readDelete = (r: JsonReader, json: Json): v1.Delete => {
+  const from = r.fields(json);
+
+  r.only(from, "objectId", "unknown");
+
+  return {
+    objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readChangeKind = (r: JsonReader, json: Json): v1.ChangeKind => {
+  const from = r.fields(json);
+
+  switch (from.get("case")) {
+    case "create":
+      r.only(from, "case", "value");
+
+      return { case: "create", value: r.inside(from, "value", readCreate) };
+    case "setField":
+      r.only(from, "case", "value");
+
+      return { case: "setField", value: r.inside(from, "value", readSetField) };
+    case "delete":
+      r.only(from, "case", "value");
+
+      return { case: "delete", value: r.inside(from, "value", readDelete) };
+    case "unknown":
+      r.only(from, "case");
+
+      return { case: "unknown" };
+    default:
+      return r.stop(from.has("case") ? "unknown_case" : "missing", "case");
+  }
+};
+
+const readChange = (r: JsonReader, json: Json): v1.Change => {
+  const from = r.fields(json);
+
+  r.only(from, "kind", "seenUpTo", "unknown");
+
+  return {
+    kind: r.inside(from, "kind", readChangeKind),
+    seenUpTo: r.inside(from, "seenUpTo", (r, json) => r.whole(json, 0, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readStartRun = (r: JsonReader, json: Json): v1.StartRun => {
+  const from = r.fields(json);
+
+  r.only(from, "name", "plannedObjects", "unknown");
+
+  return {
+    name: r.inside(from, "name", (r, json) => r.text(json, 1, 128)),
+    plannedObjects: r.inside(from, "plannedObjects", (r, json) => r.whole(json, 0, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readEndRun = (r: JsonReader, json: Json): v1.EndRun => {
+  const from = r.fields(json);
+
+  r.only(from, "run", "reason", "unknown");
+
+  return {
+    run: r.inside(from, "run", (r, json) => r.whole(json, 1, 9007199254740991)),
+    reason: r.inside(from, "reason", (r, json) => r.whole(json, 1, 2147483647)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readUndoRun = (r: JsonReader, json: Json): v1.UndoRun => {
+  const from = r.fields(json);
+
+  r.only(from, "run", "unknown");
+
+  return {
+    run: r.inside(from, "run", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readRunRequestKind = (r: JsonReader, json: Json): v1.RunRequestKind => {
+  const from = r.fields(json);
+
+  switch (from.get("case")) {
+    case "startRun":
+      r.only(from, "case", "value");
+
+      return { case: "startRun", value: r.inside(from, "value", readStartRun) };
+    case "endRun":
+      r.only(from, "case", "value");
+
+      return { case: "endRun", value: r.inside(from, "value", readEndRun) };
+    case "undoRun":
+      r.only(from, "case", "value");
+
+      return { case: "undoRun", value: r.inside(from, "value", readUndoRun) };
+    case "unknown":
+      r.only(from, "case");
+
+      return { case: "unknown" };
+    default:
+      return r.stop(from.has("case") ? "unknown_case" : "missing", "case");
+  }
+};
+
+const readRunRequest = (r: JsonReader, json: Json): v1.RunRequest => {
+  const from = r.fields(json);
+
+  r.only(from, "kind", "unknown");
+
+  return {
+    kind: r.inside(from, "kind", readRunRequestKind),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readEdit = (r: JsonReader, json: Json): v1.Edit => {
+  const from = r.fields(json);
+
+  r.only(from, "clientId", "number", "digest", "changes", "run", "request", "seenIn", "unknown");
+
+  return r.fits({
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
+    number: r.inside(from, "number", (r, json) => r.whole(json, 1, 9007199254740991)),
+    digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
+    changes: r.inside(from, "changes", (r, json) => r.list(json, 4060, readChange)),
+    run: r.inside(from, "run", (r, json) => r.whole(json, 0, 9007199254740991)),
+    request: r.maybe(from, "request", readRunRequest),
+    seenIn: r.inside(from, "seenIn", (r, json) => r.text(json, 0, 64)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  }, v1.encodeEdit);
+};
+
+const readEditContent = (r: JsonReader, json: Json): v1.EditContent => {
+  const from = r.fields(json);
+
+  r.only(from, "changes", "run", "request", "seenIn", "unknown");
+
+  return r.fits({
+    changes: r.inside(from, "changes", (r, json) => r.list(json, 4060, readChange)),
+    run: r.inside(from, "run", (r, json) => r.whole(json, 0, 9007199254740991)),
+    request: r.maybe(from, "request", readRunRequest),
+    seenIn: r.inside(from, "seenIn", (r, json) => r.text(json, 0, 64)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  }, v1.encodeEditContent);
+};
+
+const readFieldSet = (r: JsonReader, json: Json): v1.FieldSet => {
+  const from = r.fields(json);
+
+  r.only(from, "objectId", "field", "replaced", "replacedWriter", "unknown");
+
+  return {
+    objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
+    field: r.inside(from, "field", readField),
+    replaced: r.inside(from, "replaced", readValue),
+    replacedWriter: r.inside(from, "replacedWriter", (r, json) => r.whole(json, 0, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readDeleted = (r: JsonReader, json: Json): v1.Deleted => {
+  const from = r.fields(json);
+
+  r.only(from, "object", "unknown");
+
+  return {
+    object: r.inside(from, "object", readCanvasObject),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readStoredChangeKind = (r: JsonReader, json: Json): v1.StoredChangeKind => {
+  const from = r.fields(json);
+
+  switch (from.get("case")) {
+    case "created":
+      r.only(from, "case", "value");
+
+      return { case: "created", value: r.inside(from, "value", readCreate) };
+    case "fieldSet":
+      r.only(from, "case", "value");
+
+      return { case: "fieldSet", value: r.inside(from, "value", readFieldSet) };
+    case "deleted":
+      r.only(from, "case", "value");
+
+      return { case: "deleted", value: r.inside(from, "value", readDeleted) };
+    case "unknown":
+      r.only(from, "case");
+
+      return { case: "unknown" };
+    default:
+      return r.stop(from.has("case") ? "unknown_case" : "missing", "case");
+  }
+};
+
+const readStoredChange = (r: JsonReader, json: Json): v1.StoredChange => {
+  const from = r.fields(json);
+
+  r.only(from, "kind", "unknown");
+
+  return {
+    kind: r.inside(from, "kind", readStoredChangeKind),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readEntryKind = (r: JsonReader, json: Json): v1.EntryKind => {
+  const from = r.fields(json);
+
+  switch (from.get("case")) {
+    case "edit":
+      r.only(from, "case", "value");
+
+      return { case: "edit", value: r.inside(from, "value", readSavedEdit) };
+    case "runStarted":
+      r.only(from, "case", "value");
+
+      return { case: "runStarted", value: r.inside(from, "value", readRunStarted) };
+    case "runEnded":
+      r.only(from, "case", "value");
+
+      return { case: "runEnded", value: r.inside(from, "value", readRunEnded) };
+    case "undo":
+      r.only(from, "case", "value");
+
+      return { case: "undo", value: r.inside(from, "value", readUndo) };
+    case "unknown":
+      r.only(from, "case");
+
+      return { case: "unknown" };
+    default:
+      return r.stop(from.has("case") ? "unknown_case" : "missing", "case");
+  }
+};
+
+const readEntry = (r: JsonReader, json: Json): v1.Entry => {
+  const from = r.fields(json);
+
+  r.only(from, "format", "writers", "savedAt", "kind", "unknown");
+
+  return r.fits({
+    format: r.inside(from, "format", (r, json) => r.whole(json, 1, 4294967295)),
+    writers: r.inside(from, "writers", (r, json) => r.list(json, 4061, readAuthor)),
+    savedAt: r.inside(from, "savedAt", (r, json) => r.whole(json, 1, 9007199254740991)),
+    kind: r.inside(from, "kind", readEntryKind),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  }, v1.encodeEntry);
+};
+
+const readSavedEdit = (r: JsonReader, json: Json): v1.SavedEdit => {
+  const from = r.fields(json);
+
+  r.only(from, "clientId", "number", "digest", "changes", "unknown");
+
+  return {
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
+    number: r.inside(from, "number", (r, json) => r.whole(json, 1, 9007199254740991)),
+    digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
+    changes: r.inside(from, "changes", (r, json) => r.list(json, 4060, readStoredChange)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readRunStarted = (r: JsonReader, json: Json): v1.RunStarted => {
+  const from = r.fields(json);
+
+  r.only(from, "clientId", "number", "digest", "name", "plannedObjects", "unknown");
+
+  return {
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
+    number: r.inside(from, "number", (r, json) => r.whole(json, 1, 9007199254740991)),
+    digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
+    name: r.inside(from, "name", (r, json) => r.text(json, 1, 128)),
+    plannedObjects: r.inside(from, "plannedObjects", (r, json) => r.whole(json, 0, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readRunEnded = (r: JsonReader, json: Json): v1.RunEnded => {
+  const from = r.fields(json);
+
+  r.only(from, "clientId", "number", "digest", "run", "reason", "unknown");
+
+  return {
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
+    number: r.inside(from, "number", (r, json) => r.whole(json, 1, 9007199254740991)),
+    digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
+    run: r.inside(from, "run", (r, json) => r.whole(json, 1, 9007199254740991)),
+    reason: r.inside(from, "reason", (r, json) => r.whole(json, 1, 2147483647)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readFieldBack = (r: JsonReader, json: Json): v1.FieldBack => {
+  const from = r.fields(json);
+
+  r.only(from, "name", "value", "writer", "replaced", "unknown");
+
+  return {
+    name: r.inside(from, "name", (r, json) => r.text(json, 1, 64)),
+    value: r.maybe(from, "value", readValue),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
+    replaced: r.inside(from, "replaced", readValue),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readKept = (r: JsonReader, json: Json): v1.Kept => {
+  const from = r.fields(json);
+
+  r.only(from, "field", "reason", "writer", "unknown");
+
+  return {
+    field: r.inside(from, "field", (r, json) => r.text(json, 0, 64)),
+    reason: r.inside(from, "reason", (r, json) => r.whole(json, 1, 2147483647)),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readUndoneObject = (r: JsonReader, json: Json): v1.UndoneObject => {
+  const from = r.fields(json);
+
+  r.only(from, "objectId", "back", "keptParts", "unknown");
+
+  return {
+    objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
+    back: r.inside(from, "back", (r, json) => r.list(json, 1015, readFieldBack)),
+    keptParts: r.inside(from, "keptParts", (r, json) => r.list(json, 1015, readKept)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readUndo = (r: JsonReader, json: Json): v1.Undo => {
+  const from = r.fields(json);
+
+  r.only(from, "clientId", "number", "digest", "run", "objects", "unknown");
+
+  return {
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
+    number: r.inside(from, "number", (r, json) => r.whole(json, 1, 9007199254740991)),
+    digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
+    run: r.inside(from, "run", (r, json) => r.whole(json, 1, 9007199254740991)),
+    objects: r.inside(from, "objects", (r, json) => r.list(json, 4053, readUndoneObject)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readEntries = (r: JsonReader, json: Json): v1.Entries => {
+  const from = r.fields(json);
+
+  r.only(from, "after", "entries", "unknown");
+
+  return {
+    after: r.inside(from, "after", (r, json) => r.whole(json, 0, 9007199254740991)),
+    entries: r.inside(from, "entries", (r, json) => r.list(json, 10000, (r, json) => r.bytes(json, 1, 4194304))),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readSaved = (r: JsonReader, json: Json): v1.Saved => {
+  const from = r.fields(json);
+
+  r.only(from, "position", "unknown");
+
+  return {
+    position: r.inside(from, "position", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readForgotten = (r: JsonReader, json: Json): v1.Forgotten => {
+  const from = r.fields(json);
+
+  r.only(from, "unknown");
+
+  return {
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readRefused = (r: JsonReader, json: Json): v1.Refused => {
+  const from = r.fields(json);
+
+  r.only(from, "reason", "unknown");
+
+  return {
+    reason: r.inside(from, "reason", (r, json) => r.whole(json, 1, 2147483647)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readUndone = (r: JsonReader, json: Json): v1.Undone => {
+  const from = r.fields(json);
+
+  r.only(from, "position", "unknown");
+
+  return {
+    position: r.inside(from, "position", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readAnswerOutcome = (r: JsonReader, json: Json): v1.AnswerOutcome => {
+  const from = r.fields(json);
+
+  switch (from.get("case")) {
+    case "saved":
+      r.only(from, "case", "value");
+
+      return { case: "saved", value: r.inside(from, "value", readSaved) };
+    case "refused":
+      r.only(from, "case", "value");
+
+      return { case: "refused", value: r.inside(from, "value", readRefused) };
+    case "forgotten":
+      r.only(from, "case", "value");
+
+      return { case: "forgotten", value: r.inside(from, "value", readForgotten) };
+    case "undone":
+      r.only(from, "case", "value");
+
+      return { case: "undone", value: r.inside(from, "value", readUndone) };
+    case "unknown":
+      r.only(from, "case");
+
+      return { case: "unknown" };
+    default:
+      return r.stop(from.has("case") ? "unknown_case" : "missing", "case");
+  }
+};
+
+const readAnswer = (r: JsonReader, json: Json): v1.Answer => {
+  const from = r.fields(json);
+
+  r.only(from, "clientId", "editNumber", "outcome", "unknown");
+
+  return {
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
+    editNumber: r.inside(from, "editNumber", (r, json) => r.whole(json, 1, 9007199254740991)),
+    outcome: r.inside(from, "outcome", readAnswerOutcome),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readHello = (r: JsonReader, json: Json): v1.Hello => {
+  const from = r.fields(json);
+
+  r.only(from, "protocol", "clientId", "historyId", "position", "unknown");
+
+  return {
+    protocol: r.inside(from, "protocol", (r, json) => r.whole(json, 1, 4294967295)),
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 0, 64)),
+    historyId: r.inside(from, "historyId", (r, json) => r.text(json, 0, 64)),
+    position: r.inside(from, "position", (r, json) => r.whole(json, 0, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readDragPreview = (r: JsonReader, json: Json): v1.DragPreview => {
+  const from = r.fields(json);
+
+  r.only(from, "objectId", "fields", "unknown");
+
+  return {
+    objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
+    fields: r.inside(from, "fields", (r, json) => r.list(json, 1015, readField)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readPing = (r: JsonReader, json: Json): v1.Ping => {
+  const from = r.fields(json);
+
+  r.only(from, "unknown");
+
+  return {
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readClientMessageKind = (r: JsonReader, json: Json): v1.ClientMessageKind => {
+  const from = r.fields(json);
+
+  switch (from.get("case")) {
+    case "hello":
+      r.only(from, "case", "value");
+
+      return { case: "hello", value: r.inside(from, "value", readHello) };
+    case "edit":
+      r.only(from, "case", "value");
+
+      return { case: "edit", value: r.inside(from, "value", readEdit) };
+    case "drag":
+      r.only(from, "case", "value");
+
+      return { case: "drag", value: r.inside(from, "value", readDragPreview) };
+    case "ping":
+      r.only(from, "case", "value");
+
+      return { case: "ping", value: r.inside(from, "value", readPing) };
+    case "unknown":
+      r.only(from, "case");
+
+      return { case: "unknown" };
+    default:
+      return r.stop(from.has("case") ? "unknown_case" : "missing", "case");
+  }
+};
+
+const readClientMessage = (r: JsonReader, json: Json): v1.ClientMessage => {
+  const from = r.fields(json);
+
+  r.only(from, "oldestOpenEdit", "kind", "unknown");
+
+  return r.fits({
+    oldestOpenEdit: r.inside(from, "oldestOpenEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
+    kind: r.inside(from, "kind", readClientMessageKind),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  }, v1.encodeClientMessage);
+};
+
+const readWelcome = (r: JsonReader, json: Json): v1.Welcome => {
+  const from = r.fields(json);
+
+  r.only(from, "you", "clientId", "historyId", "position", "unknown");
+
+  return {
+    you: r.inside(from, "you", readSender),
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
+    historyId: r.inside(from, "historyId", (r, json) => r.text(json, 1, 64)),
+    position: r.inside(from, "position", (r, json) => r.whole(json, 0, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readPeerDrag = (r: JsonReader, json: Json): v1.PeerDrag => {
+  const from = r.fields(json);
+
+  r.only(from, "sender", "clientId", "drag", "unknown");
+
+  return {
+    sender: r.inside(from, "sender", readSender),
+    clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
+    drag: r.inside(from, "drag", readDragPreview),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readReconnect = (r: JsonReader, json: Json): v1.Reconnect => {
+  const from = r.fields(json);
+
+  r.only(from, "reason", "unknown");
+
+  return {
+    reason: r.inside(from, "reason", (r, json) => r.whole(json, 1, 2147483647)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readPong = (r: JsonReader, json: Json): v1.Pong => {
+  const from = r.fields(json);
+
+  r.only(from, "unknown");
+
+  return {
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readLater = (r: JsonReader, json: Json): v1.Later => {
+  const from = r.fields(json);
+
+  r.only(from, "editNumber", "unknown");
+
+  return {
+    editNumber: r.inside(from, "editNumber", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readCompressed = (r: JsonReader, json: Json): v1.Compressed => {
+  const from = r.fields(json);
+
+  r.only(from, "size", "deflate", "unknown");
+
+  return {
+    size: r.inside(from, "size", (r, json) => r.whole(json, 1, 16777216)),
+    deflate: r.inside(from, "deflate", (r, json) => r.bytes(json, 1, 16777216)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readServerMessageKind = (r: JsonReader, json: Json): v1.ServerMessageKind => {
+  const from = r.fields(json);
+
+  switch (from.get("case")) {
+    case "welcome":
+      r.only(from, "case", "value");
+
+      return { case: "welcome", value: r.inside(from, "value", readWelcome) };
+    case "entries":
+      r.only(from, "case", "value");
+
+      return { case: "entries", value: r.inside(from, "value", readEntries) };
+    case "answer":
+      r.only(from, "case", "value");
+
+      return { case: "answer", value: r.inside(from, "value", readAnswer) };
+    case "reconnect":
+      r.only(from, "case", "value");
+
+      return { case: "reconnect", value: r.inside(from, "value", readReconnect) };
+    case "drag":
+      r.only(from, "case", "value");
+
+      return { case: "drag", value: r.inside(from, "value", readPeerDrag) };
+    case "compressed":
+      r.only(from, "case", "value");
+
+      return { case: "compressed", value: r.inside(from, "value", readCompressed) };
+    case "pong":
+      r.only(from, "case", "value");
+
+      return { case: "pong", value: r.inside(from, "value", readPong) };
+    case "later":
+      r.only(from, "case", "value");
+
+      return { case: "later", value: r.inside(from, "value", readLater) };
+    case "unknown":
+      r.only(from, "case");
+
+      return { case: "unknown" };
+    default:
+      return r.stop(from.has("case") ? "unknown_case" : "missing", "case");
+  }
+};
+
+const readServerMessage = (r: JsonReader, json: Json): v1.ServerMessage => {
+  const from = r.fields(json);
+
+  r.only(from, "kind", "unknown");
+
+  return r.fits({
+    kind: r.inside(from, "kind", readServerMessageKind),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  }, v1.encodeServerMessage);
+};
+
+const writeNothing = (value: v1.Nothing): NothingJson => ({
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeValueKind = (kind: v1.ValueKind): ValueKindJson => {
+  switch (kind.case) {
+    case "nothing":
+      return { case: "nothing", value: writeNothing(kind.value) };
+    case "flag":
+      return { case: "flag", value: kind.value };
+    case "whole":
+      return { case: "whole", value: kind.value };
+    case "text":
+      return { case: "text", value: kind.value };
+    case "data":
+      return { case: "data", value: base64(kind.value) };
+    case "unknown":
+      return { case: "unknown" };
+  }
+};
+
+const writeValue = (value: v1.Value): ValueJson => ({
+  kind: writeValueKind(value.kind),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeAuthor = (value: v1.Author): AuthorJson => ({
+  id: value.id,
+  ...(value.agent === undefined ? null : { agent: writeAgent(value.agent) }),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeAgent = (value: v1.Agent): AgentJson => ({
+  run: value.run,
+  personId: value.personId,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSender = (value: v1.Sender): SenderJson => ({
+  id: value.id,
+  ...(value.agent === undefined ? null : { agent: writeSenderAgent(value.agent) }),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSenderAgent = (value: v1.SenderAgent): SenderAgentJson => ({
+  personId: value.personId,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeField = (value: v1.Field): FieldJson => ({
+  name: value.name,
+  value: writeValue(value.value),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeStoredField = (value: v1.StoredField): StoredFieldJson => ({
+  name: value.name,
+  value: writeValue(value.value),
+  writer: value.writer,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeCanvasObject = (value: v1.CanvasObject): CanvasObjectJson => ({
+  id: value.id,
+  type: value.type,
+  fields: value.fields.map(writeStoredField),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeCreate = (value: v1.Create): CreateJson => ({
+  objectId: value.objectId,
+  type: value.type,
+  fields: value.fields.map(writeField),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSetField = (value: v1.SetField): SetFieldJson => ({
+  objectId: value.objectId,
+  field: writeField(value.field),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeDelete = (value: v1.Delete): DeleteJson => ({
+  objectId: value.objectId,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeChangeKind = (kind: v1.ChangeKind): ChangeKindJson => {
+  switch (kind.case) {
+    case "create":
+      return { case: "create", value: writeCreate(kind.value) };
+    case "setField":
+      return { case: "setField", value: writeSetField(kind.value) };
+    case "delete":
+      return { case: "delete", value: writeDelete(kind.value) };
+    case "unknown":
+      return { case: "unknown" };
+  }
+};
+
+const writeChange = (value: v1.Change): ChangeJson => ({
+  kind: writeChangeKind(value.kind),
+  seenUpTo: value.seenUpTo,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeStartRun = (value: v1.StartRun): StartRunJson => ({
+  name: value.name,
+  plannedObjects: value.plannedObjects,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEndRun = (value: v1.EndRun): EndRunJson => ({
+  run: value.run,
+  reason: value.reason,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeUndoRun = (value: v1.UndoRun): UndoRunJson => ({
+  run: value.run,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeRunRequestKind = (kind: v1.RunRequestKind): RunRequestKindJson => {
+  switch (kind.case) {
+    case "startRun":
+      return { case: "startRun", value: writeStartRun(kind.value) };
+    case "endRun":
+      return { case: "endRun", value: writeEndRun(kind.value) };
+    case "undoRun":
+      return { case: "undoRun", value: writeUndoRun(kind.value) };
+    case "unknown":
+      return { case: "unknown" };
+  }
+};
+
+const writeRunRequest = (value: v1.RunRequest): RunRequestJson => ({
+  kind: writeRunRequestKind(value.kind),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEdit = (value: v1.Edit): EditJson => ({
+  clientId: value.clientId,
+  number: value.number,
+  digest: base64(value.digest),
+  changes: value.changes.map(writeChange),
+  run: value.run,
+  ...(value.request === undefined ? null : { request: writeRunRequest(value.request) }),
+  seenIn: value.seenIn,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEditContent = (value: v1.EditContent): EditContentJson => ({
+  changes: value.changes.map(writeChange),
+  run: value.run,
+  ...(value.request === undefined ? null : { request: writeRunRequest(value.request) }),
+  seenIn: value.seenIn,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeFieldSet = (value: v1.FieldSet): FieldSetJson => ({
+  objectId: value.objectId,
+  field: writeField(value.field),
+  replaced: writeValue(value.replaced),
+  replacedWriter: value.replacedWriter,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeDeleted = (value: v1.Deleted): DeletedJson => ({
+  object: writeCanvasObject(value.object),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeStoredChangeKind = (kind: v1.StoredChangeKind): StoredChangeKindJson => {
+  switch (kind.case) {
+    case "created":
+      return { case: "created", value: writeCreate(kind.value) };
+    case "fieldSet":
+      return { case: "fieldSet", value: writeFieldSet(kind.value) };
+    case "deleted":
+      return { case: "deleted", value: writeDeleted(kind.value) };
+    case "unknown":
+      return { case: "unknown" };
+  }
+};
+
+const writeStoredChange = (value: v1.StoredChange): StoredChangeJson => ({
+  kind: writeStoredChangeKind(value.kind),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEntryKind = (kind: v1.EntryKind): EntryKindJson => {
+  switch (kind.case) {
+    case "edit":
+      return { case: "edit", value: writeSavedEdit(kind.value) };
+    case "runStarted":
+      return { case: "runStarted", value: writeRunStarted(kind.value) };
+    case "runEnded":
+      return { case: "runEnded", value: writeRunEnded(kind.value) };
+    case "undo":
+      return { case: "undo", value: writeUndo(kind.value) };
+    case "unknown":
+      return { case: "unknown" };
+  }
+};
+
+const writeEntry = (value: v1.Entry): EntryJson => ({
+  format: value.format,
+  writers: value.writers.map(writeAuthor),
+  savedAt: value.savedAt,
+  kind: writeEntryKind(value.kind),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSavedEdit = (value: v1.SavedEdit): SavedEditJson => ({
+  clientId: value.clientId,
+  number: value.number,
+  digest: base64(value.digest),
+  changes: value.changes.map(writeStoredChange),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeRunStarted = (value: v1.RunStarted): RunStartedJson => ({
+  clientId: value.clientId,
+  number: value.number,
+  digest: base64(value.digest),
+  name: value.name,
+  plannedObjects: value.plannedObjects,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeRunEnded = (value: v1.RunEnded): RunEndedJson => ({
+  clientId: value.clientId,
+  number: value.number,
+  digest: base64(value.digest),
+  run: value.run,
+  reason: value.reason,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeFieldBack = (value: v1.FieldBack): FieldBackJson => ({
+  name: value.name,
+  ...(value.value === undefined ? null : { value: writeValue(value.value) }),
+  writer: value.writer,
+  replaced: writeValue(value.replaced),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeKept = (value: v1.Kept): KeptJson => ({
+  field: value.field,
+  reason: value.reason,
+  writer: value.writer,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeUndoneObject = (value: v1.UndoneObject): UndoneObjectJson => ({
+  objectId: value.objectId,
+  back: value.back.map(writeFieldBack),
+  keptParts: value.keptParts.map(writeKept),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeUndo = (value: v1.Undo): UndoJson => ({
+  clientId: value.clientId,
+  number: value.number,
+  digest: base64(value.digest),
+  run: value.run,
+  objects: value.objects.map(writeUndoneObject),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEntries = (value: v1.Entries): EntriesJson => ({
+  after: value.after,
+  entries: value.entries.map(base64),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeSaved = (value: v1.Saved): SavedJson => ({
+  position: value.position,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeForgotten = (value: v1.Forgotten): ForgottenJson => ({
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeRefused = (value: v1.Refused): RefusedJson => ({
+  reason: value.reason,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeUndone = (value: v1.Undone): UndoneJson => ({
+  position: value.position,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeAnswerOutcome = (kind: v1.AnswerOutcome): AnswerOutcomeJson => {
+  switch (kind.case) {
+    case "saved":
+      return { case: "saved", value: writeSaved(kind.value) };
+    case "refused":
+      return { case: "refused", value: writeRefused(kind.value) };
+    case "forgotten":
+      return { case: "forgotten", value: writeForgotten(kind.value) };
+    case "undone":
+      return { case: "undone", value: writeUndone(kind.value) };
+    case "unknown":
+      return { case: "unknown" };
+  }
+};
+
+const writeAnswer = (value: v1.Answer): AnswerJson => ({
+  clientId: value.clientId,
+  editNumber: value.editNumber,
+  outcome: writeAnswerOutcome(value.outcome),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeHello = (value: v1.Hello): HelloJson => ({
+  protocol: value.protocol,
+  clientId: value.clientId,
+  historyId: value.historyId,
+  position: value.position,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeDragPreview = (value: v1.DragPreview): DragPreviewJson => ({
+  objectId: value.objectId,
+  fields: value.fields.map(writeField),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writePing = (value: v1.Ping): PingJson => ({
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeClientMessageKind = (kind: v1.ClientMessageKind): ClientMessageKindJson => {
+  switch (kind.case) {
+    case "hello":
+      return { case: "hello", value: writeHello(kind.value) };
+    case "edit":
+      return { case: "edit", value: writeEdit(kind.value) };
+    case "drag":
+      return { case: "drag", value: writeDragPreview(kind.value) };
+    case "ping":
+      return { case: "ping", value: writePing(kind.value) };
+    case "unknown":
+      return { case: "unknown" };
+  }
+};
+
+const writeClientMessage = (value: v1.ClientMessage): ClientMessageJson => ({
+  oldestOpenEdit: value.oldestOpenEdit,
+  kind: writeClientMessageKind(value.kind),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeWelcome = (value: v1.Welcome): WelcomeJson => ({
+  you: writeSender(value.you),
+  clientId: value.clientId,
+  historyId: value.historyId,
+  position: value.position,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writePeerDrag = (value: v1.PeerDrag): PeerDragJson => ({
+  sender: writeSender(value.sender),
+  clientId: value.clientId,
+  drag: writeDragPreview(value.drag),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeReconnect = (value: v1.Reconnect): ReconnectJson => ({
+  reason: value.reason,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writePong = (value: v1.Pong): PongJson => ({
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeLater = (value: v1.Later): LaterJson => ({
+  editNumber: value.editNumber,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeCompressed = (value: v1.Compressed): CompressedJson => ({
+  size: value.size,
+  deflate: base64(value.deflate),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeServerMessageKind = (kind: v1.ServerMessageKind): ServerMessageKindJson => {
+  switch (kind.case) {
+    case "welcome":
+      return { case: "welcome", value: writeWelcome(kind.value) };
+    case "entries":
+      return { case: "entries", value: writeEntries(kind.value) };
+    case "answer":
+      return { case: "answer", value: writeAnswer(kind.value) };
+    case "reconnect":
+      return { case: "reconnect", value: writeReconnect(kind.value) };
+    case "drag":
+      return { case: "drag", value: writePeerDrag(kind.value) };
+    case "compressed":
+      return { case: "compressed", value: writeCompressed(kind.value) };
+    case "pong":
+      return { case: "pong", value: writePong(kind.value) };
+    case "later":
+      return { case: "later", value: writeLater(kind.value) };
+    case "unknown":
+      return { case: "unknown" };
+  }
+};
+
+const writeServerMessage = (value: v1.ServerMessage): ServerMessageJson => ({
+  kind: writeServerMessageKind(value.kind),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+/** Takes what `JSON.parse` gave. A refusal says why and where. */
+export const readEditJson = (json: Json): ReadJson<v1.Edit> =>
+  readJson(json, readEdit);
+
+export const writeEditJson = (value: v1.Edit): WrittenJson<EditJson> =>
+  writeJson(value, writeEdit, v1.encodeEdit);
+
+/** Takes what `JSON.parse` gave. A refusal says why and where. */
+export const readEditContentJson = (json: Json): ReadJson<v1.EditContent> =>
+  readJson(json, readEditContent);
+
+export const writeEditContentJson = (value: v1.EditContent): WrittenJson<EditContentJson> =>
+  writeJson(value, writeEditContent, v1.encodeEditContent);
+
+/** Takes what `JSON.parse` gave. A refusal says why and where. */
+export const readEntryJson = (json: Json): ReadJson<v1.Entry> =>
+  readJson(json, readEntry);
+
+export const writeEntryJson = (value: v1.Entry): WrittenJson<EntryJson> =>
+  writeJson(value, writeEntry, v1.encodeEntry);
+
+/** Takes what `JSON.parse` gave. A refusal says why and where. */
+export const readClientMessageJson = (json: Json): ReadJson<v1.ClientMessage> =>
+  readJson(json, readClientMessage);
+
+export const writeClientMessageJson = (value: v1.ClientMessage): WrittenJson<ClientMessageJson> =>
+  writeJson(value, writeClientMessage, v1.encodeClientMessage);
+
+/** Takes what `JSON.parse` gave. A refusal says why and where. */
+export const readServerMessageJson = (json: Json): ReadJson<v1.ServerMessage> =>
+  readJson(json, readServerMessage);
+
+export const writeServerMessageJson = (value: v1.ServerMessage): WrittenJson<ServerMessageJson> =>
+  writeJson(value, writeServerMessage, v1.encodeServerMessage);
