@@ -6,7 +6,7 @@ import "../../core/test/whole.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
-import { holdAt, pidOf, postgresIn } from "./postgres-store.ts";
+import { fail, holdAt, pidOf, postgresIn } from "./postgres-store.ts";
 import { bytes, claimed, testJournal, whatItReads } from "./suite.ts";
 
 let cluster: Cluster;
@@ -59,7 +59,7 @@ const openedWith = async (setting: string): Promise<string> => {
 
   onTestFinished(() => pool.end());
 
-  return openPostgresJournal(pool, () => "history").then(
+  return openPostgresJournal(pool, () => "history", fail).then(
     () => "opened",
     (error: unknown) => parse(object({ message: string() }), error).message,
   );
@@ -75,10 +75,90 @@ test("a database that may lose a confirmed batch, or reads old rows, is refused"
   expect(await openedWith("synchronous_commit = remote_apply")).toBe("opened");
 });
 
+const risk = (follow: number, confirm: number, names: string, confirms = "on"): string =>
+  `After a change of the primary, the old one could go on confirming saves that the new one never gets. ${follow} copies may take its place, and only ${confirm} must confirm a save (synchronous_standby_names = '${names}', synchronous_commit = ${confirms}). Let all of them confirm, or be sure that the old primary is stopped first. The journal cannot check that`;
+
+/** A client that follows the server as a standby does, until the test ends. */
+async function follow(client: pg.Client): Promise<void> {
+  const copy = new pg.Client({ ...cluster.at("postgres"), ...{ replication: "true" } });
+
+  const following = async () =>
+    (await client.query("SELECT FROM pg_stat_replication WHERE state IN ('catchup', 'streaming')"))
+      .rowCount;
+
+  copy.on("error", () => {});
+  await copy.connect();
+
+  const { rows } = await copy.query("IDENTIFY_SYSTEM");
+  const { xlogpos } = parse(object({ xlogpos: string() }), rows[0]);
+
+  onTestFinished(async () => {
+    copy.end().catch(() => {});
+    await expect.poll(following).toBe(0);
+  });
+  copy.query(`START_REPLICATION PHYSICAL ${xlogpos}`).catch(() => {});
+  await expect.poll(following).toBe(1);
+}
+
+test("a journal says once when an old primary could go on confirming saves", async () => {
+  const { store, client } = await opened();
+
+  const saidWith = async (names: string, confirms = "on"): Promise<Array<string>> => {
+    const said: Array<string> = [];
+
+    await client.query(`ALTER DATABASE ${store.database} SET synchronous_commit = ${confirms}`);
+
+    const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "opens" });
+
+    onTestFinished(() => pool.end());
+    await waitForCopies(client, pool, names);
+
+    let isOpen = false;
+
+    const opening = openPostgresJournal(
+      pool,
+      () => "history",
+      ({ message }) => said.push(message),
+    ).finally(() => {
+      isOpen = true;
+    });
+
+    try {
+      await expect
+        .poll(async () => {
+          const { rowCount } = await client.query(
+            "SELECT FROM pg_stat_activity WHERE application_name = 'opens' AND wait_event = 'SyncRep'",
+          );
+
+          return isOpen || rowCount === 1;
+        })
+        .toBe(true);
+    } finally {
+      await waitForCopies(client, pool, "");
+    }
+
+    const journal = await opening;
+
+    await journal.claim("canvas");
+    await journal.claim("canvas");
+
+    return said;
+  };
+
+  expect(await saidWith(""), "no copy").toEqual([]);
+  expect(await saidWith("a"), "the only copy").toEqual([]);
+  expect(await saidWith("ANY 2 (a, b)"), "both").toEqual([]);
+  expect(await saidWith("ANY 1 (a, b)"), "one of two").toEqual([risk(2, 1, "ANY 1 (a, b)")]);
+  expect(await saidWith("a, b"), "the first of two").toEqual([risk(2, 1, "a, b")]);
+  expect(await saidWith("a", "local"), "nobody waits").toEqual([risk(1, 0, "a", "local")]);
+  await follow(client);
+  expect(await saidWith(""), "a copy that need not confirm").toEqual([risk(1, 0, "")]);
+});
+
 test("a claim that waits for a batch names the head after it", async () => {
   const { store, journal, batch, client } = await opened();
   const other = new pg.Pool({ ...cluster.at(store.database), application_name: "the next owner" });
-  const next = await openPostgresJournal(other, () => "history");
+  const next = await openPostgresJournal(other, () => "history", fail);
 
   onTestFinished(() => other.end());
   await holdAt(client, "after the entries");
@@ -114,7 +194,7 @@ for (const [end, call] of [
     const { store, client } = await opened();
 
     const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "waits", max: 1 });
-    const journal = await openPostgresJournal(pool, () => "history");
+    const journal = await openPostgresJournal(pool, () => "history", fail);
     const { batch } = await claimed(journal);
 
     onTestFinished(() => pool.end());
@@ -145,7 +225,7 @@ for (const [end, call] of [
 test("a connection that the server ends during a commit leaves the answer unknown", async () => {
   const { store, client } = await opened();
   const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "is ended" });
-  const { journal, batch } = await claimed(await openPostgresJournal(pool, () => "history"));
+  const { journal, batch } = await claimed(await openPostgresJournal(pool, () => "history", fail));
 
   onTestFinished(() => pool.end());
   await holdAt(client, "with the lock");

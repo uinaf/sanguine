@@ -7,7 +7,7 @@ Got: second after nothing, second after nothing
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts
-@@ -168,7 +168,7 @@
+@@ -169,7 +169,7 @@
    }
  
    if (history !== from.history) {

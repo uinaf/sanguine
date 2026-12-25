@@ -7,7 +7,7 @@ Got: "head": 2, "tag": "stored",
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts
-@@ -101,7 +101,7 @@
+@@ -102,7 +102,7 @@
  
      giveBack(false);
  

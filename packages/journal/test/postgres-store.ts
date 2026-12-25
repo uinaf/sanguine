@@ -22,6 +22,11 @@ export type PostgresStore = Store & {
   children: Set<ChildProcess>;
 };
 
+/** For a server without copies, which has nothing to report. */
+export function fail(problem: Error): never {
+  throw problem;
+}
+
 const Pids = array(object({ pid: number() }));
 
 /** The process in the server that works for a client with this name, and what it waits for. */
@@ -115,7 +120,7 @@ export const postgresIn = (cluster: () => Cluster): Adapter<PostgresStore> => ({
     const database = await cluster().newDatabase();
     const pool = new pg.Pool(cluster().at(database));
     const children = new Set<ChildProcess>();
-    const journal = await openPostgresJournal(pool, () => "history");
+    const journal = await openPostgresJournal(pool, () => "history", fail);
 
     return {
       ...{ cluster: cluster(), database, pool, children },

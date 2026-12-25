@@ -21,6 +21,7 @@ import {
 
 import { partBytes } from "./budget.ts";
 import type { Answer, Batch, Elsewhere, Finding, Journal, Place, Reading } from "./journal.ts";
+import { Copies, copiesQuestion, riskOfCopies } from "./postgres-copies.ts";
 import { schema } from "./postgres-schema.ts";
 
 const programLimitExceeded = "54000";
@@ -245,9 +246,24 @@ async function find(pool: Pool, ...[from, ids]: Parameters<Journal["find"]>): Pr
 /**
  * Creates what is missing in the schema `sanguine`. Refuses a database that may confirm before the
  * disk has the data (J6), and one that is a copy.
+ *
+ * `report` hears once when the copies of this database are set up so that an old primary could go on
+ * confirming saves (J11). The journal opens all the same, because the host may prevent that.
  */
-export async function openPostgresJournal(pool: Pool, newHistory: () => string): Promise<Journal> {
+export async function openPostgresJournal(
+  pool: Pool,
+  newHistory: () => string,
+  report: (problem: Error) => void,
+): Promise<Journal> {
   pool.on("error", ignore);
+
+  const { confirms, names, copies } = await rowOf(pool, Copies, copiesQuestion);
+  const risk = riskOfCopies(confirms, names, copies);
+
+  if (risk !== undefined) {
+    report(new Error(risk));
+  }
+
   await rowOf(pool, unknown(), schema);
   await rowOf(pool, unknown(), "SELECT sanguine.require_safe()");
 

@@ -2,10 +2,10 @@
 
 It stores what a canvas and its artifacts have saved. [The rules](../../docs/rules.md) say what each answer means, and [`src/journal.ts`](src/journal.ts) has the calls.
 
-| Adapter                                    | For                            |
-| ------------------------------------------ | ------------------------------ |
-| `@sanguine.build/journal/sqlite`           | One server with a file         |
-| `@sanguine.build/journal/postgres`         | A Postgres server of your own  |
+| Adapter                            | For                           |
+| ---------------------------------- | ----------------------------- |
+| `@sanguine.build/journal/sqlite`   | One server with a file        |
+| `@sanguine.build/journal/postgres` | A Postgres server of your own |
 
 ## Postgres
 
@@ -13,14 +13,26 @@ It stores what a canvas and its artifacts have saved. [The rules](../../docs/rul
 import { Pool } from "pg";
 import { openPostgresJournal } from "@sanguine.build/journal/postgres";
 
-const journal = await openPostgresJournal(new Pool({ connectionString }), () => crypto.randomUUID());
+const journal = await openPostgresJournal(
+  new Pool({ connectionString }),
+  () => crypto.randomUUID(),
+  (problem) => console.error(problem),
+);
 ```
 
 - **Versions 15 to 19.** We follow the [support of the Postgres project](https://www.postgresql.org/support/versioning/): when it drops a version, we drop it too.
 - **You bring `pg` and its pool.** The journal keeps its tables and functions in the schema `sanguine` and creates them when it opens, so its user must be allowed to create a schema.
 - **It refuses a database that may lose a confirmed save:** one with `synchronous_commit = off` or `fsync = off`, and a copy of another database. Some hosts, [Neon](https://neon.com/docs/reference/compatibility) for example, turn `fsync` off because their own storage keeps the data. The journal cannot check that, so it refuses them too.
 - **It needs the isolation level `read committed`,** which is what Postgres does when you change nothing.
-- **A standby is not tested yet.** An old primary that still runs after a failover can confirm saves that the new one never gets. The host must prevent that.
+
+### With a standby
+
+After a failover, the old primary may still run. It must not be able to confirm a save alone, because the new one never gets that save. The journal cannot check this. It reads the settings when it opens, and reports once if they leave this open.
+
+- **This keeps the promise:** `synchronous_standby_names = 'ANY 2 (a, b)'` with the two standbys `a` and `b`. After one of them became the primary, the old one waits for it for ever.
+- **This does not:** `synchronous_standby_names = 'ANY 1 (a, b)'`. The standby that still follows the old primary confirms for it.
+
+So every standby in the list has to confirm, and only one from the list may become the primary. The price is that no save is confirmed while one of them is away. The other way is a host that surely stops the old primary first.
 
 ## Test an adapter
 
