@@ -521,6 +521,29 @@ export const fixed: ReadonlyArray<Fixed> = [
       ],
     },
   },
+  {
+    name: "a server that lost its canvas does not refuse an edit that is stored",
+    rule: "J8, J9",
+    story: calm(2, 1, [
+      { do: "route", at: 900, tab: 1, server: 2 },
+      { do: "cut", at: 1000, tab: 1, how: "clean" },
+      edit(4000, "Ann", 1, "create", 4),
+      edit(5000, "Ann", 2, "move", 4),
+      { do: "cut", at: 5022, tab: 1, how: "half-open" },
+      { do: "route", at: 5500, tab: 1, server: 1 },
+      { do: "close", at: 6000, tab: 1, lasts: 1000, crashes: true, forGood: false },
+    ]),
+  },
+  {
+    name: "a server that lost its canvas does not refuse a good edit",
+    rule: "J8, J9",
+    story: calm(2, 1, [
+      { do: "route", at: 900, tab: 1, server: 2 },
+      { do: "cut", at: 1000, tab: 1, how: "clean" },
+      edit(4000, "Ann", 1, "create", 3),
+      edit(6000, "Bo", 2, "move", 3),
+    ]),
+  },
 ];
 
 export type Known = Fixed & {
@@ -579,41 +602,6 @@ export const known: ReadonlyArray<Known> = [
     seen: ["a change was not announced: Ann still looks at an older picture"],
   },
   {
-    name: "a server that lost its canvas refuses an edit that is stored",
-    rule: "R3",
-    issues: "#120",
-    story: calm(2, 1, [
-      { do: "route", at: 900, tab: 1, server: 2 },
-      { do: "cut", at: 1000, tab: 1, how: "clean" },
-      edit(4000, "Ann", 1, "create", 4),
-      edit(5000, "Ann", 2, "move", 4),
-      { do: "cut", at: 5022, tab: 1, how: "half-open" },
-      { do: "route", at: 5500, tab: 1, server: 1 },
-      { do: "close", at: 6000, tab: 1, lasts: 1000, crashes: true, forGood: false },
-    ]),
-    seen: [
-      'refused but stored: Ann is told "objectMissing" for edit 2 of Ann, and it is entry 2',
-      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 4 { mark: edit 2 by Ann, place: edit 2 by Ann }",
-      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 4 { mark: edit 2 by Ann, place: edit 2 by Ann }",
-    ],
-  },
-  {
-    name: "a server that lost its canvas refuses a good edit",
-    rule: "R3",
-    issues: "#120",
-    story: calm(2, 1, [
-      { do: "route", at: 900, tab: 1, server: 2 },
-      { do: "cut", at: 1000, tab: 1, how: "clean" },
-      edit(4000, "Ann", 1, "create", 3),
-      edit(6000, "Bo", 2, "move", 3),
-    ]),
-    seen: [
-      'refused a good edit: Bo is told "objectMissing" for edit 2 of Bo, and it breaks no such rule',
-      "never live again: Ann is hello",
-      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 3 { mark: edit 1 by Ann, place: edit 1 by Ann }",
-    ],
-  },
-  {
     name: "a server that lost its canvas turns away a page that is ahead of it",
     rule: "E9, O2",
     issues: "#38",
@@ -663,8 +651,8 @@ export const known: ReadonlyArray<Known> = [
  */
 export const mostKnown = 30;
 
-/** The ways in which generated stories with two servers may fail until #38 and #120 are built. */
+/** The ways in which generated stories with two servers may fail until #38 is built. */
 export const knownKinds: ReadonlySet<string> = new Set([
-  ...["refused but stored", "refused a good edit", "never ended", "never live again"],
+  ...["never ended", "never live again"],
   ...["canvases differ, missing", "canvases differ, extra", "canvases differ, changed"],
 ]);

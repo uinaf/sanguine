@@ -5,15 +5,14 @@ Test: packages/room/test/trouble.test.ts > the room waits for a journal that nee
 Expected: assertion 2, A1 saved
 Got: welcome ann as A at 0
 
-diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -15,7 +15,7 @@ async function ask(journal: Journal, batch: Batch, clock: Clock): Promise<Answer
-   const answered = new AbortController();
- 
-   const late = async (): Promise<Answer> => {
--    await clock.sleep(patience.answerMs, answered.signal);
-+    await clock.sleep(patience.answerMs - 500, answered.signal);
- 
-     return { tag: "unknown" };
+@@ -20,7 +20,7 @@ async function answerTo<Answer>(
    };
+ 
+   const late = async (): Promise<undefined> => {
+-    await clock.sleep(patience.answerMs, over.signal);
++    await clock.sleep(patience.answerMs - 500, over.signal);
+   };
+ 
+   stopped.addEventListener("abort", end, { once: true });
