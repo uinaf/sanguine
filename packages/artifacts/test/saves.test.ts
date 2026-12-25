@@ -558,26 +558,52 @@ test("a save without new bytes waits for the memory to read its largest file", a
   expect(world.steps).toEqual(["find", "send"]);
 });
 
-test("a known save waits for the memory too, also when its tree is refused today", async () => {
+test("a refused save waits for no memory, and holds up no small save behind it", async () => {
+  const world = await newWorld();
+  const files = [{ path: "index.html", digest: "a".repeat(64), size: 10 * 1024 * 1024 }];
+  const bad = { ...(await saveOf(page, { saveId: "s2", start: "none.html" })), files };
+  const heard: Array<string> = [];
+
+  await world.memory.take(everything - 3 * 4096, new AbortController().signal);
+
+  const good = await saveOf(page);
+
+  const both = Promise.all(
+    [bad, good].map(async (save) => {
+      heard.push((await world.saves.save(save)).tag);
+    }),
+  );
+
+  await Promise.race([
+    both,
+    new Promise((resolve) => {
+      setTimeout(resolve, 5000);
+    }),
+  ]);
+  expect(heard.toSorted()).toEqual(["refused", "saved"]);
+});
+
+test("a save that is refused today but was stored waits for the memory to be read", async () => {
   const world = await newWorld();
   const first = await world.saves.save(await saveOf(page));
   const { pathBytes } = limits;
+  let reads = 0;
 
   onTestFinished(() => {
     limits.pathBytes = pathBytes;
   });
   limits.pathBytes = 5;
+  world.hooks.get = async () => {
+    reads += 1;
+  };
 
   const all = await world.memory.take(everything, new AbortController().signal);
-
-  world.steps.length = 0;
-
   const again = world.saves.save(await saveOf(page));
 
   await new Promise((resolve) => {
     setTimeout(resolve, 20);
   });
-  expect(world.steps).toEqual([]);
+  expect(reads).toBe(0);
 
   if (all.tag === "slot") {
     all.release();
@@ -586,6 +612,9 @@ test("a known save waits for the memory too, also when its tree is refused today
   expect(await again).toEqual(first);
   expect(await world.saves.save(await saveOf(page, { saveId: "s2" }))).toMatchObject({
     why: { tag: "bad_path" },
+  });
+  expect(await world.saves.save(await saveOf(page, { saveId: "s2", history: "old" }))).toEqual({
+    tag: "unknown",
   });
   await expectNothingHeld(world);
 });

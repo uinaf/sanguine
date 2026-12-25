@@ -7,9 +7,9 @@ Got: "renew",
 
 --- a/packages/artifacts/src/saves.ts
 +++ b/packages/artifacts/src/saves.ts
-@@ -286,7 +286,7 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
+@@ -306,7 +306,7 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
  
-       const known = await room.find(artifact, random);
+       const known = await lookUp();
  
 -      if (known !== undefined) {
 +      if (known !== undefined && save.base !== null) {

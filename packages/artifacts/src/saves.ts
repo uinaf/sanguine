@@ -1,6 +1,5 @@
 import type { EditId, Known } from "@sanguine.build/journal";
 
-import { memory as limits } from "./budget.ts";
 import { type Bytes, digestForm, digestOf, fromHex, toHex } from "./digest.ts";
 import type { Files } from "./files.ts";
 import type { Logs } from "./logs.ts";
@@ -137,12 +136,8 @@ function findBad(save: Save): Refusal | undefined {
 
 const keyOf = ({ digest, size }: Pick<SentFile, "digest" | "size">): string => `${digest} ${size}`;
 
-const largestIn = ({ files }: Save): number =>
-  files.reduce(
-    (most, { size }) =>
-      Number.isSafeInteger(size) ? Math.max(most, Math.min(weigh(size), limits.bytes)) : most,
-    0,
-  );
+const largestIn = (files: ReadonlyArray<{ readonly size: number }>): number =>
+  Math.max(...files.map(({ size }) => weigh(size)));
 
 /** One for each room. It ends with the room, and never gets a newer claim (O8). */
 export function openSaves({ canvas, room, files, space, memory, now }: Parts): Saves {
@@ -187,6 +182,27 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
       return { tag: "refused", why };
     }
 
+    async function takePlace(bytes: number): Promise<SaveAnswer | undefined> {
+      const slot = await memory.take(bytes, signal);
+
+      if (slot.tag === "slot") {
+        slots.push(slot);
+
+        return undefined;
+      }
+
+      return slot.tag === "busy" ? slot : { tag: "open" };
+    }
+
+    async function lookUp(): Promise<Known | undefined> {
+      if (save.history !== room.history) {
+        await room.renew();
+        goOn();
+      }
+
+      return room.find(artifact, random);
+    }
+
     async function answerKnown({ position, digest }: Known): Promise<SaveAnswer> {
       if (toHex(digest) !== request) {
         return refuse({ tag: "other_request" });
@@ -196,6 +212,14 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
 
       if (stored === undefined) {
         throw new Error(`the log of an artifact has no entry ${position}, but names it`);
+      }
+
+      if (slots.length === 0) {
+        const end = await takePlace(largestIn(stored.revision.files));
+
+        if (end !== undefined) {
+          return end;
+        }
       }
 
       const damaged: Array<string> = [];
@@ -242,19 +266,28 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
     const request = await digestRequest(save);
     const random = await randomOf(save);
     const bad = findBad(save);
-    const named = save.files.map(({ path, digest, size }) => ({ name: "", path, digest, size }));
-    const contents = new Map<string, Uint8Array>();
-    let wrong: string | undefined;
+    const isOld = save.history !== room.history;
 
-    const sent = bad === undefined ? save.files.filter(({ content }) => content !== undefined) : [];
-    const bytes = sent.reduce((sum, { size }) => sum + weigh(size), 0);
-    const slot = await memory.take(bytes + largestIn(save), signal);
+    if (bad !== undefined) {
+      const known = await lookUp();
 
-    if (slot.tag !== "slot") {
-      return slot.tag === "busy" ? slot : { tag: "open" };
+      if (known !== undefined) {
+        return answerKnown(known);
+      }
+
+      return isOld ? { tag: "unknown" } : refuse(bad);
     }
 
-    slots.push(slot);
+    const named = save.files.map(({ path, digest, size }) => ({ name: "", path, digest, size }));
+    const contents = new Map<string, Uint8Array>();
+    const sent = save.files.filter(({ content }) => content !== undefined);
+    const bytes = sent.reduce((sum, { size }) => sum + weigh(size), 0);
+    const end = await takePlace(bytes + largestIn(save.files));
+    let wrong: string | undefined;
+
+    if (end !== undefined) {
+      return end;
+    }
 
     for (const { path, digest, size, content } of sent) {
       goOn();
@@ -271,23 +304,14 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
     return inTurn(artifact, async () => {
       goOn();
 
-      if (save.history !== room.history) {
-        await room.renew();
-        goOn();
-
-        const known = await room.find(artifact, random);
-
-        return known === undefined ? { tag: "unknown" } : answerKnown(known);
-      }
-
-      const known = await room.find(artifact, random);
+      const known = await lookUp();
 
       if (known !== undefined) {
         return answerKnown(known);
       }
 
-      if (bad !== undefined) {
-        return refuse(bad);
+      if (isOld) {
+        return { tag: "unknown" };
       }
 
       if (wrong !== undefined) {

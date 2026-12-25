@@ -51,11 +51,11 @@ test("a save that needs all of the memory gets it", async () => {
   const memory = openMemory();
   const order: Array<string> = [];
   const first = await take(memory, 1);
-  const { done } = follow(memory, "all", 64 * mebibyte, order);
 
+  follow(memory, "all", 64 * mebibyte, order);
   await settle();
   first.release();
-  await done;
+  await settle();
   expect(order).toEqual(["all slot"]);
 });
 
