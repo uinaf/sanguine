@@ -7,14 +7,20 @@ Got: batch, move 1 object, and 8 in the batch after it: disk syncs 3
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -148,6 +148,10 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -211,7 +211,15 @@
  
-     try {
-       database.exec("COMMIT");
+       return { history, fence, head };
+     },
+-    commit: async (batch) => commit(batch),
++    commit: async (batch) => {
++      const answer = commit(batch);
 +
 +      if (batch.entries.length > 1) {
 +        database.exec(`PRAGMA user_version = ${batch.expectedHead + 1}`);
 +      }
-     } catch {
-       if (database.isTransaction) {
-         database.exec("ROLLBACK");
++
++      return answer;
++    },
+     read: async (canvas, history, after) => read(canvas, history, after),
+   };
+ }

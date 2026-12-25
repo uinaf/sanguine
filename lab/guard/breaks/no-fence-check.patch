@@ -3,16 +3,16 @@ Promise: old-server-writes-nothing
 Rule: rules 1
 Test: packages/journal/test/sqlite.test.ts > an old owner, another history and another head store nothing
 Expected: assertion 3, "fence": 2, "tag": "fenced",
-Got: "head": 4, "tag": "stored",
+Got: "head": 3, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -103,7 +103,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
-   function refusal(batch: Batch): Answer | undefined {
-     const canvas = canvasOf(batch.canvas);
+@@ -131,7 +131,7 @@
+       const canvas = canvasOf(id);
  
--    if (canvas?.history !== batch.history || canvas.fence !== batch.fence) {
-+    if (canvas?.history !== batch.history) {
-       return { tag: "fenced", fence: canvas?.fence ?? 0 };
-     }
- 
+       done =
+-        canvas?.history === history && canvas.fence === fence
++        canvas?.history === history
+           ? work(canvas)
+           : { tag: "fenced", fence: canvas?.fence ?? 0 };
+     } catch (error) {

@@ -250,3 +250,55 @@ test("an open group already shows its new floor in the decided copy only", async
     ["S", 1, [1]],
   ]);
 });
+
+const make = (number: number, digest = "x") =>
+  edit(`A${number}/${digest}`, "ann", [create(`card${number}`)]);
+
+test("numbers in any order are listed from low to high, each with its own first answer", async () => {
+  const core = await newCore();
+
+  const known = (copy: "confirmed" | "decided") =>
+    view(core, copy).whole.clients.flatMap(({ settled }) =>
+      settled.map(({ number, outcome }) =>
+        outcome.case === "saved" ? `${number} at ${outcome.value.position}` : `${number} refused`,
+      ),
+    );
+
+  const first = decide(make(9), wrong(5), make(6), make(2));
+  const second = decide(make(4), wrong(7), make(1), make(12));
+
+  const firstAnswers = [
+    "A9 saved at 1",
+    "A5 refused objectMissing",
+    "A6 saved at 2",
+    "A2 saved at 3",
+  ];
+
+  const secondAnswers = [
+    "A4 saved at 4",
+    "A7 refused objectMissing",
+    "A1 saved at 5",
+    "A12 saved at 6",
+  ];
+
+  tell(core, first);
+  tell(core, stored(3));
+  expect(tell(core, first)).toEqual({ answers: firstAnswers });
+  tell(core, second);
+
+  const before = ["2 at 3", "5 refused", "6 at 2", "9 at 1"];
+
+  const after = [
+    ...["1 at 5", "2 at 3", "4 at 4", "5 refused"],
+    ...["6 at 2", "7 refused", "9 at 1", "12 at 6"],
+  ];
+
+  expect([known("confirmed"), known("decided")]).toEqual([before, after]);
+  tell(core, stored(6));
+  expect(tell(core, first)).toEqual({ answers: firstAnswers });
+  expect(tell(core, second)).toEqual({ answers: secondAnswers });
+  expect(brief(core, decide(make(4, "y")))).toBe("A4 refused numberReused");
+  expect(known("confirmed")).toEqual(after);
+  tell(core, decide(wrong(8, 6)));
+  expect(known("confirmed")).toEqual(["6 at 2", "7 refused", "8 refused", "9 at 1", "12 at 6"]);
+});
