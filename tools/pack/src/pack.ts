@@ -22,7 +22,6 @@ type Manifest = InferOutput<typeof Manifest>;
 
 type Entry = string | { types: string; default: string };
 
-/** All that a user's package manager reads. */
 type Described = Pick<Manifest, "name" | "version" | "dependencies"> & {
   license: string;
   type: "module";

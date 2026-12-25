@@ -17,7 +17,7 @@ const why =
 const oldNode = toolFolder(root, tools.oldNode);
 let folder = "";
 let packed: Array<Packed> = [];
-let registry: Registry;
+let registry: Registry = { url: "", close: () => {} };
 
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "sanguine-packed-"));
