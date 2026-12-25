@@ -64,6 +64,7 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   objectTooLarge: { never: "a story has small cards. The tests of the core have large ones" },
   editTooLarge: { never: "a story has small edits. The tests of the core have large ones" },
   changed: "often",
+  held: { never: "the room keeps no holds yet (#45). The tests of the core have them" },
   runEnded: "often",
   runMissing: { never: "a page asks for no undo yet. The tests of the core do" },
   fieldsOnly: { never: "a page asks for no undo yet. The tests of the core do" },

@@ -143,7 +143,7 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
         kind: {
           case: "decide",
           value: {
-            savedAt,
+            ...{ savedAt, heldIds: [] },
             proposals: swapped(proposals, damageOf).flatMap((each) =>
               damaged(each, damageOf(each)),
             ),

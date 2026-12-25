@@ -516,7 +516,7 @@ const copyOf = (items: ReadonlyArray<Item>, head: number): Copy => {
         break;
       case "saved": {
         const { number, digest, position } = item;
-        settled.set(number, { digest, outcome: { case: "saved", value: { position } } });
+        settled.set(number, { digest, outcome: { case: "saved", value: { position } }, turn: 0 });
         break;
       }
 
@@ -534,7 +534,7 @@ const copyOf = (items: ReadonlyArray<Item>, head: number): Copy => {
     }
   }
 
-  return { head, document: { objects, deleted }, clients, runs };
+  return { head, document: { objects, deleted }, clients, runs, turns: 0 };
 };
 
 /** The parts that a core has got so far. */

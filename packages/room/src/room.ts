@@ -17,6 +17,7 @@ import {
   type Edit,
   type Hello,
   ReconnectReason,
+  RunEnd,
   type RunRequestKind,
   type Sender,
   type ServerMessageKind,
@@ -37,7 +38,7 @@ import { relayDrags } from "./drags.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { findWrongBatch } from "./match.ts";
-import { countsTo, forgetOldRuns } from "./restored.ts";
+import { forgetOldRuns } from "./restored.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
 import { newShares } from "./shares.ts";
@@ -189,6 +190,11 @@ const asksByHand = (
   { request, changes }: Edit,
   what: RunRequestKind["case"],
 ): boolean => sender.agent === undefined && request?.kind.case === what && changes.length === 0;
+
+const stops = (peer: Peer, edit: Edit): boolean =>
+  asksByHand(peer, edit, "endRun") &&
+  edit.request?.kind.case === "endRun" &&
+  edit.request.kind.value.reason === RunEnd.stopped;
 
 function findWrong(
   answers: ReadonlyArray<Answer>,
@@ -623,7 +629,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }));
 
     try {
-      const output = ask(core, { case: "decide", value: { proposals, savedAt } });
+      const output = ask(core, { case: "decide", value: { proposals, savedAt, heldIds: [] } });
 
       for (const edit of edits) {
         traps.alone.delete(nameOf(edit));
@@ -888,7 +894,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
   function payAndTake(connection: Connection, { proposal, bytes }: Arrived): void {
     const { edit } = proposal;
-    const isStop = asksByHand(connection.peer, edit, "endRun");
+    const isStop = stops(connection.peer, edit);
 
     if (isStop || !isNew(connection, edit)) {
       queue(connection, { proposal, bytes, cost: () => {} }, isStop);
@@ -927,7 +933,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function queue(connection: Connection, arrived: Arrived, mayPass: boolean): void {
-    if (connection.held.length === 0 && connection.reader?.takesEdit() === true) {
+    const isNext = stops(connection.peer, arrived.proposal.edit)
+      ? connection.reader?.takesStop()
+      : connection.held.length === 0 && connection.reader?.takesEdit();
+
+    if (isNext === true) {
       takeEdit(connection, arrived, mayPass);
 
       return;
@@ -1041,8 +1051,15 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function takeHeld(connection: Connection): void {
-    while (connection.reader?.takesEdit() === true) {
-      const next = connection.held.shift();
+    const nextStop = (): number =>
+      connection.reader?.takesStop() === true
+        ? connection.held.findIndex(({ proposal }) => stops(connection.peer, proposal.edit))
+        : -1;
+
+    for (;;) {
+      const at = nextStop();
+      const isFree = at >= 0 || connection.reader?.takesEdit() === true;
+      const [next] = isFree ? connection.held.splice(Math.max(at, 0), 1) : [];
 
       if (next === undefined) {
         return;
@@ -1087,10 +1104,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       kind.value.clientId === connection.client &&
       kind.value.number - oldestOpenEdit < openNumbers
     ) {
-      const proposal = {
-        ...{ sender: connection.peer.sender, oldestOpenEdit, edit: kind.value },
-        seenCountsTo: countsTo(claim, kind.value.countsIn),
-      };
+      const proposal = { sender: connection.peer.sender, oldestOpenEdit, edit: kind.value };
 
       drags.passedBy(kind.value);
 
