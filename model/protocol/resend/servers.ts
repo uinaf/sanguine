@@ -60,6 +60,7 @@ const claims = (state: State, name: ServerName): Steps => {
 
   const claimed = withJournal(isOwned ? spend(state, "takeover") : state, {
     fence: journal.fence + 1,
+    unsure: null,
   });
 
   return [{ name: `${name} claims`, next: withServer(claimed, name, newServer(claimed.journal)) }];
@@ -224,6 +225,13 @@ const looks = (
       start: copy.start,
       head: copy.log.length,
     };
+
+    if (
+      (result.position ?? 0) > server.log.length &&
+      rules.has("an edit above the known head waits for `stored`")
+    ) {
+      return [];
+    }
 
     return rules.has("nothing is stored between a look-up and the decision")
       ? [

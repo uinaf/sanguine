@@ -30,6 +30,7 @@ export const guards = [
   "an answer counts only for the newest number of the edit",
   "a page asks again after each new connection",
   "a server ignores old connections",
+  "an edit above the known head waits for `stored`",
 ] as const;
 
 export type Guard = (typeof guards)[number];
@@ -53,6 +54,8 @@ export interface Budget {
   readonly goBack: number;
   /** How often the start of the log moves by one entry. */
   readonly cut: number;
+  /** The primary database is gone, and a standby takes its place. */
+  readonly failover: number;
 }
 
 export type Fault = keyof Budget;
@@ -66,6 +69,8 @@ export interface Config {
   /** What Bo saves, in this order. */
   readonly others: ReadonlyArray<Entry>;
   readonly canAskOldCopy: boolean;
+  /** A read of the primary shows a batch before a standby has it. */
+  readonly hasStandby: boolean;
   readonly budget: Budget;
   readonly without: ReadonlySet<Guard>;
 }
@@ -115,6 +120,8 @@ export interface Request {
 
 export interface Journal extends Copy {
   readonly requests: ReadonlyArray<Request>;
+  /** The batch at the end of the log that no standby has yet. */
+  readonly unsure: Request | null;
 }
 
 /** What a server waits for. */
@@ -177,7 +184,8 @@ export type Slip =
   | "a page hears `saved`, but the canvas does not have the edit"
   | "a page hears `unknown`, although the log has the edit"
   | "a server learns only from `known` that the log has the edit"
-  | "an edit is stored that its page has given up";
+  | "an edit is stored that its page has given up"
+  | "an edit that a page calls saved is gone with the primary";
 
 export interface State {
   readonly journal: Journal;
@@ -211,7 +219,7 @@ export const startOf = ({ budget, before, madeAt }: Config): State => {
   const copy: Copy = { history: 1, fence: 1, log: before, start: 1, firstId: 1, backTo: [] };
 
   return {
-    journal: { ...copy, requests: [] },
+    journal: { ...copy, requests: [], unsure: null },
     servers: { A: newServer(copy), B: { phase: "down" } },
     pages: {
       "page 1": {

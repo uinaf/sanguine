@@ -17,6 +17,7 @@ const quiet: Budget = {
   restore: 0,
   goBack: 0,
   cut: 0,
+  failover: 0,
 };
 
 type Setting = Partial<Omit<Config, "budget" | "without">> & { readonly faults: Partial<Budget> };
@@ -26,7 +27,7 @@ const configOf = ({ faults, ...setting }: Setting, without: ReadonlyArray<Guard>
   madeAt: 1,
   before: ["card"],
   others: [],
-  canAskOldCopy: false,
+  ...{ canAskOldCopy: false, hasStandby: false },
   ...setting,
   budget: { ...quiet, ...faults },
   without: new Set(without),
@@ -107,6 +108,12 @@ const old: Setting = {
   faults: { drop: 1, copyDevice: 1, oldCopy: 1, takeover: 1 },
 };
 
+const failover: Setting = {
+  ...early,
+  hasStandby: true,
+  faults: { drop: 1, copyDevice: 1, sendAgain: 1, failover: 1 },
+};
+
 const oldHistory: Setting = { canAskOldCopy: true, faults: { drop: 1, oldCopy: 1, goBack: 1 } };
 const deleted: Setting = { faults: { drop: 1, copyDevice: 1, cut: 2 } };
 const falsePlace: Setting = { madeAt: 3, faults: { drop: 1, copyDevice: 1, cut: 2 } };
@@ -140,14 +147,15 @@ export const resendCases: ReadonlyArray<Case> = [
   holds(
     "a forgotten client",
     { ...early, faults: { drop: 1, otherEdit: 1, forget: 1, sendAgain: 1, crash: 1, takeover: 1 } },
-    [159_365, 423_057],
+    [158_448, 417_015],
   ),
   holds(
     "a crash and a takeover",
     { faults: { drop: 1, copyDevice: 1, crash: 1, takeover: 1 } },
-    [33_077, 102_287],
+    [30_857, 94_234],
   ),
-  holds("a look-up reaches an older copy", old, [11_702, 36_267]),
+  holds("a standby takes the place of the primary", failover, [7520, 14_602]),
+  holds("a look-up reaches an older copy", old, [10_932, 33_734]),
   holds("a look-up reaches an older history", oldHistory, [1021, 1943]),
   holds("old entries are deleted", { ...deleted, others: ["note"] }, [8200, 23_157]),
   holds("the edit names a false place", falsePlace, [726, 1518]),
@@ -187,7 +195,7 @@ export const resendCases: ReadonlyArray<Case> = [
         cut: 1,
       },
     },
-    [13_644_468, 45_175_541],
+    [13_460_818, 44_376_364],
     true,
   ),
   holdsByKnown(
@@ -232,6 +240,9 @@ export const resendCases: ReadonlyArray<Case> = [
   breaks("a look-up trusts another history", oldHistory, ["a look-up checks the history"]),
   breaks("a look-up trusts a lower head", { ...old, edit: "creates an object" }, [
     "a look-up checks the head",
+  ]),
+  breaks("an edit counts as saved before a standby has it", failover, [
+    "an edit above the known head waits for `stored`",
   ]),
   breaks("something is stored after the look-up", copied, [
     "nothing is stored between a look-up and the decision",

@@ -1,13 +1,14 @@
 import { changeServer, slip, spend, stepDown, withJournal, withStory } from "./change.ts";
 import type { Steps } from "./change.ts";
 import { findIn, putBack, tell } from "./servers.ts";
-import { serverNames } from "./state.ts";
-import type { Copy, Entry, Open, Request, Rules, ServerName, State } from "./state.ts";
+import { pageNames, serverNames } from "./state.ts";
+import type { Copy, Entry, Request, Rules, ServerName, State } from "./state.ts";
 
 export const journalSteps = (rules: Rules, state: State): Steps => [
   ...state.journal.requests.flatMap((request) => commits(rules, state, request)),
   ...serverNames.flatMap((name) => renews(rules, state, name)),
   ...operatorSteps(state),
+  ...standbySteps(rules, state),
 ];
 
 const waiterOf = (state: State, request: Request) => {
@@ -41,6 +42,10 @@ const commits = (rules: Rules, state: State, request: Request): Steps => {
     return [{ name: `${name} and answers \`fenced\``, next: lost }];
   }
 
+  if (journal.unsure) {
+    return [];
+  }
+
   if (request.head !== journal.log.length) {
     return [{ name: `${name} and answers \`conflict\``, next: lost }];
   }
@@ -59,17 +64,27 @@ const commits = (rules: Rules, state: State, request: Request): Steps => {
   const log = [...journal.log, ...entries];
   const stored = withJournal(arrived, { log });
 
-  if (!waiter) {
-    return [{ name, next: stored }];
+  if (rules.hasStandby) {
+    return [
+      { name: `${name}, but no standby has it`, next: withJournal(stored, { unsure: request }) },
+    ];
   }
 
-  const { messages, refused } = waiter.open;
+  return [{ name, next: waiter ? hearsStored(rules, stored, waiter) : stored }];
+};
 
-  let told = changeServer(stored, waiter.name, {
-    log,
+type Waiter = NonNullable<ReturnType<typeof waiterOf>>;
+
+const hearsStored = (
+  rules: Rules,
+  state: State,
+  { name, open: { messages, refused }, looked }: Waiter,
+): State => {
+  let told = changeServer(state, name, {
+    log: state.journal.log,
     open: null,
     isCareful: false,
-    looked: rules.has("nothing is stored between a look-up and the decision") ? [] : waiter.looked,
+    looked: rules.has("nothing is stored between a look-up and the decision") ? [] : looked,
   });
 
   for (const message of messages) {
@@ -83,13 +98,54 @@ const commits = (rules: Rules, state: State, request: Request): Steps => {
     told = tell(rules, told, message, "saved");
   }
 
-  return [{ name, next: refused ? tell(rules, told, refused, "refused") : told }];
+  return refused ? tell(rules, told, refused, "refused") : told;
+};
+
+const standbySteps = (rules: Rules, state: State): Steps => {
+  const { journal, story } = state;
+  const { unsure } = journal;
+
+  if (!unsure) {
+    return [];
+  }
+
+  const waiter = waiterOf(state, unsure);
+  const confirmed = withJournal(state, { unsure: null });
+
+  const steps = [
+    {
+      name: "a standby has the batch",
+      next: waiter ? hearsStored(rules, confirmed, waiter) : confirmed,
+    },
+  ];
+
+  if (story.left.failover === 0) {
+    return steps;
+  }
+
+  const isLost = pageNames.some((name) => state.pages[name]?.view === "saved");
+
+  const promoted = withJournal(spend(state, "failover"), {
+    log: journal.log.slice(0, unsure.head),
+    unsure: null,
+    requests: [...journal.requests, unsure],
+  });
+
+  return [
+    ...steps,
+    {
+      name: "the primary is gone, and the standby takes its place",
+      next: isLost
+        ? slip(promoted, "an edit that a page calls saved is gone with the primary")
+        : promoted,
+    },
+  ];
 };
 
 const hearsKnown = (
   rules: Rules,
   arrived: State,
-  waiter: { name: ServerName; open: Extract<Open, { tag: "batch" }> },
+  { name, open: { messages } }: Pick<Waiter, "name" | "open">,
   known: ReadonlyArray<number | null>,
   step: string,
 ): Steps => {
@@ -97,10 +153,8 @@ const hearsKnown = (
     return [];
   }
 
-  const { messages } = waiter.open;
-
   const heard = slip(
-    changeServer(arrived, waiter.name, { open: null, isCareful: true }),
+    changeServer(arrived, name, { open: null, isCareful: true }),
     "a server learns only from `known` that the log has the edit",
   );
 
@@ -154,10 +208,11 @@ const operatorSteps = (state: State): Steps => {
     history: journal.history + 1,
     backTo: [...journal.backTo, copy.log.length],
     requests: journal.requests,
+    unsure: null,
   });
 
   if (left.oldCopy > 0) {
-    const { requests: _, ...copy } = journal;
+    const { requests: _, unsure: __, ...copy } = journal;
 
     steps.push({
       name: "a copy of the database stays behind",
