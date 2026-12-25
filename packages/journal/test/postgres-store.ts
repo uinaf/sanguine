@@ -125,6 +125,7 @@ export const postgresIn = (cluster: () => Cluster): Adapter<PostgresStore> => ({
         }
 
         await pool.end();
+        await cluster().drop(database);
       },
     };
   },

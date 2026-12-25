@@ -19,6 +19,8 @@ export type Cluster = {
   /** Where a client finds a database of this server. */
   at: (database: string) => { host: string; user: string; database: string };
   newDatabase: () => Promise<string>;
+  /** After a crash, Postgres flushes every file it has, so old databases make each start slower. */
+  drop: (database: string) => Promise<void>;
   /** Waits until the server takes questions again. */
   isBack: () => Promise<void>;
   stop: () => Promise<void>;
@@ -110,6 +112,7 @@ export async function startCluster(tool: Tool): Promise<Cluster> {
 
       return name;
     },
+    drop: (database) => ask(`DROP DATABASE ${database} WITH (FORCE)`),
     stop: async () => {
       kill();
       await hasEnded;
