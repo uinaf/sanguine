@@ -2,7 +2,7 @@ Break: A question about edits takes the write lock
 Promise: every-edit-ends
 Rule: #36
 Test: packages/journal/test/sqlite.test.ts > a question about edits does not wait for a writer
-Expected: assertion 1, { "edits": [ undefined, ], "tag": "found", }
+Expected: assertion 1, { "edits": [ undefined, ], "start": 1, "tag": "found", }
 Got: "no answer"
 
 --- a/packages/journal/src/sqlite.ts

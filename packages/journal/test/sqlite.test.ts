@@ -152,7 +152,7 @@ test("a question about edits is answered from one moment, also when the canvas i
   const digest = new Uint8Array(32);
   const names = [new Uint8Array(16).fill(1), new Uint8Array(16).fill(2)];
 
-  for (const restoredAt of [1, 0]) {
+  for (const restoredAt of ["edit 2", "edit 1", "the log"]) {
     const open = newFile();
     const [ours, theirs] = [open(), open()];
     const { journal, batch } = await claimed(openSqliteJournal(ours, () => "history"));
@@ -162,16 +162,27 @@ test("a question about edits is answered from one moment, also when the canvas i
       edits: names.map((random, index) => ({ madeAt: 0, random, position: index + 1, digest })),
     });
 
+    const restoreAt = (place: string): void => {
+      if (place === restoredAt) {
+        theirs.exec("DELETE FROM edit; DELETE FROM entry; UPDATE canvas SET history = 'restored'");
+      }
+    };
+
+    const { canvas, history, fence } = batch;
+
     const finding = await journal.find(
-      batch,
+      {
+        ...{ canvas, history, fence },
+        get log() {
+          restoreAt("the log");
+
+          return "";
+        },
+      },
       names.map((random, index) => ({
         random,
         get madeAt() {
-          if (index === restoredAt) {
-            theirs.exec(
-              "DELETE FROM edit; DELETE FROM entry; UPDATE canvas SET history = 'restored'",
-            );
-          }
+          restoreAt(`edit ${index + 1}`);
 
           return 0;
         },
@@ -182,7 +193,7 @@ test("a question about edits is answered from one moment, also when the canvas i
       finding.tag === "found"
         ? [finding.start, ...finding.edits.map((edit) => edit?.position)]
         : finding,
-      `restored just before edit ${restoredAt + 1}`,
+      `restored just before it reads ${restoredAt}`,
     ).toEqual([1, 1, 2]);
     expect(await journal.find(batch, [])).toEqual({
       ...{ tag: "restored", history: "restored", earlier: [] },

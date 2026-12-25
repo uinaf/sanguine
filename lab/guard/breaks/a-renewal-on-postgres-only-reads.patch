@@ -2,7 +2,7 @@ Break: On Postgres, a renewal reads the claim and writes nothing, so an old prim
 Promise: every-edit-ends
 Rule: J8
 Test: packages/journal/test/postgres.test.ts > a claim holds only after the copies of the database confirmed it
-Expected: assertion 4, no answer
+Expected: assertion 3, no answer
 Got: held
 
 --- a/packages/journal/src/postgres-schema.ts

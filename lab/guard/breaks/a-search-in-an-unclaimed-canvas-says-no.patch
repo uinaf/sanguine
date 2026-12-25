@@ -15,7 +15,7 @@ Got: none
 -    inPlace(from, () => ({
 +  const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding => {
 +    if (canvasOf(from.canvas) === undefined) {
-+      return { tag: "found", edits: ids.map(() => undefined) };
++      return { tag: "found", start: 1, edits: ids.map(() => undefined) };
 +    }
 +
 +    return inPlace(from, () => ({

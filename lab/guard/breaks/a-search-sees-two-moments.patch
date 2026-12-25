@@ -2,7 +2,7 @@ Break: A question about edits is answered partly from before a restore, and part
 Promise: every-edit-ends
 Rule: E11, #36
 Test: packages/journal/test/sqlite.test.ts > a question about edits is answered from one moment, also when the canvas is restored
-Expected: assertion 1, [1]: 2,
+Expected: assertion 1, [2]: 2,
 Got: undefined,
 
 --- a/packages/journal/src/sqlite.ts
