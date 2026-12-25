@@ -1616,6 +1616,9 @@ priv fn describe_compared(m: schema.v1.Compared, mut out: std.bytes.Bytes) {
     out.push_str("equal=")
     out.push_str(if m.equal { "f1" } else { "f0" })
     out.push_str(";")
+    out.push_str("more=")
+    out.push_str(if m.more { "f1" } else { "f0" })
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -2636,8 +2639,9 @@ priv fn take_part(data: [u8], mut at: u64) -> schema.v1.Part {
 
 priv fn take_compared(data: [u8], mut at: u64) -> schema.v1.Compared {
     let equal_ = schemacheck.take_u32(data, mut at) == 1
+    let more_ = schemacheck.take_u32(data, mut at) == 1
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Compared { equal: move equal_, unknown: move unknown_ }
+    schema.v1.Compared { equal: move equal_, more: move more_, unknown: move unknown_ }
 }
 
 priv fn take_core_output(data: [u8], mut at: u64) -> schema.v1.CoreOutput {

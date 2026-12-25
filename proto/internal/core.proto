@@ -241,6 +241,9 @@ message Part {
 message Compared {
   // False when anything in this part is different, or missing before it.
   bool equal = 1;
+  // The same as in the part, also when it is not equal. Without it, a host cannot see that the last
+  // parts are missing, because all parts before them are equal.
+  bool more = 2;
 }
 
 message CoreOutput {

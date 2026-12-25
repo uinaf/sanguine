@@ -70,15 +70,19 @@ function takeAll(core: Core, between: (number: number) => void = () => {}): Arra
   }
 }
 
-function compared(core: Core, part: Uint8Array): boolean {
+function answerTo(core: Core, part: Uint8Array): { equal: boolean; more: boolean } {
   const output = ask(core, comparePart(part));
 
   if (output.case !== "compared") {
     throw new Error(`the core gave ${output.case} and did not compare`);
   }
 
-  return output.value.equal;
+  const { equal, more } = output.value;
+
+  return { equal, more };
 }
+
+const compared = (core: Core, part: Uint8Array): boolean => answerTo(core, part).equal;
 
 function decoded(bytes: Uint8Array): SnapshotPart {
   const part = decodeSnapshotPart(bytes);
@@ -251,12 +255,21 @@ test("a core compares parts that somebody else has cut", async () => {
   expect(compared(core, byHand[0])).toBe(false);
 });
 
-test("only the mark on the last part tells a host that a part is missing", async () => {
+test("only `more` in the answer tells a host that the last part is missing", async () => {
   const core = await loaded(bytesOf(first), bytesOf(second));
-  const some = byHand.slice(0, -1);
 
-  expect(some.map((part) => compared(core, part))).toEqual([true, true]);
-  expect(some.map((part) => decoded(part).more)).toEqual([true, true]);
+  expect(byHand.map((part) => answerTo(core, part))).toEqual([
+    { equal: true, more: true },
+    { equal: true, more: true },
+    { equal: true, more: false },
+  ]);
+
+  expect(brief(core, load(2, bytesOf(third)))).toBe("nothing");
+  expect(answerTo(core, byHand[0])).toEqual({ equal: false, more: true });
+});
+
+test("a last part that comes too early is not equal", async () => {
+  const core = await loaded(bytesOf(first), bytesOf(second));
 
   const early = encoded({ ...decoded(byHand[1]), more: false });
 

@@ -266,6 +266,8 @@ export interface Part {
 export interface Compared {
   /** False when anything in this part is different, or missing before it. */
   readonly equal: boolean;
+  /** The same as in the part, also when it is not equal. Without it, a host cannot see that the last parts are missing, because all parts before them are equal. */
+  readonly more: boolean;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -1427,6 +1429,7 @@ export const writePart = (writer: Writer, value: Part): void => {
 
 export const readCompared = (reader: Reader, end: number): Compared => {
   let equal: boolean = false;
+  let more: boolean = false;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1439,17 +1442,24 @@ export const readCompared = (reader: Reader, end: number): Compared => {
         seen = reader.once(seen, 2, 2, start);
         equal = reader.unsigned(end, 0, 1) === 1;
         break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        more = reader.unsigned(end, 0, 1) === 1;
+        break;
       default:
-        reader.skip(key, 2, start, end);
+        reader.skip(key, 6, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  return { equal, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { equal, more, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeCompared = (writer: Writer, value: Compared): void => {
-  writer.unknown(value.unknown, 2, "Compared.unknown");
+  writer.unknown(value.unknown, 6, "Compared.unknown");
+  if (value.more) {
+    writer.flag(16, value.more);
+  }
   if (value.equal) {
     writer.flag(8, value.equal);
   }
