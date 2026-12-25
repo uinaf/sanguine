@@ -138,13 +138,22 @@ export type Picture = {
   list: ReadonlyArray<Item>;
 };
 
+class RunIsOver extends Error {
+  override name = "RunIsOver";
+}
+
 export interface Client {
   readonly picture: () => Picture;
   /**
    * Gives the key that the work has in the list from now on, once it shows and the device has it. It
    * can take the place of an item of the list, in the same write.
+   *
+   * `runOf` is the history in which the run of this work began. After a restore, another run can have
+   * its number. So `add` then throws `RunIsOver`, and nothing is sent (E11).
    */
-  readonly add: (work: Work, replaces?: string) => Promise<string>;
+  readonly add: (work: Work, replaces?: string, runOf?: string) => Promise<string>;
+  /** The history of the canvas, in which new work goes out. Empty before the first welcome. */
+  readonly history: () => string;
   /** Takes an ended edit off the list, because the person has seen it. */
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
@@ -1004,7 +1013,8 @@ export async function openClient(
       objects: objects.all,
       list: listAll(),
     }),
-    add: async (work, replaces) => {
+    history: () => historyId,
+    add: async (work, replaces, runOf) => {
       requireOpen();
 
       const key = `new/${(lastKey += 1)}`;
@@ -1015,11 +1025,23 @@ export async function openClient(
       announce();
 
       try {
-        return await inTurn(() => take(item, replaces));
+        return await inTurn(() => {
+          if (runOf !== undefined && runOf !== historyId) {
+            throw new RunIsOver("the run began before the canvas was restored");
+          }
+
+          return take(item, replaces);
+        });
       } catch (error) {
         const failed = replaces ?? key;
 
         keeping = keeping.filter((other) => other !== item);
+
+        if (Error.isError(error) && error.name === "RunIsOver") {
+          announce();
+          throw error;
+        }
+
         notKept = [
           ...notKept.filter((other) => other.key !== failed),
           { key: failed, work, historyId: clickedIn, isLost: lost.has(item) },
