@@ -33,7 +33,7 @@ import type {
   Value,
 } from "./messages.ts";
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
-import type { Copy, NewEntry, State } from "./model.ts";
+import type { Client, Copy, NewEntry, State } from "./model.ts";
 import { badTurns, changesTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { authorOf, undoRun } from "./runs.ts";
@@ -119,9 +119,19 @@ const cases = [
   "resend of a refused edit",
   "resend with other changes and the same digest",
   "resend in the same group",
-  "resend that raises the floor",
+  "resend with a later floor",
   "reused number with a floor that would erase answers",
   "new edit that raises the floor",
+  "new edit with a floor below the one of its client",
+  "new edit that makes the core forget a saved edit",
+  "new edit that makes the core forget a refusal",
+  "refusal with a later floor",
+  "undone with a later floor",
+  "request that raises the floor",
+  "forgotten because of a loaded entry",
+  "dropped group with a later floor",
+  "preview that raises a floor",
+  "preview with a request that has a later floor",
   "oldest open number above the edit's number",
   "number with a gap before it",
   "number lower than one already settled",
@@ -340,6 +350,8 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused unavailable", "its number is only reserved"],
 ]);
 
+const badNumbers: ReadonlySet<string> = new Set(["number_twice", "number_below_floor"]);
+
 const harmless: ReadonlySet<string> = new Set([
   "none",
   "unknown_field",
@@ -365,6 +377,7 @@ export class Coverage implements Watcher {
   #lastTime = 0;
   #listing = 0;
   readonly #loadedDeleted = new Set<string>();
+  readonly #loadedFloors = new Map<string, number>();
   #groupHead = 0;
   readonly #creators = new Set<number>();
   readonly #deleters = new Set<number>();
@@ -373,6 +386,7 @@ export class Coverage implements Watcher {
 
   startSequence(): void {
     this.#loadedDeleted.clear();
+    this.#loadedFloors.clear();
     this.#creators.clear();
     this.#deleters.clear();
     this.#lastOfRuns.clear();
@@ -605,6 +619,14 @@ export class Coverage implements Watcher {
       this.#sawListing(sent.kind, before, after);
     }
 
+    if (sent.kind?.case === "dropped") {
+      const isLater = seen.confirmed.clients.some(
+        ({ clientId, floor }) => clientOf(before.decided, clientId).floor > floor,
+      );
+
+      this.#saw("dropped group with a later floor", isLater);
+    }
+
     if (sent.kind?.case === "preview") {
       this.#sawKnown(before, sent.kind.value.proposals, seen);
     }
@@ -647,7 +669,7 @@ export class Coverage implements Watcher {
         const isNumber = this.#sawBadNumber(fitting.copy, fitting.left[0]);
         const isLast = fitting.left.length === 1;
 
-        if (isDamaged && isLast && (!isNumber || op.damage === "number_twice")) {
+        if (isDamaged && isLast && (!isNumber || badNumbers.has(op.damage))) {
           this.#saw(`load damaged: ${op.damage}`);
         }
       }
@@ -684,6 +706,14 @@ export class Coverage implements Watcher {
     }
 
     return isBad;
+  }
+
+  #sawForgotten(before: Client["settled"], { settled }: Client): void {
+    const gone = [...before].flatMap(([number, one]) => (settled.has(number) ? [] : [one.outcome]));
+    const isSaved = gone.some((outcome) => outcome.case === "saved");
+    this.#saw("new edit that makes the core forget a saved edit", isSaved);
+    const isRefused = gone.some((outcome) => outcome.case === "refused");
+    this.#saw("new edit that makes the core forget a refusal", isRefused);
   }
 
   #sawInput(op: Op, { kind, isDamaged }: Sent, copy: Copy, { output, decided }: Seen): void {
@@ -744,6 +774,10 @@ export class Coverage implements Watcher {
         this.#saw("load that ends a preview", this.#isPreviewed);
         this.#saw("empty load that ends a preview", this.#isPreviewed && length === 0);
 
+        for (const { clientId, floor } of decided.clients) {
+          this.#loadedFloors.set(clientId, floor);
+        }
+
         for (const id of decided.deletedIds.filter((one) => !copy.document.deleted.has(one))) {
           this.#loadedDeleted.add(id);
         }
@@ -790,6 +824,10 @@ export class Coverage implements Watcher {
       isAfterRequest ||= isSettled && request !== undefined;
       this.#saw("preview with an edit that is already saved", isSaved);
       this.#saw("preview with an edit that has no effect", !isSaved && !decided.entry);
+      const isLater = Math.min(proposal.oldestOpenEdit, number) > clientOf(copy, clientId).floor;
+      this.#saw("preview that raises a floor", isLater && isEdit);
+      const isRequest = isSettled && request !== undefined;
+      this.#saw("preview with a request that has a later floor", isLater && isRequest);
       copy = decided.copy;
     }
   }
@@ -831,13 +869,16 @@ export class Coverage implements Watcher {
       this.#saw("oldest open number above the edit's number", oldestOpenEdit > number);
       this.#saw("largest number", number === lastNumber);
       this.#saw("resend below the floor", number < floor);
+      const loadedFloor = this.#loadedFloors.get(clientId) ?? 1;
+      this.#saw("forgotten because of a loaded entry", number < floor && floor === loadedFloor);
+      const wanted = Math.min(oldestOpenEdit, number);
 
       if (first && same(first.digest, digest)) {
         this.#saw("resend at the floor", number === floor);
         this.#saw("resend above the floor", number > floor);
         this.#saw("resend of a saved edit", first.outcome.case === "saved");
         this.#saw("resend of a refused edit", first.outcome.case === "refused");
-        this.#saw("resend that raises the floor", isRaised);
+        this.#saw("resend with a later floor", wanted > floor);
         this.#saw("resend in the same group", twin !== undefined);
         const isOther = twin !== undefined && !same(twin.edit.changes, edit.changes);
         this.#saw("resend with other changes and the same digest", isOther);
@@ -849,6 +890,12 @@ export class Coverage implements Watcher {
       } else if (number >= floor) {
         const isLower = numbers.some((other) => other > number);
         this.#saw("new edit that raises the floor", isRaised);
+        this.#saw("request that raises the floor", isRaised && edit.request !== undefined);
+        const isSunk = decided.entry !== undefined && wanted < floor;
+        this.#saw("new edit with a floor below the one of its client", isSunk);
+        this.#sawForgotten(settled, clientOf(decided.copy, clientId));
+        this.#saw("refusal with a later floor", isRefused && wanted > floor);
+        this.#saw("undone with a later floor", outcome.case === "undone" && wanted > floor);
         this.#saw("number with a gap before it", number > Math.max(0, ...numbers) + 1);
         this.#saw("number lower than one already settled", isLower);
         this.#sawNew(copy, proposal, decided);

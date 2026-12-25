@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 import { encodeInput, readChanges, readPage, readShown, readView, send } from "../src/core.ts";
 import type { Changed, Core, Output } from "../src/core.ts";
 import {
+  decodeEntry,
   DropReason,
   encodeEntry,
   Fault,
@@ -93,6 +94,12 @@ const saved = (name: string, position: number): Answer => ({
   outcome: { case: "saved", value: { position } },
 });
 
+const forgotten = (name: string): Answer => ({
+  clientId: name.slice(0, 1),
+  editNumber: Number(name.slice(1)),
+  outcome: { case: "forgotten", value: {} },
+});
+
 const refused = (name: string, reason: RefusalReason): Answer => ({
   clientId: name.slice(0, 1),
   editNumber: Number(name.slice(1)),
@@ -104,8 +111,9 @@ const entry = (
   writers: ReadonlyArray<string>,
   changes: ReadonlyArray<StoredChange>,
   savedAt = usualTime,
+  oldest = 1,
 ): Entry => ({
-  format: 3,
+  format: 4,
   writers: writers.map(authorOf),
   savedAt,
   kind: {
@@ -114,6 +122,7 @@ const entry = (
       clientId: name.slice(0, 1),
       number: Number(name.slice(1, -2)),
       digest: digest(name.slice(-1)),
+      oldestOpenEdit: oldest,
       changes,
     },
   },
@@ -281,15 +290,65 @@ test("a late copy", () => {
   expect(stored(core, 1).output.answers).toEqual([saved("A1", 1)]);
   const two = decide(core, edit("A2/y", "ann", [set("x", 1)], 2));
   expect(stored(core, 2).output.answers).toEqual([saved("A2", 2)]);
-  expect(decide(core, first).output).toEqual(
-    output({
-      answers: [{ clientId: "A", editNumber: 1, outcome: { case: "forgotten", value: {} } }],
-    }),
-  );
+  expect(decide(core, first).output).toEqual(output({ answers: [forgotten("A1")] }));
 
   const fresh = openModel();
   expect(load(fresh, 0, [...one.entries, ...two.entries]).output).toEqual(output({}));
-  expect(decide(fresh, first).output).toEqual(output({ answers: [saved("A1", 1)] }));
+  expect(decide(fresh, first).output).toEqual(output({ answers: [forgotten("A1")] }));
+});
+
+const floorIn = (core: Core) => readView(core, "decided").clients.map(({ floor }) => floor);
+
+test("what moves a floor", () => {
+  const core = openModel();
+  const createCard = (oldest: number) => edit("A1/a", "ann", [create("card")], oldest);
+  const missing = edit("A2/b", "ann", [set("x", 1, "none")], 2);
+  const later = edit("A5/c", "ann", [set("x", 1)], 9);
+
+  const store = (proposal: Proposal, position: number) => {
+    const { entries } = decide(core, proposal);
+    expect(stored(core, position).output.answers).toEqual([
+      saved(`A${proposal.edit.number}`, position),
+    ]);
+
+    return entries;
+  };
+
+  const one = store(createCard(1), 1);
+  expect(decide(core, missing).output).toEqual(
+    output({ answers: [refused("A2", RefusalReason.objectMissing)] }),
+  );
+  expect(decide(core, createCard(2)).output).toEqual(output({ answers: [saved("A1", 1)] }));
+  expect(floorIn(core)).toEqual([1]);
+
+  decide(core, later);
+  expect(floorIn(core)).toEqual([5]);
+  const dropped = { head: 2, reason: DropReason.forget };
+  expect(step(core, { case: "dropped", value: dropped }).output).toEqual(output({}));
+  expect(floorIn(core)).toEqual([1]);
+
+  const two = store(later, 2);
+  const [entryOfTwo] = two.map((bytes) => decodeEntry(bytes));
+  expect(entryOfTwo).toMatchObject({ value: { kind: { value: { oldestOpenEdit: 5 } } } });
+  expect(decide(core, missing).output).toEqual(output({ answers: [forgotten("A2")] }));
+
+  const three = store(edit("A7/d", "ann", [set("x", 2)], 3), 3);
+  const [entryOfThree] = three.map((bytes) => decodeEntry(bytes));
+  expect(entryOfThree).toMatchObject({ value: { kind: { value: { oldestOpenEdit: 5 } } } });
+
+  const fresh = openModel();
+  expect(load(fresh, 0, [...one, ...two, ...three]).output).toEqual(output({}));
+  expect(floorIn(fresh)).toEqual([5]);
+  expect(decide(fresh, missing).output).toEqual(output({ answers: [forgotten("A2")] }));
+  expect(decide(fresh, later).output).toEqual(output({ answers: [saved("A5", 2)] }));
+
+  for (const oldest of [4, 9]) {
+    const bad = entry("A8/e", ["ann"], [wasSet("x", 3, [2, 1])], usualTime, oldest);
+    expect(load(fresh, 3, [bytesOf(bad)]).output).toEqual(output({ fault: Fault.badEntry }));
+  }
+
+  const good = entry("A8/e", ["ann"], [wasSet("x", 3, [2, 1])], usualTime, 5);
+  expect(load(fresh, 3, [bytesOf(good)]).output).toEqual(output({}));
 });
 
 test("a guess that turns out wrong", () => {
@@ -376,7 +435,8 @@ test("who wrote what", () => {
 
   const start = (savedAt: number, name: string, run: number): void => {
     const [clientId = "", number] = [name.slice(0, 1), Number(name.slice(1, -2))];
-    const about = { clientId, number, digest: digest("s"), name: "Work", plannedObjects: 0 };
+    const numbers = { clientId, number, oldestOpenEdit: 1 };
+    const about = { ...numbers, digest: digest("s"), name: "Work", plannedObjects: 0 };
 
     expect(store(savedAt, startOf(name, "bot 0/ann"))).toEqual([
       requestEntry(name, [`bot ${run}/ann`], { case: "runStarted", value: about }, savedAt),
@@ -488,7 +548,8 @@ test("one click puts a run back", () => {
     say(edit(`D${at + 1}/d`, "ann", [create(id, { week: 10 })]));
   }
 
-  const about = { clientId: "A", number: 1, digest: digest("s"), name: "Move by a week" };
+  const numbers = { clientId: "A", number: 1, oldestOpenEdit: 1 };
+  const about = { ...numbers, digest: digest("s"), name: "Move by a week" };
 
   expect(say(startOf("A1/s", "planner 0/ann", "Move by a week", 3))).toMatchObject({
     toStore: {
@@ -532,6 +593,7 @@ test("one click puts a run back", () => {
             clientId: "C",
             number: 1,
             digest: digest("u"),
+            oldestOpenEdit: 1,
             run: 4,
             objects: [
               { objectId: "card 1", back, keptParts: [] },
