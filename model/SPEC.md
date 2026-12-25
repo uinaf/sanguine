@@ -109,7 +109,7 @@ There are seven inputs. Each one gives one output. A core that trapped or stoppe
 | `load`    | The position before the first entry, and entries in order. Their positions follow from it without gaps |
 | `decide`  | A group of edits in order, and one time                                                                |
 | `stored`  | The head that the group reaches                                                                        |
-| `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large`  |
+| `dropped` | The head that the group reaches, and what to tell the clients: `forget` or `too_large`                 |
 | `preview` | A client's open edits in order                                                                         |
 | `read`    | Which copy to read                                                                                     |
 | `changes` | The number of the last answer that the host applied, and the page that it wants                        |
@@ -184,14 +184,14 @@ An empty group is allowed. Its output is empty, and it opens nothing.
 
 **Before it is sent:**
 
-- `unavailable` and `too_large`: the batch is certainly not stored and can never be stored later.
+- `too_large`: the batch is certainly not stored and can never be stored later.
 - `forget`: nobody has heard an answer of this group. If the batch may still be stored, this core gets no more inputs. If it is certainly not stored, the core can go on, also with the same edits in smaller groups.
 
 1. If no group is open, the fault is `no_batch`.
 2. If the head is not the decided head, the fault is `wrong_head`.
 3. The decided copy becomes equal to the confirmed one. The group closes.
 4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors that it raised.
-5. With `unavailable` or `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with that reason. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one. The output has the answers.
+5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one. The output has the answers.
 
 **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
 
@@ -283,7 +283,7 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
 What the core remembers:
 
-- The answers of steps 4 to 10 settle the number, with the edit's digest. Among them is the answer `undone`. So do the refusals `unavailable` and `too_large` from `dropped`.
+- The answers of steps 4 to 10 settle the number, with the edit's digest. Among them is the answer `undone`. So does the refusal `too_large` from `dropped`.
 - `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
 
 More about step 2:
@@ -464,11 +464,12 @@ A run can be too large for its undo: at most 2,034 objects with one short field 
 | `run_ended`        | yes                       |
 | `run_missing`      | yes                       |
 | `fields_only`      | yes                       |
-| `unavailable`      | yes                       |
 | `too_large`        | yes                       |
 | `trapped`          | the core does not know it |
 
 `trapped` is for an edit that stops the core. Only the host gives it, never the core.
+
+The schema also has the reason `unavailable` with the number 10. It is reserved: nothing gives it, and no other reason may ever take its number.
 
 `too_large` comes from the journal and is about the batch. The core finds the other two sizes itself.
 
@@ -559,11 +560,11 @@ These follow from the sections above. A test can check them without the model.
 
 **A refusal that depended on a dropped entry.** `card` exists and is saved.
 
-| Step | Input                                             | Output                                                                                                       |
-| ---- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| 1    | `decide`: A5/x deletes `card`. B7/y sets `card.x` | To store: one entry, with the whole object                                                                   |
-| 2a   | `dropped` with `forget`                           | Nothing. `card` is there again. A5 and B7 are not settled                                                    |
-| 2b   | or `dropped` with `unavailable`                   | Answers: A5 refused `unavailable`, B7 refused `unavailable`. `card` is there again. Both numbers are settled |
+| Step | Input                                             | Output                                                                                                   |
+| ---- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 1    | `decide`: A5/x deletes `card`. B7/y sets `card.x` | To store: one entry, with the whole object                                                               |
+| 2a   | `dropped` with `forget`                           | Nothing. `card` is there again. A5 and B7 are not settled                                                |
+| 2b   | or `dropped` with `too_large`                     | Answers: A5 refused `too_large`, B7 refused `too_large`. `card` is there again. Both numbers are settled |
 
 **Who wrote what.** `bot 2/ann` is the agent `bot` in run 2, and ann is responsible for it. Every group is stored at once. The time of each entry is that of its input.
 
