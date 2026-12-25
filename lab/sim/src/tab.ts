@@ -12,6 +12,7 @@ import { Planted } from "./server.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
 import { authorOf, type effects, nameOf, poison, type Step } from "./story.ts";
 import { textOf } from "./texts.ts";
+import { changesOf as changesIn } from "../../work.ts";
 
 type Act = Extract<Step, { do: "edit" }>["act"];
 
@@ -436,7 +437,7 @@ export function newTab(number: number, room: Room): Tab {
           const caller = {
             tab: number,
             client,
-            author: authorOf(stage.story, number),
+            sender: authorOf(stage.story, number),
             process: me,
           };
 
@@ -560,7 +561,7 @@ export function newTab(number: number, room: Room): Tab {
           return;
         }
 
-        change(again(chosen.work.changes, id), id, now, chosen.key);
+        change(again(changesIn(chosen.work), id), id, now, chosen.key);
 
         return;
       }

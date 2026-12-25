@@ -1,7 +1,7 @@
-import type { Author } from "@sanguine.build/proto/v1";
+import type { Author, Sender } from "@sanguine.build/proto/v1";
 
-/** Who acts on the board. Each work of the planner has the same run until #44 gives out numbers. */
-export const person: Author = { id: "ann" };
-export const planner: Author = { id: "planner", agent: { run: 1, personId: person.id } };
+/** Who acts on the board. */
+export const person: Sender = { id: "ann" };
+export const planner: Sender = { id: "planner", agent: { personId: person.id } };
 
 export const isPlanner = ({ id }: Author): boolean => id === planner.id;

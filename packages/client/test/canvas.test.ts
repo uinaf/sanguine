@@ -8,6 +8,7 @@ import {
   type FieldSchema,
   type NodeId,
 } from "@sanguine.build/core/define";
+import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { bytesOf, created, deleted, entry, fieldSet, object, set } from "../../core/test/words.ts";
@@ -284,7 +285,7 @@ const keptEdit = (clientId: string, state: "open" | "sent"): Kept => ({
   edits: [
     {
       edit: {
-        ...{ clientId, number: 1, digest: new Uint8Array(32) },
+        ...{ clientId, number: 1, run: 0, digest: new Uint8Array(32) },
         changes: [set("one", "week", 2)],
       },
       state,
@@ -312,6 +313,14 @@ test("says where the work is until the server has it", async () => {
   await sees(canvas.saveState, { state: "saved", waiting: 0, why: null });
   server.cut();
   await sees(canvas.saveState, { state: "saved", waiting: 0, why: "offline" });
+});
+
+test("says that only a reload helps a page that is too old", async () => {
+  const { canvas, line } = await openPlan(newDevice(keptEdit("A", "open")));
+  const server = await line(0);
+
+  server.tell({ case: "reconnect", value: { reason: ReconnectReason.pageTooOld } });
+  await sees(canvas.saveState, { state: "on_this_device", waiting: 1, why: "page_too_old" });
 });
 
 test("says that it pauses after an edit that stopped the server", async () => {

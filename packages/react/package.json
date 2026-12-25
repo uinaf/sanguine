@@ -1,0 +1,36 @@
+{
+  "name": "@sanguine.build/react",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "files": [
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/react.ts"
+  },
+  "dependencies": {
+    "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/core": "workspace:*",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@sanguine.build/proto": "workspace:*",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "happy-dom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "@types/react": "^19.2.0",
+    "react": "^19.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
+  }
+}

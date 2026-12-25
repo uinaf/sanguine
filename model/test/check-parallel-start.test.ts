@@ -34,15 +34,17 @@ vi.mock(import("node:worker_threads"), async (importOriginal) => {
 beforeEach(() => {
   started.length = 0;
   limit.threads = Infinity;
+  vi.unstubAllEnvs();
 });
+
+const core = join(import.meta.dirname, "late-core.ts");
 
 const plan = { seed: 1, sequences: 8, steps: 40, fixed: false };
 
 test("the threads that started end when another one cannot start", async () => {
-  const fixture = join(import.meta.dirname, "fixture-core.ts");
   limit.threads = 2;
 
-  await expect(checkParallel(fixture, undefined, plan, 3)).rejects.toThrow("no more threads");
+  await expect(checkParallel(core, plan, 3)).rejects.toThrow("no more threads");
   expect(started.map(({ threadId }) => threadId)).toEqual([-1, -1]);
 });
 
@@ -52,8 +54,8 @@ const runWithLateError = async (how: "is good" | "differs", sequences: number) =
   const folder = await mkdtemp(join(tmpdir(), "sanguine-late-"));
   onTestFinished(() => rm(folder, { recursive: true }));
   const file = join(folder, "thread-2-has-ended");
-  const core = join(import.meta.dirname, "late-core.ts");
-  const run = checkParallel(core, `${how} until ${file}`, { ...plan, sequences }, 2);
+  vi.stubEnv("BREAK", `${how} until ${file}`);
+  const run = checkParallel(core, { ...plan, sequences }, 2);
 
   started[1]?.once("exit", () => {
     writeFileSync(file, "");
@@ -87,8 +89,8 @@ const runInOrder = async (first: 2 | 3) => {
     writeFileSync(join(folder, String(seed)), "");
   };
 
-  const core = join(import.meta.dirname, "late-core.ts");
-  const run = checkParallel(core, `takes turns until ${folder}`, { ...plan, sequences: 3 }, 3);
+  vi.stubEnv("BREAK", `takes turns until ${folder}`);
+  const run = checkParallel(core, { ...plan, sequences: 3 }, 3);
 
   started[1]?.once("exit", () => {
     lets(first === 2 ? 3 : 1);

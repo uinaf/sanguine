@@ -21,10 +21,10 @@ const set = part(4, part(2, join(text(1, "o"), fieldOf(2))));
 const createWith = (fields: number): Uint8Array =>
   part(4, part(1, join(text(1, "o"), text(2, "t"), times(fields, fieldOf(3)))));
 
-const proposalOf = (changes: Uint8Array, author = text(1, "ann")): Uint8Array => {
+const proposalOf = (changes: Uint8Array, sender = text(1, "ann")): Uint8Array => {
   const edit = join(text(1, "A"), Uint8Array.from([16, 1]), part(3, new Uint8Array(32)), changes);
 
-  return part(1, join(part(1, author), Uint8Array.from([16, 1]), part(3, edit)));
+  return part(1, join(part(1, sender), Uint8Array.from([16, 1]), part(3, edit)));
 };
 
 const time = (field: number, name: BadTime): Uint8Array =>
@@ -57,21 +57,38 @@ const badAuthors = {
 
 type BadAuthor = keyof typeof badAuthors;
 
+const badSenders = {
+  sender_missing: new Uint8Array(),
+  sender_empty: text(1, ""),
+  sender_agent_empty: join(text(1, "bot"), part(2, new Uint8Array())),
+  sender_person_empty: join(text(1, "bot"), part(2, text(1, ""))),
+} as const;
+
+type BadSender = keyof typeof badSenders;
+
 const namesOf = <T extends object>(record: T): ReadonlyArray<Extract<keyof T, string>> =>
   Object.keys(record).filter((name): name is Extract<keyof T, string> =>
     Object.hasOwn(record, name),
   );
 
+/** What is wrong with the time or the author of an entry. */
 export const badFrames = [...namesOf(badTimes), ...namesOf(badAuthors)];
 
 export type BadFrame = BadTime | BadAuthor;
 
-const isTime = (name: BadFrame): name is BadTime => name in badTimes;
+/** What is wrong with the time or the sender of an input. */
+export const badInputs = [...namesOf(badTimes), ...namesOf(badSenders)];
+
+export type BadInput = BadTime | BadSender;
+
+const isTime = (name: BadFrame | BadInput): name is BadTime => name in badTimes;
 
 export const isBadFrame = (name: string): name is BadFrame => badFrames.some((one) => one === name);
 
-export const inputWithFrame = (name: BadFrame): Uint8Array =>
-  isTime(name) ? decide(proposalOf(set), time(2, name)) : decide(proposalOf(set, badAuthors[name]));
+export const isBadInput = (name: string): name is BadInput => badInputs.some((one) => one === name);
+
+export const inputWithFrame = (name: BadInput): Uint8Array =>
+  isTime(name) ? decide(proposalOf(set), time(2, name)) : decide(proposalOf(set, badSenders[name]));
 
 /** The time or the first writer of an entry in its bytes. */
 export const entryWith = (entry: Uint8Array, name: BadFrame): Uint8Array => {

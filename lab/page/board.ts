@@ -6,7 +6,9 @@ import { instance, parse } from "valibot";
 
 import { type Card, cardsIn, firstWeek, lastWeek, newCards, setWeek, weeksIn } from "../cards.ts";
 import { pauseIn } from "./pause.ts";
+import { changesOf } from "../work.ts";
 import { openDrawn, type Opened } from "./silence.ts";
+import { canReload, sayProblem, versionIn } from "./versions.ts";
 
 const find = (id: string): HTMLElement =>
   parse(instance(HTMLElement), document.querySelector(`#${id}`));
@@ -27,12 +29,12 @@ const report = (problem: Error) => {
 };
 
 const isCreation = ({ work }: Item): boolean =>
-  work.changes.some(({ kind }) => kind.case === "create");
+  changesOf(work).some(({ kind }) => kind.case === "create");
 
 const isQuestion = ({ state }: Item): boolean => ["left", "unknown", "refused"].includes(state);
 
 function sayQuestion(item: Item, cards: ReadonlyArray<Card>): string {
-  const [[id, week] = []] = weeksIn(item.work.changes);
+  const [[id, week] = []] = weeksIn(changesOf(item.work));
   const title = cards.find((card) => card.id === id)?.title ?? id;
   const what = isCreation(item) ? "the new cards" : `week ${week} for "${title}"`;
 
@@ -67,7 +69,7 @@ function describe(picture: PagePicture, wasLive: boolean): string {
   }
 
   if (has("sent")) {
-    return pauseIn(picture) === "" ? "Saving" : "Not saved yet";
+    return pauseIn(picture) === "" && picture.tooOld === undefined ? "Saving" : "Not saved yet";
   }
 
   if (hasMore) {
@@ -154,7 +156,7 @@ function run({ client, isSilent }: Opened): () => void {
     const chosen = new Map(
       list
         .filter((item) => item.state === "waiting" && item.step === "keeping")
-        .flatMap(({ work }) => weeksIn(work.changes)),
+        .flatMap(({ work }) => weeksIn(changesOf(work))),
     );
 
     for (const card of cards) {
@@ -253,15 +255,15 @@ function run({ client, isSilent }: Opened): () => void {
 
     wasLive ||= isLive;
     fill.hidden = !isLive || cards.length > 0 || list.some(isCreation);
-    restart.hidden = !isStuck;
+    restart.hidden = !isStuck && !canReload(picture);
     drawCards(cards, list);
     drawPlanner(cards, isLive, openWork(picture));
     drawQuestion(list.find(isQuestion), cards);
-    status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${
-      isLive || isStuck || (connection === "hello" && !wasLive && !isSilent())
-        ? ""
-        : ". No connection"
-    }`;
+
+    const isQuiet = isLive || isStuck || (connection === "hello" && !wasLive && !isSilent());
+    const why = picture.tooOld === undefined ? ". No connection" : versionIn(picture);
+
+    status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${isQuiet ? "" : why}`;
   }
 
   fill.addEventListener("click", () => {
@@ -299,10 +301,7 @@ try {
   );
   draw();
 } catch (error) {
-  const problem =
-    Error.isError(error) && error.name === "DeviceUnavailable"
-      ? "The browser does not let this page keep your work"
-      : "This page cannot start";
+  const problem = sayProblem(Error.isError(error) ? error.name : "");
 
   report(new Error(problem, { cause: error }));
   status.textContent = problem;

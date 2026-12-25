@@ -5,7 +5,9 @@ import type { Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { pauseIn } from "./pause.ts";
+import { changesOf } from "../work.ts";
 import { openDrawn, type Opened } from "./silence.ts";
+import { canReload, sayProblem, versionIn } from "./versions.ts";
 
 const unit = 64;
 const start = { x: 80 * unit, y: 80 * unit };
@@ -46,7 +48,7 @@ const setFields = (changes: ReadonlyArray<Change>): ReadonlyArray<Field> =>
 const textOf = ({ list, objects }: PagePicture): string =>
   list
     .filter((item) => item.state === "waiting" && item.step === "keeping")
-    .map(({ work }) => textIn(setFields(work.changes)))
+    .map(({ work }) => textIn(setFields(changesOf(work))))
     .findLast((written) => written !== undefined) ??
   textIn(objects.get("card")?.fields ?? []) ??
   "";
@@ -94,12 +96,12 @@ const create: Change = {
 };
 
 const isCreation = ({ work }: Item): boolean =>
-  work.changes.some(({ kind }) => kind.case === "create");
+  changesOf(work).some(({ kind }) => kind.case === "create");
 
 const words = ({ x, y }: Place): string => `${x / unit} ${y / unit}`;
 
 function ask(item: Item, place: Place | undefined): string {
-  const target = placeIn(item.work.changes);
+  const target = placeIn(changesOf(item.work));
   const move = target === undefined ? "a change" : `a move to ${words(target)}`;
   const isElsewhere = target && place && words(target) !== words(place);
 
@@ -155,7 +157,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
   }
 
   if (has("sent")) {
-    return pauseIn(picture) === "" ? "Saving" : "Not saved yet";
+    return pauseIn(picture) === "" && picture.tooOld === undefined ? "Saving" : "Not saved yet";
   }
 
   if (isDragged) {
@@ -185,7 +187,7 @@ function withConnection(said: string, picture: PagePicture, isLoading: boolean):
     return said === loading ? text : `${text}. ${loading}`;
   }
 
-  return `${text}. No connection`;
+  return `${text}${picture.tooOld === undefined ? ". No connection" : versionIn(picture)}`;
 }
 
 function run({ client, isSilent }: Opened): () => void {
@@ -197,7 +199,7 @@ function run({ client, isSilent }: Opened): () => void {
     drag ??
     list
       .filter((item) => item.state === "waiting" && item.step === "keeping")
-      .map(({ work }) => placeIn(work.changes))
+      .map(({ work }) => placeIn(changesOf(work)))
       .findLast((place) => place !== undefined) ??
     placeOf(objects);
 
@@ -229,7 +231,7 @@ function run({ client, isSilent }: Opened): () => void {
   }
 
   function answersTo({ key, work }: Item): Array<HTMLElement> {
-    const target = placeIn(work.changes);
+    const target = placeIn(changesOf(work));
 
     return [
       newButton(target === undefined ? "Try again" : `Move it to ${words(target)}`, async () => {
@@ -282,7 +284,7 @@ function run({ client, isSilent }: Opened): () => void {
 
     answers.inert = !wasLive;
     status.textContent = withConnection(text, picture, !wasLive && !isSilent());
-    restart.hidden = !picture.isStuck;
+    restart.hidden = !picture.isStuck && !canReload(picture);
     question.hidden = asked === undefined;
     questionText.textContent = asked === undefined ? "" : ask(asked, place);
 
@@ -370,10 +372,7 @@ try {
   );
   draw();
 } catch (error) {
-  const problem =
-    Error.isError(error) && error.name === "DeviceUnavailable"
-      ? "The browser does not let this page keep your work"
-      : "This page cannot start";
+  const problem = sayProblem(Error.isError(error) ? error.name : "");
 
   console.error(error);
   status.textContent = problem;

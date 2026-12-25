@@ -3,7 +3,16 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import { type InferOutput, looseObject, optional, parse, record, string } from "valibot";
+import {
+  boolean,
+  type InferOutput,
+  looseObject,
+  object,
+  optional,
+  parse,
+  record,
+  string,
+} from "valibot";
 
 import { readBuilt, root } from "../../built.ts";
 import { CouldNotRun } from "../../exit.ts";
@@ -17,13 +26,17 @@ const Manifest = looseObject({
   exports: record(string(), string()),
   dependencies: optional(record(string(), string()), {}),
   peerDependencies: optional(record(string(), string()), {}),
+  peerDependenciesMeta: optional(record(string(), object({ optional: boolean() })), {}),
 });
 
 type Manifest = InferOutput<typeof Manifest>;
 
 type Entry = string | { types: string; default: string };
 
-type Described = Pick<Manifest, "name" | "version" | "dependencies" | "peerDependencies"> & {
+type Described = Pick<
+  Manifest,
+  "name" | "version" | "dependencies" | "peerDependencies" | "peerDependenciesMeta"
+> & {
   license: string;
   type: "module";
   repository: { type: "git"; url: string; directory: string };
@@ -84,7 +97,7 @@ function entryOf(path: string): Entry {
 }
 
 function describe(folder: string, manifest: Manifest): Described {
-  const { name, version, dependencies, peerDependencies, exports } = manifest;
+  const { name, version, dependencies, peerDependencies, peerDependenciesMeta, exports } = manifest;
 
   return {
     ...{ name, version, license: "MIT", type: "module" },
@@ -99,6 +112,7 @@ function describe(folder: string, manifest: Manifest): Described {
     ),
     dependencies,
     peerDependencies,
+    peerDependenciesMeta,
   };
 }
 

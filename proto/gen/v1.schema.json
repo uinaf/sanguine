@@ -151,7 +151,7 @@
       "additionalProperties": false
     },
     "Author": {
-      "description": "Who acted. The server sets it. A client only repeats what its welcome says, for its own guess. Two are the same only if every part is equal.",
+      "description": "Who acted. The core makes it from the sender and the run of an edit. Two are the same only if every part is equal.",
       "type": "object",
       "properties": {
         "id": {
@@ -183,7 +183,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991,
-          "description": "The host never uses one twice on a canvas. The core does not check that."
+          "description": "The position of the entry that started it."
         },
         "personId": {
           "type": "string",
@@ -200,6 +200,53 @@
       },
       "required": [
         "run",
+        "personId"
+      ],
+      "additionalProperties": false
+    },
+    "Sender": {
+      "description": "Who is connected. The server sets it. The run of an agent is not here, because an edit names it.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "agent": {
+          "$ref": "#/$defs/SenderAgent",
+          "description": "Absent for a person who works by hand."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "SenderAgent": {
+      "type": "object",
+      "properties": {
+        "personId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The person who is responsible for the agent. 1 to 64 bytes in UTF-8."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
         "personId"
       ],
       "additionalProperties": false
@@ -460,8 +507,177 @@
       ],
       "additionalProperties": false
     },
+    "StartRun": {
+      "description": "It begins a piece of work of an agent. The position of its entry is the number of the run.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "People choose by it which run to undo. 1 to 128 bytes in UTF-8."
+        },
+        "plannedObjects": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "How many objects the agent plans to change. 0 when it does not know."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "name",
+        "plannedObjects"
+      ],
+      "additionalProperties": false
+    },
+    "EndRun": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "const": 1,
+              "title": "finished"
+            },
+            {
+              "const": 2,
+              "title": "stopped"
+            },
+            {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "run",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "UndoRun": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "additionalProperties": false
+    },
+    "RunRequest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "startRun"
+                },
+                "value": {
+                  "$ref": "#/$defs/StartRun"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "endRun"
+                },
+                "value": {
+                  "$ref": "#/$defs/EndRun"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "undoRun"
+                },
+                "value": {
+                  "$ref": "#/$defs/UndoRun"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ],
+          "description": "No case means a request that this peer does not know. The edit is refused with unknown_kind."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
     "Edit": {
-      "description": "Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. At most 1048576 bytes in the binary form. At most 4075 items in all its lists together.",
+      "description": "It has changes, or one request about a run, and never both. Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. At most 1048576 bytes in the binary form. At most 4075 items in all its lists together.",
       "type": "object",
       "properties": {
         "clientId": {
@@ -489,6 +705,16 @@
           },
           "maxItems": 4060
         },
+        "run": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The run in which the sender acts. 0 for a person, and for a start."
+        },
+        "request": {
+          "$ref": "#/$defs/RunRequest",
+          "description": "Absent in an edit with changes."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -500,7 +726,8 @@
         "clientId",
         "number",
         "digest",
-        "changes"
+        "changes",
+        "run"
       ],
       "additionalProperties": false
     },
@@ -515,6 +742,16 @@
           },
           "maxItems": 4060
         },
+        "run": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "2 to 4 are for the history id, the position and the random bytes of the edit. The run in which the sender acts. 0 for a person, and for a start."
+        },
+        "request": {
+          "$ref": "#/$defs/RunRequest",
+          "description": "Absent in an edit with changes."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -523,7 +760,8 @@
         }
       },
       "required": [
-        "changes"
+        "changes",
+        "run"
       ],
       "additionalProperties": false
     },
@@ -663,14 +901,14 @@
       "additionalProperties": false
     },
     "Entry": {
-      "description": "One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. At most 4194304 bytes in the binary form. At most 8121 items in all its lists together.",
+      "description": "One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. At most 4194304 bytes in the binary form. At most 8122 items in all its lists together.",
       "type": "object",
       "properties": {
         "format": {
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 2."
+          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 3."
         },
         "writers": {
           "type": "array",
@@ -678,7 +916,7 @@
             "$ref": "#/$defs/Author"
           },
           "maxItems": 4061,
-          "description": "Everybody whom this entry names, each once, in the order of the first use. In an edit, the first one made it."
+          "description": "Everybody whom this entry names, each once, in the order of the first use. The first one made it."
         },
         "savedAt": {
           "type": "integer",
@@ -696,6 +934,54 @@
                 },
                 "value": {
                   "$ref": "#/$defs/SavedEdit"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "runStarted"
+                },
+                "value": {
+                  "$ref": "#/$defs/RunStarted"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "runEnded"
+                },
+                "value": {
+                  "$ref": "#/$defs/RunEnded"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "undo"
+                },
+                "value": {
+                  "$ref": "#/$defs/Undo"
                 }
               },
               "required": [
@@ -736,6 +1022,7 @@
       "additionalProperties": false
     },
     "SavedEdit": {
+      "description": "In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39).",
       "type": "object",
       "properties": {
         "clientId": {
@@ -774,6 +1061,285 @@
         "number",
         "digest",
         "changes"
+      ],
+      "additionalProperties": false
+    },
+    "RunStarted": {
+      "description": "Its position is the number of the run, also in its first writer.",
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
+          "description": "32 bytes."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "1 to 128 bytes in UTF-8."
+        },
+        "plannedObjects": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "clientId",
+        "number",
+        "digest",
+        "name",
+        "plannedObjects"
+      ],
+      "additionalProperties": false
+    },
+    "RunEnded": {
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
+          "description": "32 bytes."
+        },
+        "run": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "const": 1,
+              "title": "finished"
+            },
+            {
+              "const": 2,
+              "title": "stopped"
+            },
+            {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "clientId",
+        "number",
+        "digest",
+        "run",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "FieldBack": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "value": {
+          "$ref": "#/$defs/Value",
+          "description": "Absent when the field was not there before the run. Then it goes away."
+        },
+        "writer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "0 without an earlier value."
+        },
+        "replaced": {
+          "$ref": "#/$defs/Value",
+          "description": "Its writer was the run."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "name",
+        "writer",
+        "replaced"
+      ],
+      "additionalProperties": false
+    },
+    "Kept": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Empty for the whole object. At most 64 bytes in UTF-8."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "const": 1,
+              "title": "changed",
+              "description": "Somebody else wrote the field after the run."
+            },
+            {
+              "const": 2,
+              "title": "deleted",
+              "description": "Somebody else deleted the object."
+            },
+            {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "writer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Who wrote what stays. 0 for a deleted object."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "field",
+        "reason",
+        "writer"
+      ],
+      "additionalProperties": false
+    },
+    "UndoneObject": {
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "back": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldBack"
+          },
+          "maxItems": 1015
+        },
+        "keptParts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Kept"
+          },
+          "maxItems": 1015
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "back",
+        "keptParts"
+      ],
+      "additionalProperties": false
+    },
+    "Undo": {
+      "description": "It puts back the fields of one run and ends the run.",
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
+          "description": "32 bytes."
+        },
+        "run": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoneObject"
+          },
+          "maxItems": 4053,
+          "description": "Every object of which the run wrote a field, sorted by the bytes of the ids."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "clientId",
+        "number",
+        "digest",
+        "run",
+        "objects"
       ],
       "additionalProperties": false
     },
@@ -898,7 +1464,8 @@
             },
             {
               "const": 10,
-              "title": "unavailable"
+              "title": "unavailable",
+              "description": "Reserved. No server sends it any more, and no other reason may ever take this number."
             },
             {
               "const": 11,
@@ -915,8 +1482,23 @@
               "description": "A change or value of a kind that the server does not know."
             },
             {
+              "const": 14,
+              "title": "runEnded",
+              "description": "No open run of this sender has the number that the edit names, or no open run at all for an end."
+            },
+            {
+              "const": 15,
+              "title": "runMissing",
+              "description": "The log has no run with the number that an undo names."
+            },
+            {
+              "const": 16,
+              "title": "fieldsOnly",
+              "description": "The run created or deleted an object, and this version puts back only fields."
+            },
+            {
               "type": "integer",
-              "minimum": 14,
+              "minimum": 17,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -931,6 +1513,27 @@
       },
       "required": [
         "reason"
+      ],
+      "additionalProperties": false
+    },
+    "Undone": {
+      "description": "The run was undone before, by the entry at this position.",
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "position"
       ],
       "additionalProperties": false
     },
@@ -1002,6 +1605,22 @@
               "type": "object",
               "properties": {
                 "case": {
+                  "const": "undone"
+                },
+                "value": {
+                  "$ref": "#/$defs/Undone"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
                   "const": "unknown"
                 }
               },
@@ -1034,7 +1653,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "The protocol that the client speaks. This file is 2."
+          "description": "The protocol that the client speaks. This file is 3."
         },
         "clientId": {
           "type": "string",
@@ -1220,7 +1839,7 @@
       "type": "object",
       "properties": {
         "you": {
-          "$ref": "#/$defs/Author"
+          "$ref": "#/$defs/Sender"
         },
         "clientId": {
           "type": "string",
@@ -1258,8 +1877,8 @@
     "PeerDrag": {
       "type": "object",
       "properties": {
-        "author": {
-          "$ref": "#/$defs/Author"
+        "sender": {
+          "$ref": "#/$defs/Sender"
         },
         "clientId": {
           "type": "string",
@@ -1278,7 +1897,7 @@
         }
       },
       "required": [
-        "author",
+        "sender",
         "clientId",
         "drag"
       ],
@@ -1298,8 +1917,18 @@
               "title": "tooSlow"
             },
             {
+              "const": 3,
+              "title": "pageTooOld",
+              "description": "The page speaks an older protocol than the server. Only a newer page gets in."
+            },
+            {
+              "const": 4,
+              "title": "serverTooOld",
+              "description": "The server speaks an older protocol than the page."
+            },
+            {
               "type": "integer",
-              "minimum": 3,
+              "minimum": 5,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }

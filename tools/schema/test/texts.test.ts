@@ -18,6 +18,7 @@ const editOf = (texts: ReadonlyArray<string>): EditContent => ({
       value: { objectId: "o", field: { name: "n", value: { kind: { case: "text", value } } } },
     },
   })),
+  run: 0,
 });
 
 const inOther = (texts: ReadonlyArray<string>): Buffer => {
@@ -124,6 +125,7 @@ const bytesOf = (sets: ReadonlyArray<SetText>): Buffer => {
 
 const written = (sets: ReadonlyArray<SetText>) =>
   encodeEditContent({
+    run: 0,
     changes: sets.map(({ objectId, name, text }) => ({
       kind: {
         case: "setField",

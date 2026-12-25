@@ -20,6 +20,7 @@ import {
   type Value,
 } from "../../../proto/gen/v1.ts";
 import type { Blood } from "./blood.ts";
+import { largestUndo } from "./entries.ts";
 import { edits, heaviest, inputOf, smallEdits, times } from "./shapes.ts";
 
 export const MEBIBYTE = 1_048_576;
@@ -27,8 +28,8 @@ export const MEBIBYTE = 1_048_576;
 const EMPTY = 2 * MEBIBYTE;
 
 /** What the comments in the schema promise, in bytes for each item and in MiB for the whole. */
-export const PER_ITEM = { edit: 1024, coreInput: 1280, entry: 1536 };
-export const PEAK = { clientMessage: 8, coreInput: 221, entry: 32, load: 131 };
+export const PER_ITEM = { edit: 1024, coreInput: 1792, entry: 1536 };
+export const PEAK = { clientMessage: 8, coreInput: 269, entry: 32, load: 135 };
 
 const rule = (bytes: number, items: number, perItem: number): number => 3 * bytes + perItem * items;
 
@@ -131,7 +132,7 @@ const entryOf = (
   changes: ReadonlyArray<StoredChange>,
   writers: ReadonlyArray<Author> = [{ id: "a" }],
 ): Entry => ({
-  format: 2,
+  format: 3,
   writers,
   savedAt: 1,
   kind: { case: "edit", value: { clientId: "c", number: 1, digest: new Uint8Array(32), changes } },
@@ -165,6 +166,7 @@ const entries: ReadonlyArray<readonly [string, Entry]> = [
     "4,061 writers and 4,060 small changes",
     entryOf(times(4060, replace("o", 1)), times(4061, agent)),
   ],
+  ["an undo with the most items", largestUndo()],
   ["1,025 changes with newer fields everywhere", entryOf(times(1025, replace("o", 1, newer)))],
   ["2,049 changes with newer fields everywhere", entryOf(times(2049, replace("o", 25, newer)))],
   ["4 MiB of newer fields", { ...entryOf([]), unknown: new Uint8Array(4_194_000).fill(120) }],

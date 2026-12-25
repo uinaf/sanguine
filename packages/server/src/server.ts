@@ -87,7 +87,7 @@ function nameCanvases(canvases: ReadonlyArray<AnyCanvas>): ReadonlyMap<string, s
 
 function seat(rooms: Rooms, canvas: string, { name }: Person, connection: WebSocket): void {
   const { receive, leave } = rooms.join(canvas, {
-    author: { id: name },
+    sender: { id: name },
     send: (message) => {
       connection.send(message);
     },
@@ -194,10 +194,10 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   const runs = parts.use(
     openRuns({
       ...{ agents, canvases: options.canvases, note: options.note },
-      openTab: (canvas, author) =>
+      openTab: (canvas, sender) =>
         openInnerTab({
           ...{ clock, openCore: () => openCore(module) },
-          join: (peer) => rooms.join(canvas, { ...peer, author }),
+          join: (peer) => rooms.join(canvas, { ...peer, sender }),
           report: (error) => {
             options.report({ canvas, error });
           },

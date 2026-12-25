@@ -13,12 +13,6 @@ export default defineConfig({
         cache: false,
         dependsOn: ["@sanguine.build/blood#build"],
       },
-      breaks: {
-        command: "node lab/sim/main.ts --breaks",
-        cwd: "../..",
-        cache: false,
-        dependsOn: ["@sanguine.build/blood#build"],
-      },
     },
   },
 });
