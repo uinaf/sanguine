@@ -6,7 +6,7 @@ import { atTop } from "./placing.ts";
 import { badFrames, entryWith, isBadFrame, isWriter0, withWriter0, writers0 } from "./raw.ts";
 import type { BadFrame, Writer0 } from "./raw.ts";
 import { nothing, valueOf } from "./values.ts";
-import { renumber } from "./writers.ts";
+import { renumber, usesOf } from "./writers.ts";
 
 /** Field 100 of the schema's messages, which no version has. */
 export const strangeField = new Uint8Array([0xa0, 0x06, 0x01]);
@@ -142,20 +142,6 @@ const withChanges = (
     writers: [...places.keys()].flatMap((writer) => writers[writer - 1] ?? []),
     kind: { case: "edit", value },
   };
-};
-
-const usesOf = (changes: ReadonlyArray<StoredChange>): ReadonlyArray<number> => {
-  const uses: Array<number> = [];
-
-  for (const change of changes) {
-    renumber(change, (writer) => {
-      uses.push(writer);
-
-      return writer;
-    });
-  }
-
-  return uses;
 };
 
 const twice = (entry: Entry, writer: number | undefined): Entry => {

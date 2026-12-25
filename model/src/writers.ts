@@ -99,3 +99,18 @@ export const renumber = (change: StoredChange, to: (writer: number) => number): 
 
   return change;
 };
+
+/** The numbers of these changes in the order of their use. */
+export const usesOf = (changes: ReadonlyArray<StoredChange>): ReadonlyArray<number> => {
+  const uses: Array<number> = [];
+
+  for (const change of changes) {
+    renumber(change, (writer) => {
+      uses.push(writer);
+
+      return writer;
+    });
+  }
+
+  return uses;
+};

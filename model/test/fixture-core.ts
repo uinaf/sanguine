@@ -1036,6 +1036,12 @@ class FixtureCore implements Core {
     put(tree, objectId, next);
     this.#tree.left(object);
 
+    const small = this.#smallMove(objectId, object, next, placeWriter, pointWriter);
+
+    if (small) {
+      return small;
+    }
+
     const written =
       this.#wrong === "move_writes_the_children" ? childrenOf(tree.objects, objectId) : [];
 
@@ -1061,6 +1067,41 @@ class FixtureCore implements Core {
         },
       },
     };
+  }
+
+  #smallMove(
+    objectId: string,
+    { place, point }: Held,
+    next: Held,
+    placeWriter: number,
+    pointWriter: number,
+  ): StoredChange | null {
+    const { order } = next.place;
+    const isSamePoint = point.x === next.point.x && point.y === next.point.y;
+    const isSameOrder = Buffer.compare(place.order, order) === 0;
+
+    if (place.parentId !== next.place.parentId) {
+      return null;
+    }
+
+    if (this.#wrong === "move_inside_is_an_order" && isSamePoint && !isSameOrder) {
+      const value = { objectId, order, replaced: place.order, replacedWriter: placeWriter };
+
+      return { kind: { case: "orderSet", value } };
+    }
+
+    if (this.#wrong === "move_inside_is_a_point" && !isSamePoint && isSameOrder) {
+      const value = {
+        objectId,
+        point: next.point,
+        replaced: point,
+        replacedWriter: pointWriter,
+      };
+
+      return { kind: { case: "pointSet", value } };
+    }
+
+    return null;
   }
 
   #drag(
@@ -1654,20 +1695,28 @@ const writers0: ReadonlyArray<readonly [path: ReadonlyArray<number>, field: numb
   [[3, 1], 7],
 ];
 
-const withoutWriter0 = (entry: Uint8Array): Uint8Array =>
-  write(
-    writers0.reduce(
-      (nodes, [path, field]) =>
-        changeAt(nodes, [4, 4, ...path], (inner) =>
-          inner.map((node) =>
-            node.number === field && node.tag === "amount" && node.amount === 0n
-              ? { ...node, amount: 1n }
-              : node,
-          ),
+/** Says 1 for each writer of a place or a point that is 0. An entry that ends too early stays. */
+const withoutWriter0 = (entry: Uint8Array): Uint8Array => {
+  const nodes = parse(entry, "Entry");
+
+  if (Buffer.compare(write(nodes), entry) !== 0) {
+    return entry;
+  }
+
+  const right = writers0.reduce(
+    (all, [path, field]) =>
+      changeAt(all, [4, 4, ...path], (inner) =>
+        inner.map((node) =>
+          node.number === field && node.tag === "amount" && node.amount === 0n
+            ? { ...node, amount: 1n }
+            : node,
         ),
-      parse(entry, "Entry"),
-    ),
+      ),
+    nodes,
   );
+
+  return write(right);
+};
 
 const copyOf = ({ head, time, objects, deleted, inside, clients }: Sheet): Sheet => ({
   head,

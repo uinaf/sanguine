@@ -305,7 +305,7 @@ So the order is: the object itself, then what the person saw, then the new place
 
 - **Create** makes the object with exactly this place, this point and these fields. The writer of each is the author of the edit. A field that is given as nothing is stored as nothing.
 - **Set point** writes the point and its writer. **Set order** writes the order key, keeps the parent, and writes the writer of the place. Neither touches the other property.
-- **Move** writes place and point in one change, because a point means nothing without its parent. What lies inside the object goes with it, and nothing about it changes.
+- **Move** writes place and point in one change, because a point means nothing without its parent. What lies inside the object goes with it, and nothing about it changes. A move into the parent where the object already lies is allowed. It is stored as moved, also when only the order key or only the point is new, and never as an order set or a point set.
 - **Set** writes the value and makes the author of the edit the writer. The last change wins.
 - **Delete** removes one object, never what lies inside it, and adds its id to the deleted ids. The id never comes back, whatever its type was. This also holds inside one edit: create, delete and create again is refused. Nor can the id be a parent. Only an undo will bring back a deleted object, with a kind of entry of its own (#46). No edit can.
 - **The same again.** Writing the value, the place, the order key or the point that is already there is a normal change: it is saved, and the writer changes.

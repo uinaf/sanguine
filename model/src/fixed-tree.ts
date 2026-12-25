@@ -94,6 +94,7 @@ const toDamage = (number: number): ReadonlyArray<Proposal> => {
     edit(
       dan,
       ...[drag(d, g, 2), reorder(d, g, "60"), make(id("n"), g), move(q, "", g, at(1, 1))],
+      ...[drag(d, g, 3), reorder(d, g, "50"), move(q, g, g), remove(id("n"), g)],
       ...[remove(c, p), remove(p, g)],
     ),
   ];
@@ -197,6 +198,14 @@ export const treeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     [eve, move("s", "", "", { hex: "60", ...at(9, 8) })],
     [fay, set("s")],
     [bot, move("p", null, "s"), set("a")],
+  ),
+  "tree: a move inside the same parent": saved(
+    small,
+    [ben, move("p", "q", "q", { hex: "70" })],
+    [cat, move("p", "q", "q", { hex: "70", ...at(5, 6) })],
+    [dan, move("p", null, "q", { hex: "70", ...at(5, 6) })],
+    [eve, move("s", "", "", { hex: "70" }), move("s", "", "", { hex: "70", ...at(1) })],
+    [fay, drag("p", "q", 1), reorder("p", "q", "71"), drag("s", "", 2)],
   ),
   "tree: a drag and a new order leave each other alone": saved(
     small,

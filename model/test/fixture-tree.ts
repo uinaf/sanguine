@@ -56,6 +56,8 @@ export const wrongTrees = {
   place_not_in_size: "leaves the place out of the size of an object",
   key_in_size: "counts the order key and the parent in the size of an object",
   point_stays: "keeps the old point when an object moves in its parent",
+  move_inside_is_an_order: "stores a move as an order when only the order key is new",
+  move_inside_is_a_point: "stores a move as a point when only the point is new",
   move_as_small_as_an_order: "counts 512 for a move",
   order_as_small_as_a_point: "counts 256 for a new order",
   ancestors_not_in_size: "leaves the ancestors out of the size of an entry",
@@ -486,8 +488,39 @@ export const keyOf = (wrong: string | undefined, order: Uint8Array): Uint8Array 
 export const childrenOf = (objects: HeldObjects, id: string): ReadonlyArray<string> =>
   [...objects].flatMap(([child, { place }]) => (place.parentId === id ? [child] : []));
 
+const withoutWriters = ({ kind }: StoredChange): StoredChange | null => {
+  if (kind.case === "pointSet") {
+    return { kind: { ...kind, value: { ...kind.value, replacedWriter: 1 } } };
+  }
+
+  if (kind.case === "orderSet") {
+    return { kind: { ...kind, value: { ...kind.value, replacedWriter: 1 } } };
+  }
+
+  if (kind.case === "moved") {
+    const { value } = kind;
+
+    return {
+      kind: { ...kind, value: { ...value, replacedPlaceWriter: 1, replacedPointWriter: 1 } },
+    };
+  }
+
+  if (kind.case === "deleted") {
+    const { value } = kind;
+    const object = { ...value.object, placeWriter: 1, pointWriter: 1 };
+
+    return { kind: { ...kind, value: { ...value, object } } };
+  }
+
+  return null;
+};
+
 /** What a wrong core does not compare is taken away on both sides. */
 export const compared = (wrong: string | undefined, change: StoredChange): StoredChange => {
+  if (wrong === "load_allows_no_place_writer") {
+    return withoutWriters(change) ?? change;
+  }
+
   const { kind } = change;
   const zero: Point = { x: 0, y: 0 };
   const nowhere: Place = { parentId: "", order: Uint8Array.of(0) };

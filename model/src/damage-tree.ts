@@ -1,5 +1,6 @@
 import type { Ancestor, CanvasObject, StoredChange } from "./messages.ts";
 import { zero } from "./placing.ts";
+import { renumber, usesOf } from "./writers.ts";
 
 /** What is only wrong about a place, a point, their writers or the tree. */
 export const treeDamages = [
@@ -27,6 +28,12 @@ export const treeDamages = [
   "moved_into_itself",
   "moved_into_the_one_before",
   "child_left",
+  "replaced_point_writer_listed",
+  "replaced_order_writer_listed",
+  "moved_place_writer_listed",
+  "moved_point_writer_listed",
+  "deleted_place_writer_listed",
+  "deleted_point_writer_listed",
 ] as const;
 
 export type TreeDamage = (typeof treeDamages)[number];
@@ -44,6 +51,10 @@ export const damageTree = (
     return withoutChild(changes);
   }
 
+  if (isListed(damaged)) {
+    return other > 2 ? withListed(changes, listed[damaged]) : null;
+  }
+
   for (let at = changes.length - 1; at >= 0; at -= 1) {
     const change = changes[at];
     const next = change && damageOne(change, damaged, other, changes[at - 1]);
@@ -54,6 +65,44 @@ export const damageTree = (
   }
 
   return null;
+};
+
+const listed = {
+  replaced_point_writer_listed: ["pointSet", 1],
+  replaced_order_writer_listed: ["orderSet", 1],
+  moved_place_writer_listed: ["moved", 2],
+  moved_point_writer_listed: ["moved", 1],
+  deleted_place_writer_listed: ["deleted", 2],
+  deleted_point_writer_listed: ["deleted", 1],
+} as const;
+
+const isListed = (damaged: TreeDamage): damaged is keyof typeof listed => damaged in listed;
+
+const withListed = (
+  changes: ReadonlyArray<StoredChange>,
+  [wanted, fromLast]: (typeof listed)[keyof typeof listed],
+): ReadonlyArray<StoredChange> | null => {
+  const placeOf = (change: StoredChange): number => usesOf([change]).length - fromLast;
+
+  const at = changes.findLastIndex(
+    (change) => change.kind.case === wanted && usesOf([change])[placeOf(change)] === 1,
+  );
+
+  const change = changes[at];
+
+  if (!change) {
+    return null;
+  }
+
+  let left = placeOf(change);
+
+  const next = renumber(change, (writer) => {
+    left -= 1;
+
+    return left === -1 ? 2 : writer;
+  });
+
+  return changes.with(at, next);
 };
 
 const idOf = ({ kind }: StoredChange): string | null => {
@@ -78,7 +127,7 @@ const withoutChild = (changes: ReadonlyArray<StoredChange>): ReadonlyArray<Store
 
 const damageOne = (
   change: StoredChange,
-  damaged: Exclude<TreeDamage, "child_left">,
+  damaged: Exclude<TreeDamage, "child_left" | keyof typeof listed>,
   other: number,
   before: StoredChange | undefined,
 ): StoredChange | null => {
