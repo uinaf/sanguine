@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 43b2035..c2c2c30 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -225,7 +225,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -226,7 +226,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    }
  
    async function keep(closed?: ClosedRecord): Promise<void> {
