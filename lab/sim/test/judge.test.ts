@@ -4,6 +4,7 @@ import type { Item, Kept, Problem, WrittenObject } from "@sanguine.build/client"
 import type { PagePicture } from "@sanguine.build/client/page";
 import {
   type AnswerOutcome,
+  type Author,
   type Change,
   encodeClientMessage,
   encodeEditContent,
@@ -19,6 +20,7 @@ import { expect, test } from "vite-plus/test";
 
 import { newJudge } from "../src/judge.ts";
 import { newRun } from "../src/stage.ts";
+import { authorOf } from "../src/story.ts";
 import { changesOf } from "../src/tab.ts";
 import type { What } from "../src/verdict.ts";
 
@@ -30,8 +32,7 @@ type State = Item extends infer Each
 
 type Act = Parameters<typeof changesOf>[0];
 
-const Ann = { id: "Ann" };
-const Bo = { id: "Bo" };
+const [Ann, Bo] = [authorOf({}, 1), authorOf({}, 2)];
 const claim = { history: "history", fence: 1, head: 0 };
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
@@ -60,18 +61,18 @@ const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
 
 function storedAs(
   changes: ReadonlyArray<Change>,
-  writer: typeof Ann,
+  writer: Author,
   before: WrittenObject | undefined,
-): { changes: Array<StoredChange>; writers: Array<typeof Ann> } {
+): { changes: Array<StoredChange>; writers: Array<Author> } {
   const writers = [writer];
   let fields = before?.fields ?? [];
 
-  const placeOf = ({ id }: typeof Ann): number => {
-    if (writers.every((each) => each.id !== id)) {
-      writers.push({ id });
+  const placeOf = (one: Author): number => {
+    if (writers.every((each) => each.id !== one.id)) {
+      writers.push(one);
     }
 
-    return writers.findIndex((each) => each.id === id) + 1;
+    return writers.findIndex((each) => each.id === one.id) + 1;
   };
 
   const stored = changes.map(({ kind }): StoredChange => {
@@ -113,7 +114,7 @@ function storedAs(
   return { changes: stored, writers };
 }
 
-type Other = Partial<SavedEdit> & { author?: typeof Ann; before?: WrittenObject; savedAt?: number };
+type Other = Partial<SavedEdit> & { author?: Author; before?: WrittenObject; savedAt?: number };
 
 function entryOf(
   number: number,

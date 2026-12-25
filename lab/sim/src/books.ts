@@ -10,6 +10,7 @@ import {
   marksOf,
   readStored,
   say,
+  sayAuthor,
   sayEntry,
   type Stored,
 } from "./canvas.ts";
@@ -186,7 +187,7 @@ export function openBooks(
         ...{
           id,
           tab,
-          author: authorOf(story, tab),
+          author: sayAuthor(authorOf(story, tab)),
           changes: own,
           digest: digestOf(own),
           state: "asking",

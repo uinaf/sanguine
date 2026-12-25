@@ -25,8 +25,14 @@ export function readStored(bytes: Uint8Array): Stored | undefined {
 
   const { writers, savedAt, kind } = entry.value;
 
-  return { ...kind.value, author: writers[0]?.id ?? "nobody", writers, savedAt };
+  return { ...kind.value, author: sayWriter(writers[0]), writers, savedAt };
 }
+
+export const sayAuthor = ({ id, agent }: Author): string =>
+  agent === undefined ? id : `${id} in run ${agent.run} for ${agent.personId}`;
+
+const sayWriter = (writer: Author | undefined): string =>
+  writer === undefined ? "nobody" : sayAuthor(writer);
 
 type Field = { readonly value: string; readonly writer: string };
 
@@ -74,7 +80,10 @@ export const sayCanvas = ({ cards }: Canvas): string =>
 const cardOf = ({ type, fields }: Omit<WrittenObject, "id">): Card => ({
   type,
   fields: new Map(
-    fields.map(({ name, value, writer }) => [name, { value: plain(value), writer: writer.id }]),
+    fields.map(({ name, value, writer }) => [
+      name,
+      { value: plain(value), writer: sayAuthor(writer) },
+    ]),
   ),
 });
 
@@ -131,7 +140,7 @@ export const sayEntry = ({ changes, writers }: Stored): string =>
       if (kind.case === "fieldSet") {
         const { replaced, replacedWriter } = kind.value;
 
-        return `${sayChange(change)}, before: ${replacedWriter === 0 ? "nothing" : `${plain(replaced)} by ${writers[replacedWriter - 1]?.id}`}`;
+        return `${sayChange(change)}, before: ${replacedWriter === 0 ? "nothing" : `${plain(replaced)} by ${sayWriter(writers[replacedWriter - 1])}`}`;
       }
 
       if (kind.case === "deleted") {
