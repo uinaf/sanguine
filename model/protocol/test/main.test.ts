@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { globSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
@@ -18,4 +19,12 @@ test.for([
   expect(status).toBe(code);
   expect(stdout).toContain(out);
   expect(stderr).toContain(err);
+});
+
+test("the program runs the cases of every folder", () => {
+  const { stdout } = spawnSync(process.execPath, [main, "--wide", "--list"], { encoding: "utf8" });
+  const listed = new Set(stdout.split("\n").flatMap((line) => line.split(": ").slice(0, -1)));
+  const folders = globSync("*/stories.ts", { cwd: dirname(main) }).map((path) => dirname(path));
+
+  expect([...listed].toSorted()).toEqual(folders.toSorted());
 });
