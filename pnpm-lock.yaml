@@ -345,9 +345,6 @@ importers:
 
   lab/panel:
     dependencies:
-      '@sanguine.build/client':
-        specifier: workspace:*
-        version: link:../../packages/client
       '@sanguine.build/proto':
         specifier: workspace:*
         version: link:../../proto

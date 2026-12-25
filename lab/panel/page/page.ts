@@ -1,20 +1,16 @@
 import { type GenericSchema, type InferOutput, instance, parse } from "valibot";
 
-import { Commands, Film, type Frame, Problem, Replayed, Sight } from "../src/schemas.ts";
+import { Commands, Problem, Sight } from "../src/schemas.ts";
 
 const pollMs = 400;
 
-const find = <T extends HTMLElement>(id: string, type: new () => T): T =>
-  parse(instance(type), document.querySelector(`#${id}`));
+const find = (id: string): HTMLElement =>
+  parse(instance(HTMLElement), document.querySelector(`#${id}`));
 
-const facts = find("facts", HTMLElement);
-const alarm = find("alarm", HTMLElement);
-const problem = find("problem", HTMLElement);
-const list = find("commands", HTMLElement);
-const token = find("token", HTMLInputElement);
-const moment = find("moment", HTMLInputElement);
-const speed = find("speed", HTMLSelectElement);
-const play = find("play", HTMLButtonElement);
+const facts = find("facts");
+const alarm = find("alarm");
+const problem = find("problem");
+const list = find("commands");
 
 function make(tag: string, text: string, ...inside: ReadonlyArray<Node>): HTMLElement {
   const made = document.createElement(tag);
@@ -104,135 +100,20 @@ function showSight(sight: Sight): void {
   );
 }
 
-let film: Film | undefined;
-let filmId: string | null = null;
-let at = 0;
-let timer: ReturnType<typeof setTimeout> | undefined;
-
-const connections: Record<Frame["people"][number]["connection"], string> = {
-  offline: "No connection",
-  hello: "Connecting",
-  live: "Live",
-  stuck: "This page cannot show the canvas any more",
-  closed: "The page is closed",
-};
-
-function showFrame(): void {
-  const frame = film?.frames[at];
-
-  if (film === undefined || frame === undefined) {
-    return;
-  }
-
-  moment.value = String(at);
-  setText(
-    find("clock", HTMLElement),
-    `${(frame.at / 1000).toFixed(3)} s, moment ${at + 1} of ${film.frames.length}. Entries in the log: ${frame.stored}`,
-  );
-  find("people", HTMLElement).replaceChildren(
-    ...frame.people.map(({ name, connection, cards, edits }) => {
-      const person = make("section", "", make("h3", name), make("div", connections[connection]));
-
-      person.className = "person";
-      person.append(
-        make(
-          "ul",
-          "",
-          ...cards.map(({ id, fields }) => make("li", `${id} (${fields.join(", ")})`)),
-          ...edits.map((edit) => make("li", edit)),
-        ),
-      );
-
-      return person;
-    }),
-  );
-
-  const told = film.frames.slice(0, at + 1).reduce((sum, { happened }) => sum + happened.length, 0);
-
-  for (const [index, line] of [...find("story", HTMLElement).children].entries()) {
-    if (index === told - 1) {
-      line.setAttribute("aria-current", "step");
-    } else {
-      line.removeAttribute("aria-current");
-    }
-  }
-}
-
-function pause(): void {
-  clearTimeout(timer);
-  timer = undefined;
-  setText(play, "Play");
-}
-
-function goTo(next: number): void {
-  at = Math.max(0, Math.min(next, (film?.frames.length ?? 1) - 1));
-  showFrame();
-}
-
-function goOn(): void {
-  const now = film?.frames[at];
-  const next = film?.frames[at + 1];
-
-  if (now === undefined || next === undefined) {
-    pause();
-
-    return;
-  }
-
-  timer = setTimeout(
-    () => {
-      goTo(at + 1);
-      goOn();
-    },
-    (next.at - now.at) / Number(speed.value),
-  );
-}
-
-function showFilm(next: Film): void {
-  const { title, reasons } = next.verdict;
-
-  film = next;
-  pause();
-  token.value = next.token;
-  moment.max = String(next.frames.length - 1);
-  setText(find("verdict", HTMLElement), title);
-  fill(
-    find("reason", HTMLElement),
-    reasons.flatMap(({ expected, seen }) => [
-      ...(expected === undefined ? [] : [["Expected", expected] as const]),
-      ["Seen", seen] as const,
-    ]),
-  );
-  find("story", HTMLElement).replaceChildren(
-    ...next.frames.flatMap(({ at: when, happened }) =>
-      happened.map((line) => make("li", `${(when / 1000).toFixed(3)} s: ${line}`)),
-    ),
-  );
-  find("film", HTMLElement).hidden = false;
-  goTo(0);
-}
-
 async function look(): Promise<void> {
   try {
-    const sight = await ask(Sight, "sight");
-
-    showSight(sight);
-
-    if (sight.film !== null && sight.film !== filmId) {
-      showFilm(await ask(Film, "film"));
-      filmId = sight.film;
-    }
+    showSight(await ask(Sight, "sight"));
   } catch (error) {
     fill(facts, [["Panel", `it does not answer. ${String(error)}`]]);
   }
 }
 
-async function tell(pressed: HTMLButtonElement, act: () => Promise<object>): Promise<void> {
+async function tell(pressed: HTMLButtonElement, name: string): Promise<void> {
   pressed.disabled = true;
   setText(problem, "");
 
   try {
-    await act();
+    await ask(Sight, `do/${name}`, { method: "POST" });
   } catch (error) {
     setText(problem, String(error));
   }
@@ -246,48 +127,10 @@ for (const { name, label, says } of await ask(Commands, "commands")) {
 
   button.textContent = label;
   button.addEventListener("click", () => {
-    void tell(button, () => ask(Sight, `do/${name}`, { method: "POST" }));
+    void tell(button, name);
   });
   list.append(make("li", "", button, make("span", says)));
 }
-
-find("load", HTMLFormElement).addEventListener("submit", (event) => {
-  event.preventDefault();
-
-  void tell(find("start", HTMLButtonElement), () =>
-    ask(Replayed, "replay", { method: "POST", body: token.value }),
-  );
-});
-
-find("back", HTMLButtonElement).addEventListener("click", () => {
-  pause();
-  goTo(at - 1);
-});
-
-find("next", HTMLButtonElement).addEventListener("click", () => {
-  pause();
-  goTo(at + 1);
-});
-
-moment.addEventListener("input", () => {
-  pause();
-  goTo(Number(moment.value));
-});
-
-play.addEventListener("click", () => {
-  if (timer !== undefined) {
-    pause();
-
-    return;
-  }
-
-  if (at === (film?.frames.length ?? 1) - 1) {
-    goTo(0);
-  }
-
-  setText(play, "Pause");
-  goOn();
-});
 
 for (;;) {
   await look();
