@@ -73,13 +73,7 @@ test("pages on two canvases share a server, and never see the other canvas", asy
     ...{ module, counts },
     onLook: ({ tabs }) => {
       for (const [number, tab] of tabs) {
-        seen.set(
-          number,
-          tab
-            .page()
-            ?.picture()
-            .objects.map(({ id }) => id) ?? [],
-        );
+        seen.set(number, [...(tab.page()?.picture().objects.keys() ?? [])]);
       }
     },
   });
@@ -177,10 +171,9 @@ test("an author has two devices, and each one shows the work of the other", asyn
       for (const [number, tab] of tabs) {
         writers.set(
           number,
-          tab
-            .page()
-            ?.picture()
-            .objects.flatMap(({ fields }) => fields.map(({ writer }) => writer?.id)) ?? [],
+          [...(tab.page()?.picture().objects.values() ?? [])].flatMap(({ fields }) =>
+            fields.map(({ writer }) => writer?.id),
+          ),
         );
       }
     },
@@ -189,7 +182,18 @@ test("an author has two devices, and each one shows the work of the other", asyn
   expect(troubles).toEqual([]);
   expect([...writers.values()]).toEqual([1, 2, 3].map(() => ["Ann", "Ann", "Bo", "Bo"]));
   expect(counts.get("author stored from two devices")).toBeGreaterThan(0);
-  expect(tell(twoDevices)).toContain("Cem is another device of Ann");
+  expect(tell(twoDevices).match(/.* is another device of .*/gu)).toEqual([
+    "  Cem is another device of Ann",
+  ]);
+});
+
+test("the generator gives one author in some stories a second device", () => {
+  const stories = Array.from({ length: 200 }, (_, seed) => newStory(seed, 1));
+  const shared = stories.flatMap(({ authors }) => (authors === undefined ? [] : [authors]));
+
+  expect(shared.length).toBeGreaterThan(20);
+  expect(shared.length).toBeLessThan(60);
+  expect(shared.every((authors) => new Set(authors).size === authors.length - 1)).toBe(true);
 });
 
 test("a story in which each page has its own author is the story without devices", async () => {
@@ -212,6 +216,18 @@ test("a smaller story keeps the two devices of an author, also without the first
   });
 
   expect(story).toMatchObject({ tabs: 2, authors: [1, 1] });
+});
+
+test("the second device of an author that lost its first one has an author of its own", async () => {
+  const lost = broken("never ended", "edit 2 of Bo is still open", { tab: 2, about: "edit 2" });
+
+  const { story } = await shrink(twoDevices, lost, async (next) => {
+    const isWhole = [2, 3].every((id) => next.steps.some((step) => "id" in step && step.id === id));
+
+    return isWhole && next.authors !== undefined ? [{ ...lost, tab: next.tabs - 1 }] : [];
+  });
+
+  expect(story).toMatchObject({ tabs: 2, authors: [1, 2] });
 });
 
 test("a token holds the whole story", () => {

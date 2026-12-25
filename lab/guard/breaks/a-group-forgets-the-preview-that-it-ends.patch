@@ -7,9 +7,9 @@ Got: "removed": [],
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -108,8 +108,6 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
-         answers.push(answer_to(proposal, decided.outcome))
-         if decided.entry is .Some(entry) { entries.push(encoded(entry, mut c.space)) }
+@@ -114,8 +114,6 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
+         let core.decide.Decided { saved, .. } = move decided
+         if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at, mut c.space)) }
      }
 -    c.listed.add(c.layer.document)
 -    c.listed.keep_limit()

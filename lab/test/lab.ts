@@ -7,10 +7,10 @@ import { text } from "node:stream/consumers";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { Entry } from "@sanguine.build/proto/v1";
+import type { SavedEdit } from "@sanguine.build/proto/v1";
 import { array, instance, object, parse, string } from "valibot";
 
-import { readEntries } from "../../packages/core/test/words.ts";
+import { readEdits } from "../../packages/core/test/words.ts";
 import { reservePort } from "../bench/port.ts";
 
 type Step = () => Promise<void> | void;
@@ -108,7 +108,7 @@ type Stored = Pick<Lab, "storage">;
 const fileOf = ({ storage }: Stored): string => join(storage, "lab.db");
 
 /** Reads the file itself, not through the server. */
-export function storedIn(lab: Stored): Array<Entry> {
+export function bytesIn(lab: Stored): Array<Uint8Array> {
   const database = new DatabaseSync(fileOf(lab), { readOnly: true, timeout: 5000 });
 
   try {
@@ -117,11 +117,13 @@ export function storedIn(lab: Stored): Array<Entry> {
       database.prepare("SELECT entry FROM entry ORDER BY position").all(),
     );
 
-    return readEntries(rows.map(({ entry }) => entry));
+    return rows.map(({ entry }) => entry);
   } finally {
     database.close();
   }
 }
+
+export const storedIn = (lab: Stored): Array<SavedEdit> => readEdits(bytesIn(lab));
 
 /** The client ids that the server gave out. */
 export function clientsIn(lab: Lab): Array<string> {
@@ -140,13 +142,26 @@ export function clientsIn(lab: Lab): Array<string> {
 }
 
 export const namesIn = (lab: Stored): Array<string> =>
-  storedIn(lab).map(({ clientId, editNumber }) => `${clientId}/${editNumber}`);
+  storedIn(lab).map(({ clientId, number }) => `${clientId}/${number}`);
 
 /** The file is gone, as after a restore from nothing. The server must be down. */
 export const loseFile = ({ storage }: Lab): Promise<void> =>
   rm(storage, { recursive: true, force: true }).then(async () => {
     await mkdir(storage);
   });
+
+/** Waits until the file has the card, so that a lock after it holds up only what comes next. */
+export async function hasCard(lab: Stored): Promise<void> {
+  const late = AbortSignal.timeout(15_000);
+
+  while (storedIn(lab).length === 0) {
+    if (late.aborted) {
+      throw new Error("the card did not get into the file");
+    }
+
+    await sleep(20);
+  }
+}
 
 /** Nothing can be stored until the answer is called. Reading goes on. */
 export function lockFile(lab: Lab): () => void {
@@ -156,6 +171,20 @@ export function lockFile(lab: Lab): () => void {
 
   return () => {
     database.exec("ROLLBACK");
+    database.close();
+  };
+}
+
+/** The journal says that each new edit is too large, until the answer is called. */
+export function refuseEdits(lab: Lab): () => void {
+  const database = new DatabaseSync(fileOf(lab), { timeout: 5000 });
+
+  database.exec(
+    "CREATE TRIGGER refuse BEFORE INSERT ON entry BEGIN SELECT zeroblob(2147483647); END",
+  );
+
+  return () => {
+    database.exec("DROP TRIGGER refuse");
     database.close();
   };
 }

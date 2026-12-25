@@ -8,6 +8,7 @@ test("a sleep that fails leaves no listener", async () => {
   const { signal } = new AbortController();
 
   const clock = withOwnSignals({
+    now: () => 1,
     sleep: async () => {
       throw new Error("no timer is left");
     },
@@ -21,6 +22,7 @@ test("a sleep that is stopped before it begins does not begin", async () => {
   const asked: Array<number> = [];
 
   const clock = withOwnSignals({
+    now: () => 1,
     sleep: async (ms) => {
       asked.push(ms);
     },

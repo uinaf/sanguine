@@ -1,10 +1,11 @@
-import type { Item } from "@sanguine.build/client";
-import { openPage, type PagePicture } from "@sanguine.build/client/page";
-import { openCore } from "@sanguine.build/core";
-import type { CanvasObject, Change, Field } from "@sanguine.build/proto/v1";
+import type { Item, WrittenObject } from "@sanguine.build/client";
+import type { Page, PagePicture } from "@sanguine.build/client/page";
+import type { Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
+import { openCanvas } from "./connect.ts";
 import { openDevice } from "./device.ts";
+import { pauseIn } from "./pause.ts";
 
 const unit = 64;
 const start = { x: 80 * unit, y: 80 * unit };
@@ -18,6 +19,8 @@ const question = find("question");
 const questionText = find("question-text");
 const answers = find("answers");
 const restart = find("restart");
+const textField = parse(instance(HTMLTextAreaElement), document.querySelector("#text"));
+const withoutText = "Move me";
 
 type Place = { x: number; y: number };
 
@@ -31,16 +34,31 @@ function numberIn(fields: ReadonlyArray<Field>, name: string): number | undefine
   return kind?.case === "whole" ? kind.value : undefined;
 }
 
-const placeOf = (objects: ReadonlyArray<CanvasObject>): Place | undefined => {
-  const found = objects.find(({ id }) => id === "card");
+function textIn(fields: ReadonlyArray<Field>): string | undefined {
+  const kind = fields.find(({ name }) => name === "text")?.value.kind;
+
+  return kind?.case === "text" ? kind.value : undefined;
+}
+
+const setFields = (changes: ReadonlyArray<Change>): ReadonlyArray<Field> =>
+  changes.flatMap(({ kind }) => (kind.case === "setField" ? [kind.value.field] : []));
+
+const textOf = ({ list, objects }: PagePicture): string =>
+  list
+    .filter((item) => item.state === "waiting" && item.step === "keeping")
+    .map(({ changes }) => textIn(setFields(changes)))
+    .findLast((written) => written !== undefined) ??
+  textIn(objects.get("card")?.fields ?? []) ??
+  "";
+
+const placeOf = (objects: ReadonlyMap<string, WrittenObject>): Place | undefined => {
+  const found = objects.get("card");
 
   return found && { x: numberIn(found.fields, "x") ?? 0, y: numberIn(found.fields, "y") ?? 0 };
 };
 
 function placeIn(changes: ReadonlyArray<Change>): Place | undefined {
-  const fields = changes.flatMap(({ kind }) =>
-    kind.case === "setField" ? [kind.value.field] : [],
-  );
+  const fields = setFields(changes);
 
   const [x, y] = [numberIn(fields, "x"), numberIn(fields, "y")];
 
@@ -51,6 +69,13 @@ const set = (name: keyof Place, value: number): Change => ({
   kind: {
     case: "setField",
     value: { objectId: "card", field: { name, value: { kind: { case: "whole", value } } } },
+  },
+});
+
+const write = (value: string): Change => ({
+  kind: {
+    case: "setField",
+    value: { objectId: "card", field: { name: "text", value: { kind: { case: "text", value } } } },
   },
 });
 
@@ -111,14 +136,6 @@ const loading = "Loading the canvas";
 
 type Seen = { isAsked: boolean; isDragged: boolean; wasLive: boolean };
 
-function pauseIn({ isPaused, isClosedTabPaused }: PagePicture): string {
-  if (isPaused) {
-    return ". Your changes wait for a minute";
-  }
-
-  return isClosedTabPaused ? ". The changes of a closed tab wait for a minute" : "";
-}
-
 function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): string {
   const { isStuck, list, hasMore } = picture;
   const has = (step: string) => list.some((item) => item.state === "waiting" && item.step === step);
@@ -171,59 +188,7 @@ function withConnection(said: string, picture: PagePicture, wasLive: boolean): s
   return `${text}. No connection`;
 }
 
-const { protocol, host } = globalThis.location;
-
-async function open(kept: Awaited<ReturnType<typeof openDevice>>, onChange: () => void) {
-  const module = await WebAssembly.compileStreaming(fetch("/core.wasm"));
-
-  return openPage(
-    {
-      openCore: () => openCore(module),
-      ...kept,
-      clock: {
-        sleep: (ms, stopped) =>
-          new Promise((resolve) => {
-            const timer = setTimeout(resolve, ms);
-
-            stopped.addEventListener(
-              "abort",
-              () => {
-                clearTimeout(timer);
-                resolve();
-              },
-              { once: true },
-            );
-          }),
-      },
-      connect: ({ opened, received, closed }) => {
-        const socket = new WebSocket(`${protocol === "https:" ? "wss" : "ws"}://${host}/canvas`);
-
-        socket.binaryType = "arraybuffer";
-        socket.addEventListener("open", opened);
-        socket.addEventListener("close", closed);
-        socket.addEventListener("message", ({ data }) => {
-          received(new Uint8Array(parse(instance(ArrayBuffer), data)));
-        });
-
-        return {
-          send: (message) => {
-            socket.send(new Uint8Array(message));
-          },
-          close: () => {
-            socket.close();
-          },
-        };
-      },
-      digest: async (content) =>
-        new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
-      random: Math.random,
-      report,
-    },
-    onChange,
-  );
-}
-
-function run(client: Awaited<ReturnType<typeof open>>): () => void {
+function run(client: Page): () => void {
   let drag: Place | undefined;
   let askedKey: string | undefined;
   let wasLive = false;
@@ -274,6 +239,24 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     ];
   }
 
+  function forgetSaved(): void {
+    for (const { key } of client.picture().list.filter(({ state }) => state === "saved")) {
+      client.seen(key).catch(report);
+    }
+  }
+
+  function drawText(written: string): void {
+    const shown = written === "" ? withoutText : written;
+
+    if (card.textContent !== shown) {
+      card.textContent = shown;
+    }
+
+    if (document.activeElement !== textField) {
+      textField.value = written;
+    }
+  }
+
   function draw(): void {
     settleCard(client.picture());
 
@@ -281,6 +264,8 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     const place = shownPlace(picture);
 
     card.hidden = place === undefined;
+    textField.disabled = place === undefined;
+    drawText(textOf(picture));
 
     if (place !== undefined) {
       card.style.translate = `${place.x / unit}px ${place.y / unit}px`;
@@ -320,9 +305,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
       return;
     }
 
-    for (const { key } of picture.list.filter(({ state }) => state === "saved")) {
-      client.seen(key).catch(report);
-    }
+    forgetSaved();
 
     const move = ({ clientX, clientY }: PointerEvent) => {
       drag = {
@@ -362,6 +345,12 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     );
   });
 
+  textField.addEventListener("change", () => {
+    forgetSaved();
+    client.change([write(textField.value)]).catch(report);
+    draw();
+  });
+
   return draw;
 }
 
@@ -378,7 +367,7 @@ try {
 
   problem = "This page cannot start";
   draw = run(
-    await open(kept, () => {
+    await openCanvas("/canvas", kept, report, () => {
       requestAnimationFrame(() => {
         draw();
       });

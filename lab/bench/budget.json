@@ -1,8 +1,12 @@
 {
+  "mostBytesOfTheCore": {
+    "plain": 400000,
+    "brotli": 100000
+  },
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 84,
@@ -11,22 +15,22 @@
           "writes to the devices": 1,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 1109,
-          "allocations in the tabs' cores": 1028
+          "allocations in the server's core": 2094,
+          "allocations in the tabs' cores": 5
         }
       },
       "a new person opens 200 objects": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
           "messages to the tabs": 2,
-          "bytes to the tabs": 28930,
+          "bytes to the tabs": 28950,
           "writes to the devices": 2,
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 2098
+          "allocations in the tabs' cores": 3152
         }
       },
       "the server stops at the end": {
@@ -44,82 +48,82 @@
         }
       },
       "the whole workload": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
-          "peak KiB of the server's core": 1664,
-          "peak KiB of the largest tab's core": 1920
+          "peak KiB of the server's core": 1600,
+          "peak KiB of the largest tab's core": 1664
         }
       }
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 11104,
           "messages to the tabs": 150,
-          "bytes to the tabs": 26108,
+          "bytes to the tabs": 27108,
           "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 100,
-          "allocations in the server's core": 2355,
-          "allocations in the tabs' cores": 103497
+          "allocations in the server's core": 2742,
+          "allocations in the tabs' cores": 11077
         }
       },
       "move 100 objects, one by one": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 100,
           "bytes to the server": 13380,
           "messages to the tabs": 300,
-          "bytes to the tabs": 41468,
+          "bytes to the tabs": 39868,
           "writes to the devices": 400,
           "disk syncs": 100,
           "database rows written": 200,
-          "allocations in the server's core": 4100,
-          "allocations in the tabs' cores": 238522
+          "allocations in the server's core": 5000,
+          "allocations in the tabs' cores": 20610
         }
       },
       "write 50 texts, one by one": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 16801,
           "messages to the tabs": 150,
-          "bytes to the tabs": 42448,
+          "bytes to the tabs": 42548,
           "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 100,
-          "allocations in the server's core": 2251,
-          "allocations in the tabs' cores": 115392
+          "allocations in the server's core": 2701,
+          "allocations in the tabs' cores": 11123
         }
       },
       "delete 20 objects, one by one": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 20,
           "bytes to the server": 1880,
           "messages to the tabs": 60,
-          "bytes to the tabs": 21016,
+          "bytes to the tabs": 19256,
           "writes to the devices": 80,
           "disk syncs": 20,
           "database rows written": 40,
-          "allocations in the server's core": 892,
-          "allocations in the tabs' cores": 44456
+          "allocations in the server's core": 993,
+          "allocations in the tabs' cores": 3743
         }
       },
       "change 40 objects in one edit": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 1171,
           "messages to the tabs": 3,
-          "bytes to the tabs": 3802,
+          "bytes to the tabs": 3102,
           "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 2,
-          "allocations in the server's core": 157,
-          "allocations in the tabs' cores": 2627
+          "allocations in the server's core": 364,
+          "allocations in the tabs' cores": 1800
         }
       },
       "the server stops at the end": {
@@ -137,44 +141,44 @@
         }
       },
       "the whole workload": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "peak KiB of the server's core": 1536,
-          "peak KiB of the largest tab's core": 1728
+          "peak KiB of the largest tab's core": 1664
         }
       }
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1199,
           "messages to the tabs": 17,
-          "bytes to the tabs": 6870,
+          "bytes to the tabs": 6582,
           "writes to the devices": 26,
           "disk syncs": 2,
           "database rows written": 11,
-          "allocations in the server's core": 244,
-          "allocations in the tabs' cores": 34557
+          "allocations in the server's core": 325,
+          "allocations in the tabs' cores": 2701
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 65,
           "bytes to the server": 8664,
           "messages to the tabs": 73,
-          "bytes to the tabs": 49486,
+          "bytes to the tabs": 47406,
           "writes to the devices": 138,
           "disk syncs": 2,
           "database rows written": 67,
-          "allocations in the server's core": 1419,
-          "allocations in the tabs' cores": 171328
+          "allocations in the server's core": 2006,
+          "allocations in the tabs' cores": 40176
         }
       },
       "refuse 10 edits on 400 objects": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1772,
@@ -183,36 +187,36 @@
           "writes to the devices": 40,
           "disk syncs": 0,
           "database rows written": 0,
-          "allocations in the server's core": 196,
-          "allocations in the tabs' cores": 40950
+          "allocations in the server's core": 216,
+          "allocations in the tabs' cores": 451
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 403,
           "messages to the tabs": 11,
-          "bytes to the tabs": 2334,
+          "bytes to the tabs": 2238,
           "writes to the devices": 14,
           "disk syncs": 2,
           "database rows written": 5,
-          "allocations in the server's core": 107,
-          "allocations in the tabs' cores": 22859
+          "allocations in the server's core": 134,
+          "allocations in the tabs' cores": 994
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1334,
           "messages to the tabs": 21,
-          "bytes to the tabs": 5527,
+          "bytes to the tabs": 5303,
           "writes to the devices": 37,
           "disk syncs": 2,
           "database rows written": 9,
-          "allocations in the server's core": 224,
-          "allocations in the tabs' cores": 50337
+          "allocations in the server's core": 292,
+          "allocations in the tabs' cores": 2796
         }
       },
       "the server stops at the end": {
@@ -230,10 +234,10 @@
         }
       },
       "the whole workload": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
-          "peak KiB of the server's core": 1856,
-          "peak KiB of the largest tab's core": 2624
+          "peak KiB of the server's core": 1664,
+          "peak KiB of the largest tab's core": 1792
         }
       }
     },
@@ -267,10 +271,10 @@
         }
       },
       "the whole workload": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "peak KiB of the server's core": 1536,
-          "peak KiB of the largest tab's core": 1600
+          "peak KiB of the largest tab's core": 1664
         }
       }
     },
@@ -290,7 +294,7 @@
         }
       },
       "it starts again, and two people come back": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 168,
@@ -299,22 +303,22 @@
           "writes to the devices": 2,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 1847,
-          "allocations in the tabs' cores": 976
+          "allocations in the server's core": 2750,
+          "allocations in the tabs' cores": 8
         }
       },
       "move one object": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 133,
           "messages to the tabs": 3,
-          "bytes to the tabs": 412,
+          "bytes to the tabs": 396,
           "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 2,
-          "allocations in the server's core": 42,
-          "allocations in the tabs' cores": 1648
+          "allocations in the server's core": 51,
+          "allocations in the tabs' cores": 206
         }
       },
       "the server stops at the end": {
@@ -332,58 +336,109 @@
         }
       },
       "the whole workload": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "peak KiB of the server's core": 1536,
-          "peak KiB of the largest tab's core": 1600
+          "peak KiB of the largest tab's core": 1664
+        }
+      }
+    },
+    "small": {
+      "create 400 objects in one edit": {
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
+        "counts": {
+          "messages to the server": 1,
+          "bytes to the server": 57284,
+          "messages to the tabs": 3,
+          "bytes to the tabs": 114666,
+          "writes to the devices": 4,
+          "disk syncs": 1,
+          "database rows written": 2,
+          "allocations in the server's core": 4662,
+          "allocations in the tabs' cores": 20777
+        }
+      },
+      "move 10 objects, one by one": {
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
+        "counts": {
+          "messages to the server": 10,
+          "bytes to the server": 1332,
+          "messages to the tabs": 30,
+          "bytes to the tabs": 3968,
+          "writes to the devices": 40,
+          "disk syncs": 10,
+          "database rows written": 20,
+          "allocations in the server's core": 502,
+          "allocations in the tabs' cores": 2074
+        }
+      },
+      "the server stops at the end": {
+        "why": "a tab asks its core only for the objects that changed",
+        "counts": {
+          "messages to the server": 0,
+          "bytes to the server": 0,
+          "messages to the tabs": 2,
+          "bytes to the tabs": 8,
+          "writes to the devices": 0,
+          "disk syncs": 2,
+          "database rows written": 0,
+          "allocations in the server's core": 0,
+          "allocations in the tabs' cores": 0
+        }
+      },
+      "the whole workload": {
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
+        "counts": {
+          "peak KiB of the server's core": 2816,
+          "peak KiB of the largest tab's core": 3136
         }
       }
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 25,
           "bytes to the server": 1431400,
           "messages to the tabs": 75,
-          "bytes to the tabs": 2864796,
+          "bytes to the tabs": 2865346,
           "writes to the devices": 100,
           "disk syncs": 25,
           "database rows written": 50,
-          "allocations in the server's core": 80404,
-          "allocations in the tabs' cores": 2129084
+          "allocations in the server's core": 126000,
+          "allocations in the tabs' cores": 550582
         }
       },
       "move 10 objects, one by one": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1336,
           "messages to the tabs": 30,
-          "bytes to the tabs": 4136,
+          "bytes to the tabs": 3976,
           "writes to the devices": 40,
           "disk syncs": 10,
           "database rows written": 20,
-          "allocations in the server's core": 412,
-          "allocations in the tabs' cores": 1344403
+          "allocations in the server's core": 502,
+          "allocations in the tabs' cores": 2075
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "a log goes out and loads in messages of at most 64 KiB, and a tab keeps and shows only the whole (#185)",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
           "messages to the tabs": 26,
-          "bytes to the tabs": 1433702,
+          "bytes to the tabs": 1433897,
           "writes to the devices": 2,
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 91854
+          "allocations in the tabs' cores": 154984
         }
       },
       "restart the server, and three people come back": {
-        "why": "a log goes out and loads in messages of at most 64 KiB, and a tab keeps and shows only the whole (#185)",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 252,
@@ -392,12 +447,12 @@
           "writes to the devices": 3,
           "disk syncs": 5,
           "database rows written": 1,
-          "allocations in the server's core": 49062,
-          "allocations in the tabs' cores": 134362
+          "allocations in the server's core": 103971,
+          "allocations in the tabs' cores": 13
         }
       },
       "refuse 10 edits on 10,000 objects": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1779,
@@ -406,8 +461,8 @@
           "writes to the devices": 40,
           "disk syncs": 0,
           "database rows written": 0,
-          "allocations in the server's core": 195,
-          "allocations in the tabs' cores": 1002470
+          "allocations in the server's core": 210,
+          "allocations in the tabs' cores": 450
         }
       },
       "the server stops at the end": {
@@ -425,10 +480,10 @@
         }
       },
       "the whole workload": {
-        "why": "a log goes out and loads in messages of at most 64 KiB, and a tab keeps and shows only the whole (#185)",
+        "why": "An entry and a page name each writer once, with the run and the person of an agent, and an entry has its time",
         "counts": {
-          "peak KiB of the server's core": 13632,
-          "peak KiB of the largest tab's core": 17344
+          "peak KiB of the server's core": 5632,
+          "peak KiB of the largest tab's core": 8256
         }
       }
     }

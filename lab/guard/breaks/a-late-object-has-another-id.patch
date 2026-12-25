@@ -14,4 +14,4 @@ Got: [ "wrong t49999 0", ]
 +        if next == 49998 { object.id = "wrong" }
          if object.size > left { break }
          left -= object.size
-         objects.push(object.to_schema())
+         objects.push(object.to_schema(mut writers))

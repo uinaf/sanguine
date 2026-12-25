@@ -1,11 +1,40 @@
-import type {
-  CanvasObject,
-  Change,
-  Entry,
-  RefusalReason,
-  StoredChange,
-  Value,
+import { type WrittenObject, withWriters } from "@sanguine.build/core";
+import {
+  type Author,
+  type Change,
+  decodeEntry,
+  type RefusalReason,
+  type SavedEdit,
+  type StoredChange,
+  type Value,
 } from "@sanguine.build/proto/v1";
+
+import { idIn, sayText } from "./texts.ts";
+
+/** An entry as the journal has it. Its first writer made it. */
+export type Stored = SavedEdit & {
+  readonly author: string;
+  readonly writers: ReadonlyArray<Author>;
+  readonly savedAt: number;
+};
+
+export function readStored(bytes: Uint8Array): Stored | undefined {
+  const entry = decodeEntry(bytes);
+
+  if (!entry.ok || entry.value.kind.case !== "edit") {
+    return undefined;
+  }
+
+  const { writers, savedAt, kind } = entry.value;
+
+  return { ...kind.value, author: sayWriter(writers[0]), writers, savedAt };
+}
+
+export const sayAuthor = ({ id, agent }: Author): string =>
+  agent === undefined ? id : `${id} in run ${agent.run} for ${agent.personId}`;
+
+const sayWriter = (writer: Author | undefined): string =>
+  writer === undefined ? "nobody" : sayAuthor(writer);
 
 type Field = { readonly value: string; readonly writer: string };
 
@@ -33,7 +62,9 @@ export type Difference = {
 export const empty: Canvas = { cards: new Map(), deleted: new Set() };
 
 const plain = (value: Value | undefined): string =>
-  value?.kind.case === "text" ? value.kind.value : `a value of the kind ${value?.kind.case}`;
+  value?.kind.case === "text"
+    ? sayText(value.kind.value)
+    : `a value of the kind ${value?.kind.case}`;
 
 const sayField = (name: string, { value, writer }: Field): string =>
   `${name}: ${value} by ${writer}`;
@@ -50,10 +81,13 @@ export const sayCanvas = ({ cards }: Canvas): string =>
     .toSorted()
     .join("\n") || "nothing";
 
-const cardOf = ({ type, fields }: Omit<CanvasObject, "id">): Card => ({
+const cardOf = ({ type, fields }: Omit<WrittenObject, "id">): Card => ({
   type,
   fields: new Map(
-    fields.map(({ name, value, writer }) => [name, { value: plain(value), writer: writer.id }]),
+    fields.map(({ name, value, writer }) => [
+      name,
+      { value: plain(value), writer: sayAuthor(writer) },
+    ]),
   ),
 });
 
@@ -102,7 +136,7 @@ export const say = (changes: ReadonlyArray<Change | StoredChange>): string =>
   changes.map(sayChange).join("; ");
 
 /** What an entry says, with the work that it replaced (E13). */
-export const sayEntry = ({ changes }: Entry): string =>
+export const sayEntry = ({ changes, writers }: Stored): string =>
   changes
     .map((change) => {
       const { kind } = change;
@@ -110,12 +144,16 @@ export const sayEntry = ({ changes }: Entry): string =>
       if (kind.case === "fieldSet") {
         const { replaced, replacedWriter } = kind.value;
 
-        return `${sayChange(change)}, before: ${replacedWriter === undefined ? "nothing" : `${plain(replaced)} by ${replacedWriter.id}`}`;
+        return `${sayChange(change)}, before: ${replacedWriter === 0 ? "nothing" : `${plain(replaced)} by ${sayWriter(writers[replacedWriter - 1])}`}`;
       }
 
-      return kind.case === "deleted"
-        ? `${sayChange(change)}, before: ${sayCard(kind.value.object.id, cardOf(kind.value.object))}`
-        : sayChange(change);
+      if (kind.case === "deleted") {
+        const whole = withWriters({ objects: [kind.value.object], writers });
+
+        return `${sayChange(change)}, before: ${whole.map((each) => sayCard(each.id, cardOf(each))).join()}`;
+      }
+
+      return sayChange(change);
     })
     .join("; ");
 
@@ -192,7 +230,7 @@ export function decide(canvas: Canvas, author: string, changes: ReadonlyArray<Ch
 }
 
 /** What a page shows. An object or a field that is listed twice gets a name of its own. */
-export function shown(objects: ReadonlyArray<CanvasObject>): Canvas {
+export function shown(objects: ReadonlyArray<WrittenObject>): Canvas {
   const cards = new Map<string, Card>();
 
   for (const { id, ...rest } of objects) {
@@ -243,7 +281,7 @@ export function compare(seen: Canvas, expected: Canvas): Array<Difference> {
 }
 
 /** Every change of a story carries the id of its edit in its values. */
-export const marksOf = ({ changes }: Entry): Set<number> =>
+export const marksOf = ({ changes }: Pick<Stored, "changes">): Set<number> =>
   new Set(
     changes
       .flatMap(({ kind }) => {
@@ -258,5 +296,3 @@ export const marksOf = ({ changes }: Entry): Set<number> =>
       })
       .map(idIn),
   );
-
-export const idIn = (text: string): number => Number(/^edit (\d+)$/u.exec(text)?.[1] ?? Number.NaN);

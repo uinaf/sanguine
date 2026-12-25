@@ -5,10 +5,9 @@ Test: packages/room/test/room.test.ts > an edit that traps with others stops the
 Expected: assertion 5, at most twice
 Got: 3 times
 
-diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -24,7 +24,7 @@ export function blame({ alone, taken }: Traps, edits: ReadonlyArray<Edit>): void
+@@ -54,7 +54,7 @@ export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
    const [only] = edits;
  
    if (edits.length > 1) {
@@ -16,4 +15,4 @@ diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
 +    for (const edit of edits.slice(0, -1)) {
        alone.add(nameOf(edit));
      }
-   } else if (only !== undefined) {
+ 

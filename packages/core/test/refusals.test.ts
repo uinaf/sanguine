@@ -38,6 +38,7 @@ async function withCard(): Promise<Core> {
 
 test.for<[string, ReadonlyArray<Change>, string]>([
   ["no change", [], "noChanges"],
+  ["two creates with one id", [create("new"), create("new")], "objectExists"],
   ["a change of an unknown kind", [remove("card"), unknownChange], "unknownKind"],
   [
     "a value of an unknown kind",

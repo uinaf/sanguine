@@ -7,7 +7,7 @@ Got: 1, 2,
 
 --- a/blood/core/state.blood
 +++ b/blood/core/state.blood
-@@ -84,7 +84,7 @@ pub fn numbers_of(base: State, top: State, id: str) -> Vec<u64> {
+@@ -95,7 +95,7 @@ pub fn numbers_of(base: State, top: Layer, id: str) -> Vec<u64> {
      if base.clients.get_view(id) is .Some(client) { numbers = numbers_in(client.settled) }
      let .Some(changed) = top.clients.get_view(id) else { return numbers }
      let all = numbers_in(changed.settled)

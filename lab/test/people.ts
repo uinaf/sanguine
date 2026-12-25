@@ -6,8 +6,9 @@ import {
   decodeServerMessage,
   type Change,
   type Edit,
-  type Entry,
+  type SavedEdit,
   type StoredChange,
+  type Value,
 } from "@sanguine.build/proto/v1";
 import { chromium, type Page } from "playwright";
 import { object, parse, string } from "valibot";
@@ -20,9 +21,11 @@ const deadlineMs = 15_000;
 const unit = 64;
 export const evidence = join(import.meta.dirname, "../../.sanguine/evidence");
 
-const Sight = object({ card: string(), status: string(), question: string() });
+const Sight = object({ card: string(), text: string(), status: string(), question: string() });
 
-type Sight = { card: string; status: string; question: string };
+type Sight = { card: string; text: string; status: string; question: string };
+
+const withoutText = "Move me";
 
 type Claim = {
   edit: "in the file" | "not in the file" | "never sent";
@@ -46,6 +49,10 @@ export type Person = {
   /** Starts to drag and keeps the button down. */
   grabs: (right: number, down: number) => Promise<void>;
   drops: () => Promise<void>;
+  /** The browser takes the drag away, as it does when a touch becomes a scroll. */
+  cancels: () => Promise<void>;
+  /** Puts this text in place of the one before. */
+  writes: (text: string) => Promise<void>;
   clicks: (button: string) => Promise<void>;
   /** Gives one answer to every question of the page, and says what the questions were. */
   answersAll: (button: string) => Promise<Array<string>>;
@@ -61,6 +68,12 @@ export type Person = {
   freesDevice: () => Promise<void>;
   /** Waits until the device of this browser has no edit that is still open. */
   endsAll: () => Promise<void>;
+  /**
+   * Waits until the server had its chance to confirm the last edit, while the test keeps it from being
+   * stored. The page asks behind an open edit, on the same connection. If "saved" comes before that
+   * answer, this waits until the page shows it.
+   */
+  staysOpen: () => Promise<void>;
   /** Nothing from the server reaches the tab any more, until it loads again. */
   stopsHearing: () => Promise<void>;
   /** Presses a button and keeps it down. */
@@ -103,7 +116,7 @@ function watch(): void {
     }
 
     const place = card.hidden ? "nowhere" : card.style.translate.replaceAll("px", "");
-    const sight = JSON.stringify({ card: place, status, question });
+    const sight = JSON.stringify({ card: place, text: card.textContent, status, question });
 
     if (sight !== last) {
       last = sight;
@@ -212,9 +225,9 @@ export function hearNothing(): void {
   dispatchEvent(new Event("hear nothing"));
 }
 
-/** A script for a tab whose server says that an edit stopped its core, where it only had no disk. */
+/** A script for a tab whose server says that an edit stopped its core, where it was only too large. */
 export function hearTrapped(): void {
-  const unavailable = [0x22, 2, 8, 10];
+  const tooLarge = [0x22, 2, 8, 11];
   const Real = globalThis.WebSocket;
 
   globalThis.WebSocket = class extends Real {
@@ -223,7 +236,7 @@ export function hearTrapped(): void {
       this.addEventListener("message", ({ data }) => {
         const bytes = new Uint8Array(data);
 
-        if (unavailable.every((byte, index) => bytes.at(index - unavailable.length) === byte)) {
+        if (tooLarge.every((byte, index) => bytes.at(index - tooLarge.length) === byte)) {
           bytes[bytes.length - 1] = 12;
         }
       });
@@ -278,7 +291,31 @@ const placed = ({ kind }: StoredChange): Array<[string, number]> => {
   );
 };
 
-function storedPlace(entries: ReadonlyArray<Entry>): string {
+const written = (fields: ReadonlyArray<{ name: string; value: Value }>): string | undefined =>
+  fields
+    .map(({ name, value }) =>
+      name === "text" && value.kind.case === "text" ? value.kind.value : undefined,
+    )
+    .findLast((text) => text !== undefined);
+
+/** Each text that the file has, in the order in which it was stored. */
+export const textsIn = (lab: Lab): Array<string> => textsOf(storedIn(lab));
+
+const textsOf = (entries: ReadonlyArray<SavedEdit>): Array<string> =>
+  entries.flatMap(({ changes }) =>
+    changes.flatMap(({ kind }) => {
+      const text = kind.case === "fieldSet" ? written([kind.value.field]) : undefined;
+
+      return text === undefined ? [] : [text];
+    }),
+  );
+
+const sayText = (text: string): string => `the text "${text}"`;
+
+const sayCard = (place: string, text: string): string =>
+  text === withoutText ? place : `${place} with ${sayText(text)}`;
+
+function storedPlace(entries: ReadonlyArray<SavedEdit>): string {
   const { x, y } = Object.fromEntries(entries.flatMap(({ changes }) => changes.flatMap(placed)));
 
   return x === undefined || y === undefined ? "nowhere" : `${x} ${y}`;
@@ -291,13 +328,17 @@ export const placesIn = (lab: Lab): Array<string> =>
 const nameOf = (client: string, number: number, digest: Uint8Array): string =>
   `${client}/${number}/${Buffer.from(digest).toString("hex")}`;
 
-const namesIn = (entries: ReadonlyArray<Entry>): ReadonlySet<string> =>
-  new Set(entries.map(({ clientId, editNumber, digest }) => nameOf(clientId, editNumber, digest)));
+const namesIn = (entries: ReadonlyArray<SavedEdit>): ReadonlySet<string> =>
+  new Set(entries.map(({ clientId, number, digest }) => nameOf(clientId, number, digest)));
 
 const isIn = (names: ReadonlySet<string>, { sent }: Move): boolean =>
   sent !== undefined && names.has(sent.name);
 
-const placeOf = (changes: ReadonlyArray<Change>): string | undefined => {
+const targetOf = (changes: ReadonlyArray<Change>): string | undefined => {
+  const text = written(
+    changes.flatMap(({ kind }) => (kind.case === "setField" ? [kind.value.field] : [])),
+  );
+
   const { x, y } = Object.fromEntries(
     changes.flatMap(({ kind }) =>
       kind.case === "setField" && kind.value.field?.value.kind.case === "whole"
@@ -305,6 +346,10 @@ const placeOf = (changes: ReadonlyArray<Change>): string | undefined => {
         : [],
     ),
   );
+
+  if (text !== undefined) {
+    return sayText(text);
+  }
 
   return x === undefined || y === undefined ? undefined : `${x} ${y}`;
 };
@@ -340,7 +385,7 @@ function describeStored(lab: Lab): Array<string> {
   try {
     return storedIn(lab).map(
       (entry, index) =>
-        `${index + 1}  ${entry.clientId}${entry.editNumber}  ${JSON.stringify(Object.fromEntries(entry.changes.flatMap(placed)))}`,
+        `${index + 1}  ${entry.clientId}${entry.number}  ${JSON.stringify(Object.fromEntries(entry.changes.flatMap(placed)))}`,
     );
   } catch (error) {
     return [`the file cannot be read: ${String(error)}`];
@@ -366,13 +411,14 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const moves: Array<Move> = [];
   let history = "";
   const confirmed = new Set<string>();
+  const pings = new Map<string, "sent" | "answered">();
   let lie: { who: string; wanted: Claim; got: Claim } | undefined;
 
   const note = (list: Array<string>, line: string) => {
     list.push(`${String(Math.round(performance.now() - started)).padStart(6)} ms  ${line}`);
   };
 
-  function findClaimed(who: string, entries: ReadonlyArray<Entry>): Claim["edit"] {
+  function findClaimed(who: string, entries: ReadonlyArray<SavedEdit>): Claim["edit"] {
     const claimed = moves.filter((move) => move.who === who);
     const names = namesIn(entries);
 
@@ -397,11 +443,12 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   }
 
   function send(who: string, { clientId, number, digest, changes }: Edit): void {
-    const place = placeOf(changes);
+    const place = targetOf(changes);
     const sentName = nameOf(clientId, number, digest);
 
     lastSent.set(who, `${clientId}${number}`);
     confirmed.delete(who);
+    pings.delete(who);
 
     if (place === undefined || moves.some(({ sent }) => sent?.name === sentName)) {
       return;
@@ -478,13 +525,14 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     }
 
     const entries = storedIn(lab);
-    const file = storedPlace(entries);
+    const file = sayCard(storedPlace(entries), textsOf(entries).at(-1) ?? withoutText);
+    const card = sayCard(sight.card, sight.text);
     const edit = findClaimed(who, entries);
 
-    if (file !== sight.card || edit !== "in the file") {
+    if (file !== card || edit !== "in the file") {
       lie ??= {
         who,
-        wanted: { edit: "in the file", file: sight.card, server: "said saved" },
+        wanted: { edit: "in the file", file: card, server: "said saved" },
         got: { edit, file, server: confirmed.has(who) ? "said saved" : "said nothing" },
       };
       note(
@@ -503,7 +551,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   function look(who: string, sight: Sight): void {
     sights.set(who, sight);
     statuses.set(who, [...(statuses.get(who) ?? []), sight.status]);
-    note(seen, `${who} sees the card at ${sight.card}, "${sight.status}"`);
+    note(seen, `${who} sees the card at ${sayCard(sight.card, sight.text)}, "${sight.status}"`);
 
     const asked = placeAsked(sight.question);
 
@@ -523,13 +571,14 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   }
 
   const seenBy = (who: string): Sight =>
-    sights.get(who) ?? { card: "nowhere", status: "nothing", question: "" };
+    sights.get(who) ?? { card: "nowhere", text: withoutText, status: "nothing", question: "" };
 
-  const isSeen = (who: string, { card, status, question }: Partial<Sight>): boolean => {
+  const isSeen = (who: string, { card, text, status, question }: Partial<Sight>): boolean => {
     const sight = seenBy(who);
 
     return (
       (card ?? sight.card) === sight.card &&
+      (text ?? sight.text) === sight.text &&
       (status ?? sight.status) === sight.status &&
       (question ?? sight.question) === sight.question
     );
@@ -560,6 +609,14 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     expect(seenBy(who), `what ${who} sees`).toEqual({ ...seenBy(who), ...wanted });
   }
 
+  async function staysOpen(who: string): Promise<void> {
+    const isOpen = () => pings.get(who) === "answered" && !confirmed.has(who);
+
+    await until(() => lie !== undefined || isOpen());
+    tellLie();
+    expect(isOpen() ? "open" : "not open", `the last edit of ${who}`).toBe("open");
+  }
+
   async function follow(who: string, page: Page): Promise<void> {
     pages.set(who, page);
     page.on("console", (message) => {
@@ -583,6 +640,8 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           const { clientId } = message.value.kind.value;
 
           takeOver(who, ({ sent }) => sent?.client === clientId);
+        } else if (message.ok && message.value.kind.case === "ping") {
+          pings.set(who, "sent");
         }
 
         note(wire, `${who} -> ${wordsOfClient(message)}`);
@@ -594,7 +653,15 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           confirmed.add(who);
         }
 
+        if (words === "pong" && pings.has(who)) {
+          pings.set(who, "answered");
+        }
+
         note(wire, `${who} <- ${words}`);
+
+        for (const looker of lookers) {
+          looker();
+        }
       });
       socket.on("close", () => {
         note(wire, `${who} is cut off`);
@@ -634,6 +701,11 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       await page.mouse.up();
     };
 
+    const cancels = async () => {
+      await page.locator("#card").dispatchEvent("pointercancel");
+      await page.mouse.up();
+    };
+
     const leaves = async () => {
       const question = (await page.locator("#question-text").textContent()) ?? "";
 
@@ -651,6 +723,16 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     return {
       grabs,
       drops,
+      cancels,
+      writes: async (text) => {
+        letGo(who, sayText(text));
+        await page
+          .getByRole("textbox", { name: "Text of the card" })
+          .click({ timeout: deadlineMs });
+        await page.keyboard.press("ControlOrMeta+A");
+        await page.keyboard.insertText(text);
+        await page.keyboard.press("Tab");
+      },
       clicks: async (button) => {
         answer(who, (await page.locator("#question-text").textContent()) ?? "", button);
         await page.getByRole("button", { name: button }).click({ timeout: deadlineMs });
@@ -725,6 +807,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           },
           { timeout: deadlineMs, interval: 50 },
         ),
+      staysOpen: () => staysOpen(who),
       stopsHearing: () => tell("hear nothing"),
       presses: async (button, how) => {
         const pressed = page.getByRole("button", { name: button });

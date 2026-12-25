@@ -1,11 +1,34 @@
-import { type Host, openRoom, type Peer, type Room, type RoomState, type Seat } from "./room.ts";
+import { blockedMs } from "./budget.ts";
+import { withOwnSignals } from "./clock.ts";
+import {
+  type Door,
+  type Host,
+  openRoom,
+  type Peer,
+  type Room,
+  type RoomState,
+  type Seat,
+} from "./room.ts";
 import { newTraps, type Traps } from "./traps.ts";
 
-export type { Clients, Clock, Host, Peer, Problem, Room, RoomState, Seat } from "./room.ts";
+export type {
+  Clients,
+  Clock,
+  Door,
+  Host,
+  Peer,
+  Problem,
+  Room,
+  RoomState,
+  Seat,
+  Sending,
+} from "./room.ts";
 
 export interface Rooms {
   /** Messages that arrive while the room opens wait for it. */
   readonly join: (canvas: string, peer: Peer) => Seat;
+  /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
+  readonly door: (canvas: string) => Promise<Door>;
   readonly state: (canvas: string) => RoomState | "closed";
   readonly close: () => void;
 }
@@ -15,7 +38,9 @@ export function openRooms(host: Host): Rooms {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
   const traps = new Map<string, Traps>();
-  let isClosed = false;
+  const clock = withOwnSignals(host.clock);
+  const closed = new AbortController();
+  const minute = () => clock.sleep(blockedMs, closed.signal);
 
   function roomOf(canvas: string): Promise<Room> {
     const known = opening.get(canvas);
@@ -24,7 +49,7 @@ export function openRooms(host: Host): Rooms {
       return known;
     }
 
-    const remembered = traps.get(canvas) ?? newTraps();
+    const remembered = traps.get(canvas) ?? newTraps(minute);
 
     const forget = () => {
       opening.delete(canvas);
@@ -41,7 +66,7 @@ export function openRooms(host: Host): Rooms {
       open.set(canvas, room);
       void room.ended.then(forget);
 
-      if (isClosed) {
+      if (closed.signal.aborted) {
         room.stepDown();
       }
 
@@ -55,9 +80,24 @@ export function openRooms(host: Host): Rooms {
   }
 
   return {
+    door: async (canvas) => {
+      if (!closed.signal.aborted) {
+        const { door } = await roomOf(canvas);
+
+        if (!door.ended.aborted) {
+          return door;
+        }
+      }
+
+      throw new Error(
+        closed.signal.aborted
+          ? "the server is closed"
+          : `the room "${canvas}" ended while it opened`,
+      );
+    },
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     close: () => {
-      isClosed = true;
+      closed.abort();
 
       for (const room of open.values()) {
         room.stepDown();
@@ -68,7 +108,7 @@ export function openRooms(host: Host): Rooms {
       let seat: Seat | "left" | undefined;
 
       const enter = async () => {
-        if (isClosed) {
+        if (closed.signal.aborted) {
           peer.close();
 
           return;

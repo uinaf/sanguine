@@ -9,7 +9,17 @@ import {
 } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, create, created, entry, fieldSet, newCore, set } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  create,
+  created,
+  digestOf,
+  entry,
+  fieldSet,
+  newCore,
+  set,
+  withEdit,
+} from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { patience } from "../src/budget.ts";
 import {
@@ -53,7 +63,7 @@ test("a new client asks for an id, and changes nothing before it has one", async
   expect(line.said).toEqual([
     {
       oldestOpenEdit: 1,
-      kind: { case: "hello", value: { protocol: 1, clientId: "", historyId: "", position: 0 } },
+      kind: { case: "hello", value: { protocol: 2, clientId: "", historyId: "", position: 0 } },
     },
   ]);
   line.tell(welcome());
@@ -92,10 +102,11 @@ test("an edit is saved only when the server says so, and stays until its entry l
   expect(openEdits(client)).toEqual([1]);
   expect(shows()).toEqual({ card: { x: 64 } });
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", 64, 9, "bot")]),
-    digest: digestIn(server),
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 64, 9, "bot")]), {
+      digest: digestIn(server),
+    }),
+  );
 
   const byBot = bytesOf(entry("B2/x", "bot", [fieldSet("card", "x", 7, 64, "ann")]));
 
@@ -112,10 +123,11 @@ test("nobody hears how an edit ended before the device has it", async () => {
   await client.change([set("card", "x", 64)]);
   await client.change([set("card", "y", 1)]);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", 64, 0, "ann")]),
-    digest: digestIn(server),
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 64, 0, "ann")]), {
+      digest: digestIn(server),
+    }),
+  );
 
   for (const [number, message, end] of [
     [1, entries(1, mine), { state: "saved", position: 2 }],
@@ -423,9 +435,9 @@ test("an entry outranks a refusal that the device remembers, but only for the sa
     newDevice({
       ...{ clientId: "A", historyId: "history", nextNumber: 4, edits: [] },
       unseen: [
-        refusedEdit("A", 1, mine.digest),
+        refusedEdit("A", 1, digestOf("x")),
         refusedEdit("A", 2, new Uint8Array(32).fill(1)),
-        refusedEdit("B", 1, mine.digest),
+        refusedEdit("B", 1, digestOf("x")),
       ],
     }),
   );
@@ -462,7 +474,7 @@ test("an edit that is sent again and not kept hides the first one, also when tha
       unseen: [
         {
           how: { state: "refused", reason: RefusalReason.unavailable },
-          edit: { clientId: "A", number: 1, digest: mine.digest, changes },
+          edit: { clientId: "A", number: 1, digest: digestOf("x"), changes },
         },
       ],
     }),
@@ -534,7 +546,7 @@ test("a lost connection sends the same edits again, and names the oldest open on
       oldestOpenEdit: 2,
       kind: {
         case: "hello",
-        value: { protocol: 1, clientId: "A", historyId: "history", position: 1 },
+        value: { protocol: 2, clientId: "A", historyId: "history", position: 1 },
       },
     },
   ]);
@@ -775,10 +787,9 @@ test("an own saved card stays when the connection drops while the tab loads agai
 
   const again = await line(1);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [created("mine")]),
-    digest: digestIn(server),
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [created("mine")]), { digest: digestIn(server) }),
+  );
 
   again.tell(welcome(3));
   again.tell(entries(0, card));
@@ -801,10 +812,9 @@ test("an own saved card stays when the device cannot note the end beside it", as
 
   const second = await line(1);
 
-  const mine = bytesOf({
-    ...entry("A1/x", "ann", [created("mine")]),
-    digest: digestIn(server),
-  });
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [created("mine")]), { digest: digestIn(server) }),
+  );
 
   const byOther = bytesOf(entry("A2/y", "ann", [fieldSet("card", "x", 9, 0, "ann")]));
 
@@ -831,10 +841,11 @@ test("an own saved card stays when the device cannot note the end beside it", as
 });
 
 const mineIn = (server: Line, x: number): Uint8Array =>
-  bytesOf({
-    ...entry("A1/x", "ann", [fieldSet("card", "x", x, 0, "ann")]),
-    digest: digestIn(server),
-  });
+  bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", x, 0, "ann")]), {
+      digest: digestIn(server),
+    }),
+  );
 
 test("a full device does not hold back what the server saved", async () => {
   const { client, clock, device, line, server, shows } = await liveTab();

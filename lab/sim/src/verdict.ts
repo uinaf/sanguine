@@ -4,6 +4,7 @@ const findings = {
   "left before it was stored": ["saved-stays-saved", "a server sends only what the log holds"],
   "saved for another edit": ["saved-stays-saved", '"saved" is about the edit in the log'],
   "stored something else": ["saved-stays-saved", "the log holds the edit that the person made"],
+  "the time went back": ["saved-stays-saved", "no entry is older than the one before it"],
   "the log is damaged": ["saved-stays-saved", "every stored entry stays as it is"],
   "refused but stored": ["every-edit-ends", "an edit that is refused is never in the log"],
   "wrong position": ["every-edit-ends", "the answer names the position in the log"],
@@ -97,6 +98,12 @@ const findings = {
     "a page shows stored work with its own open edits on top",
   ],
   "a change was not announced": ["same-canvas", "the page is told about each new picture"],
+  "hears of other changes": [
+    "same-canvas",
+    "the page is told exactly which objects changed, appeared and went",
+  ],
+  "changed in place": ["same-canvas", "an object that changes is a new value"],
+  "reads everything again": ["same-canvas", "only the first answer of a core has the whole canvas"],
   "shows what is not stored": [
     "a-guess-stays-a-guess",
     "a page shows only stored work and its own open edits",

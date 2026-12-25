@@ -2,17 +2,16 @@ Break: A trapped edit takes the number of an edit that is stored
 Promise: every-edit-ends
 Rule: R3
 Test: packages/room/test/room.test.ts > after a trap, a number still belongs to the edit that is stored under it
-Expected: assertion 5, [1]: "A1 refused numberReused", "A1 saved",
-Got: "A1 saved", "A1 refused numberReused",
+Expected: assertion 5, A1 refused numberReused
+Got: welcome ann as A at 2, A1 saved
 
-diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -55,7 +55,7 @@ export function answerFromLog(
-       entry.value.clientId === edit.clientId &&
-       entry.value.editNumber === edit.number
-     ) {
--      return entry.value.digest.join() === digest
+@@ -81,7 +81,7 @@ export function answerFromLog(
+     const saved = savedEditIn(bytes);
+ 
+     if (saved?.clientId === edit.clientId && saved.number === edit.number) {
+-      return saved.digest.join() === digest
 +      return trapped === digest
          ? { case: "saved", value: { position: index + 1 } }
          : reused;

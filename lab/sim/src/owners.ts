@@ -1,13 +1,9 @@
+import { savedEditIn } from "@sanguine.build/core";
 import type { Answer, Batch, Claim } from "@sanguine.build/journal";
-import {
-  decodeClientMessage,
-  decodeEntry,
-  decodeServerMessage,
-  RefusalReason,
-} from "@sanguine.build/proto/v1";
+import { decodeClientMessage, decodeServerMessage, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, hex, isEqual, keyOf } from "./books.ts";
-import { type Canvas, decide, empty, marksOf, type Reason } from "./canvas.ts";
+import { type Canvas, decide, empty, type Reason } from "./canvas.ts";
 import type { Mail } from "./network.ts";
 import type { People } from "./people.ts";
 import type { Stage } from "./stage.ts";
@@ -81,7 +77,7 @@ const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
 
 export function watchOwners(
   { fail, object, saw, now: time }: Stage,
-  { edits, entries, canvases, readNew, who, placeOf }: Books,
+  { entries, canvases, readNew, who, placeOf }: Books,
   people: People,
   canvas: string,
 ): Owners {
@@ -94,6 +90,8 @@ export function watchOwners(
   const lineOf = new Map<string, string>();
   const reachOf = new Map<string, number>();
   const arrivals = new Map<string, string>();
+  const answered = new Set<string>();
+  const cameOn = new Map<string, Array<number>>();
   const digestsOf = new Map<string, Set<string>>();
   const triesOf = new Map<string, Open>();
   const trapped = new Set<string>();
@@ -108,70 +106,39 @@ export function watchOwners(
     }
   };
 
-  function isRefusedBeside(edit: Edit, { expectedHead, entries: tried }: Batch): boolean {
-    let now = canvases[expectedHead] ?? empty;
-    const isRefused = () => !decide(now, edit.author, edit.changes).ok;
-
-    return (
-      isRefused() ||
-      tried.some((bytes) => {
-        const entry = decodeEntry(bytes);
-        const [id = Number.NaN] = entry.ok ? marksOf(entry.value) : [];
-        const other = edits.get(id);
-        const next = other && decide(now, other.author, other.changes);
-
-        now = next?.ok === true ? next.canvas : now;
-
-        return isRefused();
-      })
-    );
-  }
-
   const holds = ({ batch }: Open, edit: Edit): boolean =>
     batch.entries.some((bytes) => {
-      const entry = decodeEntry(bytes);
+      const saved = savedEditIn(bytes);
 
-      return entry.ok && hex(entry.value.digest) === edit.digest;
+      return saved !== undefined && hex(saved.digest) === edit.digest;
     });
 
-  const isFailed = ({ attempts }: Open): boolean =>
-    attempts.every(({ heard }) => heard === "failed");
+  const isTurnedDown = ({ attempts, isTooLarge }: Open): boolean =>
+    isTooLarge && attempts.every(({ heard }) => heard === "failed");
 
   function lieAboutJournal(
     { claim, tries }: Owner,
     arrival: Arrival,
     edit: Edit,
-    reason: string,
   ): string | undefined {
     const last = triesOf.get(edit.digest);
 
-    if (last !== undefined && last.batch.fence > claim.fence && !isFailed(last)) {
+    if (last !== undefined && last.batch.fence > claim.fence && !isTurnedDown(last)) {
       return "the batch of a newer server can still be stored";
     }
 
     const own = tries.slice(arrival.tries);
     const mine = own.findLast((open) => holds(open, edit));
 
-    const possible =
-      mine === undefined
-        ? own.filter(({ batch }) => reason === "unavailable" && isRefusedBeside(edit, batch))
-        : [mine];
-
-    const failed = possible.filter(isFailed);
-
-    if (failed.length === 0) {
-      return possible.length === 0 ? "it was in no batch" : "its batch can still be stored";
+    if (mine === undefined) {
+      return "it was in no batch";
     }
 
-    const again = failed.filter(({ attempts }) => attempts.length > 1);
-
-    if (again.length === 0) {
-      return "the server tried only once";
+    if (!isTurnedDown(mine)) {
+      return "its batch can still be stored";
     }
 
-    return reason === "tooLarge" && again.every(({ batch }) => batch.entries.length > 1)
-      ? "the server did not try it alone"
-      : undefined;
+    return mine.batch.entries.length > 1 ? "the server did not try it alone" : undefined;
   }
 
   const isReused = (server: string, { client, number = 0, digest }: Edit): boolean =>
@@ -180,7 +147,7 @@ export function watchOwners(
     ) ||
     entries.some(
       ({ entry }) =>
-        entry?.clientId === client && entry.editNumber === number && hex(entry.digest) !== digest,
+        entry?.clientId === client && entry.number === number && hex(entry.digest) !== digest,
     );
 
   const cameBefore = ({ arrivals: came }: Owner, first: number): Array<Arrival> =>
@@ -273,12 +240,38 @@ export function watchOwners(
         return isReused(server, edit) ? undefined : "nobody else used its number";
 
       case "unavailable":
+        return "the same batch has to go again";
+
       case "tooLarge":
-        return lieAboutJournal(owner, arrival, edit, reason);
+        return lieAboutJournal(owner, arrival, edit);
 
       default:
         return "no story comes near that limit";
     }
+  }
+
+  function isPassedOver(line: string, tab: number, edit: Edit, reason: string): boolean {
+    let now = canvases.at(-1) ?? empty;
+    let isAny = false;
+
+    const came = cameOn.get(line) ?? [];
+
+    for (const number of came.slice(0, came.indexOf(edit.number ?? 0))) {
+      const older = people.editAt(tab, edit.client, number);
+
+      if (
+        !answered.has(`${line} ${number}`) &&
+        older !== undefined &&
+        placeOf(older) === undefined
+      ) {
+        const decision = decide(now, older.author, older.changes);
+
+        now = decision.ok ? decision.canvas : now;
+        isAny = true;
+      }
+    }
+
+    return isAny && !breaks(now, edit, reason);
   }
 
   function refuse({ tab, line, server }: Mail, edit: Edit, value: number): void {
@@ -295,6 +288,8 @@ export function watchOwners(
       const kind = placeOf(edit) === undefined ? "refused a good edit" : "refused but stored";
 
       failRefusal(kind, tab, edit, reason, lie);
+    } else if (canvasReasons.has(reason) && isPassedOver(line, tab, edit, reason)) {
+      failRefusal("refused a good edit", tab, edit, reason, passedOver);
     } else if (
       canvasReasons.has(reason) &&
       !canvases.slice(0, (reachOf.get(line) ?? 0) + 1).some((each) => breaks(each, edit, reason))
@@ -394,6 +389,7 @@ export function watchOwners(
         const edit = people.editAt(tab, clientId, editNumber);
         const digest = arrivals.get(`${line} ${editNumber}`);
 
+        answered.add(`${line} ${editNumber}`);
         expect(
           clientId === client && digest !== undefined,
           `${server} answers number ${editNumber} on ${line}, and nobody sent it there (E3)`,
@@ -422,7 +418,7 @@ export function watchOwners(
             );
           } else if (
             entry.clientId !== clientId ||
-            entry.editNumber !== editNumber ||
+            entry.number !== editNumber ||
             hex(entry.digest) !== (digest ?? edit?.digest)
           ) {
             fail(
@@ -538,11 +534,11 @@ export function watchOwners(
         );
         open.attempts.push(attempt);
       } else {
-        const heard = new Set(open?.attempts.map((each) => each.heard));
+        const isStored = open?.attempts.some(({ heard }) => heard === "stored") === true;
 
         expect(!batches.has(batch.batchId), `${server} uses ${batch.batchId} for a new batch (J2)`);
         expect(
-          open === undefined || heard.has("stored") || (heard.size === 1 && heard.has("failed")),
+          open === undefined || isStored || isTurnedDown(open),
           `${server} sends ${batch.batchId} while nobody knows about ${open?.batch.batchId} (J1)`,
         );
         batches.add(batch.batchId);
@@ -554,29 +550,29 @@ export function watchOwners(
       const now = owner.open;
 
       for (const bytes of batch.entries) {
-        const entry = decodeEntry(bytes);
+        const saved = savedEditIn(bytes);
 
-        if (entry.ok) {
-          const { clientId, editNumber, digest } = entry.value;
-          const refused = refusedBy.get(server)?.get(keyOf(clientId, editNumber));
+        if (saved !== undefined) {
+          const { clientId, number, digest } = saved;
+          const refused = refusedBy.get(server)?.get(keyOf(clientId, number));
 
           if (refused !== undefined && refused.digest !== hex(digest)) {
             fail(
               "one number for two edits",
-              `${server} refused number ${editNumber} of "${clientId}", and now it stores another edit as that number`,
-              { about: `number ${editNumber}` },
+              `${server} refused number ${number} of "${clientId}", and now it stores another edit as that number`,
+              { about: `number ${number}` },
             );
           }
         }
 
-        if (entry.ok && now !== undefined) {
-          const last = triesOf.get(hex(entry.value.digest));
+        if (saved !== undefined && now !== undefined) {
+          const last = triesOf.get(hex(saved.digest));
 
           if (last?.isTooLarge === true && last.batch.entries.length > batch.entries.length) {
             saw("edit of a large group tried alone");
           }
 
-          triesOf.set(hex(entry.value.digest), now);
+          triesOf.set(hex(saved.digest), now);
         }
       }
 
@@ -663,6 +659,10 @@ export function watchOwners(
 
         const key = `${server} ${keyOf(clientId, number)}`;
         const owner = owners.get(server);
+
+        if (!arrivals.has(`${line} ${number}`)) {
+          cameOn.set(line, [...(cameOn.get(line) ?? []), number]);
+        }
 
         arrivals.set(`${line} ${number}`, hex(digest));
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));

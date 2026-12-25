@@ -3,9 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
+  "files": [
+    "src"
+  ],
   "type": "module",
   "exports": {
     ".": "./src/journal.ts",
+    "./postgres": "./src/postgres.ts",
     "./sqlite": "./src/sqlite.ts"
   },
   "dependencies": {
@@ -13,6 +17,8 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
+    "@types/pg": "catalog:",
+    "pg": "catalog:",
     "vite-plus": "catalog:"
   }
 }

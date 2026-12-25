@@ -1,0 +1,24 @@
+Break: On Postgres, a commit answers a repeated batch before it locks the canvas, so an old primary can say that it is stored
+Promise: saved-stays-saved
+Rule: J3, J11
+Test: packages/journal/test/postgres.test.ts > a server whose copies never confirm holds no claim and stores nothing, also when asked again
+Expected: assertion 8, "tag": "unknown",
+Got: "head": 2, "tag": "stored",
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -109,6 +109,14 @@
+ BEGIN
+   PERFORM sanguine.require_safe();
+ 
++  SELECT * INTO present FROM sanguine.log l WHERE l.canvas = in_canvas AND l.log = in_log;
++
++  IF present.batch = in_batch THEN
++    tag := 'stored';
++    value := present.head;
++    RETURN;
++  END IF;
++
+   SELECT * INTO owner FROM sanguine.canvas c WHERE c.id = in_canvas FOR NO KEY UPDATE;
+ 
+   IF owner.history IS DISTINCT FROM in_history OR owner.fence IS DISTINCT FROM in_fence THEN

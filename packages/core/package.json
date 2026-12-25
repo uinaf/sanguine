@@ -4,12 +4,15 @@
   "private": true,
   "license": "MIT",
   "files": [
+    "core.wasm",
     "gen",
     "src"
   ],
   "type": "module",
   "exports": {
-    ".": "./src/core.ts"
+    ".": "./src/core.ts",
+    "./core.wasm": "./core.wasm",
+    "./define": "./src/define/define.ts"
   },
   "dependencies": {
     "@sanguine.build/proto": "workspace:*",

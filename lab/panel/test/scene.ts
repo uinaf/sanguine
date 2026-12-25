@@ -46,8 +46,25 @@ export type Scene = {
 };
 
 /** Does not need the running test, so several can wait at the same time. */
-export const eventually = (check: () => Promise<void> | void): Promise<void> =>
-  vi.waitFor(check, { timeout: deadlineMs, interval: 50 });
+export const eventually = (
+  check: () => Promise<void> | void,
+  timeout = deadlineMs,
+): Promise<void> => vi.waitFor(check, { timeout, interval: 50 });
+
+/** Waits as long as the replay goes on, so a slow computer only takes longer. */
+export async function playsToTheEnd(page: Page, stillMs = deadlineMs): Promise<void> {
+  const clock = page.locator("#clock");
+  let now = await clock.textContent();
+
+  while (!/moment (?<last>\d+) of \k<last>\./u.test(now ?? "")) {
+    const before = now;
+
+    await eventually(async () => {
+      now = await clock.textContent();
+      expect(now, "the replay stands still").not.toBe(before);
+    }, stillMs);
+  }
+}
 
 const bytesOf = (payload: string | Buffer): Uint8Array => new Uint8Array(Buffer.from(payload));
 

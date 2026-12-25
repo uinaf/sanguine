@@ -30,6 +30,7 @@ import {
 } from "../list.ts";
 import { chooseJobs } from "../jobs.ts";
 import { onePath } from "../one-path.ts";
+import { type Build, buildAll, buildCold } from "../plant.ts";
 import { mayBreak, promises } from "../promises.ts";
 import { findPrograms } from "../programs.ts";
 import { run } from "../run.ts";
@@ -460,6 +461,79 @@ test("a copy gets none of our own variables, so it cannot check another core", a
   }
 });
 
+test("a command that ends, but leaves something running until the limit, is not good", async () => {
+  const program = `
+    const { spawn } = require("node:child_process");
+    spawn(process.execPath, ["-e", "setTimeout(() => {}, 30_000)"], { stdio: "inherit" }).unref();
+  `;
+
+  const { ok, code, tooSlow } = await run(process.execPath, ["-e", program], {
+    cwd: tmpdir(),
+    limitMs: 1500,
+  });
+
+  expect({ ok, code, tooSlow }).toEqual({ ok: false, code: 0, tooSlow: true });
+});
+
+test("a command that shares its limit gets the rest and names all of it", async () => {
+  const { tooSlow, output } = await run(process.execPath, ["-e", "while (true) {}"], {
+    ...{ cwd: tmpdir(), limitMs: 180_000, spentMs: 179_000 },
+  });
+
+  expect({ tooSlow, output }).toEqual({
+    tooSlow: true,
+    output:
+      "it ran longer than its limit of 180 s together with what ran before it and was stopped",
+  });
+});
+
+test("the programs of a build share one limit, and the message says which one was running", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sanguine-builds-"));
+  const parts = { one: { output: "one" }, two: { output: "two" } };
+  const build: Build = { task: "all", parts, sources: "", output: "dist", stores: [] };
+
+  try {
+    await mkdir(join(root, "node_modules/.bin"), { recursive: true });
+    await writeFile(join(root, "node_modules/.bin/vp"), "#!/bin/sh\nexec sleep 2\n", {
+      mode: 0o755,
+    });
+
+    const { tooSlow, output } = await buildCold(
+      { root, env: process.env },
+      build,
+      ["one", "two"],
+      3000,
+    );
+
+    expect({ tooSlow, output }).toEqual({
+      tooSlow: true,
+      output:
+        "all-two: it ran longer than its limit of 3 s together with what ran before it and was stopped",
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a build that fails without a break says which one and why", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sanguine-builds-"));
+
+  try {
+    await mkdir(join(root, "node_modules/.bin"), { recursive: true });
+    await writeFile(
+      join(root, "node_modules/.bin/vp"),
+      '#!/bin/sh\ncase "$*" in *guard#build) echo "no room"; exit 1;; esac\n mkdir -p blood/dist\n',
+      { mode: 0o755 },
+    );
+
+    await expect(buildAll({ root, env: process.env })).rejects.toThrow(
+      "the unbroken code does not build: @sanguine.build/guard#build: no room",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a command that never ends is stopped with everything that it started", async () => {
   const folder = await mkdtemp(join(tmpdir(), "sanguine-run-"));
   const file = join(folder, "child");
@@ -468,16 +542,20 @@ test("a command that never ends is stopped with everything that it started", asy
     const { spawn } = require("node:child_process");
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30_000)"]);
     require("node:fs").writeFileSync(${JSON.stringify(file)}, String(child.pid));
+    require("node:fs").writeSync(1, "started");
     while (true) {}
   `;
 
   try {
-    const { ok, tooSlow } = await run(process.execPath, ["-e", program], {
+    const { ok, tooSlow, output } = await run(process.execPath, ["-e", program], {
       cwd: folder,
-      limitMs: 2000,
+      limitMs: 1500,
     });
 
-    expect({ ok, tooSlow }).toEqual({ ok: false, tooSlow: true });
+    expect({ ok, tooSlow, output }).toEqual({
+      ...{ ok: false, tooSlow: true },
+      output: "it ran longer than its limit of 1.5 s and was stopped\nstarted",
+    });
     expect(existsSync(file)).toBe(true);
 
     const child = Number(await readFile(file, "utf8"));

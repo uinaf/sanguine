@@ -7,11 +7,12 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -46,7 +46,6 @@ pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>)
+@@ -50,7 +50,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
              BadEntry {} => fail BadEntry {}
          }
      }
--    fits(!d.is_too_large())?
-     top.document.absorb(move d.document)
+-    fits(!d.is_too_large() && writers.is_equal(entry.writers))?
++    fits(writers.is_equal(entry.writers))?
+     top.document.absorb(move d.layer)
      top.head += 1
-     let digest = core.state.digest_from(entry.digest)
+     let digest = core.state.digest_from(edit.digest)

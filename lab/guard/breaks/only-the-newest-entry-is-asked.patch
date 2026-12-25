@@ -5,10 +5,9 @@ Test: packages/room/test/room.test.ts > an edit that is stored is never refused,
 Expected: assertion 7, A1 saved
 Got: welcome ann as A at 2, A1 refused trapped
 
-diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -48,6 +48,10 @@ export function answerFromLog(
+@@ -78,6 +78,10 @@ export function answerFromLog(
    const reused = { case: "refused", value: { reason: RefusalReason.numberReused } } as const;
  
    for (const [index, bytes] of log.entries()) {
@@ -16,6 +15,6 @@ diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
 +      continue;
 +    }
 +
-     const entry = decodeEntry(bytes);
+     const saved = savedEditIn(bytes);
  
-     if (
+     if (saved?.clientId === edit.clientId && saved.number === edit.number) {

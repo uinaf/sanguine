@@ -1,6 +1,9 @@
 /// The seven inputs of `model/SPEC.md`, section 3.
 namespace core
 
+/// The meaning of an entry. No older one is read.
+pub const FORMAT: u32 = 2
+
 /// Edits that wait for `stored` or `dropped`.
 struct Group {
     proposals: Vec<schema.v1.Proposal>
@@ -19,7 +22,7 @@ enum Going {
 /// copy. Otherwise they are the shown copy. `space` holds the output until the host takes it.
 pub struct Core {
     priv confirmed: core.state.State
-    priv layer: core.state.State
+    priv layer: core.state.Layer
     priv group: Option<Group>
     priv listed: core.changes.Listed
     priv going: Going
@@ -29,7 +32,7 @@ pub struct Core {
 pub fn Core.new() -> Core {
     Core {
         confirmed: core.state.State.new(0)
-        layer: core.state.State.new(0)
+        layer: core.state.Layer.new(0)
         group: .None
         listed: core.changes.Listed.new()
         going: .Nothing
@@ -42,7 +45,9 @@ struct Failed { fault: schema.v1.Fault }
 
 priv fn done() -> schema.v1.CoreOutputKind { .Done(schema.v1.Done {}) }
 
-priv fn encoded(entry: schema.v1.Entry, mut space: schema.wire.Space) -> Vec<u8> {
+priv fn encoded(move saved: core.decide.Saved, saved_at: u64, mut space: schema.wire.Space) -> Vec<u8> {
+    let writers = saved.writers.to_schema()
+    let entry = schema.v1.Entry { format: FORMAT, writers: move writers, saved_at, kind: .Edit(move saved.edit) }
     try { schema.v1.Entry.encode_into(entry, mut space)? } catch {
         schema.wire.WriteRefused { .. } => assert false
     }
@@ -65,9 +70,9 @@ priv fn released(move answers: Vec<schema.v1.Answer>) -> schema.v1.CoreOutputKin
 }
 
 /// Makes the layer confirmed.
-priv fn Core.confirm(mut c: Core, move layer: core.state.State) {
+priv fn Core.confirm(mut c: Core, move layer: core.state.Layer) {
     c.confirmed.absorb(move layer)
-    c.layer = core.state.State.new(c.confirmed.head)
+    c.layer = core.state.Layer.new(c.confirmed.head)
 }
 
 priv fn Core.no_group(c: Core) fails { Failed } {
@@ -85,7 +90,7 @@ priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
 priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
     if asked.after != c.confirmed.head { fail Failed { fault: .WrongPosition } }
-    let layer = core.state.State.new(c.confirmed.head)
+    let layer = core.state.Layer.new(c.confirmed.head)
     for entry in asked.entries {
         try { core.load.apply(c.confirmed, mut layer, entry)? } catch {
             core.load.BadEntry {} => fail Failed { fault: .BadEntry }
@@ -100,13 +105,14 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
 
 priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
-    let layer = core.state.State.new(c.confirmed.head)
+    let layer = core.state.Layer.new(c.confirmed.head)
     let answers: Vec<schema.v1.Answer> = []
     let entries: Vec<Vec<u8>> = []
     for proposal in asked.proposals {
         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
         answers.push(answer_to(proposal, decided.outcome))
-        if decided.entry is .Some(entry) { entries.push(encoded(entry, mut c.space)) }
+        let core.decide.Decided { saved, .. } = move decided
+        if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at, mut c.space)) }
     }
     c.listed.add(c.layer.document)
     c.listed.keep_limit()
@@ -124,7 +130,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
 priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { Failed } {
     let Group { proposals: _, answers, entries } = c.close(head)?
     let after = c.confirmed.head
-    let layer = std.mem.replace(mut c.layer, core.state.State.new(head))
+    let layer = std.mem.replace(mut c.layer, core.state.Layer.new(head))
     c.listed.add(layer.document)
     c.listed.keep_limit()
     c.confirm(move layer)
@@ -133,7 +139,7 @@ priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { 
 
 priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalReason>) -> schema.v1.CoreOutputKind fails { Failed } {
     let group = c.close(head)?
-    let layer = core.state.State.new(c.confirmed.head)
+    let layer = core.state.Layer.new(c.confirmed.head)
     let answers: Vec<schema.v1.Answer> = []
     if always is .Some(_) {
         for proposal in group.proposals {
@@ -147,8 +153,8 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
 
 priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
-    let nothing = core.state.State.new(c.confirmed.head)
-    let layer = core.state.State.new(c.confirmed.head)
+    let nothing = core.state.Layer.new(c.confirmed.head)
+    let layer = core.state.Layer.new(c.confirmed.head)
     let answers: Vec<schema.v1.Answer> = []
     for proposal in asked.proposals {
         if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before.outcome)) }
@@ -163,8 +169,8 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
 }
 
 /// Takes the layer out, when the copy has one on top. The caller puts it back.
-priv fn Core.take_layer(mut c: Core, layered: bool) -> core.state.State {
-    let nothing = core.state.State.new(c.confirmed.head)
+priv fn Core.take_layer(mut c: Core, layered: bool) -> core.state.Layer {
+    let nothing = core.state.Layer.new(c.confirmed.head)
     if layered { std.mem.replace(mut c.layer, move nothing) } else { move nothing }
 }
 
@@ -207,8 +213,8 @@ priv fn Core.read(mut c: Core, move before: Going, asked: schema.v1.Read) -> sch
     let more = page.more
     if more { c.going = .View(move reading) }
     if asked.copy != .Shown { return .View(move page) }
-    let schema.v1.View { objects, .. } = move page
-    .Shown(schema.v1.Shown { objects: move objects, more })
+    let schema.v1.View { objects, writers, .. } = move page
+    .Shown(schema.v1.Shown { objects: move objects, more, writers: move writers })
 }
 
 priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails { Failed } {
