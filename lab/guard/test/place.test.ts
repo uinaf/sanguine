@@ -157,13 +157,27 @@ test("a mistake that the code already has is refused, and never taken out", asyn
   expect(plant(removal, body("one"))).toBe("code.ts has no such line any more: again();");
 });
 
-test("a part needs an old line, and it must change something", async () => {
-  const bare = await makePatch(body("one"), added(body("one")), "--unified=0");
+test("parts may touch, but never share a line", async () => {
+  const from = "a\nleft\nx\nb\nc\nd\nx\nnear\nz\n";
+  const patch = await makePatch(from, turn(from), "--unified=1");
+
+  expect(plant(patch, "a\nleft\nx\nx\nnear\nz\n")).toBe("a\nright\nx\nx\naway\nz\n");
+  expect(plant(patch, "a\nleft\nx\nnear\nz\n")).toBe(
+    "its parts do not follow each other in code.ts any more",
+  );
+});
+
+test("a part needs a line around it, and it must change something", async () => {
   const patch = await makePatch(body("one"), turn(body("one")));
 
-  expect(plant(bare, body("one"))).toBe(
-    "a part has no old line of code.ts, so nobody can tell its place",
-  );
+  for (const to of [turn(body("one")), added(body("one"))]) {
+    const bare = await makePatch(body("one"), to, "--unified=0");
+
+    expect(plant(bare, body("one"))).toBe(
+      "a part has no line around it from code.ts. Make it with git diff",
+    );
+  }
+
   expect(plant(patch.replace("+  return right", "+  return left"), body("one"))).toBe(
     "it does not change code.ts",
   );
@@ -174,10 +188,18 @@ test("a patch of two files changes both, with and without the line of git", asyn
   const [, change = ""] = patch.split("\n\n");
   const bare = change.slice(change.indexOf("--- a/"));
 
+  await save(body("one"));
+  await writeFile(join(root, "other.ts"), `// other\n${body("one")}`);
+
   for (const second of [change, bare]) {
     const both = `${patch}${second.replaceAll("code.ts", "other.ts")}`;
 
-    expect(readPatch(both)?.map(({ path }) => path)).toEqual(["code.ts", "other.ts"]);
+    const placed = await placeAll(root, readPatch(both) ?? []);
+
+    expect(placed.tag === "placed" ? [...placed.sources] : placed.why).toEqual([
+      ["code.ts", turn(body("one"))],
+      ["other.ts", `// other\n${turn(body("one"))}`],
+    ]);
   }
 });
 
@@ -214,6 +236,9 @@ test("a patch that is not a plain change of files is refused", async () => {
     "a deleted file": git("diff", "--", "code.ts"),
     "another mode": text.replace("index", "old mode 100644\nnew mode 100755\nindex"),
     "a file outside": text.replaceAll("code.ts", "../code.ts"),
+    "a detour": text.replaceAll("code.ts", "lab/../code.ts"),
+    "a dot": text.replaceAll("code.ts", "./code.ts"),
+    "two slashes": text.replaceAll("code.ts", "lab//code.ts"),
     "a space": text.replaceAll("code.ts", "my code.ts"),
     "no last line end": text + lastLine,
     "a wrong count of old lines": text.replace("@@ -2,7 +2,7 @@", "@@ -2,9 +2,7 @@"),

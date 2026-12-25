@@ -15,6 +15,8 @@ export const notPlain =
 const nextChange =
   /^(?:diff --git [^\n]*\n(?:index [^\n]*\n)?)?--- a\/(\S+)\n\+\+\+ b\/\1\n((?:@@ [^\n]*\n(?:(?!--- \S+\n\+\+\+ )[ +-][^\n]*\n)+)+)/u;
 
+const outside = /(?:^|\/)\.{0,2}(?:\/|$)/u;
+
 const sizes = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/u;
 
 function splitLines(text: string): Array<string> {
@@ -50,7 +52,7 @@ export function readPatch(text: string): Array<Change> | undefined {
     const parts = body.split(/^(?=@@ )/mu).map(readPart);
     const read = parts.filter((part) => part !== undefined);
 
-    if (path === undefined || path.split("/").includes("..") || read.length < parts.length) {
+    if (path === undefined || outside.test(path) || read.length < parts.length) {
       return undefined;
     }
 
@@ -78,8 +80,8 @@ export function place({ path, parts }: Change, source: string): Placed {
   let end = 0;
 
   for (const part of parts) {
-    if (part.before.length === 0) {
-      return refused(`a part has no old line of ${path}, so nobody can tell its place`);
+    if (part.before.length === part.removed.length) {
+      return refused(`a part has no line around it from ${path}. Make it with git diff`);
     }
 
     const [at, another] = findPlaces(lines, part);

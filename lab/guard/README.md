@@ -50,13 +50,13 @@ Got: 1,
 
 A break has its place by its lines. The line numbers in the patch decide nothing, so nobody updates them. The guard and [the simulator](../sim/README.md#deliberate-breaks) use the same function, [`place.ts`](place.ts).
 
-- Each part of the patch goes where the lines that it removes, with all lines around them in the patch, stand exactly once in the file. For a part that only adds lines, the lines around them decide alone. The parts must keep their order.
+- Each part of the patch goes where the lines that it removes, with all lines around them in the patch, stand exactly once in the file. For a part that only adds lines, the lines around them decide alone. Each part needs at least one line around it. The parts must keep their order and share no line.
 - When the lines stand nowhere, or more than once, the break is refused with the reason, also when its number fits. A mistake that the code already has is refused too.
 - `verify` looks for the place of every break: `pnpm exec vp test lab/guard/test/place.test.ts` names all that have none.
 
 Then a person decides: make the patch again when the mistake still makes sense, or remove it as described below. For a place that looks like another one, use `git diff -U10`, which keeps more lines around it.
 
-A break can go to another place without a word only when one change deletes its old place and adds the same lines elsewhere in that file. Then it must still fail its check with the same two values.
+The guard compares with no earlier commit. So when one pull request takes away the old place of a break and adds the same lines elsewhere in that file, the break goes there, and no line of a patch shows it. It must still fail its check with the same two values. Over several pull requests this cannot happen while each one passes the guard: the break has two places after one of them, or none.
 
 ## Take protection away
 

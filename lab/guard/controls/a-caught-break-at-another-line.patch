@@ -1,4 +1,4 @@
-Break: The sample adds where it must multiply, and the patch has the numbers of an older file
+Break: The sample adds where it must multiply, and the line numbers of the patch are wrong
 Promise: the-sample-works
 Rule: #29
 Test: lab/guard/test/sample.test.ts > the sample multiplies two numbers in TypeScript
