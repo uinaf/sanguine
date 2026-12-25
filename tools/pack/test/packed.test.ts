@@ -445,7 +445,7 @@ test("only the browser entry of the client loads what only a browser has", async
 test("the types of every entry fit a strict project, and a wrong use is found", async () => {
   const project = await newProject("types");
 
-  await installStrictly(project, names());
+  await installStrictly(project, [...names(), "@types/react"]);
   await writeFile(
     join(project, "tsconfig.json"),
     JSON.stringify({

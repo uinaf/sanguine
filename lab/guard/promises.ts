@@ -334,6 +334,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "an-empty-list-is-true",
+    promise:
+      "A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out",
+    planned: [],
+  },
+  {
     id: "effect-is-optional",
     promise: "Nobody gets Effect without asking for it",
     isPlanned: true,
