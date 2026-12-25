@@ -161,6 +161,9 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       case "edit":
         tabs.get(step.tab)?.edit(step.act, step.card, step.id);
         break;
+      case "run":
+        tabs.get(step.tab)?.changeRun(step.how, tabs.get(step.of)?.run() ?? 0, step.id);
+        break;
       case "cut":
         network.cut(step.tab, step.how);
         break;

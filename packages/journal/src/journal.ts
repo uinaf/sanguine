@@ -19,7 +19,8 @@ export interface Journal {
    * - `start` is the position where the log begins. It is the head and one more when no entry is there.
    *   An edit that the log does not have may still have been saved, if it can be from before that
    *   start: exactly when `madeAt < start - 1`.
-   * - It stores nothing. It should not wait for a commit or hold one up. In SQLite that needs WAL.
+   * - It stores nothing. With a fence, it should not wait for a commit or hold one up. In SQLite that
+   *   needs WAL. Without a fence, it may wait until a copy of the database has what it shows (J12).
    * - It finds every edit from the start of the log on. It may also find an older one.
    * - In the log of an artifact, it never forgets an edit while that log exists.
    * - The history id is checked first. If it is not the present one, the answer is `restored`, also
@@ -196,7 +197,7 @@ export type Reading =
   | Elsewhere;
 
 /**
- * The snapshots of a canvas: P2, P7 and P8 of `docs/rules.md`. Only SQLite has them yet.
+ * The snapshots of a canvas: P2, P7 and P8 of `docs/rules.md`. No room takes one yet (#41).
  *
  * A snapshot has a name that nobody has used before, and parts with the numbers from 0 on. The journal
  * never looks into a part. It keeps a digest of each one, so that it finds a damaged one.

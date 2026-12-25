@@ -12,7 +12,7 @@ import {
   mustSave,
   openCanvas,
 } from "@sanguine.build/effect";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
 
 const Task = defineNode("task", {
   fields: { title: Schema.String, week: Schema.Int },
@@ -36,12 +36,18 @@ const planner = defineAgent(Plan, {
   name: "Planner",
   task: "Move every task one week later",
   run: Effect.fn(function* (plan) {
-    for (const task of yield* plan.list(Task)) {
-      yield* plan.edit(Task.update(task, { week: task.week + 1 }));
+    for (const { id } of yield* plan.list(Task)) {
+      const task = yield* Effect.option(plan.get(Task, id));
+
+      if (Option.isSome(task)) {
+        yield* plan.edit(Task.update(task.value, { week: task.value.week + 1 }));
+      }
     }
   }),
 });
 ```
+
+The agent reads each task again before its edit, because a person edits too. A task that is gone is then normal and no failure, so `Effect.option` fits.
 
 ## On your own computer
 
@@ -56,6 +62,7 @@ runMain(LocalServer.launch({ canvases: [Plan], agents: [planner] }));
 - **`launch` asks for the services of its agents** in its type. Give them with `Effect.provide`.
 - **`LocalServer.layer` is the same server as a part of your program.** It ends with its scope, and has its address as `url` and the one of each person in `people`. It prints nothing, and `launch` prints where the canvases are.
 - **What the agents do, and what goes wrong later,** goes to the log of Effect.
+- **A Stop or an undo on the page interrupts the agent,** as Ctrl+C does. A cleanup must not edit: the server refuses every edit after that.
 - **`ServerProblem` is what a person can put right,** such as a port that is taken. Its `message` says how. Any other failure at the start is a defect.
 - **`runMain` ends with Ctrl+C and the code 0.** Before that, the agents are interrupted and the server closes. A `ServerProblem` is printed as one sentence, with the code 1. The runner of `@effect/platform-node` fits too, with its own codes and log lines.
 
@@ -72,6 +79,7 @@ Effect.runFork(page.pipe(Effect.provide(CanvasClient.browser())));
 - **`url` is a function,** because one page can open several canvases. It gets the name and the id of a canvas and gives its address, such as `(name, id) => "/canvas/" + id`. Without it, the page asks the server that it came from, as `startLocalServer` wants it.
 - **`coreUrl` is where `core.wasm` stands,** when [the page does not find it by itself](https://github.com/uinaf/sanguine/blob/main/packages/client/README.md#in-a-browser).
 - **`CanvasNotOpened` says why** a canvas did not open, for example in a private window. Its `cause` then has the name `DeviceUnavailable`.
+- **`openCanvas` takes a time limit,** such as `Effect.timeout`. A new try waits until the one before it is gone, because a page can have a canvas open only once. So give the new try enough time.
 - **What goes wrong later** goes to the log of Effect.
 
 ## Saving

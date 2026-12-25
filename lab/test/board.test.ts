@@ -4,6 +4,7 @@ import { mark } from "../guard/main-demo.ts";
 import { countWeeks, look, lookFor, movesIn, weeksInFile, withBoard } from "./board.ts";
 import { cleanUp, lockFile } from "./lab.ts";
 import { playDemo, playSteps, stepCount } from "./main-demo.ts";
+import { newDatabase } from "./postgres.ts";
 
 afterEach(cleanUp);
 
@@ -13,6 +14,16 @@ test("the main demo gets exactly as far as its mark", { timeout: limitMs }, asyn
   const outcome = await withBoard(task.name, playDemo);
 
   console.log(`main demo: ${outcome.reached} of ${stepCount}. Next: ${outcome.next}`);
+  expect(outcome).toEqual(mark);
+});
+
+test("the main demo gets as far on Postgres", { timeout: limitMs }, async ({ task }) => {
+  const { url, entriesOf } = await newDatabase();
+
+  const outcome = await withBoard(task.name, playDemo, { SANGUINE_POSTGRES: url }, () =>
+    entriesOf("board"),
+  );
+
   expect(outcome).toEqual(mark);
 });
 

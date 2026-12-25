@@ -26,6 +26,7 @@ import type { Model } from "./model.ts";
 import { Random } from "./random.ts";
 import { changesTurns, generatedTurns, Run, strangeInputs } from "./run.ts";
 import { isOpen } from "./runs.ts";
+import { upTo } from "./seen.ts";
 import type { Question } from "./host.ts";
 import type { Op } from "./run.ts";
 import { byBytes, nothing, same, textSize, valueOf } from "./values.ts";
@@ -104,7 +105,14 @@ const commonNumbers = [
 export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
   const random = new Random(seed);
   const kind = random.weighted({ plain: 79, pages: 3, crowd: 9, large: 9 });
-  const world = new World(random, new Random(seed ^ 0x5a_5a_5a_5a), kind);
+
+  const world = new World(
+    random,
+    new Random(seed ^ 0x5a_5a_5a_5a),
+    new Random(seed ^ 0x3c_3c_3c_3c),
+    kind,
+  );
+
   const most = { plain: steps, pages: 30, crowd: steps, large: 14 }[kind];
 
   return Array.from({ length: Math.min(steps, most) }, () => [
@@ -130,8 +138,9 @@ const byHand: Actor = { sender: { id: "ann" }, run: 0 };
 class World {
   readonly #random: Random;
   readonly #frames: Random;
+  readonly #seen: Random;
   readonly #kind: Kind;
-  readonly #run = new Run<Model>(openModel);
+  readonly #run = new Run<Model>(openModel());
   readonly #clients: ReadonlyArray<Client>;
   readonly #people: readonly [Sender, ...Array<Sender>];
   readonly #agents: readonly [Sender, ...Array<Sender>];
@@ -141,9 +150,10 @@ class World {
   #made = 0;
   #time = usualTime;
 
-  constructor(random: Random, frames: Random, kind: Kind) {
+  constructor(random: Random, frames: Random, seen: Random, kind: Kind) {
     this.#random = random;
     this.#frames = frames;
+    this.#seen = seen;
     this.#kind = kind;
     this.#asksAlways = random.chance(50);
     const clients = kind === "crowd" ? random.between(20, 45) : random.between(1, 4);
@@ -178,14 +188,14 @@ class World {
 
   nextOp(): Op {
     const op = this.#kind === "pages" ? this.#opOverPages() : this.#chooseOp();
-    const work = this.#run.plan(op);
+    const work = this.#run.plan(op, openModel());
 
     if (op.tag === "read" && (op.copy === "changes" || op.turn === "changes_started")) {
       this.#run.readOutOfTurn(op.copy, op.turn);
     }
 
     if (work.fresh) {
-      this.#run.restart();
+      this.#run.restart(openModel());
     }
 
     for (const sent of work.inputs) {
@@ -399,7 +409,9 @@ class World {
     const both = [write, remove(target.id)];
     const changes = isFrame ? both : both.filter((_, at) => at === (isDelete ? 1 : 0));
 
-    return [withChanges(this.#proposal([]), lastNumber - 2, changes, this.#actor())];
+    const edit = withChanges(this.#proposal([]), lastNumber - 2, changes, this.#actor());
+
+    return [upTo(edit, this.#run.core.state().decided.head)];
   }
 
   #undoToDamage(): Op | null {
@@ -473,6 +485,7 @@ class World {
     const again = (change: Partial<Edit>): Proposal => ({
       ...first,
       oldestOpenEdit,
+      seenCountsTo: 0,
       edit: { ...edit, ...change },
     });
 
@@ -488,13 +501,52 @@ class World {
     const number = this.#number(client);
 
     const { sender, run, ...work } = this.#work(before);
-    const edit: Edit = { clientId: client.id, number, digest: this.#digest(), run, ...work };
 
-    return {
+    const edit: Edit = {
+      clientId: client.id,
+      number,
+      digest: this.#digest(),
+      run,
+      seenIn: "",
+      ...work,
+    };
+
+    return this.#withSeen({
       sender,
       oldestOpenEdit: this.#oldestOpen(client, number),
+      seenCountsTo: 0,
       edit: random.chance(8) ? this.#withUnknownPart(edit, before) : edit,
-    };
+    });
+  }
+
+  #withSeen(proposal: Proposal): Proposal {
+    const random = this.#seen;
+    const { head, document } = this.#run.core.state().decided;
+
+    if (!proposal.sender.agent && random.chance(90)) {
+      return proposal;
+    }
+
+    const next = random.weighted({ all: 85, some: 12, none: 3 });
+    const seenCountsTo = { all: lastNumber, some: random.between(0, head + 1), none: 0 }[next];
+
+    const changes = proposal.edit.changes.map((change): Change => {
+      const last = lastWrite(document, change);
+
+      const seenUpTo = {
+        head,
+        last,
+        before: Math.max(0, last - 1),
+        any: random.between(0, head),
+        above: head + random.between(1, 2),
+      }[random.weighted({ head: 78, last: 8, before: 6, any: 6, above: 2 })];
+
+      return { ...change, seenUpTo };
+    });
+
+    const seenIn = random.pick(["h1", "h1", "h2", ""]);
+
+    return { ...proposal, seenCountsTo, edit: { ...proposal.edit, changes, seenIn } };
   }
 
   #work(before: ReadonlyArray<Proposal>): Actor & Pick<Edit, "changes" | "request"> {
@@ -526,7 +578,7 @@ class World {
 
     const actor = this.#actor(before);
     const run = this.#target(before);
-    const reason = random.pick([RunEnd.finished, RunEnd.stopped]);
+    const reason = random.pick([RunEnd.finished, RunEnd.stopped, RunEnd.failed]);
     const changes = random.chance(3) ? this.#changes(before) : [];
 
     return next === "end"
@@ -622,7 +674,7 @@ class World {
       { kind: { case: "unknown" }, unknown },
       { kind: { case: "undoRun", value: { run } }, unknown },
       { kind: { case: "undoRun", value: { run, unknown } } },
-      { kind: { case: "endRun", value: { run, reason: 3 } } },
+      { kind: { case: "endRun", value: { run, reason: 4 } } },
       { kind: { case: "endRun", value: { run, reason: RunEnd.stopped, unknown } } },
       { kind: { case: "startRun", value: { ...start, unknown } } },
     ]);
@@ -647,13 +699,13 @@ class World {
     return random.pick<Change>([
       { ...create({ objectId: newId, type: "t", fields: [] }), unknown },
       { ...remove(objectId), unknown },
-      { kind: { case: "unknown" }, unknown },
-      { kind: { case: "unknown" } },
+      { kind: { case: "unknown" }, seenUpTo: 0, unknown },
+      { kind: { case: "unknown" }, seenUpTo: 0 },
       create({ objectId: newId, type: "t", fields: [], unknown }),
       create({ objectId: newId, type: "t", fields: [field] }),
-      { kind: { case: "setField", value: { objectId, field: plain, unknown } } },
-      { kind: { case: "setField", value: { objectId, field } } },
-      { kind: { case: "delete", value: { objectId, unknown } } },
+      { kind: { case: "setField", value: { objectId, field: plain, unknown } }, seenUpTo: 0 },
+      { kind: { case: "setField", value: { objectId, field } }, seenUpTo: 0 },
+      { kind: { case: "delete", value: { objectId, unknown } }, seenUpTo: 0 },
     ]);
   }
 
@@ -997,20 +1049,39 @@ const withChanges = (
   ...proposal,
   sender,
   oldestOpenEdit: 1,
-  edit: { clientId, number, digest, changes, run },
+  seenCountsTo: 0,
+  edit: { clientId, number, digest, changes, run, seenIn: "" },
 });
 
 const cheapInputs = strangeInputs.filter(
   (what) => what !== "entry_of_too_many_bytes" && what !== "too_many_items_together",
 );
 
-const create = (value: Create): Change => ({ kind: { case: "create", value } });
+const create = (value: Create): Change => ({ kind: { case: "create", value }, seenUpTo: 0 });
 
 const set = (objectId: string, name: string, value: Value): Change => ({
   kind: { case: "setField", value: { objectId, field: { name, value } } },
+  seenUpTo: 0,
 });
 
-const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
+const remove = (objectId: string): Change => ({
+  kind: { case: "delete", value: { objectId } },
+  seenUpTo: 0,
+});
+
+const lastWrite = ({ objects }: Document, { kind }: Change): number => {
+  const object = kind.case === "unknown" ? undefined : objects.get(kind.value.objectId);
+
+  if (!object) {
+    return 0;
+  }
+
+  const field = kind.case === "setField" ? object.fields.get(kind.value.field.name) : undefined;
+
+  return kind.case === "delete"
+    ? Math.max(object.goneAt, ...[...object.fields.values()].map(({ at }) => at))
+    : (field?.at ?? object.goneAt);
+};
 
 const createdIn = (changes: ReadonlyArray<Change>): ReadonlyArray<NamedObject> =>
   changes.flatMap(({ kind }) =>

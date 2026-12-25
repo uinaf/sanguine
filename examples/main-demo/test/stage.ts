@@ -1,13 +1,11 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { chromium, type Page } from "playwright";
+import { startApp } from "@sanguine.build/testing";
+import { chromium, type Page, type WebSocketRoute } from "playwright";
 import { onTestFinished } from "vite-plus/test";
 
-import type { Weeks } from "./file.ts";
+import type { Log, Weeks } from "./log.ts";
+import type { Way } from "./places.ts";
 
 const deadlineMs = 15_000;
 
@@ -17,12 +15,25 @@ export type Tab = {
   readonly button: (name: string) => Promise<"on" | "off">;
   readonly clicks: (name: string) => Promise<void>;
   readonly sets: (title: string, week: number) => Promise<void>;
+  /** The line of the newest run without times, and the buttons beside it. */
+  readonly run: () => Promise<string>;
+  /** What the undo of the newest run left alone. */
+  readonly kept: () => Promise<string>;
+  /** Only this tab loses its connection, and gets none until `connects`. */
+  readonly disconnects: () => Promise<void>;
+  readonly connects: () => void;
+  /** The server hears this tab, and its answers get lost until the next connection. */
+  readonly goesDeaf: () => void;
   /** How often the page was loaded. */
   readonly loads: () => number;
 };
 
 export type Stage = {
-  readonly file: string;
+  readonly log: () => Promise<Log>;
+  /** What the agent prints when its run was undone under its hands. */
+  readonly cutOff: string;
+  /** What the server has printed since its last start. */
+  readonly printed: () => string;
   readonly ann: Tab;
   readonly other: Tab;
   readonly kill: () => Promise<void>;
@@ -42,8 +53,27 @@ export async function lookFor(read: () => Promise<string>, wanted: string): Prom
   return seen;
 }
 
-function tabOf(page: Page): Tab {
+async function tabOf(page: Page): Promise<Tab> {
+  const sockets = new Set<WebSocketRoute>();
+  const newest = page.locator(".runs > li").first();
+  const deaf = new Set<WebSocketRoute>();
+  let isCut = false;
   let loads = 0;
+
+  await page.routeWebSocket(/.*/u, async (socket) => {
+    if (isCut) {
+      await socket.close();
+    } else {
+      const server = socket.connectToServer();
+
+      server.onMessage((message) => {
+        if (!deaf.has(socket)) {
+          socket.send(message);
+        }
+      });
+      sockets.add(socket);
+    }
+  });
 
   page.setDefaultTimeout(deadlineMs);
   page.on("load", () => {
@@ -65,58 +95,42 @@ function tabOf(page: Page): Tab {
       ),
     status: async () => (await page.locator("header [role=status]").textContent()) ?? "",
     button: async (name) => ((await page.getByRole("button", { name }).isEnabled()) ? "on" : "off"),
-    clicks: (name) => page.getByRole("button", { name }).click(),
+    run: async () => {
+      const [words = "", ...buttons] = await newest.locator("> span, > button").allTextContents();
+
+      return [words.replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, ""), ...buttons].join(" | ");
+    },
+    kept: async () => (await newest.locator("li").allTextContents()).toSorted().join(" | "),
+    disconnects: async () => {
+      isCut = true;
+      await Promise.all([...sockets].map((socket) => socket.close()));
+      sockets.clear();
+    },
+    connects: () => {
+      isCut = false;
+    },
+    goesDeaf: () => {
+      for (const socket of sockets) {
+        deaf.add(socket);
+      }
+    },
+    clicks: (name) => page.getByRole("button", { name }).first().click(),
     sets: async (title, week) => {
       await page.getByLabel(`Week of ${title}`, { exact: true }).selectOption(String(week));
     },
   };
 }
 
-async function startServer(folder: string, port: string) {
-  const child = spawn(process.execPath, [join(import.meta.dirname, "../server.ts")], {
-    ...{ cwd: folder, env: { ...process.env, PORT: port } },
-    stdio: ["ignore", "pipe", "pipe"],
+/** The demo in two real tabs of one browser, with a real server and a real database. */
+export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
+  const { program, settings, readLog } = await openPlace();
+
+  const app = await startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), {
+    env: settings,
   });
 
-  const ready = Promise.withResolvers<string>();
-  const ended = Promise.withResolvers<void>();
-  let printed = "";
+  onTestFinished(() => app[Symbol.asyncDispose]());
 
-  const read = (text: string) => {
-    printed += text;
-
-    const url = /http:\/\/localhost:\d+/u.exec(printed)?.[0];
-
-    if (url !== undefined) {
-      ready.resolve(url);
-    }
-  };
-
-  child.stdout.setEncoding("utf8").on("data", read);
-  child.stderr.setEncoding("utf8").on("data", read);
-  child.once("close", () => {
-    ready.reject(new Error(`the server ended: ${printed}`));
-    ended.resolve();
-  });
-
-  const kill = async () => {
-    child.kill("SIGKILL");
-    await ended.promise;
-  };
-
-  onTestFinished(kill);
-
-  return { url: await ready.promise, kill };
-}
-
-/** The demo in two real tabs of one browser, with a real server and a real file. */
-export async function setStage(): Promise<Stage> {
-  const folder = await mkdtemp(join(tmpdir(), "sanguine-demo-"));
-
-  onTestFinished(() => rm(folder, { recursive: true, force: true }));
-
-  let server = await startServer(folder, "0");
-  const { url } = server;
   const browser = await chromium.launch();
 
   onTestFinished(() => browser.close());
@@ -125,21 +139,20 @@ export async function setStage(): Promise<Stage> {
 
   const open = async () => {
     const page = await context.newPage();
-    const tab = tabOf(page);
+    const tab = await tabOf(page);
 
-    await page.goto(url);
+    await page.goto(app.url);
     await page.locator("header").waitFor();
 
     return tab;
   };
 
   return {
-    file: join(folder, ".sanguine/canvas.db"),
+    log: () => readLog(app.folder),
+    cutOff: sdk.cutOff,
+    printed: app.output,
     ann: await open(),
     other: await open(),
-    kill: () => server.kill(),
-    start: async () => {
-      server = await startServer(folder, new URL(url).port);
-    },
+    ...{ kill: app.kill, start: app.start },
   };
 }

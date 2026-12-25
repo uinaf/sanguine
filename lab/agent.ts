@@ -7,6 +7,7 @@ import {
   type Work,
 } from "@sanguine.build/client";
 import type { Core } from "@sanguine.build/core";
+import { RefusalReason } from "@sanguine.build/proto/v1";
 import type { Peer, Seat } from "@sanguine.build/room";
 
 import { cardsIn, lastWeek, setWeek } from "./cards.ts";
@@ -99,7 +100,7 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
       over.abort();
     };
 
-    async function save(what: string, asked: Work): Promise<number | undefined> {
+    async function save(what: string, asked: Work): Promise<number | "changed" | undefined> {
       const key = await client.add(asked);
       const find = () => client.picture().list.find((item) => item.key === key);
 
@@ -114,6 +115,12 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
       if (item?.state !== "saved") {
         if (stopped.signal.aborted) {
           return undefined;
+        }
+
+        if (item?.state === "refused" && item.reason === RefusalReason.changed) {
+          await client.seen(key);
+
+          return "changed";
         }
 
         throw new Error(`the agent stops, because ${what} ended as ${item?.state ?? "nothing"}`);
@@ -139,27 +146,36 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
         ...{ kind: "start", name: "Every card one week later", plannedObjects: cards.length },
       });
 
-      if (run === undefined) {
+      if (run === undefined || run === "changed") {
         return;
       }
 
-      for (const { id } of cards) {
+      const move = async (id: string): Promise<void> => {
         const card = cardsIn(client.picture()).find((each) => each.id === id);
+        const { historyId, position } = client.confirmed();
 
-        if (stopped.signal.aborted) {
+        if (stopped.signal.aborted || card === undefined || card.week >= lastWeek) {
           return;
         }
 
-        if (card === undefined) {
-          break;
-        }
+        const ended = await save(`a change of ${id}`, {
+          ...{ kind: "changes", run, seenIn: historyId },
+          changes: [{ ...setWeek(id, card.week + 1), seenUpTo: position }],
+        });
 
-        if (card.week < lastWeek) {
-          await save(`a change of ${id}`, {
-            ...{ kind: "changes", changes: [setWeek(id, card.week + 1)], run },
-          });
+        if (ended === "changed") {
+          await move(id);
+        } else {
           moved();
           await clock.sleep(pauseMs, stopped.signal);
+        }
+      };
+
+      for (const { id } of cards) {
+        await move(id);
+
+        if (stopped.signal.aborted) {
+          return;
         }
       }
 

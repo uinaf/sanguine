@@ -236,13 +236,33 @@ test("a wrong value is refused here, and the list shows what was asked", async (
   expect(plan.canvas.unsaved()).toEqual([]);
 });
 
+test("the list shows a move that was refused and one that the device has in the same words", async () => {
+  const plan = await livePlan(task("one"));
+
+  await plan.canvas.edit(Task.move(first(plan), { x: 80, height: 0 }));
+  void plan.canvas.edit(Task.move(first(plan), { x: 80 }));
+  await arrives(plan.server, 1);
+  plan.server.tell(answer(1, { case: "refused", value: { reason: RefusalReason.canvasFull } }));
+  await sees(() => plan.canvas.unsaved().length, 2);
+  expect(plan.canvas.unsaved().map(({ work }) => work.kind === "changes" && work.changes)).toEqual(
+    expect.arrayContaining([
+      [{ kind: "update", node: "one", type: "task", fields: { x: 80, height: 0 } }],
+      [{ kind: "update", node: "one", type: "task", fields: { x: 80 } }],
+    ]),
+  );
+});
+
 test("a second refused change leaves the first one on the list", async () => {
   const plan = await livePlan(task("one"));
 
   await plan.canvas.edit(Task.update(first(plan), { week: 54 }));
   await plan.canvas.edit(Task.update(first(plan), { week: 0 }));
   expect(
-    plan.canvas.unsaved().flatMap(({ work }) => work.changes.map(({ fields }) => fields)),
+    plan.canvas
+      .unsaved()
+      .flatMap(({ work }) =>
+        work.kind === "changes" ? work.changes.map(({ fields }) => fields) : [],
+      ),
   ).toEqual([{ week: 54 }, { week: 0 }]);
 });
 
@@ -310,7 +330,7 @@ const endedEdits = (count: number, texts = 1, text = "x", clientId = "A"): Kept 
   ...{ person: "ann", clientId, historyId: "history", nextNumber: count + 1, edits: [] },
   unseen: Array.from({ length: count }, (_, index) => ({
     edit: {
-      ...{ clientId, number: index + 1, run: 0, digest: new Uint8Array(32) },
+      ...{ clientId, number: index + 1, run: 0, seenIn: "", digest: new Uint8Array(32) },
       changes: Array.from({ length: texts }, (_each, at) => set("one", `text${at}`, text)),
     },
     how: { state: "unknown" },
@@ -453,7 +473,7 @@ test("what a closed tab never sent waits for the person", async () => {
     edits: [
       {
         edit: {
-          ...{ clientId: "O", number: 1, digest: new Uint8Array(32), run: 0 },
+          ...{ clientId: "O", number: 1, digest: new Uint8Array(32), run: 0, seenIn: "" },
           changes: [set("one", "week", 7)],
         },
         state: "open",

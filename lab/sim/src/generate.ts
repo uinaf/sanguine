@@ -15,7 +15,7 @@ import {
 
 const isBuilt = { openWhenFull: false, seenInClosedTab: false, droppedWhenFull: false };
 
-type Fault = Exclude<Step["do"], "edit" | "old copy" | "decide">;
+type Fault = Exclude<Step["do"], "edit" | "run" | "old copy" | "decide">;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
   "cut",
@@ -187,6 +187,54 @@ function newQuestionFaults(seed: number, lengthMs: number, servers: number): Arr
   ];
 }
 
+type Around = {
+  readonly tabs: number;
+  readonly authors: ReadonlyArray<number> | undefined;
+  readonly lengthMs: number;
+  readonly firstId: number;
+};
+
+type Agent = { readonly agents: Array<number>; readonly steps: Array<Step> };
+
+function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): Agent | undefined {
+  if (luckOf(seed, "agent") >= 0.3) {
+    return undefined;
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `agent ${name}`) * most);
+  const tab = 1 + upTo(tabs, "tab");
+  const owner = authors?.[tab - 1] ?? tab;
+  const other = 1 + upTo(tabs, "stops");
+  const started = 100 + upTo(300, "starts");
+  const over = started + upTo(lengthMs, "ends");
+  const isStopped = other !== tab && luckOf(seed, "agent stopped") < 0.6;
+  let id = firstId;
+
+  const run = (how: "start" | "finish" | "stop", at: number, by = tab): Step => ({
+    ...{ do: "run", at, tab: by, how, of: tab, id: id++ },
+  });
+
+  const steps = [run("start", started), isStopped ? run("stop", over, other) : run("finish", over)];
+
+  if (luckOf(seed, "agent again") < 0.5) {
+    steps.push(run("start", over + upTo(2000, "again")));
+  }
+
+  if (luckOf(seed, "agent crashes") < 0.3) {
+    steps.push({
+      ...{ do: "close", at: started + upTo(lengthMs, "crash"), tab, crashes: true },
+      ...{ lasts: upTo(3000, "is away"), forGood: false },
+    });
+  }
+
+  return {
+    agents: Array.from({ length: tabs }, (_, index) =>
+      index + 1 === owner ? 1 + (owner % Math.max(tabs, 2)) : 0,
+    ),
+    steps,
+  };
+}
+
 /** The same seed always gives the same story. */
 export function newStory(seed: number, servers: number): Story {
   const random = newRandom(seed);
@@ -305,6 +353,7 @@ export function newStory(seed: number, servers: number): Story {
       : edit;
 
   const lasts = Math.max(lengthMs, ...steps.map(({ at }) => at)) + between(1, 3000);
+  const agent = newAgent(seed, { tabs, authors, lengthMs, firstId: editCount + steps.length + 1 });
 
   const closing = new Set(
     steps.flatMap((step) => (step.do === "close" && step.forGood ? [step.tab] : [])),
@@ -356,11 +405,13 @@ export function newStory(seed: number, servers: number): Story {
     ...{ seed, calm: false, tabs, servers, last: between(1, servers) },
     ...(homes && { homes }),
     ...(authors && { authors }),
-    lasts,
+    ...(agent && { agents: agent.agents }),
+    lasts: Math.max(lasts, ...(agent?.steps ?? []).map(({ at }) => at + 1)),
     steps: [
       ...edits.map(spoil),
       ...decided,
       ...newQuestionFaults(seed, lengthMs, servers),
+      ...(agent?.steps ?? []),
     ].toSorted((one, other) => one.at - other.at),
   };
 }

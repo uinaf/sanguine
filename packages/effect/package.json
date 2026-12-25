@@ -10,10 +10,8 @@
   "exports": {
     ".": "./src/effect.ts",
     "./browser": "./src/browser.ts",
+    "./inside": "./src/inside.ts",
     "./server": "./src/server.ts"
-  },
-  "scripts": {
-    "verify": "vp test run"
   },
   "dependencies": {
     "@sanguine.build/client": "workspace:*",

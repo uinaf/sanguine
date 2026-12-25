@@ -440,7 +440,9 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
 
   function letGo(who: string, place: string): void {
     moves.push({ who, place });
+    lastSent.delete(who);
     confirmed.delete(who);
+    pings.delete(who);
   }
 
   function send(who: string, { clientId, number, digest, changes }: Edit): void {
@@ -642,7 +644,9 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
 
           takeOver(who, ({ sent }) => sent?.client === clientId);
         } else if (message.ok && message.value.kind.case === "ping") {
-          pings.set(who, "sent");
+          if (lastSent.has(who)) {
+            pings.set(who, "sent");
+          }
         }
 
         note(wire, `${who} -> ${wordsOfClient(message)}`);

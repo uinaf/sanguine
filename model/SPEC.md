@@ -71,11 +71,15 @@ The core keeps two copies of the same shape, **decided** and **confirmed** (R1).
 - A field that nobody wrote is not stored. It counts as nothing, with no writer.
 - A field that someone set to nothing is stored: it has the value nothing and a writer. The two cases are different, because undo needs the writer (E13, U4). **Chosen here.**
 - An undo can take a field away again. Then it is as if nobody had written it.
+- Each field also has a **position:** that of the entry that last wrote it, also when the value stayed the same. Two writes in one edit have the same position. A field that an undo puts back gets the position of the undo, and its earlier writer.
+- Each object has a **gone position:** that of the last undo that took a field of this object away, or 0. A create sets it to 0. The core does not keep which field it was.
+- In an edit that is being decided, its writes get the position that its entry will have: the head plus 1. Not that of the group.
+- No entry stores a position, because it is the position of the entry itself. No view shows one.
 
 **A client record** has a floor and a list of settled numbers. It exists from the first edit or entry of that client. A new record has floor 1 and no settled numbers.
 
 - A settled number has the digest and the first answer: saved at a position, refused with a reason, or undone at a position (E4).
-- The floor is the oldest number that the client may still ask about. No settled number below the floor is kept (E4).
+- The floor is the oldest number that the client may still ask about. No settled number below the floor is kept (E4). It is the number in the last entry of this client, so every core that has read the same entries has the same floor. Nothing else moves it.
 
 **A run record** has the author of the run and its state: **open**, **ended** or **undone** with the position of the undo. It exists from the start of the run. An ended run never opens again. Only an undo changes the state of an ended run, and nothing changes that of an undone one.
 
@@ -148,6 +152,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 - The client id of each edit was given out by the server, and the message comes from the newest connection of that client (E1, E7, E12).
 - No permission was checked, because that comes after the look at settled numbers (section 4).
 - An edit has the same digest each time it is sent. The digest does not cover the oldest open number, because that can change between two sends.
+- For each edit, the host says up to which position its `seen_up_to` counts (`seen_counts_to`). For the present history it is 2^53 - 1. For an earlier one it is the lowest `backTo` from that history on. For an unknown one, or none, it is 0 (E15).
 - The server sets the sender. It takes the id and the responsible person from the signed-in connection, never from a message of the client. The run comes from the edit, because a late edit must keep the run that it was made in.
 - After a restore, the host sends no edit in which an agent acts in a run from before it, and no end of such a run. The core cannot know this, because the run is open in the log. An undo of such a run is allowed (E11).
 - The server that owns the canvas sets the time: its clock, or the time of the last entry if that is later. So the host never gives an older time than before. It keeps the last time also over a snapshot and a cut of the log.
@@ -190,7 +195,7 @@ An empty group is allowed. Its output is empty, and it opens nothing.
 1. If no group is open, the fault is `no_batch`.
 2. If the head is not the decided head, the fault is `wrong_head`.
 3. The decided copy becomes equal to the confirmed one. The group closes.
-4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors that it raised.
+4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors of its entries. So a number that such an entry made it forget has its answer again.
 5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one. The output has the answers.
 
 **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
@@ -201,11 +206,13 @@ A client uses this to show its open edits before the server has answered. **Chos
 
 **Before it is sent:** these are all open edits, in the order of their numbers. The schema limits how large they can be together, and the client refuses a new local edit that would not fit. The core belongs to a client, which never sends `decide`, `stored` or `dropped`. The core cannot check that, so this page says what `preview` does in every core. The sender is the one that the server gave in its welcome. The core makes the author from it and from the run of the edit, as in `decide`. The client uses it for its own guess and sends it to nobody.
 
+The client knows no restore point. It gives 2^53 - 1 as `seen_counts_to` for the present history, and 0 for every other one. So after a restore an edit can be missing in the guess until the server has answered.
+
 1. If a group is open, the fault is `batch_open`.
 2. The shown copy becomes equal to the confirmed one. The preview before this one is gone.
-3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 2 of section 4. A request changes no object, no record of a run and not the head in the shown copy, and the next edit continues. Its number is settled and its floor is raised, as for every edit. So an edit in a run that only this preview starts is refused in the guess, with `run_ended`.
-4. The decided and the confirmed copy do not change, and neither does any floor in them. No group opens. The shown copy has floors of its own: they begin equal to the confirmed ones, and each edit of the preview raises them as section 4 says. So an edit whose number is below the floor that an earlier edit of the same preview raised is `forgotten` in the guess and changes no object. The next preview begins with the confirmed floors again.
-5. The output has, under **known**, the answers that the confirmed copy already has. Look at each edit alone, in order: if step 1 or 2 of section 4 gives an answer on the confirmed copy, this answer is known. It raises no floor, so an edit that occurs twice is answered twice, each time from the same copy. A client's core can only give saved at a position, or `number_reused`. A core that has decided edits can also give `forgotten`, `undone` and other refusals. What only this preview saved or refused is not known, because a guess is never an answer.
+3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 2 of section 4. A request changes no object, no record of a run and not the head in the shown copy, and the next edit continues. Its number is settled, and it moves no floor, because the guess does not know if the server saves it. So an edit in a run that only this preview starts is refused in the guess, with `run_ended`.
+4. The decided and the confirmed copy do not change, and neither does any floor in them. No group opens. The shown copy has floors of its own: they begin equal to the confirmed ones, and an edit with changes that is saved in the guess moves them as section 4 says. So a later edit of the same preview whose number is below such a floor is `forgotten` in the guess and changes no object. The next preview begins with the confirmed floors again.
+5. The output has, under **known**, the answers that the confirmed copy already has. Look at each edit alone, in order: if step 1 or 2 of section 4 gives an answer on the confirmed copy, this answer is known. It moves no floor, so an edit that occurs twice is answered twice, each time from the same copy. A client's core can only give saved at a position, `number_reused`, or `forgotten`, because the entries say its floor. A core that has decided edits can also give `undone` and other refusals. What only this preview saved or refused is not known, because a guess is never an answer.
 
 Every other input that gives no fault ends the preview, except `read` and `changes`. After a `load`, the client sends `preview` again with the edits that are still open.
 
@@ -256,9 +263,12 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
 1. **Is the number below the floor?** The answer is `forgotten`. The client has said that it already knows the answer to this number, so this is a late copy. The core no longer knows what the answer was. **Chosen here.**
 2. **Is the number settled?** (E3)
-   - Same digest: raise the floor, then give the first answer again. It is equal to the first one in every part.
-   - Another digest: refuse with `number_reused`. This changes nothing, also not the floor.
-3. **Raise the floor.** From here on the edit is new.
+   - Same digest: give the first answer again. It is equal to the first one in every part.
+   - Another digest: refuse with `number_reused`.
+
+   Neither changes anything.
+
+3. **Which floor will its entry have?** From here on the edit is new. Take the smaller of its oldest open number and its own number. If that is below the client's floor, take the floor. It counts only if the edit is saved (step 10). **Chosen here:** its own number is the upper bound, because an edit that is being sent is still open.
 4. **Does it have changes or a request?** If neither, refuse with `no_changes`. An unknown part counts as a request here, so an edit with only an unknown request, or only an unknown field, goes on to step 5.
 5. **Does this core know all of it?** If any part of the edit is unknown, refuse with `unknown_kind`: a kind of change, of request or of value, or a field anywhere in the edit as the client sent it. So nothing unknown is ever stored, and the size of an entry is always right. These count as unknown too: changes and a request in one edit, an unknown reason for an end, a start by a person, and a start with an acting run. The schema already refuses a target run of 0 and an end without a reason, so such bytes are `unreadable`.
 6. **May this sender act?** The first line that fits decides.
@@ -273,17 +283,29 @@ Take these steps in order. The first one that gives an answer ends the work on t
    So `run_ended` means here: no open run of yours has this number. The core does not say if there ever was one. Except in the first line, the target run is looked at only in section 5a.
 
 7. **Is there a next position?** If the head is 2^53 - 1, refuse with `canvas_full`. At a million entries a second this takes 285 years, so no test reaches it.
-8. **Apply it.** Changes in order as in section 5, a request as in section 5a. If something is refused, refuse the whole edit with that reason. Nothing of this edit stays in the copy, and the head does not move.
-9. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way. This holds for an undo too.
-10. **Save.** The head goes up by 1. The entry gets the new head as its position. The answer is saved, with that position.
+8. **Has somebody else written since the agent read?** (E15) Only for an edit with changes whose author is an agent. Look at every change except a create, in the copy as it was **before this edit.** If its object is not there, go on to the next change, whatever its number is: section 5 has the reason.
 
-**To raise the floor:** create the client's record if it does not exist. Take the smaller of the edit's oldest open number and the edit's own number. If it is above the floor, it becomes the floor, and every settled number below it is forgotten (E4). **Chosen here:** the edit's own number is the upper bound, because an edit that is being sent is still open.
+   First find the number that counts. It is `seen_up_to` of this change, or 0 when that is above `seen_counts_to`. Refuse with `changed` if one of these is true:
+   - The number is above the head of the copy before this edit.
+   - The change sets a field that is there. The position of the field is above the number, and its writer is another author.
+   - The change sets a field that is not there. The gone position of the object is above the number.
+   - The change deletes the object. One of its fields has a position above the number and another author, or the gone position is above the number.
+
+   Two authors are the same only if agent, run and person are equal. A create is never asked, also when its number is above the head.
+
+   **This protects the values of fields, and nothing else.** So these two are saved, also when the agent has never seen the object: it deletes an object without fields, and it sets a field that nobody has written, when the gone position is not above the number. The core keeps no position for a create. **Chosen here.**
+
+9. **Apply it.** Changes in order as in section 5, a request as in section 5a. If something is refused, refuse the whole edit with that reason. Nothing of this edit stays in the copy, and the head does not move.
+10. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way. This holds for an undo too.
+11. **Save.** The head goes up by 1. The entry gets the new head as its position, and the floor of step 3. The answer is saved, with that position. The client now has this floor, and every settled number below it is forgotten (E4).
+
+**Only an entry moves a floor.** A refusal, the answer `undone`, a repeated edit and a dropped group store nothing, so a new core could not know that they had moved it. The price: a client whose edits are all refused keeps these refusals until one of its edits is saved. #128 limits them.
 
 **Permission checks belong in the core, directly after step 2.** The lab has none yet. #31 and #47 add them there. Checked earlier, they could hide the truth: an edit can be saved, its answer lost, and the permission removed before the client asks again. That client must still hear "saved" (E3, S5).
 
 What the core remembers:
 
-- The answers of steps 4 to 10 settle the number, with the edit's digest. Among them is the answer `undone`. So does the refusal `too_large` from `dropped`.
+- The answers of steps 4 to 11 settle the number, with the edit's digest. Among them is the answer `undone`. So does the refusal `too_large` from `dropped`.
 - `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
 
 More about step 2:
@@ -318,7 +340,7 @@ The core does not check yet whether a type, a field name or a kind of value make
 
 **Start** makes a run that is open. It carries a name for people and, if the agent knows it, how many objects it plans to change. The core copies both and does nothing else with them. A planned number of 0 means that the agent does not know it.
 
-**End** has a target run and a reason: `finished` or `stopped`.
+**End** has a target run and a reason: `finished`, `stopped` or `failed`. The core copies the reason and treats all three the same.
 
 If no open run has this number, refuse with `run_ended`. So a second end changes nothing. Otherwise the run is ended.
 
@@ -344,10 +366,10 @@ A run that wrote nothing can be undone too: its undo has no objects.
 
 An entry stores results, never commands. It has:
 
-- the format, which is 3 for everything on this page
+- the format, which is 4 for everything on this page
 - the list of writers
 - the time
-- one kind. This page knows four: a saved **edit**, **run started**, **run ended** and **undo**. Each has the client id, the number and the digest of its edit
+- one kind. This page knows four: a saved **edit**, **run started**, **run ended** and **undo**. Each has the client id, the number and the digest of its edit, and the **oldest open number:** the floor of this client from this entry on (E4)
 
 | Entry       | Carries besides                                                                                                                                           |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -360,7 +382,7 @@ An entry stores results, never commands. It has:
 
 The list of an undo has exactly the author and the writers that a line names, in the order of the lines, and in one line first those of back, then those of kept. The replaced values do not name the target run, so for them it is not on the list.
 
-It does not store the oldest open number. Its position is not inside it either: it follows from the position before the first entry.
+Its position is not inside it: it follows from the position before the first entry.
 
 | Stored change | Carries                                                                                                 |
 | ------------- | ------------------------------------------------------------------------------------------------------- |
@@ -378,10 +400,10 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 
 **An entry fits** a copy when all of these are true:
 
-- Its bytes are an entry of the schema, and its format is 3. A new meaning gets a new format. The core never reads an older one.
+- Its bytes are an entry of the schema, and its format is 4. A new meaning gets a new format. The core never reads an older one.
 - It is of a kind on this page, and no change or value in it is of an unknown kind, and no reason is unknown. A saved edit has at least one change.
 - Its list of writers is the right one: each number is on the list or a correct 0, each author is there once, all are used, and the order is that of the first use.
-- Its number is not below the client's floor, and it is not settled in any way.
+- Its number is not settled in any way. Its oldest open number is not below the client's floor, and not above its own number. So its own number is not below the floor either.
 - The entry is not above the entry limit.
 - Each stored change, in order, would be allowed by section 5. All limits count here too. A limit only changes in a way that keeps every valid log valid, so no correct log breaks one. After the protocol is frozen, any change of a limit comes with a new protocol version.
 - Each replaced value and its writer, and each deleted object, is equal to what the copy holds at that moment. Writers are equal when the authors are, whatever their numbers.
@@ -400,7 +422,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 
 An entry with an older time than the one before it still fits.
 
-**To apply an entry:** make its changes with the first writer as the writer, and set the head to its position. A start makes the run, an end ends it, an undo does what its lines say and marks the run as undone. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The floor does not move.
+**To apply an entry:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks step 8 of section 4, and an entry stores neither of its two numbers. A start makes the run, an end ends it, an undo does what its lines say and marks the run as undone. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
 
 At least one change, and the author as the writer of all changes, are rules for a saved edit. Each later kind has rules of its own.
 
@@ -424,7 +446,7 @@ Sizes are counted from the content, so nobody has to look at an encoding. The si
 | Field that went back              | 256, plus the name, the earlier value if there is one, and the replaced value        |
 | Field that was kept               | 256, plus the name                                                                   |
 
-The fixed amounts cover writers, the author, the client id, the digest and the encoding. So the size does not depend on who writes. The list of writers therefore counts nothing. An id in it has at most 64 bytes, so each fixed amount has room for the longest writers.
+The fixed amounts cover writers, the author, the client id, the numbers, the digest and the encoding. So the size does not depend on who writes. The list of writers therefore counts nothing. An id in it has at most 64 bytes, so each fixed amount has room for the longest writers.
 
 There are two limits: the object limit and the entry limit. A size equal to the limit is allowed. The schema owns both numbers. These must hold:
 
@@ -464,8 +486,11 @@ A run can be too large for its undo: at most 2,034 objects with one short field 
 | `run_ended`        | yes                       |
 | `run_missing`      | yes                       |
 | `fields_only`      | yes                       |
+| `changed`          | yes                       |
 | `too_large`        | yes                       |
 | `trapped`          | the core does not know it |
+
+`changed` names no object. The client reads all objects of the edit again and makes a new edit with a new number.
 
 `trapped` is for an edit that stops the core. Only the host gives it, never the core.
 
@@ -526,7 +551,7 @@ These follow from the sections above. A test can check them without the model.
 - While no group is open, the decided and the confirmed copy are equal.
 - While a group is open, the confirmed copy does not change.
 - The same inputs in the same order give the same answers, entries, faults, views and joined answers to `changes`, on every host that reads each of them to its last page.
-- Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy. It has no refusals and no answers `undone`, and all its floors are 1. It has every saved number that the confirmed copy has.
+- Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy, and the same floor and the same saved numbers for each client. It has no refusals and no answers `undone`. A client without an entry has no record there, and its floor in the confirmed copy is 1.
 - `preview` changes nothing that lasts. Add `preview` steps anywhere, but not between two pages of a reading: the answers to clients, the entries, and the views of the decided and the confirmed copy stay the same. The answers to `changes` can differ, because they are about the shown copy.
 - `read` changes nothing. Add `read` steps anywhere, but not between two pages of a reading: the answers, the entries, all three views and the answers to `changes` stay the same.
 - **The old view with the changes is the new view.** Take the objects that a host has, if it keeps the rules of section 3. Replace or add the objects of the next answer, and take away its removed ids. The result is exactly the view of the shown copy. For a whole answer, start with no objects.
@@ -535,18 +560,22 @@ These follow from the sections above. A test can check them without the model.
 - After any input without a fault that is not a `preview`, a `read` or a `changes`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
 - Read the entries alone, from position 1 to the confirmed head, and note who wrote each field. An undo gives back the writers that it names. These are the writers in the view of the confirmed copy. Go on with the entries of the open group, and they are those of the decided copy. The shown copy is a guess, so nothing is promised for it.
 - Give each `decide` another time: all answers and views stay the same, and the entries differ only in the time.
+- Take a saved change of an agent, except a create, and the copy before its edit. Every field that it wrote had the agent itself as its author, or a position that is not above the number that counts. If it wrote a field that was not there, or deleted the object, the gone position was not above that number either.
+- An edit of a person is never refused with `changed`.
+- An agent that is refused with `changed` reads all objects of the edit again. If no entry came in between, a new edit with the same changes and the new positions is not refused with `changed`.
+- A core from the entries has the same positions as the confirmed copy. No view shows them, so only later answers can.
 - An edit is saved at most once.
 - An object id is created at most once.
 - An edit that only deletes one existing object is never refused for its size.
 - Directly after an undo that a core decided, no field of the canvas has that run as its writer. A loaded undo can leave one, because the core does not check that its lines are complete (section 6). The undo of another run can bring its work back later, because U4 does not skip undone runs.
 - An undo changes only fields whose writer was that run. All other fields, their values and writers stay.
-- If no other entry changed an object between the start and the undo of a run, and a core decided that undo, the objects are the same as before the start, with all their writers. In a loaded undo, the core takes the earlier values as they are stored (section 6).
+- If no other entry changed an object between the start and the undo of a run, and a core decided that undo, the objects have the same values and writers as before the start. Their positions are later. In a loaded undo, the core takes the earlier values as they are stored (section 6).
 - In the log, a run has one start before its first edit, at most one end, and at most one undo. No edit of a run comes after its end or its undo.
 - Load all entries into a new core. It gives the same answers about every run as the confirmed copy.
 
 ## 10. Examples
 
-`A` and `B` are clients, `ann`, `ben` and `bot` are authors, all by hand unless a run is shown. `A1/x` is edit 1 of client A with digest x. The oldest open number is 1 unless it is shown.
+`A` and `B` are clients, `ann`, `ben` and `bot` are authors, all by hand unless a run is shown. `A1/x` is edit 1 of client A with digest x. The oldest open number is 1 unless it is shown. `bot` without a run is a person. A change of an agent has seen everything up to the head right before it, unless another number is shown.
 
 **A group with a refusal and a repeat**
 
@@ -586,7 +615,21 @@ After step 5, the view has `x` = 3 and `z` = 1 by bot 4/ann, and `y` = 1 by ann.
 | 1    | `decide`: A1/x is saved, then `stored`                           | A1 saved at 1                                |
 | 2    | `decide`: A2/y with oldest open number 2 is saved, then `stored` | A2 saved at 2. The answer of A1 is forgotten |
 | 3    | `decide`: A1/x again, with oldest open number 1                  | A1 `forgotten`                               |
-| 4    | A new core loads entries 1 and 2, then `decide`: A1/x again      | A1 saved at 1. The log still knows it        |
+| 4    | A new core loads entries 1 and 2, then `decide`: A1/x again      | A1 `forgotten`. Entry 2 says so              |
+
+**What moves a floor.** `ann` works in client A. Every group is stored at once.
+
+| Step | Input                                                                             | Answer                        | Oldest open number in the entry | Floor of A |
+| ---- | --------------------------------------------------------------------------------- | ----------------------------- | ------------------------------- | ---------- |
+| 1    | A1/a creates `card`                                                               | Saved at 1                    | 1                               | 1          |
+| 2    | A2/b, with oldest open number 2, sets `x` of `none`                               | Refused with `object_missing` | No entry                        | 1          |
+| 3    | A1/a again, with oldest open number 2                                             | Saved at 1, as before         | No entry                        | 1          |
+| 4    | A5/c, with oldest open number 9, sets `card.x` to 1. Then `dropped` with `forget` | None                          | Not stored                      | 1          |
+| 5    | A5/c, with oldest open number 9, sets `card.x` to 1                               | Saved at 2                    | 5, which is its own number      | 5          |
+| 6    | A2/b again                                                                        | `forgotten`                   | No entry                        | 5          |
+| 7    | A7/d, with oldest open number 3, sets `card.x` to 2                               | Saved at 3                    | 5, because a floor never sinks  | 5          |
+| 8    | A new core loads entries 1 to 3. Then A2/b again, and A5/c again                  | `forgotten`, and saved at 2   | No entry                        | 5          |
+| 9    | `load` after position 3: A8/e with the oldest open number 4, and the same with 9  | Fault `bad_entry`, both times |                                 | 5          |
 
 **A guess that turns out wrong.** This core runs in client A. `card` does not exist in its confirmed copy yet.
 
@@ -657,11 +700,36 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 5    | red 2/ann sets `x` to 3, replaced 1 by itself                  | 3 by red 2/ann                                                                   |
 | 6    | ann undoes run 2                                               | 0 by ann. The write of step 5 replaced its own work, so the one of step 3 counts |
 
+**What an agent has not seen.** `ann` creates `card` at 1 with `week` = 10 and `title` = A. `bot` starts run 2 for ann, and `cat` starts run 3 for ben. Every group is stored at once. All numbers are from the present history.
+
+| Step | Input                                                                  | Answer                                                                  |
+| ---- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 1    | ann sets `week` to 20                                                  | Saved at 4                                                              |
+| 2    | bot 2/ann, seen up to 3, sets `week` to 11                             | `changed`                                                               |
+| 3    | bot 2/ann, seen up to 3, sets `title` to B                             | Saved at 5. Nobody else has written the title since                     |
+| 4    | bot 2/ann, seen up to 3, deletes `card`                                | `changed`, because of `week`                                            |
+| 5    | bot 2/ann, seen up to 5, sets `week` to 21, and in a second edit to 22 | Saved at 6 and 7. The run wrote 21 itself                               |
+| 6    | cat 3/ben, seen up to 5, sets `week` to 30                             | `changed`. Another run wrote it                                         |
+| 7    | bot 2/ann, seen up to 7, sets the new field `color` to red             | Saved at 8                                                              |
+| 8    | ben undoes run 2                                                       | Saved at 9. `week` is 20 and `title` is A, both by ann. `color` is gone |
+| 9    | cat 3/ben, seen up to 8, sets `week` to 30                             | `changed`. The undo wrote it at 9                                       |
+| 10   | cat 3/ben, seen up to 8, sets `color` to blue                          | `changed`. It saw red                                                   |
+| 11   | cat 3/ben, seen up to 8, sets the new field `size` to 1                | `changed`. Once too often: the core does not keep which field went away |
+| 12   | cat 3/ben, seen up to 9, sets `size` to 1                              | Saved at 10                                                             |
+| 13   | bot 2/ann, seen up to 1, sets `week` to 1                              | `run_ended`, which comes before `changed`                               |
+
+**What an agent saw before a restore.** `ann` creates `card` and `other` at 1, both with `week` = 10. Then ann sets `week` of `card` to 20 at 2. The canvas goes back to 1. This core has loaded entry 1, and the agent `bot` starts run 2 for ann. For its old history, `seen_counts_to` is 1.
+
+| Step | Input                                                                                  | Answer                                                        |
+| ---- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 1    | bot 2/ann, old history, seen up to 2, sets `week` of `card` to 21                      | `changed`. The agent saw 20, and the canvas has 10            |
+| 2    | bot 2/ann, old history, seen up to 1, sets `week` of `other` to 11                     | Saved at 3. What it read up to the restore point still counts |
+| 3    | bot 2/ann reads again at 3. Present history, seen up to 3, sets `week` of `card` to 11 | Saved at 4                                                    |
+
 ## 11. Not part of this version
 
 - **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The rules say what the host does with them.
-- **The floor after a reconnect.** The first message after a reconnect names the oldest open edit (E6), and the floor must then rise (E4). There is no input for this yet. #39 adds it. Until then the core forgets later than it should, which gives no wrong answer.
-- **Runs and undo.** Not here: an end after a quiet time, limits on runs, a budget that keeps a run small enough for its undo, holds (#44, #45, #46). An undo of created, deleted and moved objects, and of place and point (#46). The first position that a start may search from, and the random bytes of each edit (#39). A check that the log still has every entry since the start of the run (U8, #41 and #46).
-- **What a restart forgets:** refusals and `undone` (#181).
+- **Runs and undo.** Not here: an end after a quiet time, limits on runs, a budget that keeps a run small enough for its undo, holds (#44, #45, #46). Whether an agent hears `held` or `changed` first (#45). An undo of created, deleted and moved objects, and of place and point (#46). The first position that a start may search from, and the random bytes of each edit (#39). A check that the log still has every entry since the start of the run (U8, #41 and #46).
+- **What a restart forgets:** refusals and the answer `undone`. It decides such an edit again, unless its number is below the floor.
 - **Who may end or undo a run.** Today every sender may do it with any run, also an agent with the run of another one. #47 decides this before a server listens to anybody but its own computer.
 - **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), removal and holds (S1 to S7, H1 to H8), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.

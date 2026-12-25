@@ -51,8 +51,10 @@ export type PagePicture = Picture & {
 
 export interface Page {
   readonly picture: () => PagePicture;
+  readonly confirmed: Client["confirmed"];
   /** As in the client. It also rejects an undo while `mayUndo` is not `yes`. */
   readonly add: Client["add"];
+  readonly history: Client["history"];
   readonly seen: (key: string) => Promise<void>;
   readonly close: () => Promise<void>;
 }
@@ -273,7 +275,7 @@ export async function openPage(
 
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
-    const before = [hasMore, isTooLarge, isUnreadable].join();
+    const before = [hasMore, isTooLarge, isUnreadable, mayUndo()].join();
 
     try {
       hasMore = await lookForMore(person);
@@ -289,7 +291,7 @@ export async function openPage(
       report(new Error("the work of a closed tab is not on the list", { cause: error }));
     }
 
-    if ([hasMore, isTooLarge, isUnreadable].join() !== before) {
+    if ([hasMore, isTooLarge, isUnreadable, mayUndo()].join() !== before) {
       own.announce();
     }
   }
@@ -371,6 +373,7 @@ export async function openPage(
         isClosedTabUnreadable: isUnreadable,
       };
     },
+    confirmed: own.confirmed,
     add: async (work, ...rest) => {
       if (work.kind === "undo") {
         requireUndo();
@@ -378,6 +381,7 @@ export async function openPage(
 
       return own.add(work, ...rest);
     },
+    history: own.history,
     seen: async (key) => {
       if (saved.some((item) => item.key === key)) {
         saved = saved.filter((item) => item.key !== key);

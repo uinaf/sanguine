@@ -58,6 +58,19 @@ export const backlog = {
  */
 export const turnBytes = 16 * 1024;
 
+/**
+ * What one author may save. `bytes` a second: in the trial for #42, 250 small edits a second of one
+ * more client made 0.4% of the edits of the others late, and 1,000 made 25% late. An agent of the crowd
+ * needs about 5 KiB. `saved` is what somebody who saves less may use at once. Nobody measured that.
+ *
+ * `waitingBytes` for each author takes a minute to save, and leaves room in `backlog` for the large
+ * edits of the others. `tellMs` is half of the time after which a client hangs up.
+ */
+export const rate = {
+  ...{ bytes: 32 * 1024, saved: 256 * 1024 },
+  ...{ waitingBytes: 2 * 1024 * 1024, tellMs: 5000 },
+};
+
 /** How often the newest place of each dragged object goes out. In the trial for #40 it was the same. */
 export const dragsMs = 60;
 
@@ -84,6 +97,13 @@ export const dragObjects = 100;
 export const windowBytes = 32 * 1024;
 
 /**
+ * The window of a page that opens the canvas, until it has the whole log. 10,000 objects are 1.4 MB. On a
+ * round trip of 40 ms they took 1.7 s with the window above, and 0.13 s with this one and with none. At
+ * most so many pages have it at once, so 16 MiB. The others open with the window above until one is free.
+ */
+export const opening = { windowBytes: 1024 * 1024, places: 16 };
+
+/**
  * What a message counts at least. While it waits in the socket, `ws` holds about 400 bytes more than the
  * message has. So the smallest ones that fit into a window take 58 KB.
  */
@@ -104,7 +124,7 @@ export const silenceMs = 10_000;
 /** How many edits of one connection the room decides before their answers are confirmed. */
 export const openEdits = 64;
 
-/** All windows together are 16 MiB. As many more may wait for their welcome. */
+/** All windows of this size are 16 MiB. As many more may wait for their welcome. */
 export const maxConnections = 512;
 
 /** Encoded pieces that the room keeps for the readers that are behind. */

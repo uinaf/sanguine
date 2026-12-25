@@ -21,7 +21,7 @@ import { expect, test } from "vite-plus/test";
 
 import { newJudge } from "../src/judge.ts";
 import { newRun } from "../src/stage.ts";
-import { authorOf } from "../src/story.ts";
+import { senderOf } from "../src/story.ts";
 import { changesOf } from "../src/tab.ts";
 import type { What } from "../src/verdict.ts";
 
@@ -33,7 +33,7 @@ type State = Item extends infer Each
 
 type Act = Parameters<typeof changesOf>[0];
 
-const [Ann, Bo] = [authorOf({}, 1), authorOf({}, 2)];
+const [Ann, Bo] = [{ id: senderOf({}, 1).id }, { id: senderOf({}, 2).id }];
 const claim = { history: "history", fence: 1, head: 0, earlier: [] };
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
@@ -53,10 +53,12 @@ function must(
   return encoded.bytes;
 }
 
+const byHand = (changes: ReadonlyArray<Change>) => ({ changes, run: 0, seenIn: "" });
+
 const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
   new Uint8Array(
     createHash("sha256")
-      .update(must(encodeEditContent({ changes, run: 0 })))
+      .update(must(encodeEditContent({ changes, run: 0, seenIn: "" })))
       .digest(),
   );
 
@@ -125,9 +127,13 @@ function entryOf(
 ): Uint8Array {
   const asked = changesOf(act, on, number);
   const { changes, writers } = storedAs(asked, author, before);
-  const edit = { clientId: "id", number, digest: digestOf(asked), changes, ...other };
 
-  return must(encodeEntry({ format: 3, writers, savedAt, kind: { case: "edit", value: edit } }));
+  const edit = {
+    ...{ clientId: "id", number, digest: digestOf(asked), oldestOpenEdit: 1, changes },
+    ...other,
+  };
+
+  return must(encodeEntry({ format: 4, writers, savedAt, kind: { case: "edit", value: edit } }));
 }
 
 const mailOf = (kind: ServerMessageKind) => ({
@@ -160,7 +166,7 @@ function court(authors?: Array<number>) {
     ...{ connection: "live", isWelcome: true, isStuck: false, isPaused: false, hasMore: false },
     ...{ runs: [], mayUndo: "yes" },
     ...{ isClosedTabPaused: false, isClosedTabTooLarge: false, isClosedTabUnreadable: false },
-    ...{ you: Ann, objects: new Map(), list: [] },
+    ...{ isSlowed: false, you: Ann, objects: new Map(), list: [] },
   };
 
   let isWithoutCore = false;
@@ -278,9 +284,17 @@ function court(authors?: Array<number>) {
     ...{ judge, log, keeps, draws, slips, hears, greets, welcomes, run, listed, recordOf, counts },
     asks: (number: number, act: Act, on = 1) => {
       const changes = changesOf(act, on, number);
-      const edit = { clientId: "id", number, digest: digestOf(changes), changes, run: 0 };
 
-      judge.asks(1, number, changes);
+      const edit = {
+        clientId: "id",
+        number,
+        digest: digestOf(changes),
+        changes,
+        run: 0,
+        seenIn: "",
+      };
+
+      judge.asks(1, number, byHand(changes));
       keeps([...edits, { edit, state: "open" }]);
       judge.takes(number, `id/${number}`);
 
@@ -341,7 +355,7 @@ function court(authors?: Array<number>) {
       judge.hasRead(server, log.length);
     },
     getsFromBo: (number: number, act: Act, before?: WrittenObject) => {
-      judge.asks(2, number, changesOf(act, 1, number));
+      judge.asks(2, number, byHand(changesOf(act, 1, number)));
       now.stores(
         entryOf(number, act, { ...(before && { before }), author: Bo, clientId: "other" }),
       );
@@ -461,7 +475,7 @@ function goesBackToARefusal(now: Court): void {
   now.judge.hasRead("server", 0);
   now.judge.closes(1);
   now.judge.goesBack(1, old);
-  now.judge.asks(2, 2, changesOf("create", 1, 2));
+  now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
   now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
   now.stores(entryOf(1, "move", { before: card("card 1", "edit 2", Bo) }));
   now.judge.opens(1);
@@ -569,7 +583,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.answers(1, refusedFor(RefusalReason.objectMissing));
   },
   "refused before its entry": (now) => {
-    now.judge.asks(2, 2, changesOf("create", 1, 2));
+    now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
     now.asks(1, "create");
     now.sends(1);
     now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
@@ -620,10 +634,10 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "the device holds another edit": (now) => {
     const changes = changesOf("move", 2, 1);
 
-    now.judge.asks(1, 1, changesOf("move", 1, 1));
+    now.judge.asks(1, 1, byHand(changesOf("move", 1, 1)));
     now.keeps([
       {
-        edit: { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 },
+        edit: { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0, seenIn: "" },
         state: "open",
       },
     ]);
@@ -686,7 +700,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   },
   "one number for two edits": (now) => {
     savesOne(now);
-    now.judge.asks(2, 2, changesOf("create", 2, 2));
+    now.judge.asks(2, 2, byHand(changesOf("create", 2, 2)));
     now.stores(entryOf(2, "create", { author: Bo, number: 1 }, 2));
   },
   "welcomed to an older canvas": (now) => {
@@ -875,7 +889,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
     found: "stored a wrong edit",
     play: (now) => {
       savesOne(now);
-      now.judge.asks(2, 2, changesOf("trap", 1, 2));
+      now.judge.asks(2, 2, byHand(changesOf("trap", 1, 2)));
       now.stores(
         entryOf(2, "trap", {
           ...{ before: card("card 1", "edit 1"), author: Bo, clientId: "other" },
@@ -1188,7 +1202,7 @@ test("a drop that worked counts, also when sending the same edit again failed", 
 
   const settle = judge.drops(1, "id/1");
 
-  judge.asks(1, 2, changesOf("create", 1, 2), "id/1");
+  judge.asks(1, 2, byHand(changesOf("create", 1, 2)), "id/1");
   keepsUnseen([]);
   settle(true);
   judge.doesNotTake(2, new Error("not kept"));
@@ -1207,7 +1221,7 @@ test.each([
   const now = court(authors);
 
   now.asks(1, "create");
-  now.judge.asks(2, 2, changesOf("create", 1, 2));
+  now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
   now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
   now.ends(1, { state: "left", isFromBefore: false });
   now.judge.drops(1, "id/1");
@@ -1236,12 +1250,21 @@ test.for([
 ])("a page without a core $name", ({ isDrawn, found }) => {
   const now = court();
   const changes = changesOf("create", 1, 1);
-  const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 };
+
+  const edit = {
+    clientId: "id",
+    number: 1,
+    digest: digestOf(changes),
+    changes,
+    run: 0,
+    seenIn: "",
+  };
+
   const item = { key: "id/1", work: { kind: "changes", changes } } as const;
 
   now.losesItsCore();
   now.draws({ connection: "hello" });
-  now.judge.asks(1, 1, changes);
+  now.judge.asks(1, 1, byHand(changes));
   now.keeps([{ edit, state: "sent" }]);
   now.judge.takes(1, "id/1");
   now.draws({
@@ -1370,7 +1393,7 @@ test.each(Object.entries(proofs))("before a refusal, %s", (_, { does, isProof })
   const now = court();
 
   now.refusesWithoutAsking();
-  now.judge.asks(2, 2, changesOf("create", 1, 2));
+  now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
   now.asks(1, "move", 2);
   does(now);
   now.answers(1, refusedFor(RefusalReason.objectMissing));
@@ -1530,7 +1553,16 @@ const nextServer: Record<string, { act: Act; does: (now: Court) => void; found: 
     act: "create",
     does: (now) => {
       const changes = changesOf("move", 1, 1);
-      const value = { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 };
+
+      const value = {
+        clientId: "id",
+        number: 1,
+        digest: digestOf(changes),
+        changes,
+        run: 0,
+        seenIn: "",
+      };
+
       const bytes = must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value } }));
 
       now.judge.arrives({ tab: 1, client: 1, line: "line", server: "server", bytes });
@@ -1698,7 +1730,15 @@ test("a page that took the answer to a trap may not send that edit again on a ne
   const now = court();
 
   const changes = changesOf("trap", 1, 1);
-  const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 };
+
+  const edit = {
+    clientId: "id",
+    number: 1,
+    digest: digestOf(changes),
+    changes,
+    run: 0,
+    seenIn: "",
+  };
 
   now.asks(1, "trap");
   now.sends(1);
@@ -1740,7 +1780,15 @@ test("a page that sends one trapped edit again still waits for another one", () 
 test("a number that trapped counts also when a new client id has the same number open", () => {
   const now = court();
   const changes = changesOf("create", 2, 2);
-  const edit = { clientId: "new", number: 1, digest: digestOf(changes), changes, run: 0 };
+
+  const edit = {
+    clientId: "new",
+    number: 1,
+    digest: digestOf(changes),
+    changes,
+    run: 0,
+    seenIn: "",
+  };
 
   trapsOne(now);
   now.judge.keeps(
@@ -1790,4 +1838,70 @@ test("a server may not send a new batch while the last one has to go again", () 
   now.judge.sends("server", batchOf(1, "other", entryOf(1, "create")));
 
   expect(whats(now)).toEqual(["server sends other while nobody knows about new (J1)"]);
+});
+
+const partsOf = (whole: Uint8Array): Array<ServerMessageKind> =>
+  [0, 10].map((offset) => ({
+    case: "part",
+    value: {
+      ...{ position: 1, offset, size: whole.length },
+      bytes: whole.slice(offset, offset === 0 ? 10 : whole.length),
+    },
+  }));
+
+function largeEntry() {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(entryOf(1, "create"));
+
+  const [first = expect.fail(), last = expect.fail()] = partsOf(now.log[0] ?? expect.fail());
+
+  return { now, first, last };
+}
+
+test("an entry that comes in parts counts from its last part on", () => {
+  const whole = largeEntry();
+
+  whole.now.hears(whole.first);
+  whole.now.hears(whole.last);
+  whole.now.answers(1, savedAt(1));
+  expect(whats(whole.now)).toEqual([]);
+
+  const half = largeEntry();
+
+  half.now.hears(half.first);
+  half.now.answers(1, savedAt(1));
+  expect(whats(half.now)).toEqual(["saved before its entry"]);
+});
+
+test("saved may come before its entry only while the reader has something to confirm", () => {
+  const { now, first } = largeEntry();
+
+  now.hears({ case: "mark", value: { bytes: new Uint8Array(8) } });
+  now.hears(first);
+  now.answers(1, savedAt(1));
+  expect(whats(now)).toEqual([]);
+});
+
+test.for([
+  ["an entry says so", true],
+  ["only a message says so", false],
+] as const)("an edit is forgotten when %s", ([, hasEntry]) => {
+  const now = court();
+
+  now.asks(1, "move");
+  now.asks(2, "create", 2);
+  now.sends(1);
+  now.greets({}, 2);
+
+  if (hasEntry) {
+    now.stores(entryOf(2, "create", { oldestOpenEdit: 2 }, 2));
+  }
+
+  now.answers(1, { case: "forgotten", value: {} });
+
+  expect(now.counts.has("answer forgotten")).toBe(true);
+  expect(whats(now).includes("gave up on an edit")).toBe(!hasEntry);
 });

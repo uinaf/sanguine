@@ -265,6 +265,7 @@ for (const [page, message, name, outputOf] of pages) {
 
 const createOf = (objectId: string, fields: number): Change => ({
   kind: { case: "create", value: { objectId, type: "t", fields: fieldsOf(fields) } },
+  seenUpTo: 0,
 });
 
 const densest = [
@@ -273,7 +274,7 @@ const densest = [
 ];
 
 const entryOf = (changes: ReadonlyArray<Change>): Entry => ({
-  format: 3,
+  format: 4,
   writers: [{ id: "a" }],
   savedAt: 1,
   kind: {
@@ -282,6 +283,7 @@ const entryOf = (changes: ReadonlyArray<Change>): Entry => ({
       clientId: "c",
       number: 1,
       digest: new Uint8Array(32),
+      oldestOpenEdit: 1,
       changes: changes.flatMap(({ kind }) =>
         kind.case === "create" ? [{ kind: { case: "created", value: kind.value } }] : [],
       ),
@@ -309,6 +311,7 @@ test("an edit with the most items can be saved, and goes through every message",
 const proposalOf = (changes: ReadonlyArray<Change>): Proposal => ({
   sender: { id: "a" },
   oldestOpenEdit: 1,
+  seenCountsTo: 0,
   edit: editOf(changes),
 });
 
@@ -329,7 +332,7 @@ const one: Field = { name: "n", value: { kind: { case: "unknown" } } };
 
 test("an edit with one item too many is refused by its own limit", () => {
   const { changes } = mostItems(one);
-  const more: Change = { kind: { case: "delete", value: { objectId: "o" } } };
+  const more: Change = { kind: { case: "delete", value: { objectId: "o" } }, seenUpTo: 0 };
   assert.ok(encodeEdit(editOf(changes)).ok);
   assert.deepEqual(refusalOf(encodeEdit(editOf([...changes, more]))), {
     reason: "too_many",
@@ -354,7 +357,7 @@ const preview = (proposals: ReadonlyArray<Proposal>): CoreInput => ({
 });
 
 test("an input has room for 100,000 items and not one more", () => {
-  const change: Change = { kind: { case: "delete", value: { objectId: "o" } } };
+  const change: Change = { kind: { case: "delete", value: { objectId: "o" } }, seenUpTo: 0 };
 
   const half = times(coreItems.coreInput / 2, proposalOf([change]));
   const full = encodeCoreInput(preview(half));

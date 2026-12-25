@@ -1,4 +1,4 @@
-import { savedEditIn } from "@sanguine.build/core";
+import { settledIn } from "@sanguine.build/core";
 import type { Answer, Batch, Claim } from "@sanguine.build/journal";
 import { decodeClientMessage, decodeServerMessage, RefusalReason } from "@sanguine.build/proto/v1";
 
@@ -75,10 +75,11 @@ const passedOver = "an edit that came to this server earlier was not tried first
 
 const canvasReasons: ReadonlySet<string> = new Set<Reason>([
   ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
+  ...(["runEnded", "changed"] as const),
 ]);
 
 const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
-  const decision = decide(now, edit.author, edit.changes);
+  const decision = decide(now, edit);
 
   return (
     !decision.ok &&
@@ -88,7 +89,7 @@ const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
 
 export function watchOwners(
   { fail, object, saw, now: time }: Stage,
-  { entries, canvases, readNew, who, placeOf }: Books,
+  { entries, canvases, readNew, who, placeOf, floorOf }: Books,
   people: People,
   canvas: string,
 ): Owners {
@@ -100,6 +101,8 @@ export function watchOwners(
   const clientOf = new Map<string, string>();
   const lineOf = new Map<string, string>();
   const reachOf = new Map<string, number>();
+  const partOf = new Map<string, { position: number; bytes: number }>();
+  const marksOn = new Map<string, Array<string>>();
   const arrivals = new Map<string, string>();
   const answered = new Set<string>();
   const cameAt = new Map<string, Array<number>>();
@@ -108,7 +111,6 @@ export function watchOwners(
   const digestsOf = new Map<string, Set<string>>();
   const triesOf = new Map<string, Open>();
   const trapped = new Set<string>();
-  const floors = new Map<string, number>();
   const refusedBy = new Map<string, Map<string, { digest: string; hasTrapped: boolean }>>();
   let newest: Claim | undefined;
   let steps = 0;
@@ -145,7 +147,7 @@ export function watchOwners(
 
   const holds = ({ batch }: Open, edit: Edit): boolean =>
     batch.entries.some((bytes) => {
-      const saved = savedEditIn(bytes);
+      const saved = settledIn(bytes);
 
       return saved !== undefined && hex(saved.digest) === edit.digest;
     });
@@ -225,7 +227,7 @@ export function watchOwners(
 
       const isTrue = on.some((each) => {
         const now = waited.reduce((canvasNow, next) => {
-          const decision = decide(canvasNow, next.author, next.changes);
+          const decision = decide(canvasNow, next);
 
           return decision.ok ? decision.canvas : canvasNow;
         }, each);
@@ -303,7 +305,7 @@ export function watchOwners(
         since(older) < since(edit) &&
         placeOf(older) === undefined
       ) {
-        const decision = decide(now, older.author, older.changes);
+        const decision = decide(now, older);
 
         now = decision.ok ? decision.canvas : now;
       }
@@ -424,6 +426,43 @@ export function watchOwners(
         }
 
         break;
+      case "part": {
+        const { position, offset, size, bytes: piece } = kind.value;
+        const before = partOf.get(line);
+        const last = before?.position === position ? before.bytes : 0;
+        const whole = entries[position - 1]?.bytes;
+        const end = offset + piece.length;
+
+        expect(
+          position === (reachOf.get(line) ?? 0) + 1 && offset === last,
+          `${server} sends the bytes of entry ${position} from ${offset} on ${line}, and it only sent those up to ${last} of entry ${(reachOf.get(line) ?? 0) + 1} (W3)`,
+        );
+
+        if (
+          position > knows ||
+          whole?.length !== size ||
+          !isEqual(piece, whole.slice(offset, end))
+        ) {
+          early(
+            `${nameOf(tab)} is sent a part of entry ${position}, and ${position > knows ? `the server knows of ${knows} stored entries` : "the log has another one there"}`,
+            position,
+          );
+        }
+
+        partOf.set(line, { position, bytes: end });
+        shows(position);
+
+        if (end === size) {
+          partOf.delete(line);
+          reachOf.set(line, position);
+        }
+
+        break;
+      }
+
+      case "mark":
+        marksOn.set(line, [...(marksOn.get(line) ?? []), hex(kind.value.bytes)]);
+        break;
       case "answer": {
         const { clientId, editNumber, outcome } = kind.value;
         const edit = people.editAt(tab, clientId, editNumber);
@@ -474,7 +513,10 @@ export function watchOwners(
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and that entry is another edit`,
               { tab, about: `number ${editNumber}` },
             );
-          } else if (position > (reachOf.get(line) ?? 0)) {
+          } else if (
+            position > (reachOf.get(line) ?? 0) &&
+            (marksOn.get(line) ?? []).length === 0
+          ) {
             fail(
               "saved before its entry",
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and ${line} only has the entries up to ${reachOf.get(line) ?? 0}`,
@@ -484,7 +526,7 @@ export function watchOwners(
         } else if (outcome.case === "refused" && edit?.digest === digest && edit !== undefined) {
           refuse(mail, edit, outcome.value.reason);
         } else if (outcome.case === "forgotten" && edit?.digest === digest && edit !== undefined) {
-          const floor = floors.get(clientId) ?? 1;
+          const floor = floorOf(clientId, knows);
 
           saw("answer forgotten");
           edit.isForgotten = editNumber < floor;
@@ -607,7 +649,7 @@ export function watchOwners(
       const now = owner.open;
 
       for (const bytes of batch.entries) {
-        const saved = savedEditIn(bytes);
+        const saved = settledIn(bytes);
 
         if (saved !== undefined) {
           const { clientId, number, digest } = saved;
@@ -713,17 +755,21 @@ export function watchOwners(
       const message = decodeClientMessage(bytes);
 
       if (message.ok && message.value.kind.case === "hello") {
-        const { clientId, historyId, position } = message.value.kind.value;
-
-        floors.set(clientId, Math.max(message.value.oldestOpenEdit, floors.get(clientId) ?? 1));
+        const { historyId, position } = message.value.kind.value;
 
         reachOf.set(line, historyId === newest?.history ? position : 0);
+        partOf.delete(line);
+        marksOn.delete(line);
+      }
+
+      if (message.ok && message.value.kind.case === "mark") {
+        const marks = marksOn.get(line) ?? [];
+
+        marksOn.set(line, marks.slice(marks.indexOf(hex(message.value.kind.value.bytes)) + 1));
       }
 
       if (message.ok && message.value.kind.case === "edit") {
         const { clientId, number, digest } = message.value.kind.value;
-
-        floors.set(clientId, Math.max(message.value.oldestOpenEdit, floors.get(clientId) ?? 1));
 
         const key = `${server} ${keyOf(clientId, number)}`;
         const owner = owners.get(server);

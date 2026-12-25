@@ -1,6 +1,6 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
-import type { Author } from "@sanguine.build/proto/v1";
+import type { Sender } from "@sanguine.build/proto/v1";
 import {
   array,
   boolean,
@@ -37,6 +37,9 @@ export const acts = [
 
 /** The name of the field that stops the core of a server. */
 export const poison = "poison";
+
+/** What happens to a run. An agent starts and finishes its own, and a person stops it. */
+export const runActs = ["start", "finish", "stop"] as const;
 
 export const cuts = ["clean", "late", "half-open"] as const;
 export const tampers = ["drop", "double", "swap"] as const;
@@ -116,6 +119,14 @@ const Step = variant("do", [
     card: place,
     id: whole,
   }),
+  object({
+    do: literal("run"),
+    at: whole,
+    tab: place,
+    how: picklist(runActs),
+    of: place,
+    id: whole,
+  }),
   object({ do: literal("cut"), at: whole, tab: place, how: picklist(cuts) }),
   object({
     do: literal("message"),
@@ -190,13 +201,14 @@ const Story = pipe(
     tabs: place,
     homes: optional(array(place)),
     authors: optional(array(place)),
+    agents: optional(array(whole)),
     servers: place,
     last: place,
     lasts: whole,
     steps: array(Step),
   }),
-  check(({ tabs, homes, authors }) =>
-    [homes, authors].every((list) => list === undefined || list.length === tabs),
+  check(({ tabs, homes, authors, agents }) =>
+    [homes, authors, agents].every((list) => list === undefined || list.length === tabs),
   ),
 );
 
@@ -245,10 +257,15 @@ export const nameOf = (tab: number): string => names[tab - 1] ?? `tab ${tab}`;
 const ownerOf = ({ authors }: Pick<Story, "authors">, tab: number): number =>
   authors?.[tab - 1] ?? tab;
 
-/** A page has no runs yet, so everybody works by hand. */
-export const authorOf = (story: Pick<Story, "authors">, tab: number): Author => ({
-  id: nameOf(ownerOf(story, tab)),
-});
+export function senderOf(story: Pick<Story, "authors" | "agents">, tab: number): Sender {
+  const owner = ownerOf(story, tab);
+  const person = story.agents?.[owner - 1] ?? 0;
+
+  return {
+    id: nameOf(owner),
+    ...(person > 0 && { agent: { personId: nameOf(person) } }),
+  };
+}
 
 const whenKilled: Record<(typeof moments)[number], string> = {
   now: "",
@@ -267,6 +284,8 @@ export function inWords(step: Step): string {
   switch (step.do) {
     case "edit":
       return `${nameOf(step.tab)} makes edit ${step.id}: ${step.act}${step.act === "nothing" ? "" : `, card ${step.card}`}`;
+    case "run":
+      return `${nameOf(step.tab)} ${{ start: "starts a run", finish: "finishes the run", stop: `stops the run of ${nameOf(step.of)}` }[step.how]}, as edit ${step.id}`;
     case "cut":
       return {
         clean: `${nameOf(step.tab)}'s connection is cut, and both sides notice`,
@@ -327,7 +346,7 @@ export function inWords(step: Step): string {
 }
 
 export const tell = (story: Story): string => {
-  const { tabs, homes = [], authors = [], servers, last, lasts, calm, steps } = story;
+  const { tabs, homes = [], authors = [], agents = [], servers, last, lasts, calm, steps } = story;
 
   return [
     `${tabs} tab(s), ${servers} server(s)${calm ? ", every delay is the same" : ""}`,
@@ -336,6 +355,9 @@ export const tell = (story: Story): string => {
       author === index + 1
         ? []
         : [`  ${nameOf(index + 1)} is another device of ${nameOf(ownerOf(story, index + 1))}`],
+    ),
+    ...agents.flatMap((person, index) =>
+      person === 0 ? [] : [`  ${nameOf(index + 1)} is an agent and works for ${nameOf(person)}`],
     ),
     ...steps.map((step) => `  ${(step.at / 1000).toFixed(3)} s  ${inWords(step)}`),
     `  ${(lasts / 1000).toFixed(3)} s  the bad day is over${servers > 1 ? `, and everyone goes to server ${last}` : ""}`,

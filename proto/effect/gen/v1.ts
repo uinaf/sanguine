@@ -114,6 +114,8 @@ export type ChangeKindJson =
 
 export interface ChangeJson {
   readonly kind: ChangeKindJson;
+  /** Only for an agent, and not for a create: the head of the confirmed state in which the agent saw the object (E15). 0 when it has seen nothing. */
+  readonly seenUpTo: number;
   readonly unknown?: string;
 }
 
@@ -128,7 +130,7 @@ export interface StartRunJson {
 
 export interface EndRunJson {
   readonly run: number;
-  /** 1 finished, 2 stopped. */
+  /** 1 finished, 2 stopped, 3 failed. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -162,6 +164,8 @@ export interface EditJson {
   readonly run: number;
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
+  /** The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. */
+  readonly seenIn: string;
   readonly unknown?: string;
 }
 
@@ -172,6 +176,8 @@ export interface EditContentJson {
   readonly run: number;
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
+  /** As in Edit. It is not the history in which the edit was made. */
+  readonly seenIn: string;
   readonly unknown?: string;
 }
 
@@ -210,7 +216,7 @@ export type EntryKindJson =
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface EntryJson {
-  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 3. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 4. */
   readonly format: number;
   /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
   readonly writers: readonly AuthorJson[];
@@ -221,12 +227,13 @@ export interface EntryJson {
   readonly unknown?: string;
 }
 
-/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
+/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export interface SavedEditJson {
   readonly clientId: string;
   readonly number: number;
   readonly digest: string;
   readonly changes: readonly StoredChangeJson[];
+  readonly oldestOpenEdit: number;
   readonly unknown?: string;
 }
 
@@ -236,6 +243,7 @@ export interface RunStartedJson {
   readonly number: number;
   readonly digest: string;
   readonly name: string;
+  readonly oldestOpenEdit: number;
   readonly plannedObjects: number;
   readonly unknown?: string;
 }
@@ -245,7 +253,8 @@ export interface RunEndedJson {
   readonly number: number;
   readonly digest: string;
   readonly run: number;
-  /** 1 finished, 2 stopped. */
+  readonly oldestOpenEdit: number;
+  /** 1 finished, 2 stopped, 3 failed. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -284,6 +293,7 @@ export interface UndoJson {
   readonly number: number;
   readonly digest: string;
   readonly run: number;
+  readonly oldestOpenEdit: number;
   /** Every object of which the run wrote a field, sorted by the bytes of the ids. */
   readonly objects: readonly UndoneObjectJson[];
   readonly unknown?: string;
@@ -308,7 +318,7 @@ export interface ForgottenJson {
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -422,6 +432,12 @@ export interface PongJson {
   readonly unknown?: string;
 }
 
+/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+export interface LaterJson {
+  readonly editNumber: number;
+  readonly unknown?: string;
+}
+
 /** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
 export interface CompressedJson {
   /** Exact size after decompression. */
@@ -439,6 +455,7 @@ export type ServerMessageKindJson =
   | { readonly case: "drag"; readonly value: PeerDragJson }
   | { readonly case: "compressed"; readonly value: CompressedJson }
   | { readonly case: "pong"; readonly value: PongJson }
+  | { readonly case: "later"; readonly value: LaterJson }
   | { readonly case: "part"; readonly value: EntryPartJson }
   | { readonly case: "dragsOver"; readonly value: DragsOverJson }
   | { readonly case: "mark"; readonly value: MarkJson }
@@ -554,6 +571,7 @@ export const Change: Schema.Codec<v1.Change, ChangeJson> = message("Change", {
     option("delete", Delete),
     noOption,
   ]),
+  seenUpTo: whole(0, 9007199254740991),
 });
 
 /** It begins a piece of work of an agent. The position of its entry is the number of the run. */
@@ -600,6 +618,7 @@ export const Edit: Schema.Codec<v1.Edit, EditJson> = message("Edit", {
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
+  seenIn: text(0, 64),
 }).check(fits(v1.encodeEdit));
 
 /** What the client hashes for the digest of an edit. It is never sent. */
@@ -610,6 +629,7 @@ export const EditContent: Schema.Codec<v1.EditContent, EditContentJson> = messag
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
+  seenIn: text(0, 64),
 }).check(fits(v1.encodeEditContent));
 
 export type FieldSet = v1.FieldSet;
@@ -638,15 +658,16 @@ export const StoredChange: Schema.Codec<v1.StoredChange, StoredChangeJson> = mes
   ]),
 });
 
-/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
+/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export type SavedEdit = v1.SavedEdit;
 
-/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
+/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export const SavedEdit: Schema.Codec<v1.SavedEdit, SavedEditJson> = message("SavedEdit", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   changes: list(StoredChange, 4060),
+  oldestOpenEdit: whole(1, 9007199254740991),
 });
 
 /** Its position is the number of the run, also in its first writer. */
@@ -658,6 +679,7 @@ export const RunStarted: Schema.Codec<v1.RunStarted, RunStartedJson> = message("
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   name: text(1, 128),
+  oldestOpenEdit: whole(1, 9007199254740991),
   plannedObjects: whole(0, 4294967295),
 });
 
@@ -668,6 +690,7 @@ export const RunEnded: Schema.Codec<v1.RunEnded, RunEndedJson> = message("RunEnd
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   run: whole(1, 9007199254740991),
+  oldestOpenEdit: whole(1, 9007199254740991),
   reason: whole(1, 2147483647),
 });
 
@@ -705,6 +728,7 @@ export const Undo: Schema.Codec<v1.Undo, UndoJson> = message("Undo", {
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   run: whole(1, 9007199254740991),
+  oldestOpenEdit: whole(1, 9007199254740991),
   objects: list(UndoneObject, 4053),
 });
 
@@ -866,6 +890,14 @@ export type Pong = v1.Pong;
 /** The answer to Ping. It says nothing about any edit. */
 export const Pong: Schema.Codec<v1.Pong, PongJson> = message("Pong", {});
 
+/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+export type Later = v1.Later;
+
+/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+export const Later: Schema.Codec<v1.Later, LaterJson> = message("Later", {
+  editNumber: whole(1, 9007199254740991),
+});
+
 /** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
 export type Compressed = v1.Compressed;
 
@@ -886,6 +918,7 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("drag", PeerDrag),
     option("compressed", Compressed),
     option("pong", Pong),
+    option("later", Later),
     option("part", EntryPart),
     option("dragsOver", DragsOver),
     option("mark", Mark),

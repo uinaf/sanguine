@@ -28,8 +28,8 @@ export const MEBIBYTE = 1_048_576;
 const EMPTY = 2 * MEBIBYTE;
 
 /** What the comments in the schema promise, in bytes for each item and in MiB for the whole. */
-export const PER_ITEM = { edit: 1024, coreInput: 1792, entry: 1536 };
-export const PEAK = { clientMessage: 8, coreInput: 269, entry: 32, load: 135 };
+export const PER_ITEM = { edit: 1056, coreInput: 1945, entry: 1536 };
+export const PEAK = { clientMessage: 8, coreInput: 284, entry: 32, load: 137 };
 
 const rule = (bytes: number, items: number, perItem: number): number => 3 * bytes + perItem * items;
 
@@ -132,10 +132,13 @@ const entryOf = (
   changes: ReadonlyArray<StoredChange>,
   writers: ReadonlyArray<Author> = [{ id: "a" }],
 ): Entry => ({
-  format: 3,
+  format: 4,
   writers,
   savedAt: 1,
-  kind: { case: "edit", value: { clientId: "c", number: 1, digest: new Uint8Array(32), changes } },
+  kind: {
+    case: "edit",
+    value: { clientId: "c", number: 1, digest: new Uint8Array(32), oldestOpenEdit: 1, changes },
+  },
 });
 
 const newer = Uint8Array.of(0xf0, 0x01, 1);

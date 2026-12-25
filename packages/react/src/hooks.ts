@@ -32,8 +32,7 @@ function requireType({ canvas }: Opened, type: AnyNode): void {
   }
 }
 
-/** The open canvas. It does not render again by itself: read nodes with `useNodes`. */
-export function useCanvas<C extends AnyCanvas>(canvas: C): OpenCanvas<C> {
+export function useOpen<C extends AnyCanvas>(canvas: C): LiveCanvas<C> {
   const open = useAround();
 
   if (!isOn(open, canvas)) {
@@ -42,6 +41,9 @@ export function useCanvas<C extends AnyCanvas>(canvas: C): OpenCanvas<C> {
 
   return open;
 }
+
+/** The open canvas. It does not render again by itself: read nodes with `useNodes`. */
+export const useCanvas = <C extends AnyCanvas>(canvas: C): OpenCanvas<C> => useOpen(canvas);
 
 /** One node, or null when it is not there or does not fit its definition. */
 export function useNode<N extends AnyNode>(type: N, id: NodeId<N["name"]>): NodeOf<N> | null {

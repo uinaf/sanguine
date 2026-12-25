@@ -103,7 +103,15 @@ test("an agent acts in the run that it started, and ends it", async () => {
     value: { name: "Tidy up", plannedObjects: 1 },
   });
 
-  const value = { clientId: "A", number: 1, digest, name: "Tidy up", plannedObjects: 1 };
+  const value = {
+    clientId: "A",
+    number: 1,
+    digest,
+    oldestOpenEdit: 1,
+    name: "Tidy up",
+    plannedObjects: 1,
+  };
+
   const saved: EntryKind = { case: "runStarted", value };
 
   server.tell(entries(1, bytesOf(entryOf("A1/x", "bot 2/ann", () => saved))));
@@ -113,7 +121,12 @@ test("an agent acts in the run that it started, and ends it", async () => {
     "the start and its number",
   );
 
-  const moved = { kind: "changes", changes: [set("card", "x", 1)], run: 2 } as const;
+  const moved = {
+    kind: "changes",
+    changes: [{ ...set("card", "x", 1), seenUpTo: 2 }],
+    run: 2,
+    seenIn: "history",
+  } as const;
 
   await tab.client.add(moved);
   expect(writersOf(tab)).toEqual({ card: "x by bot 2/ann" });
@@ -137,7 +150,7 @@ const greets = (server: Line, you: Sender, clientId: string) => {
 const runOfAnn: EntryKind = {
   case: "runStarted",
   value: {
-    ...{ clientId: "Z", number: 1, digest: new Uint8Array(32) },
+    ...{ clientId: "Z", number: 1, oldestOpenEdit: 1, digest: new Uint8Array(32) },
     ...{ name: "Tidy up", plannedObjects: 1 },
   },
 };

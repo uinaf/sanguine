@@ -1,20 +1,22 @@
-import type { ClosedRecord, Device, Item, Kept, Listener } from "@sanguine.build/client";
+import type { ClosedRecord, Device, Item, Kept, Listener, Work } from "@sanguine.build/client";
 import { openPage, type Page } from "@sanguine.build/client/page";
 import { type Core, CoreTrapped, openCore } from "@sanguine.build/core";
 import type { Change } from "@sanguine.build/proto/v1";
 
 import { decodeCoreInput, decodeCoreOutput } from "../../../packages/core/gen/core.ts";
 import type { Opened, Records } from "./browser.ts";
+import { taskOf } from "./canvas.ts";
 import type { Judge } from "./judge.ts";
 import type { Address, Network } from "./network.ts";
 import { type Drawer, type Profile, recordsAfter } from "./profile.ts";
 import { Planted } from "./server.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
-import { authorOf, type effects, nameOf, poison, type Step } from "./story.ts";
+import { type effects, nameOf, poison, senderOf, type Step } from "./story.ts";
 import { textOf } from "./texts.ts";
-import { changesOf as changesIn } from "../../work.ts";
 
 type Act = Extract<Step, { do: "edit" }>["act"];
+
+type RunAct = Extract<Step, { do: "run" }>["how"];
 
 type Choice = Extract<Step, { do: "decide" }>;
 
@@ -33,6 +35,10 @@ export type Tab = {
   /** The person sends or drops an edit that ended without them. */
   readonly decide: (how: Choice["how"], item: number, id: number) => void;
   readonly edit: (act: Act, card: number, id: number) => void;
+  /** The number of the newest run that this agent knows to be saved, or 0. */
+  readonly run: () => number;
+  /** Somebody starts, finishes or stops a run. */
+  readonly changeRun: (how: RunAct, target: number, id: number) => void;
   readonly stopCore: () => void;
   /** Something happens in the next moment of a kind. */
   readonly arm: (moment: Moment) => void;
@@ -61,6 +67,7 @@ const field = (name: string, value: string) => ({
 });
 
 const set = (objectId: string, name: string, value: string): Change => ({
+  seenUpTo: 0,
   kind: { case: "setField", value: { objectId, field: field(name, value) } },
 });
 
@@ -70,13 +77,14 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
   const mark = textOf(id);
 
   const create: Change = {
+    seenUpTo: 0,
     kind: {
       case: "create",
       value: { objectId, type: "card", fields: [field("place", mark), field("mark", mark)] },
     },
   };
 
-  const remove: Change = { kind: { case: "delete", value: { objectId } } };
+  const remove: Change = { seenUpTo: 0, kind: { case: "delete", value: { objectId } } };
 
   switch (act) {
     case "create":
@@ -90,6 +98,7 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
     case "set a field twice":
       return [
         {
+          seenUpTo: 0,
           kind: {
             case: "create",
             value: { objectId, type: "card", fields: [field("mark", mark), field("mark", mark)] },
@@ -105,6 +114,7 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
 
       return [
         {
+          seenUpTo: 0,
           kind: {
             case: "create",
             value: { objectId: other, type: "card", fields: [field("mark", mark)] },
@@ -118,10 +128,13 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
 }
 
 const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change> =>
-  structuredClone(changes).map(({ kind }) => {
+  structuredClone(changes).map((change) => {
+    const { kind, seenUpTo } = change;
+
     switch (kind.case) {
       case "create":
         return {
+          seenUpTo,
           kind: {
             ...kind,
             value: {
@@ -132,13 +145,14 @@ const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change
         };
       case "setField":
         return {
+          seenUpTo,
           kind: {
             ...kind,
             value: { ...kind.value, field: field(kind.value.field.name, textOf(id)) },
           },
         };
       default:
-        return { kind };
+        return change;
     }
   });
 
@@ -181,6 +195,28 @@ export function newTab(number: number, room: Room): Tab {
   let process: Process = { name, isAlive: false };
   let page: Page | undefined;
   let life = 0;
+  let run = 0;
+
+  let read = { historyId: "", position: 0 };
+
+  const acting = () => (run === 0 ? {} : { run });
+
+  function ownChanges(asked: ReadonlyArray<Change>, now: Page): Work {
+    if (senderOf(stage.story, number).agent === undefined) {
+      return { kind: "changes", changes: asked };
+    }
+
+    if (stage.luck(`${name} reads`) < 0.7) {
+      read = now.confirmed();
+    }
+
+    const { historyId, position } = read;
+
+    return {
+      ...{ kind: "changes", seenIn: historyId, ...acting() },
+      changes: asked.map((each) => ({ ...each, seenUpTo: position })),
+    };
+  }
 
   async function during<T>(work: Promise<T>): Promise<T> {
     const me = process;
@@ -439,7 +475,7 @@ export function newTab(number: number, room: Room): Tab {
           const caller = {
             tab: number,
             client,
-            sender: authorOf(stage.story, number),
+            sender: senderOf(stage.story, number),
             process: me,
           };
 
@@ -490,6 +526,10 @@ export function newTab(number: number, room: Room): Tab {
 
     stage.saw(crashes ? "page crashed" : "page closed");
 
+    if (run > 0 && crashes) {
+      stage.saw("agent crashed after its start");
+    }
+
     if (forGood) {
       const { edits = [] } = profile.records().get(opened?.name ?? "") ?? {};
 
@@ -507,11 +547,11 @@ export function newTab(number: number, room: Room): Tab {
     judge.closes(number);
   }
 
-  function change(changes: ReadonlyArray<Change>, id: number, now: Page, replaces?: string): void {
+  function change(work: Work, id: number, now: Page, replaces?: string): void {
     const me = process;
 
-    judge.asks(number, id, changes, replaces);
-    now.add({ kind: "changes", changes }, replaces).then(
+    judge.asks(number, id, taskOf(work), replaces);
+    now.add(work, replaces).then(
       (given) => {
         if (me.isAlive) {
           judge.takes(id, given);
@@ -534,8 +574,30 @@ export function newTab(number: number, room: Room): Tab {
         stage.saw("edit without a page");
       } else {
         stage.saw(`asked to ${act}`);
-        change(changesOf(act, card, id), id, page);
+        change(ownChanges(changesOf(act, card, id), page), id, page);
       }
+    },
+    run: () => run,
+    changeRun: (how, target, id) => {
+      const isKnown = page?.picture().runs.some((each) => each.number === target);
+
+      if (page === undefined || (how !== "start" && isKnown !== true)) {
+        stage.saw("no run to change");
+
+        return;
+      }
+
+      stage.saw(`asked to ${how} a run`);
+      change(
+        how === "start"
+          ? { kind: "start", name: `edit ${id}`, plannedObjects: 0 }
+          : {
+              ...{ kind: "end", target, reason: how === "stop" ? "stopped" : "finished" },
+              ...acting(),
+            },
+        id,
+        page,
+      );
     },
     goBackLater: (ms) => {
       const copy = structuredClone(profile.records());
@@ -559,11 +621,13 @@ export function newTab(number: number, room: Room): Tab {
       }
 
       if (how === "send") {
-        if (!judge.wasLive(number)) {
+        const { work, key } = chosen;
+
+        if (!judge.wasLive(number) || work.kind !== "changes") {
           return;
         }
 
-        change(again(changesIn(chosen.work), id), id, now, chosen.key);
+        change({ ...work, changes: again(work.changes, id) }, id, now, key);
 
         return;
       }
@@ -595,6 +659,12 @@ export function newTab(number: number, room: Room): Tab {
       mustStop = false;
     },
     look: () => {
+      for (const item of page?.picture().list ?? []) {
+        if (item.work.kind === "start" && item.state === "saved") {
+          run = Math.max(run, item.position ?? 0);
+        }
+      }
+
       const isLive = page?.picture().connection === "live";
 
       isStartingOver &&= !isLive;

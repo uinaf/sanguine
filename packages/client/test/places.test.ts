@@ -34,7 +34,7 @@ const upTo = (last: number, first = 1): Array<number> =>
 const openEdit = (number: number, kind?: RunRequestKind): OpenEdit => ({
   state: "open",
   edit: {
-    ...{ clientId: "A", number, run: 0, digest: new Uint8Array(32).fill(number) },
+    ...{ clientId: "A", number, run: 0, seenIn: "", digest: new Uint8Array(32).fill(number) },
     changes: kind === undefined ? [set("card", "x", number)] : [],
     ...(kind !== undefined && { request: { kind } }),
   } satisfies Edit,

@@ -9,10 +9,12 @@
     "@sanguine.build/journal": "workspace:*",
     "@sanguine.build/proto": "workspace:*",
     "@sanguine.build/room": "workspace:*",
+    "pg": "catalog:",
     "valibot": "catalog:",
     "ws": "8.23.4"
   },
   "devDependencies": {
+    "@types/pg": "catalog:",
     "@types/ws": "8.18.2",
     "playwright": "catalog:",
     "vite": "catalog:",

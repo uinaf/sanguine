@@ -11,17 +11,21 @@ import type {
   Value,
 } from "./messages.ts";
 import { byBytes, nothing, textSize, valueOf } from "./values.ts";
-import { packObject, plainAuthor, Writers } from "./writers.ts";
+import { packObject, plainAuthor, sameAuthor, Writers } from "./writers.ts";
 import type { NamedObject } from "./writers.ts";
 
 export interface Held {
   readonly value: Value;
   readonly writer: Author;
+  /** The position of the entry that last wrote it. */
+  readonly at: number;
 }
 
 export interface HeldObject {
   readonly type: string;
   readonly fields: ReadonlyMap<string, Held>;
+  /** The position of the last undo that took a field away, or 0. */
+  readonly goneAt: number;
 }
 
 export interface Document {
@@ -57,6 +61,7 @@ export const applyChanges = (
   before: Document,
   changes: ReadonlyArray<Change>,
   by: Author,
+  position: number,
 ): ChangedAll | RefusedChange => {
   const document: Draft = { objects: new Map(before.objects), deleted: new Set(before.deleted) };
   const stored: Array<StoredChange> = [];
@@ -65,7 +70,7 @@ export const applyChanges = (
   writers.numberOf(author);
 
   for (const change of changes) {
-    const result = applyChange(document, change, author, writers);
+    const result = applyChange(document, change, { author, position }, writers);
 
     if (result.tag === "refused") {
       return result;
@@ -77,10 +82,15 @@ export const applyChanges = (
   return { tag: "changed", document, stored, writers: writers.list };
 };
 
+interface By {
+  readonly author: Author;
+  readonly position: number;
+}
+
 const applyChange = (
   document: Draft,
   { kind }: Change,
-  author: Author,
+  by: By,
   writers: Writers,
 ): Changed | RefusedChange => {
   if (kind.case === "unknown") {
@@ -100,7 +110,7 @@ const applyChange = (
       return refused(RefusalReason.objectExists);
     }
 
-    return create(document, kind.value, author);
+    return create(document, kind.value, by);
   }
 
   if (!object) {
@@ -110,8 +120,8 @@ const applyChange = (
   if (kind.case === "setField") {
     const { name, value } = kind.value.field;
     const old = object.fields.get(name);
-    const fields = new Map(object.fields).set(name, { value: plainValue(value), writer: author });
-    const next = { type: object.type, fields };
+    const held = { value: plainValue(value), writer: by.author, at: by.position };
+    const next = { ...object, fields: new Map(object.fields).set(name, held) };
 
     if (isTooLarge(viewObject(objectId, next))) {
       return refused(RefusalReason.objectTooLarge);
@@ -147,7 +157,7 @@ const applyChange = (
 const create = (
   document: Draft,
   { objectId, type, fields }: Create,
-  author: Author,
+  { author: writer, position: at }: By,
 ): Changed | RefusedChange => {
   if (new Set(fields.map((field) => field.name)).size < fields.length) {
     return refused(RefusalReason.fieldTwice);
@@ -158,8 +168,8 @@ const create = (
   }
 
   const plain = fields.map(({ name, value }) => ({ name, value: plainValue(value) }));
-  const held = new Map(plain.map(({ name, value }) => [name, { value, writer: author }] as const));
-  document.objects.set(objectId, { type, fields: held });
+  const held = new Map(plain.map(({ name, value }) => [name, { value, writer, at }] as const));
+  document.objects.set(objectId, { type, fields: held, goneAt: 0 });
 
   return {
     tag: "changed",
@@ -170,24 +180,31 @@ const create = (
 export const requestOf = ({ kind }: StoredChange): Change => {
   switch (kind.case) {
     case "created":
-      return { kind: { case: "create", value: kind.value } };
+      return { kind: { case: "create", value: kind.value }, seenUpTo: 0 };
     case "fieldSet": {
       const { objectId, field } = kind.value;
 
-      return { kind: { case: "setField", value: { objectId, field } } };
+      return { kind: { case: "setField", value: { objectId, field } }, seenUpTo: 0 };
     }
 
     case "deleted":
-      return { kind: { case: "delete", value: { objectId: kind.value.object.id } } };
+      return { kind: { case: "delete", value: { objectId: kind.value.object.id } }, seenUpTo: 0 };
     case "unknown":
-      return { kind };
+      return { kind, seenUpTo: 0 };
   }
 };
 
-export const plainEdit = ({ clientId, number, digest, changes }: SavedEdit): SavedEdit => ({
+export const plainEdit = ({
   clientId,
   number,
   digest,
+  oldestOpenEdit,
+  changes,
+}: SavedEdit): SavedEdit => ({
+  clientId,
+  number,
+  digest,
+  oldestOpenEdit,
   changes: changes.map(plainStored),
 });
 
@@ -327,5 +344,40 @@ export const viewObject = (id: string, { type, fields }: HeldObject): NamedObjec
     .toSorted(([a], [b]) => byBytes(a, b))
     .map(([name, { value, writer }]) => ({ name, value, writer })),
 });
+
+/**
+ * Whether somebody else has written what this change would write, after the agent saw the object. A
+ * number above the head says so too. Step 8 of section 4 of SPEC.md.
+ */
+export const isUnseen = (
+  { objects }: Document,
+  { kind }: Change,
+  { by, seen, head }: { readonly by: Author; readonly seen: number; readonly head: number },
+): boolean => {
+  if (kind.case === "create" || kind.case === "unknown") {
+    return false;
+  }
+
+  const object = objects.get(kind.value.objectId);
+
+  if (!object) {
+    return false;
+  }
+
+  const isNew = ({ at, writer }: Held): boolean => at > seen && !sameAuthor(writer, by);
+  const isGoneNew = object.goneAt > seen;
+
+  if (seen > head) {
+    return true;
+  }
+
+  if (kind.case === "delete") {
+    return isGoneNew || [...object.fields.values()].some(isNew);
+  }
+
+  const field = object.fields.get(kind.value.field.name);
+
+  return field ? isNew(field) : isGoneNew;
+};
 
 export const refused = (reason: RefusalReason): RefusedChange => ({ tag: "refused", reason });

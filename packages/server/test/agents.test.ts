@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineAgent } from "@sanguine.build/client/agent";
 import { defineCanvas, defineNode, type NodeOf } from "@sanguine.build/core/define";
@@ -41,10 +42,13 @@ const weeks = (tab: Tab): Array<number> =>
 
 const agentTab = (port: number) => openTab(port, "weeks");
 
-const listed = (isWorking: boolean) =>
+const listed = (run: number | null) =>
   JSON.stringify([
-    { name: "Maker", task: "Make tasks", canvas: "weeks", isWorking: false },
-    { name: "Pretend planner", task: "Move every task one week later", canvas: "weeks", isWorking },
+    { name: "Maker", task: "Make tasks", canvas: "weeks", isWorking: false, run: null },
+    {
+      ...{ name: "Pretend planner", task: "Move every task one week later", canvas: "weeks" },
+      ...{ isWorking: run !== null, run },
+    },
   ]);
 
 test("an agent works when a person asks it, once at a time, and says how it ended", async () => {
@@ -52,16 +56,17 @@ test("an agent works when a person asks it, once at a time, and says how it ende
   const { server, port, file, notes, problems } = await open({ canvases: [Weeks], agents });
   const tab = await agentTab(port);
 
-  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(false));
+  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(null));
   expect((await press(port, "Maker")).status).toBe(202);
   await sees(() => notes, ['Maker started on "weeks".', "Maker is done. 3 edits saved."]);
   await sees(() => weeks(tab), [1, 1, 1]);
 
   expect((await press(port, "Pretend planner")).status).toBe(202);
   expect((await press(port, "Pretend planner")).status).toBe(409);
-  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(true));
+  await sees(() => notes.at(-1), 'Pretend planner started on "weeks".');
+  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(6));
   await sees(() => notes.at(-1), "Pretend planner is done and returned 3. 3 edits saved.");
-  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(false));
+  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(null));
   await sees(() => weeks(tab), [2, 2, 2]);
   expect(fieldsOf(tab, "week")[0]?.writer).toEqual({
     id: "Pretend planner",
@@ -104,7 +109,7 @@ test("an agent that fails says why, keeps what it saved, and can be asked again"
     run: async (canvas) => {
       void canvas.edit(Task.create({ title: "kept", week: 1 }));
       void canvas.edit(Task.create({ title: "wrong", week: 54 }));
-      throw new Error("the plan is too hard");
+      throw new Error("the plan is too hard.");
     },
   });
 
@@ -123,7 +128,7 @@ test("an agent that fails says why, keeps what it saved, and can be asked again"
   expect(readLog(file).slice(0, 3)).toEqual([
     '1: Failing 1 for you starts "Fail"',
     "2: Failing 1 for you, edit",
-    "3: Failing 1 for you ends 1, stopped",
+    "3: Failing 1 for you ends 1, failed",
   ]);
 });
 
@@ -152,6 +157,159 @@ test("an edit that throws is in the report, also when the agent catches it", asy
   expect(notes[1]).toMatch(/^Careless is done\. 1 edit saved, 1 not:\n.*another type of node/u);
 });
 
+test("an agent does not overwrite a person whom it has not seen, until it reads again", async () => {
+  const here = Promise.withResolvers<Tab>();
+
+  const reader = defineAgent(Weeks, {
+    ...{ name: "Reader", task: "Write beside a person" },
+    run: async (canvas) => {
+      const [before] = canvas.list(Task);
+      const tab = await here.promise;
+
+      if (before === undefined) {
+        throw new Error("there is no task");
+      }
+
+      const write = async (task: typeof before) => {
+        const answer = await canvas.edit(Task.update(task, { week: 9 }));
+
+        return answer.status === "refused" ? answer.code : answer.status;
+      };
+
+      const personWrites = async (week: number) => {
+        const value = { kind: { case: "whole", value: week } } as const;
+        const field = { name: "week", value };
+
+        await tab.add({
+          kind: "changes",
+          changes: [
+            { seenUpTo: 0, kind: { case: "setField", value: { objectId: before.id, field } } },
+          ],
+        });
+        await sees(() => tab.picture().list.at(-1)?.state, "saved");
+      };
+
+      await personWrites(5);
+
+      const answers = [await write(before)];
+      const again = canvas.get(Task, before.id);
+
+      return [...answers, again?.week, again && (await write(again)), await write(before)].join();
+    },
+  });
+
+  const { server, port, file, notes } = await open({
+    ...{ canvases: [Weeks], agents: [newMaker(1), reader] },
+  });
+
+  const tab = await agentTab(port);
+
+  await press(port, "Maker");
+  await sees(() => weeks(tab), [1]);
+  await press(port, "Reader");
+  here.resolve(tab);
+  await sees(() => notes.length, 4);
+  expect(notes.at(-1)).toContain(
+    "Reader is done and returned 'changed,5,saved,saved'. 2 edits saved, 1 not:",
+  );
+  await sees(() => weeks(tab), [9]);
+  await server[Symbol.asyncDispose]();
+  expect(readLog(file).slice(3)).toEqual([
+    '4: Reader 4 for you starts "Write beside a person"',
+    "5: you undefined for undefined, edit",
+    "6: Reader 4 for you, edit",
+    "7: Reader 4 for you, edit",
+    "8: Reader 4 for you ends 4, finished",
+  ]);
+});
+
+const moved = (tab: Tab): number => weeks(tab).filter((week) => week === 2).length;
+
+const planned = async (pauseMs: number) => {
+  const agents = [newMaker(30), newPlanner(pauseMs)];
+  const opened = await open({ canvases: [Weeks], agents });
+  const tab = await agentTab(opened.port);
+
+  await press(opened.port, "Maker");
+  await sees(() => opened.notes.at(-1), "Maker is done. 30 edits saved.");
+  await press(opened.port, "Pretend planner");
+
+  return { ...opened, tab };
+};
+
+const plannersRun = 33;
+
+test.for([
+  ["was stopped on the page", { kind: "end", target: plannersRun, reason: "stopped" }],
+  ["was undone", { kind: "undo", target: plannersRun }],
+] as const)("a person ends the run of a working agent, and it %s", async ([how, work]) => {
+  const { tab, notes, port, problems } = await planned(50);
+
+  await expect.poll(() => moved(tab), { timeout: deadlineMs, interval: 10 }).toBeGreaterThan(3);
+  await tab.add(work);
+  await sees(() => notes.length, 4);
+  expect(notes[3]).toMatch(new RegExp(`^Pretend planner ${how}\\. \\d+ edits? saved`, "u"));
+
+  await sees(() => tab.picture().runs[0]?.state.case, work.kind === "undo" ? "undone" : "ended");
+
+  const seen = moved(tab);
+
+  if (work.kind === "undo") {
+    expect(seen).toBe(0);
+  } else {
+    expect(seen).toBeLessThan(30);
+  }
+
+  await sleep(200);
+  expect(moved(tab)).toBe(seen);
+  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(null));
+  expect((await press(port, "Pretend planner")).status).toBe(202);
+  await sees(() => notes.at(-1), 'Pretend planner started on "weeks".');
+  expect(problems).toEqual([]);
+});
+
+test("the undo of a run that has ended keeps what a person changed later", async () => {
+  const { tab, notes } = await planned(0);
+
+  await sees(() => notes.at(-1), "Pretend planner is done and returned 30. 30 edits saved.");
+  await sees(() => moved(tab), 30);
+
+  const [first = ""] = tab.picture().objects.keys();
+  const field = { name: "week", value: { kind: { case: "whole", value: 20 } } } as const;
+
+  await tab.add({
+    kind: "changes",
+    changes: [{ seenUpTo: 0, kind: { case: "setField", value: { objectId: first, field } } }],
+  });
+  await tab.add({ kind: "undo", target: plannersRun });
+  await sees(
+    () => weeks(tab).toSorted((one, other) => one - other),
+    [...Array.from({ length: 29 }, () => 1), 20],
+  );
+  expect(tab.picture().runs[0]).toMatchObject({
+    ...{ number: plannersRun, name: "Move every task one week later", agent: "Pretend planner" },
+    state: { case: "undone", back: 29, kept: [{ object: first, why: "changed" }] },
+  });
+  expect(notes).toHaveLength(4);
+});
+
+test("an agent that does not listen can be asked again after a Stop", async () => {
+  const held = defineAgent(Weeks, {
+    ...{ name: "Held", task: "Never end" },
+    run: () => new Promise<void>(() => {}),
+  });
+
+  const { port, notes } = await open({ canvases: [Weeks], agents: [held] });
+  const tab = await agentTab(port);
+
+  await press(port, "Held");
+  await sees(() => notes.length, 1);
+  await sees(() => tab.picture().runs.length, 1);
+  await tab.add({ kind: "end", target: 1, reason: "stopped" });
+  await sees(() => notes.at(-1), "Held was stopped on the page. 0 edits saved.");
+  expect((await press(port, "Held")).status).toBe(202);
+});
+
 const startAgents = async (folder: string) => {
   const port = await freePort();
   const app = start("agents.ts", folder, [String(port)]);
@@ -160,8 +318,6 @@ const startAgents = async (folder: string) => {
 
   return { ...app, port, tab: await agentTab(port) };
 };
-
-const moved = (tab: Tab): number => weeks(tab).filter((week) => week === 2).length;
 
 test.for(["SIGINT", "SIGKILL"] as const)(
   "after %s in the middle of a run, everything saved is there, and no agent begins again",
@@ -212,6 +368,15 @@ test.for(["SIGINT", "SIGKILL"] as const)(
     second.kill("SIGINT");
     await second.ended;
     expect(readLog(join(folder, ".sanguine", "canvas.db"))).toEqual(log);
+
+    const third = await startAgents(folder);
+
+    await sees(
+      () => third.tab.picture().runs.map(({ state }) => state.case),
+      [signal === "SIGINT" ? "ended" : "open", "ended"],
+    );
+    await third.tab.add({ kind: "undo", target: 33 });
+    await sees(() => moved(third.tab), 0);
   },
 );
 
@@ -242,7 +407,7 @@ test("when the server ends, an agent cannot edit any more", async () => {
 });
 
 test("an edit without an answer at the end is not called saved, and not left out", async () => {
-  const { openTab: openAgentTab, silence } = newAgentTabs();
+  const { openTab: openAgentTab, silence } = await newAgentTabs();
   const agent = newLate([]);
   const notes: Array<string> = [];
   const begun = Promise.withResolvers<void>();

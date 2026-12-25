@@ -48,10 +48,14 @@ const editWith = (change: Change, unknown?: Uint8Array): Edit => ({
   digest,
   changes: [change],
   run: 0,
+  seenIn: "",
   unknown,
 });
 
-const plainChange: Change = { kind: { case: "setField", value: { objectId: "o", field } } };
+const plainChange: Change = {
+  kind: { case: "setField", value: { objectId: "o", field } },
+  seenUpTo: 0,
+};
 
 const read = (input: CoreInput): CoreInput => {
   const written = encodeCoreInput(input);
@@ -65,14 +69,20 @@ const read = (input: CoreInput): CoreInput => {
 const decide = (edit: Edit, more: Partial<Proposal> = {}): CoreInput => ({
   kind: {
     case: "decide",
-    value: { proposals: [{ sender: author, oldestOpenEdit: 1, edit, ...more }], savedAt: 1 },
+    value: {
+      proposals: [{ sender: author, oldestOpenEdit: 1, seenCountsTo: 0, edit, ...more }],
+      savedAt: 1,
+    },
   },
 });
 
 const unknownEdits: ReadonlyArray<readonly [string, Edit]> = [
   ["a field of the edit", editWith(plainChange, newField)],
   ["a field of a change", editWith({ ...plainChange, unknown: newField })],
-  ["a kind of change", editWith({ kind: { case: "unknown" }, unknown: bytes(0x4a, 0) })],
+  [
+    "a kind of change",
+    editWith({ kind: { case: "unknown" }, seenUpTo: 0, unknown: bytes(0x4a, 0) }),
+  ],
   [
     "a field of an object field",
     editWith({
@@ -80,6 +90,7 @@ const unknownEdits: ReadonlyArray<readonly [string, Edit]> = [
         case: "setField",
         value: { objectId: "o", field: { ...field, unknown: newField } },
       },
+      seenUpTo: 0,
     }),
   ],
   [
@@ -93,6 +104,7 @@ const unknownEdits: ReadonlyArray<readonly [string, Edit]> = [
           fields: [{ name: "n", value: { kind: { case: "unknown" }, unknown: bytes(0x4a, 0) } }],
         },
       },
+      seenUpTo: 0,
     }),
   ],
   ["a kind of request", { ...editWith(plainChange), request: { kind: { case: "unknown" } } }],
@@ -156,10 +168,13 @@ const storedChange = (value: Value, unknown?: Uint8Array): StoredChange => ({
 
 const throughLoad = (stored: StoredChange): Entry => {
   const written = encodeEntry({
-    format: 3,
+    format: 4,
     writers: [author],
     savedAt: 1,
-    kind: { case: "edit", value: { clientId: "c", number: 1, digest, changes: [stored] } },
+    kind: {
+      case: "edit",
+      value: { clientId: "c", number: 1, digest, oldestOpenEdit: 1, changes: [stored] },
+    },
   });
 
   assert.ok(written.ok);
