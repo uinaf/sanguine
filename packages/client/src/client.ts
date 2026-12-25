@@ -145,7 +145,6 @@ type Connection = {
   late: number;
   asked: number;
   isAsking: boolean;
-  /** The entry whose parts arrive. */
   unfinished: Unfinished | undefined;
   over: AbortController;
 };
