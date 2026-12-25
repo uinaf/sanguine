@@ -1,9 +1,10 @@
 import type { CoreInputKind, Proposal } from "@sanguine.build/core";
 import type { Answer } from "@sanguine.build/journal";
+import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { bytesOf, create, created, edit, entry, remove, set } from "../../core/test/words.ts";
-import { helloBytes, patience } from "../src/budget.ts";
+import { helloBytes, maxConnections, patience } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import {
   becomes,
@@ -883,6 +884,34 @@ test("while a room opens, a connection can leave one small message there and no 
   await becomes(() => ann.heard.length, 1);
   await settle();
   expect([ann, large, second].map(({ heard }) => heard.length)).toEqual([1, 0, 0]);
+});
+
+test("while a room opens, 512 connections wait for it, and one more hears that the canvas is full", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+
+  here.beforeClaim(() => opened.promise);
+
+  const [gone = expect.fail(), ...others] = Array.from({ length: maxConnections }, () =>
+    newTab(here),
+  );
+
+  const more = newTab(here);
+
+  await becomes(more.connection, "closed");
+  expect(more.reason()).toBe(ReconnectReason.full);
+  gone.leaves();
+
+  const waiting = [...others, newTab(here)];
+
+  for (const tab of waiting) {
+    tab.say({ case: "hello", value: hello });
+  }
+
+  opened.resolve();
+  await becomes(() => waiting.filter(({ heard }) => heard.length === 1).length, maxConnections);
+  expect(waiting.every((tab) => tab.connection() === "open")).toBe(true);
 });
 
 test("the newest connection of a client counts, and the older one is closed", async () => {

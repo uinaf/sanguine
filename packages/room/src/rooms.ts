@@ -1,4 +1,6 @@
-import { helloBytes } from "./budget.ts";
+import { ReconnectReason } from "@sanguine.build/proto/v1";
+
+import { helloBytes, maxConnections } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import {
   type Door,
@@ -9,6 +11,7 @@ import {
   type RoomState,
   type Seat,
 } from "./room.ts";
+import { encode } from "./sending.ts";
 import { mustStay, newTraps, type Traps } from "./traps.ts";
 import { windowsOf } from "./window.ts";
 
@@ -41,6 +44,7 @@ export function openRooms(host: Host): Rooms {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
   const traps = new Map<string, Traps>();
+  const waiting = new Map<string, Set<Peer>>();
   const clock = withOwnSignals(host.clock);
   const closed = new AbortController();
 
@@ -51,6 +55,26 @@ export function openRooms(host: Host): Rooms {
 
   const isShut = (canvas: string): boolean =>
     closed.signal.aborted || traps.get(canvas)?.closed.signal.aborted === true;
+
+  function waitsFor(canvas: string, peer: Peer): boolean {
+    const peers = waiting.get(canvas) ?? new Set();
+
+    if (peers.size >= maxConnections) {
+      return false;
+    }
+
+    waiting.set(canvas, peers.add(peer));
+
+    return true;
+  }
+
+  function waitsNoMore(canvas: string, peer: Peer): void {
+    const peers = waiting.get(canvas);
+
+    if (peers?.delete(peer) === true && peers.size === 0) {
+      waiting.delete(canvas);
+    }
+  }
 
   function roomOf(canvas: string): Promise<Room> {
     const known = opening.get(canvas);
@@ -128,6 +152,7 @@ export function openRooms(host: Host): Rooms {
 
         seat = "left";
         hello = undefined;
+        waitsNoMore(canvas, peer);
       };
 
       const turnAway = () => {
@@ -142,7 +167,16 @@ export function openRooms(host: Host): Rooms {
           return;
         }
 
+        if (!waitsFor(canvas, peer)) {
+          peer.send(encode({ case: "reconnect", value: { reason: ReconnectReason.full } }));
+          turnAway();
+
+          return;
+        }
+
         const room = await roomOf(canvas);
+
+        waitsNoMore(canvas, peer);
 
         if (seat !== "left") {
           seat = room.join(peer);
