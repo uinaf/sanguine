@@ -6,13 +6,13 @@ import {
   type NodesIn,
   readNode,
 } from "@sanguine.build/core/define";
-import type { CanvasObject } from "@sanguine.build/proto/v1";
 
 import type { OpenCanvas } from "./canvas.ts";
+import type { WrittenObject } from "./client.ts";
 
 export type Nodes<C extends AnyCanvas> = Pick<OpenCanvas<C>, "get" | "list" | "leftOut"> & {
   /** Reads these objects again. All answers change together, and only here. */
-  readonly follow: (objects: ReadonlyMap<string, CanvasObject>, ids: Iterable<string>) => void;
+  readonly follow: (objects: ReadonlyMap<string, WrittenObject>, ids: Iterable<string>) => void;
 };
 
 type Listed = { readonly type: string; readonly nodes: ReadonlyArray<{ readonly type: string }> };
@@ -38,7 +38,7 @@ const areSame = (one: object, other: object): boolean => {
 };
 
 export function newNodes<C extends AnyCanvas>(canvas: C): Nodes<C> {
-  const seen = new Map<string, { object: CanvasObject; node: AnyNodeOf<C> | undefined }>();
+  const seen = new Map<string, { object: WrittenObject; node: AnyNodeOf<C> | undefined }>();
   const lists = new Map<string, Listed>();
 
   function listAll<N extends NodesIn<C>>(type: N): ReadonlyArray<NodeOf<N>> {
