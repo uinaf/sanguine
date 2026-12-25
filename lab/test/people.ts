@@ -49,6 +49,8 @@ export type Person = {
   /** Starts to drag and keeps the button down. */
   grabs: (right: number, down: number) => Promise<void>;
   drops: () => Promise<void>;
+  /** The browser takes the drag away, as it does when a touch becomes a scroll. */
+  cancels: () => Promise<void>;
   /** Puts this text in place of the one before. */
   writes: (text: string) => Promise<void>;
   clicks: (button: string) => Promise<void>;
@@ -66,6 +68,12 @@ export type Person = {
   freesDevice: () => Promise<void>;
   /** Waits until the device of this browser has no edit that is still open. */
   endsAll: () => Promise<void>;
+  /**
+   * Waits until the server had its chance to confirm the last edit, while the test keeps it from being
+   * stored. The page asks behind an open edit, on the same connection. If "saved" comes before that
+   * answer, this waits until the page shows it.
+   */
+  staysOpen: () => Promise<void>;
   /** Nothing from the server reaches the tab any more, until it loads again. */
   stopsHearing: () => Promise<void>;
   /** Presses a button and keeps it down. */
@@ -403,6 +411,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const moves: Array<Move> = [];
   let history = "";
   const confirmed = new Set<string>();
+  const pings = new Map<string, "sent" | "answered">();
   let lie: { who: string; wanted: Claim; got: Claim } | undefined;
 
   const note = (list: Array<string>, line: string) => {
@@ -439,6 +448,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
 
     lastSent.set(who, `${clientId}${number}`);
     confirmed.delete(who);
+    pings.delete(who);
 
     if (place === undefined || moves.some(({ sent }) => sent?.name === sentName)) {
       return;
@@ -599,6 +609,14 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     expect(seenBy(who), `what ${who} sees`).toEqual({ ...seenBy(who), ...wanted });
   }
 
+  async function staysOpen(who: string): Promise<void> {
+    const isOpen = () => pings.get(who) === "answered" && !confirmed.has(who);
+
+    await until(() => lie !== undefined || isOpen());
+    tellLie();
+    expect(isOpen() ? "open" : "not open", `the last edit of ${who}`).toBe("open");
+  }
+
   async function follow(who: string, page: Page): Promise<void> {
     pages.set(who, page);
     page.on("console", (message) => {
@@ -622,6 +640,8 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           const { clientId } = message.value.kind.value;
 
           takeOver(who, ({ sent }) => sent?.client === clientId);
+        } else if (message.ok && message.value.kind.case === "ping") {
+          pings.set(who, "sent");
         }
 
         note(wire, `${who} -> ${wordsOfClient(message)}`);
@@ -633,7 +653,15 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           confirmed.add(who);
         }
 
+        if (words === "pong" && pings.has(who)) {
+          pings.set(who, "answered");
+        }
+
         note(wire, `${who} <- ${words}`);
+
+        for (const looker of lookers) {
+          looker();
+        }
       });
       socket.on("close", () => {
         note(wire, `${who} is cut off`);
@@ -673,6 +701,11 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       await page.mouse.up();
     };
 
+    const cancels = async () => {
+      await page.locator("#card").dispatchEvent("pointercancel");
+      await page.mouse.up();
+    };
+
     const leaves = async () => {
       const question = (await page.locator("#question-text").textContent()) ?? "";
 
@@ -690,6 +723,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     return {
       grabs,
       drops,
+      cancels,
       writes: async (text) => {
         letGo(who, sayText(text));
         await page
@@ -773,6 +807,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           },
           { timeout: deadlineMs, interval: 50 },
         ),
+      staysOpen: () => staysOpen(who),
       stopsHearing: () => tell("hear nothing"),
       presses: async (button, how) => {
         const pressed = page.getByRole("button", { name: button });

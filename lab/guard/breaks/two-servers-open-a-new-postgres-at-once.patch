@@ -1,0 +1,18 @@
+Break: Two servers create the tables of a new Postgres at once, and one of them fails
+Promise: every-edit-ends
+Rule: J6
+Test: packages/journal/test/postgres.test.ts > many servers open a new database at once
+Expected: assertion 1, all are open
+Got: one could not open
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -11,8 +11,6 @@
+ export const schema = `
+ DO $$ BEGIN ${requirePrimary} END $$;
+ 
+-SELECT pg_advisory_xact_lock(hashtextextended('sanguine.journal', 0));
+-
+ CREATE SCHEMA IF NOT EXISTS sanguine;
+ 
+ CREATE TABLE IF NOT EXISTS sanguine.canvas (

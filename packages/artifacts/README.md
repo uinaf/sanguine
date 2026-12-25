@@ -2,6 +2,12 @@
 
 Small trees of files, such as an HTML page, with revisions that never change. Nothing loads this package yet. The design is in [#80](https://github.com/uinaf/sanguine/issues/80), and every limit is in [`src/budget.ts`](src/budget.ts).
 
+## How much memory a server needs
+
+**Plan about 100 MiB for saves, on top of what the server needs for its canvases.** The limit is 64 MiB of files at once, but copies on their way through Node take more: 100 MiB in a test with ten saves of 50 MiB each. A save that finds no memory waits, and after 32 of them the next one hears "busy". Only a save with a bad name, a bad digest or a bad tree is refused without waiting.
+
+**Whoever gives a save its bytes gives them away.** Nobody may change them afterwards, because the save checks and stores them without a copy.
+
 ## How much disk a server needs
 
 Files and the database are often on one disk. The files stop first, so that every canvas can still save its edits.

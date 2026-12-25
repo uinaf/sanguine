@@ -101,6 +101,12 @@ const findings = {
     "a page shows stored work with its own open edits on top",
   ],
   "a change was not announced": ["same-canvas", "the page is told about each new picture"],
+  "hears of other changes": [
+    "same-canvas",
+    "the page is told exactly which objects changed, appeared and went",
+  ],
+  "changed in place": ["same-canvas", "an object that changes is a new value"],
+  "reads everything again": ["same-canvas", "only the first answer of a core has the whole canvas"],
   "shows what is not stored": [
     "a-guess-stays-a-guess",
     "a page shows only stored work and its own open edits",

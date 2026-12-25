@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
-import { cleanUp, clientsIn, lockFile, loseFile, refuseEdits, storedIn } from "./lab.ts";
+import { cleanUp, clientsIn, hasCard, lockFile, loseFile, refuseEdits, storedIn } from "./lab.ts";
 import {
   blockStorage,
   evidence,
@@ -92,10 +92,12 @@ test("a tab says saved only when the file has the move", { timeout: limitMs }, (
     const ann = await opensTab("ann");
 
     await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await hasCard(lab);
 
     const unlock = lockFile(lab);
 
     await ann.drags(200, 100);
+    await ann.staysOpen();
     await ann.sees({ card: "280 180", status: "Saving" });
     unlock();
     await ann.sees({ card: "280 180", status: "Saved", question: "" });
@@ -473,6 +475,29 @@ test(
       await ann.drags(50, 0);
       await ann.sees({ card: "130 80", status: `Not saved yet. ${pause}` });
       expect(placesIn(lab), "the places in the file").toEqual(["80 80"]);
+    }),
+);
+
+test(
+  "a card under the hand stays there, and a cancelled drag shows what came meanwhile",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+      const bob = await opensTab("bob");
+
+      await bob.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.grabs(200, 100);
+      await ann.sees({ card: "280 180", status: "Moving" });
+      await bob.drags(10, 20);
+      await bob.sees({ card: "90 100", status: "Saved" });
+      await ann.sees({ card: "280 180", status: "Moving" });
+      await ann.cancels();
+      await ann.sees({ card: "90 100", status: "Nothing to save" });
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "90 100"]);
     }),
 );
 

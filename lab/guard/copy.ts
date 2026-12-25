@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, existsSync } from "node:fs";
+import { constants, existsSync, lstatSync } from "node:fs";
 import {
   cp,
   lstat,
@@ -101,7 +101,10 @@ export async function makeBase(source: string, folder: string): Promise<Base> {
   await Promise.all(
     listed
       .split("\0")
-      .filter((path) => path !== "" && existsSync(join(source, path)))
+      .filter(
+        (path) =>
+          path !== "" && lstatSync(join(source, path), { throwIfNoEntry: false }) !== undefined,
+      )
       .map((path) => copy(join(source, path), join(tree, path))),
   );
   await copy(join(cacheFolder(source), "toolchain"), join(shared, "toolchain"));

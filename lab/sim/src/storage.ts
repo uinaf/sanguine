@@ -91,7 +91,7 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
     }
 
     if (from.history !== history) {
-      return { tag: "restored", history };
+      return { tag: "restored", history, earlier: [] };
     }
 
     return from.fence === undefined || from.fence === known.fence
@@ -127,6 +127,7 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
     find: async (from, wanted) =>
       inPlace(from, ({ edits }) => ({
         tag: "found",
+        start: 1,
         edits: wanted.map(({ madeAt, random }) =>
           edits.find((edit) => edit.madeAt === madeAt && Buffer.compare(edit.random, random) === 0),
         ),
