@@ -1,30 +1,7 @@
 import { isOptional, type Slot, slotsOf } from "./layout.ts";
-import {
-  type Enum,
-  type Field,
-  type FieldType,
-  MAX_ENUM,
-  MAX_NUMBER,
-  type Message,
-  type Schema,
-} from "./model.ts";
-import { camel, docs, oneofName } from "./names.ts";
-
-const jsonType = (type: FieldType): string => {
-  switch (type.kind) {
-    case "flag":
-      return "boolean";
-    case "unsigned":
-    case "signed":
-    case "enum":
-      return "number";
-    case "text":
-    case "bytes":
-      return "string";
-    case "message":
-      return `${type.name}Json`;
-  }
-};
+import { type FieldType, MAX_ENUM, MAX_NUMBER, type Message, type Schema } from "./model.ts";
+import { jsonNames } from "./json.ts";
+import { camel, docs } from "./names.ts";
 
 const schemaOf = (type: FieldType): string => {
   switch (type.kind) {
@@ -42,61 +19,6 @@ const schemaOf = (type: FieldType): string => {
     case "message":
       return type.name;
   }
-};
-
-const enumsOf = (schema: Schema): ReadonlyMap<string, Enum> =>
-  new Map(schema.enums.map((found) => [found.name, found]));
-
-const withValues = (enums: ReadonlyMap<string, Enum>, { comment, type }: Field) => {
-  const values = type.kind === "enum" ? (enums.get(type.name)?.values ?? []) : [];
-
-  const names = values
-    .filter(({ number }) => type.kind === "enum" && number >= type.min)
-    .map(({ name, number }) => `${number} ${camel(name)}`)
-    .join(", ");
-
-  const all = [comment, names === "" ? undefined : `${names}.`].filter(
-    (text) => text !== undefined,
-  );
-
-  return all.length === 0 ? undefined : all.join(" ");
-};
-
-const jsonOf = (enums: ReadonlyMap<string, Enum>, message: Message): string => {
-  const slots = slotsOf(message);
-
-  const lines = slots.map((slot) => {
-    if (slot.kind === "oneof") {
-      const { name, comment } = slot.oneof;
-
-      return `${docs(comment, "  ")}  readonly ${camel(name)}: ${oneofName(message.name, name)}Json;`;
-    }
-
-    const { field } = slot;
-    const type = jsonType(field.type);
-
-    return `${docs(withValues(enums, field), "  ")}  readonly ${camel(field.name)}${isOptional(field) ? "?" : ""}: ${field.maxCount === undefined ? type : `readonly ${type}[]`};`;
-  });
-
-  const unions = slots.flatMap((slot) =>
-    slot.kind === "field"
-      ? []
-      : [
-          [
-            `export type ${oneofName(message.name, slot.oneof.name)}Json =`,
-            ...slot.members.map(
-              (member) =>
-                `${docs(withValues(enums, member), "  ")}  | { readonly case: "${camel(member.name)}"; readonly value: ${jsonType(member.type)} }`,
-            ),
-            '  | { readonly case: "unknown" };\n',
-          ].join("\n"),
-        ],
-  );
-
-  return [
-    ...unions,
-    `${docs(message.comment)}export interface ${message.name}Json {\n${[...lines, "  readonly unknown?: string;"].join("\n")}\n}\n`,
-  ].join("\n");
 };
 
 const slotSchema = (slot: Slot): string => {
@@ -159,7 +81,6 @@ const innerFirst = (schema: Schema): ReadonlyArray<Message> => {
 };
 
 export const effect = (schema: Schema, source: string, version: string): string => {
-  const enums = enumsOf(schema);
   const schemas = innerFirst(schema).map(messageSchema).join("\n");
 
   const helpers = [
@@ -186,7 +107,14 @@ export const effect = (schema: Schema, source: string, version: string): string 
     ),
     '} from "../ts/schema.ts";',
     "",
-    ...schema.messages.map((message) => jsonOf(enums, message)),
+    "import type {",
+    ...schema.messages.map(({ name }) => `  ${name}Json,`),
+    `} from "@sanguine.build/proto/${version}/json";`,
+    "",
+    "export type {",
+    ...jsonNames(schema).map((name) => `  ${name},`),
+    `} from "@sanguine.build/proto/${version}/json";`,
+    "",
     schemas,
   ].join("\n");
 };
