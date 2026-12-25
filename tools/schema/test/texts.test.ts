@@ -29,6 +29,12 @@ const inOther = (texts: ReadonlyArray<string>): Buffer => {
   return Buffer.from(type.encode({ changes }).finish());
 };
 
+const isSame = (texts: ReadonlyArray<string>): boolean => {
+  const written = encodeEditContent(editOf(texts));
+
+  return written.ok && inOther(texts).equals(written.bytes);
+};
+
 /** One character of each length in UTF-8, at both ends of the range that has this length. */
 const characters = ["\u0000", "x", "\u007f", "\u0080", "é", "\u07ff", "\u0800", "漢", "\uffff"];
 const pairs = ["\u{10000}", "🩸", "\u{10ffff}"];
@@ -46,14 +52,21 @@ for (const character of [...characters, ...pairs]) {
   const name = `U+${(character.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`;
 
   test(`texts with ${name} have the bytes that another library writes`, () => {
-    for (const length of lengths) {
+    const wrong = lengths.flatMap((length) => {
       const plain = repeated(character, length);
       const late = `${"x".repeat(length)}${character}`;
-      const texts = [plain, late, joined(plain), cut(plain), cut(late), `${character}${late}`];
-      const written = encodeEditContent(editOf(texts));
 
-      expect(written.ok ? Buffer.from(written.bytes).equals(inOther(texts)) : written).toBe(true);
-    }
+      const texts = {
+        ...{ plain, late, joined: joined(plain), cut: cut(plain) },
+        ...{ "late and cut": cut(late), "at both ends": `${character}${late}` },
+      };
+
+      return Object.entries(texts).flatMap(([kind, text]) =>
+        isSame([text]) ? [] : [`${kind}, ${length}`],
+      );
+    });
+
+    expect(wrong).toEqual([]);
   });
 
   test(`a text with ${name} may have ${MOST_BYTES} bytes and not one more`, () => {
@@ -88,10 +101,9 @@ test("long texts fill a message to its limit and not one byte more", () => {
   const texts = Array.from({ length: 16 }, () => "漢".repeat(21_820));
   const rest = maxBytes.editContent - inOther([...texts, "x".repeat(200)]).length + 200;
   const full = [...texts, "x".repeat(rest)];
-  const written = encodeEditContent(editOf(full));
 
   expect(inOther(full).length).toBe(maxBytes.editContent);
-  expect(written.ok ? Buffer.from(written.bytes).equals(inOther(full)) : written).toBe(true);
+  expect(isSame(full)).toBe(true);
   expect(refusalOf(encodeEditContent(editOf([...texts, "x".repeat(rest + 1)])))).toEqual({
     reason: "message_too_large",
     field: "EditContent",
