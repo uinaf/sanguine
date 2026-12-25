@@ -90,6 +90,13 @@ const follower: Input = {
   budget: { oldCopy: 1, restore: 1 },
 };
 
+const restoredTwice: Input = {
+  saves: ["Ann"],
+  hasFollower: true,
+  oldReads: "follower",
+  budget: { oldCopy: 1, restore: 2 },
+};
+
 const allGuards: ReadonlyArray<Case> = [
   holds("a removal while a save hangs", removal, [109_619, 358_180]),
   holds(
@@ -111,6 +118,7 @@ const allGuards: ReadonlyArray<Case> = [
     [70_673, 193_736],
   ),
   holds("a follower, an older copy and a restore", follower, [770, 1505]),
+  holds("a follower, an older copy and two restores", restoredTwice, [247, 442]),
   holds(
     "a removal, a restore and an older copy",
     {
@@ -203,7 +211,10 @@ const withoutGuards: ReadonlyArray<Case> = [
     "a follower keeps its position when a head is lower",
   ]),
   breaks("an older copy tells of a restore", follower, [
-    "a follower learns of a restore only from the newest copy",
+    "a follower believes in a restore only when it knows its own history",
+  ]),
+  breaks("a backup comes back twice and forgets a history", restoredTwice, [
+    "a restore keeps the histories of the database that it replaces",
   ]),
 ];
 

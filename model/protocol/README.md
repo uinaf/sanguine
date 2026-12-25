@@ -37,7 +37,8 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - A read checks the history before the fence. After a restore the fence can be lower for good, and an owner that looks at the fence first reads again for ever.
 - A long log comes in parts. Each part is checked like the first one, and the server reads on until the head. Otherwise it takes a part of the log for the whole, and says "not saved" about a stored save.
 - A follower that gets a lower head than its own position keeps the position and reads again. Going back makes it hear an entry twice.
-- Only the newest copy can say that a canvas was restored. An older one names the old history. A follower that believes it starts again in the wrong history. An owner loses only one more claim, as "an owner reads an older copy with an older history" shows, but J11 forbids that answer for both.
+- **A follower believes in a restore only when it finds its own history among the earlier ones.** An older copy, or an old primary that still runs, names an older history and does not know the one of the follower. A follower that believes it starts again in the wrong history. An owner loses only one more claim, as "an owner reads an older copy with an older history" shows.
+- **A restore keeps the histories of the database that it replaces.** When the same backup comes back twice, it does not know the history between the two. A follower from there never finds itself, and waits for ever.
 
 `owner` asks if a canvas comes to rest at one owner ([#152](https://github.com/uinaf/sanguine/issues/152)). Every story must end there. A story that goes round in a circle is a broken promise. What the cases show:
 
@@ -57,6 +58,7 @@ In `room`, a **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agen
 **`renew`** asks the journal if a server still owns the canvas, and stores nothing. In a story it is a request without entries. A server that wants to refuse an edit asks first, because an older owner can not know that the newer one stored this edit. The case "a refusal leaves at once" has the story: Ann reaches the new owner, loses the connection and comes back to the old one ([#120](https://github.com/uinaf/sanguine/issues/120)). What the cases show:
 
 - A refusal leaves only after the journal has said that the claim holds. It goes only to a connection that was there when the server asked.
+- **An old primary cannot answer `renew`.** After a failover it can still run, and it knows only the old claim. If it says that the claim holds, a server refuses an edit that the new owner then stores. So `renew` has to be a write, which an old primary cannot confirm alone. In the model such a write has no answer, and the server asks again.
 - A refusal that the server remembers waits again when it is repeated.
 - The server keeps a refusal after the client has heard it, because the same edit can still be on its way.
 - `unavailable` refuses nothing. The edit stays open, and the same batch goes out again.

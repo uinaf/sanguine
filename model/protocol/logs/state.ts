@@ -37,7 +37,8 @@ export const guards = [
   "an owner reads again when a read has a lower fence",
   "an owner steps down when a read has a higher fence",
   "a follower keeps its position when a head is lower",
-  "a follower learns of a restore only from the newest copy",
+  "a follower believes in a restore only when it knows its own history",
+  "a restore keeps the histories of the database that it replaces",
 ] as const;
 
 export type Guard = (typeof guards)[number];
@@ -75,6 +76,8 @@ export interface Rules extends Config {
 /** What one copy of the database has. A restore goes on with an old fence and a new history. */
 export interface Copy {
   readonly history: number;
+  /** Every history of the canvas before this one. */
+  readonly earlier: ReadonlyArray<number>;
   readonly fence: number;
   readonly logs: Logs;
 }
@@ -96,7 +99,7 @@ export interface Request extends Batch {
 export interface Journal extends Copy {
   readonly last: Readonly<Record<LogName, string | null>>;
   readonly requests: ReadonlyArray<Request>;
-  /** The page as it was in the history before the restore. */
+  /** What the page had in the histories before a restore. */
   readonly before: ReadonlyArray<Entry> | null;
 }
 
@@ -191,7 +194,7 @@ const untouched: Save = { result: "none", history: 1, hasOldPass: false };
 
 /** Server A owns an empty canvas with an empty artifact. */
 export const startOf = ({ budget }: Config): State => {
-  const copy: Copy = { history: 1, fence: 1, logs: empty };
+  const copy: Copy = { history: 1, earlier: [], fence: 1, logs: empty };
 
   return {
     journal: { ...copy, last: { canvas: null, page: null }, requests: [], before: null },
