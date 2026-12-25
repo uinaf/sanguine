@@ -10,9 +10,9 @@ import {
 } from "../src/revision.ts";
 import { checkTree } from "../src/tree.ts";
 
-const stored = String.raw`{"format":1,"saveId":"save 1","request":"086cd172e194511109ce444112fb1db9a4dcffa984806a12eab95cec7d78dd98","base":"6-7e6cdbc4c5534a27574aca4fc8970435debb0354dac651401163448fb1d98feb","author":"ann","savedAt":1766620800000,"runtime":"html","start":"index.html","files":[{"path":"index.html","name":"00000000000000000000000000000001","digest":"e2c6c0ea7c7900c31f953e48d30d5e839801ab90630d751e7c8426ed5859da47","size":14},{"path":"söz/ışık \"1\".css","name":"00000000000000000000000000000002","digest":"b534a6d4e7245b987a5baca0421438279d5ff449fa902ff1f4ed7ca57157e8a3","size":17}]}`;
+const entryFromPython = String.raw`{"format":1,"saveId":"save 1","request":"086cd172e194511109ce444112fb1db9a4dcffa984806a12eab95cec7d78dd98","base":"6-7e6cdbc4c5534a27574aca4fc8970435debb0354dac651401163448fb1d98feb","author":"ann","savedAt":1766620800000,"runtime":"html","start":"index.html","files":[{"path":"index.html","name":"00000000000000000000000000000001","digest":"e2c6c0ea7c7900c31f953e48d30d5e839801ab90630d751e7c8426ed5859da47","size":14},{"path":"söz/ışık \"1\".css","name":"00000000000000000000000000000002","digest":"b534a6d4e7245b987a5baca0421438279d5ff449fa902ff1f4ed7ca57157e8a3","size":17}]}`;
 
-const storedName = "7-d730fc2ffc82ec34cf414125a62e62d12f9b0239218d47ea518623e60b3d4067";
+const nameFromPython = "7-d730fc2ffc82ec34cf414125a62e62d12f9b0239218d47ea518623e60b3d4067";
 
 const page = {
   path: "index.html",
@@ -69,8 +69,8 @@ const whatItWrites = (each: Revision): string => {
 };
 
 test("an entry of format 1 keeps its bytes", () => {
-  expect(new TextDecoder().decode(written(revision))).toBe(stored);
-  expect(readRevision(bytes(stored))).toEqual(revision);
+  expect(new TextDecoder().decode(written(revision))).toBe(entryFromPython);
+  expect(readRevision(bytes(entryFromPython))).toEqual(revision);
 });
 
 test("the first revision has no base", () => {
@@ -80,7 +80,7 @@ test("the first revision has no base", () => {
 });
 
 test("the name of a revision is its position and the digest of its entry", async () => {
-  expect(await nameRevision(7, bytes(stored))).toBe(storedName);
+  expect(await nameRevision(7, bytes(entryFromPython))).toBe(nameFromPython);
 });
 
 test("after a restore, another entry at the same position has another name", async () => {
@@ -101,7 +101,7 @@ test("a request is the digest of all that the caller chose", async () => {
 
   const others = {
     artifact: { ...request, artifact: "another" },
-    base: { ...request, base: storedName },
+    base: { ...request, base: nameFromPython },
     "no base": { ...request, base: null },
     runtime: { ...request, runtime: "react" },
     start: { ...request, start: style.path },
@@ -128,41 +128,49 @@ test("a save that is sent again is the same request, in any order of its files",
 });
 
 test.for([
-  ["a newer format", stored.replace('"format":1', '"format":2'), "the entry has format 2, and"],
-  ["a field that it does not know", stored.replace("{", '{"theme":"dark",'), "theme"],
-  ["a missing field", stored.replace('"author":"ann",', ""), "author"],
-  ["a path that climbs out", stored.replace("söz/", "../"), "not a path"],
-  ["a start that is not a file", stored.replace('"start":"index', '"start":"other'), "start is"],
-  ["one path twice", stored.replace(/söz[^,]*css/u, "index.html"), "a path twice"],
-  ["the name of another place", stored.replace('"name":"0', '"name":"/'), "stored file"],
-  ["a digest in capital letters", stored.replace("e2c6", "E2C6"), "not a digest"],
-  ["a size below 0", stored.replace('"size":14', '"size":-1'), ">=0"],
-  ["half of a byte", stored.replace('"size":14', '"size":1.5'), "safe integer"],
+  [
+    "a newer format",
+    entryFromPython.replace('"format":1', '"format":2'),
+    "the entry has format 2, and",
+  ],
+  ["a field that it does not know", entryFromPython.replace("{", '{"theme":"dark",'), "theme"],
+  ["a missing field", entryFromPython.replace('"author":"ann",', ""), "author"],
+  ["a path that climbs out", entryFromPython.replace("söz/", "../"), "not a path"],
+  [
+    "a start that is not a file",
+    entryFromPython.replace('"start":"index', '"start":"other'),
+    "start is",
+  ],
+  ["one path twice", entryFromPython.replace(/söz[^,]*css/u, "index.html"), "a path twice"],
+  ["the name of another place", entryFromPython.replace('"name":"0', '"name":"/'), "stored file"],
+  ["a digest in capital letters", entryFromPython.replace("e2c6", "E2C6"), "not a digest"],
+  ["a size below 0", entryFromPython.replace('"size":14', '"size":-1'), ">=0"],
+  ["half of a byte", entryFromPython.replace('"size":14', '"size":1.5'), "safe integer"],
   [
     "a file with a field that it does not know",
-    stored.replace('{"path"', '{"mode":7,"path"'),
+    entryFromPython.replace('{"path"', '{"mode":7,"path"'),
     "mode",
   ],
-  ["a short digest", stored.replace("e2c6c0ea", ""), "not a digest"],
-  ["a long digest", stored.replace("e2c6", "e2c6e2c6"), "not a digest"],
-  ["a short name", stored.replace('"name":"0000', '"name":"'), "stored file"],
-  ["a long name", stored.replace('"name":"0', '"name":"00'), "stored file"],
-  ["no save id", stored.replace('"save 1"', '""'), "!0"],
-  ["no runtime", stored.replace('"html"', '""'), "!0"],
-  ["a time before all others", stored.replace("1766620800000", "-1"), ">=0"],
-  ["no author", stored.replace('"ann"', '""'), "!0"],
-  ["a base before the first", stored.replace('"6-', '"0-'), "not a revision"],
-  ["half of a file", stored.slice(0, 300), "JSON"],
-  ["a mark at the start", `\ufeff${stored}`, "JSON"],
+  ["a short digest", entryFromPython.replace("e2c6c0ea", ""), "not a digest"],
+  ["a long digest", entryFromPython.replace("e2c6", "e2c6e2c6"), "not a digest"],
+  ["a short name", entryFromPython.replace('"name":"0000', '"name":"'), "stored file"],
+  ["a long name", entryFromPython.replace('"name":"0', '"name":"00'), "stored file"],
+  ["no save id", entryFromPython.replace('"save 1"', '""'), "!0"],
+  ["no runtime", entryFromPython.replace('"html"', '""'), "!0"],
+  ["a time before all others", entryFromPython.replace("1766620800000", "-1"), ">=0"],
+  ["no author", entryFromPython.replace('"ann"', '""'), "!0"],
+  ["a base before the first", entryFromPython.replace('"6-', '"0-'), "not a revision"],
+  ["half of a file", entryFromPython.slice(0, 300), "JSON"],
+  ["a mark at the start", `\ufeff${entryFromPython}`, "JSON"],
 ])("an entry with %s is refused", ([, entry = "", message]) => {
-  expect(entry).not.toBe(stored);
+  expect(entry).not.toBe(entryFromPython);
   expect(whyRefused(bytes(entry))).toContain(message);
 });
 
 test("an entry with damaged text is refused", () => {
-  const damaged = bytes(stored);
+  const damaged = bytes(entryFromPython);
 
-  damaged[stored.indexOf("söz") + 1] = 0xff;
+  damaged[entryFromPython.indexOf("söz") + 1] = 0xff;
   expect(whyRefused(damaged)).toContain("not valid");
 });
 
@@ -188,10 +196,14 @@ test("a stored entry can be read when a new tree like it is refused", () => {
     expect(readRevision(written(old))).toEqual(old);
   }
 
+  const twice = [page, { ...page, path: "caf\u00e9" }, { ...page, path: "cafe\u0301" }];
+
+  expect(readRevision(written({ ...revision, files: twice })).files).toEqual(twice);
+
   const long = { ...revision, runtime: "r".repeat(600_000) };
 
   expect(writeRevision(long).tag).toBe("too_large");
-  expect(readRevision(bytes(stored.replace("html", long.runtime)))).toEqual(long);
+  expect(readRevision(bytes(entryFromPython.replace("html", long.runtime)))).toEqual(long);
 });
 
 test("nothing is written that cannot be read", () => {
