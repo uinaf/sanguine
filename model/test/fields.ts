@@ -83,6 +83,15 @@ const signed: OnValue<bigint> = {
 
 const flag: OnValue<bigint> = { "always yes": () => 1n, "always no": () => 0n };
 
+/** Outside a oneof, no is a field left out. */
+const onFlag = (number: number): ReadonlyArray<Change> => [
+  {
+    name: "always yes",
+    change: (nodes) => [...without(number)(nodes), { number, tag: "amount", amount: 1n }],
+  },
+  { name: "always no", change: without(number) },
+];
+
 const list: Readonly<Record<string, (nodes: Nodes) => Nodes>> = {
   "without the last": (nodes) => nodes.slice(0, -1),
   "only the first": (nodes) => nodes.slice(0, 1),
@@ -144,7 +153,7 @@ export const lossesOf = ({ field }: Place): ReadonlyArray<Change> => {
     return [{ name: "not seen", change: without(strangeNumber) }];
   }
 
-  const { number, type, maxCount } = field;
+  const { number, type, maxCount, oneof } = field;
   const lists = maxCount === undefined ? [] : onList(number);
 
   switch (type.kind) {
@@ -165,9 +174,9 @@ export const lossesOf = ({ field }: Place): ReadonlyArray<Change> => {
     case "signed":
       return onNumber(number, signed);
     case "flag":
-      return onNumber(number, flag);
+      return oneof === undefined ? onFlag(number) : onNumber(number, flag);
     case "message":
-      return type.required || field.oneof !== undefined || maxCount !== undefined
+      return type.required || oneof !== undefined || maxCount !== undefined
         ? lists
         : [{ name: "left out", change: without(number) }];
   }
