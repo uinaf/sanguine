@@ -23,35 +23,21 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "no story saves an artifact"],
   ),
-  ...all(
-    [
-      ...["a-page-says-too-late-that-it-closes", "a-record-is-free-before-the-last-write"],
-      ...["a-slow-close-is-forgotten", "two-parts-of-a-page-take-two-records"],
-    ],
-    ["not seen", "no input", "no page of a story opens a canvas twice"],
-  ),
-  ...all(
-    ["a-lost-change-is-not-reported", "a-closed-client-takes-a-change"],
-    [
-      "not seen",
-      "no input",
-      "a tab of a story ends with its page, so nobody clicks or listens later",
-    ],
-  ),
-  "who-comes-back-gets-a-new-client": [
+  "a-record-is-free-before-the-last-write": [
     "not seen",
     "no input",
-    "each page of a story is new, and the browser says that it was loaded again",
+    "no page of a story opens a canvas twice",
   ],
-  "a-page-that-cannot-open-keeps-its-lock": [
+  "a-lost-change-is-not-reported": [
     "not seen",
     "no input",
-    "the session of a story always takes a name",
+    "a tab of a story ends with its page, so nobody listens later",
   ],
-  ...all(
-    ["the-core-is-fetched-each-time", "the-core-is-looked-up-by-its-name"],
-    ["not seen", "no input", "a story gives the core to the page, and never looks for its address"],
-  ),
+  "the-core-is-looked-up-by-its-name": [
+    "not seen",
+    "no input",
+    "a story gives the core to the page, and never looks for its address",
+  ],
   "a-new-client-id-is-not-stored": [
     "another promise",
     "a page that comes back gets a new id and gives up on its edits before one is stored twice",
