@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { Plan, Task } from "../plan.ts";
 import { firstTasks } from "./firstTasks.ts";
+import { Runs } from "./Runs.tsx";
 
 const states = {
   saved: "Saved",
@@ -62,6 +63,7 @@ export function Bar() {
           A closed tab has changes that this page cannot read. They stay on this device.
         </p>
       )}
+      <Runs />
       {leftOut > 0 && <p>Saved cards that do not fit plan.ts, so they are not shown: {leftOut}</p>}
       {!hasTasks && leftOut === 0 && (
         <div className="empty">

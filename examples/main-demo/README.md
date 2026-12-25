@@ -2,13 +2,15 @@
 
 An agent changes 40 cards and a person changes five of them. The server is killed and comes back. One click undoes the work of the agent, keeps the five and lists them.
 
+You need [Node](https://nodejs.org) and [pnpm](https://pnpm.io/installation):
+
 ```sh
-pnpm install
-cd examples/main-demo
-npm start
+git clone https://github.com/uinaf/sanguine
+cd sanguine
+pnpm demo
 ```
 
-Open <http://localhost:4000>. It uses only the public packages, on SQLite.
+The first start takes some minutes, because it installs and builds everything. Open <http://localhost:4000>. It uses only the public packages, on SQLite.
 
 With a Postgres of your own, start it with `DATABASE_URL=postgres://... npm run postgres`. That start uses `/inside`, which is not public. A public way comes before the first release ([#49](https://github.com/uinaf/sanguine/issues/49)).
 

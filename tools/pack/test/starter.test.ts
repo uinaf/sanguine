@@ -201,6 +201,21 @@ test("a copy of the starter runs with one command, and a person and the agent ch
   expect(sumWeeks(after)).toBe(sumWeeks(before) + 12);
   expect(after.filter((card) => card.startsWith("Written while it works"))).toHaveLength(1);
   expect(await cardsOf(ann)).toEqual(after);
+
+  await ann.getByRole("button", { name: "Undo" }).click();
+  await bob.getByText("12 cards are back").waitFor();
+  expect(sumWeeks(await cardsOf(bob))).toBe(sumWeeks(before));
+  await expect.poll(() => cardsOf(ann)).toEqual(await cardsOf(bob));
+
+  const back = await cardsOf(bob);
+
+  expect(back.filter((card) => card.startsWith("Written while it works"))).toHaveLength(1);
+  await ask.click();
+  await ann.getByRole("button", { name: "Stop" }).click();
+  await bob.getByText("Stopped by you").waitFor();
+
+  const stopped = await cardsOf(bob);
+
   await bob.close();
   expect(await first.pressCtrlC()).toContain("12 tasks moved");
   await ann.getByText("No connection").waitFor();
@@ -212,7 +227,7 @@ test("a copy of the starter runs with one command, and a person and the agent ch
   const second = await start(new URL(first.url).port);
   const cat = await openTab(second.url, 0);
 
-  await expect.poll(() => cardsOf(cat)).toEqual(after);
+  await expect.poll(() => cardsOf(cat)).toEqual(stopped);
   await cat.getByText("Not saved: title Written without a server.").waitFor();
   await cat.getByRole("button", { name: "Send again" }).click();
   await expect
