@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { patience } from "./budget.ts";
 import { startProcess } from "./second-process.ts";
+import type { SnapshotAdapter, SnapshotJournal } from "./snapshot-suite.ts";
 import type { Adapter, Store, Writer } from "./suite.ts";
 
 /** What a file needs so that the journal takes it, and so that a second process waits for its turn. */
@@ -17,7 +18,11 @@ export const settings = `
   PRAGMA fullfsync = ON;
 `;
 
-export type SqliteStore = Store & { file: string; children: Set<ChildProcess> };
+export type SqliteStore = Omit<Store, "open"> & {
+  open: (canvas: string) => Promise<SnapshotJournal>;
+  file: string;
+  children: Set<ChildProcess>;
+};
 
 async function startWriter({ file, children }: SqliteStore): Promise<Writer> {
   const { claims, commits, endsAt } = await startProcess("writer.ts", [file], children);
@@ -48,7 +53,7 @@ const changing =
   };
 
 /** One file for all canvases of a store. */
-export const sqliteFile: Adapter<SqliteStore> = {
+export const sqliteFile: Adapter<SqliteStore> & SnapshotAdapter<SqliteStore> = {
   newStore: async () => {
     const folder = mkdtempSync(join(tmpdir(), "sanguine-journal-"));
     const file = join(folder, "canvas.db");
@@ -88,6 +93,23 @@ export const sqliteFile: Adapter<SqliteStore> = {
         change(
           "INSERT INTO entry (canvas, log, position, entry) VALUES (?, ?, ?, ?)",
           ...[canvas, log, position, entry],
+        );
+      },
+      losesPart: async (...part) => {
+        change("DELETE FROM snapshot_part WHERE canvas = ? AND name = ? AND number = ?", ...part);
+      },
+      changesPart: async (canvas, name, number, bytes) => {
+        change(
+          "UPDATE snapshot_part SET bytes = ? WHERE canvas = ? AND name = ? AND number = ?",
+          ...[bytes, canvas, name, number],
+        );
+      },
+      copiesPart: async (canvas, { from, to }) => {
+        change(
+          `UPDATE snapshot_part SET (bytes, digest) = (
+            SELECT bytes, digest FROM snapshot_part WHERE canvas = ? AND name = ? AND number = ?
+          ) WHERE canvas = ? AND name = ? AND number = ?`,
+          ...[canvas, ...from, canvas, ...to],
         );
       },
     };

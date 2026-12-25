@@ -1,6 +1,6 @@
 import { compare } from "../src/compare.ts";
 import { generate } from "../src/generate.ts";
-import { openCore as openFixture } from "./fixture-core.ts";
+import { openModel } from "../src/model.ts";
 
 export const firstInputOf = (seed: number): Uint8Array => {
   let first = new Uint8Array();
@@ -8,7 +8,7 @@ export const firstInputOf = (seed: number): Uint8Array => {
 
   compare(
     () => {
-      const core = openFixture();
+      const core = openModel();
 
       return {
         step: (input) => {

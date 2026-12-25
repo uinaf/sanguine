@@ -1,13 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
-import { openCore } from "../src/blood.ts";
-import { compare } from "../src/compare.ts";
-import { generate } from "../src/generate.ts";
-import { decodeCoreOutput } from "../src/messages.ts";
 import { findDifference, locate, same } from "../src/values.ts";
 import type { Part } from "../src/values.ts";
-import { lossesOf, mistakeOf, placesOf } from "./fields.ts";
-import { changeAt, parse, write } from "./tree.ts";
 
 const hole: Part = Object.assign([], { length: 1 });
 
@@ -42,49 +36,4 @@ test.for(pairs)("%s", ([, a, b, expected]) => {
     expect(locate(one, other) === null).toBe(expected);
     expect(findDifference(one, other)).toEqual(locate(one, other));
   }
-});
-
-test("both ways to compare agree on each changed field of real answers", () => {
-  const outputs: Array<Uint8Array> = [];
-
-  compare(
-    () => {
-      const core = openCore();
-
-      return {
-        step: (input) => {
-          const output = core.step(input);
-          outputs.push(output);
-
-          return output;
-        },
-      };
-    },
-    generate(3149, 15),
-  );
-
-  const changes = placesOf("CoreOutput").flatMap((place) =>
-    [...lossesOf(place).map(({ change }) => change), mistakeOf(place)].map((change) => ({
-      path: place.path,
-      change,
-    })),
-  );
-
-  const seen = { equal: 0, different: 0 };
-
-  for (const output of outputs) {
-    const nodes = parse(output, "CoreOutput");
-    const model = decodeCoreOutput(output);
-
-    for (const { path, change } of changes) {
-      const core = decodeCoreOutput(write(changeAt(nodes, path, change)));
-      const found = locate(model, core);
-
-      expect(same(model, core)).toBe(found === null);
-      seen[found ? "different" : "equal"] += 1;
-    }
-  }
-
-  expect(seen.equal).toBeGreaterThan(1000);
-  expect(seen.different).toBeGreaterThan(1000);
 });

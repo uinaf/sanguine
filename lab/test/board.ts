@@ -229,7 +229,7 @@ export async function withBoard<T>(
     await writeFile(join(folder, "console.txt"), `${notes.join("\n")}\n`);
     await writeFile(
       join(folder, "stored.json"),
-      JSON.stringify(movesOf(await saved()), undefined, 2),
+      JSON.stringify(await saved().then(movesOf, String), undefined, 2),
     );
 
     for (const [index, page] of context.pages().entries()) {
