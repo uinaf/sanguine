@@ -94,7 +94,7 @@ BEGIN
       current_setting('transaction_isolation');
   END IF;
 
-  IF (
+  IF current_setting('synchronous_commit') <> 'local' AND (
     SELECT count(*) FROM pg_stat_get_activity(NULL) a
     WHERE a.wait_event = 'SyncRep'
       AND a.query_start < clock_timestamp() - interval '${lateWrites.afterMs} ms'

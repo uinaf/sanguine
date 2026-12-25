@@ -43,7 +43,7 @@ In the first way, every standby in the list has to confirm, and no other standby
 
 **While a standby is away, a save waits for it, and nothing in your pool ends that:** neither `statement_timeout` nor a closed connection. Until then nobody can read the save, and nobody can write to that canvas. Each such save keeps a connection of the server. So when 10 writes have waited for more than a second, the journal refuses every other write at once, and the room tries again. Reads go on. When the standby is back, all of them end by themselves.
 
-**Do not end such a save with `pg_cancel_backend` or `pg_terminate_backend`.** Postgres then keeps it on the primary alone and shows it to everybody, and a failover loses it. A restart of Postgres does the same. The journal still calls nothing saved before a standby has it, because every claim and every repeated save waits for one.
+**Do not end such a save with `pg_cancel_backend` or `pg_terminate_backend`.** Postgres then keeps it on the primary alone and shows it to everybody, and a failover loses it. A restart of Postgres does the same. The journal still calls nothing saved before a standby has it, because every claim and every repeated save waits for one. With `synchronous_commit = local` nothing waits, so none of this holds. The journal reports that when it opens.
 
 **With a standby, use at least Postgres 15.13, 16.9 or 17.5.** An older one [can confirm a write without its standby](https://www.postgresql.org/docs/release/17.5/) shortly after a start.
 

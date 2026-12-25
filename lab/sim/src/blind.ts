@@ -528,7 +528,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-claim-on-postgres-turns-the-positions-around", "an-old-primary-hears-known"],
       "a-search-on-postgres-takes-its-head-from-another-moment",
       ...["a-claim-on-postgres-waits-for-no-standby", "a-foreign-table-stops-the-journal"],
-      "writes-wait-for-a-standby-without-an-end",
+      ...["writes-wait-for-a-standby-without-an-end", "a-write-that-waits-for-nobody-is-stopped"],
       "an-older-server-replaces-the-functions",
       ...["postgres-may-never-flush", "two-servers-open-a-new-postgres-at-once"],
       "a-report-hides-a-refusal",

@@ -470,7 +470,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("1: 98e81f088f33657e");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("1: 5012560024c5a861");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
@@ -813,6 +813,15 @@ test("writes that wait for a standby stop the others and no read, until it confi
   const journal = await openPostgresJournal(pool, () => "history", fail);
   const { batch } = await claimed(journal);
 
+  const local = new pg.Pool({
+    ...{ ...cluster.at(store.database), ...poolTimes },
+    options: "-c synchronous_commit=local",
+  });
+
+  onTestFinished(() => local.end());
+
+  const alone = await claimed(await openPostgresJournal(local, () => "history", fail), "alone");
+
   const others = await Promise.all(
     Array.from({ length: lateWrites.most }, async (_, index) => {
       const canvas = `another canvas ${index}`;
@@ -850,6 +859,9 @@ test("writes that wait for a standby stop the others and no read, until it confi
     expect(await whyNot(journal.renew(batch)), "a renewal").toContain("no other write begins");
     expect(await whyNot(journal.claim("canvas")), "a claim").toContain("no other write begins");
     expect(await whatItReads(journal, batch), "a read").toBe("");
+    expect(await alone.journal.commit(alone.batch), "a save that waits for nobody").toEqual({
+      ...{ tag: "stored", head: 2 },
+    });
   } finally {
     await waitForCopies(client, pool, "");
   }
