@@ -24,8 +24,7 @@ export type Cluster = {
   stop: () => Promise<void>;
 };
 
-/** Postgres refuses to run as root, so in a container it runs as nobody. */
-const asUser = process.getuid?.() === 0 ? { uid: nobody, gid: nobody } : {};
+const asUser = process.getuid?.() === 0 ? { uid: nobody, gid: nobody } : undefined;
 
 /** Starts a Postgres server for the tests. It has a Unix socket and no port. */
 export async function startCluster(tool: Tool): Promise<Cluster> {
@@ -34,7 +33,7 @@ export async function startCluster(tool: Tool): Promise<Cluster> {
   const programs = join(toolFolder(thisCheckout().root, tool), "bin");
   const at = (database: string) => ({ host: folder, user, database });
 
-  if ("uid" in asUser) {
+  if (asUser !== undefined) {
     await chown(folder, asUser.uid, asUser.gid);
   }
 

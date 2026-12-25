@@ -1,4 +1,5 @@
 import pg from "pg";
+import { object, parse, string } from "valibot";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
@@ -45,7 +46,7 @@ const openedWith = async (setting: string): Promise<string> => {
 
   return openPostgresJournal(pool, () => "history").then(
     () => "opened",
-    ({ cause }: Error) => (cause instanceof Error ? cause.message : "refused without a reason"),
+    (error: unknown) => parse(object({ cause: object({ message: string() }) }), error).cause.message,
   );
 };
 
@@ -124,26 +125,34 @@ for (const [end, call] of [
     }
 
     await expect
-      .poll(async () => (await client.query("SHOW synchronous_standby_names")).rows)
-      .toEqual([{ synchronous_standby_names: "" }]);
+      .poll(async () => {
+        const { rowCount } = await client.query(
+          "SELECT FROM pg_settings WHERE name = 'synchronous_standby_names' AND setting = ''",
+        );
+
+        return rowCount;
+      })
+      .toBe(1);
     expect(await journal.commit(batch), "the same batch again").toEqual({ tag: "stored", head: 2 });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
   });
 }
 
 test("a server that is not there makes a commit fail, and it can be sent again", async () => {
-  const { store, journal, batch, client } = await opened();
+  const { store, journal, batch } = await opened();
+  const outside = new pg.Client(cluster.at("postgres"));
 
-  await client.query(`ALTER DATABASE ${store.database} ALLOW_CONNECTIONS false`);
-  await client.query(
-    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()",
+  await outside.connect();
+  onTestFinished(() => outside.end());
+  await outside.query(`ALTER DATABASE ${store.database} ALLOW_CONNECTIONS false`);
+  await outside.query(
+    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1",
+    [store.database],
   );
   await expect.poll(() => store.pool.totalCount).toBe(0);
   expect(await journal.commit(batch)).toEqual({ tag: "failed", reason: "unavailable" });
   expect(await journal.renew(batch).catch(() => "no answer")).toBe("no answer");
-  await client.query(`UPDATE pg_database SET datallowconn = true WHERE datname = $1`, [
-    store.database,
-  ]);
+  await outside.query(`ALTER DATABASE ${store.database} ALLOW_CONNECTIONS true`);
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
 });
 

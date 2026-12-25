@@ -1,7 +1,20 @@
 import { type ChildProcess, fork } from "node:child_process";
+import { once } from "node:events";
 import { join } from "node:path";
 
-import { array, literal, number, object, parse, picklist, string, union, variant } from "valibot";
+import {
+  array,
+  literal,
+  nullable,
+  number,
+  object,
+  parse,
+  picklist,
+  string,
+  tuple,
+  union,
+  variant,
+} from "valibot";
 
 import type { Answer, Batch, Claim } from "../src/journal.ts";
 import type { Step } from "./steps.ts";
@@ -21,21 +34,27 @@ const Claimed = object({ history: string(), fence: number(), head: number() });
 
 type Heard = ReadonlyArray<Answer> | Claim | "ready" | { endedBy: string };
 
-const nextFrom = (child: ChildProcess): Promise<Heard> =>
-  new Promise((resolve) => {
-    const hear = (message: unknown): void => {
-      child.off("exit", end);
-      resolve(parse(union([literal("ready"), Answers, Claimed]), message));
-    };
+const Ended = tuple([nullable(number()), nullable(string())]);
 
-    const end = (code: number | null, signal: string | null): void => {
-      child.off("message", hear);
-      resolve({ endedBy: signal ?? `exit code ${code}` });
-    };
+async function nextFrom(child: ChildProcess): Promise<Heard> {
+  const heard = new AbortController();
+  const { signal } = heard;
 
-    child.once("message", hear);
-    child.once("exit", end);
-  });
+  try {
+    return await Promise.race([
+      once(child, "message", { signal }).then(([message]) =>
+        parse(union([literal("ready"), Answers, Claimed]), message),
+      ),
+      once(child, "exit", { signal }).then((ended) => {
+        const [code, killedBy] = parse(Ended, ended);
+
+        return { endedBy: killedBy ?? `exit code ${code}` };
+      }),
+    ]);
+  } finally {
+    heard.abort();
+  }
+}
 
 export type SecondProcess = Omit<Writer, "dies"> & {
   /** Sends a batch, and says which signal or exit code ended the process. */

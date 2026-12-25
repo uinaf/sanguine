@@ -2,6 +2,8 @@ import type { Pool, PoolClient, QueryResult } from "pg";
 import {
   array,
   boolean,
+  type GenericSchema,
+  type InferOutput,
   instance,
   is,
   literal,
@@ -14,6 +16,7 @@ import {
   string,
   transform,
   union,
+  unknown,
 } from "valibot";
 
 import { partBytes } from "./budget.ts";
@@ -34,13 +37,15 @@ const Renewed = object({ held: boolean() });
 const Where = object({ history: nullable(string()), fence: nullable(Whole) });
 
 const Part = object({
-  head: Whole,
+  ...Where.entries,
+  head: nullable(Whole),
   first: nullable(Whole),
-  positions: array(Whole),
-  entries: array(instance(Uint8Array)),
+  positions: nullable(array(Whole)),
+  entries: nullable(array(instance(Uint8Array))),
 });
 
 const Found = object({
+  ...Where.entries,
   positions: array(nullable(Whole)),
   digests: array(nullable(instance(Uint8Array))),
 });
@@ -49,25 +54,15 @@ const FromServer = object({ code: string(), severity: string() });
 
 const TooLarge = object({ code: literal(programLimitExceeded) });
 
-/**
- * `refused` proves that nothing was stored. After `unheard`, the database may have stored it, or may
- * still do so.
- */
 type Heard = { tag: "row"; row: unknown } | { tag: "refused" | "unheard"; error: unknown };
 
 const ignore = (): void => undefined;
 
-/** An error of the statement leaves the connection open. An error that ends it proves nothing. */
-async function wasRolledBack(client: PoolClient, error: unknown): Promise<boolean> {
-  if (!is(FromServer, error)) {
-    return false;
-  }
-
-  return client.query("SELECT 1").then(
+const stillAnswers = (client: PoolClient): Promise<boolean> =>
+  client.query("SELECT 1").then(
     () => true,
     () => false,
   );
-}
 
 async function ask(pool: Pool, sql: string, values: Array<unknown> = []): Promise<Heard> {
   let client: PoolClient;
@@ -101,11 +96,10 @@ async function ask(pool: Pool, sql: string, values: Array<unknown> = []): Promis
 
     giveBack(false);
 
-    return warnings.length === 0
-      ? { tag: "row", row }
-      : { tag: "unheard", error: warnings[0] };
+    return warnings.length === 0 ? { tag: "row", row } : { tag: "unheard", error: warnings[0] };
   } catch (error) {
-    const isRefused = await wasRolledBack(client, error);
+    // An error that ends the connection does not say if the transaction was stored.
+    const isRefused = is(FromServer, error) && (await stillAnswers(client));
 
     giveBack(!isRefused);
 
@@ -113,14 +107,18 @@ async function ask(pool: Pool, sql: string, values: Array<unknown> = []): Promis
   }
 }
 
-async function rowOf(pool: Pool, sql: string, values: Array<unknown> = []): Promise<unknown> {
-  const heard = await ask(pool, sql, values);
+async function rowOf<Schema extends GenericSchema>(
+  pool: Pool,
+  schema: Schema,
+  ...question: [sql: string, values?: Array<unknown>]
+): Promise<InferOutput<Schema>> {
+  const heard = await ask(pool, ...question);
 
   if (heard.tag !== "row") {
     throw new Error("Postgres did not answer", { cause: heard.error });
   }
 
-  return heard.row;
+  return parse(schema, heard.row);
 }
 
 async function commit(pool: Pool, batch: Batch): Promise<Answer> {
@@ -145,6 +143,7 @@ async function commit(pool: Pool, batch: Batch): Promise<Answer> {
 
       return tag === "fenced" ? { tag, fence: value } : { tag, head: value };
     }
+
     case "refused":
       return { tag: "failed", reason: is(TooLarge, heard.error) ? "too_large" : "unavailable" };
     case "unheard":
@@ -152,9 +151,10 @@ async function commit(pool: Pool, batch: Batch): Promise<Answer> {
   }
 }
 
-function elsewhere(from: Place, row: unknown): Elsewhere | undefined {
-  const { history, fence } = parse(Where, row);
-
+function elsewhere(
+  from: Place,
+  { history, fence }: InferOutput<typeof Where>,
+): Elsewhere | undefined {
   if (history === null || fence === null) {
     throw new Error(`nobody has claimed the canvas "${from.canvas}"`);
   }
@@ -169,17 +169,20 @@ function elsewhere(from: Place, row: unknown): Elsewhere | undefined {
 }
 
 async function read(pool: Pool, from: Place, after: number): Promise<Reading> {
-  const row = await rowOf(pool, "SELECT * FROM sanguine.read($1, $2, $3, $4, $5, $6)", [
+  const part = await rowOf(pool, Part, "SELECT * FROM sanguine.read($1, $2, $3, $4, $5, $6)", [
     ...[from.canvas, from.log, from.history, from.fence ?? null, after, partBytes],
   ]);
 
-  const other = elsewhere(from, row);
+  const other = elsewhere(from, part);
 
   if (other !== undefined) {
     return other;
   }
 
-  const { head, first, positions, entries } = parse(Part, row);
+  const { first } = part;
+  const head = part.head ?? 0;
+  const positions = part.positions ?? [];
+  const entries = part.entries ?? [];
 
   if (first !== null && first > after + 1 && first <= head) {
     return { tag: "starts_at", position: first };
@@ -208,24 +211,22 @@ async function read(pool: Pool, from: Place, after: number): Promise<Reading> {
 }
 
 async function find(pool: Pool, ...[from, ids]: Parameters<Journal["find"]>): Promise<Finding> {
-  const row = await rowOf(pool, "SELECT * FROM sanguine.find($1, $2, $3, $4)", [
+  const found = await rowOf(pool, Found, "SELECT * FROM sanguine.find($1, $2, $3, $4)", [
     ...[from.canvas, from.log],
     ids.map(({ madeAt }) => madeAt),
     ids.map(({ random }) => random),
   ]);
 
-  const other = elsewhere(from, row);
+  const other = elsewhere(from, found);
 
   if (other !== undefined) {
     return other;
   }
 
-  const { positions, digests } = parse(Found, row);
-
   return {
     tag: "found",
-    edits: positions.map((position, index) => {
-      const digest = digests[index] ?? null;
+    edits: found.positions.map((position, index) => {
+      const digest = found.digests[index] ?? null;
 
       return position === null || digest === null ? undefined : { position, digest };
     }),
@@ -238,21 +239,21 @@ async function find(pool: Pool, ...[from, ids]: Parameters<Journal["find"]>): Pr
  */
 export async function openPostgresJournal(pool: Pool, newHistory: () => string): Promise<Journal> {
   pool.on("error", ignore);
-  await rowOf(pool, schema);
-  await rowOf(pool, "SELECT sanguine.require_safe()");
+  await rowOf(pool, unknown(), schema);
+  await rowOf(pool, unknown(), "SELECT sanguine.require_safe()");
 
   return {
-    claim: async (canvas) =>
-      parse(Claimed, await rowOf(pool, "SELECT * FROM sanguine.claim($1, $2)", [canvas, newHistory()])),
+    claim: (canvas) =>
+      rowOf(pool, Claimed, "SELECT * FROM sanguine.claim($1, $2)", [canvas, newHistory()]),
     commit: (batch) => commit(pool, batch),
     read: (from, after) => read(pool, from, after),
     find: (from, ids) => find(pool, from, ids),
     renew: async ({ canvas, history, fence }) => {
-      const row = await rowOf(pool, "SELECT sanguine.renew($1, $2, $3) AS held", [
+      const { held } = await rowOf(pool, Renewed, "SELECT sanguine.renew($1, $2, $3) AS held", [
         ...[canvas, history, fence],
       ]);
 
-      return parse(Renewed, row).held ? "held" : "lost";
+      return held ? "held" : "lost";
     },
   };
 }

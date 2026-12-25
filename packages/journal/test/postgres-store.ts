@@ -69,10 +69,6 @@ export async function holdAt(
   `);
 }
 
-/**
- * `commit` runs inside the database, so the process that dies is the one in the server. Postgres
- * answers that with a crash of the whole server, and starts again from its log.
- */
 async function startWriter(store: PostgresStore): Promise<Writer> {
   const { cluster, database, children } = store;
   const place = JSON.stringify({ ...cluster.at(database), application_name: writerName });

@@ -33,6 +33,7 @@ class Mortal extends DatabaseSync {
 const database = new Mortal(process.argv[2] ?? "");
 
 database.exec(settings);
+
 serve(
   openSqliteJournal(database, () => "a history that nobody asked for"),
   (step) => {

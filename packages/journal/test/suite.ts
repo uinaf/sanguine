@@ -60,6 +60,13 @@ export async function claimed(journal: Journal, canvas = "canvas"): Promise<Clai
   };
 }
 
+/** One batch of a side in a fight for the canvas. Its entry names the round, the side and its turn. */
+const ownBatch = (claim: Claim, round: number, side: number, index: number): Batch => ({
+  ...{ canvas: "canvas", log: "", history: claim.history, fence: claim.fence },
+  ...{ expectedHead: claim.head + index, batchId: newDecision() },
+  entries: [bytes(round, side, index)],
+});
+
 const inLog = (batch: Batch, log: string): Batch => ({
   ...{ ...batch, log, expectedHead: 0 },
   batchId: log === "" ? batch.batchId : newDecision(),
@@ -918,12 +925,6 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       const writer = await secondProcess(store);
       const stored: Array<Uint8Array> = [];
 
-      const nextOf = (claim: Claim, round: number, side: number, index: number): Batch => ({
-        ...{ canvas: "canvas", log: "", history: claim.history, fence: claim.fence },
-        ...{ expectedHead: claim.head + index, batchId: newDecision() },
-        entries: [bytes(round, side, index)],
-      });
-
       for (let round = 0; round < 30; round += 1) {
         const ours = await journal.claim("canvas");
 
@@ -931,7 +932,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
         const writing = (async () => {
           for (let index = 0; ; index += 1) {
-            const batch = nextOf(ours, round, 0, index);
+            const batch = ownBatch(ours, round, 0, index);
             const answer = await journal.commit(batch);
 
             if (answer.tag !== "stored") {
@@ -947,7 +948,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
         const theirs = await writer.claims("canvas");
 
-        const batches = Array.from({ length: 5 }, (_, index) => nextOf(theirs, round, 1, index));
+        const batches = Array.from({ length: 5 }, (_, index) => ownBatch(theirs, round, 1, index));
         const answers = await writer.commits(batches);
 
         expect(await writing, `round ${round}, our last answer`).toEqual({
