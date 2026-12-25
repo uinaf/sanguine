@@ -12,7 +12,7 @@ import {
 } from "valibot";
 
 import type { Answer, Journal } from "../src/journal.ts";
-import { type Step, steps } from "./steps.ts";
+import { type Step, steps } from "../../testing/src/steps.ts";
 
 const Claiming = object({ canvas: string() });
 

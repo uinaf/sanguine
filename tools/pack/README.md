@@ -14,4 +14,4 @@ node tools/pack/src/main.ts --accept-sizes  # takes the new sizes, when a packag
 - **Bun 1.4.5** installs the packages and runs the same app. We have tried no other version of Bun.
 - **[`sizes.json`](sizes.json)** has the unpacked bytes of each package without `core.wasm`. The test fails when the larger one of the old and the new size is more than 1.25 times the smaller one.
 
-The tests install from a small registry of their own on this computer, and never ask npm. One of them copies [the starter](../../examples/starter/README.md) into an empty folder, installs it with these packages and uses it in a real browser. The registry has the Vite of our toolchain under the name `vite`, not the one from npm.
+The tests install from a small registry of their own on this computer, and never ask npm. One of them copies [the starter](../../examples/starter/README.md) into an empty folder, installs it with these packages and uses it in a real browser. Another one installs them in [a small project](test/outside) that tests its own agent and its own journal with `@sanguine.build/testing`. The registry has the Vite of our toolchain under the name `vite`, not the one from npm.

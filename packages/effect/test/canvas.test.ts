@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Cause, Effect, Exit, Fiber, Logger, Stream } from "effect";
+import { Cause, Effect, Exit, Fiber, Logger, Scope, Stream } from "effect";
 import { expect, test } from "vite-plus/test";
 
 import { entries, newDevice, refused, sees } from "../../client/test/harness.ts";
@@ -264,6 +264,104 @@ test("a canvas that nobody waits for any more closes when it comes", async () =>
   const server = await line(0);
 
   await sees(() => server.state, "closed");
+});
+
+test("a canvas closes when it comes after its scope was closed", async () => {
+  const loads = Promise.withResolvers<void>();
+  const before = (_: string, step: string) => (step === "load" ? loads.promise : Promise.resolve());
+  const device = newDevice(undefined, { records: new Map(), locks: new Set(), before });
+  const { layer, line, opened } = newClient(device);
+  const scope = await runPromise(Scope.make());
+
+  const opening = runPromiseExit(
+    openCanvas(Plan).pipe(Scope.provide(scope), Effect.provide(layer)),
+  );
+
+  await sees(() => opened, ["plan"]);
+  await runPromise(Scope.close(scope, Exit.void));
+  loads.resolve();
+  expect(await opening).toMatchObject({ _tag: "Failure" });
+  expect((await line(0)).state).toBe("closed");
+});
+
+test("a new try waits for the first one, also after another one was refused", async () => {
+  const [first, second] = [Promise.withResolvers<never>(), Promise.withResolvers<never>()];
+  let asked = 0;
+
+  const client = {
+    open: () => {
+      asked += 1;
+
+      return [first, second][asked - 1]?.promise ?? Promise.reject(new Error("the third"));
+    },
+  };
+
+  const tryOnce = openCanvas(Plan).pipe(
+    Effect.scoped,
+    Effect.flip,
+    Effect.map(({ message }) => message),
+    Effect.provideService(CanvasClient, client),
+  );
+
+  const waiting = Effect.runFork(tryOnce);
+
+  await sees(() => asked, 1);
+
+  const refused = runPromise(tryOnce);
+
+  await sees(() => asked, 2);
+  await runPromise(Fiber.interrupt(waiting));
+  second.reject(new Error("open already"));
+  expect(await refused).toContain("open already");
+
+  const third = runPromise(tryOnce);
+
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
+  expect(asked).toBe(2);
+  first.reject(new Error("too late"));
+  expect(await third).toContain("the third");
+});
+
+test("a new try after a time limit opens when the first one is gone, and saves", async () => {
+  const loads = Promise.withResolvers<void>();
+  let tries = 0;
+
+  const before = (_: string, step: string) =>
+    step === "load" && (tries += 1) === 1 ? loads.promise : Promise.resolve();
+
+  const device = newDevice(undefined, { records: new Map(), locks: new Set(), before });
+  const { layer, line, opened } = newClient(device);
+
+  const saved = runPromise(
+    Effect.gen(function* () {
+      const plan = yield* openCanvas(Plan).pipe(
+        Effect.timeout("20 millis"),
+        Effect.catchTag("TimeoutError", () => openCanvas(Plan)),
+      );
+
+      yield* plan.loaded;
+
+      return yield* plan.edit(Task.create({ title: "Ship", week: 1 }));
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  await new Promise((resolve) => {
+    setTimeout(resolve, 60);
+  });
+  expect(opened).toEqual(["plan"]);
+  loads.resolve();
+
+  const [first, second] = [await line(0), await line(1)];
+
+  expect(opened).toEqual(["plan", "plan"]);
+  await sees(() => first.state, "closed");
+  greet(second, []);
+  await arrives(second, 1);
+  saves(second, 1);
+  expect(await saved).toMatchObject({ status: "saved" });
+  expect([sent(first), sent(second)]).toEqual([0, 1]);
 });
 
 test("a canvas that cannot open says why", async () => {
