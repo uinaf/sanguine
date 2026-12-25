@@ -41,7 +41,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **A follower believes in a restore only when it finds its own history among the earlier ones.** An older copy, or an old primary that still runs, can name a history from before the one of the follower. A follower that believes it goes back to a history that was given up. When an older copy names a later history, the follower goes on there, and hears of the newest one later. An owner loses only one more claim, as "an owner reads an older copy with an older history" shows. J11 does not say this yet. It asks that `restored` comes from the primary database, and an old primary cannot know that it is none. [#36](https://github.com/uinaf/sanguine/issues/36) brings the new text.
 - **A restore keeps the histories of the database that it replaces.** When the same backup comes back twice, it does not know the history between the two. A follower from there never finds itself, and waits for ever.
 
-`snapshots` asks if the canvas still opens, and if everybody who reads the log gets every entry or hears that some are gone. Three entries are the fewest with which anything is deleted. Entries can become old at any moment, so 90 days are a step and no number. What the cases show:
+`snapshots` asks if the canvas still opens, and if everybody who reads the log gets every entry or hears that some are gone. Three entries are the fewest with which an old entry is deleted (P4). Entries can become old at any moment, so 90 days are a step and no number. What the cases show:
 
 - **A start takes only a checked snapshot,** and a check starts from a checked one. Otherwise two snapshots with the same mistake confirm each other, and the canvas opens with wrong content.
 - **A start without a snapshot begins with entry 1.** Then two damaged snapshots are no end, as long as the log starts there.
@@ -53,11 +53,11 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **A damaged snapshot does not count as wrong.** Otherwise two damaged parts stop all further snapshots, although the program makes no mistake.
 - **One mark is enough.** A room opens from a snapshot and reads what comes after it. So nothing depends on where new entries end and old ones begin.
 - **Every step checks the fence.** Otherwise a late server drops the oldest of three snapshots, after the new owner has removed a damaged one and just before it moves the start of the log. Then one is left, and one damaged part is enough. This needs four entries, so only the daily run searches for it. Each pull request plays the saved story.
-- **Every step checks the history id too.** Otherwise a server from before a restore moves the start of the log, because the backup has the same fence again. The canvas then does not open.
+- **Every step that checks the fence checks the history id too.** Otherwise a server from before a restore moves the start of the log, because the backup has the same fence again. The canvas then does not open.
 - **A name is never used twice.** A model without this guard names a snapshot by its position. Then the good verdict on one from before the restore counts for a wrong one that came after it.
 - **A piece is deleted only before the start in the database.** Otherwise a late server deletes entries that count again since the restore, and the next start finds a hole.
 - **Going back takes away every later snapshot.** Otherwise the next start opens the canvas that was given up.
-- **Nobody goes back to where the canvas cannot open.** The operator hears that before anything changes.
+- **Nobody goes back to where the canvas cannot open.** The model does not offer such a step.
 - An owner looks at both snapshots once, and not again in the step that moves the start or drops the oldest. It does one step at a time, so only the disk can change something in between. A second look would only make that time shorter.
 
 A canvas may refuse to open in one case only: every usable snapshot was damaged after the last look, and the log does not start at entry 1 any more. That takes two damaged ones, or one when the operator went back to where only one is left.
@@ -109,7 +109,7 @@ Two designs are here that the rules do not use, because they show the reason: a 
   - P4: the entry at the position of the older snapshot stays; both snapshots must be usable, and not only whole.
   - P6: a follower starts again from a usable snapshot.
   - P8: a start takes the newest usable snapshot; a damaged snapshot stays when nothing is left from which the next one can be checked.
-- **Sentences of section 9 that are not in the model:** the operator allows snapshots again after two wrong ones (P2), a step that is done again after a lost answer, except writing, dropping and moving the start (P4), named versions (P4), deleted ids (P9), a follower hears that there is no snapshot (P6), and a canvas that does not open says why (P8).
+- **Sentences of section 9 that are not in the model:** the operator allows snapshots again after two wrong ones (P2), a step that is done again after a lost answer, except writing, dropping and moving the start (P4), named versions (P4), deleted ids (P9), a follower hears that there is no snapshot (P6), a canvas that does not open says why (P8), the copy of what a step back takes away, and the refusal that the operator then hears, the logs of artifacts beside a canvas that goes back, a follower with a history id that nobody knows, and when the owner takes the next snapshot after a restore (P10).
 - **Names of snapshots.** The model gives a name again, but only when nobody remembers it: no list, no server, also no late one, no checker and no reader. So such a name is as good as a new one, and there are fewer states.
 - `renew` on a timer (O2), forgetting a client, and a removal that the database turns down. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
 

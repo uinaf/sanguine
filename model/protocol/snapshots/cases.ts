@@ -89,6 +89,11 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     [97_913, 320_002],
   ),
   holds(
+    "the canvas goes back while a wrong snapshot is checked",
+    { faults: { goBack: 1, wrong: 1, crash: 1 }, hasReader: false },
+    [230_802, 663_916],
+  ),
+  holds(
     "a damaged snapshot, a crash and a takeover",
     { faults: { damage: 1, crash: 1, takeover: 1 }, isWide: true },
     [310_110, 1_142_403],
