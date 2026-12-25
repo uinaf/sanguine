@@ -7,8 +7,8 @@ Got: 202
 
 --- a/packages/server/src/server.ts
 +++ b/packages/server/src/server.ts
-@@ -198,7 +198,7 @@
-       response.end(JSON.stringify(agents.map(({ name, task }) => ({ name, task }))));
+@@ -205,7 +205,7 @@
+       );
      } else if (request.method !== "POST" || agent === undefined) {
        say(response, 404, "There is nothing here.");
 -    } else if (door.access?.isFromOurPage(request) !== true) {

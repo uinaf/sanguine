@@ -195,7 +195,14 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
     if (request.method === "GET" && pathOf(request) === agentsPath) {
       response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-      response.end(JSON.stringify(agents.map(({ name, task }) => ({ name, task }))));
+      response.end(
+        JSON.stringify(
+          agents.map((agent) => ({
+            ...{ name: agent.name, task: agent.task },
+            isWorking: runs.isWorking(agent),
+          })),
+        ),
+      );
     } else if (request.method !== "POST" || agent === undefined) {
       say(response, 404, "There is nothing here.");
     } else if (door.access?.isFromOurPage(request) !== true) {

@@ -25,6 +25,7 @@ type Parts = {
 export interface Runs extends AsyncDisposable {
   /** False while that agent still works. */
   readonly start: (agent: AnyAgent) => boolean;
+  readonly isWorking: (agent: AnyAgent) => boolean;
 }
 
 type Tally = { saved: number; readonly others: Map<string, number> };
@@ -114,7 +115,7 @@ export function openRuns(parts: Parts): Runs {
 
   check(parts);
 
-  async function work(agent: AnyAgent): Promise<void> {
+  async function work(agent: AnyAgent): Promise<string> {
     const { name, canvas: definition } = agent;
     const tally: Tally = { saved: 0, others: new Map() };
     const over = new AbortController();
@@ -158,7 +159,7 @@ export function openRuns(parts: Parts): Runs {
     try {
       const how = await Promise.race([finish(), cut.promise]);
 
-      note(describe(name, stopped.signal.aborted ? "was stopped" : (how ?? "ended"), tally));
+      return describe(name, stopped.signal.aborted ? "was stopped" : (how ?? "ended"), tally);
     } finally {
       over.abort();
       stopped.signal.removeEventListener("abort", cutLater);
@@ -175,16 +176,19 @@ export function openRuns(parts: Parts): Runs {
       working.set(
         agent,
         work(agent)
-          .catch((error: unknown) => {
-            note(`${agent.name} ended: ${Error.isError(error) ? error.message : inspect(error)}`);
-          })
-          .finally(() => {
+          .catch(
+            (error: unknown) =>
+              `${agent.name} ended: ${Error.isError(error) ? error.message : inspect(error)}`,
+          )
+          .then((line) => {
             working.delete(agent);
+            note(line);
           }),
       );
 
       return true;
     },
+    isWorking: (agent) => working.has(agent),
     [Symbol.asyncDispose]: async () => {
       stopped.abort();
       await Promise.all(working.values());
