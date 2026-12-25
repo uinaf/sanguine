@@ -7,8 +7,8 @@ Got: the door is closed, and its room has ended
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -84,9 +84,7 @@ export function openRooms(host: Host): Rooms {
-       if (!closed.signal.aborted) {
+@@ -88,9 +88,7 @@
+       if (!isShut(canvas)) {
          const { door } = await roomOf(canvas);
  
 -        if (!door.ended.aborted) {
@@ -17,4 +17,4 @@ Got: the door is closed, and its room has ended
 +        return door;
        }
  
-       throw new Error(
+       if (closed.signal.aborted) {

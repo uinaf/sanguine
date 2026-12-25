@@ -1,0 +1,20 @@
+Break: The ends of all drags of a client go out in one round, however many there are
+Promise: many-readers-cost-little
+Rule: #40
+Test: packages/room/test/readers.test.ts > small drags and their ends share one limit, and no end is lost
+Expected: assertion 69, 54
+Got: 63
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -53,10 +53,6 @@
+       const message = encode({ case: "drag", value: waits });
+       const cost = costOf(message);
+ 
+-      if (cost > left && left < most) {
+-        return 0;
+-      }
+-
+       left -= cost;
+       objects.delete(objectId);
+       send(message);
