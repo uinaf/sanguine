@@ -314,6 +314,24 @@ export function watchOwners(
     });
   }
 
+  function canHaveRefused(server: string, owner: Owner, edit: Edit): boolean {
+    const arrival = owner.arrivals.get(edit.digest);
+
+    if (
+      arrival === undefined ||
+      owner.tries.some((open) => holds(open, edit) && !isTurnedDown(open))
+    ) {
+      return false;
+    }
+
+    return (
+      isReused(server, edit) ||
+      trapped.has(`${server} ${edit.digest}`) ||
+      lieAboutJournal(owner, arrival, edit) === undefined ||
+      canvases.slice(arrival.entries).some((each) => breaks(each, edit))
+    );
+  }
+
   function isPassedOver(mail: Mail, edit: Edit, reason: string): boolean {
     const newest = canvases.at(-1) ?? empty;
     const owner = owners.get(mail.server);
@@ -326,14 +344,7 @@ export function watchOwners(
       return false;
     }
 
-    const refusedBefore = older.filter((each) => {
-      const cameAt = owner.arrivals.get(each.digest)?.entries ?? canvases.length;
-
-      return (
-        !owner.tries.some((open) => holds(open, each) && !isTurnedDown(open)) &&
-        canvases.slice(cameAt).some((canvasThen) => breaks(canvasThen, each))
-      );
-    });
+    const refusedBefore = older.filter((each) => canHaveRefused(mail.server, owner, each));
 
     if (isGoodAfter(older.filter((each) => !refusedBefore.includes(each)))) {
       return true;

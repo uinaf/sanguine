@@ -1033,6 +1033,38 @@ test("a refusal is right when the edit before it was refused too, and its answer
   expect(whats(now)).toEqual([]);
 });
 
+test.each<[string, (now: Court) => void, RefusalReason]>([
+  [
+    "its number was used before",
+    (now) => {
+      now.asks(1, "create", 3);
+      now.sends(1);
+      now.keeps([]);
+      now.asks(1, "create", 2);
+      now.sends(1);
+    },
+    RefusalReason.numberReused,
+  ],
+  [
+    "it is too large",
+    (now) => {
+      now.asks(1, "create", 2);
+      now.sends(1);
+      now.judge.sends("server", batchOf(1, "failed", entryOf(1, "create", {}, 2))).hears(tooLarge);
+    },
+    RefusalReason.tooLarge,
+  ],
+])("a refusal is right when the edit before it is refused because %s", (_, sendsFirst, reason) => {
+  const now = court();
+
+  sendsFirst(now);
+  now.asks(2, "move", 2);
+  now.sends(2);
+  now.answers(2, refusedFor(RefusalReason.objectMissing));
+  now.answers(1, refusedFor(reason));
+  expect(whats(now)).toEqual([]);
+});
+
 test("a refusal is right when somebody else makes the card after it, and an earlier edit still waits", () => {
   const now = court();
 
