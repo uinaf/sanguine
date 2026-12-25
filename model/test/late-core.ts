@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { threadId } from "node:worker_threads";
 
 import type { Core } from "../src/core.ts";
+import { openModel } from "../src/model.ts";
 import { firstInputOf } from "./first-input.ts";
-import { openCore as openFixture } from "./fixture-core.ts";
 
 let isPlanned = false;
 
@@ -26,7 +26,7 @@ const pause = (): void => {
 let hasSeedOne: boolean | undefined;
 
 const waitsForTheOther = (file: string, isGood: boolean): Core => {
-  const core = openFixture();
+  const core = openModel();
 
   return {
     step: (input) => {
@@ -50,7 +50,7 @@ const waitsForTheOther = (file: string, isGood: boolean): Core => {
 let seed: number | undefined;
 
 const waitsForItsTurn = (folder: string): Core => {
-  const core = openFixture();
+  const core = openModel();
 
   return {
     step: (input) => {
@@ -69,14 +69,27 @@ const waitsForItsTurn = (folder: string): Core => {
   };
 };
 
-export const openCore = (wrong = ""): Core => {
+/** Stops at every input above 10,000 bytes. Only some sequences have one. */
+export const stopsAtLargeInputs = (): Core => {
+  const core = openModel();
+
+  return {
+    step: (input) => (input.length > 10_000 ? new Uint8Array() : core.step(input)),
+  };
+};
+
+export const openCore = (): Core => {
   if (threadId === 0) {
     throw new Error("this core must not run in the main thread");
   }
 
-  const [how = "", file = ""] = wrong.split(" until ");
+  const [how = "", file = ""] = (process.env["BREAK"] ?? "").split(" until ");
 
   switch (how) {
+    case "":
+      break;
+    case "stops at large inputs":
+      return stopsAtLargeInputs();
     case "throws":
       later(throwLate);
       break;
@@ -103,5 +116,5 @@ export const openCore = (wrong = ""): Core => {
       throw new Error(`there is no mistake ${how}`);
   }
 
-  return openFixture();
+  return openModel();
 };

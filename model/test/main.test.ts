@@ -10,8 +10,12 @@ test.for([
   ["throws", 2, "", "too late to be seen"],
   ["differs, then throws", 1, "Seed 1 failed first at step 1", ""],
 ] as const)("the command ends well only when nothing failed: %s", ([wrong, code, out, err]) => {
-  const args = [main, "--core", core, "--wrong", wrong, "--sequences", "1", "--jobs", "1"];
-  const { status, stdout, stderr } = spawnSync(process.execPath, args, { encoding: "utf8" });
+  const args = [main, "--core", core, "--sequences", "1", "--jobs", "1"];
+
+  const { status, stdout, stderr } = spawnSync(process.execPath, args, {
+    encoding: "utf8",
+    env: { ...process.env, BREAK: wrong },
+  });
 
   expect(status).toBe(code);
   expect(stdout).toContain(out);
