@@ -76,10 +76,10 @@ async function afterTrap(): Promise<{ here: World; ann: Person; bob: Person }> {
 
   const [ann, bob] = [await arrives(here, "ann"), await arrives(here, "bob")];
 
-  await ann.client.change([create("card")]);
+  await ann.client.add({ kind: "changes", changes: [create("card")] });
   await becomes(() => savedBy(here, "ann"), [1]);
-  await ann.client.change([set("card", "x", 1)]);
-  await ann.client.change([set("card", "y", 2)]);
+  await ann.client.add({ kind: "changes", changes: [set("card", "x", 1)] });
+  await ann.client.add({ kind: "changes", changes: [set("card", "y", 2)] });
   await becomes(() => here.problems.length, 1);
   await passes(here, 5000);
 
@@ -92,7 +92,7 @@ test("a page waits a minute after its trap, and then its next edit is saved afte
 
   expect(endsOf(ann.client), "soon after the trap").toEqual(["2 refused", "1 saved", "3 waiting"]);
   expect(ann.client.picture().isPaused, "the page waits by itself").toBe(true);
-  await bob.client.change([set("card", "x", 3)]);
+  await bob.client.add({ kind: "changes", changes: [set("card", "x", 3)] });
   await becomes(() => savedBy(here, "bob"), [1]);
   await passes(here, 54_900);
   expect(savedBy(here, "ann"), "just before the minute is over").toEqual([1]);
@@ -133,12 +133,12 @@ test("an edit after the minute is not decided before an older one that the room 
   const again = await arrives(here, "ann", ann.device.kept);
 
   await passes(here, 45_000);
-  await again.client.change([create("late")]);
+  await again.client.add({ kind: "changes", changes: [create("late")] });
 
   const dials = again.dials();
 
   await passes(here, 6000);
-  await again.client.change([set("late", "x", 1)]);
+  await again.client.add({ kind: "changes", changes: [set("late", "x", 1)] });
   expect(again.dials(), "connections while the minute ended").toBe(dials);
   await passes(here, 20_000);
   expect(endsOf(again.client)).toEqual(["2 refused", "3 saved", "4 saved", "5 saved"]);

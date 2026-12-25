@@ -6,10 +6,9 @@ Expected: assertion 2, the closed tab waits
 Got: sends
 
 diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
-index acac642..c511cc5 100644
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -194,7 +194,7 @@ export async function openPage(
+@@ -193,7 +193,7 @@ export async function openPage(
              .filter(({ key }) => !known.has(key)),
          ],
          hasMore,
@@ -17,4 +16,4 @@ index acac642..c511cc5 100644
 +        isClosedTabPaused: false,
        };
      },
-     change: own.change,
+     add: own.add,

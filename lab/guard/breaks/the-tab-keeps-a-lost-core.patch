@@ -6,12 +6,11 @@ Expected: assertion 2, [ "the tab starts again from the first entry: planted", ]
 Got: []
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 01eda7f..446a6b7 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -598,7 +598,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -620,7 +620,7 @@ export async function openClient(
      try {
-       preview(shown.core, [...edits, newest]);
+       preview(shown.core, by, [...edits, newest]);
      } catch (error) {
 -      if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
 +      if (next === undefined && Error.isError(error) && error.name === "Trapped") {

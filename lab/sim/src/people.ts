@@ -44,7 +44,7 @@ export type People = {
   /** The page has its record, and the device has these. */
   readonly finds: (tab: number, own: string, records: Records) => void;
   readonly closes: (tab: number) => void;
-  readonly takes: (id: number, number: number) => void;
+  readonly takes: (id: number, key: string) => void;
   /** The device tried to write this record. */
   readonly tries: (tab: number, record: string, isKept: boolean) => void;
   /** The person takes an item off the list. */
@@ -306,7 +306,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     for (const item of list) {
       const same = all.filter(
-        (edit) => edit.state !== "gone" && say(edit.changes) === say(item.changes),
+        (edit) => edit.state !== "gone" && say(edit.changes) === say(item.work.changes),
       );
 
       const free = same.filter((edit) => !items.has(edit));
@@ -332,7 +332,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
         fail(
           "two answers for one edit",
-          `the list of ${nameOf(tab)} has "${say(item.changes)}" as ${sayEnd(said)}, and ${known === undefined ? "nobody made it" : sayOther(known, items)}`,
+          `the list of ${nameOf(tab)} has "${say(item.work.changes)}" as ${sayEnd(said)}, and ${known === undefined ? "nobody made it" : sayOther(known, items)}`,
           { tab, about: known === undefined ? item.key : `edit ${known.id}` },
         );
       } else {
@@ -706,7 +706,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         }
       }
     },
-    takes: (id, number) => {
+    takes: (id, key) => {
       const edit = edits.get(id);
 
       if (edit === undefined) {
@@ -717,10 +717,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         edit.state = "waiting";
       }
 
-      if (edit.number !== number) {
+      if (keyInList(edit) !== key) {
         fail(
           "the device lost an edit",
-          `the page took ${who(edit)} as number ${number}, and the device has it as ${edit.number}`,
+          `the page took ${who(edit)} as ${key}, and the device has it as ${keyInList(edit)}`,
           about(edit),
         );
       }
@@ -794,7 +794,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         `${picture.isPaused} ${picture.isClosedTabPaused}`,
         sayCanvas(shown([...picture.objects.values()])),
         ...picture.list.map(
-          (item) => `${item.key} is ${sayEnd(saidIn(item))}: ${say(item.changes)}`,
+          (item) => `${item.key} is ${sayEnd(saidIn(item))}: ${say(item.work.changes)}`,
         ),
       ].join("\n");
 

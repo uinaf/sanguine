@@ -1,6 +1,7 @@
 import { ask, type Core } from "@sanguine.build/core";
 import {
   type Answer,
+  type Author,
   type CanvasObject,
   type Change,
   type ClientMessageKind,
@@ -33,7 +34,8 @@ export type Problem =
   | { state: "unknown" }
   | { state: "left" };
 
-export type UnseenEdit = { edit: Edit; how: Problem };
+/** `historyId` is that of the click. A canvas that was restored since then has another one. */
+export type UnseenEdit = { edit: Edit; how: Problem; historyId: string };
 
 /** What the device keeps, so that no edit is lost when the page closes. */
 export type Kept = {
@@ -84,16 +86,23 @@ export type Tab = {
   readonly report: (problem: Error) => void;
 };
 
+/** What a person or an agent asks for. More kinds come with runs (#44), so look at `kind`. */
+export type Work = { kind: "changes"; changes: ReadonlyArray<Change> };
+
 /**
- * One edit that is not settled, or whose end the person has not seen yet. A `waiting` edit is safe
- * from a closed tab once it is `kept`.
+ * One piece of work that is not settled, or whose end the person has not seen yet. `waiting` work is
+ * safe from a closed tab once it is `kept`. `isFromBefore` says that the canvas was restored since.
  */
-export type Item = { key: string; changes: ReadonlyArray<Change> } & (
+export type Item = { key: string; work: Work } & (
   | { state: "waiting"; step: "keeping" | "kept" | "sent" }
   | { state: "saved"; position: number | undefined }
-  | { state: "refused"; reason: RefusalReason | "not sent" | "not kept" }
-  | { state: "unknown" }
-  | { state: "left" }
+  | {
+      state: "refused";
+      reason: RefusalReason | "not sent" | "not kept";
+      isFromBefore: boolean;
+    }
+  | { state: "unknown"; isFromBefore: boolean }
+  | { state: "left"; isFromBefore: boolean }
 );
 
 export type Picture = {
@@ -103,6 +112,8 @@ export type Picture = {
   isStuck: boolean;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
+  /** Who this page is for the server. Nobody knows it before the first welcome. */
+  you: Author | undefined;
   /**
    * Live; copy it to keep an old state. An object in it is never changed: a changed one is a new
    * value, and an unchanged one stays the same value. Nobody may write into the bytes of a value. The
@@ -116,10 +127,10 @@ export type Picture = {
 export interface Client {
   readonly picture: () => Picture;
   /**
-   * Gives the number of the edit once it shows and the device has it. It can take the place of an
-   * item of the list, in the same write.
+   * Gives the key that the work has in the list from now on, once it shows and the device has it. It
+   * can take the place of an item of the list, in the same write.
    */
-  readonly change: (changes: ReadonlyArray<Change>, replaces?: string) => Promise<number>;
+  readonly add: (work: Work, replaces?: string) => Promise<string>;
   /** Takes an ended edit off the list, because the person has seen it. */
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
@@ -156,8 +167,15 @@ const isNot =
   ({ edit }: { edit: Edit }): boolean =>
     keyOf(edit) !== key;
 
+const workOf = ({ changes }: Edit): Work => ({ kind: "changes", changes });
+
+const named = (edit: Edit): Pick<Item, "key" | "work"> => ({
+  key: keyOf(edit),
+  work: workOf(edit),
+});
+
 const itemOf = ({ edit, state }: OpenEdit): Item => ({
-  ...{ key: keyOf(edit), changes: edit.changes },
+  ...named(edit),
   ...(state === "saved"
     ? { state, position: undefined }
     : { state: "waiting", step: state === "open" ? "kept" : "sent" }),
@@ -180,7 +198,7 @@ export async function openClient(
 
   let shown: Copy = { core: await openCore(), position: 0 };
   let next: NextCopy | undefined;
-  let author = "";
+  let you: Author | undefined;
   let clientId = kept?.clientId ?? "";
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
@@ -191,7 +209,7 @@ export async function openClient(
   let onDevice = { clientId, historyId, nextNumber, edits, unseen };
   let visible = { ...recorded, position: 0 };
   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
-  let notKept: ReadonlyArray<Item> = [];
+  let notKept: ReadonlyArray<{ key: string; work: Work; historyId: string }> = [];
   let failedCores = 0;
   let lastKey = 0;
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
@@ -286,7 +304,7 @@ export async function openClient(
   const oldestOpenEdit = (): number =>
     onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
-  function preview(core: Core, list: ReadonlyArray<OpenEdit>): void {
+  function preview(core: Core, by: Author, list: ReadonlyArray<OpenEdit>): void {
     const onTop = new Map(
       [...landed.filter(({ position }) => position > shown.position), ...list].map(({ edit }) => [
         edit.number,
@@ -297,7 +315,7 @@ export async function openClient(
     const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
 
     const proposals = inOrder.map((edit) => ({
-      author: { id: author },
+      author: by,
       oldestOpenEdit: 1,
       edit,
     }));
@@ -318,8 +336,8 @@ export async function openClient(
     landed = landed.filter(({ position }) => position > shown.position);
 
     try {
-      if (author !== "") {
-        preview(shown.core, recorded.edits);
+      if (you !== undefined) {
+        preview(shown.core, you, recorded.edits);
       }
 
       objects.follow(shown.core);
@@ -458,7 +476,7 @@ export async function openClient(
     if (how.state === "saved") {
       saved = [...saved, { edit, position: how.position }];
     } else {
-      unseen = [...unseen, { edit, how }];
+      unseen = [...unseen, { edit, how, historyId }];
     }
 
     edits = edits.filter((other) => other.edit !== edit);
@@ -488,7 +506,7 @@ export async function openClient(
     }
 
     ({ clientId, historyId } = value);
-    author = value.you.id;
+    ({ you } = value);
     now.state = "live";
     now.newest = value.position;
     void catchUp(now);
@@ -591,11 +609,16 @@ export async function openClient(
     show();
   }
 
-  async function add(newest: OpenEdit, item: Item, replaces: string | undefined): Promise<void> {
+  async function keepNew(
+    by: Author,
+    newest: OpenEdit,
+    item: Item,
+    replaces: string | undefined,
+  ): Promise<void> {
     const before = { edits, unseen, saved };
 
     try {
-      preview(shown.core, [...edits, newest]);
+      preview(shown.core, by, [...edits, newest]);
     } catch (error) {
       if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
         startOver(error);
@@ -803,6 +826,8 @@ export async function openClient(
       : "hello";
   }
 
+  const isFromBefore = (its: string): boolean => historyId !== "" && its !== historyId;
+
   function listAll(): Array<Item> {
     const hidden = new Set([
       ...keeping.map(({ replaces }) => replaces),
@@ -811,25 +836,34 @@ export async function openClient(
 
     return [
       ...visible.unseen
-        .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
-        .filter(({ key }) => !hidden.has(key)),
-      ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),
-      ...visible.saved
-        .map(({ edit, position }): Item => {
-          return { key: keyOf(edit), changes: edit.changes, state: "saved", position };
+        .map(({ edit, how, historyId: its }): Item => {
+          return { ...named(edit), ...how, isFromBefore: isFromBefore(its) };
         })
+        .filter(({ key }) => !hidden.has(key)),
+      ...notKept
+        .filter(({ key }) => keeping.every(({ replaces }) => replaces !== key))
+        .map(({ key, work, historyId: its }): Item => {
+          return {
+            ...{ key, work, state: "refused", reason: "not kept" },
+            isFromBefore: isFromBefore(its),
+          };
+        }),
+      ...visible.saved
+        .map(({ edit, position }): Item => ({ ...named(edit), state: "saved", position }))
         .filter(({ key }) => !hidden.has(key)),
       ...visible.edits.map(itemOf),
       ...keeping,
     ];
   }
 
-  async function take(item: Item, replaces: string | undefined): Promise<number> {
-    if (author === "") {
+  async function take(item: Item, replaces: string | undefined): Promise<string> {
+    const by = you;
+
+    if (by === undefined) {
       throw new Broken("the canvas has not loaded yet");
     }
 
-    const { changes } = item;
+    const { changes } = item.work;
     const content = encodeEditContent({ changes });
 
     if (!content.ok) {
@@ -839,10 +873,10 @@ export async function openClient(
     const number = nextNumber;
     const edit = { clientId, number, digest: await digest(content.bytes), changes };
 
-    await add({ edit, state: "open" }, item, replaces);
+    await keepNew(by, { edit, state: "open" }, item, replaces);
     await sendNew(number);
 
-    return number;
+    return keyOf(edit);
   }
 
   async function putAside(aside: ReadonlyArray<UnseenEdit>, closed?: ClosedRecord): Promise<void> {
@@ -866,12 +900,14 @@ export async function openClient(
       connection: connectionState(),
       isStuck: failedCores >= patience.coreTries,
       isPaused: pause !== undefined,
+      you,
       objects: objects.all,
       list: listAll(),
     }),
-    change: async (changes, replaces) => {
+    add: async (work, replaces) => {
       const key = `new/${(lastKey += 1)}`;
-      const item = { key, changes, state: "waiting", step: "keeping", replaces } as const;
+      const item = { key, work, state: "waiting", step: "keeping", replaces } as const;
+      const clickedIn = historyId;
 
       keeping = [...keeping, item];
       announce();
@@ -884,7 +920,7 @@ export async function openClient(
         keeping = keeping.filter((other) => other !== item);
         notKept = [
           ...notKept.filter((other) => other.key !== failed),
-          { key: failed, changes, state: "refused", reason: "not kept" },
+          { key: failed, work, historyId: clickedIn },
         ];
         announce();
         throw error;

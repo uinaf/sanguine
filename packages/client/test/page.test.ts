@@ -20,6 +20,7 @@ import {
   unseen,
   welcome,
   wordsOf,
+  work,
 } from "./harness.ts";
 
 const move = (clientId: string, number: number, x: number): Edit => ({
@@ -71,7 +72,7 @@ test("moves that closed tabs never sent wait for the person, from all tabs at on
     two: recordOf("B", { edits: [{ edit: move("B", 1, 2), state: "open" }] }),
     three: recordOf("C", {
       edits: [{ edit: move("C", 2, 3), state: "open" }],
-      unseen: [{ edit: move("C", 1, 4), how: { state: "unknown" } }],
+      unseen: [{ edit: move("C", 1, 4), how: { state: "unknown" }, historyId: "history" }],
     }),
   });
 
@@ -92,7 +93,7 @@ test("moves that closed tabs never sent wait for the person, from all tabs at on
   expect(recordsIn(store)).toEqual({ own: "A/1 left,B/1 left,C/1 unknown,C/2 left" });
   expect(page.shows()).toEqual({ card: { x: 0 } });
 
-  await page.client.change([set("card", "x", 2)], "B/1");
+  await page.client.add(work([set("card", "x", 2)]), "B/1");
   await page.client.seen("A/1");
   expect(listOf(page)).toEqual(["C/1 unknown", "C/2 left", "N/1 waiting"]);
   expect(recordsIn(store)).toEqual({ own: "N/1 sent,C/1 unknown,C/2 left" });
@@ -155,7 +156,7 @@ test("an edit of a closed tab that trapped holds back that tab, and not the page
 
   const own = await page.line(0);
 
-  await page.client.change([set("card", "x", 3)]);
+  await page.client.add(work([set("card", "x", 3)]));
   expect(wordsOf(own).at(-1), "the last word of the page").toBe("edit 1");
 });
 
@@ -218,7 +219,12 @@ test("a page reads the log again for what a closed tab calls refused", async () 
   store.records.set(
     "one",
     recordOf("A", {
-      unseen: [{ edit, how: { state: "refused", reason: RefusalReason.objectMissing } }],
+      unseen: [
+        {
+          ...{ edit, historyId: "history" },
+          how: { state: "refused", reason: RefusalReason.objectMissing },
+        },
+      ],
     }),
   );
 

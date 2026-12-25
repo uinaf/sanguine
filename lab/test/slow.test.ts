@@ -121,7 +121,7 @@ async function leaveEdit(lab: Lab): Promise<TabDevice> {
   await tab.isLive(deadlineMs);
   link.drop();
   await lab.kill();
-  await tab.client.change([set(first, "x", -1)]);
+  await tab.client.add({ kind: "changes", changes: [set(first, "x", -1)] });
   await tab.client.close();
   await lab.start();
   expect(

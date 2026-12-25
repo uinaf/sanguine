@@ -7,7 +7,7 @@ Got: "x": 64,
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -295,7 +295,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -312,7 +312,7 @@ export async function openClient(
        ]),
      );
  
@@ -15,4 +15,4 @@ Got: "x": 64,
 +    const inOrder = [...onTop.values()];
  
      const proposals = inOrder.map((edit) => ({
-       author: { id: author },
+       author: by,

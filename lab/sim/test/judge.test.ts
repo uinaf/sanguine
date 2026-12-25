@@ -25,7 +25,7 @@ import type { What } from "../src/verdict.ts";
 
 type State = Item extends infer Each
   ? Each extends Item
-    ? Omit<Each, "key" | "changes">
+    ? Omit<Each, "key" | "work">
     : never
   : never;
 
@@ -142,7 +142,7 @@ function court(authors?: Array<number>) {
   let picture: PagePicture = {
     ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
     isClosedTabPaused: false,
-    ...{ objects: new Map(), list: [] },
+    ...{ you: Ann, objects: new Map(), list: [] },
   };
 
   let isWithoutCore = false;
@@ -247,7 +247,7 @@ function court(authors?: Array<number>) {
 
     return state === undefined || item === undefined
       ? others
-      : [...others, { ...{ key: item.key, changes: item.changes }, ...state }];
+      : [...others, { ...{ key: item.key, work: item.work }, ...state }];
   };
 
   const now = {
@@ -259,7 +259,7 @@ function court(authors?: Array<number>) {
 
       judge.asks(1, number, changes);
       keeps([...edits, { edit, state: "open" }]);
-      judge.takes(number, number);
+      judge.takes(number, `id/${number}`);
 
       if (act === "delete") {
         cards.delete(`card ${on}`);
@@ -271,7 +271,12 @@ function court(authors?: Array<number>) {
         objects: new Map(cards),
         list: [
           ...picture.list,
-          { key: `id/${number}`, changes, state: "waiting", step: "kept" } as const,
+          {
+            key: `id/${number}`,
+            work: { kind: "changes", changes },
+            state: "waiting",
+            step: "kept",
+          } as const,
         ],
       });
     },
@@ -332,7 +337,7 @@ function court(authors?: Array<number>) {
       const how = asProblem(state);
 
       const ended = edits.flatMap(({ edit }) =>
-        edit.number === number && how !== undefined ? [{ edit, how }] : [],
+        edit.number === number && how !== undefined ? [{ edit, how, historyId: "history" }] : [],
       );
 
       keeps(
@@ -391,7 +396,10 @@ function asProblem(state: State): Problem | undefined {
 
 const saved = (position: number): State => ({ state: "saved", position });
 
-const refused = (reason: RefusalReason): State => ({ state: "refused", reason });
+const refused = (reason: RefusalReason): State => ({
+  ...{ state: "refused", reason },
+  isFromBefore: false,
+});
 
 const savedAt = (position: number): AnswerOutcome => ({ case: "saved", value: { position } });
 
@@ -565,7 +573,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.asks(1, "create");
     now.sends(1);
     now.gives();
-    now.ends(1, { state: "unknown" });
+    now.ends(1, { state: "unknown", isFromBefore: false });
   },
   "the device lost an edit": (now) => {
     now.asks(1, "create");
@@ -1086,8 +1094,14 @@ test("a drop that worked counts, also when sending the same edit again failed", 
   }
 
   const old = new Map([["own", now.recordOf({ edits: [open] })]]);
-  const left = { edit: open.edit, how: { state: "left" } } as const;
-  const item = { key: "id/1", changes: open.edit.changes, state: "left" } as const;
+  const left = { edit: open.edit, how: { state: "left" }, historyId: "history" } as const;
+
+  const item = {
+    key: "id/1",
+    work: { kind: "changes", changes: open.edit.changes },
+    state: "left",
+    isFromBefore: false,
+  } as const;
 
   const keepsUnseen = (unseen: Kept["unseen"]) => {
     judge.keeps(1, new Map([["new", now.recordOf({ edits: [], unseen })]]));
@@ -1125,7 +1139,7 @@ test.each([
   now.asks(1, "create");
   now.judge.asks(2, 2, changesOf("create", 1, 2));
   now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
-  now.ends(1, { state: "left" });
+  now.ends(1, { state: "left", isFromBefore: false });
   now.judge.drops(1, "id/1");
 
   expect(now.counts.get("person dropped: left")).toBe(1);
@@ -1153,13 +1167,13 @@ test.for([
   const now = court();
   const changes = changesOf("create", 1, 1);
   const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes };
-  const item = { key: "id/1", changes };
+  const item = { key: "id/1", work: { kind: "changes", changes } } as const;
 
   now.losesItsCore();
   now.draws({ connection: "hello" });
   now.judge.asks(1, 1, changes);
   now.keeps([{ edit, state: "sent" }]);
-  now.judge.takes(1, 1);
+  now.judge.takes(1, "id/1");
   now.draws({
     objects: mapOf(isDrawn ? [card("card 1", "edit 1")] : []),
     list: [{ ...item, state: "waiting", step: "sent" }],

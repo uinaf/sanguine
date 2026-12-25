@@ -73,14 +73,17 @@ while (client.picture().connection !== "live") {
 
 const before = cards();
 
-await client.change([
-  {
-    kind: {
-      case: "create",
-      value: { objectId: `card-${before.length + 1}`, type: "card", fields: [] },
+await client.add({
+  kind: "changes",
+  changes: [
+    {
+      kind: {
+        case: "create",
+        value: { objectId: `card-${before.length + 1}`, type: "card", fields: [] },
+      },
     },
-  },
-]);
+  ],
+});
 
 while (client.picture().list.some(({ state }) => state === "waiting")) {
   await changed.promise;

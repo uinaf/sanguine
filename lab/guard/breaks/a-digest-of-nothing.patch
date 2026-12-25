@@ -6,15 +6,14 @@ Expected: the log holds the edit that the person made
 Got: stored something else: edit 2 of Ann is stored with the digest e3b0c442, and its own is c7558d24
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 01eda7f..36a2756 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -838,7 +838,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -871,7 +871,7 @@ export async function openClient(
      }
  
      const number = nextNumber;
 -    const edit = { clientId, number, digest: await digest(content.bytes), changes };
 +    const edit = { clientId, number, digest: await digest(new Uint8Array()), changes };
  
-     await add({ edit, state: "open" }, item, replaces);
+     await keepNew(by, { edit, state: "open" }, item, replaces);
      await sendNew(number);
