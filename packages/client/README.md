@@ -24,7 +24,8 @@ const key = await client.add({ kind: "changes", changes });
 const item = client.picture().list.find((each) => each.key === key);
 ```
 
-- **Look at `work.kind`.** It is always `changes` now. An undo and a stop come with [#44](https://github.com/uinaf/sanguine/issues/44).
+- **Look at `work.kind`.** It is `changes`, `start` or `end`. The undo of a run comes with [#46](https://github.com/uinaf/sanguine/issues/46).
+- **An agent starts a run first.** It adds `{ kind: "start", name, plannedObjects }` and waits until that is `saved`. Its `position` is the number of the run, and the agent names it as `run` in each later work. It ends the run with `{ kind: "end", target, reason, run }`.
 - **`add` rejects** before the first welcome, when a change is not allowed, and when the device did not keep the work. The list then has the work as `refused` with the reason `not kept`.
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
 - **`picture().you`** is who this page is for the server. It is absent before the first welcome.
