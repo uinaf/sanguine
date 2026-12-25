@@ -25,7 +25,7 @@ export const proposalBytes = 256;
  * answer to each saved edit from there on, so this is also how many answers one client can make it
  * keep. Our page has at most about 1,000 open changes, after it took over the work of a closed tab.
  * Its starts, ends and undos of runs have no limit. A client that goes further loses its connection,
- * and what it sent before that is decided, so it gets further each time.
+ * and gets further each time, as fast as `rate` lets its author save.
  */
 export const openNumbers = 2000;
 

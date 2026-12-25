@@ -134,23 +134,24 @@ test("a client keeps its connection only while its numbers stay near its oldest 
 
 test("a client with too many open edits gets further each time that it connects", async () => {
   const here = world();
-  const ann = await joined(here, "A");
-
-  for (let number = 1; number <= 2100; number += 1) {
-    ann.edit(far(number, 1));
-  }
-
-  await eventually("the connection closes", () => ann.connection() === "closed");
 
   const count = () =>
-    here.database.prepare("SELECT count(*) AS entries FROM entry").get()?.["entries"];
+    Number(here.database.prepare("SELECT count(*) AS entries FROM entry").get()?.["entries"]);
 
-  await eventually("all before the last one are saved", () => count() === 2000);
+  const sendsAll = async (saved: number) => {
+    const ann = await joined(here, "A", { position: saved });
 
-  const again = await joined(here, "A", { position: 2000 });
+    for (let number = saved + 1; number <= saved + 2100; number += 1) {
+      ann.edit(far(number, saved + 1));
+    }
 
-  again.edit(far(2001, 2001));
-  await until(again.heard, "A2001 saved");
+    await eventually("the connection closes", () => ann.connection() === "closed");
+    await eventually("more is saved", () => count() > saved);
+  };
+
+  await sendsAll(0);
+  here.clock.pass(10_000);
+  await sendsAll(count());
 });
 
 test("nobody hears anything before the batch is stored", async () => {
