@@ -13,7 +13,7 @@ pnpm demo
 The first start takes longer, because it installs and builds everything. It uses only the public packages, on SQLite.
 
 1. Open <http://localhost:4000> in two tabs, and press **Add 40 cards**.
-2. Press **Move every task one week later**. While the agent works, choose another week for a few cards in the second tab.
+2. Press **Move every task one week later**. While the agent works, choose another week for a few cards in the second tab. The agent leaves out a card that somebody changes at the same moment, and names it in the terminal when it ends.
 3. Press **Undo** beside the work of the agent. Its changes go back, and your weeks stay.
 4. Ask the agent again, and stop the server with Ctrl+C while it works. Start it with `pnpm demo`: every saved card is there, and the agent does not go on by itself.
 

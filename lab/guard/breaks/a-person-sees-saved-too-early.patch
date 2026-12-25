@@ -5,22 +5,26 @@ Test: lab/test/browser.test.ts > a tab says saved only when the file has the mov
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -370,6 +370,8 @@
- 
-       return setAside(group, "the core made an entry with other content");
+@@ -621,6 +621,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       return setAside(group, wrong);
      }
-+
-+    release(releasedFrom(ask(core, { case: "stored", value: { head } })), group);
  
++    release(releasedFrom(ask(core, { case: "stored", value: { head } })), group, []);
++
      const outcome = await store(
        journal,
-@@ -390,9 +392,7 @@
+       { ...owner, log: "", expectedHead, batchId: newId(), entries },
+@@ -640,13 +642,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      state = "serving";
  
      if (outcome.tag === "stored") {
 -      const output = ask(core, { case: "stored", value: { head: outcome.head } });
 -
--      return { released: releasedFrom(output), isOwner: true };
+-      return {
+-        released: releasedFrom(output),
+-        isOwner: true,
+-        positions: decidedEdits.map(({ position }) => position),
+-      };
 +      return nothing;
      }
  

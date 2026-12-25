@@ -5,7 +5,7 @@ Test: lab/test/browser.test.ts > a move in one tab appears in the other
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -428,7 +428,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -444,7 +444,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        }
      }
  
