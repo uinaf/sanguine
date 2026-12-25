@@ -2,8 +2,8 @@ Break: The journal stores each entry one position too far
 Promise: work-is-counted
 Rule: #27
 Script: lab/bench/main.ts check edit
-Expected: a log from position 1
-Got: a log from position 2
+Expected: 222 entries, and position 1: edit 00000001-0000-4000-8000-000000000002/1 by visitor
+Got: 222 entries, and position 2: edit 00000001-0000-4000-8000-000000000002/1 by visitor
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
