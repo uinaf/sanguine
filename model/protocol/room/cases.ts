@@ -67,6 +67,7 @@ const breaks = (
     name,
     model: roomModel({ ...whole, without: new Set(without) }, watched),
     guarded: roomModel({ ...whole, checks: common.checks }, watched),
+    watchedWhole: roomModel({ ...whole, without: new Set(without) }),
     expected: storyOf(roomStories, name),
     without,
     ...options,

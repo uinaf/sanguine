@@ -26,6 +26,7 @@ export const testCases = (
     expect(played).toMatchObject({ tag: "breaks", after: story.length });
     expect(played.tag === "breaks" && played.promises).toContain(promise);
 
+    expect(each.replayWatchingAll(story).tag).toBe("breaks");
     expect(each.replayWithGuards(story).tag).not.toBe("breaks");
   });
 

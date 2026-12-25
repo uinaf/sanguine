@@ -3,7 +3,7 @@ import type { SavedStories } from "../case.ts";
 /** The shortest story for each missing guard. */
 export const leaseStories: SavedStories = {
   "a hold that Ann has not heard of, while an agent's edit is open": {
-    promise: "a card changes after its owner granted a hold",
+    promise: "a card changes after a hold on it was granted",
     story: [
       "A sends an agent's edit",
       "Ann grabs the card",
@@ -12,8 +12,19 @@ export const leaseStories: SavedStories = {
       "the journal gets the open edit",
     ],
   },
+  "a hold that Ann has not heard of, and a takeover": {
+    promise: "a card changes after a hold on it was granted",
+    story: [
+      "Ann grabs the card",
+      "Ann asks for a hold",
+      "A answers Ann's question",
+      "B claims",
+      "B sends an agent's edit",
+      "the journal gets the open edit",
+    ],
+  },
   "a hold that Ann has not heard of, and an undo": {
-    promise: "a card changes after its owner granted a hold",
+    promise: "a card changes after a hold on it was granted",
     story: [
       "Ann grabs the card",
       "Ann asks for a hold",
