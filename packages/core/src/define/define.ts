@@ -18,7 +18,16 @@ export type { FieldSchema, StoredFields, StoredValue, ValuesOf } from "./field.t
 
 export { defineNode } from "./node.ts";
 
-export type { AnyNode, NodeId, NodeOf, NodeOptions, NodeType, NodeValue } from "./node.ts";
+export type {
+  AnyNode,
+  CheckedFields,
+  NodeId,
+  NodeOf,
+  NodeOptions,
+  NodeType,
+  NodeValue,
+  WithDefaults,
+} from "./node.ts";
 
 export { readChange, readNode, writeChanges } from "./translate.ts";
 

@@ -10,33 +10,20 @@ import { createServer } from "vite";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { WebSocket } from "ws";
 
-import { openLocalServer, type Options } from "../src/server.ts";
-import { ask, comeIn, freePort, knock, newFolder, openTab, startApp } from "./harness.ts";
+import type { Options } from "../src/server.ts";
+import {
+  ask,
+  comeIn,
+  deadlineMs,
+  freePort,
+  knock,
+  newFolder,
+  open,
+  openTab,
+  sees,
+  startApp,
+} from "./harness.ts";
 import { Odd, Plan } from "./plan.ts";
-
-const deadlineMs = 10_000;
-
-async function open(options: Partial<Options> = {}) {
-  const port = options.port ?? (await freePort());
-  const file = options.file ?? join(newFolder(), "canvas.db");
-  const problems: Array<string> = [];
-
-  const server = await openLocalServer({
-    ...{ canvases: [Plan], port, file },
-    report: (problem) => {
-      problems.push(Error.isError(problem) ? problem.message : problem.error.message);
-    },
-    ...options,
-  });
-
-  onTestFinished(() => server[Symbol.asyncDispose]());
-
-  return { server, port, file, problems };
-}
-
-async function sees<T>(look: () => T, wanted: T): Promise<void> {
-  await expect.poll(look, { timeout: deadlineMs, interval: 20 }).toEqual(wanted);
-}
 
 type Tab = Awaited<ReturnType<typeof openTab>>;
 

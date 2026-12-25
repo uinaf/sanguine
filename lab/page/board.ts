@@ -1,11 +1,12 @@
 import type { Item } from "@sanguine.build/client";
 import { openTab } from "@sanguine.build/client/browser";
-import { openPage, type Page, type PagePicture } from "@sanguine.build/client/page";
+import type { PagePicture } from "@sanguine.build/client/page";
 import type { Change } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { type Card, cardsIn, firstWeek, lastWeek, newCards, setWeek, weeksIn } from "../cards.ts";
 import { pauseIn } from "./pause.ts";
+import { openDrawn, type Opened } from "./silence.ts";
 
 const find = (id: string): HTMLElement =>
   parse(instance(HTMLElement), document.querySelector(`#${id}`));
@@ -134,7 +135,7 @@ function openWork({ list, hasMore }: PagePicture): string {
     : "";
 }
 
-function run(client: Page): () => void {
+function run({ client, isSilent }: Opened): () => void {
   const rows = new Map<string, ReturnType<typeof newRow>>();
   let wasLive = false;
   let asked: keyof typeof askNotes = "no";
@@ -257,7 +258,9 @@ function run(client: Page): () => void {
     drawPlanner(cards, isLive, openWork(picture));
     drawQuestion(list.find(isQuestion), cards);
     status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${
-      isLive || isStuck || (connection === "hello" && !wasLive) ? "" : ". No connection"
+      isLive || isStuck || (connection === "hello" && !wasLive && !isSilent())
+        ? ""
+        : ". No connection"
     }`;
   }
 
@@ -290,10 +293,8 @@ try {
   const tab = await openTab({ url: "/board/canvas", id: "board", report });
 
   draw = run(
-    await openPage(tab, () => {
-      requestAnimationFrame(() => {
-        draw();
-      });
+    await openDrawn(tab, () => {
+      draw();
     }),
   );
   draw();

@@ -2,8 +2,6 @@ Break: The lines of the patch stand in two functions
 Promise: the-sample-works
 Rule: #29
 Test: lab/guard/test/sample.test.ts > the sample multiplies two numbers in TypeScript
-Expected: assertion 1, 6
-Got: 5
 Expect: could not run
 
 diff --git a/lab/guard/sample/sample.ts b/lab/guard/sample/sample.ts

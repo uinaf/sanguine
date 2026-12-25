@@ -24,10 +24,6 @@ const usage = `node lab/sim/main.ts [options]
 
   --replay <token>  play one story again. --trace prints every event
   --known           play the stories that fail until their issue is built
-  --breaks          plant every deliberate break and say what the simulator catches. Each one
-                    plays every story and counts every case. --part 0/3 does the first third.
-                    --since origin/main plays only those that are new since then and that
-                    src/blind.ts does not list
 
   --break <patch>   plant this patch first. Works with everything above
   --promise <id>    write the result file of lab/guard, for this promise
@@ -58,9 +54,6 @@ const options = {
   replay: { type: "string" },
   trace: { type: "boolean", default: false },
   known: { type: "boolean", default: false },
-  breaks: { type: "boolean", default: false },
-  part: { type: "string", default: "0/1" },
-  since: { type: "string" },
   break: { type: "string", multiple: true },
   promise: { type: "string" },
   core: { type: "string" },

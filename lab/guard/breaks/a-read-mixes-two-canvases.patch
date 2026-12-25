@@ -2,8 +2,6 @@ Break: The log of every canvas is read
 Promise: same-canvas
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > two canvases in one store never touch each other
-Expected: assertion 3, 1: 1; 2: 2
-Got: an error
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
