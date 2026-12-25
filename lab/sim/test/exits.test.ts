@@ -157,7 +157,7 @@ test.each([
     name: "a case never occurs",
     code: 6,
     args: ["--stories", "3"],
-    says: "never occurred: journal: stored, answer lost",
+    says: "never occurred: killed at the claim",
   },
 ])(
   "$name: $code",

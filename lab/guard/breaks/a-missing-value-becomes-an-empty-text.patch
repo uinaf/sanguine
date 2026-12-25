@@ -1,0 +1,18 @@
+Break: A missing value is read as an empty text
+Promise: same-canvas
+Rule: SPEC 2
+Test: packages/core/test/packed.test.ts > a confirmed object keeps nothing, and the field after it
+Expected: assertion 1, [0][1]: null,
+Got: "",
+
+--- a/blood/core/pack.blood
++++ b/blood/core/pack.blood
+@@ -139,7 +139,7 @@ priv fn take_value(bytes: [u8], mut at: u64) -> core.document.Value {
+     let kind = bytes[at]
+     at += 1
+     match kind {
+-        NOTHING => .Nothing
++        NOTHING => .Text("")
+         NO => .Flag(false)
+         YES => .Flag(true)
+         WHOLE => .Whole(take_number(bytes, mut at).to_i64())

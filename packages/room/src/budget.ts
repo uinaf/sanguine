@@ -1,4 +1,4 @@
-export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
+export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**
  * One group for the core. Each edit fits alone. To read a group, the core needs up to three times
@@ -19,3 +19,38 @@ export const loadedCoreBytes = 16 * 1024 * 1024;
 
 /** More than the core gets with each edit: the longest name of an author and what is around it. */
 export const proposalBytes = 256;
+
+/** How long the room answers no new edit of a client whose edit stopped a core (R3). */
+export const blockedMs = 60_000;
+
+/**
+ * How many edits that trapped, clients that wait and edits to decide alone a canvas remembers. All
+ * three together take less than 1 MB. An edit that is forgotten can stop the room again, and a client
+ * that is forgotten waits no longer.
+ */
+export const maxTraps = 1000;
+
+/** How often the newest place of each dragged object goes out. In the trial for #40 it was the same. */
+export const dragsMs = 60;
+
+/**
+ * What one client may send to each reader in one round, on a link 2.2 Mbit/s. A drag of two fields
+ * takes about 150 bytes, so this is 100 objects.
+ */
+export const dragBytes = 16 * 1024;
+
+/**
+ * The same for all readers together, and with more than 32 readers it is the smaller one. An honest
+ * page drags one object, which is 40 KiB for 270 readers. This is 13 times that, or 3,500 messages and
+ * about 20 ms of work. A larger group still moves, but not in each round. #89 decides how it should.
+ */
+export const dragRoomBytes = 512 * 1024;
+
+/**
+ * What a drag or its end counts at least. A smaller one takes the room as much time, and without this
+ * one client could send 13,000 of them in a round.
+ */
+export const dragLeastBytes = 150;
+
+/** How many objects of one client can move at the same time. The others jump when they are dropped. */
+export const dragObjects = 100;

@@ -5,11 +5,9 @@ Script: lab/sim/main.ts --promise same-canvas --replay sim1_TY47DsMwDEPvwlmDY6BD
 Expected: a welcome names every entry that its server knows
 Got: welcomed to an older canvas: server 1.1 names position 0 to Ann, and it knows of 1 stored entries
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
-index e5bd2c3..4fb8dce 100644
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -339,7 +339,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -382,7 +382,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        case: "welcome",
        value: {
          ...{ you: { id: connection.peer.author }, clientId: client },

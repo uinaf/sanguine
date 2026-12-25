@@ -7,7 +7,7 @@ Got: "1 to store after 1",
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -70,6 +70,12 @@ pub fn Value.to_schema(value: Value) -> schema.v1.Value {
+@@ -90,6 +90,12 @@ pub fn Value.to_schema(value: Value) -> schema.v1.Value {
      schema.v1.Value { kind: move kind }
  }
  
@@ -17,11 +17,11 @@ Got: "1 to store after 1",
 +    count
 +}
 +
- priv fn Value.size(value: Value) -> u64 {
+ pub fn Value.size(value: Value) -> u64 {
      match value {
          .Text(text) => text.len()
-@@ -193,7 +199,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
-         let field = WrittenField { name: name.clone(), value: move value, writer: author.clone() }
+@@ -250,7 +256,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str,
+         let field = WrittenField { name: name.clone(), value: move value, writer: by }
          let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
          assert placed
 -        object.size += FIELD_BASE + name.len()

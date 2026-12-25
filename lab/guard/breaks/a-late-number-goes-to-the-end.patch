@@ -7,7 +7,7 @@ Got: "A9 refused objectExists", "A5 refused objectMissing", "A6 saved at 2", "A2
 
 --- a/blood/core/state.blood
 +++ b/blood/core/state.blood
-@@ -100,7 +100,7 @@ priv fn make_room(mut settled: Vec<Numbered>, more: u64) {
+@@ -111,7 +111,7 @@ priv fn make_room(mut settled: Vec<Numbered>, more: u64) {
  
  /// The caller has looked: the number is new.
  priv fn Client.settle(mut client: Client, answer: Numbered) {

@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
-import type { Proposal } from "@sanguine.build/core";
+import { type Core, type CoreInputKind, CoreTrapped, type Proposal } from "@sanguine.build/core";
 import {
   type ClientMessageKind,
   decodeServerMessage,
@@ -17,6 +17,7 @@ import {
 } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished } from "vite-plus/test";
 
+import { decodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { newCore, readEntries } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
@@ -70,6 +71,27 @@ export function newClock(): TestClock {
   };
 }
 
+/** A real core that stops at some inputs. */
+export async function trappingCore(isPoison: (input: CoreInputKind) => boolean): Promise<Core> {
+  const core = await newCore();
+
+  return {
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (input.ok && isPoison(input.value.kind)) {
+        throw new CoreTrapped("planted");
+      }
+
+      return core.step(bytes);
+    },
+  };
+}
+
+type Renewal = "held" | "lost";
+
+type Renew = (really: () => Promise<Renewal>) => Promise<Renewal>;
+
 type Commit = (batch: Batch, really: (batch: Batch) => Promise<Stored>) => Promise<Stored>;
 
 type Read = (from: Place, after: number, really: Journal["read"]) => Promise<Reading>;
@@ -85,6 +107,10 @@ export type World = {
   problems: Array<Problem>;
   /** What the journal does with the next batches. */
   answer: (commit: Commit) => void;
+  /** How often the room asked if its claim holds. */
+  questions: () => number;
+  /** What the journal does with the next of these questions. */
+  confirm: (renew: Renew) => void;
   /** What the journal says to the next reads. */
   reads: (read: Read) => void;
   clients: Set<string>;
@@ -94,6 +120,7 @@ export type World = {
 };
 
 const honest: Commit = (batch, really) => really(batch);
+const reachable: Renew = (really) => really();
 const honestRead: Read = (from, after, really) => really(from, after);
 
 export function newWorld(changed: Partial<Host> = {}): World {
@@ -105,6 +132,8 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const clients = new Set<string>();
   let ids = 0;
   let commit = honest;
+  let renew = reachable;
+  let questions = 0;
   let read = honestRead;
   let claiming: (() => Promise<void>) | undefined;
 
@@ -124,6 +153,11 @@ export function newWorld(changed: Partial<Host> = {}): World {
         batches.push(batch);
 
         return commit(batch, journal.commit);
+      },
+      renew: (owner) => {
+        questions += 1;
+
+        return renew(() => journal.renew(owner));
       },
       read: (from, after) => read(from, after, journal.read),
     },
@@ -146,6 +180,10 @@ export function newWorld(changed: Partial<Host> = {}): World {
     ...{ rooms, clock, journal, database, batches, problems, clients },
     answer: (next) => {
       commit = next;
+    },
+    questions: () => questions,
+    confirm: (next) => {
+      renew = next;
     },
     reads: (next) => {
       read = next;
@@ -175,6 +213,8 @@ export type Tab = {
   heard: Array<string>;
   /** Where each saved edit is in the log, such as `A1 at 1`, as often as the tab heard it. */
   savedAt: Array<string>;
+  /** A number for each message. Two messages have the same one when they share their bytes. */
+  blocks: Array<number>;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
   sayBytes: (bytes: Uint8Array) => void;
   edit: (proposal: Proposal) => void;
@@ -209,15 +249,41 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
       ];
     }
 
+    case "drag": {
+      const { clientId, drag } = kind.value;
+
+      const places = drag.fields.map(({ value: { kind } }) =>
+        kind.case === "whole" ? kind.value : kind.case,
+      );
+
+      return [
+        places.length === 0
+          ? `${clientId} ends its drag of ${drag.objectId}`
+          : `${clientId} drags ${drag.objectId} to ${places.join()}`,
+      ];
+    }
+
     default:
       return [kind.case];
   }
+}
+
+const numbers = new WeakMap<Uint8Array, number>();
+let newest = 0;
+
+function numberOf(bytes: Uint8Array): number {
+  const number = numbers.get(bytes) ?? (newest += 1);
+
+  numbers.set(bytes, number);
+
+  return number;
 }
 
 export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
   let isBroken = false;
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
+  const blocks: Array<number> = [];
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
@@ -236,6 +302,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
 
       const { kind } = message.value;
 
+      blocks.push(numberOf(bytes));
       heard.push(...wordsOf(message.value));
 
       if (kind.case === "answer" && kind.value.outcome.case === "saved") {
@@ -262,6 +329,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   return {
     heard,
     savedAt,
+    blocks,
     say,
     sayBytes: seat.receive,
     edit: ({ edit, oldestOpenEdit }) => {
@@ -398,13 +466,15 @@ async function hearsWhile(
     return false;
   }, limitMs);
 
-  if (!isOver) {
-    expect(tab.heard.join(", "), `waited for: ${line}`).toContain(line);
+  if (!isOver || !tab.heard.includes(line)) {
+    const end = isOver ? "the connection ended before" : "waited for";
+
+    expect(tab.heard.join(", "), `${end}: ${line}`).toContain(line);
     throw new Error(`nobody heard exactly "${line}"`);
   }
 }
 
-/** Waits for a line, or for the end of the connection. The test must check which one it was. */
+/** Waits for a line, and fails at once when the connection ends without it. */
 export const hears = (tab: Tab, line: string, limitMs?: number): Promise<void> =>
   hearsWhile(tab, line, () => {}, limitMs);
 

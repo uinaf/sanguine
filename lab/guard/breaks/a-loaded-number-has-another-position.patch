@@ -8,8 +8,8 @@ Got: decided.clients[0].settled[1].outcome.value.position 1
 diff --git a/blood/core/load.blood b/blood/core/load.blood
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -50,6 +50,6 @@ pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>)
-     top.document.absorb(move d.document)
+@@ -50,6 +50,6 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
+     top.document.absorb(move d.layer)
      top.head += 1
      let digest = core.state.digest_from(entry.digest)
 -    let saved = core.state.Settled { digest, outcome: .Saved(top.head) }

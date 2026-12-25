@@ -32,12 +32,13 @@ A story has one canvas or two, and all its pages share the servers. Each canvas 
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
-| File                         | Compares                                                                                  |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| [`books.ts`](src/books.ts)   | the log with what the people asked for                                                    |
-| [`owners.ts`](src/owners.ts) | what a server stores and says with its claim, the log and the answers of the journal      |
-| [`talks.ts`](src/talks.ts)   | what a client says with its device and with what it was told                              |
-| [`people.ts`](src/people.ts) | the device, the list and the picture of a page with the log and the choices of the person |
+| File                           | Compares                                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| [`books.ts`](src/books.ts)     | the log with what the people asked for                                                    |
+| [`owners.ts`](src/owners.ts)   | what a server stores and says with its claim, the log and the answers of the journal      |
+| [`talks.ts`](src/talks.ts)     | what a client says with its device and with what it was told                              |
+| [`devices.ts`](src/devices.ts) | each record of a device with what the person asked for and settled                        |
+| [`people.ts`](src/people.ts)   | the list and the picture of a page with its device, the log and the choices of the person |
 
 [`test/judge.test.ts`](test/judge.test.ts) plays each finding once, without the product.
 
@@ -83,14 +84,15 @@ These are limits of the method. Another check must cover them.
 These promises have another check:
 
 - `messages-are-checked` and `bad-log-is-refused`: the tests of the messages and of the core, with wrong and damaged bytes.
+- `a-trap-holds-back-its-sender`: the tests of the room. Stories play this minute, but the judge only checks that the page waits.
 - `removed-means-out`: the tests of the lab server, which refuse a page of another site. The rest of it is not built yet.
-- A canvas that opens read-only (R4), an early claim (O5), a room that leaves a sender without an answer for a minute (R3) and each promise that only has `planned` breaks in [`promises.ts`](../guard/promises.ts) are not built yet. Each needs its stories here when it is.
+- A canvas that opens read-only (R4), an early claim (O5) and each promise that only has `planned` breaks in [`promises.ts`](../guard/promises.ts) are not built yet. Each needs its stories here when it is.
 
 ## Known failures
 
 `--known` plays the stories that still fail. Each names the issue that it waits for in [`src/fixed.ts`](src/fixed.ts). It complains when one fails in another way, and also when one passes. Then move it to the fixed stories, and let the generated ones do the same thing: `isBuilt` in [`src/generate.ts`](src/generate.ts) holds back what is known to fail.
 
-It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 12 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
+It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 11 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
 
 So a new mistake can hide there when it needs two servers, looks like a known kind and breaks only a few stories: a page that is never live, an edit that never ends or is refused wrongly, or a canvas that differs. With one server nothing is excused. #38 closes only when `knownKinds` is empty.
 

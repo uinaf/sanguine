@@ -5,13 +5,11 @@ Test: packages/room/test/room.test.ts > a ping does not wait for an edit that is
 Expected: assertion 2, [1]: "pong",
 Got: (nothing)
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
-index f237bac..0b11241 100644
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -354,7 +354,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-         drop(connection);
-       });
+@@ -457,7 +457,7 @@
+ 
+       drags.take({ author, clientId, drag: kind.value }, bytes);
      } else if (kind.case === "ping" && connection.state === "live") {
 -      send(connection, { case: "pong", value: {} });
 +      return;

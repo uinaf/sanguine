@@ -1,6 +1,8 @@
+import { join } from "node:path";
+
 import { expect, test } from "vite-plus/test";
 
-import { nameSeen, type Run } from "../src/breaks.ts";
+import { findStrangers, nameSeen, type Run } from "../src/breaks.ts";
 
 const promise = "every-edit-ends";
 const usual: Run = { code: 0, problem: "", troubles: [], digest: "usual", gaps: [] };
@@ -49,4 +51,8 @@ test("a look that did not end proves only what it caught", () => {
 test("a run that did not end is no result", () => {
   expect(nameSeen(promise, usual, { ...cut, troubles: [] }).tag).toBe("could not run");
   expect(nameSeen(promise, usual, usual).tag).toBe("not seen");
+});
+
+test("blind.ts names only breaks that the simulator plays", async () => {
+  expect(await findStrangers(join(import.meta.dirname, "../../.."))).toEqual([]);
 });
