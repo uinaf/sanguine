@@ -5,9 +5,11 @@ Test: packages/client/test/client.test.ts > an edit is sent only after the devic
 Expected: assertion 2, [1]: (nothing)
 Got: "edit 1",
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 36b2f2c..95a3f69 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -355,17 +355,15 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -356,17 +356,15 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      }
  
      edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
@@ -28,4 +30,4 @@ Got: "edit 1",
 +
      const last = toSend.at(-1)?.edit.number ?? 0;
  
-     void waitFor(now, () =>
+     void waitForAnswers(now, last);

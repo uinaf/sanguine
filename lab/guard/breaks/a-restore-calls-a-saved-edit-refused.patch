@@ -7,7 +7,7 @@ Got: "refused",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -406,7 +406,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -412,7 +412,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      for (const each of edits) {
        end(
          each,

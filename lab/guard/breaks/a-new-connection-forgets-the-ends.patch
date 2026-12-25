@@ -8,7 +8,7 @@ Got: the page forgot an edit: edit 1 of Ann is saved, and it is not on the list
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -430,6 +430,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -436,6 +436,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      now.state = "live";
      now.newest = value.position;
      void catchUp(now);

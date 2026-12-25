@@ -5,12 +5,14 @@ Test: packages/client/test/server.test.ts > an edit without an answer is not for
 Expected: assertion 4, closed
 Got: open
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 36b2f2c..ec6236f 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -369,7 +369,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-     const last = toSend.at(-1)?.edit.number ?? 0;
- 
-     void waitFor(now, () =>
+@@ -375,7 +375,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   async function waitForAnswers(now: Connection, last: number): Promise<void> {
+     await now.loaded.promise;
+     await waitFor(now, () =>
 -      edits.some(({ edit, state }) => edit.number <= last && state === "sent"),
 +      edits.some(({ edit, state }) => edit.number === last && state === "sent"),
      );

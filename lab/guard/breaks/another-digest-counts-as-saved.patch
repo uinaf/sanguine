@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 811c6ae..fc2e20d 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -477,7 +477,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -483,7 +483,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          const { editNumber, digest: stored } = entry.value;
          const mine = edits.find(({ edit }) => edit.number === editNumber);
  
