@@ -2,8 +2,8 @@ Break: A break goes to the first of two places that look the same
 Promise: a-break-keeps-its-place
 Rule: #213
 Test: lab/guard/test/place.test.ts > a similar place is never taken instead, also when the number fits
-Expected: one
-Got: two
+Expected: assertion 1, more than one place in code.ts looks like its own
+Got: function one() { a(); b(); c(); return right; d(); e(); f(); } function two() { a(); b(); c(); return left; d(); e(); f(); }
 
 diff --git a/lab/guard/place.ts b/lab/guard/place.ts
 --- a/lab/guard/place.ts
