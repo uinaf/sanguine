@@ -3,16 +3,16 @@ Promise: no-edit-twice
 Rule: rules 1, J3
 Test: packages/journal/test/sqlite.test.ts > an old owner, another history and another head store nothing
 Expected: assertion 1, "head": 2, "tag": "conflict",
-Got: "head": 5, "tag": "stored",
+Got: "head": 4, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -111,7 +111,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
-       return { tag: "stored", head: canvas.head };
-     }
+@@ -161,7 +161,7 @@
+         return { tag: "stored", head: canvas.head };
+       }
  
--    return canvas.head === batch.expectedHead ? undefined : { tag: "conflict", head: canvas.head };
-+    return canvas.head >= 0 ? undefined : { tag: "conflict", head: canvas.head };
-   }
+-      if (canvas.head !== batch.expectedHead) {
++      if (canvas.head < 0) {
+         return { tag: "conflict", head: canvas.head };
+       }
  
-   function write(batch: Batch): Answer {

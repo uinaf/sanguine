@@ -3,12 +3,12 @@ Promise: saved-stays-saved
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a long log is read whole, from any position
 Expected: assertion 41, 10001 entries, wrong: none
-Got: 1 entries, wrong: Error: the log of "canvas" has a gap after position 0
+Got: 1 entries, wrong: an error
 
 diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -95,7 +95,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -114,7 +114,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
    const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
  
    const list = database.prepare(

@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 01eda7f..a794840 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -189,6 +189,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -190,6 +190,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
    let notKept: ReadonlyArray<Item> = [];
    let failedCores = 0;
@@ -17,7 +17,7 @@ index 01eda7f..a794840 100644
    let lastKey = 0;
    let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
    let objects: ReadonlyArray<CanvasObject> = [];
-@@ -316,7 +317,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -317,7 +318,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          preview(shown.core, recorded.edits);
        }
  
@@ -30,7 +30,7 @@ index 01eda7f..a794840 100644
      } catch (error) {
        showStates();
  
-@@ -600,6 +605,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -621,6 +626,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    }
  
    function startOver(cause: unknown): void {

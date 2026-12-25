@@ -7,7 +7,7 @@ Got: "one": {}, "two": {},
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -418,7 +418,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -424,7 +424,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      if (isOtherHistory) {
        next = { core: await openNextCore(), position: 0, goal: value.position };
        saved = [];
