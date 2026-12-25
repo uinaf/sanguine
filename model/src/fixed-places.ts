@@ -2,10 +2,11 @@ import { damages, frameDamages, lateDamages, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { lastNumber, valueLimit } from "./messages.ts";
 import type { Change, Field, Proposal } from "./messages.ts";
-import { isBadFrame } from "./raw.ts";
+import { isBadChange, isBadFrame } from "./raw.ts";
 import { badTurns, strangeInputs } from "./run.ts";
 import type { InputOp, Op, StrangeInput, Target } from "./run.ts";
 import { nothing, valueOf } from "./values.ts";
+import { atTop, drag, fromTop, move, remove, reorder } from "./placing.ts";
 
 const text = " Ae\u0301z ";
 const other = ` ${text}`;
@@ -22,14 +23,12 @@ const proposal = (
 });
 
 const create = (objectId: string, type: string, fields: ReadonlyArray<Field>): Change => ({
-  kind: { case: "create", value: { objectId, type, fields } },
+  kind: { case: "create", value: { objectId, type, ...atTop, fields } },
 });
 
 const set = (objectId: string, field: Field): Change => ({
   kind: { case: "setField", value: { objectId, field } },
 });
-
-const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
 
 const textField = (name: string, value: string): Field => ({
   name,
@@ -82,15 +81,43 @@ const strangeProposals = (): ReadonlyArray<Proposal> => {
     { name, value: valueOf({ case: "nothing", value: { unknown } }) },
   ];
 
+  const { place, point } = atTop;
+  const { order } = place;
+  const from = fromTop;
+  const oddFrom = { ...from, unknown };
+  const oddPlace = { ...place, unknown };
+  const oddPoint = { ...point, unknown };
+
   const changes: ReadonlyArray<Change> = [
     { ...create("n0", "t", []), unknown },
-    { kind: { case: "create", value: { objectId: "n1", type: "t", fields: [], unknown } } },
+    {
+      kind: { case: "create", value: { objectId: "n1", type: "t", ...atTop, fields: [], unknown } },
+    },
     ...fields("x").map((field, at) => create(`n${at + 2}`, "t", [field])),
     { ...set("o", one), unknown },
     { kind: { case: "setField", value: { objectId: "o", field: one, unknown } } },
     ...fields("a").map((field) => set("o", field)),
+    { ...drag("o", "", 1), unknown },
+    { kind: { case: "setPoint", value: { objectId: "o", from, point, unknown } } },
+    { kind: { case: "setPoint", value: { objectId: "o", from: oddFrom, point } } },
+    { kind: { case: "setPoint", value: { objectId: "o", from, point: oddPoint } } },
+    { ...reorder("o", "", "90"), unknown },
+    { kind: { case: "setOrder", value: { objectId: "o", from, order, unknown } } },
+    { kind: { case: "setOrder", value: { objectId: "o", from: oddFrom, order } } },
+    { ...move("o", "", ""), unknown },
+    { kind: { case: "move", value: { objectId: "o", place, point, unknown } } },
+    { kind: { case: "move", value: { objectId: "o", from: oddFrom, place, point } } },
+    { kind: { case: "move", value: { objectId: "o", place: oddPlace, point } } },
+    { kind: { case: "move", value: { objectId: "o", place, point: oddPoint } } },
+    ...[{ place: oddPlace }, { point: oddPoint }].map((odd): Change => ({
+      kind: {
+        case: "create",
+        value: { objectId: "odd", type: "t", ...atTop, fields: [], ...odd },
+      },
+    })),
     { ...remove("o"), unknown },
-    { kind: { case: "delete", value: { objectId: "o", unknown } } },
+    { kind: { case: "delete", value: { objectId: "o", from: oddFrom } } },
+    { kind: { case: "delete", value: { objectId: "o", from: fromTop, unknown } } },
   ];
 
   return [
@@ -106,7 +133,8 @@ const unknownParts: ReadonlyArray<Op> = [
   ...strangeProposals().flatMap((one) => [preview([one]), decide([one])]),
 ];
 
-const isSmall = (what: StrangeInput): boolean => what.startsWith("unknown_in") || isBadFrame(what);
+const isSmall = (what: StrangeInput): boolean =>
+  what.startsWith("unknown_in") || isBadFrame(what) || isBadChange(what);
 
 const strangeParts: ReadonlyArray<Op> = [
   decide([proposal(1, [create("o", "t", [])])]),

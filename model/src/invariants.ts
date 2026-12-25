@@ -2,7 +2,7 @@ import { encodeInput, quiet, readChanges, readShown, readView, send } from "./co
 import type { Core, CopyView, Entries, OpenCore, Output } from "./core.ts";
 import { failureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
-import { Fault, lastNumber, maxCount, RefusalReason, usualTime } from "./messages.ts";
+import { Fault, lastNumber, maxCount, maxLevels, RefusalReason, usualTime } from "./messages.ts";
 import type { SettledNumber } from "./messages.ts";
 import { chunks, entriesOf, Run } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
@@ -27,7 +27,9 @@ export const invariants = {
   createdOnce: "an object id is created at most once",
   pageOrder: "a page out of turn is refused",
   deletable: "deleting one object is never refused for its size",
-  writers: "the entries alone say who wrote each field",
+  writers: "the entries alone say what each place and point is, and who wrote each property",
+  tree: "the objects of each copy are a tree of at most 64 levels",
+  seenParent: "a saved change found its object where the person saw it",
   lightTime: "a time changes nothing except the time of the entries",
 } as const;
 
@@ -151,6 +153,17 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
     for (const sent of work.inputs) {
       const step: Step = { op, sent, seen: run.send(sent) };
       steps.push(step);
+
+      if (sent.kind?.case === "decide" && step.seen.output.toStore) {
+        const unseen = reader.unseen(run.open, sent.kind.value.proposals);
+        const where = `${invariants.seenParent}: ${unseen?.id}`;
+
+        wrongWriters ??= unseen && {
+          ...{ step: op, op: null, how: "breaks a rule", where },
+          ...{ expected: unseen.from, got: unseen.parent },
+        };
+      }
+
       reader.follow(run.log);
       wrongWriters ??= checkWriters(reader, run.open, step);
     }
@@ -206,6 +219,12 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
       return broken(step, invariants.shownResets, expected, seen.shown);
     }
 
+    const wrongTree = checkTree(step);
+
+    if (wrongTree) {
+      return wrongTree;
+    }
+
     const undeletable = checkDelete(decided, step);
 
     if (undeletable) {
@@ -213,6 +232,33 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
     }
 
     ({ confirmed, decided, shown } = seen);
+  }
+
+  return null;
+};
+
+const checkTree = (step: Step): Failure | null => {
+  const { confirmed, decided, shown } = step.seen;
+
+  for (const objects of new Set([confirmed.objects, decided.objects, shown])) {
+    const parents = new Map(objects.map(({ id, place }) => [id, place.parentId]));
+
+    for (const { id } of objects) {
+      let level = 1;
+
+      for (let at = parents.get(id); at !== ""; at = parents.get(at)) {
+        level += 1;
+
+        if (at === undefined || level > maxLevels.canvasObject) {
+          const got = at === undefined ? "no such parent" : "more levels, or a loop";
+
+          return {
+            ...{ step: step.op, op: null, how: "breaks a rule" },
+            ...{ where: `${invariants.tree}: ${id}`, expected: maxLevels.canvasObject, got },
+          };
+        }
+      }
+    }
   }
 
   return null;

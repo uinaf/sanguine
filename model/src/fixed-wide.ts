@@ -4,6 +4,7 @@ import { idLimit, lastNumber, maxCount, maxSize } from "./messages.ts";
 import type { Change, Proposal } from "./messages.ts";
 import type { InputOp, Op } from "./run.ts";
 import { nothing, valueOf } from "./values.ts";
+import { atTop, make, remove } from "./placing.ts";
 
 const groupLimit = 256;
 
@@ -49,7 +50,7 @@ const fullObject = (objectId: string): Change => {
     return { name, value: valueOf({ case: "text", value }) };
   });
 
-  return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+  return { kind: { case: "create", value: { objectId, type: "t", ...atTop, fields } } };
 };
 
 const clientsBehindObjects: ReadonlyArray<Op> = [
@@ -81,13 +82,10 @@ const deletedIds = (edits: number): ReadonlyArray<Op> => {
     editOf(
       "A",
       number,
-      numbers(0, 1000).flatMap((at): ReadonlyArray<Change> => {
+      numbers(0, 900).flatMap((at): ReadonlyArray<Change> => {
         const objectId = longId(`${number * 1000 + at}`);
 
-        return [
-          { kind: { case: "create", value: { objectId, type: "t", fields: [] } } },
-          { kind: { case: "delete", value: { objectId } } },
-        ];
+        return [make(objectId), remove(objectId)];
       }),
     ),
   );
@@ -104,5 +102,5 @@ export const wideCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "clients that do not fit into the answer with the last object": clientsBehindObjects,
   "the largest records of clients, more than one answer holds": clients(33_536, lastNumber),
   "the largest numbers of one client, more than one answer holds": longLog(83_331),
-  "the longest deleted ids, more than one answer holds": deletedIds(64),
+  "the longest deleted ids, more than one answer holds": deletedIds(72),
 };

@@ -5,6 +5,7 @@ import { idLimit, lastNumber, maxSize } from "./messages.ts";
 import type { Author, Change, Field, Proposal, Value } from "./messages.ts";
 import type { InputOp, Op } from "./run.ts";
 import { nothing, valueOf } from "./values.ts";
+import { atTop, remove } from "./placing.ts";
 
 const ann: Author = { id: "ann" };
 const ben: Author = { id: "ben" };
@@ -21,7 +22,7 @@ const whole = (value: number): Value => valueOf({ case: "whole", value });
 const make = (objectId: string, names: ReadonlyArray<string> = [], value = whole(0)): Change => ({
   kind: {
     case: "create",
-    value: { objectId, type: "t", fields: names.map((name): Field => ({ name, value })) },
+    value: { objectId, type: "t", ...atTop, fields: names.map((name): Field => ({ name, value })) },
   },
 });
 
@@ -29,16 +30,14 @@ const set = (objectId: string, name: string, value = whole(1)): Change => ({
   kind: { case: "setField", value: { objectId, field: { name, value } } },
 });
 
-const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
-
 const stored: InputOp = { tag: "stored", headOff: 0 };
 const reloaded: Op = { tag: "restart", landed: false, chunk: 0 };
 const ask: Op = { tag: "changes", after: "own", isLost: false };
 const askAll: Op = { tag: "changes", after: "zero", isLost: false };
 
-type Edit = readonly [Author, ...Array<Change>];
+export type Edit = readonly [Author, ...Array<Change>];
 
-class Story {
+export class Story {
   #number: number;
 
   constructor(first = 1) {
@@ -71,8 +70,9 @@ class Story {
   };
 }
 
-const told = (tell: (story: Story) => ReadonlyArray<ReadonlyArray<Op> | Op>): ReadonlyArray<Op> =>
-  tell(new Story()).flat();
+export const told = (
+  tell: (story: Story) => ReadonlyArray<ReadonlyArray<Op> | Op>,
+): ReadonlyArray<Op> => tell(new Story()).flat();
 
 const mixed: ReadonlyArray<Edit> = [
   [ann, make("o", ["a", "b", "c", "e"])],
@@ -90,7 +90,7 @@ const at = (savedAt: number, proposals: ReadonlyArray<Proposal>): Op => ({
 const names = (count: number): ReadonlyArray<string> =>
   Array.from({ length: count }, (_, code) => String.fromCodePoint(code));
 
-const filled = (objectId: string, size: number): Change => {
+export const filled = (objectId: string, size: number): Change => {
   const fields = ["a", "b", "c", "d"];
   const left = size - objectSize({ id: objectId, type: "t", fields: fieldsOf(fields) });
   const share = Math.floor(left / fields.length);
@@ -98,6 +98,7 @@ const filled = (objectId: string, size: number): Change => {
   const value = {
     objectId,
     type: "t",
+    ...atTop,
     fields: fields.map((name, index) => {
       const length = index === 0 ? left - 3 * share : share;
 

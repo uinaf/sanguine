@@ -27,9 +27,19 @@ import {
   usualTime,
 } from "./messages.ts";
 import type { ClientRecord, CoreInputKind, Entry, Proposal, StoredChange } from "./messages.ts";
-import { aboveCounts, badFrames, inputAbove, inputWithFrame, isBadFrame } from "./raw.ts";
+import {
+  aboveCounts,
+  badChangeNames,
+  badFrames,
+  inputAbove,
+  inputWithChange,
+  inputWithFrame,
+  isBadChange,
+  isBadFrame,
+} from "./raw.ts";
 import { findDifference, same, valueOf } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
+import { atTop } from "./placing.ts";
 
 export const strangeInputs = [
   "cut_short",
@@ -54,6 +64,7 @@ export const strangeInputs = [
   "entry_of_too_many_bytes",
   "unknown_in_agent",
   ...badFrames,
+  ...badChangeNames,
   ...aboveCounts,
 ] as const;
 
@@ -495,6 +506,10 @@ export class Run<C extends Core> {
       return { bytes: inputWithFrame(what), kind: null, isDamaged: true };
     }
 
+    if (isBadChange(what)) {
+      return { bytes: inputWithChange(what), kind: null, isDamaged: true };
+    }
+
     const bytes = {
       cut_short: () =>
         encodeInput({ case: "dropped", value: { head, reason: DropReason.forget } }).slice(0, -1),
@@ -629,13 +644,13 @@ const sameAgain = (editNumber: number, isFirst: boolean): Uint8Array => {
   const set = { objectId: "o", field, replaced: value, replacedWriter: 1 };
 
   const change: StoredChange = isFirst
-    ? { kind: { case: "created", value: { objectId: "o", type: "t", fields: [field] } } }
+    ? { kind: { case: "created", value: { objectId: "o", type: "t", ...atTop, fields: [field] } } }
     : { kind: { case: "fieldSet", value: set } };
 
   const digest = new Uint8Array(32).fill(1);
 
   const entry = encodeEntry({
-    format: 2,
+    format: 3,
     writers: [{ id: "ann" }],
     savedAt: usualTime,
     kind: { case: "edit", value: { clientId: "A", number: editNumber, digest, changes: [change] } },

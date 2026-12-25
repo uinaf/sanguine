@@ -25,17 +25,29 @@ export type {
   View,
 } from "../../packages/core/gen/core.ts";
 
-export { decodeEntry, encodeEntry, maxSize, RefusalReason } from "@sanguine.build/proto/v1";
+export {
+  decodeEntry,
+  encodeEntry,
+  maxLevels,
+  maxSize,
+  RefusalReason,
+} from "@sanguine.build/proto/v1";
 
 export type {
+  Ancestor,
   Answer,
   Author,
   CanvasObject,
   Change,
   Create,
+  Deleted,
   Edit,
   Entry,
   Field,
+  From,
+  Moved,
+  Place,
+  Point,
   SavedEdit,
   StoredChange,
   StoredField,
@@ -49,13 +61,17 @@ export const idLimit = 64;
 
 /** Limits on counts that the schema does not export. */
 export const maxCount = {
-  changes: 4060,
-  fields: 1015,
+  changes: 4076,
+  fields: 1014,
+  orderKey: 64,
   entries: 10_000,
   listedIds: 65_536,
 } as const;
 
 export const valueLimit = 65_536;
+
+/** The largest distance of a point from 0, in both directions. */
+export const farthest = 2 ** 47 - 1;
 export const lastNumber = Number.MAX_SAFE_INTEGER;
 
 /** The time of a sequence that does not care about it. */

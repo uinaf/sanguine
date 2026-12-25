@@ -19,6 +19,13 @@ Change this page first, then the core and the model.
 | Author     | Who acted: the id of a person who works by hand, or an agent's own id with its **run** and the id of the **person responsible** for it. Two authors are the same only if all parts are equal |
 | Run        | One piece of work by one agent. A number from 1 on. The host never uses one twice on a canvas, also not for another agent or person. The core does not check this (section 11)               |
 | Writer     | The author of the entry that last wrote a property                                                                                                                                           |
+| Property   | The place, the point or one field of an object. Each has a writer of its own                                                                                                                 |
+| Parent     | The object that another object lies in. An object without one lies on the canvas itself, at the **top**                                                                                      |
+| Place      | The parent or the top, and an order key. One property                                                                                                                                        |
+| Point      | `x` and `y`, in whole numbers of 1/64 pixel, counted from the point of the parent, or from the canvas at the top. Each is at most 2^47 - 1 away from 0. One property                         |
+| Order key  | 1 to 64 bytes. Two keys are compared byte by byte, as numbers from 0 to 255, and the start of a longer key comes first                                                                       |
+| Ancestors  | The parent of an object, its parent, and so on up to the top                                                                                                                                 |
+| Level      | 1 for an object at the top, and 1 more than its parent for every other object                                                                                                                |
 | Time       | Milliseconds since 1970 in UTC, from 1 to 2^53 - 1                                                                                                                                           |
 | Edit       | A request with a client id, a number, a digest, an oldest open number, an author and a list of changes                                                                                       |
 | Entry      | The stored result of one saved edit                                                                                                                                                          |
@@ -29,7 +36,7 @@ Two values are equal only when they have the same kind and the same content. Not
 
 [The schema](../proto/v1/sanguine.proto) and [the file of the core messages](../proto/internal/core.proto) set the limits on lengths, counts and number ranges, and say how each message travels. This page repeats none of it. The core gives a correct answer for every message inside these limits and never traps on one.
 
-**Writers travel as numbers.** A message that names writers has one list of them. A writer is a place in that list, and the first place is 1. The list has each author once, in the order of the first use, and nobody who is not used. In an entry, the first writer always counts as used. 0 means that nobody wrote the property. Only a replaced writer can be 0.
+**Writers travel as numbers.** A message that names writers has one list of them. A writer is a place in that list, and the first place is 1. The list has each author once, in the order of the first use, and nobody who is not used. In an entry, the first writer always counts as used. 0 means that nobody wrote the property. Only the replaced writer of a field can be 0, because a place and a point always have a writer.
 
 **Unknown parts.** A message can have a field, a kind of change or a kind of value that this core does not know. It sees that the part is there, but not what it means.
 
@@ -53,11 +60,19 @@ The core keeps two copies of the same shape, **decided** and **confirmed** (R1).
 - the ids of all deleted objects
 - one record per client
 
-**An object** has an id, a type and fields. The type never changes. Each field has a name, a value and a writer.
+**An object** has an id, a type, a place, a point and fields. The type never changes. The place and the point always have a writer each. Each field has a name, a value and a writer.
 
-- The writer is the author of the entry that last wrote the field, with the run and the person. The core keeps who it is, never a number of a list.
+- The writer is the author of the entry that last wrote the property, with the run and the person. The core keeps who it is, never a number of a list.
 - A field that nobody wrote is not stored. It counts as nothing, with no writer.
 - A field that someone set to nothing is stored: it has the value nothing and a writer. The two cases are different, because undo needs the writer (E13, U4). **Chosen here.**
+
+**The objects form a tree:**
+
+- A parent is an object of the same copy. Any object can be one, whatever its type is.
+- No object lies inside itself, however many levels are between.
+- No object is on a level above 64. The schema owns this limit.
+
+Children of one parent are sorted by order key, and equal keys by object id in byte order. The core only stores the keys and takes every key of 1 to 64 bytes. Every host that shows or lists children sorts them this way. The core never adds points. With 64 levels and the bound of a point, their sum is exact in JavaScript.
 
 **A client record** has a floor and a list of settled numbers. It exists from the first edit or entry of that client. A new record has floor 1 and no settled numbers.
 
@@ -141,12 +156,12 @@ An empty group is allowed. Its output is empty, and it opens nothing.
 
 **What the core does with a bad author or time:**
 
-| Part                                                                                  | In `decide`                       | In a stored entry                                                                                                  |
-| ------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| No author, an agent without a run or a person, or a 0 or an empty id for one of these | `unreadable`                      | `bad_entry`                                                                                                        |
-| No time, 0, or a time above 2^53 - 1                                                  | `unreadable`                      | `bad_entry`                                                                                                        |
-| Another author or run than the right one                                              | Takes it. Only the host can know  | Takes it as the author of the edit. As a replaced writer, or as the writer of a deleted field, it is a `bad_entry` |
-| A time older than the last one                                                        | Takes it. The host never sends it | Takes it                                                                                                           |
+| Part                                                                                  | In `decide`                       | In a stored entry                                                                                                                 |
+| ------------------------------------------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| No author, an agent without a run or a person, or a 0 or an empty id for one of these | `unreadable`                      | `bad_entry`                                                                                                                       |
+| No time, 0, or a time above 2^53 - 1                                                  | `unreadable`                      | `bad_entry`                                                                                                                       |
+| Another author or run than the right one                                              | Takes it. Only the host can know  | Takes it as the author of the edit. As a replaced writer, or as the writer of a property in a deleted object, it is a `bad_entry` |
+| A time older than the last one                                                        | Takes it. The host never sends it | Takes it                                                                                                                          |
 
 ### `stored`
 
@@ -262,21 +277,46 @@ More about step 2:
 
 Each change sees the result of the changes before it in the same edit.
 
-| Change | Carries                                         | Refused with, in this order | When                                                         |
-| ------ | ----------------------------------------------- | --------------------------- | ------------------------------------------------------------ |
-| Create | Object id, type, fields with a name and a value | `object_deleted`            | The id is among the deleted ids                              |
-|        |                                                 | `object_exists`             | An object has this id                                        |
-|        |                                                 | `field_twice`               | Two of the fields have the same name                         |
-|        |                                                 | `object_too_large`          | The new object would be above the object limit               |
-| Set    | Object id, field name, value                    | `object_deleted`            | The id is among the deleted ids                              |
-|        |                                                 | `object_missing`            | No object has this id                                        |
-|        |                                                 | `object_too_large`          | The object would be above the object limit after this change |
-| Delete | Object id                                       | `object_deleted`            | The id is among the deleted ids                              |
-|        |                                                 | `object_missing`            | No object has this id                                        |
+| Change    | Carries                                                       | Refused with, in this order                 | When                                                                         |
+| --------- | ------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------- |
+| Create    | Object id, type, place, point, fields with a name and a value | `object_deleted`                            | The id is among the deleted ids                                              |
+|           |                                                               | `object_exists`                             | An object has this id                                                        |
+|           |                                                               | `parent_deleted`                            | The id of the parent is among the deleted ids                                |
+|           |                                                               | `parent_missing`                            | No object has the id of the parent. Also when it is the id of the new object |
+|           |                                                               | `too_deep`                                  | The new object would be on level 65                                          |
+|           |                                                               | `field_twice`                               | Two of the fields have the same name                                         |
+|           |                                                               | `object_too_large`                          | The new object would be above the object limit                               |
+| Set point | Object id, `from`, point                                      | `object_deleted`                            | The id is among the deleted ids                                              |
+|           |                                                               | `object_missing`                            | No object has this id                                                        |
+|           |                                                               | `moved`                                     | The object does not lie in `from`                                            |
+| Set order | Object id, `from`, order key                                  | `object_deleted`, `object_missing`, `moved` | As for set point                                                             |
+| Move      | Object id, place, point, and `from` or none                   | `object_deleted`, `object_missing`          | As for set point                                                             |
+|           |                                                               | `moved`                                     | There is a `from`, and the object does not lie in it                         |
+|           |                                                               | `parent_deleted`                            | The id of the new parent is among the deleted ids                            |
+|           |                                                               | `parent_missing`                            | No object has the id of the new parent                                       |
+|           |                                                               | `would_loop`                                | The new parent is the object itself, or lies inside it on any level          |
+|           |                                                               | `too_deep`                                  | The object, or something inside it, would be on level 65                     |
+| Set       | Object id, field name, value                                  | `object_deleted`, `object_missing`          | As for set point                                                             |
+|           |                                                               | `object_too_large`                          | The object would be above the object limit after this change                 |
+| Delete    | Object id, `from`                                             | `object_deleted`, `object_missing`, `moved` | As for set point                                                             |
+|           |                                                               | `has_children`                              | An object lies in this one                                                   |
 
-- **Create** makes the object with exactly these fields. The writer of each is the author of the edit. A field that is given as nothing is stored as nothing.
-- **Set** writes the value and makes the author of the edit the writer. Setting the value that is already there is a normal change: it is saved, and the writer changes. The last change wins.
-- **Delete** removes the object and adds its id to the deleted ids. The id never comes back, whatever its type was. This also holds inside one edit: create, delete and create again is refused.
+So the order is: the object itself, then what the person saw, then the new place, then content and size.
+
+- **Create** makes the object with exactly this place, this point and these fields. The writer of each is the author of the edit. A field that is given as nothing is stored as nothing.
+- **Set point** writes the point and its writer. **Set order** writes the order key, keeps the parent, and writes the writer of the place. Neither touches the other property.
+- **Move** writes place and point in one change, because a point means nothing without its parent. What lies inside the object goes with it, and nothing about it changes.
+- **Set** writes the value and makes the author of the edit the writer. The last change wins.
+- **Delete** removes one object, never what lies inside it, and adds its id to the deleted ids. The id never comes back, whatever its type was. This also holds inside one edit: create, delete and create again is refused. Nor can the id be a parent. Only an undo will bring back a deleted object, with a kind of entry of its own (#46). No edit can.
+- **The same again.** Writing the value, the place, the order key or the point that is already there is a normal change: it is saved, and the writer changes.
+- **`from`** names the parent that the person saw, or the top. The top is a value of its own. A set point, a set order and a delete always have it, also at the top. An edit without it is not an input of the schema. Only a move may leave it out: then the person wanted the new parent, whatever the old one was. It is not stored in the entry.
+
+**Several changes in one edit.** The tree must be right after each change, not only after the last one. So:
+
+- A parent is created before its children, and deleted after them.
+- When `q` lies in `p` and the two change places, `q` moves out first, and then `p` moves into `q`. The other order is refused with `would_loop`.
+- `from` is compared with the parent at that moment, so also with a parent from an earlier change of the same edit.
+- A reason describes the edit at the change where it stopped, not the canvas afterwards. Deleting `p` and creating `p` again in one edit gives `object_deleted`, and `p` is still there.
 
 The core does not check yet whether a type, a field name or a kind of value makes sense for the app (#31).
 
@@ -284,32 +324,38 @@ The core does not check yet whether a type, a field name or a kind of value make
 
 An entry stores results, never commands. It has:
 
-- the format, which is 2 for everything on this page
+- the format, which is 3 for everything on this page
 - the list of writers
 - the time
 - one kind. This page knows one: a saved **edit**, with the client id, the number, the digest, and one stored change for each change of the edit, in the same order. Two changes to the same field stay two stored changes
 
-**The first writer of an edit is its author,** also when no change names it. After it come the replaced writers and the writers in deleted objects, in the order of the changes, and in one object in the order of its fields.
+**The first writer of an edit is its author,** also when no change names it. After it come the replaced writers and the writers in deleted objects, in the order of the changes. Within one change, first come those of the fields in their order, then that of the place, then that of the point. So a drag and then a new order of one object name the writer of the point first.
 
 It does not store the oldest open number. Its position is not inside it either: it follows from the position before the first entry.
 
-| Stored change | Carries                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------- |
-| Created       | Object id, type, and the fields with name and value, in the order of the edit                           |
-| Set           | Object id, field name, new value, replaced value, and the writer of the replaced value (E13)            |
-| Deleted       | The whole object: id, type, and all fields with name, value and writer, in byte order of the name (E13) |
+| Stored change | Carries                                                                                                                                                                                                                          |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Created       | Object id, type, place, point, and the fields with name and value, in the order of the edit                                                                                                                                      |
+| Point set     | Object id, new point, replaced point, and the writer of the replaced point (E13)                                                                                                                                                 |
+| Order set     | Object id, new order key, replaced order key, and the writer of the replaced place (E13)                                                                                                                                         |
+| Moved         | Object id, new place and point, replaced place and point, and the writer of each of the two (E13)                                                                                                                                |
+| Set           | Object id, field name, new value, replaced value, and the writer of the replaced value (E13)                                                                                                                                     |
+| Deleted       | The whole object: id, type, place and point, each with its writer, and all fields with name, value and writer, in byte order of the name (E13). And its ancestors at that moment: the id and the point of each, the parent first |
 
-For a field that nobody wrote, the replaced value is nothing and the writer is 0. For a field that somebody set to nothing, the value is nothing too, but the writer is not 0. If the same edit wrote the field before, the writer is 1.
+An ancestor has no writer in the entry. Its point is there so that an undo can work out a place on the screen, and nobody undoes the ancestor itself.
+
+For a field that nobody wrote, the replaced value is nothing and the writer is 0. For a field that somebody set to nothing, the value is nothing too, but the writer is not 0. If the same edit wrote the property before, the writer is 1.
 
 **An entry fits** a copy when all of these are true:
 
-- Its bytes are an entry of the schema, and its format is 2. A new meaning gets a new format. The core never reads an older one.
+- Its bytes are an entry of the schema, and its format is 3. A new meaning gets a new format. The core never reads an older one.
 - It is of a kind on this page, and no change or value in it is of an unknown kind. A saved edit has at least one change.
 - Its list of writers is the right one: each number is on the list or a correct 0, each author is there once, all are used, and the order is that of the first use.
 - Its number is not below the client's floor, and it is not settled, neither as saved nor as refused.
-- Each stored change, in order, would be allowed by section 5, and the entry is not above the entry limit. All limits count here too. A limit only changes in a way that keeps every valid log valid, so no correct log breaks one. After the protocol is frozen, any change of a limit comes with a new protocol version.
-- Each replaced value and its writer, and each deleted object, is equal to what the copy holds at that moment. Writers are equal when the authors are, whatever their numbers.
+- Each stored change, in order, would be allowed by section 5, with the parent that the copy holds at that moment as `from`, and the entry is not above the entry limit. All limits count here too. A limit only changes in a way that keeps every valid log valid, so no correct log breaks one. After the protocol is frozen, any change of a limit comes with a new protocol version.
+- Each replaced value, place, order key and point with its writer, and each deleted object with its place, its point and their writers, is equal to what the copy holds at that moment. Writers are equal when the authors are, whatever their numbers.
 - The fields of a deleted object are in byte order of the name.
+- The ancestors of a deleted object are all its ancestors in the copy at that moment, and no other: the parent first, then up to the top, each with the point that it has there. An object at the top has none.
 
 An entry with an older time than the one before it still fits.
 
@@ -323,18 +369,24 @@ A delete stores the whole object, and many small edits can build a large one. Wi
 
 Sizes are counted from the content, so nobody has to look at an encoding. The size of a text is its number of UTF-8 bytes. The size of a bytes value is its number of bytes. Every other value has size 0.
 
-| Thing                             | Size                                                                                 |
-| --------------------------------- | ------------------------------------------------------------------------------------ |
-| Object                            | 256, plus its id and type, plus 256 for each field, plus each field's name and value |
-| Stored change: created or deleted | The size of the object                                                               |
-| Stored change: set                | 256, plus the object id, the name, the new value and the replaced value              |
-| Entry                             | 1024, plus all its stored changes                                                    |
+| Thing                    | Size                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------ |
+| Object                   | 512, plus its id and type, plus 256 for each field, plus each field's name and value |
+| Stored change: created   | The size of the object                                                               |
+| Stored change: point set | 256, plus the object id                                                              |
+| Stored change: order set | 512, plus the object id                                                              |
+| Stored change: moved     | 768, plus the object id                                                              |
+| Stored change: set       | 256, plus the object id, the name, the new value and the replaced value              |
+| Stored change: deleted   | The size of the object, plus 256 for each ancestor                                   |
+| Entry                    | 1024, plus all its stored changes                                                    |
 
-The fixed amounts cover writers, the author, the client id, the digest and the encoding. So the size does not depend on who writes. The list of writers therefore counts nothing. An id in it has at most 64 bytes, so each fixed amount has room for the longest writers.
+The fixed amounts cover writers, the author, the client id, the digest and the encoding. So the size does not depend on who writes. The list of writers therefore counts nothing. An id in it has at most 64 bytes, so each fixed amount has room for the longest writers of the part that it counts: those of the place and the point in an object, the one of a field, the one that a set, a drag or a new order replaces, and the two that a move replaces.
+
+Place, point and ancestors count the same whatever is in them. So no move changes the size of an object.
 
 There are two limits: the object limit and the entry limit. A size equal to the limit is allowed. The schema owns both numbers. These must hold:
 
-- The entry limit is at least 1024 plus two times the object limit. Then an edit with one change is never refused with `edit_too_large`: a set holds at most the old and the new value. So every object can be deleted.
+- The entry limit is at least 1024 plus two times the object limit. Then an edit with one change is never refused with `edit_too_large`: a set holds at most the old and the new value, and a delete holds its object and at most 63 ancestors, which count 16,128, less than the object limit. So every object without children can be deleted.
 - The encoding of an entry that this core makes is never longer than its size.
 - The limits on counts never stop an object that is within the object limit, or an edit on its own whose entry is within the entry limit. A group of such edits can still be too much for one input. For `decide`, the host then splits the group. A `preview` is one complete list, so nobody splits it: it always fits, because the client refuses a new local edit that would make it too large (section 3).
 
@@ -359,6 +411,12 @@ The size of the entry is looked at after all changes, so a refusal from section 
 | `object_deleted`   | yes                       |
 | `object_exists`    | yes                       |
 | `object_missing`   | yes                       |
+| `moved`            | yes                       |
+| `parent_deleted`   | yes                       |
+| `parent_missing`   | yes                       |
+| `would_loop`       | yes                       |
+| `too_deep`         | yes                       |
+| `has_children`     | yes                       |
 | `field_twice`      | yes                       |
 | `object_too_large` | yes                       |
 | `edit_too_large`   | yes                       |
@@ -377,7 +435,7 @@ A client that hears `number_reused` has learned nothing about the first edit wit
 The host can read the decided or the confirmed copy. The view has no choices in it, so two correct cores give equal views:
 
 - the head
-- all objects in byte order of the id: id, type, and all fields in byte order of the name, each with value and writer
+- all objects in byte order of the id: id, type, all fields in byte order of the name, each with value and writer, and place and point, each with its writer. A child can come before its parent
 - all deleted ids in byte order
 - all client records in byte order of the client id: the floor, and the settled numbers from low to high, each with its digest and its answer
 
@@ -396,7 +454,7 @@ A view of the shown copy has the objects and nothing else, in the same order. It
 | `dropped`             | Nothing: the confirmed objects are as before                                                 |
 | `read`, `changes`     | Nothing, on no page                                                                          |
 
-- **The object of a change** is the one that it creates, sets or deletes. No other id in a change counts.
+- **The object of a change** is the one that it creates or deletes, or whose place, order key, point or field it writes. No other id in a change counts: no parent, old or new, and nothing inside a moved object. After a moved group, the host itself works out the screen places of what is inside, and the children of both parents.
 - **The ids of a preview** are the objects of all changes in the edits that it applied. An edit that is refused adds none, also not for its first changes. An edit that the confirmed copy already knows adds none.
 - The ids of a preview are listed when it begins and again when it ends, also when an answer came in between, and also when the core had no number when it began.
 
@@ -410,9 +468,9 @@ The objects come first, in byte order of the id, and then the removed ids in byt
 
 This page always means the whole view. The schema says how a large view travels in pages. Section 3 has the fault that belongs to that.
 
-Each page has a list of writers of its own, from 1 on, in the order of the objects and their fields on this page. This holds for `read` and for `changes`. A page without fields has an empty list.
+Each page has a list of writers of its own, from 1 on, in the order of the objects on this page. In one object, the order is that of a stored one: fields, place, point. This holds for `read` and for `changes`. A page without objects has an empty list.
 
-**The joined pages have the author of each field in place of its number.** Two views, or two answers to `changes`, are equal when their joined pages are equal.
+**The joined pages have the author of each property in place of its number.** Two views, or two answers to `changes`, are equal when their joined pages are equal.
 
 ## 9. What must always be true
 
@@ -426,17 +484,20 @@ These follow from the sections above. A test can check them without the model.
 - `read` changes nothing. Add `read` steps anywhere, but not between two pages of a reading: the answers, the entries, all three views and the answers to `changes` stay the same.
 - **The old view with the changes is the new view.** Take the objects that a host has, if it keeps the rules of section 3. Replace or add the objects of the next answer, and take away its removed ids. The result is exactly the view of the shown copy. For a whole answer, start with no objects.
 - `changes` changes nothing else. Add `changes` steps anywhere, but not between two pages of a reading: every output of the other inputs stays the same.
-- Where the core cuts a reading into pages is free. Fixed are the joined pages and the rules for pages in section 3. For `changes`, the joined pages are the number, whole, the objects with the author of each field, and the removed ids.
+- Where the core cuts a reading into pages is free. Fixed are the joined pages and the rules for pages in section 3. For `changes`, the joined pages are the number, whole, the objects with the author of each property, and the removed ids.
 - After any input without a fault that is not a `preview`, a `read` or a `changes`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
-- Read the entries alone, from position 1 to the confirmed head, and note who wrote each field. These are the writers in the view of the confirmed copy. Go on with the entries of the open group, and they are those of the decided copy. The shown copy is a guess, so nothing is promised for it.
+- Read the entries alone, from position 1 to the confirmed head, and note who wrote each property. These are the writers in the view of the confirmed copy. Go on with the entries of the open group, and they are those of the decided copy. The shown copy is a guess, so nothing is promised for it.
 - Give each `decide` another time: all answers and views stay the same, and the entries differ only in the time.
 - An edit is saved at most once.
 - An object id is created at most once.
-- An edit that only deletes one existing object is never refused for its size.
+- In every copy, also the shown one, each parent is an object of the same copy, nothing lies inside itself, and no level is above 64.
+- A saved set point, set order or delete found its object in the parent that the person saw.
+- A set point never changes a place, and a set order never changes a point.
+- An edit that only deletes one existing object without children is never refused for its size.
 
 ## 10. Examples
 
-`A` and `B` are clients, `ann` and `bot` are authors, both by hand unless a run is shown. `A1/x` is edit 1 of client A with digest x. The oldest open number is 1 unless it is shown.
+`A` and `B` are clients, `ann` and `bot` are authors, both by hand unless a run is shown. `A1/x` is edit 1 of client A with digest x. The oldest open number is 1 unless it is shown. `top 80` is a place at the top with the order key `80` in hex. An object without a shown place is created at top 80, and one without a shown point at 0, 0. Each `from` is right unless it is shown.
 
 **A group with a refusal and a repeat**
 
@@ -458,14 +519,27 @@ These follow from the sections above. A test can check them without the model.
 
 **Who wrote what.** `bot 7/ann` is the agent `bot` in run 7, and ann is responsible for it. Every group is stored at once. The time of each entry is that of its input.
 
-| Step | Input                                                   | Writers of the entry | Its changes                                                                         |
-| ---- | ------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------- |
-| 1    | At 100, ann creates `card` with `x` = 1 and `y` = 1     | ann                  | Created                                                                             |
-| 2    | At 100, bot 7/ann sets `x` to 2                         | bot 7/ann, ann       | Replaced 1 by 2. Here number 2 is ann                                               |
-| 3    | At 105, bot 8/ann sets `x` to 3 and `z` to 1            | bot 8/ann, bot 7/ann | Replaced 2 by 2, and nothing by 0                                                   |
-| 4    | At 105, ben sets `x` to 4, `x` to 5, and deletes `card` | ben, bot 8/ann, ann  | Replaced 3 by 2. Replaced 4 by 1. Deleted: `x` = 5 by 1, `y` = 1 by 3, `z` = 1 by 2 |
+| Step | Input                                                   | Writers of the entry | Its changes                                                                                               |
+| ---- | ------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------- |
+| 1    | At 100, ann creates `card` with `x` = 1 and `y` = 1     | ann                  | Created                                                                                                   |
+| 2    | At 100, bot 7/ann sets `x` to 2                         | bot 7/ann, ann       | Replaced 1 by 2. Here number 2 is ann                                                                     |
+| 3    | At 105, bot 8/ann sets `x` to 3 and `z` to 1            | bot 8/ann, bot 7/ann | Replaced 2 by 2, and nothing by 0                                                                         |
+| 4    | At 105, ben sets `x` to 4, `x` to 5, and deletes `card` | ben, bot 8/ann, ann  | Replaced 3 by 2. Replaced 4 by 1. Deleted: `x` = 5 by 1, `y` = 1 by 3, `z` = 1 by 2, place and point by 3 |
 
-After step 3, the view has `x` = 3 and `z` = 1 by bot 8/ann, and `y` = 1 by ann.
+After step 3, the view has `x` = 3 and `z` = 1 by bot 8/ann, and `y` = 1, the place and the point by ann.
+
+**A group changes while others work with it.** Every group is stored at once.
+
+| Step | Input                                                                                  | Answer and entry                                                       |
+| ---- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 1    | ann creates `q` at top 80, `p` in `q` 80, and `s` in `q` 90                            | Saved                                                                  |
+| 2    | ann sets the order of `s` to 70, from `q`                                              | Saved. Replaced 90 by ann                                              |
+| 3    | bot, who has not seen step 2, sets the point of `s` to `x` = 64, from `q`              | Saved. Replaced 0, 0 by ann. `s` keeps the order key 70                |
+| 4    | ann moves `p` to top 90 with `x` = 640                                                 | Saved. Replaced `q` 80 and 0, 0, both by ann                           |
+| 5    | bot, who has not seen step 4, deletes `p` from `q`, `s` from `q`, and `q` from the top | Refused `moved`. Nothing is deleted                                    |
+| 6    | bot deletes `s` from `q`, and `q` from the top                                         | Saved. Deleted `s` with the ancestor `q` at 0, 0, then `q` without one |
+| 7    | ann creates `t` in `q`                                                                 | Refused `parent_deleted`                                               |
+| 8    | ann creates `r` in `p`, and moves `p` into `r`                                         | Refused `would_loop`. `r` does not exist                               |
 
 **A late copy**
 
@@ -518,7 +592,7 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 7    | `load` after position 0, with no entries                 | Fault `wrong_position`                                |
 | 8    | `load` after position 0, with an entry that is cut short | Fault `wrong_position`, and not `bad_entry`           |
 | 9    | `load` after position 1, with an entry that is cut short | Fault `bad_entry`, and not `unreadable`               |
-| 10   | `load` after position 1, with an entry of format 1       | Fault `bad_entry`                                     |
+| 10   | `load` after position 1, with an entry of format 2       | Fault `bad_entry`                                     |
 | 11   | `read` the shown copy                                    | `card` with `x` = 5. No fault has ended the preview   |
 
 ## 11. Not part of this version
@@ -526,4 +600,4 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 - **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The rules say what the host does with them.
 - **The floor after a reconnect.** The first message after a reconnect names the oldest open edit (E6), and the floor must then rise (E4). There is no input for this yet. #39 adds it. Until then the core forgets later than it should, which gives no wrong answer.
 - **Runs.** An author names its run. #44 adds that a run begins, ends and stops, and then the core checks the number. Until then only the host makes sure that no number is used twice. The core takes every number from 1 on.
-- **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), stop, holds and undo (S1 to S8, H1 to H8, U1 to U9), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.
+- **Later issues.** Bringing back a deleted object (#46), what a client does after `moved` and `has_children` (#89), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), stop, holds and undo (S1 to S8, H1 to H8, U1 to U9), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.

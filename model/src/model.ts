@@ -40,7 +40,7 @@ import { hasUnknownKind, hasUnknownOutsideEdits, hasUnknownPart } from "./unknow
 import { byBytes, same } from "./values.ts";
 import { plainAuthor } from "./writers.ts";
 
-const format = 2;
+const format = 3;
 
 type Settled = Pick<SettledNumber, "digest" | "outcome">;
 
@@ -435,7 +435,7 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
     return null;
   }
 
-  const result = applyChanges(copy.document, changes.map(requestOf), author);
+  const result = applyChanges(copy.document, changes.map(requestOf), author, "anything");
 
   if (result.tag === "refused" || !same(result.stored, changes)) {
     return null;

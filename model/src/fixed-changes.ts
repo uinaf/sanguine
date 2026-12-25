@@ -3,6 +3,7 @@ import type { Change, Proposal } from "./messages.ts";
 import type { Question } from "./host.ts";
 import type { InputOp, Op } from "./run.ts";
 import { valueOf } from "./values.ts";
+import { make, remove } from "./placing.ts";
 
 const edit = (
   clientId: string,
@@ -15,18 +16,12 @@ const edit = (
   edit: { clientId, number, digest: new Uint8Array(32).fill(digest), changes },
 });
 
-const make = (objectId: string): Change => ({
-  kind: { case: "create", value: { objectId, type: "t", fields: [] } },
-});
-
 const set = (objectId: string, value = 1): Change => ({
   kind: {
     case: "setField",
     value: { objectId, field: { name: "x", value: valueOf({ case: "whole", value }) } },
   },
 });
-
-const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
 
 const askAfter = (after: Question["after"], isLost = false): Op => ({
   tag: "changes",
@@ -73,7 +68,7 @@ const short = (at: number): string => `n${at}`;
 export const longId = (at: number): string => String(at).padStart(idLimit, "0");
 
 export const guess = (from: number, to: number, name = short): ReadonlyArray<Proposal> =>
-  inEdits("A", numbers(from, to).map(name), 1500, (id) => [make(id), remove(id)]);
+  inEdits("A", numbers(from, to).map(name), 900, (id) => [make(id), remove(id)]);
 
 const limit = maxCount.listedIds;
 
@@ -83,19 +78,19 @@ const loadAll = (
   change: (id: string) => Change,
   first: number,
 ): InputOp =>
-  load(...inEdits("B", numbers(from, to).map(longId), 1500, (id) => [change(id)], first));
+  load(...inEdits("B", numbers(from, to).map(longId), 900, (id) => [change(id)], first));
 
 /** Entries list ids too. This takes minutes, so only the daily run has it. */
 export const wideChangesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "changes: more ids in entries than the core lists": [
     ask,
-    loadAll(0, 40_000, make, 1),
-    loadAll(40_000, 80_000, make, 101),
+    loadAll(0, 40_000, (id) => make(id), 1),
+    loadAll(40_000, 80_000, (id) => make(id), 101),
     ask,
     loadAll(0, 40_000, (id) => set(id), 201),
     loadAll(20_000, limit, (id) => set(id), 301),
     ask,
-    loadAll(0, limit + 1, remove, 401),
+    loadAll(0, limit + 1, (id) => remove(id), 401),
     ask,
   ],
 };
@@ -291,7 +286,13 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
       ),
     ),
     ask,
-    load(edit("B", 2, ["\uff5e1", "\u{10000}1", "z"].map(remove))),
+    load(
+      edit(
+        "B",
+        2,
+        ["\uff5e1", "\u{10000}1", "z"].map((id) => remove(id)),
+      ),
+    ),
     ask,
   ],
   "changes: what the confirmed copy knows of a preview": [
@@ -343,9 +344,7 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
         const value = valueOf({ case: "text", value: "x".repeat(3000) });
         const fields = [{ name: "x", value }];
 
-        return edit("B", at + 1, [
-          { kind: { case: "create", value: { objectId, type: "t", fields } } },
-        ]);
+        return edit("B", at + 1, [make(objectId, "", { fields })]);
       }),
     ),
     ...(["interrupted", "other_copy", "other_number_started"] as const).map((turn): Op => ({

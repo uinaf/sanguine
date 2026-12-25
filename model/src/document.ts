@@ -1,5 +1,18 @@
-import { maxSize, RefusalReason } from "./messages.ts";
-import type { Author, Change, Create, Field, SavedEdit, StoredChange, Value } from "./messages.ts";
+import { maxLevels, maxSize, RefusalReason } from "./messages.ts";
+import type {
+  Ancestor,
+  Author,
+  Change,
+  Create,
+  Field,
+  From,
+  Moved,
+  Place,
+  Point,
+  SavedEdit,
+  StoredChange,
+  Value,
+} from "./messages.ts";
 import { byBytes, nothing, textSize, valueOf } from "./values.ts";
 import { packObject, plainAuthor, Writers } from "./writers.ts";
 import type { NamedObject } from "./writers.ts";
@@ -11,6 +24,10 @@ interface Held {
 
 interface HeldObject {
   readonly type: string;
+  readonly place: Place;
+  readonly placeWriter: Author;
+  readonly point: Point;
+  readonly pointWriter: Author;
   readonly fields: ReadonlyMap<string, Held>;
 }
 
@@ -24,6 +41,7 @@ export const emptyDocument: Document = { objects: new Map(), deleted: new Set() 
 interface Draft extends Document {
   readonly objects: Map<string, HeldObject>;
   readonly deleted: Set<string>;
+  readonly children: Map<string, Set<string>>;
 }
 
 export interface RefusedChange {
@@ -43,19 +61,28 @@ interface ChangedAll {
   readonly writers: ReadonlyArray<Author>;
 }
 
+/** An entry does not store what the person saw, so its changes have no `from` to compare. */
+export type Seen = "from" | "anything";
+
 export const applyChanges = (
   before: Document,
   changes: ReadonlyArray<Change>,
   by: Author,
+  seen: Seen = "from",
 ): ChangedAll | RefusedChange => {
-  const document: Draft = { objects: new Map(before.objects), deleted: new Set(before.deleted) };
+  const document: Draft = {
+    objects: new Map(before.objects),
+    deleted: new Set(before.deleted),
+    children: childrenIn(before),
+  };
+
   const stored: Array<StoredChange> = [];
   const author = plainAuthor(by);
   const writers = new Writers();
   writers.numberOf(author);
 
   for (const change of changes) {
-    const result = applyChange(document, change, author, writers);
+    const result = applyChange(document, change, author, writers, seen);
 
     if (result.tag === "refused") {
       return result;
@@ -64,7 +91,9 @@ export const applyChanges = (
     stored.push(result.stored);
   }
 
-  return { tag: "changed", document, stored, writers: writers.list };
+  const { objects, deleted } = document;
+
+  return { tag: "changed", document: { objects, deleted }, stored, writers: writers.list };
 };
 
 const applyChange = (
@@ -72,6 +101,7 @@ const applyChange = (
   { kind }: Change,
   author: Author,
   writers: Writers,
+  seen: Seen,
 ): Changed | RefusedChange => {
   if (kind.case === "unknown") {
     return refused(RefusalReason.unknownKind);
@@ -101,7 +131,7 @@ const applyChange = (
     const { name, value } = kind.value.field;
     const old = object.fields.get(name);
     const fields = new Map(object.fields).set(name, { value: plainValue(value), writer: author });
-    const next = { type: object.type, fields };
+    const next = { ...object, fields };
 
     if (isTooLarge(viewObject(objectId, next))) {
       return refused(RefusalReason.objectTooLarge);
@@ -124,21 +154,146 @@ const applyChange = (
     return { tag: "changed", stored };
   }
 
-  document.objects.delete(objectId);
-  document.deleted.add(objectId);
-  const deleted = packObject(viewObject(objectId, object), writers);
+  const { from } = kind.value;
 
-  return {
-    tag: "changed",
-    stored: { kind: { case: "deleted", value: { object: deleted } } },
-  };
+  if (seen === "from" && from && from.parentId !== object.place.parentId) {
+    return refused(RefusalReason.moved);
+  }
+
+  switch (kind.case) {
+    case "setPoint": {
+      const point = plainPoint(kind.value.point);
+      const replacedWriter = writers.numberOf(object.pointWriter);
+      document.objects.set(objectId, { ...object, point, pointWriter: author });
+      const value = { objectId, point, replaced: object.point, replacedWriter };
+
+      return { tag: "changed", stored: { kind: { case: "pointSet", value } } };
+    }
+
+    case "setOrder": {
+      const { order } = kind.value;
+      const place = { parentId: object.place.parentId, order };
+      const replacedWriter = writers.numberOf(object.placeWriter);
+      document.objects.set(objectId, { ...object, place, placeWriter: author });
+      const value = { objectId, order, replaced: object.place.order, replacedWriter };
+
+      return { tag: "changed", stored: { kind: { case: "orderSet", value } } };
+    }
+
+    case "move": {
+      const place = plainPlace(kind.value.place);
+      const point = plainPoint(kind.value.point);
+      const reason = refusePlace(document, objectId, place, heightOf(document, objectId));
+
+      if (reason !== null) {
+        return refused(reason);
+      }
+
+      const value: Moved = {
+        objectId,
+        place,
+        point,
+        replacedPlace: object.place,
+        replacedPlaceWriter: writers.numberOf(object.placeWriter),
+        replacedPoint: object.point,
+        replacedPointWriter: writers.numberOf(object.pointWriter),
+      };
+
+      const next = { ...object, place, placeWriter: author, point, pointWriter: author };
+      document.objects.set(objectId, next);
+      childrenOf(document, object.place.parentId).delete(objectId);
+      childrenOf(document, place.parentId).add(objectId);
+
+      return { tag: "changed", stored: { kind: { case: "moved", value } } };
+    }
+
+    case "delete": {
+      if (childrenOf(document, objectId).size > 0) {
+        return refused(RefusalReason.hasChildren);
+      }
+
+      const ancestors = ancestorsOf(document, object.place.parentId);
+      document.objects.delete(objectId);
+      document.deleted.add(objectId);
+      childrenOf(document, object.place.parentId).delete(objectId);
+      const deleted = packObject(viewObject(objectId, object), writers);
+
+      return {
+        tag: "changed",
+        stored: { kind: { case: "deleted", value: { object: deleted, ancestors } } },
+      };
+    }
+  }
+};
+
+const childrenIn = ({ objects }: Document): Map<string, Set<string>> => {
+  const children = new Map<string, Set<string>>();
+
+  for (const [id, { place }] of objects) {
+    childrenOf({ children }, place.parentId).add(id);
+  }
+
+  return children;
+};
+
+const childrenOf = ({ children }: Pick<Draft, "children">, parentId: string): Set<string> => {
+  const known = children.get(parentId) ?? new Set();
+  children.set(parentId, known);
+
+  return known;
+};
+
+const ancestorsOf = ({ objects }: Document, parentId: string): ReadonlyArray<Ancestor> => {
+  const found: Array<Ancestor> = [];
+  let id = parentId;
+
+  for (let object = objects.get(id); object; object = objects.get(id)) {
+    found.push({ id, point: object.point });
+    id = object.place.parentId;
+  }
+
+  return found;
+};
+
+const heightOf = (document: Draft, id: string): number =>
+  1 + Math.max(0, ...[...childrenOf(document, id)].map((child) => heightOf(document, child)));
+
+const refusePlace = (
+  document: Draft,
+  id: string,
+  { parentId }: Place,
+  height: number,
+): RefusalReason | null => {
+  if (parentId !== "") {
+    if (document.deleted.has(parentId)) {
+      return RefusalReason.parentDeleted;
+    }
+
+    if (!document.objects.has(parentId)) {
+      return RefusalReason.parentMissing;
+    }
+  }
+
+  const ancestors = ancestorsOf(document, parentId);
+
+  if (ancestors.some((ancestor) => ancestor.id === id)) {
+    return RefusalReason.wouldLoop;
+  }
+
+  return ancestors.length + height > maxLevels.canvasObject ? RefusalReason.tooDeep : null;
 };
 
 const create = (
   document: Draft,
-  { objectId, type, fields }: Create,
+  { objectId, type, place: wanted, point: at, fields }: Create,
   author: Author,
 ): Changed | RefusedChange => {
+  const reason = refusePlace(document, objectId, wanted, 1);
+
+  if (reason !== null) {
+    return refused(reason);
+  }
+
   if (new Set(fields.map((field) => field.name)).size < fields.length) {
     return refused(RefusalReason.fieldTwice);
   }
@@ -149,14 +304,21 @@ const create = (
 
   const plain = fields.map(({ name, value }) => ({ name, value: plainValue(value) }));
   const held = new Map(plain.map(({ name, value }) => [name, { value, writer: author }] as const));
-  document.objects.set(objectId, { type, fields: held });
+  const place = plainPlace(wanted);
+  const point = plainPoint(at);
+  const writers = { placeWriter: author, pointWriter: author };
+  document.objects.set(objectId, { type, place, point, ...writers, fields: held });
+  childrenOf(document, place.parentId).add(objectId);
 
   return {
     tag: "changed",
-    stored: { kind: { case: "created", value: { objectId, type, fields: plain } } },
+    stored: { kind: { case: "created", value: { objectId, type, place, point, fields: plain } } },
   };
 };
 
+const notStored: From = { parentId: "" };
+
+/** Only for `applyChanges` with `anything` seen. */
 export const requestOf = ({ kind }: StoredChange): Change => {
   switch (kind.case) {
     case "created":
@@ -167,8 +329,30 @@ export const requestOf = ({ kind }: StoredChange): Change => {
       return { kind: { case: "setField", value: { objectId, field } } };
     }
 
-    case "deleted":
-      return { kind: { case: "delete", value: { objectId: kind.value.object.id } } };
+    case "pointSet": {
+      const { objectId, point } = kind.value;
+
+      return { kind: { case: "setPoint", value: { objectId, from: notStored, point } } };
+    }
+
+    case "orderSet": {
+      const { objectId, order } = kind.value;
+
+      return { kind: { case: "setOrder", value: { objectId, from: notStored, order } } };
+    }
+
+    case "moved": {
+      const { objectId, place, point } = kind.value;
+
+      return { kind: { case: "move", value: { objectId, place, point } } };
+    }
+
+    case "deleted": {
+      const objectId = kind.value.object.id;
+
+      return { kind: { case: "delete", value: { objectId, from: notStored } } };
+    }
+
     case "unknown":
       return { kind };
   }
@@ -185,10 +369,11 @@ const plainStored = ({ kind }: StoredChange): StoredChange => {
   switch (kind.case) {
     case "created": {
       const { objectId, type, fields } = kind.value;
+      const place = plainPlace(kind.value.place);
+      const point = plainPoint(kind.value.point);
+      const value = { objectId, type, place, point, fields: fields.map(plainField) };
 
-      return {
-        kind: { case: "created", value: { objectId, type, fields: fields.map(plainField) } },
-      };
+      return { kind: { case: "created", value } };
     }
 
     case "fieldSet": {
@@ -207,12 +392,59 @@ const plainStored = ({ kind }: StoredChange): StoredChange => {
       };
     }
 
+    case "pointSet": {
+      const { objectId, replacedWriter } = kind.value;
+      const point = plainPoint(kind.value.point);
+      const replaced = plainPoint(kind.value.replaced);
+
+      return {
+        kind: { case: "pointSet", value: { objectId, point, replaced, replacedWriter } },
+      };
+    }
+
+    case "orderSet": {
+      const { objectId, order, replaced, replacedWriter } = kind.value;
+
+      return {
+        kind: { case: "orderSet", value: { objectId, order, replaced, replacedWriter } },
+      };
+    }
+
+    case "moved": {
+      const { objectId, replacedPlaceWriter, replacedPointWriter } = kind.value;
+
+      const value = {
+        objectId,
+        place: plainPlace(kind.value.place),
+        point: plainPoint(kind.value.point),
+        replacedPlace: plainPlace(kind.value.replacedPlace),
+        replacedPlaceWriter,
+        replacedPoint: plainPoint(kind.value.replacedPoint),
+        replacedPointWriter,
+      };
+
+      return { kind: { case: "moved", value } };
+    }
+
     case "deleted": {
-      const { id, type, fields } = kind.value.object;
+      const { id, type, fields, placeWriter, pointWriter } = kind.value.object;
 
-      const plain = fields.map((field) => ({ ...plainField(field), writer: field.writer }));
+      const object = {
+        id,
+        type,
+        fields: fields.map((field) => ({ ...plainField(field), writer: field.writer })),
+        place: plainPlace(kind.value.object.place),
+        placeWriter,
+        point: plainPoint(kind.value.object.point),
+        pointWriter,
+      };
 
-      return { kind: { case: "deleted", value: { object: { id, type, fields: plain } } } };
+      const ancestors = kind.value.ancestors.map((ancestor) => ({
+        id: ancestor.id,
+        point: plainPoint(ancestor.point),
+      }));
+
+      return { kind: { case: "deleted", value: { object, ancestors } } };
     }
 
     case "unknown":
@@ -221,6 +453,10 @@ const plainStored = ({ kind }: StoredChange): StoredChange => {
 };
 
 const plainField = ({ name, value }: Field): Field => ({ name, value: plainValue(value) });
+
+const plainPlace = ({ parentId, order }: Place): Place => ({ parentId, order });
+
+const plainPoint = ({ x, y }: Point): Point => ({ x, y });
 
 const plainValue = ({ kind }: Value): Value => (kind.case === "nothing" ? nothing : valueOf(kind));
 
@@ -233,7 +469,7 @@ export interface Sized {
 export const objectSize = ({ id, type, fields }: Sized): number =>
   fields.reduce(
     (size, { name, value }) => size + 256 + textSize(name) + valueSize(value),
-    256 + textSize(id) + textSize(type),
+    512 + textSize(id) + textSize(type),
   );
 
 export const entrySize = (changes: ReadonlyArray<StoredChange>): number =>
@@ -250,8 +486,14 @@ const storedSize = ({ kind }: StoredChange): number => {
       return 256 + textSize(objectId) + textSize(field.name) + content;
     }
 
+    case "pointSet":
+      return 256 + textSize(kind.value.objectId);
+    case "orderSet":
+      return 512 + textSize(kind.value.objectId);
+    case "moved":
+      return 768 + textSize(kind.value.objectId);
     case "deleted":
-      return objectSize(kind.value.object);
+      return objectSize(kind.value.object) + 256 * kind.value.ancestors.length;
     case "unknown":
       return 0;
   }
@@ -278,9 +520,10 @@ export const findObject = (document: Document, id: string): NamedObject | null =
   return object ? viewObject(id, object) : null;
 };
 
-const viewObject = (id: string, { type, fields }: HeldObject): NamedObject => ({
+const viewObject = (id: string, { type, fields, ...tree }: HeldObject): NamedObject => ({
   id,
   type,
+  ...tree,
   fields: [...fields]
     .toSorted(([a], [b]) => byBytes(a, b))
     .map(([name, { value, writer }]) => ({ name, value, writer })),
