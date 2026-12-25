@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { threadId } from "node:worker_threads";
+import { parentPort, threadId } from "node:worker_threads";
 
 import type { Core } from "../src/core.ts";
 import { openModel } from "../src/model.ts";
@@ -9,10 +9,23 @@ import { firstInputOf } from "./first-input.ts";
 let isPlanned = false;
 
 const later = (act: () => void): void => {
-  if (!isPlanned) {
-    isPlanned = true;
-    setImmediate(act);
+  if (isPlanned || parentPort === null) {
+    return;
   }
+
+  isPlanned = true;
+
+  const port = parentPort;
+  const post = port.postMessage.bind(port);
+
+  port.postMessage = (message) => {
+    post(message);
+
+    if ("source" in Object(message)) {
+      port.postMessage = post;
+      queueMicrotask(act);
+    }
+  };
 };
 
 const throwLate = (): void => {
