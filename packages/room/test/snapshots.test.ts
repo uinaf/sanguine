@@ -493,6 +493,7 @@ test("a damaged snapshot goes, and the next one is taken after a pause", async (
 const stopsAt = (wanted: string) => async () => {
   const core = await newCore();
   let isTaking = false;
+  let isDead = false;
 
   return {
     ...core,
@@ -502,7 +503,9 @@ const stopsAt = (wanted: string) => async () => {
 
       isTaking ||= kind === "snapshot";
 
-      if (isTaking && kind === wanted) {
+      isDead ||= isTaking && kind === wanted;
+
+      if (isDead) {
         throw new CoreTrapped("planted");
       }
 
@@ -547,6 +550,27 @@ test("an edit that stops the core during a snapshot is not to blame, and the nex
   again.edit(smallOf(1));
   await hears(again, "A1 saved");
   expect(await snapshotsIn(here)).toEqual([]);
+});
+
+test("a check that never ends and hears no stop lets the next canvas go on", async () => {
+  const { promise: never } = Promise.withResolvers<never>();
+
+  const here = openWith({
+    check: (really) => (from, name, stopped) =>
+      from.canvas === "canvas" ? never : really(from, name, stopped),
+  });
+
+  await filled(here);
+  await becomes(() => snapshotsIn(here), ["stored at 2"]);
+  await fills(here, [1, 2], "other");
+  await settle();
+  here.clock.pass(budget.checkMs);
+  await eventually("a snapshot of the other canvas", async () => {
+    const list = await here.journal.listSnapshots({ ...place, canvas: "other" });
+
+    return list.tag === "snapshots" && list.snapshots[0]?.state === "checked";
+  });
+  expect(messagesIn(here)).toEqual([expect.stringContaining("took longer than 600 seconds")]);
 });
 
 test("one canvas of a server takes and checks at a time, and one that closes lets the next one go", async () => {
@@ -631,4 +655,64 @@ test("an opening asks nothing about snapshots, and the first edit after it does"
   expect(calls).toEqual([]);
   ann.edit(smallOf(1));
   await eventually("a checked snapshot", () => isChecked(here));
+});
+
+test("no edit is to blame for a core that stopped at a snapshot while edits were waiting", async () => {
+  const here = openWith({ host: { openCore: stopsAt("snapshot") } });
+  const ann = await joined(here, "A");
+  let number = 0;
+
+  here.answer(async (batch, really) => {
+    number += 1;
+    ann.edit(smallOf(number));
+    await settle();
+
+    return really(batch);
+  });
+  await fills(here, [1, 2]);
+  await eventually("a room that steps down", () => ann.connection() === "closed");
+  here.answer((batch, really) => really(batch));
+  await settle();
+
+  const coming = joined(here, "A");
+
+  await eventually("a pause between two pages of the log", () => here.clock.sleeping().includes(0));
+  here.clock.pass(0);
+
+  const again = await coming;
+
+  for (let each = 1; each <= number; each += 1) {
+    again.edit(smallOf(each));
+    await hears(again, `A${each} saved`);
+  }
+
+  expect(messagesIn(here)).toEqual([expect.stringContaining("while it gave a snapshot")]);
+});
+
+test.each(["other_fence", "restored"] as const)(
+  "a check that hears %s ends the room, without an alert",
+  async (why) => {
+    const here = openWith({ check: () => finds({ tag: "over", why }) });
+    const ann = await filled(here);
+
+    await eventually("a room that steps down", () => ann.connection() === "closed");
+    expect(messagesIn(here)).toEqual([]);
+  },
+);
+
+test("a part that finds no place any more, because another server has the canvas, ends the room", async () => {
+  const here = openWith({
+    journal: () => ({
+      writePart: async () => {
+        await here.journal.claim("canvas");
+
+        return { tag: "not_now" };
+      },
+    }),
+  });
+
+  const ann = await filled(here);
+
+  await eventually("a room that steps down", () => ann.connection() === "closed");
+  expect(messagesIn(here)).toEqual([]);
 });

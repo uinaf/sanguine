@@ -63,8 +63,10 @@ type Elsewhere = { readonly tag: "fenced" | "restored" | "other_fence" };
 
 type Open = { readonly tag: "failed" | "unknown" };
 
-const isElsewhere = ({ tag }: Said): boolean =>
+const meansLost = (tag: string): boolean =>
   tag === "fenced" || tag === "restored" || tag === "other_fence";
+
+const isElsewhere = ({ tag }: Said): boolean => meansLost(tag);
 
 const isFinal = <Answer extends Said>(
   answer: Answer,
@@ -73,10 +75,6 @@ const isFinal = <Answer extends Said>(
 
 class ClaimLost extends Error {
   override readonly name = "ClaimLost";
-}
-
-class SnapshotTrapped extends Error {
-  override readonly name = "SnapshotTrapped";
 }
 
 class Failed extends Error {
@@ -92,6 +90,22 @@ class Failed extends Error {
 const twoWrong = "two wrong";
 
 const isFailed = (error: Error): error is Failed => error.name === "Failed";
+
+async function untilStopped<Result>(work: Promise<Result>, signal: AbortSignal): Promise<Result> {
+  const { promise, reject } = Promise.withResolvers<never>();
+
+  const stop = () => {
+    reject(signal.reason);
+  };
+
+  signal.addEventListener("abort", stop, { once: true });
+
+  try {
+    return await Promise.race([work, promise]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
 
 const sizeOf = (entries: ReadonlyArray<Uint8Array>): number =>
   entries.reduce((size, { length }) => size + length, 0);
@@ -126,7 +140,8 @@ export function keepSnapshots(parts: Parts): Keeper {
       return ask(core, kind);
     } catch (cause) {
       isTaking = false;
-      throw new SnapshotTrapped("the core stopped at a snapshot", { cause });
+      parts.trapped(cause);
+      throw cause;
     }
   }
 
@@ -182,6 +197,8 @@ export function keepSnapshots(parts: Parts): Keeper {
     const { tag } = await tell(step, signal);
 
     if (tag === "not_now") {
+      await listed(signal);
+
       throw new Failed(what, `the journal refused this step of a snapshot: ${what}`);
     }
   }
@@ -252,10 +269,14 @@ export function keepSnapshots(parts: Parts): Keeper {
 
   async function settle({ name }: Snapshot): Promise<void> {
     const { outcome, damaged } = await within(budget.checkMs, "the check of a snapshot", (signal) =>
-      check({ canvas, history, fence }, name, signal),
+      untilStopped(check({ canvas, history, fence }, name, signal), signal),
     );
 
     stopped.throwIfAborted();
+
+    if (outcome.tag === "over" && meansLost(outcome.why)) {
+      throw new ClaimLost(outcome.why);
+    }
 
     await within(budget.takeMs, "the verdict on a snapshot", async (signal) => {
       if (outcome.tag === "good" || outcome.tag === "wrong") {
@@ -406,12 +427,6 @@ export function keepSnapshots(parts: Parts): Keeper {
 
       if (error?.name === "ClaimLost") {
         parts.stepDown();
-
-        return;
-      }
-
-      if (error?.name === "SnapshotTrapped") {
-        parts.trapped(error);
 
         return;
       }
