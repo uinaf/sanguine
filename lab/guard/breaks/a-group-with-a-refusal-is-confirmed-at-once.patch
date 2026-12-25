@@ -7,10 +7,10 @@ Got: "answers": [ "A1 saved at 1", "B1 saved at 2", "A2 refused objectExists", "
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -96,7 +96,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
-         answers.push(answer_to(proposal, decided.outcome))
-         if decided.entry is .Some(entry) { entries.push(encoded(entry, mut c.space)) }
+@@ -110,7 +110,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
      }
+     c.listed.add(c.layer.document)
+     c.listed.keep_limit()
 -    if entries.len() == 0 {
 +    if entries.len() == 0 || entries.len() < answers.len() {
          c.confirm(move layer)

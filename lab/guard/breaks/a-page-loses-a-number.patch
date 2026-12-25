@@ -7,7 +7,7 @@ Got: [ 47963, 97962, ]
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -135,6 +135,7 @@ priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.S
+@@ -141,6 +141,7 @@ priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.S
          r.next_number = 0
      } else {
          r.numbers = .Some(move numbers)
