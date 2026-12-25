@@ -198,12 +198,15 @@ const lists = [
   {
     name: "@sanguine.build/effect",
     folder: "packages/effect",
-    exports: { ".": { types: "./src/effect.d.ts", default: "./src/effect.js" } },
+    exports: {
+      ".": { types: "./src/effect.d.ts", default: "./src/effect.js" },
+      "./browser": { types: "./src/browser.d.ts", default: "./src/browser.js" },
+    },
     files: [
       "LICENSE",
       "README.md",
       "package.json",
-      ...["agent", "canvas", "define", "effect", "errors", "open"].flatMap((name) =>
+      ...["agent", "browser", "canvas", "define", "effect", "errors", "open"].flatMap((name) =>
         module(`src/${name}`),
       ),
     ],
@@ -513,30 +516,30 @@ async function loadedBy(at: string, path: string, seen = new Set<string>()): Pro
   return seen;
 }
 
-test("only the browser entry of the client loads what only a browser has", async () => {
-  const name = "@sanguine.build/client";
-  const project = await newProject("entries");
+async function findLoaded(name: string, wanted: RegExp): Promise<Record<string, Array<string>>> {
+  const project = await newProject(`entries-${basename(name)}`);
   const { exports } = packed.find(({ manifest }) => manifest.name === name)?.manifest ?? {};
 
   expect(await runNpm(project, "install", "--no-audit", name)).toMatchObject({ code: 0 });
 
-  const forBrowser = await Promise.all(
+  const loads = await Promise.all(
     Object.entries(exports ?? {}).map(async ([entry, to]) => {
       const loaded = await loadedBy(
         join(project, "node_modules", name),
         join(is(string(), to) ? to : to.default),
       );
 
-      return [
-        entry,
-        [...loaded]
-          .filter((each) => /(?:browser\/|core\/url$|^(?:react|effect)\b)/u.test(each))
-          .toSorted(),
-      ];
+      return [entry, [...loaded].filter((each) => wanted.test(each)).toSorted()] as const;
     }),
   );
 
-  expect(Object.fromEntries(forBrowser.filter(([, found]) => found?.length !== 0))).toEqual({
+  return Object.fromEntries(loads.filter(([, found]) => found.length > 0));
+}
+
+test("only the browser entry of a package loads what only a browser has", async () => {
+  const ofClient = /(?:browser\/|core\/url$|^(?:react|effect)\b)/u;
+
+  expect(await findLoaded("@sanguine.build/client", ofClient)).toEqual({
     "./browser": [
       "@sanguine.build/core/url",
       "src/browser/browser.js",
@@ -544,6 +547,9 @@ test("only the browser entry of the client loads what only a browser has", async
       "src/browser/device.js",
       "src/browser/door.js",
     ],
+  });
+  expect(await findLoaded("@sanguine.build/effect", /browser|core\/url$|^react\b/u)).toEqual({
+    "./browser": ["@sanguine.build/client/browser", "src/browser.js"],
   });
 });
 
