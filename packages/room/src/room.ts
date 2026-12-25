@@ -27,12 +27,22 @@ import { relayDrags } from "./drags.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { areOf } from "./match.ts";
+import { forgetOldRuns } from "./restored.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
 import { newShares } from "./shares.ts";
 import { newTimes } from "./times.ts";
+import {
+  answerFromLog,
+  blame,
+  findInLog,
+  hold,
+  isEntryFor,
+  letGo,
+  nameOf,
+  type Traps,
+} from "./traps.ts";
 import { type Line, newTurns } from "./turns.ts";
-import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./clock.ts";
 
@@ -150,15 +160,33 @@ const asksByHand = (
   what: RunRequestKind["case"],
 ): boolean => sender.agent === undefined && request?.kind.case === what && changes.length === 0;
 
-const areFor = (answers: ReadonlyArray<Answer>, group: ReadonlyArray<Submission>): boolean =>
-  answers.length === group.length &&
-  group.every(({ proposal: { edit } }, index) => {
-    const answer = answers[index];
+function findWrong(
+  answers: ReadonlyArray<Answer>,
+  group: ReadonlyArray<Submission>,
+  log: ReadonlyArray<Uint8Array>,
+): string | undefined {
+  const pairs = group.map(({ proposal: { edit } }, index) => ({ edit, answer: answers[index] }));
 
-    return answer?.clientId === edit.clientId && answer.editNumber === edit.number;
+  const areTheirs = pairs.every(
+    ({ edit, answer }) => answer?.clientId === edit.clientId && answer.editNumber === edit.number,
+  );
+
+  if (answers.length !== group.length || !areTheirs) {
+    return "the core answered another edit";
+  }
+
+  const areInLog = pairs.every(({ edit, answer }) => {
+    if (answer?.outcome.case !== "saved") {
+      return true;
+    }
+
+    const entry = log[answer.outcome.value.position - 1];
+
+    return entry !== undefined && isEntryFor(entry, edit);
   });
 
-const otherAnswer = "the core answered another edit";
+  return areInLog ? undefined : "the core says that it is saved, and the log does not have it";
+}
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
@@ -251,6 +279,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const refusals = new Map<string, Refusal>();
   const refusalsInQuestion = new Map<string, Refusal>();
   const shares = newShares();
+  const inThisHistory = forgetOldRuns(claim);
   const stopped = new AbortController();
 
   const turns = newTurns(host.nextTurn, shares, (problem) => {
@@ -367,19 +396,20 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function release({ answers, toSend }: Released, group: ReadonlyArray<Submission>): void {
-    const areTheirs = areFor(answers, group);
     const before = log.length;
 
     log.push(...(toSend?.entries ?? []));
 
+    const wrong = findWrong(answers, group, log);
+
     for (const connection of connections) {
       if (connection.state === "live") {
-        tell(connection, areTheirs ? answers : [], group, before);
+        tell(connection, wrong === undefined ? answers : [], group, before);
       }
     }
 
-    if (!areTheirs) {
-      setAside(group, otherAnswer);
+    if (wrong !== undefined) {
+      setAside(group, wrong);
 
       return;
     }
@@ -491,9 +521,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function decided(released: Released, group: ReadonlyArray<Submission>): Decision {
-    return areFor(released.answers, group)
-      ? { released, isOwner: false }
-      : setAside(group, otherAnswer);
+    const wrong = findWrong(released.answers, group, log);
+
+    return wrong === undefined ? { released, isOwner: false } : setAside(group, wrong);
   }
 
   function decideAlone(group: ReadonlyArray<Submission>): void {
@@ -507,8 +537,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function askToDecide(group: ReadonlyArray<Submission>, savedAt: number): CoreOutputKind {
-    const proposals = group.map(({ proposal }) => proposal);
-    const edits = proposals.map(({ edit }) => edit);
+    const edits = group.map(({ proposal }) => proposal.edit);
+
+    const proposals = group.map(({ proposal }) => ({
+      ...proposal,
+      edit: inThisHistory(proposal.edit),
+    }));
 
     try {
       const output = ask(core, { case: "decide", value: { proposals, savedAt } });
