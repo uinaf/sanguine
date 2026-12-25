@@ -106,8 +106,8 @@ const undoNewest = Effect.gen(function* () {
 
 - **`watch((now) => now.runs())` has every run of an agent, newest first,** and gives the list again when one of them changes. That is after each node that an agent changes. So before you replace a button, compare what you show, or it loses the focus and a click on it. `now.you()` is who this page is.
 - **`stop(number)` ends a run for good,** and `undo(number)` puts back what nobody changed later. `state.kept` of the run says what stayed. An undo is final, so tell people before they click.
-- **`canStop` and `canUndo` say what works now.** That can change before the click. Then the answer is `refused` with a `message` and what to do `next`.
-- **Running the same `undo` twice undoes once,** unlike `edit`. Interrupting it ends only the wait.
+- **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`. When the same was already done, by anybody, the answer is `saved`.
+- **Running the same `undo` twice undoes once,** unlike `edit`. Interrupting it ends only the wait. After the scope closes, `stop` and `undo` are a defect, as `edit` is.
 
 An agent of the local server begins with a request from its page. The answer is 202, or 409 while it still works:
 
@@ -115,13 +115,13 @@ An agent of the local server begins with a request from its page. The answer is 
 const start = Effect.promise(() => fetch("/sanguine/agents/Planner", { method: "POST" }));
 ```
 
-Let the person do that only while `saveState().waiting` is 0. Otherwise the agent does not see the newest edits of this page.
+Let the person do that only while `now.saveState().waiting` is 0, which `watch` reads. Otherwise the agent does not see the newest edits of this page.
 
 ## Saving
 
 - **Running the same `edit` twice saves twice,** also when `Effect.retry` or `Effect.repeat` runs it. An edit does not need a retry: the client sends it again by itself until the server has answered.
 - **A refused edit is an answer.** `mustSave` turns it into the failure `EditRefused` or `EditUndecided`. Do not retry `EditUndecided`: the first edit can be saved already.
-- **Interrupting `edit` ends only the wait,** also with `Effect.timeout`. The edit is still sent, and `unsaved()` has it when it is refused.
+- **Interrupting `edit` ends only the wait,** also with `Effect.timeout`. The edit is still sent, and `now.unsaved()` in a `watch` has it when it is refused.
 - **`sendAgain` fails with `UnsavedMissing`** when the edit is not on the list any more, for example after a second click.
 - **When the scope closes,** the canvas closes. What was not sent stays on the device. An `edit` after that is a defect.
 

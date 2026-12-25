@@ -70,10 +70,11 @@ test.each(["promise", "effect"])(
     await expect
       .poll(() => page.textContent("#runs li"))
       .toBe("Planner for you: Move every task one week later. Undo");
-    expect(
-      Number(await page.getAttribute("html", "data-drawn")),
-      "the run, and that it can be undone",
-    ).toBeLessThanOrEqual(2);
+
+    const drawn = Number(await page.getAttribute("html", "data-drawn"));
+
+    expect(drawn, "the test sees when the list is drawn").toBeGreaterThan(0);
+    expect(drawn, "the run, and that it can be undone").toBeLessThanOrEqual(2);
     await page.click("#runs button");
     await expect.poll(() => page.title()).toBe("saved");
     expect(await page.textContent("#cards")).toBe("a 10, b 10");

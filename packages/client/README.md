@@ -67,7 +67,7 @@ draw();
 - **Without options, it opens the canvas of `startLocalServer`** on the server that the page came from. Otherwise give `url`, `id`, `coreUrl` and `report`.
 - **`runs()` has every run of an agent, newest first.** `stop(number)` ends one for good, and `undo(number)` puts back what nobody changed later. `state.kept` says what stayed. An undo is final, so tell people before they click.
 - **Draw only when what you show has changed.** `subscribe` calls you after every edit of everybody, many times a second while an agent works. A new button in place of the old one loses the focus, and a click on it. `runs()` stays the same value while no run changes, but a run changes with each node that its agent changes.
-- **`canStop` and `canUndo` say what works now.** That can change before the click. Then the answer is `refused` with a `message` and what to do `next`, so show both.
+- **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`, so show both. When the same was already done, by anybody, the answer is `saved`.
 - **`you()` is who this page is,** or `null` before the server has said it. Compare its `id` with `person` and `by.id` of a run.
 - **Show `unsaved()` too.** It has what was refused, and what a closed tab could not send.
 - **Dispose the canvas** when the person leaves it: `await plan[Symbol.asyncDispose]()`.
