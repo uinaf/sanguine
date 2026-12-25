@@ -8,7 +8,9 @@ type Mark = { token: Uint8Array<ArrayBuffer>; sent: number; answers: number };
 
 /** What one connection still gets, and how much of it may be on its way (W1 to W6). */
 export type Reader = {
-  /** The log is longer than it was. */
+  /** The first message, and then the log. */
+  readonly begin: (welcome: ServerMessageKind) => void;
+  /** Sends what fits. The log can be longer than it was. */
   readonly more: () => void;
   /** Goes out at once, ahead of the entries that wait. */
   readonly answer: (value: Answer) => void;
@@ -17,8 +19,10 @@ export type Reader = {
   readonly pong: () => void;
   /** Drops the drag when the reader has no space for it, and later says that all drags are over. */
   readonly drag: (message: Uint8Array) => void;
-  /** Counts an edit until its answer is confirmed. False when there are too many. */
+  /** False while too many answers are not confirmed. */
   readonly takesEdit: () => boolean;
+  /** An edit was taken, and its answer will come. */
+  readonly expectAnswer: () => void;
   /** False when this mark is not on its way to this connection. */
   readonly confirm: (token: Uint8Array) => boolean;
   readonly isBehind: () => boolean;
@@ -68,7 +72,10 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
 
     put(message);
 
-    if (sent - sentAtMark < markEach.bytes && answers - answersAtMark < markEach.answers) {
+    const isMarkDue =
+      sent - sentAtMark >= markEach.bytes || answers - answersAtMark >= markEach.answers;
+
+    if (!isMarkDue || !isOpen) {
       return;
     }
 
@@ -124,6 +131,10 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
   }
 
   return {
+    begin: (welcome) => {
+      post(encode(welcome));
+      more();
+    },
     more,
     answer: postAnswer,
     answerAfter: (position, value) => {
@@ -144,12 +155,9 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
         post(message);
       }
     },
-    takesEdit: () => {
-      const isFree = edits < openEdits;
-
-      edits += isFree ? 1 : 0;
-
-      return isFree;
+    takesEdit: () => isOpen && edits < openEdits,
+    expectAnswer: () => {
+      edits += 1;
     },
     confirm: (token) => {
       const index = marks.findIndex((mark) => isSame(mark.token, token));
