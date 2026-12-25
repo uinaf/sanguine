@@ -820,6 +820,23 @@ test.each(Object.entries(cases))("the judge finds: %s", (what, play) => {
   expect(whats(now).toSorted()).toEqual([what, ...others].toSorted());
 });
 
+function usesNumberOne(now: Court): void {
+  const changes = changesOf("move", 1, 1);
+
+  const value = {
+    clientId: "id",
+    number: 1,
+    digest: digestOf(changes),
+    changes,
+    run: 0,
+    seenIn: "",
+  };
+
+  const bytes = must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value } }));
+
+  now.judge.arrives({ tab: 1, client: 1, line: "line", server: "server", bytes });
+}
+
 function refusesTheSecondCard(now: Court): void {
   now.asks(1, "delete");
   now.sends(1);
@@ -1037,9 +1054,7 @@ test.each<[string, (now: Court) => void, RefusalReason]>([
   [
     "its number was used before",
     (now) => {
-      now.asks(1, "create", 3);
-      now.sends(1);
-      now.keeps([]);
+      usesNumberOne(now);
       now.asks(1, "create", 2);
       now.sends(1);
     },
@@ -1654,20 +1669,7 @@ const nextServer: Record<string, { act: Act; does: (now: Court) => void; found: 
   "a number that only the dead server saw twice is no reason": {
     act: "create",
     does: (now) => {
-      const changes = changesOf("move", 1, 1);
-
-      const value = {
-        clientId: "id",
-        number: 1,
-        digest: digestOf(changes),
-        changes,
-        run: 0,
-        seenIn: "",
-      };
-
-      const bytes = must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value } }));
-
-      now.judge.arrives({ tab: 1, client: 1, line: "line", server: "server", bytes });
+      usesNumberOne(now);
       now.leaves(1);
       now.answers(1, refusedFor(RefusalReason.numberReused));
     },
