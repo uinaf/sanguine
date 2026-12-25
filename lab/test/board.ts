@@ -33,6 +33,8 @@ export type Story = {
   lab: Lab;
   /** The page can be prepared before it loads. */
   opens: (prepare?: (page: Page) => Promise<void>) => Promise<BoardTab>;
+  /** The entries in the storage itself, read without the server. */
+  saved: () => Promise<Log>;
 };
 
 function letGoDeaf(): void {
@@ -96,10 +98,12 @@ const weekOf = ({ fields }: { readonly fields: ReadonlyArray<Named> }): number =
   return kind?.case === "whole" ? kind.value : 0;
 };
 
+type Log = ReadonlyArray<Uint8Array>;
+
 /** What the model makes of the log alone. No code of the core, the room or the page has a part in it. */
-export function weeksInFile(lab: Lab): Weeks {
+export function weeksOf(log: Log): Weeks {
   const { state, output } = step(newState, {
-    kind: { case: "load", value: { after: 0, entries: bytesIn(lab) } },
+    kind: { case: "load", value: { after: 0, entries: [...log] } },
   });
 
   if (output.case !== "done") {
@@ -111,6 +115,8 @@ export function weeksInFile(lab: Lab): Weeks {
   );
 }
 
+export const weeksInFile = (lab: Lab): Weeks => weeksOf(bytesIn(lab));
+
 const writerOf = ({ writers: [author] }: Entry): string =>
   author?.agent === undefined
     ? (author?.id ?? "nobody")
@@ -120,9 +126,9 @@ const changesIn = ({ kind }: Entry) => (kind.case === "edit" ? kind.value.change
 
 export type Move = { writer: string; card: string; week: number };
 
-/** Each change of a week that the file holds, in order. */
-export const movesIn = (lab: Lab): Array<Move> =>
-  readEntries(bytesIn(lab)).flatMap((entry) =>
+/** Each change of a week in the log, in order. */
+export const movesOf = (log: Log): Array<Move> =>
+  readEntries([...log]).flatMap((entry) =>
     changesIn(entry).flatMap(({ kind }): Array<Move> =>
       kind.case === "fieldSet" && kind.value.field.value.kind.case === "whole"
         ? [
@@ -135,6 +141,8 @@ export const movesIn = (lab: Lab): Array<Move> =>
         : [],
     ),
   );
+
+export const movesIn = (lab: Lab): Array<Move> => movesOf(bytesIn(lab));
 
 /** Such as `ann and the planner in run 7 for ann`, or `the planner in one run for ann`. */
 export function writersOf(moves: ReadonlyArray<Move>): string {
@@ -189,13 +197,15 @@ async function openTab(
   };
 }
 
-/** The board in real tabs, with a real server and a real file. A failure keeps what they had. */
+/** The board in real tabs, with a real server and a real storage. A failure keeps what they had. */
 export async function withBoard<T>(
   name: string,
   play: (story: Story) => Promise<T>,
   env: Record<string, string> = {},
+  savedIn = async (lab: Lab): Promise<Log> => bytesIn(lab),
 ): Promise<T> {
   const lab = await newLab(undefined, undefined, env);
+  const saved = () => savedIn(lab);
   const browser = await chromium.launch();
 
   later(() => browser.close());
@@ -206,14 +216,21 @@ export async function withBoard<T>(
   try {
     await lab.start();
 
-    return await play({ lab, opens: (prepare) => openTab(context, lab, notes, prepare) });
+    return await play({
+      lab,
+      saved,
+      opens: (prepare) => openTab(context, lab, notes, prepare),
+    });
   } catch (error) {
     const folder = join(evidence, name.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "-"));
 
     await rm(folder, { recursive: true, force: true });
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, "console.txt"), `${notes.join("\n")}\n`);
-    await writeFile(join(folder, "stored.json"), JSON.stringify(movesIn(lab), undefined, 2));
+    await writeFile(
+      join(folder, "stored.json"),
+      JSON.stringify(await saved().then(movesOf, String), undefined, 2),
+    );
 
     for (const [index, page] of context.pages().entries()) {
       await page.screenshot({ path: join(folder, `tab-${index + 1}.png`), fullPage: true });
