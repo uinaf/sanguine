@@ -241,6 +241,59 @@ describe("two people at one computer", () => {
   });
 });
 
+const large = (clientId: string): Kept =>
+  recordOf(clientId, {
+    edits: Array.from({ length: 300 }, (_, at) => ({
+      ...{ edit: move(clientId, at + 1, 1), state: "open" as const },
+    })),
+  });
+
+const cannotRead = ({ client }: Awaited<ReturnType<typeof livePage>>): boolean =>
+  client.picture().isClosedTabUnreadable;
+
+describe("work that this version cannot read", () => {
+  test("is told also while another closed tab waits for room", async () => {
+    const store = storeOf({ one: large("A"), two: large("B") });
+    const page = await livePage(store);
+
+    await sees(() => page.client.picture().isClosedTabTooLarge, true);
+    expect(cannotRead(page)).toBe(false);
+    store.unreadableOf = new Set(["ann"]);
+    await sees(() => page.clock.sleeping().includes(lookMs), true);
+    page.clock.pass(lookMs);
+    await sees(() => cannotRead(page), true);
+  });
+
+  test("is not told to somebody who signs in while the page looks", async () => {
+    const store = storeOf({});
+    const page = await livePage(store);
+    const [asked, given] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+
+    store.unreadableOf = new Set(["ann"]);
+
+    store.before = async (_name, step) => {
+      if (step === "look") {
+        asked.resolve();
+        await given.promise;
+      }
+    };
+
+    page.clock.pass(lookMs);
+    await asked.promise;
+
+    const before = page.lines.length;
+
+    page.server.cut();
+    page.clock.pass(patience.longestPauseMs);
+    (await lineOf(page, "N", before)).tell(welcome(1, "N", "history", "bob"));
+    (await lineOf(page, "", before)).tell(welcome(1, "M", "history", "bob"));
+    await sees(() => page.client.picture().connection, "live");
+    given.resolve();
+    await settle();
+    expect(cannotRead(page)).toBe(false);
+  });
+});
+
 test("a move that a closed tab sent goes on with its number, and its refusal stays", async () => {
   const store = storeOf({
     one: recordOf("A", {

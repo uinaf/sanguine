@@ -7,7 +7,7 @@ import { instance, parse } from "valibot";
 import { pauseIn } from "./pause.ts";
 import { changesOf } from "../work.ts";
 import { openDrawn, type Opened } from "./silence.ts";
-import { canReload, sayProblem, versionIn } from "./versions.ts";
+import { canReload, sayProblem, versionIn, unreadable } from "./versions.ts";
 
 const unit = 64;
 const start = { x: 80 * unit, y: 80 * unit };
@@ -166,6 +166,10 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
 
   if (hasMore) {
     return "Checking the work of a closed tab";
+  }
+
+  if (picture.isClosedTabUnreadable) {
+    return unreadable;
   }
 
   if (!wasLive) {

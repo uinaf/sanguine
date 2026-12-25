@@ -66,7 +66,9 @@ export type Store = {
   /** Hears when a page gives its records back. */
   frees?: () => void;
   /** Each step of a device begins only when this ends. */
-  before?: (name: string, step: "load" | "keep" | "take") => Promise<void>;
+  before?: (name: string, step: "load" | "keep" | "take" | "look") => Promise<void>;
+  /** Who has work in a closed tab that this version cannot read. */
+  unreadableOf?: ReadonlySet<string>;
 };
 
 export function newDevice(
@@ -138,9 +140,16 @@ const closedIn = ({ records, locks }: Store, person?: string): Array<string> =>
 
 export function closedTabsOf(store: Store): ClosedTabs {
   const taken: Array<string> = [];
+  let unreadableOf = new Set<string>();
 
   return {
-    areWaiting: async (person) => closedIn(store, person).length > 0,
+    areWaiting: async (person) => {
+      await store.before?.("", "look");
+      unreadableOf = new Set(store.unreadableOf);
+
+      return closedIn(store, person).length > 0;
+    },
+    areUnreadable: (person) => unreadableOf.has(person),
     take: async (person) => {
       const [name] = closedIn(store, person);
 
