@@ -878,6 +878,30 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.judge.sends("server", batchOf(1, "batch", entryOf(1, "delete", { before })));
     },
   },
+  "an edit is refused while an earlier one that could have been refused is in an open batch": {
+    found: "refused a good edit",
+    play: (now) => {
+      now.asks(1, "delete");
+      now.sends(1);
+      now.asks(2, "create");
+      now.sends(2);
+      now.asks(3, "create");
+      now.sends(3);
+      now.goesTo("server");
+      now.leaves(1);
+      now.leaves(2);
+      now.leaves(3);
+      now.judge.sends("server", batchOf(1, "first", entryOf(2, "create")))
+        .hears({ tag: "stored", head: 1 });
+      now.stores(entryOf(2, "create"));
+      now.gives();
+
+      const before = card("card 1", "edit 2");
+
+      now.judge.sends("server", batchOf(1, "second", entryOf(1, "delete", { before }), 1));
+      now.answers(3, refusedFor(RefusalReason.objectExists));
+    },
+  },
   "an edit is refused before an earlier one that nobody could refuse": {
     found: "refused a good edit",
     play: (now) => {

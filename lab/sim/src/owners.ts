@@ -329,7 +329,10 @@ export function watchOwners(
     const refusedBefore = older.filter((each) => {
       const cameAt = owner.arrivals.get(each.digest)?.entries ?? canvases.length;
 
-      return canvases.slice(cameAt).some((canvasThen) => breaks(canvasThen, each));
+      return (
+        !owner.tries.some((open) => holds(open, each) && !isTurnedDown(open)) &&
+        canvases.slice(cameAt).some((canvasThen) => breaks(canvasThen, each))
+      );
     });
 
     if (isGoodAfter(older.filter((each) => !refusedBefore.includes(each)))) {
