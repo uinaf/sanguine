@@ -1,16 +1,19 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { type Client, openClient } from "../../client/src/client.ts";
-import { newDevice } from "../../client/test/harness.ts";
+import { type Client, type Kept, openClient } from "../../client/src/client.ts";
+import { newDevice, type TestDevice } from "../../client/test/harness.ts";
 import { create, newCore, readEntries, set } from "../../core/test/words.ts";
 import { becomes, openWorld, settle, trappingCore, type World } from "./harness.ts";
 
-async function arrives(here: World, author: string): Promise<Client> {
+type Person = { client: Client; device: TestDevice; dials: () => number };
+
+async function arrives(here: World, author: string, kept?: Kept): Promise<Person> {
+  const device = newDevice(kept);
+  let dials = 0;
+
   const client = await openClient(
     {
-      openCore: newCore,
-      device: newDevice(),
-      clock: here.clock,
+      ...{ openCore: newCore, device, clock: here.clock },
       connect: ({ opened, received, closed }) => {
         const seat = here.rooms.join("canvas", {
           author,
@@ -24,6 +27,7 @@ async function arrives(here: World, author: string): Promise<Client> {
           },
         });
 
+        dials += 1;
         queueMicrotask(opened);
 
         return { send: seat.receive, close: seat.leave };
@@ -39,7 +43,7 @@ async function arrives(here: World, author: string): Promise<Client> {
   onTestFinished(() => client.close());
   await becomes(() => client.picture().connection, "live");
 
-  return client;
+  return { client, device, dials: () => dials };
 }
 
 const endsOf = (client: Client): Array<string> =>
@@ -47,7 +51,22 @@ const endsOf = (client: Client): Array<string> =>
 
 const never = async () => false;
 
-test("after a trap, a real client loses no edit, and its next one is saved after a minute", async () => {
+async function passes(here: World, ms: number, isOver = never): Promise<void> {
+  for (let passed = 0; passed < ms && !(await isOver()); passed += 100) {
+    here.clock.pass(100);
+    await settle();
+  }
+}
+
+async function savedBy(here: World, name: string): Promise<Array<number>> {
+  const reading = await here.journal.read("canvas", "history", 0);
+
+  return readEntries(reading.tag === "entries" ? reading.entries.map(({ entry }) => entry) : [])
+    .filter(({ author }) => author.id === name)
+    .map(({ editNumber }) => editNumber);
+}
+
+async function afterTrap(): Promise<{ here: World; ann: Person; bob: Person }> {
   const here = openWorld({
     openCore: () =>
       trappingCore(
@@ -59,42 +78,49 @@ test("after a trap, a real client loses no edit, and its next one is saved after
 
   const [ann, bob] = [await arrives(here, "ann"), await arrives(here, "bob")];
 
-  const savedBy = async (name: string): Promise<Array<number>> => {
-    const reading = await here.journal.read("canvas", "history", 0);
-
-    return readEntries(reading.tag === "entries" ? reading.entries.map(({ entry }) => entry) : [])
-      .filter(({ author }) => author.id === name)
-      .map(({ editNumber }) => editNumber);
-  };
-
-  const passes = async (ms: number, isOver: () => Promise<boolean>): Promise<number> => {
-    let passed = 0;
-
-    while (passed < ms && !(await isOver())) {
-      here.clock.pass(100);
-      passed += 100;
-      await settle();
-    }
-
-    return passed;
-  };
-
-  await ann.change([create("card")]);
-  await becomes(() => savedBy("ann"), [1]);
-  await ann.change([set("card", "x", 1)]);
-  await ann.change([set("card", "y", 2)]);
+  await ann.client.change([create("card")]);
+  await becomes(() => savedBy(here, "ann"), [1]);
+  await ann.client.change([set("card", "x", 1)]);
+  await ann.client.change([set("card", "y", 2)]);
   await becomes(() => here.problems.length, 1);
-  await passes(5000, never);
-  expect(endsOf(ann), "soon after the trap").toEqual(["2 refused", "1 saved", "3 waiting"]);
-  await bob.change([set("card", "x", 3)]);
-  await becomes(() => savedBy("bob"), [1]);
-  await passes(54_900, never);
-  expect(await savedBy("ann"), "just before the minute is over").toEqual([1]);
+  await passes(here, 5000);
 
-  const later = await passes(20_000, async () => (await savedBy("ann")).length > 1);
+  return { here, ann, bob };
+}
 
-  expect(await savedBy("ann"), `${later} ms after the minute`).toEqual([1, 3]);
-  await passes(1000, never);
-  expect(endsOf(ann), "the person hears of each edit").toEqual(["2 refused", "1 saved", "3 saved"]);
+test("a page waits a minute after its trap, and then its next edit is saved without a new connection", async () => {
+  const { here, ann, bob } = await afterTrap();
+  const dials = ann.dials();
+
+  expect(endsOf(ann.client), "soon after the trap").toEqual(["2 refused", "1 saved", "3 waiting"]);
+  expect(ann.client.picture().isPaused, "the page waits by itself").toBe(true);
+  await bob.client.change([set("card", "x", 3)]);
+  await becomes(() => savedBy(here, "bob"), [1]);
+  await passes(here, 54_900);
+  expect(await savedBy(here, "ann"), "just before the minute is over").toEqual([1]);
+  await passes(here, 5000, async () => (await savedBy(here, "ann")).length > 1);
+  await passes(here, 1000);
+  expect(await savedBy(here, "ann"), "after the minute").toEqual([1, 3]);
+  expect(endsOf(ann.client), "each edit has its end").toEqual(["2 refused", "1 saved", "3 saved"]);
+  expect(ann.dials(), "connections").toBe(dials);
+  expect(here.problems, "the times that the room stopped").toHaveLength(1);
+});
+
+test("a page that forgot the minute in a reload does not get its edit saved sooner, and does not lose it", async () => {
+  const { here, ann } = await afterTrap();
+
+  await ann.client.close();
+
+  const again = await arrives(here, "ann", ann.device.kept);
+
+  expect(again.client.picture().isPaused, "the page does not wait by itself").toBe(false);
+  expect(endsOf(again.client), "after the reload").toEqual(["2 refused", "3 waiting"]);
+  await passes(here, 54_900);
+  expect(await savedBy(here, "ann"), "just before the minute is over").toEqual([1]);
+  expect(again.dials(), "it asked more than once").toBeGreaterThan(1);
+  await passes(here, 20_000, async () => (await savedBy(here, "ann")).length > 1);
+  await passes(here, 1000);
+  expect(await savedBy(here, "ann"), "after the minute").toEqual([1, 3]);
+  expect(endsOf(again.client), "each edit has its end").toEqual(["2 refused", "3 saved"]);
   expect(here.problems, "the times that the room stopped").toHaveLength(1);
 });

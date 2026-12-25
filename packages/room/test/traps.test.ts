@@ -9,6 +9,9 @@ const editOf = (index: number): Edit => ({
   clientId: `client ${index}`,
 });
 
+const groupOf = (index: number): Array<Edit> =>
+  Array.from({ length: 256 }, (_, at) => editOf(index * 256 + at));
+
 const minuteThatLasts = () => new Promise<void>(() => {});
 
 test("a canvas remembers only the newest 1,000 clients whose edit trapped", () => {
@@ -33,9 +36,6 @@ test("a canvas remembers only the newest 1,000 clients whose edit trapped", () =
 
 test("a canvas remembers only the newest 1,000 edits that trapped together", () => {
   const traps = newTraps(minuteThatLasts);
-
-  const groupOf = (index: number): Array<Edit> =>
-    Array.from({ length: 256 }, (_, at) => editOf(index * 256 + at));
 
   for (let index = 0; index < 6; index += 1) {
     blame(traps, groupOf(index));
