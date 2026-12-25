@@ -342,6 +342,9 @@ export async function sees<T>(look: () => T, wanted: T, what?: string): Promise<
   expect(look(), what).toEqual(wanted);
 }
 
+export const pauseOf = ({ picture }: Pick<Shown, "picture">): string =>
+  picture().isPaused ? "pauses" : "sends";
+
 export const listOf = ({ client }: { client: Pick<Shown, "picture"> }): Array<string> =>
   client.picture().list.map(({ key, state }) => `${key} ${state}`);
 
