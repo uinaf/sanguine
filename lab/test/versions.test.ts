@@ -5,7 +5,7 @@ import type { Page } from "playwright";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { patience } from "../../packages/client/src/budget.ts";
-import { type BoardTab, lookFor, movesIn, type Story, withBoard } from "./board.ts";
+import { type BoardTab, look, lookFor, movesIn, type Story, withBoard } from "./board.ts";
 import { cleanUp, type Lab } from "./lab.ts";
 import { fillDevice } from "./people.ts";
 
@@ -191,5 +191,60 @@ test(
       expect(await lookFor(() => weeksOfAnn(story.lab).join(), "card-01 on 20")).toBe(
         "card-01 on 20",
       );
+    }),
+);
+
+test(
+  "a page says that it cannot read what a closed tab left, and takes over the other closed tab",
+  { timeout: limitMs },
+  ({ task }) =>
+    withBoard(task.name, async ({ lab, opens }) => {
+      const cannot =
+        "A closed tab has changes that this page cannot read. They stay on this device";
+
+      const offline = "Not saved yet. No connection";
+      const ofLaterVersion = [255, 255];
+      const [one, two] = [await opens(), await opens()];
+
+      await one.clicks("Add 40 cards");
+      expect(await lookFor(one.status, "Saved")).toBe("Saved");
+      expect(await lookFor(async () => String(Object.keys(await two.weeks()).length), "40")).toBe(
+        "40",
+      );
+      await lab.kill();
+      await one.sets(1, 20);
+      await two.sets(2, 20);
+      expect(await lookFor(one.status, offline)).toBe(offline);
+      expect(await lookFor(two.status, offline)).toBe(offline);
+
+      const kept = await two.page.evaluate(swapKept, ofLaterVersion);
+
+      await one.page.close();
+      await two.page.close();
+      await lab.start();
+
+      const three = await opens();
+
+      expect(await lookFor(three.status, "Needs your answer")).toBe("Needs your answer");
+      await three.clicks("Try again");
+      expect(
+        await look(
+          () => weeksOfAnn(lab),
+          (moves) => moves.length > 0,
+        ),
+      ).toHaveLength(1);
+      expect(await lookFor(three.status, cannot)).toBe(cannot);
+      expect(await three.page.evaluate(swapKept, kept), "what the device has").toEqual(
+        ofLaterVersion,
+      );
+      expect(await lookFor(three.status, "Needs your answer")).toBe("Needs your answer");
+      await three.clicks("Try again");
+      expect(
+        await look(
+          () => weeksOfAnn(lab).toSorted(),
+          (moves) => moves.length > 1,
+        ),
+      ).toEqual([...["card-01 on 20", "card-02 on 20"]]);
+      expect(await lookFor(three.status, "Saved")).toBe("Saved");
     }),
 );

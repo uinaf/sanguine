@@ -33,6 +33,7 @@ const page = await openPage(tab, () => draw());
 - **Close the page when a person leaves the canvas.** `page.close()` waits until the device has every change, and then gives the record back. If the same page opens the canvas again, it waits for that and goes on with the same unsent work. A part that opens a canvas that is still open gets an error.
 - **An error with the name `DeviceUnavailable`** says that this browser keeps nothing for the page, for example in a private window.
 - **An error with the name `KeptUnreadable`** comes from `openPage` and `openOn`. The device has work of this page that this version cannot read, and it stays there as it is.
+- **Work of a closed tab that this version cannot read** stays on the device too, and the page goes on. `picture().isClosedTabUnreadable` is true then, and with `openOn` it is `saveState().hasUnreadable`. Tell the person.
 
 ## Saving a change
 

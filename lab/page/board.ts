@@ -7,7 +7,7 @@ import { instance, parse } from "valibot";
 import { type Card, cardsIn, firstWeek, lastWeek, newCards, setWeek, weeksIn } from "../cards.ts";
 import { pauseIn } from "./pause.ts";
 import { openDrawn, type Opened } from "./silence.ts";
-import { canReload, sayProblem, versionIn } from "./versions.ts";
+import { canReload, sayProblem, versionIn, unreadable } from "./versions.ts";
 
 const find = (id: string): HTMLElement =>
   parse(instance(HTMLElement), document.querySelector(`#${id}`));
@@ -73,6 +73,10 @@ function describe(picture: PagePicture, wasLive: boolean): string {
 
   if (hasMore) {
     return "Checking the work of a closed tab";
+  }
+
+  if (picture.isClosedTabUnreadable) {
+    return unreadable;
   }
 
   if (!wasLive) {
