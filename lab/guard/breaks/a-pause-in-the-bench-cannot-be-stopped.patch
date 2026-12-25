@@ -1,0 +1,20 @@
+Break: A sleep of 0 ms in the bench goes on when its caller stops it
+Promise: work-is-counted
+Rule: #27
+Test: lab/bench/test/timers.test.ts > a sleep of 0 ms can be stopped before it starts and before it ends
+Expected: assertion 1, X
+Got: Y
+
+--- a/lab/bench/timers.ts
++++ b/lab/bench/timers.ts
+@@ -89,7 +89,9 @@
+ 
+   const sleep = <Value>(ms = 1, value?: Value, { signal }: { signal?: AbortSignal } = {}) =>
+     new Promise<Value | undefined>((resolve, reject) => {
+-      signal?.throwIfAborted();
++      if (ms !== 0) {
++        signal?.throwIfAborted();
++      }
+ 
+       const abort = () => {
+         stop();

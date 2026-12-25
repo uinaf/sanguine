@@ -1,0 +1,23 @@
+Break: A sleep of 0 ms in the bench ends before anything else gets a turn
+Promise: work-is-counted
+Rule: #27
+Test: lab/bench/test/timers.test.ts > a sleep of 0 ms is one turn of the event loop, and takes no simulated time
+Expected: assertion 1, X
+Got: Y
+
+--- a/lab/bench/timers.ts
++++ b/lab/bench/timers.ts
+@@ -51,11 +51,9 @@
+ };
+ 
+ const nextTurn = (run: () => void): (() => void) => {
+-  const turn = setImmediate(run);
++  queueMicrotask(run);
+ 
+-  return () => {
+-    clearImmediate(turn);
+-  };
++  return () => {};
+ };
+ 
+ const missing = (): never => {

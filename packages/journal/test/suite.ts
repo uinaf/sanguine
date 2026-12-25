@@ -1017,7 +1017,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     adapter.damage,
     async (damage) => {
       const { store, journal, batch } = await opened();
-      const { loses } = damage(store);
+      const { loses, gets } = damage(store);
 
       const readsAfter = async (...places: ReadonlyArray<number>) =>
         (await Promise.all(places.map((after) => whatItReads(journal, batch, after)))).join(" | ");
@@ -1034,6 +1034,11 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       expect(await readsAfter(3, 4), "an earlier end").toBe("an error | an error");
       await loses(batch, 4);
       expect(await readsAfter(0, 4), "no entry at all").toBe("an error | an error");
+      await gets(batch, 5, bytes(5));
+      expect(await readsAfter(0, 4), "only the last entry").toBe("starts at 5 | 5: 5");
+      await loses(batch, 5);
+      await gets(batch, 9, bytes(9));
+      expect(await readsAfter(0), "only an entry beyond the head").toBe("an error");
     },
   );
 

@@ -1,4 +1,4 @@
-Break: An owner reads on after a newer claim
+Break: An owner reads and finds edits after a newer claim
 Promise: no-claim-no-sending
 Rule: J10
 Test: packages/journal/test/sqlite.test.ts > an owner with another fence reads and finds nothing, and the history counts first

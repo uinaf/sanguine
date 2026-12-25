@@ -173,6 +173,34 @@ test("a server that loses its claim while it opens a room steps down, and the ne
   expect(again.heard).toEqual(["welcome ann as A at 2", "entry 2 is S2"]);
 });
 
+test("a server that loses its claim between two parts of a log steps down", async () => {
+  const here = openWorld();
+  const asked: Array<number> = [];
+
+  await store(here, moves(5));
+  here.reads(async (from, after, really) => {
+    asked.push(after);
+
+    if (after === 2) {
+      await here.journal.claim("canvas");
+    }
+
+    const reading = await really(from, after);
+
+    return reading.tag === "entries"
+      ? { ...reading, entries: reading.entries.slice(0, 2) }
+      : reading;
+  });
+
+  const ann = arrives(here, 0);
+
+  await reacts(ann);
+  expect(ann.heard).toEqual([]);
+  expect(ann.connection()).toBe("closed");
+  expect(asked).toEqual([0, 2]);
+  expect(here.problems, "a lost claim is no fault").toEqual([]);
+});
+
 const idOf = (index: number): string => `card ${index}`.padEnd(36, "-");
 
 const moving = (index: number) =>

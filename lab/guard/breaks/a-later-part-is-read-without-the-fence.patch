@@ -1,0 +1,18 @@
+Break: A room reads only the first part of a log with its fence
+Promise: same-canvas
+Rule: J10
+Test: packages/room/test/opening.test.ts > a server that loses its claim between two parts of a log steps down
+Expected: assertion 1, X
+Got: Y
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -84,7 +84,7 @@
+   const { signal } = new AbortController();
+ 
+   for (;;) {
+-    const reading = await journal.read({ canvas, log: "", history, fence }, log.length);
++    const reading = await journal.read({ canvas, log: "", history, ...(log.length === 0 ? { fence } : {}) }, log.length);
+ 
+     if (reading.tag === "other_fence") {
+       return undefined;

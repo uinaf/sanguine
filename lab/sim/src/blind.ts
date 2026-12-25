@@ -425,12 +425,14 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["a-room-opens-with-the-first-part", "a-part-of-a-log-names-its-own-end"],
       ...["a-long-log-stops-the-other-canvases", "a-long-log-comes-in-one-piece"],
+      "a-full-part-takes-one-more-entry",
     ],
     ["not seen", "no input", "no story has a log that is longer than one part"],
   ),
   ...all(
     [
       ...["a-room-reads-without-its-fence", "a-claim-lost-while-opening-is-a-fault"],
+      "a-later-part-is-read-without-the-fence",
       ...["an-old-owner-reads-on", "a-read-sees-two-moments"],
     ],
     ["not seen", "no input", "no story has a claim between the claim and the read of another room"],
@@ -440,7 +442,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no story goes back to an older copy, or restores a canvas"],
   ),
   ...all(
-    ["a-hole-looks-like-a-later-beginning", "an-entry-beyond-the-head-is-read"],
+    [
+      ...["a-hole-looks-like-a-later-beginning", "an-entry-beyond-the-head-is-read"],
+      ...["an-entry-beyond-the-head-begins-a-log", "a-log-with-only-its-last-entry-is-broken"],
+    ],
     ["not seen", "no input", "no story damages the file"],
   ),
   "a-file-from-an-older-version-is-changed": [

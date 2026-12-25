@@ -1,4 +1,4 @@
-Break: A read checks the fence before the history
+Break: A read and a question about edits check the fence before the history
 Promise: every-edit-ends
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > an owner with another fence reads and finds nothing, and the history counts first

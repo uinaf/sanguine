@@ -219,23 +219,37 @@ test("a read is answered from one moment, also when the canvas is restored", asy
 
 test("a part of a log ends at 1 MiB", async () => {
   const { journal, batch } = await opened();
-  const entries = Array.from({ length: 10 }, () => new Uint8Array(256 * 1024));
+  const small = Array.from({ length: 10 }, () => new Uint8Array(256 * 1024));
 
-  await journal.commit({ ...batch, entries });
+  await journal.commit({ ...batch, entries: [...small, new Uint8Array(1024 * 1024), bytes(12)] });
 
-  const reading = await journal.read(batch, 0);
+  const lengthAfter = async (after: number) => {
+    const reading = await journal.read(batch, after);
 
-  expect(reading.tag === "entries" ? [reading.head, reading.entries.length] : reading).toEqual([
-    10, 4,
-  ]);
+    return reading.tag === "entries" ? [reading.head, reading.entries.length] : reading;
+  };
+
+  expect(await lengthAfter(0)).toEqual([12, 4]);
+  expect(await lengthAfter(10), "the first entry fills the part").toEqual([12, 1]);
 });
 
 test("a file with one log for each canvas is refused, and stays as it was", async () => {
   const database = newFile()();
 
   database.exec(`
-    CREATE TABLE canvas (id TEXT PRIMARY KEY, history TEXT NOT NULL, head INTEGER NOT NULL) STRICT;
-    CREATE TABLE entry (canvas TEXT NOT NULL, position INTEGER NOT NULL, entry BLOB NOT NULL) STRICT;
+    CREATE TABLE canvas (
+      id TEXT PRIMARY KEY, history TEXT NOT NULL, fence INTEGER NOT NULL, head INTEGER NOT NULL,
+      batch TEXT
+    ) STRICT;
+    CREATE TABLE entry (
+      canvas TEXT NOT NULL REFERENCES canvas (id), position INTEGER NOT NULL, entry BLOB NOT NULL,
+      PRIMARY KEY (canvas, position)
+    ) STRICT;
+    CREATE TABLE edit (
+      canvas TEXT NOT NULL REFERENCES canvas (id), made_at INTEGER NOT NULL, random BLOB NOT NULL,
+      position INTEGER NOT NULL, digest BLOB NOT NULL,
+      PRIMARY KEY (canvas, made_at, random)
+    ) STRICT, WITHOUT ROWID;
   `);
 
   const tables = () => database.prepare("SELECT name, sql FROM sqlite_master ORDER BY name").all();
