@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -16,6 +16,7 @@
+@@ -15,6 +15,7 @@ import {
    type Edit,
    type Hello,
    ReconnectReason,
@@ -15,7 +15,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
    type Sender,
    type ServerMessageKind,
  } from "@sanguine.build/proto/v1";
-@@ -220,6 +221,7 @@
+@@ -232,6 +233,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
    let state: RoomState = "serving";
    let isDeciding = false;
@@ -23,7 +23,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
  
    const report = (error: Error) => {
      host.report({ canvas, error });
-@@ -477,6 +479,8 @@
+@@ -529,6 +531,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        return nothing;
      }
  
@@ -32,16 +32,16 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
      const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
  
      return decided(releasedFrom(dropped), group);
-@@ -641,7 +645,11 @@
-       const { clientId } = kind.value;
+@@ -709,7 +713,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        const proposal = { sender: connection.peer.sender, oldestOpenEdit, edit: kind.value };
  
+       const name = nameOf(kind.value);
 -      const outcome = answerFromLog(traps, kind.value, log);
 +      const outcome =
 +        answerFromLog(traps, kind.value, log) ??
 +        (hasFailed
 +          ? ({ case: "refused", value: { reason: RefusalReason.tooLarge } } as const)
 +          : undefined);
- 
-       drags.passedBy(kind.value);
+       const same = waitingByName.get(name);
+       const isRefused = refusals.has(name) || refusalsInQuestion.has(name);
  

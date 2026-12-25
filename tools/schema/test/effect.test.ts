@@ -68,6 +68,20 @@ test("the Effect Schemas use only stable exports of Effect", async () => {
   assert.deepEqual(await unstable(uses), []);
 });
 
+test("the SDK for Effect uses only stable exports of Effect, and no other entry", async () => {
+  const uses: Array<readonly [string, string]> = [];
+
+  for await (const path of glob("packages/effect/src/**/*.ts", { cwd: root })) {
+    const source = await readFile(join(root, path), "utf8");
+
+    assert.doesNotMatch(source, /"(?:effect\/|@effect\/)/u);
+    uses.push(...(await usesOf(path)));
+  }
+
+  assert.ok(new Set(uses.map((use) => use.join("."))).size > 12);
+  assert.deepEqual(await unstable(uses), []);
+});
+
 test("an export that is not stable or not there is found", async () => {
   assert.deepEqual(
     await unstable([
@@ -104,10 +118,7 @@ test("only the packages for Effect bring Effect along", async () => {
     }
   }
 
-  assert.deepEqual(
-    found.filter((path) => path !== "packages/effect/package.json"),
-    ["proto/effect/package.json"],
-  );
+  assert.deepEqual(found.toSorted(), ["packages/effect/package.json", "proto/effect/package.json"]);
 });
 
 const value = '{"kind":{"case":"flag","value":true}}';

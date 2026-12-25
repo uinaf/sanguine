@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, A1 refused objectMissing
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -108,8 +108,13 @@
+@@ -166,8 +166,13 @@ async function readLog(
  
  /** Claims first and reads second (O1). */
  export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {

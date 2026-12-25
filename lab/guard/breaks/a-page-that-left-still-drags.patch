@@ -5,17 +5,16 @@ Test: packages/room/test/readers.test.ts > the drags of a page that leaves end
 Expected: assertion 3, [1]: "A ends its drag of card",
 Got: "A drags card to 2", "A drags other to 7",
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -158,10 +158,6 @@
-   };
- 
+@@ -248,10 +248,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
    function drop(connection: Connection): void {
+     const { peer } = connection;
+ 
 -    if (connection.state === "live") {
 -      drags.leaves(connection.client);
 -    }
 -
      connection.state = "offline";
+     connection.peer = nobody;
      connections.delete(connection);
-     connection.peer.close();

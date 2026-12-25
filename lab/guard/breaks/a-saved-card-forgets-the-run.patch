@@ -2,7 +2,7 @@ Break: A saved object keeps only the id of each writer
 Promise: same-canvas
 Rule: E13, SPEC 2
 Test: packages/core/test/writers.test.ts > an author is another one when the id, the run or the person differs
-Expected: assertion 1, objects[0]: "a = 0 by 1, b = 1 by 2, c = 2 by 3, d = 3 by 4, e = 4 by 5", ], "writers": [ "bot", "bot 7/ann", "bot 8/ann", "bot 7/ben", "cat 7/ann",
+Expected: assertion 1, objects[0]: "a = 0 by 1, b = 1 by 2, c = 2 by 3, d = 3 by 4, e = 4 by 5", ], "writers": [ "bot", "bot 2/ann", "bot 3/ann", "bot 4/ben", "cat 5/ann",
 Got: "a = 0 by 1, b = 1 by 1, c = 2 by 1, d = 3 by 1, e = 4 by 2", ], "writers": [ "bot", "cat",
 
 --- a/blood/core/pack.blood

@@ -10,7 +10,7 @@ index ff92755..9589757 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
 @@ -299,7 +299,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
-     status.textContent = withConnection(text, picture, wasLive);
+     status.textContent = withConnection(text, picture, !wasLive && !isSilent());
      restart.hidden = !picture.isStuck;
      question.hidden = asked === undefined;
 -    questionText.textContent = asked === undefined ? "" : ask(asked, place);

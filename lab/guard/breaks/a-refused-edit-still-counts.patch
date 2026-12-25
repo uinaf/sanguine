@@ -7,12 +7,14 @@ Got: welcome cy as C at 1, entry 1 is O1, reconnect
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -289,8 +289,6 @@
+@@ -712,10 +712,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
-   function answer(connection: Connection, edit: Edit, outcome: AnswerOutcome): void {
-     const value = { clientId: edit.clientId, editNumber: edit.number, outcome };
+       drags.passedBy(kind.value);
+ 
+-      if (outcome !== undefined) {
+-        letGo(traps, kind.value);
+-      }
 -
--    letGo(traps, edit);
- 
-     if (connection.state !== "live") {
-       return;
+       if (outcome?.case === "saved") {
+         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+       } else if (same !== undefined) {

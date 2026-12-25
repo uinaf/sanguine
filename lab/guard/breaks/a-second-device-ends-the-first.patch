@@ -7,12 +7,12 @@ Got: never live again: Ann is offline
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -371,7 +371,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -498,7 +498,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      }
  
      for (const older of connections) {
 -      if (older !== connection && older.client === client) {
-+      if (older !== connection && older.peer.author.id === connection.peer.author.id) {
++      if (older !== connection && older.peer.sender.id === connection.peer.sender.id) {
          drop(older);
        }
      }
