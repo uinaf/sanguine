@@ -353,7 +353,7 @@ export async function openWorld(takesSnapshots: boolean, how: How): Promise<Watc
 
     areAway = false;
     await tabs.comeBack();
-    await settle();
+    await finish([]);
   }
 
   async function endAll(all: ReadonlyArray<NewEdit>, names: ReadonlyArray<string>): Promise<void> {
@@ -361,7 +361,7 @@ export async function openWorld(takesSnapshots: boolean, how: How): Promise<Watc
       await ends(edit, names[index] ?? "");
     }
 
-    await settle();
+    await finish(all);
   }
 
   const world: World = {
@@ -405,30 +405,12 @@ export async function openWorld(takesSnapshots: boolean, how: How): Promise<Watc
         names.push(await send(edit));
       }
 
-<<<<<<< HEAD
       await server.start();
       await server.hold();
       await comeBack();
       await server.holds(all.length);
       await server.release();
       await endAll(all, names);
-=======
-      await finish(all);
-    },
-    comeBack: async () => {
-      const back = tabs.all.filter(({ client }) => client.picture().connection !== "offline");
-
-      if (back.length > 0) {
-        early ??= {
-          expected: "every tab is offline until the step in which it comes back",
-          got: `${back.length} of ${tabs.all.length} tabs came back before it`,
-        };
-      }
-
-      areAway = false;
-      await tabs.comeBack();
-      await finish([]);
->>>>>>> origin/main
     },
     comeBack,
     pass: async (ms) => {
