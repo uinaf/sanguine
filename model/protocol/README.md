@@ -41,10 +41,10 @@ Two designs are here that the rules do not use, because they show the reason: a 
 - **Larger cases.** It is a search of small ones and no proof. The journal takes a batch only from the newest owner, on the head that it was decided on, so more servers or edits add more refused batches. That is an argument, and the model does not check it.
 - **Parts of these rules.** A group has one edit, or two of different people. There is one card, so a hold on its parents, its children or a part of a text (H7) is missing. Ann lets go of one hold at a time. Passes, an agent with its person, and a stopped run that starts again (S6 to S8) are missing too. So are the digest of an edit (E3), a device that was set back to an older copy (E4), and signed positions and the read-only canvas (E9).
 - **Parts of O2 to O6 and H5, and no case fails when they break:**
-  - A server whose claim ran out can still send the edit of an agent. The model notices only what such a server tells about a removal (O3).
-  - Clients that stay connected and see "not saved", and live drags (O3).
-  - A renewal of the claim while an edit is open (O2). The model has the step, but only the number of states depends on it.
-  - A `commit` that extends the claim, and the 5 seconds themselves (O2). A claim is some ticks long.
+  - Clients that stay connected and see "not saved" (O3). That is for the simulator and [#38](https://github.com/uinaf/sanguine/issues/38).
+  - Live drags (O3). The model has only what is stored: an edit of an agent, and what comes after a removal.
+  - What extends a claim (O2): a `commit`, and a timer while an edit is open. The model has both. Without one of them a server is quiet more often, and no promise here is about that.
+  - The 5 seconds of a claim (O2). Here it is some ticks long.
   - The 1.5 seconds of a standby (O4).
   - All of Cloudflare: the object as the claim and its checks (O6), and the wait after each start (H5).
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.

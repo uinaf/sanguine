@@ -203,6 +203,16 @@ export const leaseStories: SavedStories = {
       "A sends to Vic",
     ],
   },
+  "an old server sends an agent's edit": {
+    promise: "a server without a claim sends an agent's edit to a person",
+    story: [
+      "A sends an agent's edit",
+      "the journal gets the open edit",
+      "a tick",
+      "a tick",
+      "A sends the agent's edit to Vic",
+    ],
+  },
   "a removal returns at once": {
     promise: "a removed person gets something after the removal returned",
     story: [
