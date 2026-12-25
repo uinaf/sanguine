@@ -453,7 +453,7 @@ test("a database with tables of another version is refused, and stays as it was"
 
   for (const [change, version] of [
     ["UPDATE sanguine.journal SET version = 0; DROP TABLE sanguine.edit", "0"],
-    ["UPDATE sanguine.journal SET version = 6", "6"],
+    ["UPDATE sanguine.journal SET version = 5", "5"],
     ["DELETE FROM sanguine.journal", "none"],
     ["DROP TABLE sanguine.journal", "none"],
   ] as const) {
@@ -462,7 +462,7 @@ test("a database with tables of another version is refused, and stays as it was"
     const before = await whatIsThere();
 
     expect(await start()).toBe(
-      `the tables of the journal in this database have the version ${version}, and this server needs 5. Nothing was changed`,
+      `the tables of the journal in this database have the version ${version}, and this server needs 6. Nothing was changed`,
     );
     expect(await whatIsThere(), change).toEqual(before);
   }
@@ -488,7 +488,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("5: 5a833bbe1e3168ba");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("6: ed7bd72e52707f8d");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {

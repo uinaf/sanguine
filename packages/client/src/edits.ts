@@ -124,8 +124,7 @@ const requestIn = ({ work }: Item): UnsavedWork | undefined =>
     : undefined;
 
 const isSameWork = (one: UnsavedWork, other: UnsavedWork): boolean =>
-  one === other ||
-  (one.kind !== "changes" && one.kind === other.kind && one.run === other.run);
+  one === other || (one.kind !== "changes" && one.kind === other.kind && one.run === other.run);
 
 const newId = (): string =>
   [...crypto.getRandomValues(new Uint8Array(16))]
