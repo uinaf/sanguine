@@ -264,7 +264,7 @@ export interface PeerDragJson {
 }
 
 export interface ReconnectJson {
-  /** 1 steppedDown, 2 tooSlow. */
+  /** 1 steppedDown, 2 tooSlow, 3 pageTooOld, 4 serverTooOld. */
   readonly reason: number;
   readonly unknown?: string;
 }

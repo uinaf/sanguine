@@ -224,7 +224,7 @@ type Answer =
 - S3. After a recent takeover, removal waits one claim lifetime plus the clock margin before it returns.
 - S4. No canvas content is sent to a removed person after the removal is stored. An old server can still send until S3 has passed. Their connection closes after S5.
 - S5. Before that, the person hears the truth about their open edits. Some may have been saved.
-- S6. Every operation is checked against the current permission and the pass's end time, not only the connection. A pass has a version.
+- S6. Every operation is checked against the current permission and the pass's end time, not only the connection. A pass has a version: the position of the canvas when it was signed.
 - S7. An agent is checked together with its person.
 - S8. A stopped run id never starts again. After a restore, no older run goes on at all (E11).
 - S9. **A removal closes the door first.** From then on the server decides and sends nothing more from this person. If it has decided something and not sent it yet, it drops that decision. The server keeps their open work, also that of a dropped decision, and they hear no answer yet. Then it waits for the final answer to each batch with their work that it has already sent, in every log. Only then does it decide the removal. If an answer does not come within one claim lifetime, the server steps down, and the caller sends the removal again with the same id (S2). The same counts for a Stop, but only for the work of that run, in every log. The person and their other runs go on.

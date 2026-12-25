@@ -169,7 +169,7 @@ async function readLog(
       log.push(entry);
     }
 
-    const problem = explainFormat(log);
+    const problem = explainFormat(log.slice(log.length - reading.entries.length));
 
     if (problem !== null) {
       throw new Broken(problem);
@@ -695,6 +695,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         report(new Broken("a client could not join", { cause: error }));
         drop(connection);
       });
+    } else if (kind.case === "hello" && connection.state === "hello") {
+      const isOlder = kind.value.protocol < protocol;
+      const reason = isOlder ? ReconnectReason.pageTooOld : ReconnectReason.serverTooOld;
+
+      send(connection, { case: "reconnect", value: { reason } });
+      drop(connection);
     } else if (kind.case === "drag" && connection.state === "live") {
       const [author, clientId] = [connection.peer.author, connection.client];
 
