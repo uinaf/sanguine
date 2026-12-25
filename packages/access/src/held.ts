@@ -1,6 +1,7 @@
 import { renewal } from "./limits.ts";
 import { may, type Operation } from "./may.ts";
-import { type NoPass, type Pass, readPass, type Secrets } from "./pass.ts";
+import { type NoPass, type Pass, readPass } from "./pass.ts";
+import type { Secrets } from "./token.ts";
 
 export type Clock = {
   /** Milliseconds since 1970 in UTC. It may jump. */

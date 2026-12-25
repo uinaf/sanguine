@@ -7,7 +7,7 @@ Got: "edit", "admin",
 
 --- a/packages/access/src/pass.ts
 +++ b/packages/access/src/pass.ts
-@@ -322,6 +322,6 @@ export async function signAgentPass(options: AgentPassOptions): Promise<string>
+@@ -220,6 +220,6 @@ export async function signAgentPass(options: AgentPassOptions): Promise<string>
    return sign(secrets, {
      ...{ canvas, history, position, sub: person.id, name: person.name, iat, exp },
      act: { sub: agent.id, name: agent.name },
