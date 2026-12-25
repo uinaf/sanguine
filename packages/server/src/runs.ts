@@ -115,7 +115,7 @@ function describe(name: string, how: string, { saved, others, open, run }: Tally
   const count = [...all.values()].reduce((sum, each) => sum + each, 0);
 
   return [
-    `${name} ${how}. ${saved} ${saved === 1 ? "edit" : "edits"} saved${count === 0 ? "." : `, ${count} not:`}`,
+    `${name} ${how.replace(/\.$/u, "")}. ${saved} ${saved === 1 ? "edit" : "edits"} saved${count === 0 ? "." : `, ${count} not:`}`,
     ...[...all].map(([said, times]) => (times === 1 ? said : `${said} (${times} times)`)),
     ...(run === "started" ? ["The canvas does not say that this run has ended."] : []),
   ].join("\n");
