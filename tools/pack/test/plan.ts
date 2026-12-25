@@ -10,6 +10,7 @@ import {
   mustSave,
   openCanvas,
 } from "@sanguine.build/effect";
+import { LocalServer, type ServerProblem } from "@sanguine.build/effect/server";
 import { Effect, Schema, type Scope, Stream } from "effect";
 import manifest from "effect/package.json" with { type: "json" };
 
@@ -44,6 +45,11 @@ export const planner = defineAgent(Plan, {
       plan.edit(Task.update(task, { week: task.week + 1 })),
     );
   }),
+});
+
+export const server: Effect.Effect<never, ServerProblem> = LocalServer.launch({
+  canvases: [Plan],
+  agents: [planner],
 });
 
 const { _tag, message } = await Effect.runPromise(

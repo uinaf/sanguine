@@ -1,6 +1,7 @@
 import { decodeEdit, type Edit, encodeEdit } from "@sanguine.build/proto/v1";
 import {
   array,
+  fallback,
   type InferOutput,
   instance,
   is,
@@ -132,17 +133,44 @@ async function hold(name: string, how: LockOptions): Promise<Free | undefined> {
   };
 }
 
-const deviceOf = (store: IDBDatabase, name: string): Device => ({
-  load: async () => {
-    const record = safeParse(optional(Stored), await answerOf(reading(store).get(name)));
+const Owner = fallback(object({ person: string() }), { person: "" });
 
-    if (!record.success) {
-      throw new KeptUnreadable("a kept record cannot be read", {
-        cause: new ValiError(record.issues),
-      });
+type Left = { readonly kept: Kept | undefined; readonly person: string; readonly problem?: Error };
+
+async function readLeft(store: IDBDatabase, name: string): Promise<Left> {
+  const stored: unknown = await answerOf(reading(store).get(name));
+  const { person } = parse(Owner, stored);
+  const record = safeParse(optional(Stored), stored);
+
+  if (!record.success) {
+    const cause = new ValiError(record.issues);
+
+    return {
+      ...{ kept: undefined, person },
+      problem: new KeptUnreadable("a kept record cannot be read", { cause }),
+    };
+  }
+
+  try {
+    return { kept: record.output && read(record.output), person };
+  } catch (error) {
+    if (!Error.isError(error)) {
+      throw error;
     }
 
-    return record.output && read(record.output);
+    return { kept: undefined, person, problem: error };
+  }
+}
+
+const deviceOf = (store: IDBDatabase, name: string): Device => ({
+  load: async () => {
+    const { kept, problem } = await readLeft(store, name);
+
+    if (problem !== undefined) {
+      throw problem;
+    }
+
+    return kept;
   },
   keep: (kept, closed) =>
     new Promise((resolve, reject) => {
@@ -233,6 +261,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     const held = [own.free];
     const writes = new Set<Promise<void>>();
     const withoutPerson = new Set<string>();
+    let unreadableOf: ReadonlySet<string> = new Set();
 
     wereOpen.add(id);
 
@@ -296,22 +325,29 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
           const taken = new Set(locks.map(({ name }) => name));
 
           const closed = (await namesIn(store)).filter((name) => !taken.has(lockOf(name)));
+          const unreadable = new Set<string>();
           let areOurs = false;
 
           for (const name of closed) {
-            const kept = await deviceOf(store, name).load();
+            const left = await readLeft(store, name);
+            const isWork = left.kept !== undefined && hasWork(left.kept);
 
-            if (kept !== undefined && hasWork(kept)) {
-              areOurs ||= person === undefined || kept.person === person;
+            areOurs ||= isWork && (person === undefined || left.person === person);
 
-              if (kept.person === "") {
-                reportUnknown(name);
-              }
+            if (left.problem !== undefined) {
+              unreadable.add(left.person);
+            }
+
+            if (left.person === "" && (isWork || left.problem !== undefined)) {
+              reportUnknown(name);
             }
           }
 
+          unreadableOf = unreadable;
+
           return areOurs;
         },
+        areUnreadable: (person) => unreadableOf.has(person),
         take: async (person) => {
           for (const name of await namesIn(store)) {
             const free = await hold(name, { ifAvailable: true });
@@ -320,15 +356,17 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
               continue;
             }
 
-            const device = deviceOf(store, name);
-            const kept = await device.load();
+            const { kept } = await readLeft(store, name).catch(async (error: unknown) => {
+              await free();
+              throw error;
+            });
 
             if (kept === undefined || (kept.person !== person && hasWork(kept))) {
               await free();
             } else {
               held.push(free);
 
-              return { name, device: guarded(device) };
+              return { name, device: guarded(deviceOf(store, name)) };
             }
           }
 

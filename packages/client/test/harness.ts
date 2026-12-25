@@ -66,7 +66,9 @@ export type Store = {
   /** Hears when a page gives its records back. */
   frees?: () => void;
   /** Each step of a device begins only when this ends. */
-  before?: (name: string, step: "load" | "keep" | "take") => Promise<void>;
+  before?: (name: string, step: "load" | "keep" | "take" | "look") => Promise<void>;
+  /** Who has work in a closed tab that this version cannot read. */
+  unreadableOf?: ReadonlySet<string>;
 };
 
 export function newDevice(
@@ -138,9 +140,16 @@ const closedIn = ({ records, locks }: Store, person?: string): Array<string> =>
 
 export function closedTabsOf(store: Store): ClosedTabs {
   const taken: Array<string> = [];
+  let unreadableOf = new Set<string>();
 
   return {
-    areWaiting: async (person) => closedIn(store, person).length > 0,
+    areWaiting: async (person) => {
+      await store.before?.("", "look");
+      unreadableOf = new Set(store.unreadableOf);
+
+      return closedIn(store, person).length > 0;
+    },
+    areUnreadable: (person) => unreadableOf.has(person),
     take: async (person) => {
       const [name] = closedIn(store, person);
 
@@ -368,6 +377,26 @@ export function edit({ picture }: Shown, number: number) {
 
   return isFromBefore ? { ...how, isFromBefore } : how;
 }
+
+/** Who a tab says that it is, on this line. */
+export const clientOn = ({ said }: Line): string | undefined =>
+  said[0]?.kind.case === "hello" ? said[0].kind.value.clientId : undefined;
+
+/** The newest line on which this client said hello. */
+export const lineOf = (
+  { lines }: { lines: ReadonlyArray<Line> },
+  clientId: string,
+  after = 0,
+): Promise<Line> =>
+  vi.waitFor(() => {
+    const line = lines.slice(after).findLast((each) => clientOn(each) === clientId);
+
+    if (line === undefined) {
+      throw new Error(`${clientId} did not say hello`);
+    }
+
+    return line;
+  });
 
 /** The edits of the list that nothing more happens to without the person. */
 export const unseen = ({ picture }: Shown): Array<Item> =>

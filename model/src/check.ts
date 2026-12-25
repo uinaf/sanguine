@@ -72,20 +72,20 @@ export const sourcesOf = ({ seed, sequences, fixed }: Plan): ReadonlyArray<Sourc
   ];
 };
 
-export const check = (open: OpenCore, plan: Plan): Result =>
+export const check = async (open: OpenCore, plan: Plan): Promise<Result> =>
   checkSources(open, sourcesOf(plan), plan.steps);
 
-export const checkSources = (
+export const checkSources = async (
   open: OpenCore,
   sources: ReadonlyArray<Source>,
   steps: number,
-): Result => {
+): Promise<Result> => {
   const coverage = new Coverage();
   const passed = { seeds: 0, fixed: 0 };
 
   for (const source of sources) {
     coverage.startSequence();
-    const found = checkOne(open, source, steps, coverage);
+    const found = await checkOne(open, source, steps, coverage);
 
     if (found) {
       return { coverage, passed, found };
@@ -111,37 +111,44 @@ const opsOf = (source: Source, steps: number): ReadonlyArray<Op> => {
   return ops;
 };
 
-const checkOne = (
+const checkOne = async (
   open: OpenCore,
   source: Source,
   steps: number,
   coverage: Coverage,
-): Found | null => {
+): Promise<Found | null> => {
   try {
     const ops = opsOf(source, steps);
 
     return (
-      find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
-      find("invariants", source, ops, (some) => checkInvariants(open, some))
+      (await find(
+        "model",
+        source,
+        ops,
+        (some) => compare(open, some),
+        await compare(open, ops, coverage),
+      )) ?? (await find("invariants", source, ops, (some) => checkInvariants(open, some)))
     );
   } catch (error) {
     throw new CheckerBroken(source, error);
   }
 };
 
-const find = (
+const find = async (
   by: Found["by"],
   source: Source,
   ops: ReadonlyArray<Op>,
-  again: (ops: ReadonlyArray<Op>) => Failure | null,
-  first: Failure | null = again(ops),
-): Found | null => {
+  again: (ops: ReadonlyArray<Op>) => Promise<Failure | null>,
+  whole?: Failure | null,
+): Promise<Found | null> => {
+  const first = whole === undefined ? await again(ops) : whole;
+
   if (!first) {
     return null;
   }
 
-  const same = shrink(ops, first, again, { signature: exactSignatureOf });
-  const other = shrink(same.ops, same.failure, again);
+  const same = await shrink(ops, first, again, { signature: exactSignatureOf });
+  const other = await shrink(same.ops, same.failure, again);
   const isSame = exactSignatureOf(other.failure) === exactSignatureOf(first);
 
   return { by, source, first, ...same, shorter: isSame ? null : other };

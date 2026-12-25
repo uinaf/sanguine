@@ -25,13 +25,14 @@ function draw(): void {
     return;
   }
 
-  const { connection, list } = page.picture();
+  const { connection, list, isClosedTabUnreadable } = page.picture();
 
   const states = [...new Set(list.map(({ state }) => state))].toSorted();
 
   status.textContent = [
     connection,
     ...states.map((name) => `${list.filter(({ state }) => state === name).length} ${name}`),
+    ...(isClosedTabUnreadable ? ["a closed tab cannot be read"] : []),
   ].join(", ");
 }
 

@@ -12,7 +12,7 @@ import {
   usualTime,
 } from "./messages.ts";
 import type { Author, Proposal, SettledNumber } from "./messages.ts";
-import { chunks, entriesOf, Run } from "./run.ts";
+import { chunks, entriesOf, loadsFromElsewhere, Run } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { findDifference, same } from "./values.ts";
 import type { Part } from "./values.ts";
@@ -59,18 +59,21 @@ interface Played {
 }
 
 /** Checks a core against itself. The model has no part in it. */
-export const checkInvariants = (open: OpenCore, ops: ReadonlyArray<Op>): Failure | null => {
+export const checkInvariants = async (
+  open: OpenCore,
+  ops: ReadonlyArray<Op>,
+): Promise<Failure | null> => {
   try {
-    const record = play(open, ops);
+    const record = await play(open, ops);
 
     return (
       record.failure ??
       checkSteps(record.steps) ??
       checkLog(record) ??
-      checkReload(open, record) ??
+      (await checkReload(open, record)) ??
       record.wrongEntries ??
-      checkAgain(open, record.steps) ??
-      checkRuns(open, record)
+      (await checkAgain(open, record.steps)) ??
+      (await checkRuns(open, record))
     );
   } catch (error) {
     if (error instanceof Error) {
@@ -95,8 +98,8 @@ const broken = (step: Step, name: Invariant, expected: Part, got: Part): Failure
   };
 };
 
-const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
-  const run = new Run<Core>(open);
+const play = async (open: OpenCore, ops: ReadonlyArray<Op>): Promise<Played> => {
+  const run = new Run(await open());
   const steps: [Step, ...Array<Step>] = [{ op: 0, sent: null, seen: run.look(quiet) }];
   const reader = new SecondReader();
   let wrongEntries: Failure | null = null;
@@ -151,10 +154,10 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
       continue;
     }
 
-    const work = run.plan(wanted);
+    const work = run.plan(wanted, loadsFromElsewhere(wanted) ? await open() : undefined);
 
     if (work.fresh) {
-      steps.push({ op, sent: null, seen: run.restart() });
+      steps.push({ op, sent: null, seen: run.restart(await open()) });
       reader.startAgain();
     }
 
@@ -354,14 +357,14 @@ const checkLog = ({ steps, log }: Played): Failure | null => {
 
 const contentOf = ({ head, objects, deletedIds }: CopyView) => ({ head, objects, deletedIds });
 
-const checkReload = (open: () => Core, { steps, log }: Played): Failure | null => {
+const checkReload = async (open: OpenCore, { steps, log }: Played): Promise<Failure | null> => {
   const last = lastOf(steps);
 
   const wrong = (expected: Part, got: Part): Failure =>
     broken(last, invariants.reload, expected, got);
 
   const { confirmed } = last.seen;
-  const fresh = open();
+  const fresh = await open();
 
   for (const { bytes } of chunks(log, log.length === 0 ? 0 : maxCount.entries)) {
     const { fault } = send(fresh, bytes).output;
@@ -460,7 +463,7 @@ const answersTo = (core: Core, proposals: ReadonlyArray<Proposal>): Output["answ
   return send(core, encodeInput({ case: "stored", value: { head } })).output.answers;
 };
 
-const checkRuns = (open: () => Core, { steps, log, core }: Played): Failure | null => {
+const checkRuns = async (open: OpenCore, { steps, log, core }: Played): Promise<Failure | null> => {
   const last = lastOf(steps);
 
   if (!core) {
@@ -472,7 +475,7 @@ const checkRuns = (open: () => Core, { steps, log, core }: Played): Failure | nu
     send(core, encodeInput({ case: "dropped", value: { head, reason: DropReason.forget } }));
   }
 
-  const fresh = open();
+  const fresh = await open();
 
   for (const { bytes } of chunks(log, log.length === 0 ? 0 : maxCount.entries)) {
     send(fresh, bytes);
@@ -518,15 +521,15 @@ const atAnotherTime: Change = {
   }),
 };
 
-const checkAgain = (open: () => Core, steps: Played["steps"]): Failure | null => {
-  const replay = (
+const checkAgain = async (open: OpenCore, steps: Played["steps"]): Promise<Failure | null> => {
+  const replay = async (
     where: Invariant,
     isLeftOut: (step: Step, next: Step | undefined) => boolean,
     look: "everything" | "lasting" | "previews",
     played: ReadonlyArray<Step> = steps,
     { inputOf, partOf }: Change = asItWas,
-  ): Failure | null => {
-    let core = open();
+  ): Promise<Failure | null> => {
+    let core = await open();
 
     for (const [at, step] of played.entries()) {
       if (step.after !== undefined) {
@@ -540,7 +543,7 @@ const checkAgain = (open: () => Core, steps: Played["steps"]): Failure | null =>
       }
 
       if (!step.sent) {
-        core = open();
+        core = await open();
         continue;
       }
 
@@ -577,21 +580,21 @@ const checkAgain = (open: () => Core, steps: Played["steps"]): Failure | null =>
   const inputs = steps.filter((step) => !isQuestion(step));
 
   return (
-    replay(invariants.repeatable, () => false, "everything") ??
-    replay(invariants.lightRead, () => false, "previews") ??
-    replay(invariants.lightChanges, () => false, "everything", inputs) ??
-    replay(
+    (await replay(invariants.repeatable, () => false, "everything")) ??
+    (await replay(invariants.lightRead, () => false, "previews")) ??
+    (await replay(invariants.lightChanges, () => false, "everything", inputs)) ??
+    (await replay(
       invariants.lightPreview,
       ({ sent }) => sent?.kind?.case === "preview",
       "lasting",
       inputs,
-    ) ??
-    replay(
+    )) ??
+    (await replay(
       invariants.lastPreview,
       (step, next) => isShownPreview(step) && isShownPreview(next),
       "everything",
       inputs,
-    ) ??
-    replay(invariants.lightTime, () => false, "previews", inputs, atAnotherTime)
+    )) ??
+    (await replay(invariants.lightTime, () => false, "previews", inputs, atAnotherTime))
   );
 };
