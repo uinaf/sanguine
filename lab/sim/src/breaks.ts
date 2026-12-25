@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { basename, join } from "node:path";
+import { promisify } from "node:util";
 
 import { array, literal, number, object, safeParse, string, union } from "valibot";
 
@@ -175,7 +176,7 @@ export function nameSeen(promise: string, usual: Run, whole: Run, look?: Run): T
     : { tag: "not seen", says: "every promise was kept", isSame };
 }
 
-async function tryBreak(planted: Break, usual: Run): Promise<Tried> {
+async function tryBreak(planted: Break, usual: () => Promise<Run>): Promise<Tried> {
   const plant = ["--break", planted.file];
   const few = await play(planted.isReal, ...plant, "--stories", "100");
 
@@ -195,7 +196,65 @@ async function tryBreak(planted: Break, usual: Run): Promise<Tried> {
       ? undefined
       : await play(planted.isReal, ...plant, "--lenient", "--stories", "10", "--patience", "300");
 
-  return nameSeen(planted.promise, usual, whole, look);
+  return nameSeen(planted.promise, await usual(), whole, look);
+}
+
+type Usual = (isReal: boolean) => Promise<Run>;
+
+async function tryEach(breaks: ReadonlyArray<Break>, usual: Usual): Promise<Map<string, Tried>> {
+  const waiting = [...breaks];
+  const seen = new Map<string, Tried>();
+
+  async function work(): Promise<void> {
+    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+      const { name, isReal } = next;
+      const tried = await tryBreak(next, () => usual(isReal));
+
+      seen.set(name, tried);
+      console.log(
+        `${tried.tag}: ${name}${tried.isSame ? " (nothing changed)" : ""}\n  ${tried.says.split("\n")[0]}`,
+      );
+    }
+  }
+
+  await Promise.all(Array.from({ length: availableParallelism() }, work));
+
+  return seen;
+}
+
+const fetchMain = "git fetch origin main:refs/remotes/origin/main";
+
+async function findNew(root: string, since: string): Promise<ReadonlySet<string>> {
+  const compare = ["diff", "--merge-base", "--no-renames", "--name-only", "--diff-filter=A", since];
+
+  try {
+    const { stdout } = await promisify(execFile)("git", [...compare, "--", "lab/guard/breaks"], {
+      cwd: root,
+    });
+
+    return new Set(stdout.split("\n").map((path) => basename(path, ".patch")));
+  } catch (cause) {
+    const remedy =
+      since === "origin/main" ? `. Run: ${fetchMain}. A shallow clone needs --unshallow too` : "";
+
+    throw new CouldNotRun(`Git cannot compare this checkout with "${since}"${remedy}`, { cause });
+  }
+}
+
+export function judgeNew(seen: ReadonlyMap<string, Pick<Tried, "tag">>): number {
+  const missed = [...seen].filter(([, { tag }]) => tag !== "caught");
+
+  console.log(`New breaks that the simulator must catch: ${seen.size}. Missed: ${missed.length}`);
+
+  for (const [name, { tag }] of missed) {
+    console.log(`${name}: ${tag}. Say why in lab/sim/src/blind.ts, or let the judge see it`);
+  }
+
+  if (missed.some(([, { tag }]) => tag === "could not run")) {
+    return exitCodes["could not run"];
+  }
+
+  return missed.length > 0 ? exitCodes.incomplete : exitCodes.kept;
 }
 
 function findLie(why: Why, { isSame }: Tried): string | undefined {
@@ -204,6 +263,27 @@ function findLie(why: Why, { isSame }: Tried): string | undefined {
   }
 
   return why === "no check" && isSame ? "but the break changed nothing in any story" : undefined;
+}
+
+/** Plays the new breaks that `blind` does not list. The daily run plays all, and proves the list. */
+export async function tryNewBreaks(root: string, since: string): Promise<number> {
+  const names = await findNew(root, since);
+
+  const fresh = (await readBreaks(join(root, "lab/guard/breaks"))).filter(
+    ({ name, leftOut }) => names.has(name) && leftOut === undefined && !Object.hasOwn(blind, name),
+  );
+
+  const runs = new Map<boolean, Promise<Run>>();
+
+  const seen = await tryEach(fresh, (isReal) => {
+    const usual = runs.get(isReal) ?? play(isReal);
+
+    runs.set(isReal, usual);
+
+    return usual;
+  });
+
+  return judgeNew(seen);
 }
 
 /** Says for each deliberate break of the repository whether the judge catches it. */
@@ -228,7 +308,6 @@ export async function tryBreaks(
   }
 
   const reasons = new Map(Object.entries(blind));
-  const seen = new Map<string, Tried>();
   const names = new Set(all.map(({ name }) => name));
   const [fakes, real] = await Promise.all([play(false), play(true)]);
 
@@ -238,18 +317,7 @@ export async function tryBreaks(
     return exitCodes["could not run"];
   }
 
-  async function work(): Promise<void> {
-    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
-      const tried = await tryBreak(next, next.isReal ? real : fakes);
-
-      seen.set(next.name, tried);
-      console.log(
-        `${tried.tag}: ${next.name}${tried.isSame ? " (nothing changed)" : ""}\n  ${tried.says.split("\n")[0]}`,
-      );
-    }
-  }
-
-  await Promise.all(Array.from({ length: availableParallelism() }, work));
+  const seen = await tryEach(waiting, async (isReal) => (isReal ? real : fakes));
 
   const wrong = [
     ...[...seen].flatMap(([name, tried]) => {

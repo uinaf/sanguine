@@ -1,0 +1,18 @@
+Break: A new break that the simulator misses goes unnoticed
+Promise: the-simulator-knows-each-break
+Rule: #25
+Test: lab/sim/test/new-breaks.test.ts > a new break that the simulator misses is named
+Expected: assertion 1, "code": 6,
+Got: "code": 0,
+
+--- a/lab/sim/src/breaks.ts
++++ b/lab/sim/src/breaks.ts
+@@ -254,7 +254,7 @@
+     return exitCodes["could not run"];
+   }
+ 
+-  return missed.length > 0 ? exitCodes.incomplete : exitCodes.kept;
++  return exitCodes.kept;
+ }
+ 
+ function findLie(why: Why, { isSame }: Tried): string | undefined {
