@@ -77,13 +77,14 @@ class Messages {
   }
 }
 
-const recordOf = (ops: ReadonlyArray<Op>): Sequence => {
+const recordOf = (open: OpenCore, { name, makeOps }: Source): Sequence => {
+  const ops = makeOps();
   const inputs = new Messages();
   const known = new Messages();
   const outputs: Array<Uint8Array> = [];
 
-  const failure = compare(() => {
-    const core = openCore();
+  const failure = compare((attempt) => {
+    const core = open(attempt);
 
     return {
       step: (input) => {
@@ -97,13 +98,15 @@ const recordOf = (ops: ReadonlyArray<Op>): Sequence => {
   }, ops);
 
   if (failure) {
-    throw new Error("the core differs without any loss, so this proves nothing");
+    const { step, where } = failure;
+
+    throw new Error(`the core is wrong without any change: ${name}, step ${step + 1}, ${where}`);
   }
 
   return { ops, messages: { CoreInput: inputs.all(), CoreOutput: known.all() }, outputs };
 };
 
-interface Source {
+export interface Source {
   readonly name: string;
   readonly makeOps: () => ReadonlyArray<Op>;
 }
@@ -144,10 +147,27 @@ interface Sweep {
 /**
  * Takes one source after the other for all trials that are still open, because all of them together
  * do not fit into memory. A result that is asked for too early takes the sources that it needs.
+ * With a wrong core no trial proves anything, and the rest would take hours. So the first source
+ * that shows it is the last one, and every later call fails with the same error.
  */
-export const sweep = (trials: ReadonlyArray<Trial>): Sweep => {
+export const sweep = (
+  trials: ReadonlyArray<Trial>,
+  from: ReadonlyArray<Source> = sources,
+  open: OpenCore = () => openCore(),
+): Sweep => {
   const results = new Map<string, Result>();
-  const left = [...sources];
+  const left = [...from];
+  let wrongCore: Error | null = null;
+
+  const record = (source: Source): Sequence => {
+    try {
+      return recordOf(open, source);
+    } catch (error) {
+      wrongCore = error instanceof Error ? error : new Error(String(error));
+
+      throw wrongCore;
+    }
+  };
 
   const isOpen = ({ name }: Trial): boolean => {
     const result = results.get(name);
@@ -156,16 +176,20 @@ export const sweep = (trials: ReadonlyArray<Trial>): Sweep => {
   };
 
   const takeNext = (): void => {
-    const source = left.shift();
-    const open = trials.filter(isOpen);
+    if (wrongCore) {
+      throw wrongCore;
+    }
 
-    if (!source || open.length === 0) {
+    const source = left.shift();
+    const mine = trials.filter(isOpen);
+
+    if (!source || mine.length === 0) {
       return;
     }
 
-    const sequence = recordOf(source.makeOps());
+    const sequence = record(source);
 
-    for (const trial of open) {
+    for (const trial of mine) {
       const result = trial.run(sequence);
 
       if (result !== "unseen" || !results.has(trial.name)) {

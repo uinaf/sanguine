@@ -213,6 +213,7 @@ message Entry {
   }
 }
 
+// In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39).
 message SavedEdit {
   string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];

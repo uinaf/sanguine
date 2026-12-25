@@ -2,7 +2,14 @@ import { expect, test } from "vite-plus/test";
 
 import { encodeInput, readChanges, readPage, readShown, readView, send } from "../src/core.ts";
 import type { Changed, Core, Output } from "../src/core.ts";
-import { DropReason, encodeEntry, Fault, RefusalReason, usualTime } from "../src/messages.ts";
+import {
+  DropReason,
+  encodeEntry,
+  Fault,
+  KeptReason,
+  RefusalReason,
+  usualTime,
+} from "../src/messages.ts";
 import type {
   Answer,
   Author,
@@ -10,6 +17,8 @@ import type {
   CoreInputKind,
   Entry,
   Proposal,
+  RunRequest,
+  Sender,
   StoredChange,
   Value,
 } from "../src/messages.ts";
@@ -47,15 +56,31 @@ const edit = (
   changes: ReadonlyArray<Change>,
   oldest = 1,
 ): Proposal => ({
-  author: authorOf(author),
+  sender: senderOf(authorOf(author)),
   oldestOpenEdit: oldest,
   edit: {
     clientId: name.slice(0, 1),
     number: Number(name.slice(1, -2)),
     digest: digest(name.slice(-1)),
     changes,
+    run: authorOf(author).agent?.run ?? 0,
   },
 });
+
+const ask = (name: string, author: string, kind: RunRequest["kind"]): Proposal => {
+  const proposal = edit(name, author, []);
+
+  return { ...proposal, edit: { ...proposal.edit, request: { kind } } };
+};
+
+const startOf = (name: string, author: string, about = "Work", plannedObjects = 0): Proposal =>
+  ask(name, author, { case: "startRun", value: { name: about, plannedObjects } });
+
+const undoOf = (name: string, author: string, run: number): Proposal =>
+  ask(name, author, { case: "undoRun", value: { run } });
+
+const senderOf = ({ id, agent }: Author): Sender =>
+  agent ? { id, agent: { personId: agent.personId } } : { id };
 
 const saved = (name: string, position: number): Answer => ({
   clientId: name.slice(0, 1),
@@ -75,7 +100,7 @@ const entry = (
   changes: ReadonlyArray<StoredChange>,
   savedAt = usualTime,
 ): Entry => ({
-  format: 2,
+  format: 3,
   writers: writers.map(authorOf),
   savedAt,
   kind: {
@@ -114,6 +139,13 @@ const wasSet = (name: string, value: number, old?: readonly [number, number]): S
     },
   },
 });
+
+const requestEntry = (
+  name: string,
+  writers: ReadonlyArray<string>,
+  kind: Entry["kind"],
+  savedAt = usualTime,
+): Entry => ({ ...entry(name, writers, [], savedAt), kind });
 
 const bytesOf = (value: Entry): Uint8Array => {
   const encoded = encodeEntry(value);
@@ -202,7 +234,7 @@ test("a group with a refusal and a repeat", () => {
 
 test.for([
   ["forget", DropReason.forget],
-  ["unavailable", DropReason.unavailable],
+  ["too large", DropReason.tooLarge],
 ] as const)("a refusal that depended on a dropped entry: %s", ([, reason]) => {
   const core = openModel();
   decide(core, edit("C1/c", "ann", [create("card", { x: 1 })]));
@@ -222,10 +254,7 @@ test.for([
     }),
   );
 
-  const answers = [
-    refused("A5", RefusalReason.unavailable),
-    refused("B7", RefusalReason.unavailable),
-  ];
+  const answers = [refused("A5", RefusalReason.tooLarge), refused("B7", RefusalReason.tooLarge)];
 
   const isForgotten = reason === DropReason.forget;
   const dropped = step(core, { case: "dropped", value: { head: 2, reason } });
@@ -337,9 +366,19 @@ test("who wrote what", () => {
   const core = openModel();
   let head = 0;
 
-  const save = (savedAt: number, author: string, name: string, ...changes: Array<Change>) => {
-    const proposal = edit(name, author, changes);
+  const save = (savedAt: number, author: string, name: string, ...changes: Array<Change>) =>
+    store(savedAt, edit(name, author, changes));
 
+  const start = (savedAt: number, name: string, run: number): void => {
+    const [clientId = "", number] = [name.slice(0, 1), Number(name.slice(1, -2))];
+    const about = { clientId, number, digest: digest("s"), name: "Work", plannedObjects: 0 };
+
+    expect(store(savedAt, startOf(name, "bot 0/ann"))).toEqual([
+      requestEntry(name, [`bot ${run}/ann`], { case: "runStarted", value: about }, savedAt),
+    ]);
+  };
+
+  const store = (savedAt: number, proposal: Proposal) => {
     const { output: got } = step(core, {
       case: "decide",
       value: { proposals: [proposal], savedAt },
@@ -354,14 +393,16 @@ test("who wrote what", () => {
   expect(save(100, "ann", "A1/a", create("card", { x: 1, y: 1 }))).toEqual([
     entry("A1/a", ["ann"], [created({ x: 1, y: 1 })], 100),
   ]);
-  expect(save(100, "bot 7/ann", "B1/b", set("x", 2))).toEqual([
-    entry("B1/b", ["bot 7/ann", "ann"], [wasSet("x", 2, [1, 2])], 100),
+  start(100, "B1/s", 2);
+  expect(save(100, "bot 2/ann", "B2/b", set("x", 2))).toEqual([
+    entry("B2/b", ["bot 2/ann", "ann"], [wasSet("x", 2, [1, 2])], 100),
   ]);
-  expect(save(105, "bot 8/ann", "B2/c", set("x", 3), set("z", 1))).toEqual([
-    entry("B2/c", ["bot 8/ann", "bot 7/ann"], [wasSet("x", 3, [2, 2]), wasSet("z", 1)], 105),
+  start(105, "B3/s", 4);
+  expect(save(105, "bot 4/ann", "B4/c", set("x", 3), set("z", 1))).toEqual([
+    entry("B4/c", ["bot 4/ann", "bot 2/ann"], [wasSet("x", 3, [2, 2]), wasSet("z", 1)], 105),
   ]);
   expect(readShown(core)).toEqual([
-    card(["x", 3, "bot 8/ann"], ["y", 1, "ann"], ["z", 1, "bot 8/ann"]),
+    card(["x", 3, "bot 4/ann"], ["y", 1, "ann"], ["z", 1, "bot 4/ann"]),
   ]);
 
   const fields = [
@@ -375,7 +416,7 @@ test("who wrote what", () => {
   expect(save(105, "ben", "C1/d", set("x", 4), set("x", 5), remove)).toEqual([
     entry(
       "C1/d",
-      ["ben", "bot 8/ann", "ann"],
+      ["ben", "bot 4/ann", "ann"],
       [
         wasSet("x", 4, [3, 2]),
         wasSet("x", 5, [4, 1]),
@@ -412,6 +453,132 @@ test("reading and faults", () => {
   const older = { ...entry("A2/b", ["ann"], [wasSet("x", 1)]), format: 1 };
   expect(load(core, 1, [bytesOf(older)]).output).toEqual(output({ fault: Fault.badEntry }));
   expect(readShown(core)).toEqual(shown);
+});
+
+const undone = (name: string, position: number): Answer => ({
+  clientId: name.slice(0, 1),
+  editNumber: Number(name.slice(1)),
+  outcome: { case: "undone", value: { position } },
+});
+
+test("one click puts a run back", () => {
+  const core = openModel();
+  const log: Array<Uint8Array> = [];
+
+  const say = (proposal: Proposal) => {
+    const decided = decide(core, proposal).output;
+
+    if (!decided.toStore) {
+      return decided;
+    }
+
+    log.push(...decided.toStore.entries.map(bytesOf));
+
+    return { ...stored(core, log.length).output, toStore: decided.toStore };
+  };
+
+  const cards = ["card 1", "card 2", "card 3"];
+
+  for (const [at, id] of cards.entries()) {
+    say(edit(`D${at + 1}/d`, "ann", [create(id, { week: 10 })]));
+  }
+
+  const about = { clientId: "A", number: 1, digest: digest("s"), name: "Move by a week" };
+
+  expect(say(startOf("A1/s", "planner 0/ann", "Move by a week", 3))).toMatchObject({
+    toStore: {
+      entries: [
+        requestEntry("A1/s", ["planner 4/ann"], {
+          case: "runStarted",
+          value: { ...about, plannedObjects: 3 },
+        }),
+      ],
+    },
+    answers: [saved("A1", 4)],
+  });
+
+  const moved = edit(
+    "A2/m",
+    "planner 4/ann",
+    cards.map((id) => set("week", 11, id)),
+  );
+
+  expect(say(moved).answers).toEqual([saved("A2", 5)]);
+  expect(say(edit("B1/b", "ann", [set("week", 20, "card 3")]))).toMatchObject({
+    toStore: {
+      entries: [
+        {
+          writers: ["ann", "planner 4/ann"].map(authorOf),
+          kind: {
+            value: { changes: [{ kind: { value: { replaced: whole(11), replacedWriter: 2 } } }] },
+          },
+        },
+      ],
+    },
+  });
+
+  const back = [{ name: "week", value: whole(10), writer: 2, replaced: whole(11) }];
+  const keptParts = [{ field: "week", reason: KeptReason.changed, writer: 2 }];
+  const click = undoOf("C1/u", "ben", 4);
+
+  expect(say(click)).toMatchObject({
+    toStore: {
+      entries: [
+        requestEntry("C1/u", ["ben", "ann"], {
+          case: "undo",
+          value: {
+            clientId: "C",
+            number: 1,
+            digest: digest("u"),
+            run: 4,
+            objects: [
+              { objectId: "card 1", back, keptParts: [] },
+              { objectId: "card 2", back, keptParts: [] },
+              { objectId: "card 3", back: [], keptParts },
+            ],
+          },
+        }),
+      ],
+    },
+    answers: [saved("C1", 7)],
+  });
+
+  const second = undoOf("B2/v", "ann", 4);
+  const late = edit("A3/l", "planner 4/ann", [set("week", 12, "card 1")]);
+  expect(say(second)).toEqual(output({ answers: [undone("B2", 7)] }));
+  expect(say(late)).toEqual(output({ answers: [refused("A3", RefusalReason.runEnded)] }));
+  expect(say(undoOf("A4/w", "planner 4/ann", 4))).toEqual(output({ answers: [undone("A4", 7)] }));
+
+  const next = openModel();
+  load(next, 0, log);
+  expect(log).toHaveLength(7);
+  expect(decide(next, click, second).output).toEqual(
+    output({ answers: [saved("C1", 7), undone("B2", 7)] }),
+  );
+});
+
+test("what comes back", () => {
+  const core = openModel();
+  let head = 0;
+
+  const after = (...proposals: ReadonlyArray<Proposal>) => {
+    for (const proposal of proposals) {
+      decide(core, proposal);
+      head += 1;
+      expect(stored(core, head).output.fault).toBeNull();
+    }
+
+    return readShown(core);
+  };
+
+  expect(after(edit("A1/a", "ann", [create("card", { x: 0 })]))).toEqual([card(["x", 0, "ann"])]);
+  after(startOf("R1/s", "red 0/ann"), startOf("B1/s", "blue 0/ann"));
+  expect(
+    after(edit("R2/r", "red 2/ann", [set("x", 1)]), edit("B2/b", "blue 3/ann", [set("x", 2)])),
+  ).toEqual([card(["x", 2, "blue 3/ann"])]);
+  expect(after(undoOf("A2/u", "ann", 3))).toEqual([card(["x", 1, "red 2/ann"])]);
+  expect(after(edit("R3/r", "red 2/ann", [set("x", 3)]))).toEqual([card(["x", 3, "red 2/ann"])]);
+  expect(after(undoOf("A3/u", "ann", 2))).toEqual([card(["x", 0, "ann"])]);
 });
 
 test("an input between two pages ends the reading", () => {

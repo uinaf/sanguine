@@ -8,6 +8,7 @@ import {
   Fault,
   maxSize,
   RefusalReason,
+  RunEnd,
   StateCopy,
 } from "../src/messages.ts";
 import type {
@@ -18,12 +19,14 @@ import type {
   CoreInput,
   CoreInputKind,
   CoreOutputKind,
+  Edit,
   Entry,
   Field,
   Proposal,
   ReadChanges,
   SettledNumber,
   StoredChange,
+  Undo,
   Value,
 } from "../src/messages.ts";
 import { isBytes } from "../src/values.ts";
@@ -45,6 +48,8 @@ import {
   sameAuthor,
 } from "./fixture-frame.ts";
 import type { OwnField, OwnObject, WrongFrame } from "./fixture-frame.ts";
+import { isWrongRun, RunBook, runOf } from "./fixture-runs.ts";
+import type { WrongRun } from "./fixture-runs.ts";
 
 /** Each one breaks one promise of SPEC.md. The comment says what the core then does. */
 export const wrongAnswers = {
@@ -116,7 +121,7 @@ export const wrongAnswers = {
   new_name_has_no_size: "leaves the name of a new field out of the size of an object",
   loaded_id_returns: "lets an id come back when its delete was loaded",
   deleted_id_loaded: "loads an entry that creates a deleted id",
-  unknown_before_no_changes: "refuses an empty edit for its unknown field",
+  no_changes_before_unknown: "says that an edit with only an unknown field has no changes",
 } as const;
 
 export type WrongAnswer = keyof typeof wrongAnswers;
@@ -131,6 +136,7 @@ interface Settled {
 interface FixtureObject {
   type: string;
   fields: ReadonlyArray<OwnField>;
+  came?: ReadonlyArray<string>;
 }
 
 interface FixtureClient {
@@ -144,6 +150,7 @@ interface Sheet {
   objects: Map<string, FixtureObject>;
   deleted: Set<string>;
   clients: Map<string, FixtureClient>;
+  book: RunBook;
 }
 
 interface Group {
@@ -166,9 +173,10 @@ interface Lists {
 interface Written {
   readonly entries: Array<Uint8Array>;
   readonly savedAt: number;
+  readonly isGuess?: boolean;
 }
 
-type Wrong = WrongAnswer | WrongChange | WrongFrame;
+type Wrong = WrongAnswer | WrongChange | WrongFrame | WrongRun;
 
 const partsInAPage = 3;
 const deletedIn = new WeakMap<object, Set<string>>();
@@ -176,21 +184,13 @@ const deletedIn = new WeakMap<object, Set<string>>();
 class FixtureCore implements Core {
   readonly #wrong: Wrong | undefined;
   readonly #changes: FixtureChanges;
-  #confirmed: Sheet = {
-    head: 0,
-    time: 0,
-    objects: new Map(),
-    deleted: new Set(),
-    clients: new Map(),
-  };
-
-  #decided: Sheet = copyOf(this.#confirmed);
-  #shown: Sheet = copyOf(this.#confirmed);
+  #confirmed: Sheet;
+  #decided: Sheet;
+  #shown: Sheet;
   #group: Group | null = null;
   #lastRead: number | null = null;
   #hasStrangeEntry = false;
   #reading: { copy: number; page: number; lists: Lists; writer: PageWriter } | null = null;
-  readonly #runs = new Map<number, Author>();
 
   readonly #deletedAnywhere: Set<string>;
   readonly #loadedDeleted = new Set<string>();
@@ -200,6 +200,18 @@ class FixtureCore implements Core {
 
   constructor(wrong: Wrong | undefined, attempt: object) {
     this.#wrong = wrong;
+
+    this.#confirmed = {
+      head: 0,
+      time: 0,
+      objects: new Map(),
+      deleted: new Set(),
+      clients: new Map(),
+      book: new RunBook(wrong),
+    };
+
+    this.#decided = copyOf(this.#confirmed);
+    this.#shown = copyOf(this.#confirmed);
     this.#changes = new FixtureChanges(wrong);
     this.#deletedAnywhere = deletedIn.get(attempt) ?? new Set();
     deletedIn.set(attempt, this.#deletedAnywhere);
@@ -304,7 +316,9 @@ class FixtureCore implements Core {
     const loaded = kind.case === "load" ? kind.value.entries : [];
 
     if (output.case === "fault") {
-      this.#changes.failed(output.value === Fault.badEntry ? idsOfEntries(loaded) : null);
+      this.#changes.failed(
+        output.value === Fault.badEntry ? idsOfEntries(loaded, this.#wrong) : null,
+      );
 
       return encode(output);
     }
@@ -312,7 +326,7 @@ class FixtureCore implements Core {
     const isEarly = this.#wrong === "decided_too_early" && output.case === "toStore";
     const isGiven = kind.case === "stored" || this.#wrong === "dropped_group_listed";
     const early = isEarly ? output.value.entries : [];
-    const own = idsOfEntries([...loaded, ...(isGiven ? group : []), ...early]);
+    const own = idsOfEntries([...loaded, ...(isGiven ? group : []), ...early], this.#wrong);
     const listed = { own, began: this.#began, entries: loaded.length };
     this.#changes.took(kind.case, listed, this.#world(), was);
 
@@ -334,8 +348,9 @@ class FixtureCore implements Core {
   #objectsOf({ objects }: Sheet): ReadonlyMap<string, OwnObject> {
     return new Map(
       [...objects]
-        .toSorted(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
-        .map(([id, { type, fields }]) => [id, { id, type, fields }]),
+        .map(([id, object]) => ({ id, object, bytes: Buffer.from(id) }))
+        .toSorted((a, b) => Buffer.compare(a.bytes, b.bytes))
+        .map(({ id, object: { type, fields } }) => [id, { id, type, fields }]),
     );
   }
 
@@ -385,7 +400,8 @@ class FixtureCore implements Core {
     const isFixed = this.#wrong !== "known_raises_floor";
     const { head } = this.#confirmed;
     let isBlocked = false;
-    const guessed = { entries: [], savedAt: 1 };
+    const guessed = { entries: [], savedAt: 1, isGuess: true };
+    let isStopped = false;
 
     for (const proposal of proposals) {
       const { clientId, number, digest, changes } = proposal.edit;
@@ -402,6 +418,12 @@ class FixtureCore implements Core {
         const outcome = this.#decideOne(own, proposal, undefined, guessed);
         const isReused = settled !== undefined && Buffer.compare(settled.digest, digest) !== 0;
         known.add(proposal, outcome, settled?.outcome, isReused, head);
+      }
+
+      isStopped ||= this.#wrong === "preview_stops_at_a_request" && !!proposal.edit.request;
+
+      if (isStopped) {
+        continue;
       }
 
       const isRepeated = this.#shown.clients.get(clientId)?.settled.has(number) ?? false;
@@ -521,7 +543,7 @@ class FixtureCore implements Core {
   }
 
   #drop(head: number, reason: number): CoreOutputKind {
-    const known: Array<number> = [DropReason.forget, DropReason.unavailable, DropReason.tooLarge];
+    const known: Array<number> = [DropReason.forget, DropReason.tooLarge];
 
     if (!known.includes(reason)) {
       return fault(Fault.unreadable);
@@ -538,6 +560,8 @@ class FixtureCore implements Core {
     const { proposals, savedAt } = this.#group;
     this.#group = null;
 
+    const kept = this.#decided.book;
+
     if (this.#wrong === "forget_keeps_decided" && reason === DropReason.forget) {
       return { case: "done", value: {} };
     }
@@ -547,15 +571,13 @@ class FixtureCore implements Core {
     }
 
     this.#decided = copyOf(this.#confirmed);
+    this.#keepRuns(kept);
 
     if (reason === DropReason.forget) {
       return { case: "done", value: {} };
     }
 
-    const refusal =
-      reason === DropReason.unavailable ? RefusalReason.unavailable : RefusalReason.tooLarge;
-
-    const { answers } = this.#decideAll(this.#decided, proposals, savedAt, refusal);
+    const { answers } = this.#decideAll(this.#decided, proposals, savedAt, RefusalReason.tooLarge);
 
     if (this.#wrong === "drop_not_remembered") {
       this.#decided = copyOf(this.#confirmed);
@@ -564,6 +586,21 @@ class FixtureCore implements Core {
     this.#confirmed = copyOf(this.#decided);
 
     return { case: "released", value: { answers } };
+  }
+
+  #keepRuns({ runs }: RunBook): void {
+    for (const [run, one] of runs) {
+      const isNew = !this.#confirmed.book.runs.has(run);
+
+      const isKept =
+        (isNew && this.#wrong === "dropped_start_stays") ||
+        (one.state === "undone" && this.#wrong === "dropped_undo_counts");
+
+      if (isKept) {
+        this.#confirmed.book.runs.set(run, one);
+        this.#decided.book.runs.set(run, one);
+      }
+    }
   }
 
   #decide(proposals: ReadonlyArray<Proposal>, savedAt: number): CoreOutputKind {
@@ -601,7 +638,7 @@ class FixtureCore implements Core {
 
   #decideOne(
     sheet: Sheet,
-    { author, oldestOpenEdit, edit }: Proposal,
+    { sender, oldestOpenEdit, edit }: Proposal,
     refusal: number | undefined,
     written: Written,
   ): Answer["outcome"] {
@@ -613,6 +650,11 @@ class FixtureCore implements Core {
 
     const raise = (): void => {
       sheet.clients.set(clientId, client);
+
+      if (written.isGuess && this.#wrong === "guess_raises_no_floor") {
+        return;
+      }
+
       client.floor = Math.max(client.floor, capped);
 
       for (const old of client.settled.keys()) {
@@ -655,39 +697,293 @@ class FixtureCore implements Core {
     raise();
 
     const outcome =
-      refusal === undefined ? this.#save(sheet, author, edit, written) : refused(refusal);
+      refusal === undefined ? this.#save(sheet, sender, edit, written) : refused(refusal);
 
-    client.settled.set(number, { digest, outcome });
+    if (!(written.isGuess && edit.request && this.#wrong === "request_number_free")) {
+      client.settled.set(number, { digest, outcome });
+    }
 
     return outcome;
   }
 
-  #save(
-    sheet: Sheet,
-    author: Author,
-    edit: Proposal["edit"],
-    { entries, savedAt }: Written,
-  ): Settled["outcome"] {
-    if (this.#wrong === "unknown_before_no_changes" && edit.unknown) {
+  #refusalOf(sender: Proposal["sender"], edit: Edit): number | null {
+    const { changes, request, run } = edit;
+    const isUnknownRequest = request?.kind.case === "unknown";
+    const isEmpty = changes.length === 0;
+
+    if (isEmpty && isUnknownRequest && this.#wrong === "unknown_request_is_no_change") {
+      return RefusalReason.noChanges;
+    }
+
+    if (isEmpty && !request) {
+      const isStrange = edit.unknown && this.#wrong !== "no_changes_before_unknown";
+
+      return isStrange ? RefusalReason.unknownKind : RefusalReason.noChanges;
+    }
+
+    const isStrangeRequest =
+      request &&
+      (isUnknownRequest || request.unknown !== undefined || !!request.kind.value.unknown);
+
+    const isBoth = request && !isEmpty && this.#wrong !== "request_ignored";
+
+    if (isStrangeRequest || isBoth || (request && edit.unknown)) {
+      return RefusalReason.unknownKind;
+    }
+
+    const hasField = edit.unknown !== undefined || changes.some(hasStrangeField);
+
+    if (changes.some(hasStrangeKind) || (hasField && this.#wrong !== "unknown_kept")) {
+      return RefusalReason.unknownKind;
+    }
+
+    if (request?.kind.case === "endRun") {
+      const known: ReadonlyArray<number> = [RunEnd.finished, RunEnd.stopped];
+      const isTaken = this.#wrong === "unknown_reason_saved";
+
+      return known.includes(request.kind.value.reason) || isTaken
+        ? null
+        : RefusalReason.unknownKind;
+    }
+
+    const isStart = request?.kind.case === "startRun";
+    const isByHand = !sender.agent && this.#wrong !== "person_starts";
+    const isInRun = run !== 0 && this.#wrong !== "start_in_a_run";
+
+    return isStart && (isByHand || isInRun) ? RefusalReason.unknownKind : null;
+  }
+
+  #authorOf(sender: Proposal["sender"], { run: named, request }: Edit, sheet: Sheet): Author {
+    const { id, agent } = sender;
+    const { head, book } = sheet;
+
+    const next =
+      this.#wrong === "late_edit_saved" && named !== 0 && agent ? book.newestOpen(id) : undefined;
+
+    const run = next ?? named;
+    const isStart = request?.kind.case === "startRun";
+    const isTaken = !isStart && run === 0 && this.#wrong === "agent_becomes_a_person";
+    const personId = agent?.personId ?? (isStart ? id : undefined);
+
+    return personId === undefined || isTaken
+      ? { id }
+      : { id, agent: { run: isStart ? head + 1 : run, personId } };
+  }
+
+  #mayNot(sheet: Sheet, sender: Proposal["sender"], edit: Edit, isGuess = false): number | null {
+    const { request, run } = edit;
+
+    if (request?.kind.case === "startRun") {
+      return null;
+    }
+
+    const author = this.#authorOf(sender, edit, sheet);
+    const isInRun = !author.agent && run !== 0;
+    const isTaken = this.#wrong === "by_hand_in_a_run" || !!sender.agent;
+    const problem = isInRun && !isTaken ? "hand" : sheet.book.problem(author);
+
+    const isNew =
+      this.#wrong === "run_seen_only_when_stored" &&
+      !isGuess &&
+      author.agent &&
+      author.agent.run > this.#confirmed.head;
+
+    const wrongs: Readonly<Record<string, string>> = {
+      missing: "run_not_checked",
+      agent: "agent_not_checked",
+      person: "person_not_checked",
+      ended: "ended_run_goes_on",
+    };
+
+    if (
+      (problem === null && !isNew) ||
+      (problem !== null && this.#wrong !== undefined && wrongs[problem] === this.#wrong)
+    ) {
+      return null;
+    }
+
+    const isMissing = problem === "missing" && this.#wrong === "missing_and_ended_mixed";
+
+    return isMissing ? RefusalReason.runMissing : RefusalReason.runEnded;
+  }
+
+  #request(sheet: Sheet, author: Author, edit: Edit, written: Written): Settled["outcome"] {
+    const { request, clientId, number, digest } = edit;
+    const { book } = sheet;
+    const position = sheet.head + 1;
+    const about = { clientId, number, digest };
+    const start = copyOf(sheet);
+
+    const saved = (writers: ReadonlyArray<Author>, kind: Entry["kind"]): Settled["outcome"] => {
+      const wrongs: Readonly<Record<string, string>> = {
+        runStarted: "run_starts_in_the_guess",
+        undo: "undo_in_the_guess",
+      };
+
+      const isShown = this.#wrong !== undefined && wrongs[kind.case] === this.#wrong;
+
+      if (written.isGuess && !isShown) {
+        this.#restore(sheet, start);
+
+        return { case: "saved", value: { position } };
+      }
+
+      return this.#store(sheet, { writers, kind }, written);
+    };
+
+    if (request?.kind.case === "startRun") {
+      const { name, plannedObjects } = request.kind.value;
+      const twin = [...book.runs].find(([, one]) => one.name === name)?.[0];
+
+      if (twin !== undefined && this.#wrong === "second_start") {
+        return { case: "saved", value: { position: twin } };
+      }
+
+      book.started(position, author, name);
+
+      return saved([author], { case: "runStarted", value: { ...about, name, plannedObjects } });
+    }
+
+    if (request?.kind.case === "endRun") {
+      const { run, reason } = request.kind.value;
+      const state = book.runs.get(run)?.state;
+
+      const isTaken =
+        (state === "ended" && this.#wrong === "end_twice") ||
+        (state === undefined && this.#wrong === "end_of_missing_saved");
+
+      if (state !== "open" && !isTaken) {
+        return refused(RefusalReason.runEnded);
+      }
+
+      book.note(run, { state: "ended" });
+
+      return saved([author], { case: "runEnded", value: { ...about, run, reason } });
+    }
+
+    if (request?.kind.case !== "undoRun") {
       return refused(RefusalReason.unknownKind);
     }
 
-    if (edit.changes.length === 0) {
+    const { run } = request.kind.value;
+    const target = book.runs.get(run);
+
+    if (!target) {
+      return refused(RefusalReason.runMissing);
+    }
+
+    if (target.state === "ended" && this.#wrong === "ended_run_not_undone") {
+      return refused(RefusalReason.runEnded);
+    }
+
+    const isCreator = target.hasCreated && this.#wrong !== "created_is_undone_in_part";
+    const isDeleter = target.hasDeleted && this.#wrong !== "delete_forgotten";
+
+    if (isCreator || isDeleter) {
+      return refused(RefusalReason.fieldsOnly);
+    }
+
+    const names = new Names(undefined, author);
+    const { lines, next } = book.undo(run, author, sheet.objects, names);
+
+    if (lines.length === 0 && this.#wrong === "empty_undo_refused") {
       return refused(RefusalReason.noChanges);
     }
+
+    if (this.#wrong === "run_on_the_list") {
+      names.place(target.author);
+    }
+
+    const isAbove = this.#putBack(sheet, next);
+    const size = sizeOfUndo(lines);
+    const isFull = size === maxSize.entry && this.#wrong === "undo_limit_off_by_one";
+
+    if ((isAbove && this.#wrong !== "undo_above_object") || size > maxSize.entry || isFull) {
+      if (this.#wrong !== "half_an_undo") {
+        this.#restore(sheet, start);
+      }
+
+      return refused(isAbove ? RefusalReason.objectTooLarge : RefusalReason.editTooLarge);
+    }
+
+    book.note(run, {
+      state: this.#wrong === "undo_leaves_the_run_open" ? "open" : "undone",
+      undoneAt: position,
+    });
+
+    return saved(names.list, { case: "undo", value: { ...about, run, objects: lines } });
+  }
+
+  #putBack(sheet: Sheet, next: ReadonlyMap<string, ReadonlyArray<OwnField>>): boolean {
+    let isAbove = false;
+
+    for (const [id, fields] of next) {
+      const object = sheet.objects.get(id);
+
+      if (object) {
+        isAbove ||= sizeOf(id, object.type, fields) > maxSize.canvasObject;
+        sheet.objects.set(id, { type: object.type, fields });
+      }
+    }
+
+    return isAbove;
+  }
+
+  #save(
+    sheet: Sheet,
+    sender: Proposal["sender"],
+    edit: Edit,
+    written: Written,
+  ): Settled["outcome"] {
+    const wrongPart = this.#refusalOf(sender, edit);
+
+    if (wrongPart !== null) {
+      return refused(wrongPart);
+    }
+
+    const { request } = edit;
+
+    const undone =
+      request?.kind.case === "undoRun" ? sheet.book.runs.get(request.kind.value.run) : null;
+
+    const isUndone = undone?.state === "undone" && this.#wrong !== "second_undo_stored";
+    const isLate = this.#wrong === "may_act_before_undone";
+
+    const mayNot = this.#mayNot(sheet, sender, edit, written.isGuess);
+
+    if (isUndone && !(isLate && mayNot !== null)) {
+      return { case: "undone", value: { position: undone.undoneAt } };
+    }
+
+    if (mayNot !== null) {
+      return refused(mayNot);
+    }
+
+    const author = this.#authorOf(sender, edit, sheet);
+
+    if (request && edit.changes.length === 0) {
+      return this.#request(sheet, author, edit, written);
+    }
+
+    const outcome = this.#saveChanges(sheet, author, edit, written);
+    const isCreate = edit.changes.some(({ kind }) => kind.case === "create");
+
+    if (isCreate && outcome.case === "refused" && this.#wrong === "refused_create_counts") {
+      sheet.book.note(runOf(author), { hasCreated: true });
+    }
+
+    return outcome;
+  }
+
+  #saveChanges(sheet: Sheet, author: Author, edit: Edit, written: Written): Settled["outcome"] {
+    const { savedAt } = written;
 
     if (edit.changes.length >= 1000 && this.#wrong === "thousand_changes_refused") {
       return refused(RefusalReason.editTooLarge);
     }
 
-    const hasField = edit.unknown !== undefined || edit.changes.some(hasStrangeField);
-
-    if (edit.changes.some(hasStrangeKind) || (hasField && this.#wrong !== "unknown_kept")) {
-      return refused(RefusalReason.unknownKind);
-    }
-
     if (this.#wrong === "older_time_refuses" && savedAt < sheet.time) {
-      return refused(RefusalReason.unavailable);
+      return refused(RefusalReason.trapped);
     }
 
     const start = copyOf(sheet);
@@ -727,17 +1023,64 @@ class FixtureCore implements Core {
       return refused(RefusalReason.editTooLarge);
     }
 
-    sheet.head += 1;
-
     const { clientId, number, digest } = edit;
     const isLast = this.#wrong === "author_not_first";
     const changes = isLast ? stored.map((change) => authorLast(names.list, change)) : stored;
 
+    const { objects } = start;
+    this.#noteWrites(sheet, runOf(author), stored, objects);
+
+    return this.#store(
+      sheet,
+      {
+        writers: this.#listOf(names, stored),
+        kind: { case: "edit", value: { clientId, number, digest, changes } },
+      },
+      written,
+    );
+  }
+
+  #noteWrites(
+    { book }: Sheet,
+    run: number,
+    changes: ReadonlyArray<StoredChange>,
+    before: Sheet["objects"],
+  ): void {
+    const author = book.runs.get(run)?.author ?? { id: "" };
+    const written = new Map<string, OwnField>();
+
+    for (const { kind } of changes) {
+      if (kind.case === "created") {
+        book.note(run, { hasCreated: true });
+      }
+
+      if (kind.case === "deleted") {
+        book.note(run, { hasDeleted: true });
+      }
+
+      if (kind.case === "fieldSet") {
+        const { objectId, field } = kind.value;
+        const key = JSON.stringify([objectId, field.name]);
+        const held = before.get(objectId)?.fields.find(({ name }) => name === field.name);
+        const own = { name: field.name, value: field.value, writer: author };
+        book.wrote(run, objectId, own, written.get(key) ?? held);
+        written.set(key, own);
+      }
+    }
+  }
+
+  #store(
+    sheet: Sheet,
+    { writers, kind }: Pick<Entry, "writers" | "kind">,
+    { entries, savedAt }: Written,
+  ): Settled["outcome"] {
+    sheet.head += 1;
+
     const entry: Entry = {
-      format: this.#wrong === "old_format" ? 1 : 2,
-      writers: this.#listOf(names, stored),
+      format: this.#wrong === "old_format" ? 1 : 3,
+      writers,
       savedAt: this.#timeOf(savedAt, sheet, entries.length),
-      kind: { case: "edit", value: { clientId, number, digest, changes } },
+      kind,
     };
 
     sheet.time = entry.savedAt;
@@ -781,6 +1124,7 @@ class FixtureCore implements Core {
   #restore(sheet: Sheet, start: Sheet): void {
     sheet.objects = new Map(start.objects);
     sheet.deleted = new Set(start.deleted);
+    sheet.book = start.book.copy();
   }
 
   #change(
@@ -841,7 +1185,11 @@ class FixtureCore implements Core {
         return { refusal: RefusalReason.objectTooLarge };
       }
 
-      sheet.objects.set(objectId, { type, fields: sorted(fields) });
+      const isLeftOut = this.#wrong === "created_nothing_left_out";
+      const held = fields.filter(({ value }) => !(isLeftOut && value.kind.case === "nothing"));
+      const came = fields.map(({ name }) => name);
+
+      sheet.objects.set(objectId, { type, fields: sorted(held), came });
       const plain = fields.map(({ name, value }) => ({ name, value }));
 
       return { kind: { case: "created", value: { objectId, type, fields: plain } } };
@@ -859,6 +1207,11 @@ class FixtureCore implements Core {
 
       if (isStuck && this.#wrong === "full_object_stays") {
         return { refusal: RefusalReason.editTooLarge };
+      }
+
+      if (this.#wrong === "written_order") {
+        const { came = [] } = object;
+        names.fields(fields.toSorted((a, b) => came.indexOf(a.name) - came.indexOf(b.name)));
       }
 
       return {
@@ -892,7 +1245,8 @@ class FixtureCore implements Core {
       return { refusal: RefusalReason.objectTooLarge };
     }
 
-    sheet.objects.set(objectId, { type: object.type, fields });
+    const came = [...new Set([...(object.came ?? []), name])];
+    sheet.objects.set(objectId, { type: object.type, fields, came });
 
     const before =
       this.#wrong === "replaced_from_start"
@@ -935,8 +1289,8 @@ class FixtureCore implements Core {
   }
 
   #isSameList(names: Names, entry: Entry, changes: ReadonlyArray<StoredChange>): boolean {
-    const own = names.list;
-    const { writers } = entry;
+    const own = names.list.map((author) => this.#compared(author));
+    const writers = entry.writers.map((author) => this.#compared(author));
 
     if (this.#wrong === "list_not_compared" || this.#wrong === "entry_writer_not_checked") {
       return true;
@@ -973,9 +1327,18 @@ class FixtureCore implements Core {
     );
   }
 
+  #compared({ id, agent }: Author): Author {
+    const isIgnored = agent && this.#wrong === "person_ignored";
+
+    return isIgnored
+      ? { id, agent: { run: agent.run, personId: "" } }
+      : { id, ...(agent && { agent }) };
+  }
+
   #resolved(change: StoredChange, writers: ReadonlyArray<Author>): string {
     const authors = numbersIn(change).map((number) => {
-      const author = writers[number - 1];
+      const found = writers[number - 1];
+      const author = found && this.#compared(found);
 
       return author ? [author.id, author.agent?.run, author.agent?.personId] : number;
     });
@@ -1108,42 +1471,122 @@ class FixtureCore implements Core {
       : this.#wrong === "unreadable_entry_skipped";
   }
 
-  #isGoodFrame({ format, savedAt }: Entry, author: Author, { time }: Sheet): boolean {
+  #isGoodFrame({ format, savedAt }: Entry, { time }: Sheet): boolean {
     const isKnown =
-      format === 2 ||
-      (format === 1 && ["older_format_loaded", "old_format"].includes(this.#wrong ?? "")) ||
-      (format === 3 && this.#wrong === "newer_format_loaded");
+      format === 3 ||
+      (format === 1 && this.#wrong === "old_format") ||
+      (format === 2 && this.#wrong === "older_format_loaded") ||
+      (format === 4 && this.#wrong === "newer_format_loaded");
 
-    const { agent } = author;
-    const first = agent && (this.#runs.get(agent.run) ?? author);
-
-    if (agent && first) {
-      this.#runs.set(agent.run, first);
-    }
-
-    const isRefused =
-      (this.#wrong === "older_time_refused" && savedAt < time) ||
-      (this.#wrong === "run_for_two_refused" && first && !sameAuthor(author, first));
-
-    return isKnown && !isRefused;
+    return isKnown && !(this.#wrong === "older_time_refused" && savedAt < time);
   }
 
   #apply(sheet: Sheet, entry: Entry): boolean {
     const [author] = entry.writers;
 
-    if (entry.kind.case !== "edit" || !author || !this.#isGoodFrame(entry, author, sheet)) {
+    const { kind } = entry;
+
+    if (kind.case === "unknown" || !author || !this.#isGoodFrame(entry, sheet)) {
       return false;
     }
 
-    const { clientId, number: editNumber, digest, changes } = entry.kind.value;
-    const names = new Names(this.#wrong, author);
+    const { clientId, number: editNumber } = kind.value;
     const client: FixtureClient = sheet.clients.get(clientId) ?? { floor: 1, settled: new Map() };
 
-    if (changes.length === 0) {
+    if (editNumber < client.floor || client.settled.has(editNumber)) {
       return false;
     }
 
-    if (editNumber < client.floor || client.settled.has(editNumber)) {
+    const points = sheet.book.brokenPoints(
+      entry,
+      author,
+      sheet.head + 1,
+      sheet.objects,
+      sheet.deleted,
+    );
+
+    if (points.some((name) => this.#wrong !== `loads_${name}`)) {
+      return false;
+    }
+
+    const isApplied =
+      kind.case === "edit"
+        ? this.#applyEdit(sheet, entry, author, kind.value)
+        : this.#applyRequest(sheet, entry, author);
+
+    if (!isApplied) {
+      return false;
+    }
+
+    sheet.head += 1;
+    sheet.time = entry.savedAt;
+    const outcome = { case: "saved", value: { position: sheet.head } } as const;
+
+    if (kind.case !== "runStarted" || this.#wrong !== "start_not_settled") {
+      client.settled.set(editNumber, { digest: kind.value.digest, outcome });
+    }
+
+    sheet.clients.set(clientId, client);
+
+    return true;
+  }
+
+  #applyRequest(sheet: Sheet, { kind, writers }: Entry, author: Author): boolean {
+    if (kind.case === "runStarted") {
+      sheet.book.started(sheet.head + 1, author, kind.value.name);
+    }
+
+    if (kind.case === "runEnded" && this.#wrong !== "end_not_loaded") {
+      sheet.book.note(kind.value.run, { state: "ended" });
+    }
+
+    return kind.case !== "undo" || this.#applyUndo(sheet, kind.value, writers);
+  }
+
+  #applyUndo(sheet: Sheet, { run, objects }: Undo, writers: ReadonlyArray<Author>): boolean {
+    const next = new Map<string, ReadonlyArray<OwnField>>();
+
+    for (const { objectId, back } of objects) {
+      const fields = new Map(
+        sheet.objects.get(objectId)?.fields.map((field) => [field.name, field] as const),
+      );
+
+      for (const { name, value, writer: number } of back) {
+        if (value) {
+          const writer = writers[number - 1] ?? { id: "nobody" };
+          fields.set(name, { name, value: this.#kept(value), writer });
+        } else {
+          fields.delete(name);
+        }
+      }
+
+      next.set(objectId, sorted([...fields.values()]));
+    }
+
+    const isLarge = sizeOfUndo(objects) > maxSize.entry;
+
+    if (isLarge && this.#wrong !== "loads_undo_value_longer") {
+      return false;
+    }
+
+    if (this.#putBack(sheet, next) && this.#wrong !== "loads_undo_above_object_limit") {
+      return false;
+    }
+
+    sheet.book.note(run, { state: "undone", undoneAt: sheet.head + 1 });
+
+    return true;
+  }
+
+  #applyEdit(
+    sheet: Sheet,
+    entry: Entry,
+    author: Author,
+    { changes }: { readonly changes: ReadonlyArray<StoredChange> },
+  ): boolean {
+    const names = new Names(this.#wrong, author);
+
+    if (changes.length === 0) {
       return false;
     }
 
@@ -1193,13 +1636,9 @@ class FixtureCore implements Core {
       }
     }
 
-    sheet.head += 1;
-    sheet.time = entry.savedAt;
+    this.#noteWrites(sheet, runOf(author), changes, sheet.objects);
     sheet.objects = draft.objects;
     sheet.deleted = draft.deleted;
-    const outcome = { case: "saved", value: { position: sheet.head } } as const;
-    client.settled.set(editNumber, { digest, outcome });
-    sheet.clients.set(clientId, client);
 
     return true;
   }
@@ -1343,12 +1782,13 @@ const joined = (records: ReadonlyArray<ClientRecord>): ReadonlyArray<ClientRecor
   return [...clients.values()];
 };
 
-const copyOf = ({ head, time, objects, deleted, clients }: Sheet): Sheet => ({
+const copyOf = ({ head, time, objects, deleted, clients, book }: Sheet): Sheet => ({
   head,
   time,
   objects: new Map(objects),
   deleted: new Set(deleted),
   clients: new Map([...clients].map(([id, client]) => [id, copyOfClient(client)])),
+  book: book.copy(),
 });
 
 const copyOfClient = ({ floor, settled }: FixtureClient): FixtureClient => ({
@@ -1428,6 +1868,24 @@ const sizeOfStored = ({ kind }: StoredChange): number => {
   return 256 + names + contentOf(field.value) + contentOf(replaced);
 };
 
+const sizeOfUndo = (lines: Undo["objects"]): number => {
+  let size = 1024;
+
+  for (const { objectId, back, keptParts } of lines) {
+    size += 256 + Buffer.byteLength(objectId);
+
+    for (const { name, value, replaced } of back) {
+      size += 256 + Buffer.byteLength(name) + contentOf(replaced) + (value ? contentOf(value) : 0);
+    }
+
+    for (const { field } of keptParts) {
+      size += field === "" ? 0 : 256 + Buffer.byteLength(field);
+    }
+  }
+
+  return size;
+};
+
 const hasStrangePart = (input: CoreInput): boolean => {
   if (input.unknown) {
     return true;
@@ -1444,7 +1902,7 @@ const hasStrangePart = (input: CoreInput): boolean => {
   }
 
   return kind.value.proposals.some(
-    ({ author, unknown }) => author.unknown ?? author.agent?.unknown ?? unknown,
+    ({ sender, unknown }) => sender.unknown ?? sender.agent?.unknown ?? unknown,
   );
 };
 
@@ -1484,7 +1942,7 @@ export const openCore = (wrong?: string, attempt: object = {}): Core => {
     return new FixtureCore(undefined, attempt);
   }
 
-  if (isWrongAnswer(wrong) || isWrongChange(wrong) || isWrongFrame(wrong)) {
+  if (isWrongAnswer(wrong) || isWrongChange(wrong) || isWrongFrame(wrong) || isWrongRun(wrong)) {
     return new FixtureCore(wrong, attempt);
   }
 

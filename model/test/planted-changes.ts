@@ -455,6 +455,13 @@ const rows: Readonly<Record<WrongChange, Row>> = {
     3,
     6,
   ],
+  guess_raises_no_floor: [
+    "a guess whose oldest open number forgets the ones after it",
+    2,
+    "shown.length",
+    1,
+    3,
+  ],
 };
 
 const isLong = (wrong: WrongChange): boolean => !(`changes: ${rows[wrong][0]}` in changesCases);

@@ -132,6 +132,7 @@ const written = (sets: ReadonlyArray<SetText>) =>
         value: { objectId, field: { name, value: { kind: { case: "text", value: text } } } },
       },
     })),
+    run: 0,
   });
 
 const filler = (length: number): SetText => ({

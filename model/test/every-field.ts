@@ -10,18 +10,33 @@ const invisible: ReadonlyArray<readonly [RegExp, string]> = [
     "a core loads a field that it does not know",
   ],
   [
-    /^CoreOutput\b.*\.entries\.format, (?:at most 3|without its lowest bit)$/u,
-    "a core writes format 2, and this does not change it",
+    /^CoreOutput\b.*\.entries\.format, at most 3$/u,
+    "a core writes format 3, and this does not change it",
   ],
-  [/^CoreInput\.load\.entries\.format, at most 3$/u, "a core refuses 3 and every later format"],
+  [
+    /^(?:CoreInput\.dropped|Core\w+\..*\.(?:end_run|run_ended|kept_parts))\.reason, at most 3$/u,
+    "a core refuses 3 and every later reason",
+  ],
+  [
+    /^CoreOutput\b.*\.(?:run_ended|kept_parts)\.reason, without its lowest bit$/u,
+    "a core writes only 1 and 2, and this does not change them",
+  ],
+  [
+    /^CoreInput\.load\.entries\.run_started\.(?:name|planned_objects), /u,
+    "a core does nothing with the name and the plan of a run that it loads",
+  ],
+  [
+    /^CoreInput\.preview\.proposals\.edit\.request[.:]/u,
+    "a request in a guess only settles its number",
+  ],
   [/^CoreInput\.load\.entries\.saved_at, /u, "a core does nothing with a time that it loads"],
   [
-    /\.(?:head|expected_head|position|to_send\.after), in 32 bits$/u,
+    /(?:\.(?:head|expected_head|position|to_send\.after)|^CoreOutput\b.*\.run), in 32 bits$/u,
     "it needs a log of 2^32 entries",
   ],
   [
     /^CoreInput\.(?:read|changes)\.page, (?:at most 3|without its lowest bit)$/u,
-    "it needs an answer of 4 pages",
+    "it needs an answer of 4 or 5 pages, and the pages of the Blood core are too large for that",
   ],
   [
     /^CoreInput\.(?:load|preview)\b.*\.(?:create|created)\.fields, backwards$/u,

@@ -1,11 +1,12 @@
 import type { CopyView } from "../src/core.ts";
 import { changesIn } from "../src/damage.ts";
-import { applyChanges, entrySize, objectSize } from "../src/document.ts";
+import { applyChanges, changesSize, objectSize } from "../src/document.ts";
 import type { Document } from "../src/document.ts";
-import type { Change, Entry, Proposal, StoredChange } from "../src/messages.ts";
+import type { Author, Change, Entry, Proposal, StoredChange } from "../src/messages.ts";
 import { decodeEntry } from "../src/messages.ts";
 import { clientOf, decideEdit, openModel } from "../src/model.ts";
 import type { Copy, Decided, Model, State } from "../src/model.ts";
+import { authorOf } from "../src/runs.ts";
 import { Run } from "../src/run.ts";
 import type { Op, Seen, Sent } from "../src/run.ts";
 import { same, textSize } from "../src/values.ts";
@@ -136,14 +137,17 @@ export const reasonOf = ({ decided: { answer } }: EditMoment): number | null =>
   answer.outcome.case === "refused" ? answer.outcome.value.reason : null;
 
 export const storedOf = ({ decided }: EditMoment): ReadonlyArray<StoredChange> =>
-  decided.entry?.edit.changes ?? [];
+  decided.entry?.kind.case === "edit" ? decided.entry.kind.value.changes : [];
+
+const authorIn = ({ proposal: { sender, edit }, before }: EditMoment): Author =>
+  authorOf(sender, edit, before.head + 1);
 
 export const changesOf = ({ proposal }: EditMoment): ReadonlyArray<Change> => proposal.edit.changes;
 
 /** What all changes would store if an entry had no limit. */
 export const unlimited = (edit: EditMoment): ReadonlyArray<StoredChange> | null => {
   const { document } = edit.before;
-  const result = applyChanges(document, changesOf(edit), edit.proposal.author);
+  const result = applyChanges(document, changesOf(edit), authorIn(edit));
 
   return result.tag === "changed" ? result.stored : null;
 };
@@ -155,7 +159,7 @@ export const refusedIn = (
   let { document } = edit.before;
 
   for (const change of changesOf(edit)) {
-    const result = applyChanges(document, [change], edit.proposal.author);
+    const result = applyChanges(document, [change], authorIn(edit));
 
     if (result.tag === "refused") {
       return { change, document };
@@ -169,9 +173,9 @@ export const refusedIn = (
 
 export const sizeOfGoodPart = (edit: EditMoment): number => {
   const { document } = edit.before;
-  const start = applyChanges(document, changesOf(edit).slice(0, -1), edit.proposal.author);
+  const start = applyChanges(document, changesOf(edit).slice(0, -1), authorIn(edit));
 
-  return start.tag === "changed" ? entrySize(start.stored) : 0;
+  return start.tag === "changed" ? changesSize(start.stored) : 0;
 };
 
 export const namesIn = (stored: ReadonlyArray<StoredChange>): number =>
