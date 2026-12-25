@@ -1,0 +1,18 @@
+Break: An entry is left out when its position is taken, and the batch counts as stored
+Promise: saved-stays-saved
+Rule: rules 1
+Test: packages/journal/test/sqlite.test.ts > a position that is taken is never written again
+Expected: assertion 1, not stored
+Got: stored: 1: 1; 2: 9
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -110,7 +110,7 @@
+     RETURNING history, fence, head, batch
+   `);
+ 
+-  const insert = database.prepare("INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)");
++  const insert = database.prepare("INSERT OR IGNORE INTO entry (canvas, position, entry) VALUES (?, ?, ?)");
+   const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
+ 
+   const list = database.prepare(

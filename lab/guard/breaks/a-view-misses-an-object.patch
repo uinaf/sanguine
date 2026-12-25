@@ -7,7 +7,7 @@ Got: object 1 of 9999: card card-00001: color "#f4a261" by visitor, height 10240
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -129,7 +129,7 @@ pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.Stat
+@@ -157,7 +157,7 @@ pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.Stat
          let object = object_of(base, top, r.objects[r.next_object])
          if object.size > left { break }
          left -= object.size

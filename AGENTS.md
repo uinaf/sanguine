@@ -49,7 +49,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | What a person sees                               | A real browser, a real server and SQLite                                          | `pnpm exec vp test lab/test`                                                            |
 | Reconnects, kills, late answers                  | [Generated stories](lab/sim/README.md), each from one seed                        | `node lab/sim/main.ts`, then `pnpm exec vp test lab/sim`                                |
 | The panel: `lab/panel/`                          | Each button and each command, in a real browser                                   | `pnpm exec vp test lab/panel`                                                           |
-| Rules about two events at once                   | A model of the states                                                             | Not built: #35                                                                          |
+| Rules about two events at once                   | [A model of the protocol](model/protocol/README.md) that visits every order       | `pnpm exec vp test model/protocol`                                                      |
 | Work: messages, syncs, rows, allocations         | [Counts](lab/bench/README.md) of five workloads                                   | `pnpm exec vp run @sanguine.build/bench#verify`                                         |
 | Speed and memory                                 | Two builds that take turns                                                        | `node lab/bench/time/main.ts main`                                                      |
 

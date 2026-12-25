@@ -2,8 +2,8 @@ Break: The core copies the id of every object when it refuses an edit
 Promise: work-is-counted
 Rule: #27
 Script: lab/bench/main.ts check largest
-Expected: largest, refuse 10 edits on 10,000 objects: allocations in the server's core 246
-Got: largest, refuse 10 edits on 10,000 objects: allocations in the server's core 256
+Expected: largest, refuse 10 edits on 10,000 objects: allocations in the server's core 195
+Got: largest, refuse 10 edits on 10,000 objects: allocations in the server's core 205
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood

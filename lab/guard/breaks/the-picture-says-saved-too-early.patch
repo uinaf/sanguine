@@ -8,7 +8,7 @@ Got: told before the device had it: the page says that edit 12 of Bo is saved, a
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -145,8 +145,8 @@ const isNot =
+@@ -146,8 +146,8 @@ const isNot =
  
  const itemOf = ({ edit, state }: OpenEdit): Item => ({
    ...{ key: keyOf(edit), changes: edit.changes },

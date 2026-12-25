@@ -3,12 +3,12 @@ Promise: saved-stays-saved
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a log is read in order, also when SQLite finds it with another index
 Expected: assertion 1, 1: 1; 2: 2
-Got: starts_at
+Got: starts at 2
 
 diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -95,7 +95,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -114,7 +114,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
    const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
  
    const list = database.prepare(
