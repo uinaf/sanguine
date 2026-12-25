@@ -2,8 +2,8 @@ Break: A drag that waits for its round goes out after the entry of its drop
 Promise: many-readers-cost-little
 Rule: #40
 Test: packages/room/test/readers.test.ts > a drag never comes after the entry of its drop
-Expected: assertion 1, [3]: "A drags other to 7",
-Got: "A drags card to 2", "A drags other to 7",
+Expected: assertion 3, [3]: (nothing)
+Got: "A drags card to 2",
 
 diff --git a/packages/room/src/drags.ts b/packages/room/src/drags.ts
 --- a/packages/room/src/drags.ts

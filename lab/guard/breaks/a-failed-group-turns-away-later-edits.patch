@@ -43,5 +43,5 @@ diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 +          ? ({ case: "refused", value: { reason: RefusalReason.unavailable } } as const)
 +          : undefined);
  
-       if (outcome !== undefined) {
-         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+       drags.passedBy(kind.value);
+ 
