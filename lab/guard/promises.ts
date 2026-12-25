@@ -21,7 +21,7 @@ export const promises: Array<Promised> = [
   {
     id: "saved-stays-saved",
     promise: "A saved edit is never lost",
-    alsoIn: ["lab/page/page.ts", "lab/storage.ts"],
+    alsoIn: ["lab/page/board.ts", "lab/page/page.ts", "lab/storage.ts"],
     planned: [],
   },
   {
@@ -49,6 +49,26 @@ export const promises: Array<Promised> = [
         issue: 39,
       },
     ],
+  },
+  {
+    id: "a-change-names-who-made-it",
+    promise:
+      "A saved change names who made it: the person, or the agent with its run and its person",
+    alsoIn: ["lab/server.ts"],
+    planned: [
+      {
+        name: "an-entry-loses-its-run",
+        what: "Leave the run out of an entry",
+        rule: "E13",
+        issue: 44,
+      },
+    ],
+  },
+  {
+    id: "an-agent-waits-to-be-asked",
+    promise: "An agent begins only when a person of this site asks it, also after a kill",
+    alsoIn: ["lab/agent.ts", "lab/server.ts"],
+    planned: [],
   },
   {
     id: "wrong-edits-change-nothing",
@@ -92,6 +112,18 @@ export const promises: Array<Promised> = [
     planned: [
       { name: "stop-returns-early", what: "Return before Stop is stored", rule: "S1", issue: 44 },
       { name: "stop-only-in-memory", what: "Keep Stop only in memory", rule: "S8", issue: 44 },
+      {
+        name: "runs-only-in-memory",
+        what: "Keep the open runs only in memory",
+        rule: "S8",
+        issue: 44,
+      },
+      {
+        name: "an-undo-leaves-its-run-open",
+        what: "Undo a run and let it save more",
+        rule: "U1",
+        issue: 46,
+      },
     ],
   },
   {
@@ -132,7 +164,14 @@ export const promises: Array<Promised> = [
   {
     id: "a-guess-stays-a-guess",
     promise: "What a screen shows before the answer never becomes a saved fact",
-    planned: [],
+    planned: [
+      {
+        name: "undo-shows-before-it-is-stored",
+        what: "Show an undo as done before it is stored",
+        rule: "R2",
+        issue: 46,
+      },
+    ],
   },
   {
     id: "deleted-stays-deleted",
@@ -165,6 +204,48 @@ export const promises: Array<Promised> = [
         issue: 46,
       },
       { name: "undo-hides-a-skip", what: "Leave one skip off the list", rule: "U1", issue: 46 },
+      {
+        name: "undo-overwrites-later-work",
+        what: "Put back a field that somebody changed after the run",
+        rule: "U4",
+        issue: 46,
+      },
+      {
+        name: "undo-empties-a-field",
+        what: "Set a field to nothing instead of its earlier value",
+        rule: "U4",
+        issue: 46,
+      },
+      {
+        name: "undo-takes-two-entries",
+        what: "Store one undo as two entries",
+        rule: "U7",
+        issue: 46,
+      },
+      {
+        name: "undo-answers-only-from-memory",
+        what: "Keep the answer of an undo only in memory",
+        rule: "U3",
+        issue: 46,
+      },
+      {
+        name: "undo-overtakes-an-edit",
+        what: "Send an undo before the edits that were made first",
+        rule: "#46",
+        issue: 46,
+      },
+      {
+        name: "a-reload-forgets-an-undo",
+        what: "Keep a click on undo only in the page",
+        rule: "#46",
+        issue: 46,
+      },
+      {
+        name: "saved-ignores-an-undo",
+        what: "Say saved while an undo waits",
+        rule: "#46",
+        issue: 46,
+      },
     ],
   },
   {
