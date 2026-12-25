@@ -2,8 +2,8 @@ Break: The end of a forgotten minute ends a newer one of the same client
 Promise: a-trap-holds-back-its-sender
 Rule: R3
 Test: packages/room/test/traps.test.ts > the end of a forgotten minute does not end a newer one of the same client
-Expected: assertion 2, true
-Got: false
+Expected: assertion 2, [0]: "client 0",
+Got: (nothing)
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts

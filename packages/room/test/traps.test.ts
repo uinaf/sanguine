@@ -59,17 +59,19 @@ test("the end of a forgotten minute does not end a newer one of the same client"
       }),
   );
 
+  const waiting = () =>
+    ["client 0", "client 1000"].filter((clientId) => traps.blocked.has(clientId));
+
   for (let index = 0; index <= 1000; index += 1) {
     blame(traps, [editOf(index)]);
   }
 
-  expect(traps.blocked.has("client 0"), "forgotten early").toBe(false);
+  expect(waiting(), "the first one is forgotten early").toEqual(["client 1000"]);
   blame(traps, [editOf(0)]);
   minutes[0]?.();
   await settle();
-  expect(traps.blocked.has("client 0"), "after its first minute").toBe(true);
+  expect(waiting(), "after its first minute").toEqual(["client 0", "client 1000"]);
   minutes[1001]?.();
   await settle();
-  expect(traps.blocked.has("client 0"), "after its second minute").toBe(false);
-  expect(traps.blocked.has("client 1000"), "another client").toBe(true);
+  expect(waiting(), "after its second minute").toEqual(["client 1000"]);
 });
