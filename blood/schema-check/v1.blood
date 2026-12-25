@@ -49,26 +49,6 @@ priv fn describe_author(m: schema.v1.Author, mut out: std.bytes.Bytes) {
     out.push_str("t")
     schemacheck.put_hex(mut out, m.id)
     out.push_str(";")
-    out.push_str("agent=")
-    if m.agent is .Some(value) {
-        describe_agent(value, mut out)
-    } else { out.push_str("-") }
-    out.push_str(";")
-    out.push_str("unknown=b")
-    schemacheck.put_hex(mut out, m.unknown)
-    out.push_str("}")
-}
-
-priv fn describe_agent(m: schema.v1.Agent, mut out: std.bytes.Bytes) {
-    out.push_str("{")
-    out.push_str("run=")
-    out.push_str("n")
-    out.push_u64(m.run)
-    out.push_str(";")
-    out.push_str("person_id=")
-    out.push_str("t")
-    schemacheck.put_hex(mut out, m.person_id)
-    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -98,8 +78,7 @@ priv fn describe_stored_field(m: schema.v1.StoredField, mut out: std.bytes.Bytes
     describe_value(m.value, mut out)
     out.push_str(";")
     out.push_str("writer=")
-    out.push_str("n")
-    out.push_u64(m.writer.to_u64())
+    describe_author(m.writer, mut out)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -256,8 +235,9 @@ priv fn describe_field_set(m: schema.v1.FieldSet, mut out: std.bytes.Bytes) {
     describe_value(m.replaced, mut out)
     out.push_str(";")
     out.push_str("replaced_writer=")
-    out.push_str("n")
-    out.push_u64(m.replaced_writer.to_u64())
+    if m.replaced_writer is .Some(value) {
+        describe_author(value, mut out)
+    } else { out.push_str("-") }
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -304,41 +284,16 @@ priv fn describe_entry(m: schema.v1.Entry, mut out: std.bytes.Bytes) {
     out.push_str("n")
     out.push_u64(m.format.to_u64())
     out.push_str(";")
-    out.push_str("writers=")
-    out.push_str("[")
-    for item in m.writers {
-        describe_author(item, mut out)
-        out.push_str(",")
-    }
-    out.push_str("]")
+    out.push_str("author=")
+    describe_author(m.author, mut out)
     out.push_str(";")
-    out.push_str("saved_at=")
-    out.push_str("n")
-    out.push_u64(m.saved_at)
-    out.push_str(";")
-    out.push_str("kind=")
-    match m.kind {
-        .Edit(value) => {
-            out.push_str("edit:")
-            describe_saved_edit(value, mut out)
-        }
-        .Unknown => out.push_str("?")
-    }
-    out.push_str(";")
-    out.push_str("unknown=b")
-    schemacheck.put_hex(mut out, m.unknown)
-    out.push_str("}")
-}
-
-priv fn describe_saved_edit(m: schema.v1.SavedEdit, mut out: std.bytes.Bytes) {
-    out.push_str("{")
     out.push_str("client_id=")
     out.push_str("t")
     schemacheck.put_hex(mut out, m.client_id)
     out.push_str(";")
-    out.push_str("number=")
+    out.push_str("edit_number=")
     out.push_str("n")
-    out.push_u64(m.number)
+    out.push_u64(m.edit_number)
     out.push_str(";")
     out.push_str("digest=")
     out.push_str("b")
@@ -480,6 +435,13 @@ priv fn describe_drag_preview(m: schema.v1.DragPreview, mut out: std.bytes.Bytes
     out.push_str("}")
 }
 
+priv fn describe_ping(m: schema.v1.Ping, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
 priv fn describe_client_message(m: schema.v1.ClientMessage, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("oldest_open_edit=")
@@ -499,6 +461,10 @@ priv fn describe_client_message(m: schema.v1.ClientMessage, mut out: std.bytes.B
         .Drag(value) => {
             out.push_str("drag:")
             describe_drag_preview(value, mut out)
+        }
+        .Ping(value) => {
+            out.push_str("ping:")
+            describe_ping(value, mut out)
         }
         .Unknown => out.push_str("?")
     }
@@ -558,6 +524,13 @@ priv fn describe_reconnect(m: schema.v1.Reconnect, mut out: std.bytes.Bytes) {
     out.push_str("}")
 }
 
+priv fn describe_pong(m: schema.v1.Pong, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
 priv fn describe_compressed(m: schema.v1.Compressed, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("size=")
@@ -601,6 +574,10 @@ priv fn describe_server_message(m: schema.v1.ServerMessage, mut out: std.bytes.B
             out.push_str("compressed:")
             describe_compressed(value, mut out)
         }
+        .Pong(value) => {
+            out.push_str("pong:")
+            describe_pong(value, mut out)
+        }
         .Unknown => out.push_str("?")
     }
     out.push_str(";")
@@ -635,10 +612,6 @@ priv fn describe_decide(m: schema.v1.Decide, mut out: std.bytes.Bytes) {
         out.push_str(",")
     }
     out.push_str("]")
-    out.push_str(";")
-    out.push_str("saved_at=")
-    out.push_str("n")
-    out.push_u64(m.saved_at)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -903,14 +876,6 @@ priv fn describe_view(m: schema.v1.View, mut out: std.bytes.Bytes) {
     out.push_str("more=")
     out.push_str(if m.more { "f1" } else { "f0" })
     out.push_str(";")
-    out.push_str("writers=")
-    out.push_str("[")
-    for item in m.writers {
-        describe_author(item, mut out)
-        out.push_str(",")
-    }
-    out.push_str("]")
-    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -928,14 +893,6 @@ priv fn describe_shown(m: schema.v1.Shown, mut out: std.bytes.Bytes) {
     out.push_str(";")
     out.push_str("more=")
     out.push_str(if m.more { "f1" } else { "f0" })
-    out.push_str(";")
-    out.push_str("writers=")
-    out.push_str("[")
-    for item in m.writers {
-        describe_author(item, mut out)
-        out.push_str(",")
-    }
-    out.push_str("]")
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -970,14 +927,6 @@ priv fn describe_changes(m: schema.v1.Changes, mut out: std.bytes.Bytes) {
     out.push_str(";")
     out.push_str("more=")
     out.push_str(if m.more { "f1" } else { "f0" })
-    out.push_str(";")
-    out.push_str("writers=")
-    out.push_str("[")
-    for item in m.writers {
-        describe_author(item, mut out)
-        out.push_str(",")
-    }
-    out.push_str("]")
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -1063,20 +1012,8 @@ priv fn take_value(data: [u8], mut at: u64) -> schema.v1.Value {
 
 priv fn take_author(data: [u8], mut at: u64) -> schema.v1.Author {
     let id_ = schemacheck.take_text(data, mut at)
-    let agent_: Option<schema.v1.Agent> = .None
-    if schemacheck.take_u32(data, mut at) == 1 {
-        let value = take_agent(data, mut at)
-        agent_ = .Some(move value)
-    }
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Author { id: move id_, agent: move agent_, unknown: move unknown_ }
-}
-
-priv fn take_agent(data: [u8], mut at: u64) -> schema.v1.Agent {
-    let run_ = schemacheck.take_u64(data, mut at)
-    let person_id_ = schemacheck.take_text(data, mut at)
-    let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Agent { run: move run_, person_id: move person_id_, unknown: move unknown_ }
+    schema.v1.Author { id: move id_, unknown: move unknown_ }
 }
 
 priv fn take_field(data: [u8], mut at: u64) -> schema.v1.Field {
@@ -1089,7 +1026,7 @@ priv fn take_field(data: [u8], mut at: u64) -> schema.v1.Field {
 priv fn take_stored_field(data: [u8], mut at: u64) -> schema.v1.StoredField {
     let name_ = schemacheck.take_text(data, mut at)
     let value_ = take_value(data, mut at)
-    let writer_ = schemacheck.take_u32(data, mut at)
+    let writer_ = take_author(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.StoredField { name: move name_, value: move value_, writer: move writer_, unknown: move unknown_ }
 }
@@ -1181,7 +1118,11 @@ priv fn take_field_set(data: [u8], mut at: u64) -> schema.v1.FieldSet {
     let object_id_ = schemacheck.take_text(data, mut at)
     let field_ = take_field(data, mut at)
     let replaced_ = take_value(data, mut at)
-    let replaced_writer_ = schemacheck.take_u32(data, mut at)
+    let replaced_writer_: Option<schema.v1.Author> = .None
+    if schemacheck.take_u32(data, mut at) == 1 {
+        let value = take_author(data, mut at)
+        replaced_writer_ = .Some(move value)
+    }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.FieldSet { object_id: move object_id_, field: move field_, replaced: move replaced_, replaced_writer: move replaced_writer_, unknown: move unknown_ }
 }
@@ -1213,26 +1154,9 @@ priv fn take_stored_change(data: [u8], mut at: u64) -> schema.v1.StoredChange {
 
 priv fn take_entry(data: [u8], mut at: u64) -> schema.v1.Entry {
     let format_ = schemacheck.take_u32(data, mut at)
-    let count_writers = schemacheck.take_u32(data, mut at)
-    let writers_: Vec<schema.v1.Author> = []
-    for _ in 0..count_writers {
-        let value = take_author(data, mut at)
-        writers_.push(move value)
-    }
-    let saved_at_ = schemacheck.take_u64(data, mut at)
-    let kind_: schema.v1.EntryKind = .Unknown
-    let which_kind = schemacheck.take_u32(data, mut at)
-    if which_kind == 1 {
-        let value = take_saved_edit(data, mut at)
-        kind_ = .Edit(move value)
-    }
-    let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Entry { format: move format_, writers: move writers_, saved_at: move saved_at_, kind: move kind_, unknown: move unknown_ }
-}
-
-priv fn take_saved_edit(data: [u8], mut at: u64) -> schema.v1.SavedEdit {
+    let author_ = take_author(data, mut at)
     let client_id_ = schemacheck.take_text(data, mut at)
-    let number_ = schemacheck.take_u64(data, mut at)
+    let edit_number_ = schemacheck.take_u64(data, mut at)
     let digest_ = schemacheck.take_bytes(data, mut at)
     let count_changes = schemacheck.take_u32(data, mut at)
     let changes_: Vec<schema.v1.StoredChange> = []
@@ -1241,7 +1165,7 @@ priv fn take_saved_edit(data: [u8], mut at: u64) -> schema.v1.SavedEdit {
         changes_.push(move value)
     }
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.SavedEdit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, unknown: move unknown_ }
+    schema.v1.Entry { format: move format_, author: move author_, client_id: move client_id_, edit_number: move edit_number_, digest: move digest_, changes: move changes_, unknown: move unknown_ }
 }
 
 priv fn take_entries(data: [u8], mut at: u64) -> schema.v1.Entries {
@@ -1315,6 +1239,11 @@ priv fn take_drag_preview(data: [u8], mut at: u64) -> schema.v1.DragPreview {
     schema.v1.DragPreview { object_id: move object_id_, fields: move fields_, unknown: move unknown_ }
 }
 
+priv fn take_ping(data: [u8], mut at: u64) -> schema.v1.Ping {
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Ping { unknown: move unknown_ }
+}
+
 priv fn take_client_message(data: [u8], mut at: u64) -> schema.v1.ClientMessage {
     let oldest_open_edit_ = schemacheck.take_u64(data, mut at)
     let kind_: schema.v1.ClientMessageKind = .Unknown
@@ -1330,6 +1259,10 @@ priv fn take_client_message(data: [u8], mut at: u64) -> schema.v1.ClientMessage 
     if which_kind == 3 {
         let value = take_drag_preview(data, mut at)
         kind_ = .Drag(move value)
+    }
+    if which_kind == 4 {
+        let value = take_ping(data, mut at)
+        kind_ = .Ping(move value)
     }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: move unknown_ }
@@ -1356,6 +1289,11 @@ priv fn take_reconnect(data: [u8], mut at: u64) -> schema.v1.Reconnect {
     let reason_ = schema.v1.ReconnectReason.from_number(schemacheck.take_u32(data, mut at))
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.Reconnect { reason: move reason_, unknown: move unknown_ }
+}
+
+priv fn take_pong(data: [u8], mut at: u64) -> schema.v1.Pong {
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Pong { unknown: move unknown_ }
 }
 
 priv fn take_compressed(data: [u8], mut at: u64) -> schema.v1.Compressed {
@@ -1392,6 +1330,10 @@ priv fn take_server_message(data: [u8], mut at: u64) -> schema.v1.ServerMessage 
         let value = take_compressed(data, mut at)
         kind_ = .Compressed(move value)
     }
+    if which_kind == 7 {
+        let value = take_pong(data, mut at)
+        kind_ = .Pong(move value)
+    }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.ServerMessage { kind: move kind_, unknown: move unknown_ }
 }
@@ -1411,9 +1353,8 @@ priv fn take_decide(data: [u8], mut at: u64) -> schema.v1.Decide {
         let value = take_proposal(data, mut at)
         proposals_.push(move value)
     }
-    let saved_at_ = schemacheck.take_u64(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Decide { proposals: move proposals_, saved_at: move saved_at_, unknown: move unknown_ }
+    schema.v1.Decide { proposals: move proposals_, unknown: move unknown_ }
 }
 
 priv fn take_stored(data: [u8], mut at: u64) -> schema.v1.Stored {
@@ -1584,14 +1525,8 @@ priv fn take_view(data: [u8], mut at: u64) -> schema.v1.View {
         clients_.push(move value)
     }
     let more_ = schemacheck.take_u32(data, mut at) == 1
-    let count_writers = schemacheck.take_u32(data, mut at)
-    let writers_: Vec<schema.v1.Author> = []
-    for _ in 0..count_writers {
-        let value = take_author(data, mut at)
-        writers_.push(move value)
-    }
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.View { head: move head_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, more: move more_, writers: move writers_, unknown: move unknown_ }
+    schema.v1.View { head: move head_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, more: move more_, unknown: move unknown_ }
 }
 
 priv fn take_shown(data: [u8], mut at: u64) -> schema.v1.Shown {
@@ -1602,14 +1537,8 @@ priv fn take_shown(data: [u8], mut at: u64) -> schema.v1.Shown {
         objects_.push(move value)
     }
     let more_ = schemacheck.take_u32(data, mut at) == 1
-    let count_writers = schemacheck.take_u32(data, mut at)
-    let writers_: Vec<schema.v1.Author> = []
-    for _ in 0..count_writers {
-        let value = take_author(data, mut at)
-        writers_.push(move value)
-    }
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Shown { objects: move objects_, more: move more_, writers: move writers_, unknown: move unknown_ }
+    schema.v1.Shown { objects: move objects_, more: move more_, unknown: move unknown_ }
 }
 
 priv fn take_changes(data: [u8], mut at: u64) -> schema.v1.Changes {
@@ -1628,14 +1557,8 @@ priv fn take_changes(data: [u8], mut at: u64) -> schema.v1.Changes {
         removed_ids_.push(move value)
     }
     let more_ = schemacheck.take_u32(data, mut at) == 1
-    let count_writers = schemacheck.take_u32(data, mut at)
-    let writers_: Vec<schema.v1.Author> = []
-    for _ in 0..count_writers {
-        let value = take_author(data, mut at)
-        writers_.push(move value)
-    }
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Changes { number: move number_, whole: move whole_, objects: move objects_, removed_ids: move removed_ids_, more: move more_, writers: move writers_, unknown: move unknown_ }
+    schema.v1.Changes { number: move number_, whole: move whole_, objects: move objects_, removed_ids: move removed_ids_, more: move more_, unknown: move unknown_ }
 }
 
 priv fn take_core_output(data: [u8], mut at: u64) -> schema.v1.CoreOutput {
@@ -1809,32 +1732,32 @@ pub fn size_of(message: u32) -> u64 {
         0 => std.mem.size_of<schema.v1.Nothing>(),
         1 => std.mem.size_of<schema.v1.Value>(),
         2 => std.mem.size_of<schema.v1.Author>(),
-        3 => std.mem.size_of<schema.v1.Agent>(),
-        4 => std.mem.size_of<schema.v1.Field>(),
-        5 => std.mem.size_of<schema.v1.StoredField>(),
-        6 => std.mem.size_of<schema.v1.CanvasObject>(),
-        7 => std.mem.size_of<schema.v1.Create>(),
-        8 => std.mem.size_of<schema.v1.SetField>(),
-        9 => std.mem.size_of<schema.v1.Delete>(),
-        10 => std.mem.size_of<schema.v1.Change>(),
-        11 => std.mem.size_of<schema.v1.Edit>(),
-        12 => std.mem.size_of<schema.v1.EditContent>(),
-        13 => std.mem.size_of<schema.v1.FieldSet>(),
-        14 => std.mem.size_of<schema.v1.Deleted>(),
-        15 => std.mem.size_of<schema.v1.StoredChange>(),
-        16 => std.mem.size_of<schema.v1.Entry>(),
-        17 => std.mem.size_of<schema.v1.SavedEdit>(),
-        18 => std.mem.size_of<schema.v1.Entries>(),
-        19 => std.mem.size_of<schema.v1.Saved>(),
-        20 => std.mem.size_of<schema.v1.Forgotten>(),
-        21 => std.mem.size_of<schema.v1.Refused>(),
-        22 => std.mem.size_of<schema.v1.Answer>(),
-        23 => std.mem.size_of<schema.v1.Hello>(),
-        24 => std.mem.size_of<schema.v1.DragPreview>(),
-        25 => std.mem.size_of<schema.v1.ClientMessage>(),
-        26 => std.mem.size_of<schema.v1.Welcome>(),
-        27 => std.mem.size_of<schema.v1.PeerDrag>(),
-        28 => std.mem.size_of<schema.v1.Reconnect>(),
+        3 => std.mem.size_of<schema.v1.Field>(),
+        4 => std.mem.size_of<schema.v1.StoredField>(),
+        5 => std.mem.size_of<schema.v1.CanvasObject>(),
+        6 => std.mem.size_of<schema.v1.Create>(),
+        7 => std.mem.size_of<schema.v1.SetField>(),
+        8 => std.mem.size_of<schema.v1.Delete>(),
+        9 => std.mem.size_of<schema.v1.Change>(),
+        10 => std.mem.size_of<schema.v1.Edit>(),
+        11 => std.mem.size_of<schema.v1.EditContent>(),
+        12 => std.mem.size_of<schema.v1.FieldSet>(),
+        13 => std.mem.size_of<schema.v1.Deleted>(),
+        14 => std.mem.size_of<schema.v1.StoredChange>(),
+        15 => std.mem.size_of<schema.v1.Entry>(),
+        16 => std.mem.size_of<schema.v1.Entries>(),
+        17 => std.mem.size_of<schema.v1.Saved>(),
+        18 => std.mem.size_of<schema.v1.Forgotten>(),
+        19 => std.mem.size_of<schema.v1.Refused>(),
+        20 => std.mem.size_of<schema.v1.Answer>(),
+        21 => std.mem.size_of<schema.v1.Hello>(),
+        22 => std.mem.size_of<schema.v1.DragPreview>(),
+        23 => std.mem.size_of<schema.v1.Ping>(),
+        24 => std.mem.size_of<schema.v1.ClientMessage>(),
+        25 => std.mem.size_of<schema.v1.Welcome>(),
+        26 => std.mem.size_of<schema.v1.PeerDrag>(),
+        27 => std.mem.size_of<schema.v1.Reconnect>(),
+        28 => std.mem.size_of<schema.v1.Pong>(),
         29 => std.mem.size_of<schema.v1.Compressed>(),
         30 => std.mem.size_of<schema.v1.ServerMessage>(),
         31 => std.mem.size_of<schema.v1.Proposal>(),

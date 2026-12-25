@@ -8,7 +8,7 @@ import type { Judge } from "./judge.ts";
 import type { Address, Network } from "./network.ts";
 import { Planted } from "./server.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
-import { type effects, nameOf, poison, type Step } from "./story.ts";
+import { authorOf, type effects, nameOf, poison, type Step } from "./story.ts";
 
 type Act = Extract<Step, { do: "edit" }>["act"];
 
@@ -445,7 +445,13 @@ export function newTab(number: number, room: Room): Tab {
         },
         get connect() {
           const client = (readers.connect += 1);
-          const caller = { tab: number, client, author: name, process: me };
+
+          const caller = {
+            tab: number,
+            client,
+            author: authorOf(stage.story, number),
+            process: me,
+          };
 
           return (listener: Listener) => network.dial(caller, addressFor(number), listener);
         },

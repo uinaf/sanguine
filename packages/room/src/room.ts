@@ -351,6 +351,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         report(new Broken("a client could not join", { cause: error }));
         drop(connection);
       });
+    } else if (kind.case === "ping" && connection.state === "live") {
+      send(connection, { case: "pong", value: {} });
     } else if (
       kind.case === "edit" &&
       connection.state === "live" &&

@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 01ee13b..5535e32 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -356,17 +356,15 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -359,17 +359,15 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      }
  
      edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));

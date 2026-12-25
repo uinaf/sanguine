@@ -68,13 +68,14 @@ interface Copies {
   readonly open: Group | null;
 }
 
-type Reading = {
-  readonly page: number;
-  readonly pages: ReadonlyArray<ReadonlyArray<Part>>;
-} & (
-  | { readonly of: "copy"; readonly copy: StateCopy }
-  | ({ readonly of: "changes"; readonly after: number } & Omit<Answered, "parts">)
-);
+type Reading =
+  | { readonly of: "copy"; readonly copy: StateCopy; readonly page: number }
+  | ({
+      readonly of: "changes";
+      readonly after: number;
+      readonly page: number;
+      readonly pages: ReadonlyArray<ReadonlyArray<Part>>;
+    } & Omit<Answered, "parts">);
 
 export interface State extends Copies {
   readonly watched: Watched;
@@ -480,10 +481,29 @@ const withClient = (copy: Copy, clientId: string, client: Client): Copy => ({
 
 const pageSize = 4096;
 
-const pagesOf = (copy: Copy, isShown: boolean): ReadonlyArray<ReadonlyArray<Part>> => {
+const pagesOf = (copy: Copy, isShown: boolean): ReadonlyArray<CoreOutputKind> => {
   const view = viewCopy(copy);
+  const parts = partsOf(isShown ? { ...view, deletedIds: [], clients: [] } : view);
 
-  return cutPages(partsOf(isShown ? { ...view, deletedIds: [], clients: [] } : view), pageSize);
+  return cutPages(parts, pageSize).map((page, at, pages) => {
+    const { objects, deletedIds, clients, writers } = viewOfPart(page);
+    const more = at + 1 < pages.length;
+
+    return isShown
+      ? { case: "shown", value: { objects, more, writers } }
+      : { case: "view", value: { head: copy.head, objects, deletedIds, clients, more, writers } };
+  });
+};
+
+const views = new WeakMap<Copy, ReadonlyArray<CoreOutputKind>>();
+const shownViews = new WeakMap<Copy, ReadonlyArray<CoreOutputKind>>();
+
+const keptPagesOf = (copy: Copy, isShown: boolean): ReadonlyArray<CoreOutputKind> => {
+  const kept = isShown ? shownViews : views;
+  const pages = kept.get(copy) ?? pagesOf(copy, isShown);
+  kept.set(copy, pages);
+
+  return pages;
 };
 
 const changesPage = (state: State, { after, page }: ReadChanges): Step => {
@@ -530,15 +550,18 @@ const readPage = (state: State, { copy, page }: Read): Step => {
   }
 
   const isShown = copy === StateCopy.shown;
-  const pages = page === 0 || !nextPage ? pagesOf(wanted, isShown) : nextPage.pages;
+  const pages = keptPagesOf(wanted, isShown);
+  const output = pages[page];
+
+  if (!output) {
+    throw new Error(`a reading goes on after its last page, ${page}`);
+  }
+
   const more = page + 1 < pages.length;
-  const { objects, deletedIds, clients, writers } = viewOfPart(pages[page] ?? []);
 
   return {
-    state: { ...state, nextPage: more ? { of: "copy", copy, page: page + 1, pages } : null },
-    output: isShown
-      ? { case: "shown", value: { objects, more, writers } }
-      : { case: "view", value: { head: wanted.head, objects, deletedIds, clients, more, writers } },
+    state: { ...state, nextPage: more ? { of: "copy", copy, page: page + 1 } : null },
+    output,
   };
 };
 
@@ -560,6 +583,15 @@ export interface Model extends Core {
   readonly state: () => State;
 }
 
+const encoded = new WeakMap<CoreOutputKind, Uint8Array>();
+
+const encodeOnce = (output: CoreOutputKind): Uint8Array => {
+  const bytes = encoded.get(output) ?? bytesOf(encodeCoreOutput({ kind: output }));
+  encoded.set(output, bytes);
+
+  return bytes;
+};
+
 export const openModel = (): Model => {
   let state = newState;
 
@@ -569,7 +601,7 @@ export const openModel = (): Model => {
       const result = step(state, input.ok ? input.value : null);
       state = result.state;
 
-      return bytesOf(encodeCoreOutput({ kind: result.output }));
+      return encodeOnce(result.output);
     },
     state: () => state,
   };
