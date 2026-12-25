@@ -1,6 +1,6 @@
 Break: A run that has ended can end again
 Promise: stop-is-final
-Rule: S8, SPEC 5a
+Rule: S8, SPEC 5
 Test: packages/core/test/runs.test.ts > an ended run takes no edit and no second end, and one click still puts it back
 Expected: assertion 1, a
 Got: b

@@ -1,6 +1,6 @@
 Break: A run that made or deleted an object is undone without that
 Promise: undo-keeps-later-work
-Rule: U7, SPEC 5a
+Rule: U7, SPEC 5
 Test: packages/core/test/runs.test.ts > nobody undoes a run that wrote a field and made an object
 Expected: assertion 1, a
 Got: b

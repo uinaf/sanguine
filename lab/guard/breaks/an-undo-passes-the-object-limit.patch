@@ -1,6 +1,6 @@
 Break: An undo may make an object larger than its limit
 Promise: wrong-edits-change-nothing
-Rule: SPEC 5a
+Rule: SPEC 5
 Test: packages/core/test/runs.test.ts > an undo that makes an object too large is refused, and the smallest that fits is saved
 Expected: assertion 1, a
 Got: b
