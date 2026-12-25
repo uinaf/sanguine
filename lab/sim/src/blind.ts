@@ -729,13 +729,12 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-left-out-node-is-not-counted", "a-canvas-has-loaded-too-early"],
       ...["a-canvas-that-nobody-waits-for-ends-the-process"],
       ...["a-refused-edit-leaves-the-list", "nobody-hears-that-it-may-be-saved"],
-      ...["a-list-grows-without-end", "on-this-device-before-it-is"],
+      ...["on-this-device-before-it-is"],
     ],
     ["not seen", "no input", "a story opens the client, and not the open canvas around it"],
   ),
-  "a-closed-tab-without-room-is-forgotten": [
-    "not seen",
-    "no input",
-    "no story has 500 edits that are not saved",
-  ],
+  ...all(
+    ["a-closed-tab-without-room-is-forgotten", "a-list-grows-without-end"],
+    ["not seen", "no input", "no story has 500 edits that are not saved"],
+  ),
 };

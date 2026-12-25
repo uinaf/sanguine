@@ -64,6 +64,19 @@ export async function openPage(
   let hasMore = false;
   let isTooLarge = false;
 
+  function listAll(): Array<Item> {
+    const { list } = own.picture();
+    const known = new Set(list.map(({ key }) => key));
+
+    return [
+      ...list,
+      ...saved,
+      ...helpers
+        .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
+        .filter(({ key }) => !known.has(key)),
+    ];
+  }
+
   async function finish(helper: Helper): Promise<void> {
     const { client, closed } = helper;
     const kept = await closed.device.load();
@@ -122,9 +135,12 @@ export async function openPage(
       .map(({ edit }) => ({ edit, how: { state: "left" }, historyId: kept.historyId }) as const);
 
     const asked = [...unseen, ...left];
-    const sizes = asked.map(({ edit: { changes } }) => weigh({ kind: "changes", changes }));
 
-    if (sizes.length > 0 && !hasRoomFor(sizesIn(own.picture().list), sizes)) {
+    const sizes = [...asked, ...sent.filter(({ state }) => state === "sent")].map(
+      ({ edit: { changes } }) => weigh({ kind: "changes", changes }),
+    );
+
+    if (sizes.length > 0 && !hasRoomFor(sizesIn(listAll()), sizes)) {
       return false;
     }
 
@@ -196,18 +212,9 @@ export async function openPage(
 
   return {
     picture: () => {
-      const picture = own.picture();
-      const known = new Set(picture.list.map(({ key }) => key));
-
       return {
-        ...picture,
-        list: [
-          ...picture.list,
-          ...saved,
-          ...helpers
-            .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
-            .filter(({ key }) => !known.has(key)),
-        ],
+        ...own.picture(),
+        list: listAll(),
         hasMore,
         isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
         isClosedTabTooLarge: isTooLarge,

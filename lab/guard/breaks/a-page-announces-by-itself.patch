@@ -9,7 +9,7 @@ diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
 index 614aad1f..8bc9a767 100644
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -177,7 +177,7 @@
+@@ -193,7 +193,7 @@
      }
  
      if ([hasMore, isTooLarge].join() !== before) {

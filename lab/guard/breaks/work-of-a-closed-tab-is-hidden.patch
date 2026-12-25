@@ -7,7 +7,7 @@ Got: nothing
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -164,7 +164,7 @@
+@@ -180,7 +180,7 @@
      const before = [hasMore, isTooLarge].join();
  
      try {

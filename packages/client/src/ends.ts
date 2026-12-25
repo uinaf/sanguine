@@ -119,7 +119,9 @@ export function readEnd(item: Item): End | undefined {
   if (item.reason === "not sent") {
     return undecided(
       "never_sent",
-      "This was never sent, because the canvas was restored from an older copy.",
+      item.isFromBefore
+        ? "This was never sent, because the canvas was restored from an older copy."
+        : "This was never sent, because the server does not know this page any more.",
       "Send it now, or drop it. It can undo newer work.",
     );
   }

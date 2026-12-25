@@ -17,7 +17,10 @@ export type SaveState = {
    * yet counts as one more. It is 0 only when the state is `saved`.
    */
   readonly waiting: number;
-  /** Why nothing can be saved now, also when nothing waits. `offline` until the canvas has loaded. */
+  /**
+   * Why nothing can be saved now, also when nothing waits. `offline` until the canvas has loaded, and
+   * it comes before the others.
+   */
   readonly why: "offline" | "paused" | "too_many_unsaved" | null;
 };
 
@@ -36,7 +39,10 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly unsaved: () => ReadonlyArray<Unsaved>;
   /** Forgets one of them. */
   readonly drop: (id: string) => Promise<void>;
-  /** Saves one of them as a new edit. Show its `next` first: it can be saved already. */
+  /**
+   * Saves one of them as a new edit. Show its `next` first: it can be saved already. The answer has
+   * each node once, also when several changes were for the same one.
+   */
   readonly sendAgain: (
     id: string,
   ) => Promise<EditResult<ReadonlyArray<{ readonly id: string; readonly type: string } | null>>>;

@@ -1,4 +1,4 @@
-import type { Edit } from "@sanguine.build/proto/v1";
+import { type Edit, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { bytesOf, created, entry, set, withEdit } from "../../core/test/words.ts";
@@ -355,6 +355,15 @@ test("wrong edits fill the list only up to its bound", async () => {
   expect(plan.canvas.saveState().why).toBe("too_many_unsaved");
 });
 
+test("wrong edits count with their bytes, and not with their letters", async () => {
+  const plan = await livePlan(task("one"));
+  const letters = "é".repeat(limits.bytes / 2 - 1000);
+  const wrong = Task.update(first(plan), { title: letters, week: 54 });
+
+  expect(await plan.canvas.edit(wrong)).toMatchObject({ code: "invalid", id: "here/1" });
+  expect(await plan.canvas.edit(wrong)).toMatchObject({ code: "invalid", id: null });
+});
+
 test("one large edit is taken when nothing else waits, and then no other", async () => {
   const plan = await livePlan(task("one"));
 
@@ -391,6 +400,21 @@ test("after a restore, nobody knows about a sent edit, and an edit that never we
   expect(await unsent).toMatchObject({ status: "undecided", id: "A/2" });
   expect(briefly(plan)).toEqual(["undecided unknown", "undecided never_sent"]);
   expect(plan.canvas.unsaved()[0]?.next).toContain("It may already be saved");
+});
+
+test("a page that the server forgot does not speak of a restore", async () => {
+  const device = newDevice({
+    ...{ clientId: "A", historyId: "history", nextNumber: 2, unseen: [] },
+    edits: endedEdits(1).unseen.map(({ edit }) => ({ edit, state: "open" })),
+  });
+
+  const plan = await openPlan(device);
+
+  greet(await plan.line(0), "B");
+  await plan.canvas.loaded;
+  expect(plan.canvas.unsaved().map(({ message }) => message)).toEqual([
+    "This was never sent, because the server does not know this page any more.",
+  ]);
 });
 
 test("what a closed tab never sent waits for the person", async () => {
@@ -438,6 +462,70 @@ test("a closed tab that does not fit keeps its work until there is room", async 
     return plan.canvas.unsaved().length;
   }, 500);
   expect(store.records.has("old")).toBe(false);
+});
+
+const sentBy = (clientId: string, count: number): Kept => {
+  const { unseen, ...rest } = endedEdits(count, 1, "x", clientId);
+
+  return { ...rest, unseen: [], edits: unseen.map(({ edit }) => ({ edit, state: "sent" })) };
+};
+
+test("what one closed tab sent waits until the edits of another one have room", async () => {
+  const [one, two] = [sentBy("O", 300), sentBy("P", 300)];
+
+  const store: Store = {
+    records: new Map([
+      ["one", one],
+      ["two", two],
+    ]),
+    locks: new Set(),
+  };
+
+  const plan = await openPlan(newDevice(), store);
+  const refuse = { case: "refused", value: { reason: RefusalReason.canvasFull } } as const;
+
+  greet(await plan.line(0));
+  await plan.canvas.loaded;
+  expect(plan.canvas.saveState()).toMatchObject({ waiting: 301, why: "too_many_unsaved" });
+  expect(store.records.get("two")).toEqual(two);
+
+  const helper = await plan.line(1);
+
+  greet(helper, "O");
+  await arrives(helper, 300);
+
+  for (const { edit } of one.edits) {
+    helper.tell({
+      case: "answer",
+      value: { clientId: "O", editNumber: edit.number, outcome: refuse },
+    });
+  }
+
+  await sees(() => plan.canvas.unsaved().length, 300);
+  await Promise.all(
+    one.edits.slice(0, 100).map(({ edit }) => plan.canvas.drop(`O/${edit.number}`)),
+  );
+  await sees(() => {
+    plan.clock.pass(1000);
+
+    return plan.canvas.saveState().waiting;
+  }, 300);
+  expect(plan.canvas.unsaved()).toHaveLength(200);
+});
+
+test("an answer waits until this device has it, too", async () => {
+  const plan = await livePlan(task("one"));
+  const answered = plan.canvas.edit(Task.update(first(plan), { week: 4 }));
+
+  await arrives(plan.server, 1);
+  plan.device.isFull = true;
+  plan.server.tell(refused(1, "canvasFull"));
+  await sees(() => plan.canvas.saveState().why, "offline");
+  expect(plan.canvas.saveState().waiting).toBe(1);
+  plan.device.isFull = false;
+  plan.clock.pass(10_000);
+  greet(await plan.line(1));
+  expect(await answered).toMatchObject({ status: "refused", code: "canvas_full" });
 });
 
 test("closing the canvas ends every wait, and later edits fail", async () => {

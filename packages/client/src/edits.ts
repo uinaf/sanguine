@@ -124,7 +124,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   ];
 
   function putAside(end: Refusal, work: UnsavedWork, changes: ReadonlyArray<SavedChange>) {
-    const bytes = JSON.stringify(work.changes).length;
+    const bytes = new TextEncoder().encode(JSON.stringify(work.changes)).length;
 
     if (!hasRoomFor(held(), [bytes])) {
       return turnAway(end);
