@@ -68,7 +68,7 @@ export const compilerPackages: Extra = {
 
     if (tools.blood.version !== version) {
       throw new CouldNotRun(
-        `the lint has the parser of Blood ${version}, but this repository uses ${tools.blood.version}. Update tools/blood-source.ts, then run the tests of the lint and \`probe\``,
+        `the lint has the parser of Blood ${version}, but this repository uses ${tools.blood.version}. Update tools/blood-source.ts, then run the tests of the lint`,
       );
     }
 

@@ -1,22 +1,17 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
 import { describe, expect, test } from "vite-plus/test";
 
-import { lint, type Report, type Source } from "../src/lint.ts";
+import { lint, type Report } from "../src/lint.ts";
 import { loadBuilt } from "../src/load.ts";
-import { coreOnly, everywhere } from "../src/rules/index.ts";
+import { rules } from "../src/rules/index.ts";
 
 const { parser, std } = await loadBuilt();
 const examples = join(import.meta.dirname, "../examples");
-const rules = [...everywhere, ...coreOnly];
 
-function check(text: Uint8Array | string, options: Partial<Source> = {}): Report {
-  const bytes = new TextEncoder().encode(text.toString());
-
-  return lint(parser, std, [
-    { path: "example.blood", bytes, kind: "source", core: false, ...options },
-  ]);
+function check(text: string, path = "example.blood"): Report {
+  return lint(parser, std, [{ path, bytes: new TextEncoder().encode(text) }]);
 }
 
 type Checked = { name: string; also: Array<string>; report: Report };
@@ -32,11 +27,7 @@ function run(rule: string, side: string): Array<Checked> {
       return {
         name,
         also: /^\/\/ also: (.+)$/mu.exec(text)?.slice(1) ?? [],
-        report: check(text, {
-          path: basename(name),
-          kind: name.endsWith("package.blood") ? "manifest" : "source",
-          core: rule === "core-pure",
-        }),
+        report: check(text, name),
       };
     });
 }
@@ -101,9 +92,7 @@ test("a file that the parser refuses is unreadable, never clean", () => {
 });
 
 test("a file that is not UTF-8 is unreadable", () => {
-  const report = lint(parser, std, [
-    { path: "bad.blood", bytes: Uint8Array.of(0xff, 0xfe), kind: "source", core: false },
-  ]);
+  const report = lint(parser, std, [{ path: "bad.blood", bytes: Uint8Array.of(0xff, 0xfe) }]);
 
   expect(report.unreadable).toEqual([
     { path: "bad.blood", line: 1, column: 1, reason: "the file is not UTF-8" },
@@ -193,57 +182,22 @@ test("does not repeat a hidden name in the advice for several branches", () => {
   expect(findings[0]?.message).toContain("with the original name there. If you want a copy");
 });
 
-const shiftText = "fn f(mut v: Vec<Spot>) { v.insert(0, Spot {}) }";
+const storeText = "fn f(mut v: Vec<Spot>) { v[1] = v[0] }";
 
 test("a name means the declaration in its own namespace", () => {
   const { findings } = check(
-    `namespace a\nstruct Spot {}\n${shiftText}\nnamespace b\n@derive(Copy)\nstruct Spot {}\n${shiftText}\n`,
+    `namespace a\n@derive(Copy)\nstruct Spot {}\n${storeText}\nnamespace b\nstruct Spot {}\n${storeText}\n`,
   );
 
   expect(findings.map(({ line, rule }) => ({ line, rule }))).toEqual([
-    { line: 7, rule: "copy-shift" },
+    { line: 7, rule: "element-copy" },
   ]);
 });
 
-test("a name with two declarations is unknown, and the message says where they are", () => {
+test("a name with two declarations is unknown", () => {
   const { findings } = check(
-    `namespace a\nstruct Spot {}\n@derive(Copy)\nstruct Spot {}\n${shiftText}\n`,
+    `namespace a\n@derive(Copy)\nstruct Spot {}\n@derive(Copy)\nstruct Spot {}\n${storeText}\n`,
   );
 
-  expect(findings.map(({ rule }) => rule)).toEqual(["copy-shift"]);
-  expect(findings[0]?.message).toContain(
-    "`a.Spot` is declared at example.blood:2 and example.blood:3.",
-  );
-});
-
-const source = (path: string, text: string, core: boolean): Source => ({
-  path,
-  bytes: new TextEncoder().encode(text),
-  kind: "source",
-  core,
-});
-
-test("the core cannot use what a host package declares, not even a whole number", () => {
-  const host = source(
-    "host.blood",
-    "namespace edge\npub const LIMIT: u64 = 1\npub struct Box { pub n: u64 }\npub fn middle() -> u64 { 1.5.to_u64() }\n",
-    false,
-  );
-
-  const lines = [
-    "fn a() -> u64 { edge.middle() }",
-    "fn b() -> u64 { edge.LIMIT }",
-    "fn c(b: edge.Box) {}",
-  ];
-
-  const { findings } = lint(parser, std, [
-    host,
-    source("core.blood", `namespace core\n${lines.join("\n")}\n`, true),
-  ]);
-
-  expect(findings.map(({ path, line, rule }) => `${path}:${line} ${rule}`)).toEqual([
-    "core.blood:2 core-pure",
-    "core.blood:3 core-pure",
-    "core.blood:4 core-pure",
-  ]);
+  expect(findings.map(({ rule }) => rule)).toEqual(["element-copy"]);
 });

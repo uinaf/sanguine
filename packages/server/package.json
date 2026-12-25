@@ -8,9 +8,11 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./src/start.ts"
+    ".": "./src/start.ts",
+    "./inside": "./src/inside.ts"
   },
   "dependencies": {
+    "@sanguine.build/client": "workspace:*",
     "@sanguine.build/core": "workspace:*",
     "@sanguine.build/journal": "workspace:*",
     "@sanguine.build/proto": "workspace:*",
@@ -19,7 +21,6 @@
     "ws": "8.23.4"
   },
   "devDependencies": {
-    "@sanguine.build/client": "workspace:*",
     "@types/ws": "8.18.2",
     "vite": "catalog:",
     "vite-plus": "catalog:"

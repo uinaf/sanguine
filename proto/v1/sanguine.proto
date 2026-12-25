@@ -1,9 +1,8 @@
 syntax = "proto3";
 
-// Protocol 2. It is not frozen before the first release. The freeze task of tools/schema freezes it,
-// and from then on verify refuses every change except comments. Until then runs, holds, undo, passes,
-// shared text and signed positions are added to it. Undo gets its own kind of entry with its own
-// limits, because it can hold 10,000 changes. The limits of Edit and Entry promise nothing about it.
+// Protocol 2. It can change until the first release. Until then runs, holds, undo, passes, shared text
+// and signed positions are added to it. Undo gets its own kind of entry with its own limits, because
+// it can hold 10,000 changes. The limits of Edit and Entry promise nothing about it.
 package sanguine.v1;
 
 import "limits.proto";
