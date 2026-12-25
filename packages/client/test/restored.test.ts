@@ -241,3 +241,21 @@ test("work in a run that names no history does not get one when it is sent again
   void canvas.sendAgain("Z/1");
   await sees(() => editsIn(server).map(({ run, countsIn }) => [run, countsIn]), [[2, ""]]);
 });
+
+test("a change by hand is sent again after a restore, also when it names run 0 and a history", async () => {
+  const changes = [set("one", "week", 5)];
+
+  const edit = {
+    ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes, run: 0, countsIn: "old" },
+  };
+
+  const { canvas, server } = await comesBack([
+    { edit, how: { state: "left" }, historyId: "restored" },
+  ]);
+
+  server.tell(greeting("B", "restored"));
+  server.tell(entries(0, stored(task("one"))));
+  await sees(() => canvas.saveState().why, null);
+  void canvas.sendAgain("Z/1");
+  await sees(() => editsIn(server).map(({ run }) => run), [0]);
+});

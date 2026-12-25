@@ -246,6 +246,10 @@ const isNot =
   ({ edit }: { edit: Edit }): boolean =>
     keyOf(edit) !== key;
 
+/** The run in which the work acts. A person acts in none, and 0 says the same. */
+export const runIn = (work: Work): number | undefined =>
+  work.kind === "start" || work.run === 0 ? undefined : work.run;
+
 type Content = Pick<Edit, "changes" | "run" | "request" | "countsIn">;
 
 function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
@@ -265,7 +269,7 @@ function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
       const { target, reason, run = 0 } = work;
 
       return {
-        ...{ changes: [], run, countsIn: run === 0 ? clickedIn : (work.countsIn ?? runOf) },
+        ...{ changes: [], run, countsIn: work.countsIn ?? (run === 0 ? clickedIn : runOf) },
         request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
@@ -273,7 +277,7 @@ function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
     case "undo":
       return {
         ...{ changes: [], run: work.run ?? 0 },
-        countsIn: (work.run ?? 0) === 0 ? clickedIn : (work.countsIn ?? runOf),
+        countsIn: work.countsIn ?? (runIn(work) === undefined ? clickedIn : runOf),
         request: { kind: { case: "undoRun", value: { run: work.target } } },
       };
   }
@@ -283,7 +287,7 @@ const reasonOf = (reason: RunEnd): Extract<Work, { kind: "end" }>["reason"] =>
   reason === RunEnd.finished ? "finished" : reason === RunEnd.failed ? "failed" : "stopped";
 
 function workOf({ changes, run, request, countsIn }: Edit): Work {
-  const acting = run === 0 ? {} : { run, ...(countsIn !== "" && { countsIn }) };
+  const acting = { ...(run !== 0 && { run }), ...(countsIn !== "" && { countsIn }) };
 
   if (request?.kind.case === "startRun") {
     const { name, plannedObjects } = request.kind.value;
@@ -304,7 +308,7 @@ function workOf({ changes, run, request, countsIn }: Edit): Work {
     return { kind: "undo", target: request.kind.value.run, ...acting };
   }
 
-  return { kind: "changes", changes, ...(countsIn !== "" && { countsIn }), ...acting };
+  return { kind: "changes", changes, ...acting };
 }
 
 const isRequest = (work: Work): work is Request => work.kind === "end" || work.kind === "undo";
@@ -334,7 +338,7 @@ function isDone(
   }
 
   if (by?.agent === undefined) {
-    return work.run === undefined;
+    return runIn(work) === undefined;
   }
 
   const isOwn = run === undefined || (run.agent === by.id && run.person === by.agent.personId);
