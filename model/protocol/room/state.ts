@@ -28,6 +28,7 @@ export const guards = [
   "an owner looks for its batch in the log",
   "every attempt must fail before a refusal",
   "a refusal waits for the journal",
+  "an old primary cannot answer `renew`",
   "a repeated refusal waits for the journal",
   "a refusal goes only to a connection that is older than the check",
   "unavailable refuses nothing",

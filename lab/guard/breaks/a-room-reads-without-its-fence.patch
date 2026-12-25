@@ -1,0 +1,25 @@
+Break: A room reads without its fence, and opens after its claim was lost
+Promise: same-canvas
+Rule: J10
+Test: packages/room/test/opening.test.ts > a server that loses its claim while it opens a room steps down, and the next one opens
+Expected: assertion 2, []
+Got: [ "welcome ann as A at 2", "entry 1 is S1", "entry 2 is S2", ]
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -78,13 +78,13 @@
+ async function readLog(
+   { journal, clock }: Host,
+   canvas: string,
+-  { history, fence }: Claim,
++  { history }: Claim,
+ ): Promise<Array<Uint8Array> | undefined> {
+   const log: Array<Uint8Array> = [];
+   const { signal } = new AbortController();
+ 
+   for (;;) {
+-    const reading = await journal.read({ canvas, log: "", history, fence }, log.length);
++    const reading = await journal.read({ canvas, log: "", history }, log.length);
+ 
+     if (reading.tag === "other_fence") {
+       return undefined;

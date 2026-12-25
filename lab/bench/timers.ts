@@ -50,6 +50,14 @@ const clear = (timer?: FakeTimer): void => {
   timer?.close();
 };
 
+const nextTurn = (run: () => void): (() => void) => {
+  const turn = setImmediate(run);
+
+  return () => {
+    clearImmediate(turn);
+  };
+};
+
 const missing = (): never => {
   throw new Error("the bench has no simulated setInterval from node:timers/promises");
 };
@@ -88,10 +96,12 @@ export function takeTimers(startMs: number): FakeClock {
         reject(signal?.reason);
       };
 
-      const stop = clock.add(ms, () => {
+      const done = () => {
         signal?.removeEventListener("abort", abort);
         resolve(value);
-      });
+      };
+
+      const stop = ms === 0 ? nextTurn(done) : clock.add(ms, done);
 
       signal?.addEventListener("abort", abort, { once: true });
     });

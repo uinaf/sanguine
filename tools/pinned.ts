@@ -10,7 +10,7 @@ await runMain(async () => {
   switch (name) {
     case "blood":
       return endLike(await runBlood(args));
-    case "actionlint":
+    case "arbitre":
     case "zizmor":
       return endLike(
         await runProgram(findProgram(root, tools[name], name), args, {
@@ -19,6 +19,6 @@ await runMain(async () => {
         }),
       );
     default:
-      throw new CouldNotRun(`unknown tool "${name}". Use blood, actionlint, zizmor`);
+      throw new CouldNotRun(`unknown tool "${name}". Use blood, arbitre, zizmor`);
   }
 });
