@@ -4,7 +4,6 @@ import { isDeepStrictEqual } from "node:util";
 import { type CoreInput, maxItems } from "../../../packages/core/gen/core.ts";
 import {
   type Change,
-  type Create,
   type Edit,
   type Encoded,
   encodeEdit,
@@ -14,7 +13,7 @@ import {
   type Field,
 } from "../../../proto/gen/v1.ts";
 import { type Answer, loadBlood, nameFields, packed } from "./blood.ts";
-import { fullEntries, mostWriters } from "./entries.ts";
+import { fullEntries, largestUndo } from "./entries.ts";
 import { emptySize, largeItems, limited, overLimit, pad } from "./limited.ts";
 import { below, pick, type Random, seeded } from "./random.ts";
 import { listsOf, wrapped } from "./lists.ts";
@@ -237,33 +236,21 @@ test("every list has the same limit in both codecs", SLOW, () => {
 
 const remove: Change = { kind: { case: "delete", value: { objectId: "o" } } };
 
-const entryWith = (field: Field, writers: number): Entry => {
-  const most = mostWriters();
-  assert.ok(most.kind.case === "edit");
-  const { changes } = most.kind.value;
-  const created: Create = { objectId: "o", type: "t", fields: [field] };
+const mostInEntry = largestUndo();
 
-  return {
-    ...most,
-    writers: most.writers.slice(0, writers),
-    kind: {
-      case: "edit",
-      value: {
-        ...most.kind.value,
-        changes: [...changes.slice(1), { kind: { case: "created", value: created } }],
-      },
-    },
-  };
+const oneWriterMore: Entry = {
+  ...mostInEntry,
+  writers: [...mostInEntry.writers, { id: "one more" }],
 };
 
 const small: Field = { name: "n", value: { kind: { case: "nothing", value: {} } } };
 const full = mostItems(small);
 
 test("Blood stops reading at the item that is too many", () => {
-  const entry = encodeEntry(entryWith(small, 4060));
+  const entry = encodeEntry(mostInEntry);
   assert.ok(entry.ok);
   const edit = encodeEdit(full);
-  const content = encodeEditContent({ changes: full.changes });
+  const content = encodeEditContent({ changes: full.changes, run: 0 });
   assert.ok(edit.ok);
   assert.ok(content.ok);
 
@@ -312,8 +299,8 @@ const oneMore = editOf([...full.changes, remove]);
 const groups: ReadonlyArray<
   readonly [string, string, CoreInput | Edit | Entry, string | undefined]
 > = [
-  ["an entry with the most items", "Entry", entryWith(small, 4060), undefined],
-  ["an entry with one more", "Entry", entryWith(small, 4061), "Entry"],
+  ["an entry with the most items", "Entry", mostInEntry, undefined],
+  ["an entry with one more", "Entry", oneWriterMore, "Entry"],
   ["an edit with the most items", "Edit", full, undefined],
   ["an edit with one more", "Edit", oneMore, "Edit"],
   ["20 edits with the most items", "CoreInput", groupOf("decide", times(20, full)), undefined],

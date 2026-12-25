@@ -3,7 +3,7 @@ import { encodeClientMessage, itemsInEdit } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { encodeCoreInput } from "../../core/gen/core.ts";
-import { create, decide, edit, remove, set } from "../../core/test/words.ts";
+import { asks, create, decide, edit, endRun, remove, set, undoRun } from "../../core/test/words.ts";
 import { inPieces, takeGroup, type Waiting } from "../src/groups.ts";
 
 const small = (index: number) => ({
@@ -88,6 +88,14 @@ test("a group has at most 32,000 items: its edits and what is in them", () => {
   expect(
     [0, 1, 2, 20].map((more) => itemsIn(firstGroup([...many, removing(8, left + more)]))),
   ).toEqual([32_000, 28_007, 28_007, 28_007]);
+});
+
+test("a group has at most three undos, because each one can make the largest entry", () => {
+  const undos = Array.from({ length: 5 }, (_, at) => asks(`A${at + 1}/x`, "ann", undoRun(1)));
+  const ends = Array.from({ length: 300 }, (_, at) => asks(`A${at + 1}/x`, "ann", endRun(1)));
+
+  expect(firstGroup(undos)).toHaveLength(3);
+  expect(firstGroup(ends)).toHaveLength(256);
 });
 
 const mib = 1024 * 1024;

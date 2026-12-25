@@ -84,7 +84,7 @@ test("an answer after a refused edit holds nothing of the one before it", async 
 test("an answer after a fault or a dropped group holds nothing of the one before it", async () => {
   const core = await openCore(module);
   const [group = new Uint8Array()] = save("A1/x", large, 1);
-  const drop = bytesOf(dropped(1, "unavailable"));
+  const drop = bytesOf(dropped(1, "tooLarge"));
   const outputs = give(core, group, group, drop, Uint8Array.of(255), ...save("A2/x", "a", 1));
 
   expect(outputs.map(compareWithOtherCodec)).toEqual([
@@ -171,7 +171,7 @@ test.for([
   ["a large answer", huge],
   ["an answer that needs a little more than it may keep", "a".repeat(keptSize - 200)],
 ])("a canvas gives the room of %s back", async ([, text = ""]) => {
-  const drop = bytesOf(dropped(1, "unavailable"));
+  const drop = bytesOf(dropped(1, "tooLarge"));
   const unreadable = Uint8Array.of(255);
   const [group = new Uint8Array()] = save("A1/x", text, 1);
   const [small = new Uint8Array()] = save("A1/x", "a", 1);

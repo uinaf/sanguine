@@ -7,7 +7,13 @@ import {
 import { bigint, function_ as callable, instance, object, parse } from "valibot";
 import { version } from "./version.ts";
 
-export { savedEditIn, type WrittenObject, withWriters } from "./entries.ts";
+export {
+  type Numbered,
+  savedEditIn,
+  settledIn,
+  type WrittenObject,
+  withWriters,
+} from "./entries.ts";
 
 export { DropReason, Fault, maxBytes, maxItems, StateCopy } from "../gen/core.ts";
 

@@ -12,3 +12,6 @@ export const stopMs = 2000;
 
 /** The name of an agent is its author in each entry, and `proto/` allows no longer one. */
 export const nameBytes = 64;
+
+/** The task of an agent is the name of its runs, and `proto/` allows no longer one. */
+export const taskBytes = 128;

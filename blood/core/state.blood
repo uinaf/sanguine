@@ -5,6 +5,8 @@ namespace core.state
 pub enum Outcome {
     Saved(u64)
     Refused(schema.v1.RefusalReason)
+    /// The run was undone before, at this position.
+    Undone(u64)
     Forgotten
 }
 
@@ -22,6 +24,8 @@ pub struct State {
     pub head: u64
     pub document: core.document.Document
     pub clients: std.BTreeMap<str, Client>
+    /// In the order of their numbers.
+    pub runs: Vec<core.runs.Run>
 }
 
 /// Only what changed on top of the confirmed copy. Dropping a group or a preview drops its layer.
@@ -29,14 +33,15 @@ pub struct Layer {
     pub head: u64
     pub document: core.document.Layer
     pub clients: std.BTreeMap<str, Client>
+    pub runs: Vec<core.runs.Changed>
 }
 
 pub fn State.new(head: u64) -> State {
-    State { head, document: core.document.Document.new(), clients: std.BTreeMap.new() }
+    State { head, document: core.document.Document.new(), clients: std.BTreeMap.new(), runs: [] }
 }
 
 pub fn Layer.new(head: u64) -> Layer {
-    Layer { head, document: core.document.Layer.new(), clients: std.BTreeMap.new() }
+    Layer { head, document: core.document.Layer.new(), clients: std.BTreeMap.new(), runs: [] }
 }
 
 priv fn Client.new(floor: u64) -> Client { Client { floor, settled: [] } }
@@ -94,9 +99,17 @@ pub fn numbers_of(base: State, top: Layer, id: str) -> Vec<u64> {
     let numbers: Vec<u64> = []
     if base.clients.get_view(id) is .Some(client) { numbers = numbers_in(client.settled) }
     let .Some(changed) = top.clients.get_view(id) else { return numbers }
-    let all = numbers_in(changed.settled)
-    for number in numbers { if number >= changed.floor { all.push(number) } }
-    all.sort()
+    let all: Vec<u64> = Vec.with_capacity<u64>(numbers.len() + changed.settled.len())
+    let at: u64 = 0
+    for number in numbers {
+        if number < changed.floor { continue }
+        while at < changed.settled.len() && changed.settled[at].number < number {
+            all.push(changed.settled[at].number)
+            at += 1
+        }
+        all.push(number)
+    }
+    for index in at..changed.settled.len() { all.push(changed.settled[index].number) }
     all
 }
 
@@ -191,8 +204,9 @@ priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTr
 
 /// Makes the layer confirmed.
 pub fn State.absorb(mut base: State, move top: Layer) {
-    let Layer { head, document, clients } = move top
+    let Layer { head, document, clients, runs } = move top
     base.head = head
     base.document.absorb(move document)
     absorb_clients(mut base.clients, move clients)
+    core.runs.absorb(mut base.runs, move runs)
 }
