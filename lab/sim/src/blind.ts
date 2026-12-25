@@ -31,7 +31,18 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "the claim still holds in each story, so the refusal is true (#38)"],
   ),
   ...all(
-    ["the-core-is-looked-up-by-its-name", "every-page-entry-loads-the-storage"],
+    [
+      ...["a-page-says-too-late-that-it-closes", "who-comes-back-gets-a-new-client"],
+      ...["a-record-is-free-before-the-last-write", "a-lost-change-is-not-reported"],
+      ...["a-closed-client-takes-a-change", "two-parts-of-a-page-take-two-records"],
+    ],
+    ["not seen", "no input", "a page of a story ends with its tab and never closes its canvas"],
+  ),
+  ...all(
+    [
+      ...["the-core-is-fetched-each-time", "the-core-is-looked-up-by-its-name"],
+      "every-page-entry-loads-the-storage",
+    ],
     ["not seen", "no input", "a story has no browser that loads code or the core"],
   ),
   ...all(

@@ -1,0 +1,18 @@
+Break: A closed client still takes a change
+Promise: every-edit-ends
+Rule: E1
+Test: packages/client/test/close.test.ts > a closed client takes nothing more, and does not touch the record
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -922,7 +922,7 @@ export async function openClient(
+       announce();
+ 
+       try {
+-        return await inOpenTurn(() => take(item, replaces));
++        return await inTurn(() => take(item, replaces));
+       } catch (error) {
+         const failed = replaces ?? key;
+ 

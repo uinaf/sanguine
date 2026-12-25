@@ -99,18 +99,30 @@ function openStore(name: string): Promise<IDBDatabase> {
 const reading = (store: IDBDatabase): IDBObjectStore =>
   store.transaction("tabs", "readonly").objectStore("tabs");
 
-const holds = (name: string, how: LockOptions): Promise<boolean> =>
-  new Promise((resolve) => {
-    navigator.locks
-      .request(lockOf(name), how, (lock) => {
-        resolve(lock !== null);
+type Free = () => Promise<void>;
 
-        return lock === null ? undefined : new Promise(() => {});
-      })
-      .catch(() => {
-        resolve(false);
-      });
-  });
+async function hold(name: string, how: LockOptions): Promise<Free | undefined> {
+  const [answer, over] = [Promise.withResolvers<boolean>(), Promise.withResolvers<void>()];
+
+  const asked = navigator.locks
+    .request(lockOf(name), how, (lock) => {
+      answer.resolve(lock !== null);
+
+      return lock === null ? undefined : over.promise;
+    })
+    .catch(() => {
+      answer.resolve(false);
+    });
+
+  if (!(await answer.promise)) {
+    return undefined;
+  }
+
+  return async () => {
+    over.resolve();
+    await asked;
+  };
+}
 
 const deviceOf = (store: IDBDatabase, name: string): Device => ({
   load: async () => {
@@ -142,67 +154,156 @@ const deviceOf = (store: IDBDatabase, name: string): Device => ({
 const namesIn = async (store: IDBDatabase): Promise<Array<string>> =>
   parse(array(string()), await answerOf(reading(store).getAllKeys()));
 
-async function claimName(): Promise<string> {
-  const last = sessionStorage.getItem("tab");
-  const [navigation] = performance.getEntriesByType("navigation");
-  const isAgain = is(object({ type: literal("reload") }), navigation);
+type Own = { readonly name: string; readonly free: Free };
 
-  if (last !== null && isAgain && (await holds(last, { signal: AbortSignal.timeout(reloadMs) }))) {
-    return last;
+async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
+  const last = sessionStorage.getItem(key);
+  const [navigation] = performance.getEntriesByType("navigation");
+  const isAgain = wasOpen || is(object({ type: literal("reload") }), navigation);
+
+  if (last !== null && isAgain) {
+    const free = await hold(last, { signal: AbortSignal.timeout(reloadMs) });
+
+    if (free !== undefined) {
+      return { name: last, free };
+    }
   }
 
   const name = crypto.randomUUID();
+  const free = await hold(name, {});
 
-  if (!(await holds(name, {}))) {
+  if (free === undefined) {
     throw new Error("this page cannot hold its record alone");
   }
 
-  sessionStorage.setItem("tab", name);
+  sessionStorage.setItem(key, name);
 
-  return name;
+  return { name, free };
 }
 
 class DeviceUnavailable extends Error {
   override readonly name = "DeviceUnavailable";
 }
 
-async function openOwn(id: string): Promise<{ store: IDBDatabase; own: string }> {
-  try {
-    return { store: await openStore(`sanguine ${id}`), own: await claimName() };
-  } catch (cause) {
-    throw new DeviceUnavailable("the browser does not let this page keep its work", { cause });
+const inTime = (work: Promise<void>): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error("the canvas takes too long to close"));
+    }, answerMs);
+
+    void work.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+
+export type Opened = { readonly device: Device; readonly closedTabs: ClosedTabs };
+
+type Here = { closing: Promise<void> | undefined; isOver: boolean };
+
+/**
+ * Opens the records of one page. A record does not name its canvas, so each canvas has a database of
+ * its own.
+ */
+export function newOpener(): (id: string) => Promise<Opened> {
+  const open = new Map<string, Here>();
+  const wereOpen = new Set<string>();
+
+  function leave(id: string, here: Here): void {
+    if (open.get(id) === here) {
+      open.delete(id);
+    }
   }
-}
 
-/** A record does not name its canvas, so each canvas has a database of its own. */
-export async function openDevice(
-  id: string,
-): Promise<{ readonly device: Device; readonly closedTabs: ClosedTabs }> {
-  const { store, own } = await openOwn(id);
+  async function openRecords(id: string, here: Here, before: Here | undefined): Promise<Opened> {
+    const place = `sanguine ${id}`;
 
-  return {
-    device: deviceOf(store, own),
-    closedTabs: {
-      areWaiting: async () => {
-        const { held = [] } = await navigator.locks.query();
-        const open = new Set(held.map(({ name }) => name));
+    await inTime(before?.closing ?? Promise.resolve());
 
-        const closed = (await namesIn(store)).filter((name) => !open.has(lockOf(name)));
-        const records = await Promise.all(closed.map((name) => deviceOf(store, name).load()));
+    const store = await openStore(place);
+    const own = await claimOwn(place, wereOpen.has(id));
+    const held = [own.free];
+    const writes = new Set<Promise<void>>();
 
-        return records.some(
-          (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 0,
-        );
-      },
-      take: async () => {
-        for (const name of await namesIn(store)) {
-          if (await holds(name, { ifAvailable: true })) {
-            return { name, device: deviceOf(store, name) };
-          }
+    wereOpen.add(id);
+
+    const guarded = ({ load, keep }: Device): Device => ({
+      load,
+      keep: async (...record) => {
+        if (here.isOver) {
+          throw new Error("the canvas is closed");
         }
 
-        return undefined;
+        const write = keep(...record);
+
+        writes.add(write);
+
+        try {
+          await write;
+        } finally {
+          writes.delete(write);
+        }
       },
-    },
+    });
+
+    async function freeAll(written: Promise<void>): Promise<void> {
+      await Promise.allSettled([written]);
+      here.isOver = true;
+      await Promise.allSettled(writes);
+      await Promise.all(held.map((free) => free()));
+      store.close();
+      leave(id, here);
+    }
+
+    return {
+      device: guarded(deviceOf(store, own.name)),
+      closedTabs: {
+        areWaiting: async () => {
+          const { held: locks = [] } = await navigator.locks.query();
+          const taken = new Set(locks.map(({ name }) => name));
+
+          const closed = (await namesIn(store)).filter((name) => !taken.has(lockOf(name)));
+          const records = await Promise.all(closed.map((name) => deviceOf(store, name).load()));
+
+          return records.some(
+            (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 0,
+          );
+        },
+        take: async () => {
+          for (const name of await namesIn(store)) {
+            const free = await hold(name, { ifAvailable: true });
+
+            if (free !== undefined) {
+              held.push(free);
+
+              return { name, device: guarded(deviceOf(store, name)) };
+            }
+          }
+
+          return undefined;
+        },
+        free: (written) => (here.closing ??= freeAll(written)),
+      },
+    };
+  }
+
+  return async (id) => {
+    const before = open.get(id);
+    const here: Here = { closing: undefined, isOver: false };
+
+    if (before !== undefined && before.closing === undefined) {
+      throw new Error(
+        `This page has the canvas ${id} open already. Use that one, or close it first.`,
+      );
+    }
+
+    open.set(id, here);
+
+    try {
+      return await openRecords(id, here, before);
+    } catch (cause) {
+      leave(id, here);
+      throw new DeviceUnavailable("the browser does not let this page keep its work", { cause });
+    }
   };
 }

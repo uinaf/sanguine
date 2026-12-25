@@ -1,0 +1,18 @@
+Break: A second part of a page opens the same canvas with a record of its own
+Promise: every-edit-ends
+Rule: E1
+Test: lab/test/leave.test.ts > a second part of the page cannot open the same canvas, and hears why
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/client/src/browser/device.ts
++++ b/packages/client/src/browser/device.ts
+@@ -291,7 +291,7 @@ export function newOpener(): (id: string) => Promise<Opened> {
+     const before = open.get(id);
+     const here: Here = { closing: undefined, isOver: false };
+ 
+-    if (before !== undefined && before.closing === undefined) {
++    if (before !== undefined && id === "") {
+       throw new Error(
+         `This page has the canvas ${id} open already. Use that one, or close it first.`,
+       );

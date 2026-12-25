@@ -1,0 +1,18 @@
+Break: A page that opens a canvas again begins a new record
+Promise: every-edit-ends
+Rule: E1
+Test: lab/test/leave.test.ts > who leaves and comes back in one moment goes on with one record
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/client/src/browser/device.ts
++++ b/packages/client/src/browser/device.ts
+@@ -159,7 +159,7 @@ type Own = { readonly name: string; readonly free: Free };
+ async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
+   const last = sessionStorage.getItem(key);
+   const [navigation] = performance.getEntriesByType("navigation");
+-  const isAgain = wasOpen || is(object({ type: literal("reload") }), navigation);
++  const isAgain = is(object({ type: literal("reload") }), navigation);
+ 
+   if (last !== null && isAgain) {
+     const free = await hold(last, { signal: AbortSignal.timeout(reloadMs) });

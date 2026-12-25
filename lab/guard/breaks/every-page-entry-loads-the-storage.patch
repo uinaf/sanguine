@@ -5,12 +5,11 @@ Test: tools/pack/test/packed.test.ts > only the browser entry of the client load
 Expected: assertion 2, (nothing)
 Got: "./page": [ "src/browser/budget.js", "src/browser/device.js", ],
 
-diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -211,3 +211,5 @@ export async function openPage(
-     },
+@@ -235,3 +235,5 @@ export async function openPage(
+     close: () => closedTabs.free(closeAll()),
    };
  }
 +
-+export { openDevice } from "./browser/device.ts";
++export { newOpener } from "./browser/device.ts";

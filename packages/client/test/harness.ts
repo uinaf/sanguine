@@ -63,6 +63,8 @@ export type Store = {
   records: Map<string, Kept>;
   locks: Set<string>;
   isFull?: boolean;
+  /** Hears when a page gives its records back. */
+  frees?: () => void;
   /** Each step of a device begins only when this ends. */
   before?: (name: string, step: "load" | "keep") => Promise<void>;
 };
@@ -126,14 +128,32 @@ export function newDevice(
 const closedIn = ({ records, locks }: Store): Array<string> =>
   [...records.keys()].filter((name) => !locks.has(name));
 
-export const closedTabsOf = (store: Store): ClosedTabs => ({
-  areWaiting: async () => closedIn(store).length > 0,
-  take: async () => {
-    const [name] = closedIn(store);
+export function closedTabsOf(store: Store): ClosedTabs {
+  const taken: Array<string> = [];
 
-    return name === undefined ? undefined : { name, device: newDevice(undefined, store, name) };
-  },
-});
+  return {
+    areWaiting: async () => closedIn(store).length > 0,
+    take: async () => {
+      const [name] = closedIn(store);
+
+      if (name === undefined) {
+        return undefined;
+      }
+
+      taken.push(name);
+
+      return { name, device: newDevice(undefined, store, name) };
+    },
+    free: async (written) => {
+      await written;
+      store.frees?.();
+
+      for (const name of taken) {
+        store.locks.delete(name);
+      }
+    },
+  };
+}
 
 async function newShown<S extends Shown>(
   open: (tab: Tab, onChange: (difference: Difference) => void) => Promise<S>,

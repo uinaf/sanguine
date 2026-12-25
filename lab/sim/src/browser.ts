@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { Device, Kept } from "@sanguine.build/client";
-import { openDevice } from "@sanguine.build/client/browser";
 import type { ClosedTabs } from "@sanguine.build/client/page";
 import { IDBFactory } from "fake-indexeddb";
+
+import { newOpener } from "../../../packages/client/src/browser/device.ts";
 
 /** What each tab of one browser left on the device, by the name of the tab. */
 export type Records = ReadonlyMap<string, Kept>;
@@ -72,6 +73,10 @@ export function memoryBrowser(): Browser {
 
             return { name: next, device: deviceOf(next) };
           },
+          free: async (written) => {
+            await written;
+            held.clear();
+          },
         },
       };
     },
@@ -117,8 +122,10 @@ for (const name of ["indexedDB", "sessionStorage", "navigator", "crypto", "perfo
   });
 }
 
+const tabKey = "sanguine sim";
+
 function newSession(tab?: string): Globals["sessionStorage"] {
-  const items = new Map<string, string>(tab === undefined ? [] : [["tab", tab]]);
+  const items = new Map<string, string>(tab === undefined ? [] : [[tabKey, tab]]);
 
   return {
     getItem: (key) => items.get(key) ?? null,
@@ -145,7 +152,11 @@ function newLocks(): Locks {
 
       held.add(name);
 
-      return await act({ name, mode: "exclusive" });
+      try {
+        return await act({ name, mode: "exclusive" });
+      } finally {
+        held.delete(name);
+      }
     },
     query: async () => ({ held: [...held].map((name) => ({ name })) }),
   };
@@ -163,7 +174,7 @@ export function shippedBrowser(): Browser {
     const navigator = { locks: newLocks() };
     const globals = { indexedDB, sessionStorage: session, navigator, crypto, performance };
     const run = <T>(act: () => Promise<T>): Promise<T> => running.run(globals, act);
-    const { device, closedTabs } = await run(() => openDevice("sim"));
+    const { device, closedTabs } = await run(() => newOpener()("sim"));
 
     const inside = (each: Device): Device => ({
       load: () => run(each.load),
@@ -171,9 +182,10 @@ export function shippedBrowser(): Browser {
     });
 
     return {
-      ...{ name: session.getItem("tab") ?? "", device: inside(device) },
+      ...{ name: session.getItem(tabKey) ?? "", device: inside(device) },
       closedTabs: {
         areWaiting: () => run(closedTabs.areWaiting),
+        free: (written) => run(() => closedTabs.free(written)),
         take: async () => {
           const closed = await run(closedTabs.take);
 
