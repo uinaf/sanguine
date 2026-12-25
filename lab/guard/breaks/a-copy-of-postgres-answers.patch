@@ -1,0 +1,16 @@
+Break: A copy of the database answers a read, so a reader can hear an old state
+Promise: saved-stays-saved
+Rule: J4, J11
+Test: packages/journal/test/postgres.test.ts > a database is checked again on each write, and a copy answers nothing
+Expected: assertion 5, this database is a copy, and the journal needs the primary
+Got: {"tag":"entries","head":2,"entries":[{"position":1,"entry":{"type":"Buffer","data":[1]}},{"position":2,"entry":{"type":"Buffer","data":[2]}}]}
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -1,5 +1,5 @@
+ const requirePrimary = `
+-  IF pg_is_in_recovery() THEN
++  IF false THEN
+     RAISE EXCEPTION 'this database is a copy, and the journal needs the primary';
+   END IF;
+ `;

@@ -7,7 +7,7 @@ Got: "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -240,6 +240,7 @@
+@@ -241,6 +241,7 @@
        }
  
        move.run(batch.canvas, batch.log, head, batch.batchId);

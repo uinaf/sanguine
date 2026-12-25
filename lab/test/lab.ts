@@ -165,6 +165,19 @@ export const loseFile = ({ storage }: Lab): Promise<void> =>
     await mkdir(storage);
   });
 
+/** Waits until the file has the card, so that a lock after it holds up only what comes next. */
+export async function hasCard(lab: Stored): Promise<void> {
+  const late = AbortSignal.timeout(15_000);
+
+  while (storedIn(lab).length === 0) {
+    if (late.aborted) {
+      throw new Error("the card did not get into the file");
+    }
+
+    await sleep(20);
+  }
+}
+
 /** Nothing can be stored until the answer is called. Reading goes on. */
 export function lockFile(lab: Lab): () => void {
   const database = new DatabaseSync(fileOf(lab), { timeout: 5000 });

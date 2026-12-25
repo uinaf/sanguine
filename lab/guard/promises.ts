@@ -331,6 +331,11 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "a-node-reads-as-written",
+    promise: "An app reads the same values and pixels of a node that it wrote",
+    planned: [],
+  },
+  {
     id: "effect-is-optional",
     promise: "Nobody gets Effect without asking for it",
     isPlanned: true,
