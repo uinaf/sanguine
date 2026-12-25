@@ -891,7 +891,8 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.leaves(1);
       now.leaves(2);
       now.leaves(3);
-      now.judge.sends("server", batchOf(1, "first", entryOf(2, "create")))
+      now.judge
+        .sends("server", batchOf(1, "first", entryOf(2, "create")))
         .hears({ tag: "stored", head: 1 });
       now.stores(entryOf(2, "create"));
       now.gives();
