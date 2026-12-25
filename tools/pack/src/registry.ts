@@ -102,22 +102,25 @@ export async function openRegistry(
     ),
   );
 
-  const entries = Map.groupBy(
-    [
-      ...(await Promise.all(
-        packed.map(async ({ manifest, tarball }) => ({ manifest, body: await readFile(tarball) })),
-      )),
-      ...(
-        await Promise.all([
-          ...[...others].map(([name, modules]) => takeInstalled(modules, name)),
-          ...more.map(({ folder, name, servedAs }) =>
-            takeInstalled(join(root, folder, "node_modules"), name, servedAs),
-          ),
-        ])
-      ).flat(),
-    ],
-    ({ manifest }: Entry) => manifest.name,
+  const all: ReadonlyArray<Entry> = [
+    ...(await Promise.all(
+      packed.map(async ({ manifest, tarball }) => ({ manifest, body: await readFile(tarball) })),
+    )),
+    ...(
+      await Promise.all([
+        ...[...others].map(([name, modules]) => takeInstalled(modules, name)),
+        ...more.map(({ folder, name, servedAs }) =>
+          takeInstalled(join(root, folder, "node_modules"), name, servedAs),
+        ),
+      ])
+    ).flat(),
+  ];
+
+  const byVersion = new Map(
+    all.map((entry) => [`${entry.manifest.name}@${entry.manifest.version}`, entry]),
   );
+
+  const entries = Map.groupBy(byVersion.values(), ({ manifest }) => manifest.name);
 
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? "/").slice(1);

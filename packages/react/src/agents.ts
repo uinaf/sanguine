@@ -9,7 +9,10 @@ export type Agent = {
   /** What it does, in the words of the person who starts it. */
   readonly task: string;
   readonly isWorking: boolean;
-  /** False while it works, without a connection, and while a change of this page is not saved. */
+  /**
+   * False while it works, without a connection, on a page that is too old, and while a change of
+   * this page is not saved.
+   */
   readonly canStart: boolean;
   /** Gives null when the agent has begun, and otherwise a sentence for the person. */
   readonly start: () => Promise<string | null>;
@@ -45,7 +48,9 @@ async function readList(): Promise<List | null> {
   return parse(List, await response.json());
 }
 
-const isOffline = (open: Opened): boolean => open.saveState().why === "offline";
+type Why = ReturnType<Opened["saveState"]>["why"];
+
+const isConnected = (why: Why): boolean => why !== "offline" && why !== "page_too_old";
 
 function newKnown(open: Opened): Known {
   const listeners = new Set<() => void>();
@@ -70,16 +75,20 @@ function newKnown(open: Opened): Known {
     timer = undefined;
 
     const own = newest;
-    const found = await readList();
+    const isCurrent = () => own === newest && watching !== undefined;
 
-    if (own !== newest || watching === undefined) {
-      return;
-    }
+    try {
+      const found = await readList();
 
-    take(found ?? list.map((agent) => ({ ...agent, isWorking: false })));
+      if (isCurrent()) {
+        take(found ?? list.map((agent) => ({ ...agent, isWorking: false })));
+      }
+    } finally {
+      const isAnyAtWork = list.some(({ isWorking }) => isWorking);
 
-    if (document.visibilityState === "visible" && list.some(({ isWorking }) => isWorking)) {
-      lookSoon();
+      if (isCurrent() && isAnyAtWork && document.visibilityState === "visible") {
+        lookSoon();
+      }
     }
   }
 
@@ -92,7 +101,7 @@ function newKnown(open: Opened): Known {
   }
 
   function watch(): void {
-    let wasOffline = isOffline(open);
+    let wasConnected = isConnected(open.saveState().why);
 
     watching = new AbortController();
 
@@ -103,10 +112,11 @@ function newKnown(open: Opened): Known {
     signal.addEventListener(
       "abort",
       open.subscribe(({ changed, appeared, went }) => {
-        const isBack = wasOffline && !isOffline(open);
-        const isByOthers = open.saveState().waiting === 0;
+        const { waiting, why } = open.saveState();
+        const isBack = !wasConnected && isConnected(why);
+        const isByOthers = waiting === 0;
 
-        wasOffline = isOffline(open);
+        wasConnected = isConnected(why);
 
         if (isBack) {
           look();
@@ -143,11 +153,17 @@ function newKnown(open: Opened): Known {
       };
     },
     start: async (name) => {
-      if (isOffline(open)) {
+      const { waiting, why } = open.saveState();
+
+      if (why === "page_too_old") {
+        return `This page is too old, so ${name} cannot start. Reload it.`;
+      }
+
+      if (!isConnected(why)) {
         return `There is no connection, so ${name} cannot start.`;
       }
 
-      if (open.saveState().waiting > 0) {
+      if (waiting > 0) {
         return `Your last change is not saved yet. Start ${name} when it is.`;
       }
 
@@ -194,7 +210,7 @@ export function useAgents(): ReadonlyArray<Agent> {
     .filter(({ canvas }) => canvas === open.canvas.name)
     .map(({ name, task, isWorking }) => ({
       ...{ name, task, isWorking },
-      canStart: !isWorking && waiting === 0 && why !== "offline",
+      canStart: !isWorking && waiting === 0 && isConnected(why),
       start: () => start(name),
     }));
 }

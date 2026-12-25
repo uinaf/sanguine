@@ -79,6 +79,6 @@ const Agents = () => {
 ```
 
 - **`start` gives null when the agent has begun,** and otherwise a sentence for the person. It never throws.
-- **`canStart` is false while a change of this page is not saved,** because the agent would not see it. It is also false without a connection, and while that agent works.
+- **`canStart` is false while a change of this page is not saved,** because the agent would not see it. It is also false without a connection, on a page that is too old, and while that agent works.
 - **Every open page learns that an agent works or has ended,** also when another page started it. It asks the server each second while an agent works. When none works, it asks when it opens, when a person comes back to it, when the connection comes back, and a second after somebody else changed the canvas. So an agent that has changed nothing yet can look idle in another page. If a person starts it there, `start` says that it works already.
 - **It works only with the agents of `startLocalServer`,** on the server that the page came from.

@@ -1,5 +1,6 @@
 import { openOn } from "@sanguine.build/client/inside";
 import { defineCanvas, defineNode, field } from "@sanguine.build/core/define";
+import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -22,7 +23,7 @@ const planner = { canvas: "plan", name: "Planner", task: "Plan", isWorking: fals
 const stranger = { canvas: "other", name: "Stranger", task: "Nothing here", isWorking: false };
 
 function newServer() {
-  const server = { isWorking: false, isDown: false, asked: 0, started: 0 };
+  const server = { isWorking: false, isDown: false, isBroken: false, asked: 0, started: 0 };
 
   const answer = async (path: string, options?: RequestInit): Promise<Response> => {
     if (server.isDown) {
@@ -31,6 +32,10 @@ function newServer() {
 
     if (options?.method !== "POST") {
       server.asked += 1;
+
+      if (server.isBroken) {
+        return new Response("Something broke.", { status: 500 });
+      }
 
       return Response.json([{ ...planner, isWorking: server.isWorking }, stranger]);
     }
@@ -107,6 +112,15 @@ async function openTab() {
     });
   };
 
+  const getsTooOld = async () => {
+    const line = await wires.line(0);
+
+    await act(async () => {
+      line.tell({ case: "reconnect", value: { reason: ReconnectReason.pageTooOld } });
+      await settle();
+    });
+  };
+
   const says = () =>
     agents.map(
       ({ name, isWorking, canStart }) =>
@@ -123,7 +137,7 @@ async function openTab() {
     return answer;
   };
 
-  return { open, says, start, connect, hears, leave };
+  return { open, says, start, connect, hears, getsTooOld, leave };
 }
 
 async function setUp() {
@@ -143,7 +157,7 @@ async function setUp() {
     expect(problems).toEqual([]);
   });
 
-  return { window, server };
+  return { window, server, problems };
 }
 
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -211,6 +225,34 @@ test("an agent cannot start without a connection or beside an unsaved change", a
   expect(ann.says()).toEqual(["Planner waits"]);
   expect(await ann.start()).toBe("Your last change is not saved yet. Start Planner when it is.");
   expect(server.started).toBe(0);
+});
+
+test("an agent cannot start on a page that is too old to show its work", async () => {
+  const { server } = await setUp();
+  const ann = await openTab();
+
+  await ann.connect();
+  await ann.getsTooOld();
+  expect(ann.says()).toEqual(["Planner waits"]);
+  expect(await ann.start()).toBe("This page is too old, so Planner cannot start. Reload it.");
+  expect(server.started).toBe(0);
+});
+
+test("a page asks again after an answer that it cannot read", async () => {
+  const { server, problems } = await setUp();
+  const ann = await openTab();
+
+  await ann.connect();
+  await ann.start();
+  server.isBroken = true;
+  await pass(agentsEveryMs);
+  expect(problems.splice(0).map(({ message }) => message)).toEqual([
+    "GET /sanguine/agents was answered with 500. Is this startLocalServer?",
+  ]);
+  server.isBroken = false;
+  server.isWorking = false;
+  await pass(agentsEveryMs);
+  expect(ann.says()).toEqual(["Planner can start"]);
 });
 
 test("a refused start says why, and a server that is gone too", async () => {
