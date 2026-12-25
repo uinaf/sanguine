@@ -2,12 +2,12 @@
 export interface Journal {
   readonly claim: (canvas: string) => Promise<Claim>;
   readonly commit: (batch: Batch) => Promise<Answer>;
-  readonly read: (canvas: string, history: string, after: number) => Promise<Reading>;
+  readonly read: (from: Place, after: number) => Promise<Reading>;
   /**
-   * Asks which of these edits the log has. The answers have the order of the question. It answers
+   * Asks which of these edits this log has. The answers have the order of the question. It answers
    * from what `commit` stored, also when their entries have left the hot log.
    */
-  readonly find: (canvas: string, history: string, ids: ReadonlyArray<EditId>) => Promise<Finding>;
+  readonly find: (from: Place, ids: ReadonlyArray<EditId>) => Promise<Finding>;
   /** Asks if the claim still holds, and stores nothing. No answer proves nothing (J8). */
   readonly renew: (owner: Owner) => Promise<"held" | "lost">;
 }
@@ -22,13 +22,21 @@ export type EditId = { madeAt: number; random: Uint8Array };
 
 export type Known = { position: number; digest: Uint8Array };
 
-export type Finding =
-  | { tag: "found"; edits: ReadonlyArray<Known | undefined> }
-  | { tag: "restored"; history: string };
+export type Finding = { tag: "found"; edits: ReadonlyArray<Known | undefined> } | Elsewhere;
 
 export type Owner = { canvas: string; history: string; fence: number };
 
+/**
+ * `log` is empty for the canvas, or the id of an artifact. Only an owner gives a fence. Without one,
+ * the fence is not checked.
+ */
+export type Place = { canvas: string; log: string; history: string; fence?: number };
+
+/** The database is not where the caller believes. */
+export type Elsewhere = { tag: "restored"; history: string } | { tag: "other_fence"; fence: number };
+
 export type Batch = Owner & {
+  log: string;
   expectedHead: number;
   batchId: string;
   entries: ReadonlyArray<Uint8Array>;
@@ -43,7 +51,8 @@ export type Answer =
   | { tag: "failed"; reason: "unavailable" | "too_large" }
   | { tag: "unknown" };
 
+/** While the last position is below `head`, the caller reads on from there. */
 export type Reading =
-  | { tag: "entries"; entries: Array<{ position: number; entry: Uint8Array }> }
+  | { tag: "entries"; head: number; entries: Array<{ position: number; entry: Uint8Array }> }
   | { tag: "starts_at"; position: number }
-  | { tag: "restored"; history: string };
+  | Elsewhere;

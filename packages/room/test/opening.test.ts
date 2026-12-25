@@ -22,7 +22,7 @@ async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
 
     expect(
       await here.journal.commit({
-        ...{ canvas: "canvas", history, fence, expectedHead: head },
+        ...{ canvas: "canvas", log: "", history, fence, expectedHead: head },
         ...{ batchId: `after ${head}`, entries: some },
       }),
     ).toEqual({ tag: "stored", head: head + some.length });
@@ -80,6 +80,55 @@ test("a log that needs two messages opens whole and takes the next edit", async 
     cores.map((core) => view(core, "confirmed").whole.head),
     "the core has the whole log and the edit",
   ).toEqual([10_002]);
+});
+
+test("a room reads on until the head when the journal gives its log in parts", async () => {
+  const here = openWorld();
+  const asked: Array<number> = [];
+
+  await store(here, moves(5));
+  here.reads(async (from, after, really) => {
+    const reading = await really(from, after);
+
+    asked.push(after);
+
+    return reading.tag === "entries"
+      ? { ...reading, entries: reading.entries.slice(0, 2) }
+      : reading;
+  });
+
+  const ann = arrives(here, 4);
+
+  await hears(ann, "entry 5 is S5");
+  expect(ann.heard).toEqual(["welcome ann as A at 5", "entry 5 is S5"]);
+  expect(asked).toEqual([0, 2, 4]);
+});
+
+test("a server that loses its claim while it opens a room steps down, and the next one opens", async () => {
+  const here = openWorld();
+  let isFirst = true;
+
+  await store(here, moves(2));
+  here.reads(async (from, after, really) => {
+    if (isFirst) {
+      isFirst = false;
+      await here.journal.claim("canvas");
+    }
+
+    return really(from, after);
+  });
+
+  const ann = arrives(here, 0);
+
+  await reacts(ann);
+  expect(ann.heard).toEqual([]);
+  expect(ann.connection()).toBe("closed");
+  expect(here.problems, "a lost claim is no fault").toEqual([]);
+
+  const again = arrives(here, 1);
+
+  await hears(again, "entry 2 is S2");
+  expect(again.heard).toEqual(["welcome ann as A at 2", "entry 2 is S2"]);
 });
 
 test("a log without its beginning does not open as an empty canvas", async () => {

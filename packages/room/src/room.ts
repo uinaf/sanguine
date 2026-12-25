@@ -71,17 +71,42 @@ class Broken extends Error {
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
+/** Reads on until the head. After a newer claim there is no log, because this one is lost (J10). */
+async function readLog(
+  journal: Journal,
+  canvas: string,
+  { history, fence }: Claim,
+): Promise<Array<Uint8Array> | undefined> {
+  const log: Array<Uint8Array> = [];
+  let head: number;
+
+  do {
+    const reading = await journal.read({ canvas, log: "", history, fence }, log.length);
+
+    if (reading.tag === "other_fence") {
+      return undefined;
+    }
+
+    if (reading.tag !== "entries") {
+      throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
+    }
+
+    for (const { entry } of reading.entries) {
+      log.push(entry);
+    }
+
+    head = reading.head;
+  } while (log.length < head);
+
+  return log;
+}
+
 /** Claims first and reads second (O1). */
 export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
   const claim = await host.journal.claim(canvas);
-  const reading = await host.journal.read(canvas, claim.history, 0);
-
-  if (reading.tag !== "entries") {
-    throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
-  }
-
+  const known = await readLog(host.journal, canvas, claim);
   const core = await host.openCore();
-  const log = reading.entries.map(({ entry }) => entry);
+  const log = known ?? [];
 
   for (const value of inPieces(0, log)) {
     const output = ask(core, { case: "load", value });
@@ -91,7 +116,13 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
     }
   }
 
-  return runRoom({ canvas, claim, core, log, host, traps });
+  const room = runRoom({ canvas, claim, core, log, host, traps });
+
+  if (known === undefined) {
+    room.stepDown();
+  }
+
+  return room;
 }
 
 type Start = {
@@ -241,7 +272,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const outcome = await store(
       journal,
       {
-        ...{ canvas, history: claim.history, fence: claim.fence },
+        ...{ canvas, log: "", history: claim.history, fence: claim.fence },
         ...{ expectedHead, batchId: newId(), entries },
       },
       clock,

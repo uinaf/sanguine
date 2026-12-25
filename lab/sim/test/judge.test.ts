@@ -378,7 +378,7 @@ function goesBackToARefusal(now: Court): void {
 }
 
 const batch = (fence: number) => ({
-  ...{ canvas: "canvas", history: "history", fence, expectedHead: 0, batchId: "batch" },
+  ...{ canvas: "canvas", log: "", history: "history", fence, expectedHead: 0, batchId: "batch" },
   entries: [new Uint8Array([1])],
 });
 
@@ -1057,7 +1057,7 @@ const failed = { tag: "failed", reason: "unavailable" } as const;
 const unknown = { tag: "unknown" } as const;
 
 const batchOf = (fence: number, id: string, bytes: Uint8Array, expectedHead = 0) => ({
-  ...{ canvas: "canvas", history: "history", expectedHead },
+  ...{ canvas: "canvas", log: "", history: "history", expectedHead },
   ...{ fence, batchId: id, entries: [bytes] },
 });
 

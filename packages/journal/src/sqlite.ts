@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import {
   array,
+  type InferOutput,
   instance,
   is,
   literal,
@@ -14,27 +15,39 @@ import {
   string,
 } from "valibot";
 
-import { rowBytes } from "./budget.ts";
-import type { Answer, Batch, Claim, EditId, Finding, Journal, Owner, Reading } from "./journal.ts";
+import { partBytes, rowBytes } from "./budget.ts";
+import type {
+  Answer,
+  Batch,
+  Claim,
+  EditId,
+  Elsewhere,
+  Finding,
+  Journal,
+  Owner,
+  Place,
+  Reading,
+} from "./journal.ts";
 
 const full = 2;
 const tooBig = 18;
 const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
 
-const Canvas = object({
-  history: string(),
-  fence: number(),
-  head: number(),
-  batch: nullable(string()),
-});
+const Canvas = object({ history: string(), fence: number() });
 
-const Rows = array(object({ position: number(), entry: instance(Uint8Array) }));
+const Claimed = object({ history: string(), fence: number(), head: number() });
+
+const Log = object({ head: number(), batch: string() });
+
+const Row = object({ position: number(), entry: instance(Uint8Array) });
+
+const First = object({ position: nullable(number()) });
 
 const Known = object({ position: number(), digest: instance(Uint8Array) });
 
 type NotDone = Exclude<Answer, { tag: "stored" | "conflict" }>;
 
-type Canvas = { history: string; fence: number; head: number; batch: string | null };
+type Canvas = { history: string; fence: number };
 
 function requireDurable(database: DatabaseSync, platform: string): void {
   const { synchronous } = parse(
@@ -77,6 +90,19 @@ function requireDurable(database: DatabaseSync, platform: string): void {
   }
 }
 
+function requireLogs(database: DatabaseSync): void {
+  const columns = parse(
+    array(object({ name: string() })),
+    database.prepare("SELECT name FROM pragma_table_info('entry')").all(),
+  );
+
+  if (columns.length > 0 && !columns.some(({ name }) => name === "log")) {
+    throw new Error(
+      "this file is from an older version, which had one log for each canvas. Move it away to start with a new one",
+    );
+  }
+}
+
 const TooBig = object({ errcode: literal(tooBig) });
 
 const owns = (canvas: Canvas | undefined, { history, fence }: Owner): boolean =>
@@ -89,57 +115,79 @@ export function openSqliteJournal(
   platform: string = process.platform,
 ): Journal {
   requireDurable(database, platform);
+  requireLogs(database);
   database.exec(`
     CREATE TABLE IF NOT EXISTS canvas (
       id TEXT PRIMARY KEY,
       history TEXT NOT NULL,
-      fence INTEGER NOT NULL,
-      head INTEGER NOT NULL,
-      batch TEXT
+      fence INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS log (
+      canvas TEXT NOT NULL REFERENCES canvas (id),
+      log TEXT NOT NULL,
+      head INTEGER NOT NULL,
+      batch TEXT NOT NULL,
+      PRIMARY KEY (canvas, log)
+    ) STRICT, WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS entry (
       canvas TEXT NOT NULL REFERENCES canvas (id),
+      log TEXT NOT NULL,
       position INTEGER NOT NULL,
       entry BLOB NOT NULL,
-      PRIMARY KEY (canvas, position)
+      PRIMARY KEY (canvas, log, position)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS edit (
       canvas TEXT NOT NULL REFERENCES canvas (id),
+      log TEXT NOT NULL,
       made_at INTEGER NOT NULL,
       random BLOB NOT NULL,
       position INTEGER NOT NULL,
       digest BLOB NOT NULL,
-      PRIMARY KEY (canvas, made_at, random)
+      PRIMARY KEY (canvas, log, made_at, random)
     ) STRICT, WITHOUT ROWID;
   `);
 
-  const find = database.prepare("SELECT history, fence, head, batch FROM canvas WHERE id = ?");
+  const find = database.prepare("SELECT history, fence FROM canvas WHERE id = ?");
+  const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND log = ?");
 
   const claim = database.prepare(`
-    INSERT INTO canvas (id, history, fence, head) VALUES (?, ?, 1, 0)
+    INSERT INTO canvas (id, history, fence) VALUES (?, ?, 1)
     ON CONFLICT (id) DO UPDATE SET fence = fence + 1
-    RETURNING history, fence, head, batch
+    RETURNING history, fence,
+      coalesce((SELECT head FROM log WHERE log.canvas = canvas.id AND log.log = ''), 0) AS head
   `);
 
-  const insert = database.prepare("INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)");
+  const insert = database.prepare(
+    "INSERT INTO entry (canvas, log, position, entry) VALUES (?, ?, ?, ?)",
+  );
 
   const insertEdit = database.prepare(
-    "INSERT INTO edit (canvas, made_at, random, position, digest) VALUES (?, ?, ?, ?, ?)",
+    "INSERT INTO edit (canvas, log, made_at, random, position, digest) VALUES (?, ?, ?, ?, ?, ?)",
   );
 
   const findEdit = database.prepare(
-    "SELECT position, digest FROM edit WHERE canvas = ? AND made_at = ? AND random = ?",
+    "SELECT position, digest FROM edit WHERE canvas = ? AND log = ? AND made_at = ? AND random = ?",
   );
 
-  const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
+  const move = database.prepare(`
+    INSERT INTO log (canvas, log, head, batch) VALUES (?, ?, ?, ?)
+    ON CONFLICT (canvas, log) DO UPDATE SET head = excluded.head, batch = excluded.batch
+  `);
 
   const list = database.prepare(
-    "SELECT position, entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position",
+    "SELECT position, entry FROM entry WHERE canvas = ? AND log = ? AND position > ? ORDER BY position",
+  );
+
+  const findFirst = database.prepare(
+    "SELECT min(position) AS position FROM entry WHERE canvas = ? AND log = ?",
   );
 
   const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
 
-  function asOwner<Done>(owner: Owner, work: (canvas: Canvas) => Done): Done | NotDone {
+  const logOf = ({ canvas, log }: Pick<Place, "canvas" | "log">) =>
+    parse(optional(Log), findLog.get(canvas, log));
+
+  function asOwner<Done>(owner: Owner, work: () => Done): Done | NotDone {
     let done: Done | NotDone;
 
     try {
@@ -147,10 +195,7 @@ export function openSqliteJournal(
 
       const canvas = canvasOf(owner.canvas);
 
-      done =
-        canvas !== undefined && owns(canvas, owner)
-          ? work(canvas)
-          : { tag: "fenced", fence: canvas?.fence ?? 0 };
+      done = owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
     } catch (error) {
       if (database.isTransaction) {
         database.exec("ROLLBACK");
@@ -173,45 +218,50 @@ export function openSqliteJournal(
   }
 
   const commit = (batch: Batch): Answer =>
-    asOwner(batch, (canvas): Answer => {
-      if (canvas.batch === batch.batchId) {
-        return { tag: "stored", head: canvas.head };
+    asOwner(batch, (): Answer => {
+      const log = logOf(batch);
+
+      if (log?.batch === batch.batchId) {
+        return { tag: "stored", head: log.head };
       }
 
-      if (canvas.head !== batch.expectedHead) {
-        return { tag: "conflict", head: canvas.head };
+      if ((log?.head ?? 0) !== batch.expectedHead) {
+        return { tag: "conflict", head: log?.head ?? 0 };
       }
 
       const head = batch.expectedHead + batch.entries.length;
 
       for (const [index, entry] of batch.entries.entries()) {
-        insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
+        insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
       }
 
       for (const { madeAt, random, position, digest } of batch.edits ?? []) {
-        insertEdit.run(batch.canvas, madeAt, random, position, digest);
+        insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
       }
 
-      move.run(head, batch.batchId, batch.canvas);
+      move.run(batch.canvas, batch.log, head, batch.batchId);
 
       return { tag: "stored", head };
     });
 
-  function claimedCanvas(id: string): Canvas {
-    const canvas = canvasOf(id);
-
-    if (canvas === undefined) {
-      throw new Error(`nobody has claimed the canvas "${id}"`);
-    }
-
-    return canvas;
-  }
-
-  function inOneSnapshot<Done>(work: () => Done): Done {
+  /** Everything in one snapshot: the history first, the fence second, and then the log. */
+  function inPlace<Done>({ canvas: id, history, fence }: Place, work: () => Done): Done | Elsewhere {
     database.exec("BEGIN");
 
     try {
-      return work();
+      const canvas = canvasOf(id);
+
+      if (canvas === undefined) {
+        throw new Error(`nobody has claimed the canvas "${id}"`);
+      }
+
+      if (canvas.history !== history) {
+        return { tag: "restored", history: canvas.history };
+      }
+
+      return fence === undefined || canvas.fence === fence
+        ? work()
+        : { tag: "other_fence", fence: canvas.fence };
     } finally {
       if (database.isTransaction) {
         database.exec("ROLLBACK");
@@ -219,56 +269,56 @@ export function openSqliteJournal(
     }
   }
 
-  const findEdits = (id: string, history: string, ids: ReadonlyArray<EditId>): Finding =>
-    inOneSnapshot(() => {
-      const canvas = claimedCanvas(id);
+  const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
+    inPlace(from, () => ({
+      tag: "found",
+      edits: ids.map(({ madeAt, random }) =>
+        parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
+      ),
+    }));
 
-      if (canvas.history !== history) {
-        return { tag: "restored", history: canvas.history };
+  const read = (from: Place, after: number): Reading =>
+    inPlace(from, (): Reading => {
+      const { canvas, log } = from;
+      const head = logOf(from)?.head ?? 0;
+      const { position: first } = parse(First, findFirst.get(canvas, log));
+
+      if (first !== null && first > after + 1 && first <= head) {
+        return { tag: "starts_at", position: first };
       }
 
-      return {
-        tag: "found",
-        edits: ids.map(({ madeAt, random }) =>
-          parse(optional(Known), findEdit.get(id, madeAt, random)),
-        ),
-      };
+      const entries: Array<InferOutput<typeof Row>> = [];
+      let last = after;
+      let size = 0;
+
+      for (const row of list.iterate(canvas, log, after)) {
+        const { position, entry } = parse(Row, row);
+
+        if (position !== last + 1 || position > head) {
+          throw new Error(`the log "${log}" of "${canvas}" has a gap after position ${last}`);
+        }
+
+        entries.push({ position, entry });
+        last = position;
+        size += entry.length;
+
+        if (size >= partBytes) {
+          break;
+        }
+      }
+
+      if (last === after && after < head) {
+        throw new Error(`the log "${log}" of "${canvas}" ends at ${after}, and its head is ${head}`);
+      }
+
+      return { tag: "entries", head, entries };
     });
 
-  function read(id: string, history: string, after: number): Reading {
-    const canvas = claimedCanvas(id);
-
-    if (canvas.history !== history) {
-      return { tag: "restored", history: canvas.history };
-    }
-
-    const entries = parse(Rows, list.all(id, after));
-    const [first] = entries;
-
-    if (first !== undefined && first.position !== after + 1) {
-      return { tag: "starts_at", position: first.position };
-    }
-
-    const isWhole =
-      entries.length === Math.max(0, canvas.head - after) &&
-      entries.every(({ position }, index) => position === after + index + 1);
-
-    if (!isWhole) {
-      throw new Error(`the log of "${id}" has a gap after position ${after}`);
-    }
-
-    return { tag: "entries", entries };
-  }
-
   return {
-    claim: async (canvas): Promise<Claim> => {
-      const { history, fence, head } = parse(Canvas, claim.get(canvas, newHistory()));
-
-      return { history, fence, head };
-    },
+    claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
     commit: async (batch) => commit(batch),
-    read: async (canvas, history, after) => read(canvas, history, after),
-    find: async (canvas, history, ids) => findEdits(canvas, history, ids),
+    read: async (from, after) => read(from, after),
+    find: async (from, ids) => findEdits(from, ids),
     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
   };
 }

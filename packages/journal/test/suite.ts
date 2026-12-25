@@ -1,7 +1,7 @@
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, type TestContext } from "vite-plus/test";
 
-import type { Answer, Batch, Claim, EditId, Journal, Known } from "../src/journal.ts";
+import type { Answer, Batch, Claim, EditId, Journal, Known, Place } from "../src/journal.ts";
 import { type Step, steps } from "./steps.ts";
 
 export type Store = {
@@ -22,10 +22,12 @@ export type Writer = {
   dies: (batch: Batch, step: Step) => Promise<void>;
 };
 
+type Log = Pick<Place, "canvas" | "log">;
+
 /** Changes a store without the journal. */
 export type Damage = {
-  loses: (canvas: string, position: number) => Promise<void>;
-  gets: (canvas: string, position: number, entry: Uint8Array) => Promise<void>;
+  loses: (log: Log, position: number) => Promise<void>;
+  gets: (log: Log, position: number, entry: Uint8Array) => Promise<void>;
 };
 
 /** What a store cannot do, and where the suite says so. */
@@ -52,33 +54,64 @@ export async function claimed(journal: Journal, canvas = "canvas"): Promise<Clai
   return {
     journal,
     batch: {
-      ...{ canvas, history, fence, expectedHead: head },
+      ...{ canvas, log: "", history, fence, expectedHead: head },
       ...{ batchId: newDecision(), entries: [bytes(1), bytes(2)] },
     },
   };
 }
 
-/** Each entry in a word, such as `1: 7` for the byte 7 at position 1. */
+/** The same batch for the log of an artifact, as a decision of its own. */
+const inLog = (batch: Batch, log: string): Batch => ({
+  ...{ ...batch, log, expectedHead: 0 },
+  batchId: log === "" ? batch.batchId : newDecision(),
+});
+
+/** Reads on until the head, and says each entry in a word, such as `1: 7` for the byte 7 at 1. */
+export async function whatTheOwnerReads(journal: Journal, from: Place, after = 0): Promise<string> {
+  const words: Array<string> = [];
+  let last = after;
+
+  for (;;) {
+    const reading = await journal.read(from, last).catch(() => "an error" as const);
+
+    if (reading === "an error") {
+      return reading;
+    }
+
+    switch (reading.tag) {
+      case "starts_at":
+        return `starts at ${reading.position}`;
+      case "restored":
+        return `restored to ${reading.history}`;
+      case "other_fence":
+        return `other fence ${reading.fence}`;
+      case "entries":
+        break;
+    }
+
+    for (const { position, entry } of reading.entries) {
+      words.push(`${position}: ${entry.join()}`);
+      last = position;
+    }
+
+    if (last >= reading.head) {
+      return last > Math.max(after, reading.head)
+        ? `${words.join("; ")}, beyond the head ${reading.head}`
+        : words.join("; ");
+    }
+
+    if (reading.entries.length === 0) {
+      return `nothing after ${last}, below the head ${reading.head}`;
+    }
+  }
+}
+
+/** The same for someone who does not own the canvas. */
 export const whatItReads = (
   journal: Journal,
-  { canvas, history }: Pick<Batch, "canvas" | "history">,
+  { canvas, log, history }: Place,
   after = 0,
-): Promise<string> =>
-  journal.read(canvas, history, after).then(
-    (reading) => {
-      switch (reading.tag) {
-        case "entries":
-          return reading.entries
-            .map(({ position, entry }) => `${position}: ${entry.join()}`)
-            .join("; ");
-        case "starts_at":
-          return `starts at ${reading.position}`;
-        case "restored":
-          return `restored to ${reading.history}`;
-      }
-    },
-    () => "an error",
-  );
+): Promise<string> => whatTheOwnerReads(journal, { canvas, log, history }, after);
 
 const newEditId = (madeAt: number): EditId => ({
   madeAt,
@@ -91,16 +124,20 @@ const at = (position: number, id: EditId): EditId & Known => ({
   digest: Uint8Array.from({ length: 32 }, (_, index) => (position >> (8 * index)) % 256),
 });
 
-const whereItFinds = (
+const whereTheOwnerFinds = (
   journal: Journal,
-  { canvas, history }: Pick<Batch, "canvas" | "history">,
+  from: Place,
   ids: ReadonlyArray<EditId>,
 ): Promise<string> =>
-  journal.find(canvas, history, ids).then(
-    (finding) =>
-      finding.tag === "restored"
-        ? `restored to ${finding.history}`
-        : finding.edits
+  journal.find(from, ids).then(
+    (finding) => {
+      switch (finding.tag) {
+        case "restored":
+          return `restored to ${finding.history}`;
+        case "other_fence":
+          return `other fence ${finding.fence}`;
+        case "found":
+          return finding.edits
             .map((edit) => {
               if (edit === undefined) {
                 return "none";
@@ -112,9 +149,17 @@ const whereItFinds = (
                 ? `${edit.position}`
                 : `${edit.position} with another digest`;
             })
-            .join(", "),
+            .join(", ");
+      }
+    },
     () => "an error",
   );
+
+const whereItFinds = (
+  journal: Journal,
+  { canvas, log, history }: Place,
+  ids: ReadonlyArray<EditId>,
+): Promise<string> => whereTheOwnerFinds(journal, { canvas, log, history }, ids);
 
 function whatItSays(answer: Answer | undefined, head: number): string {
   if (answer === undefined) {
@@ -293,6 +338,125 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await whatItReads(theirs.journal, theirs.batch)).toBe("1: 7");
   });
 
+  test("each log of a canvas has a head and a last batch of its own", async () => {
+    const { journal, batch } = await opened();
+    const [mine, other] = [inLog(batch, "mine"), inLog(batch, "other")];
+
+    await journal.commit(batch);
+    expect(
+      await journal.commit({ ...mine, entries: [bytes(7), bytes(8), bytes(9)] }),
+      "the first batch of an artifact",
+    ).toEqual({ tag: "stored", head: 3 });
+    expect(await journal.commit(batch), "the canvas again").toEqual({ tag: "stored", head: 2 });
+    expect(await journal.commit(mine), "the artifact again").toEqual({ tag: "stored", head: 3 });
+    expect(await journal.commit(other), "a second artifact").toEqual({ tag: "stored", head: 2 });
+    expect(
+      await journal.commit({ ...mine, batchId: newDecision(), expectedHead: 2 }),
+      "the head of another log",
+    ).toEqual({ tag: "conflict", head: 3 });
+    expect(
+      await Promise.all([batch, mine, other].map((from) => whatItReads(journal, from))),
+    ).toEqual(["1: 1; 2: 2", "1: 7; 2: 8; 3: 9", "1: 1; 2: 2"]);
+    expect((await journal.claim("canvas")).head, "a claim names the head of the canvas").toBe(2);
+  });
+
+  test("an artifact may have a log before the canvas has an entry", async () => {
+    const { journal, batch } = await opened();
+
+    await journal.commit(inLog(batch, "artifact"));
+    expect((await journal.claim("canvas")).head).toBe(0);
+    expect(`it reads "${await whatItReads(journal, batch)}"`).toBe('it reads ""');
+  });
+
+  test("an old owner and another history store nothing in any log", async () => {
+    const { journal, batch } = await opened();
+    const artifact = inLog(batch, "artifact");
+
+    await journal.commit(artifact);
+
+    const { fence } = await journal.claim("canvas");
+    const next = { ...artifact, batchId: newDecision(), expectedHead: 2 };
+
+    expect(await journal.commit(next), "an old owner").toEqual({ tag: "fenced", fence });
+    expect(await journal.commit(inLog(batch, "new")), "an old owner, a new log").toEqual({
+      tag: "fenced",
+      fence,
+    });
+    expect(
+      await journal.commit({ ...next, fence, history: `not ${batch.history}` }),
+      "another history",
+    ).toEqual({ tag: "fenced", fence });
+    expect(await whatItReads(journal, artifact)).toBe("1: 1; 2: 2");
+    expect(`it reads "${await whatItReads(journal, inLog(batch, "new"))}"`).toBe('it reads ""');
+  });
+
+  test("a log that does not exist is empty, but only for the present history and owner", async () => {
+    const { journal, batch } = await opened();
+    const nowhere = inLog(batch, "nowhere");
+    const { canvas, log, history, fence } = nowhere;
+
+    await journal.commit(batch);
+    expect(await journal.read({ canvas, log, history, fence }, 0)).toEqual({
+      ...{ tag: "entries", head: 0, entries: [] },
+    });
+    expect(await whatItReads(journal, { ...nowhere, history: `not ${history}` })).toBe(
+      `restored to ${history}`,
+    );
+
+    const next = await journal.claim(canvas);
+
+    expect(await whatTheOwnerReads(journal, nowhere)).toBe(`other fence ${next.fence}`);
+  });
+
+  test("every read names the head of its log", async () => {
+    const { journal, batch } = await opened();
+    const artifact = inLog(batch, "artifact");
+
+    await journal.commit(batch);
+    await journal.commit({ ...artifact, entries: [bytes(7), bytes(8), bytes(9)] });
+
+    const headAfter = async (from: Place, after: number) => {
+      const reading = await journal.read(from, after);
+
+      return reading.tag === "entries" ? reading.head : reading.tag;
+    };
+
+    for (const [from, head] of [
+      [batch, 2],
+      [artifact, 3],
+    ] as const) {
+      for (const after of [0, 1, head, head + 5]) {
+        expect(await headAfter(from, after), `"${from.log}" after ${after}`).toBe(head);
+      }
+    }
+  });
+
+  test("an owner with another fence reads and finds nothing, and the history counts first", async () => {
+    const { journal, batch } = await opened();
+    const id = newEditId(0);
+
+    await journal.commit({ ...batch, edits: [at(1, id)] });
+
+    const { fence } = await journal.claim("canvas");
+    const newest = { ...batch, fence };
+    const later = { ...batch, fence: fence + (fence - batch.fence) };
+
+    const says = async (from: Place) =>
+      `${await whatTheOwnerReads(journal, from)}, and ${await whereTheOwnerFinds(journal, from, [id])}`;
+
+    expect(await says(newest), "the owner").toBe("1: 1; 2: 2, and 1");
+    expect(await says(batch), "the owner before").toBe(
+      `other fence ${fence}, and other fence ${fence}`,
+    );
+    expect(await says(later), "a fence that this database does not know yet").toBe(
+      `other fence ${fence}, and other fence ${fence}`,
+    );
+    expect(await says({ ...batch, history: `not ${batch.history}` }), "another history too").toBe(
+      `restored to ${batch.history}, and restored to ${batch.history}`,
+    );
+    expect(await whatItReads(journal, batch), "someone who owns nothing").toBe("1: 1; 2: 2");
+  });
+
   test("an edit is found by both its position and its random bytes", async () => {
     const { journal, batch } = await opened();
     const [first, second] = [newEditId(0), newEditId(0)];
@@ -379,6 +543,21 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await whereItFinds(ours.journal, ours.batch, [both, onlyOurs])).toBe("2, 1");
   });
 
+  test("the same edit in two logs is two edits", async () => {
+    const { journal, batch } = await opened();
+    const artifact = inLog(batch, "artifact");
+    const [both, onlyOurs] = [newEditId(0), newEditId(0)];
+
+    await journal.commit({ ...batch, edits: [at(1, onlyOurs), at(2, both)] });
+    expect(await whereItFinds(journal, artifact, [both]), "before its own").toBe("none");
+    expect(await journal.commit({ ...artifact, edits: [at(1, both)] })).toEqual({
+      tag: "stored",
+      head: 2,
+    });
+    expect(await whereItFinds(journal, artifact, [both, onlyOurs])).toBe("1, none");
+    expect(await whereItFinds(journal, batch, [both, onlyOurs])).toBe("2, 1");
+  });
+
   test("a question with another history finds nothing, and names the present one", async () => {
     const { store, journal, batch } = await opened();
     const id = newEditId(0);
@@ -448,6 +627,40 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     }
   });
 
+  test("a log of many large entries is read whole, in as many parts as the journal gives", async () => {
+    const { journal, batch } = await opened();
+    const megabytes = [8, 1, 3, 3, 3, 1].map((size) => size * 1024 * 1024);
+
+    for (const [head, size] of megabytes.entries()) {
+      await journal.commit({
+        ...{ ...batch, batchId: newDecision(), expectedHead: head },
+        entries: [new Uint8Array(size).fill(head + 1)],
+      });
+    }
+
+    const seen: Array<string> = [];
+    let head = Infinity;
+
+    while (seen.length < head) {
+      const reading = await journal.read(batch, seen.length);
+
+      if (reading.tag !== "entries" || reading.entries.length === 0) {
+        break;
+      }
+
+      head = reading.head;
+
+      for (const { position, entry } of reading.entries) {
+        const isWhole =
+          entry.length === megabytes[position - 1] && entry.every((byte) => byte === position);
+
+        seen.push(isWhole ? `${position}` : `a damaged ${position}`);
+      }
+    }
+
+    expect(seen.join()).toBe("1,2,3,4,5,6");
+  });
+
   test("the largest entry of the schema is stored and read whole", async () => {
     const { journal, batch } = await opened();
     const largest = Uint8Array.from({ length: maxBytes.entry }, (_, index) => index % 251);
@@ -457,7 +670,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       head: 1,
     });
 
-    const reading = await journal.read("canvas", batch.history, 0);
+    const reading = await journal.read(batch, 0);
     const [row] = reading.tag === "entries" ? reading.entries : [];
     const wrong = largest.findIndex((byte, index) => row?.entry[index] !== byte);
 
@@ -494,12 +707,11 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
   test("a canvas that nobody claimed does not read as empty", async () => {
     const journal = await (await newStore()).open("nobody's");
 
-    const answer = await journal.read("nobody's", "any", 0).then(
-      ({ tag }) => (tag === "entries" ? "a log" : "no log"),
-      () => "no log",
-    );
+    for (const log of ["", "artifact"]) {
+      const from = { canvas: "nobody's", log, history: "any" };
 
-    expect(answer).toBe("no log");
+      expect(`it reads "${await whatItReads(journal, from)}"`).toBe('it reads "an error"');
+    }
   });
 
   testWith(
@@ -549,6 +761,48 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
   );
 
   testWith(
+    "a log that another process writes is whole at each moment",
+    adapter.secondProcess,
+    async (secondProcess) => {
+      const { store, journal, batch } = await opened();
+      const writer = await secondProcess(store);
+
+      const batches = Array.from({ length: 300 }, (_, index) => ({
+        ...{ ...batch, batchId: newDecision(), expectedHead: index },
+        entries: [bytes(index % 256, index >> 8)],
+      }));
+
+      const whole = batches.flatMap(({ entries }) => entries);
+      const wrong: Array<string> = [];
+      let isWriting = true;
+      let longest = 0;
+
+      const reading = (async () => {
+        while (isWriting && wrong.length === 0) {
+          const log = await whatItReads(journal, batch);
+          const length = log === "" ? 0 : log.split("; ").length;
+
+          if (length < longest || log !== inOneLine(1, whole.slice(0, length))) {
+            wrong.push(log);
+          }
+
+          longest = length;
+          await new Promise((resolve) => {
+            setTimeout(resolve);
+          });
+        }
+      })();
+
+      await writer.commits(batches).finally(() => {
+        isWriting = false;
+      });
+      await reading;
+      expect(wrong.at(0) ?? "whole each time").toBe("whole each time");
+      expect(await whatItReads(journal, batch)).toBe(inOneLine(1, whole));
+    },
+  );
+
+  testWith(
     "an owner hears of a claim in another process, and never holds its own again",
     adapter.secondProcess,
     async (secondProcess) => {
@@ -590,25 +844,30 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       `a process that is killed ${step} leaves a whole batch or none`,
       adapter.secondProcess,
       async (secondProcess) => {
-        const { store, journal, batch } = await opened();
-        const next = { ...batch, batchId: newDecision(), expectedHead: 2 };
         const isStored = step === "after the commit";
 
-        await journal.commit(batch);
-        await (await secondProcess(store)).dies(next, step);
+        for (const name of ["", "artifact"]) {
+          const { store, journal, ...claim } = await opened();
+          const batch = inLog(claim.batch, name);
+          const next = { ...batch, batchId: newDecision(), expectedHead: 2 };
 
-        const { fence, head } = await journal.claim("canvas");
-        const log = await whatItReads(journal, batch);
+          await journal.commit(batch);
+          await (await secondProcess(store)).dies(next, step);
 
-        expect({ head, log }).toEqual({
-          head: isStored ? 4 : 2,
-          log: isStored ? "1: 1; 2: 2; 3: 1; 4: 2" : "1: 1; 2: 2",
-        });
-        expect(await journal.commit({ ...next, fence }), "the same batch again").toEqual({
-          tag: "stored",
-          head: 4,
-        });
-        expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2; 3: 1; 4: 2");
+          const { fence, head } = await journal.claim("canvas");
+          const log = await whatItReads(journal, batch);
+          const stored = isStored ? 4 : 2;
+
+          expect({ head, log }, `the log "${name}"`).toEqual({
+            head: name === "" ? stored : 0,
+            log: isStored ? "1: 1; 2: 2; 3: 1; 4: 2" : "1: 1; 2: 2",
+          });
+          expect(await journal.commit({ ...next, fence }), "the same batch again").toEqual({
+            tag: "stored",
+            head: 4,
+          });
+          expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2; 3: 1; 4: 2");
+        }
       },
     );
 
@@ -646,9 +905,34 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
         const { journal, batch } = await claimed(await store.open(canvas), canvas);
 
         await journal.commit({ ...batch, entries: [bytes(1), bytes(2), bytes(3), bytes(4)] });
-        await damage(store).loses(canvas, lost);
+        await damage(store).loses(batch, lost);
         expect(await whatItReads(journal, batch), canvas).toBe(answer);
       }
+    },
+  );
+
+  testWith(
+    "a log is read on from any position, also when its beginning or its end is gone",
+    adapter.damage,
+    async (damage) => {
+      const { store, journal, batch } = await opened();
+      const { loses } = damage(store);
+
+      const readsAfter = async (...places: ReadonlyArray<number>) =>
+        (await Promise.all(places.map((after) => whatItReads(journal, batch, after)))).join(" | ");
+
+      await journal.commit({ ...batch, entries: [1, 2, 3, 4, 5].map((byte) => bytes(byte)) });
+      await loses(batch, 3);
+      expect(await readsAfter(2, 3), "a hole").toBe("an error | 4: 4; 5: 5");
+      await loses(batch, 1);
+      await loses(batch, 2);
+      expect(await readsAfter(0, 2, 3), "a later beginning").toBe(
+        "starts at 4 | starts at 4 | 4: 4; 5: 5",
+      );
+      await loses(batch, 5);
+      expect(await readsAfter(3, 4), "an earlier end").toBe("an error | an error");
+      await loses(batch, 4);
+      expect(await readsAfter(0, 4), "no entry at all").toBe("an error | an error");
     },
   );
 
@@ -656,14 +940,14 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     const { store, journal, batch } = await opened();
     const { loses, gets } = damage(store);
 
-    await gets("canvas", 2, bytes(9));
+    await gets(batch, 2, bytes(9));
 
     const { tag } = await journal.commit(batch);
 
     expect(tag === "stored" ? `stored: ${await whatItReads(journal, batch)}` : "not stored").toBe(
       "not stored",
     );
-    await loses("canvas", 2);
+    await loses(batch, 2);
     expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
   });
