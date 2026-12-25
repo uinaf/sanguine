@@ -602,7 +602,7 @@ const emptyProposal: Proposal = {
   sender: { id: "ann" },
   oldestOpenEdit: 1,
   seenCountsTo: 0,
-  edit: { clientId: "A", number: 1, digest: new Uint8Array(32), changes: [], run: 0, seenIn: "" },
+  edit: { clientId: "A", number: 1, digest: new Uint8Array(32), changes: [], run: 0, countsIn: "" },
 };
 
 const withProposal = (kind: "decide" | "preview", proposal: Proposal): Uint8Array =>

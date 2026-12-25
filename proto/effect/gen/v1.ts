@@ -275,7 +275,7 @@ export const Edit: Schema.Codec<v1.Edit, EditJson> = message("Edit", {
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
-  seenIn: text(0, 64),
+  countsIn: text(0, 64),
 }).check(fits(v1.encodeEdit));
 
 /** What the client hashes for the digest of an edit. It is never sent. */
@@ -286,7 +286,7 @@ export const EditContent: Schema.Codec<v1.EditContent, EditContentJson> = messag
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
-  seenIn: text(0, 64),
+  countsIn: text(0, 64),
 }).check(fits(v1.encodeEditContent));
 
 export type FieldSet = v1.FieldSet;

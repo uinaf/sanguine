@@ -169,8 +169,8 @@ export interface EditJson {
   readonly run: number;
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
-  /** The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. */
-  readonly seenIn: string;
+  /** The history of every position in the edit: each seen_up_to, the run in which it acts, and the run that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one for an unknown history. */
+  readonly countsIn: string;
   readonly unknown?: string;
 }
 
@@ -182,7 +182,7 @@ export interface EditContentJson {
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
   /** As in Edit. It is not the history in which the edit was made. */
-  readonly seenIn: string;
+  readonly countsIn: string;
   readonly unknown?: string;
 }
 
@@ -731,7 +731,7 @@ const readRunRequest = (r: JsonReader, json: Json): v1.RunRequest => {
 const readEdit = (r: JsonReader, json: Json): v1.Edit => {
   const from = r.fields(json);
 
-  r.only(from, "clientId", "number", "digest", "changes", "run", "request", "seenIn", "unknown");
+  r.only(from, "clientId", "number", "digest", "changes", "run", "request", "countsIn", "unknown");
 
   return r.fits({
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
@@ -740,7 +740,7 @@ const readEdit = (r: JsonReader, json: Json): v1.Edit => {
     changes: r.inside(from, "changes", (r, json) => r.list(json, 4060, readChange)),
     run: r.inside(from, "run", (r, json) => r.whole(json, 0, 9007199254740991)),
     request: r.maybe(from, "request", readRunRequest),
-    seenIn: r.inside(from, "seenIn", (r, json) => r.text(json, 0, 64)),
+    countsIn: r.inside(from, "countsIn", (r, json) => r.text(json, 0, 64)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   }, v1.encodeEdit);
 };
@@ -748,13 +748,13 @@ const readEdit = (r: JsonReader, json: Json): v1.Edit => {
 const readEditContent = (r: JsonReader, json: Json): v1.EditContent => {
   const from = r.fields(json);
 
-  r.only(from, "changes", "run", "request", "seenIn", "unknown");
+  r.only(from, "changes", "run", "request", "countsIn", "unknown");
 
   return r.fits({
     changes: r.inside(from, "changes", (r, json) => r.list(json, 4060, readChange)),
     run: r.inside(from, "run", (r, json) => r.whole(json, 0, 9007199254740991)),
     request: r.maybe(from, "request", readRunRequest),
-    seenIn: r.inside(from, "seenIn", (r, json) => r.text(json, 0, 64)),
+    countsIn: r.inside(from, "countsIn", (r, json) => r.text(json, 0, 64)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   }, v1.encodeEditContent);
 };
@@ -1415,7 +1415,7 @@ const writeEdit = (value: v1.Edit): EditJson => ({
   changes: value.changes.map(writeChange),
   run: value.run,
   ...(value.request === undefined ? null : { request: writeRunRequest(value.request) }),
-  seenIn: value.seenIn,
+  countsIn: value.countsIn,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -1423,7 +1423,7 @@ const writeEditContent = (value: v1.EditContent): EditContentJson => ({
   changes: value.changes.map(writeChange),
   run: value.run,
   ...(value.request === undefined ? null : { request: writeRunRequest(value.request) }),
-  seenIn: value.seenIn,
+  countsIn: value.countsIn,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 

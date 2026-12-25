@@ -69,7 +69,7 @@ const edit = (
     digest: digest(name.slice(-1)),
     changes,
     run: authorOf(author).agent?.run ?? 0,
-    seenIn: "",
+    countsIn: "",
   },
 });
 

@@ -23,7 +23,7 @@ export const upTo = (proposal: Proposal, head: number): Proposal => ({
   seenCountsTo: lastNumber,
   edit: {
     ...proposal.edit,
-    seenIn: "h1",
+    countsIn: "h1",
     changes: proposal.edit.changes.map((change) => ({ ...change, seenUpTo: head })),
   },
 });
@@ -32,7 +32,7 @@ const seeAll = (start: Copy, proposals: ReadonlyArray<Proposal>): ReadonlyArray<
   let copy = start;
 
   return proposals.map((one) => {
-    const next = isAsked(one) && one.edit.seenIn === "" ? upTo(one, copy.head) : one;
+    const next = isAsked(one) && one.edit.countsIn === "" ? upTo(one, copy.head) : one;
     ({ copy } = decideEdit(copy, next));
 
     return next;

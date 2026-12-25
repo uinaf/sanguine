@@ -5,6 +5,7 @@ import {
   create,
   edit,
   endRun,
+  from,
   seenUpTo,
   set,
   startRun,
@@ -52,57 +53,51 @@ test("after a restore no older run goes on, and it can still be undone", async (
   await hears(again, "A2 refused runEnded");
   bot.edit(asks("B7/x", "bot for ann", startRun("new")));
   await hears(bot, "B7 saved");
-  bot.edit(edit("B8/x", "bot 5/ann", [set("card", "y", 4)]));
+  bot.edit(from("restored", edit("B8/x", "bot 5/ann", [set("card", "y", 4)])));
   await hears(bot, "B8 saved");
   again.edit(asks("A3/x", "ann", undoRun(3)));
   await hears(again, "A3 saved");
-  again.edit(asks("A4/x", "ann", endRun(5, "stopped")));
+  again.edit(from("restored", asks("A4/x", "ann", endRun(5, "stopped"))));
   await hears(again, "A4 saved");
 });
 
-test("what an agent read counts up to the lowest restore point since then", async () => {
+test("a person can undo a run from before a restore, up to the lowest restore point since", async () => {
   const here = openWorld();
-  const before = await joined(here, "A");
+  const bot = await joined(here, "B", { author: "bot for ann" });
 
-  before.edit(
-    edit(
-      "A1/x",
-      "ann",
-      ["a", "b", "c"].map((id) => create(id, { x: 1 })),
-    ),
-  );
-  before.edit(edit("A2/x", "ann", [set("b", "x", 2)]));
-  before.edit(edit("A3/x", "ann", [set("c", "x", 3)]));
-  await hears(before, "A3 saved");
+  for (const number of [1, 2, 3, 4]) {
+    bot.edit(asks(`B${number}/x`, "bot for ann", startRun(`run ${number}`)));
+  }
+
+  await hears(bot, "B4 saved");
   restore(here, 3, "second");
   restore(here, 2, "third");
 
+  const before = await joined(here, "A");
+
+  before.edit(edit("A1/x", "ann", [create("note")]));
+  await hears(before, "reconnect");
+
   const ann = await joined(here, "A");
 
-  ann.edit(edit("A4/x", "ann", [create("note")]));
-  await hears(ann, "reconnect");
-
-  const bot = await joined(here, "B", { author: "bot for ann" });
-
-  bot.edit(asks("B1/x", "bot for ann", startRun()));
-  await hears(bot, "B1 saved");
-
-  const write = (name: string, id: string, seen: number, history: string) => {
-    bot.edit(seenUpTo(seen, edit(name, "bot 4/ann", [set(id, "x", 9)]), history));
+  const undo = (name: string, run: number, history: string) => {
+    ann.edit(from(history, asks(name, "ann", undoRun(run))));
   };
 
-  write("B2/x", "c", 3, "history");
-  await hears(bot, "B2 refused changed");
-  write("B3/x", "c", 3, "second");
-  await hears(bot, "B3 refused changed");
-  write("B4/x", "a", 1, "nobody knows it");
-  await hears(bot, "B4 refused changed");
-  write("B5/x", "a", 1, "");
-  await hears(bot, "B5 refused changed");
-  write("B6/x", "b", 2, "history");
-  await hears(bot, "B6 saved");
-  write("B7/x", "c", 5, "third");
-  await hears(bot, "B7 saved");
+  undo("A2/x", 3, "history");
+  await hears(ann, "A2 refused runEnded");
+  undo("A3/x", 3, "second");
+  await hears(ann, "A3 refused runEnded");
+  undo("A4/x", 1, "nobody knows it");
+  await hears(ann, "A4 refused runEnded");
+  undo("A5/x", 1, "");
+  await hears(ann, "A5 refused runEnded");
+  undo("A6/x", 2, "history");
+  await hears(ann, "A6 saved");
+  undo("A7/x", 1, "second");
+  await hears(ann, "A7 saved");
+  undo("A8/x", 3, "third");
+  await hears(ann, "A8 saved");
 });
 
 function goBack(here: World, ...points: ReadonlyArray<number>): void {
@@ -138,8 +133,12 @@ test("a run that began at the restore point itself is over", async () => {
 
   bot.edit(edit("C1/x", "bot 2/ann", [create("new")]));
   await hears(bot, "C1 refused runEnded");
+  bot.edit(from("back to 2", edit("C2/x", "bot 2/ann", [create("new")])));
+  await hears(bot, "C2 refused runEnded");
   ann.edit(asks("A1/x", "ann", endRun(2, "stopped")));
   await hears(ann, "A1 refused runEnded");
+  ann.edit(from("back to 2", asks("A2/x", "ann", endRun(2, "stopped"))));
+  await hears(ann, "A2 refused runEnded");
 });
 
 test("a run that began after the newest restore goes on, also below an older restore point", async () => {
@@ -147,7 +146,7 @@ test("a run that began after the newest restore goes on, also below an older res
 
   bot.edit(asks("C1/x", "bot for ann", startRun("new")));
   await hears(bot, "C1 saved");
-  bot.edit(edit("C2/x", "bot 2/ann", [create("new")]));
+  bot.edit(from("back to 1", edit("C2/x", "bot 2/ann", [create("new")])));
   await hears(bot, "C2 saved");
 });
 
@@ -164,4 +163,55 @@ test("a run from between two restores is over", async () => {
 
   again.edit(edit("D1/x", "bot 2/ann", [create("late")]));
   await hears(again, "D1 refused runEnded");
+});
+
+test("nothing from a lost run reaches the new run with its number", async () => {
+  const { bot, ann } = await restored(1);
+  const late = [create("late")];
+
+  bot.edit(asks("C1/x", "bot for ann", startRun("new")));
+  await hears(bot, "C1 saved");
+  bot.edit(edit("C2/x", "bot 2/ann", late));
+  await hears(bot, "C2 refused runEnded");
+  bot.edit(from("", edit("C3/x", "bot 2/ann", late)));
+  await hears(bot, "C3 refused runEnded");
+  bot.edit(asks("C4/x", "bot 2/ann", endRun(2)));
+  await hears(bot, "C4 refused runEnded");
+  ann.edit(asks("A1/x", "ann", endRun(2, "stopped")));
+  await hears(ann, "A1 refused runEnded");
+  ann.edit(asks("A2/x", "ann", undoRun(2)));
+  await hears(ann, "A2 refused runEnded");
+
+  ann.edit(edit("A3/x", "ann", [create("card", { x: 1 })]));
+  await hears(ann, "A3 saved");
+  bot.edit(seenUpTo(3, edit("C5/x", "bot 2/ann", [set("card", "x", 2)]), "back to 1"));
+  await hears(bot, "C5 saved");
+  ann.edit(from("back to 1", asks("A4/x", "ann", undoRun(2))));
+  await hears(ann, "A4 saved");
+  ann.edit(asks("A5/x", "ann", undoRun(2)));
+  await hears(ann, "A5 refused runEnded");
+  ann.edit(asks("A6/x", "ann", undoRun(1)));
+  await hears(ann, "A6 saved");
+});
+
+test("an edit that was saved before a restore still gets its first answer", async () => {
+  const { bot, here } = await restored(1);
+  const again = await joined(here, "B", { author: "bot for ann" });
+
+  bot.edit(asks("C1/x", "bot for ann", startRun("new")));
+  await hears(bot, "C1 saved");
+  again.edit(asks("B1/x", "bot for ann", startRun("one")));
+  await hears(again, "B1 saved");
+  bot.edit(from("back to 1", edit("C2/x", "bot 2/ann", [create("mine")])));
+  await hears(bot, "C2 saved");
+  goBack(here, 3);
+  bot.edit(from("back to 1", edit("C3/x", "bot 2/ann", [create("late")])));
+  await hears(bot, "reconnect");
+
+  const last = await joined(here, "C", { author: "bot for ann" });
+
+  last.edit(from("back to 1", edit("C2/x", "bot 2/ann", [create("mine")])));
+  await hears(last, "C2 saved");
+  last.edit(from("back to 1", edit("C3/x", "bot 2/ann", [create("late")])));
+  await hears(last, "C3 refused runEnded");
 });

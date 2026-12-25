@@ -62,7 +62,7 @@ const decide = (text: string, digest = 1): Op => ({
       edit: {
         clientId: "A",
         run: 0,
-        seenIn: "",
+        countsIn: "",
         number: digest,
         digest: new Uint8Array(32).with(0, digest),
         changes: [

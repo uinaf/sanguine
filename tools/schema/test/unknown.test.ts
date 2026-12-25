@@ -48,7 +48,7 @@ const editWith = (change: Change, unknown?: Uint8Array): Edit => ({
   digest,
   changes: [change],
   run: 0,
-  seenIn: "",
+  countsIn: "",
   unknown,
 });
 
