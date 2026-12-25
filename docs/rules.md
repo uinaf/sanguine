@@ -252,7 +252,7 @@ type Answer =
 
   **A restore keeps every history id of the database that it replaces,** beside the ones in the backup. A backup that comes back twice does not know the history in between, and a follower from there would wait for ever. When the replaced database cannot be read any more, the operator takes the id from the alert of a follower, or starts the followers again by hand.
 
-  **With fewer than two usable snapshots after a restore, the owner does not wait for P1.** It takes the next one as soon as the canvas has an entry after the newest snapshot (P2). Until two are usable, the start of the log does not move (P4).
+  **When fewer than two snapshots are usable after a restore, and the log does not start at entry 1 any more, the owner does not wait for P1.** It takes the next one as soon as the canvas has an entry after the newest snapshot (P2). Until two are usable, the start of the log does not move (P4).
 
   Work from before can still arrive after both. Three rules make it harmless:
   - **Every step that checks the fence checks the history id too.** A backup brings back an old fence, so a late server can have the present one.
