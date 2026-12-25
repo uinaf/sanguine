@@ -58,9 +58,11 @@ const decide = (text: string, digest = 1): Op => ({
     {
       sender: { id: "ann" },
       oldestOpenEdit: 1,
+      seenCountsTo: 0,
       edit: {
         clientId: "A",
         run: 0,
+        seenIn: "",
         number: digest,
         digest: new Uint8Array(32).with(0, digest),
         changes: [
@@ -73,6 +75,7 @@ const decide = (text: string, digest = 1): Op => ({
                 fields: [{ name: "x", value: valueOf({ case: "text", value: text }) }],
               },
             },
+            seenUpTo: 0,
           },
         ],
       },

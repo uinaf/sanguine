@@ -40,8 +40,9 @@ const anEdit: Edit = {
   clientId: "c1",
   number: 1,
   digest,
-  changes: [{ kind: { case: "delete", value: { objectId: "o1" } } }],
+  changes: [{ kind: { case: "delete", value: { objectId: "o1" } }, seenUpTo: 0 }],
   run: 0,
+  seenIn: "",
 };
 
 test("every root has a codec in this test", () => {
@@ -106,9 +107,10 @@ test("the five kinds of value stay different", () => {
   const seen = kinds.map((kind) => {
     const change: Change = {
       kind: { case: "setField", value: { objectId: "o", field: { name: "n", value: { kind } } } },
+      seenUpTo: 0,
     };
 
-    const data = encoded(encodeEditContent({ changes: [change], run: 0 }));
+    const data = encoded(encodeEditContent({ changes: [change], run: 0, seenIn: "" }));
     const back = decodeEditContent(data);
     assert.ok(back.ok);
     const [first] = back.value.changes;
@@ -213,7 +215,7 @@ const reads: ReadonlyArray<readonly [string, Uint8Array, ReadRefusal]> = [
   ["text that is not UTF-8", bytes(10, 2, 0xc3, 0x28), { reason: "bad_text", at: 2 }],
   ["half a surrogate pair", bytes(10, 3, 0xed, 0xa0, 0x80), { reason: "bad_text", at: 2 }],
   ["field number 0", bytes(2, 0), { reason: "bad_key", at: 0 }],
-  ["a group", bytes(0x3b, 0x3c), { reason: "bad_key", at: 0 }],
+  ["a group", bytes(0x43, 0x44), { reason: "bad_key", at: 0 }],
   [
     "65 bytes of client id",
     join(bytes(10, 65), text("x".repeat(65))),
@@ -266,7 +268,10 @@ const writes: ReadonlyArray<readonly [string, Edit, WriteRefusal]> = [
   ],
   [
     "4,061 changes",
-    { ...anEdit, changes: Array.from({ length: 4061 }, () => ({ kind: { case: "unknown" } })) },
+    {
+      ...anEdit,
+      changes: Array.from({ length: 4061 }, () => ({ kind: { case: "unknown" }, seenUpTo: 0 })),
+    },
     { reason: "too_many", field: "Edit.changes" },
   ],
 ];

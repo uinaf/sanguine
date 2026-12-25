@@ -109,8 +109,10 @@ const isSize = (length: number): boolean => {
 const canBeSaved = (type: string, fields: ReadonlyArray<string>): boolean =>
   encodeEditContent({
     run: 0,
+    seenIn: "",
     changes: [
       {
+        seenUpTo: 0,
         kind: {
           case: "create",
           value: {

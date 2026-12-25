@@ -26,6 +26,7 @@ import {
   tooMany,
 } from "./ends.ts";
 import type { PagePicture } from "./page.ts";
+import type { Seen } from "./seen.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
 
 /** What was asked for. */
@@ -51,7 +52,7 @@ type Node = { readonly id: string; readonly type: string };
 
 type Parts = {
   readonly canvas: AnyCanvas;
-  readonly client: Pick<Client, "add" | "seen" | "history"> & {
+  readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history"> & {
     readonly picture: () => Picture & Partial<Pick<PagePicture, "mayUndo">>;
   };
   readonly find: (id: string) => Node | undefined;
@@ -61,7 +62,7 @@ type Parts = {
 
 type Asked = Extract<Work, { kind: "changes" }>;
 
-type Run = { readonly run: number; readonly runOf: string };
+type Run = { readonly run: number; readonly runOf: string; readonly seen: Seen };
 
 type Untaken = {
   readonly id: string;
@@ -344,10 +345,13 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return putAside(notLoaded, readWork(written.changes), written.changes);
     }
 
-    const work: Asked = {
-      ...{ kind: "changes", changes: written.changes },
-      ...(agent && { run: agent.run }),
-    };
+    const work: Asked =
+      agent === undefined
+        ? { kind: "changes", changes: written.changes }
+        : {
+            ...{ kind: "changes", changes: agent.seen.sign(written.changes) },
+            ...{ run: agent.run, seenIn: agent.runOf },
+          };
 
     if (!hasRoomFor(held(), [weigh(work)])) {
       return turnAway(tooMany);
@@ -373,6 +377,12 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     if (!isOneOf<Changes>(list, nodes)) {
       throw new Error("the canvas has another type of node under an id of this edit");
+    }
+
+    for (const node of nodes) {
+      if (node !== null) {
+        agent?.seen.one(node.id, client.confirmed().position);
+      }
     }
 
     return { status: "saved", nodes };

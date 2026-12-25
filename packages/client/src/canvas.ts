@@ -14,6 +14,7 @@ export type Code =
   | "missing"
   | "too_large"
   | "canvas_full"
+  | "changed"
   | "crashed"
   | "unavailable"
   | "too_many_unsaved"

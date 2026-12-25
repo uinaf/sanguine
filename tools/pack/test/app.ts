@@ -78,6 +78,7 @@ await client.add({
   kind: "changes",
   changes: [
     {
+      seenUpTo: 0,
       kind: {
         case: "create",
         value: { objectId: `card-${before.length + 1}`, type: "card", fields: [] },

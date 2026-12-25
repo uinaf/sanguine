@@ -16,7 +16,7 @@ import type { Adapter, Store, Writer } from "./suite.ts";
 const gate = 36;
 const writerName = "the second process";
 
-export type PostgresStore = Store & {
+export type PostgresStore = Omit<Store, "open"> & {
   open: (canvas: string) => Promise<SnapshotJournal>;
   cluster: Cluster;
   database: string;

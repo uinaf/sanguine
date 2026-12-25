@@ -59,11 +59,11 @@ priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: co
                 fits(writer.run != run)?
                 let new = core.document.value_from(value)
                 d.size += new.size()
-                object.write(writer, part.name, move new).value
+                object.write(writer, d.position, part.name, move new).value
             }
             .None => {
                 fits(part.writer == 0)?
-                object.take_out(at)
+                object.take_out(at, d.position)
             }
         }
         fits(old == core.document.value_from(part.replaced))?
@@ -95,7 +95,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
     let author = core.writers.Writer.from_schema(entry.writers[0])
     let writers = core.writers.Listing.new()
     let _ = writers.place_of(author)
-    let d = core.document.Draft.new()
+    let d = core.document.Draft.new(top.head + 1)
     let is_start = false
     let (id, number, digest) = match entry.kind {
         .Edit(edit) => {
@@ -115,7 +115,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
         }
         .RunEnded(end) => {
             fits(core.runs.stage_of(base, top, end.run) == .Some(core.runs.Stage.Open))?
-            fits(end.reason == .Finished || end.reason == .Stopped)?
+            fits(core.runs.is_reason(end.reason))?
             (end.client_id.clone(), end.number, core.state.digest_from(end.digest))
         }
         .Undo(undo) => {
