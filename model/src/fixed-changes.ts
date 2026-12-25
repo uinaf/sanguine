@@ -12,11 +12,13 @@ const edit = (
 ): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit: oldest,
-  edit: { clientId, number, digest: new Uint8Array(32).fill(digest), changes, run: 0 },
+  seenCountsTo: 0,
+  edit: { clientId, number, digest: new Uint8Array(32).fill(digest), changes, run: 0, seenIn: "" },
 });
 
 const make = (objectId: string): Change => ({
   kind: { case: "create", value: { objectId, type: "t", fields: [] } },
+  seenUpTo: 0,
 });
 
 const set = (objectId: string, value = 1): Change => ({
@@ -24,9 +26,13 @@ const set = (objectId: string, value = 1): Change => ({
     case: "setField",
     value: { objectId, field: { name: "x", value: valueOf({ case: "whole", value }) } },
   },
+  seenUpTo: 0,
 });
 
-const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
+const remove = (objectId: string): Change => ({
+  kind: { case: "delete", value: { objectId } },
+  seenUpTo: 0,
+});
 
 const askAfter = (after: Question["after"], isLost = false): Op => ({
   tag: "changes",
@@ -320,7 +326,7 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
         const fields = [{ name: "x", value }];
 
         return edit("B", at + 1, [
-          { kind: { case: "create", value: { objectId, type: "t", fields } } },
+          { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 },
         ]);
       }),
     ),

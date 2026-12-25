@@ -44,6 +44,7 @@ const write = (random: Random, length: number): string =>
   Array.from({ length }, () => words[random(words.length)]).join(" ");
 
 const create = (random: Random, index: number): Change => ({
+  seenUpTo: 0,
   kind: {
     case: "create",
     value: {
@@ -62,6 +63,7 @@ const create = (random: Random, index: number): Change => ({
 });
 
 const set = (index: number, name: string, value: Value): Change => ({
+  seenUpTo: 0,
   kind: { case: "setField", value: { objectId: idOf(index), field: { name, value } } },
 });
 
@@ -71,6 +73,7 @@ const move = (random: Random, index: number): Array<Change> => [
 ];
 
 const remove = (index: number): Change => ({
+  seenUpTo: 0,
   kind: { case: "delete", value: { objectId: idOf(index) } },
 });
 
@@ -275,6 +278,7 @@ const crowded = define({
         author: "visitor",
         changes: [
           {
+            seenUpTo: 0,
             kind: {
               case: "create" as const,
               value: { objectId: idOf(index), type: "card", fields },
@@ -309,7 +313,10 @@ const crowded = define({
           crowd,
           8,
           () => [
-            { kind: { case: "create", value: { objectId: idOf(40), type: "card", fields: [] } } },
+            {
+              seenUpTo: 0,
+              kind: { case: "create", value: { objectId: idOf(40), type: "card", fields: [] } },
+            },
             ...count(900).map((index) => set(40, `f${String(999 - index)}`, whole(1))),
             ...move(crowd.random, missing),
           ],

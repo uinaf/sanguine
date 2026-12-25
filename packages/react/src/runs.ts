@@ -1,9 +1,9 @@
 import type { LiveCanvas, Run, WriteResult } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 
-import { useAround, useRead } from "./hooks.ts";
+import { useAround, useOpen, useRead } from "./hooks.ts";
 
-export type AgentRun = Run<AnyCanvas> & {
+export type AgentRun<C extends AnyCanvas = AnyCanvas> = Run<C> & {
   /** False when it has ended, and while a stop or an undo of it waits. */
   readonly canStop: boolean;
   /**
@@ -18,8 +18,8 @@ export type AgentRun = Run<AnyCanvas> & {
 };
 
 /** Every run of an agent on this canvas, newest first, also after a reload. */
-export function useAgentRuns(): ReadonlyArray<AgentRun> {
-  const open = useAround();
+export function useAgentRuns<C extends AnyCanvas>(canvas: C): ReadonlyArray<AgentRun<C>> {
+  const open = useOpen(canvas);
   const mayUndo = useRead(open, open.mayUndo);
 
   return useRead(open, open.runs).map((run) => {

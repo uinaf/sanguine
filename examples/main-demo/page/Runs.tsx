@@ -1,11 +1,13 @@
 import { type AgentRun, useAgentRuns, useNodes, useSaveState, useYou } from "@sanguine.build/react";
 import { useState } from "react";
 
-import { Task } from "../plan.ts";
+import { Plan, Task } from "../plan.ts";
 
 type Name = (id: string) => string;
 
-type Undone = Extract<AgentRun["state"], { case: "undone" }>;
+type TaskRun = AgentRun<typeof Plan>;
+
+type Undone = Extract<TaskRun["state"], { case: "undone" }>;
 
 const waitingWords = {
   offline: { stop: "Not stopped yet. No connection", undo: "Not undone yet. No connection" },
@@ -18,7 +20,7 @@ const timeOf = (at: number): string =>
   new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 function describe(
-  { state, plannedObjects: planned, changedObjects: changed }: AgentRun,
+  { state, plannedObjects: planned, changedObjects: changed }: TaskRun,
   nameOf: Name,
 ) {
   const count = planned > 0 ? `${changed} of ${cards(planned)}` : cards(changed);
@@ -50,7 +52,8 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
   return (
     <ul className="kept">
       {parts.map((part) => {
-        const title = tasks.find(({ id }) => id === part.node)?.title ?? "Card without a title";
+        const task = tasks.find(({ id }) => id === part.node) ?? part.gone;
+        const title = task?.title ?? "Card without a title";
 
         return part.why === "removed" ? (
           <li key={part.node}>{title}: deleted</li>
@@ -66,13 +69,13 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
 
 /** The work of each agent, newest first, with one click to stop it and one to undo it. */
 export function Runs() {
-  const runs = useAgentRuns();
+  const runs = useAgentRuns(Plan);
   const you = useYou();
   const { why } = useSaveState();
   const [problem, setProblem] = useState<string | null>(null);
   const nameOf: Name = (id) => (id === you?.id ? "you" : id);
 
-  const click = (act: AgentRun["stop"]) => {
+  const click = (act: TaskRun["stop"]) => {
     act().then((answer) => {
       const isListed = answer.status === "saved" || answer.id !== null;
 

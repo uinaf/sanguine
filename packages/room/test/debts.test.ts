@@ -9,6 +9,7 @@ import {
   endRun,
   readEntries,
   remove,
+  seenUpTo,
   set,
   startRun,
   undoRun,
@@ -137,7 +138,7 @@ test("a person stops an agent at once, also while more of their own edits wait t
   await hears(ann, "A1 saved");
   agent.edit(asks("B1/x", "planner 0/ann", startRun()));
   await hears(agent, "B1 saved");
-  agent.edit(edit("B2/x", "planner 2/ann", [set("card", "x", 5)]));
+  agent.edit(seenUpTo(2, edit("B2/x", "planner 2/ann", [set("card", "x", 5)])));
   await hears(agent, "B2 saved");
   ann.edit(largeOf("A", 2));
   await hears(ann, "A2 saved");
@@ -173,7 +174,9 @@ test("an undo does not wait for the debt, but sees the person's own edits that w
   ann.edit(edit("A1/x", "ann", [create("card", { x: 0, y: 0 })]));
   await hears(ann, "A1 saved");
   agent.edit(asks("B1/x", "planner 0/ann", startRun()));
-  agent.edit(edit("B2/x", "planner 2/ann", [set("card", "x", 5), set("card", "y", 5)]));
+  agent.edit(
+    seenUpTo(2, edit("B2/x", "planner 2/ann", [set("card", "x", 5), set("card", "y", 5)])),
+  );
   agent.edit(asks("B3/x", "planner 0/ann", startRun()));
   await hears(agent, "B3 saved");
   ann.edit(largeOf("A", 2));

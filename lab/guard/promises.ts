@@ -33,6 +33,10 @@ export const promises: Array<Promised> = [
     alsoIn: ["lab/server.ts"],
   },
   {
+    id: "an-agent-sees-before-it-writes",
+    promise: "An agent never overwrites a value that somebody else wrote and it has not seen",
+  },
+  {
     id: "an-agent-waits-to-be-asked",
     promise:
       "An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing",

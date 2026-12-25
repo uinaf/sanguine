@@ -225,6 +225,7 @@ export const addTask = async (tab: Page, id: string): Promise<void> => {
     kind: "changes",
     changes: [
       {
+        seenUpTo: 0,
         kind: {
           case: "create",
           value: { objectId: id, type: "task", fields: [{ name: "title", value: text(id) }] },
@@ -288,6 +289,9 @@ export async function newAgentTabs() {
   };
 }
 
+const nameOfEnd = (reason: number): string | undefined =>
+  Object.entries(RunEnd).find(([, known]) => known === reason)?.[0];
+
 /** What the log of a canvas has, one line for each entry. The server must have ended. */
 export function readLog(file: string): Array<string> {
   using database = new DatabaseSync(file, { readOnly: true });
@@ -310,7 +314,7 @@ export function readLog(file: string): Array<string> {
         case "runStarted":
           return `${position}: ${by} starts "${kind.value.name}"`;
         case "runEnded":
-          return `${position}: ${by} ends ${kind.value.run}, ${kind.value.reason === RunEnd.finished ? "finished" : "stopped"}`;
+          return `${position}: ${by} ends ${kind.value.run}, ${nameOfEnd(kind.value.reason)}`;
         default:
           return `${position}: ${by}, ${kind.case}`;
       }

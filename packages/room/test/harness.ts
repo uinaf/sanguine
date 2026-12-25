@@ -206,15 +206,18 @@ function damaged(proposal: Proposal, damage: Damage): Array<Proposal> {
   }
 }
 
-function withoutEnd({ kind }: Change): Change {
+function withoutEnd(change: Change): Change {
+  const { kind } = change;
+
   if (kind.case !== "setField" || kind.value.field.value.kind.case !== "text") {
-    return { kind };
+    return change;
   }
 
   const { objectId, field } = kind.value;
   const text = `${field.value.kind.case === "text" ? field.value.kind.value.slice(0, -1) : ""}\u0000`;
 
   return {
+    ...change,
     kind: {
       case: "setField",
       value: { objectId, field: { ...field, value: { kind: { case: "text", value: text } } } },
@@ -275,6 +278,8 @@ export function newWorld(changed: Partial<Host> = {}): World {
   database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");
 
   const journal = openSqliteJournal(database, () => "history");
+
+  database.exec("PRAGMA synchronous = OFF");
 
   const rooms = openRooms({
     journal: {

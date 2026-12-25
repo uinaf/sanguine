@@ -99,13 +99,18 @@ export async function openCore(module: WebAssembly.Module): Promise<Core> {
   };
 }
 
-/** One step with messages in place of bytes. */
-export function ask(core: Core, kind: CoreInputKind): CoreOutputKind {
+/** Refuses a core that another version of this package opened. */
+export function requireSameVersion(core: Core): void {
   if (core.version !== version) {
     throw new Error(
       `@sanguine.build/core ${core.version} opened this canvas, but the client or the room needs ${version}. Install the same version of all @sanguine.build packages. If a lock file holds an old one, run "npm install" or "pnpm add" with NAME@VERSION for each.`,
     );
   }
+}
+
+/** One step with messages in place of bytes. */
+export function ask(core: Core, kind: CoreInputKind): CoreOutputKind {
+  requireSameVersion(core);
 
   const input = encodeCoreInput({ kind });
 

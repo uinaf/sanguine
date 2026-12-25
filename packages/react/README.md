@@ -89,7 +89,7 @@ const Agents = () => {
 
 ```tsx
 const Runs = () =>
-  useAgentRuns().map(({ number, agent, name, state, canStop, canUndo, stop, undo }) => (
+  useAgentRuns(Plan).map(({ number, agent, name, state, canStop, canUndo, stop, undo }) => (
     <p key={number}>
       {agent}: {name}
       <button disabled={!canStop} onClick={() => void stop()}>
@@ -104,6 +104,6 @@ const Runs = () =>
 ```
 
 - **An undo is final.** Nobody can take it back, so tell people before they click.
-- **It never takes back what somebody changed later.** `state.kept` says what stayed: the node, the field, its value and who wrote it.
+- **It never takes back what somebody changed later.** `state.kept` says what stayed: the node, the field, its value and who wrote it. Of a node that somebody removed, `gone` has the last fields.
 - **`waiting` is `stop` or `undo` after a click,** until the canvas has it. Without a connection that can take hours, and it is still there after a reload.
 - **A click that did not work comes to `useUnsaved`,** with `work.kind` `stop` or `undo`. If `id` is null in the answer, it is not on that list, so show its `message` and `next` yourself.

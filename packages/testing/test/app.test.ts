@@ -19,6 +19,8 @@ test("each person has a tab of their own, also after a kill", async () => {
   await using app = await startApp(server);
   const [ada, ben] = [await app.openTab(Plan), await app.openTab(Plan, "Ben")];
 
+  expect([ada.you()?.id, ben.you()?.id]).toEqual(["Ada", "Ben"]);
+
   await app.kill();
 
   const edits = [

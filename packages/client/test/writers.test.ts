@@ -113,7 +113,12 @@ test("an agent acts in the run that it started, and ends it", async () => {
     "the start and its number",
   );
 
-  const moved = { kind: "changes", changes: [set("card", "x", 1)], run: 2 } as const;
+  const moved = {
+    kind: "changes",
+    changes: [{ ...set("card", "x", 1), seenUpTo: 2 }],
+    run: 2,
+    seenIn: "history",
+  } as const;
 
   await tab.client.add(moved);
   expect(writersOf(tab)).toEqual({ card: "x by bot 2/ann" });

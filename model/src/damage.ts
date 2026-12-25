@@ -444,7 +444,7 @@ const damageRun = (entry: Entry, before: ReadonlyArray<Entry>, kind: RunDamage):
       return other === undefined ? entry : withTarget(entry, other);
     case "end_reason_unknown":
       return entry.kind.case === "runEnded"
-        ? { ...entry, kind: { case: "runEnded", value: { ...entry.kind.value, reason: 3 } } }
+        ? { ...entry, kind: { case: "runEnded", value: { ...entry.kind.value, reason: 4 } } }
         : entry;
     case "end_writer_more":
       return entry.kind.case === "runEnded" ? { ...entry, writers: [...writers, nobody] } : entry;

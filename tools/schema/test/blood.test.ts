@@ -234,7 +234,7 @@ test("every list has the same limit in both codecs", SLOW, () => {
   }
 });
 
-const remove: Change = { kind: { case: "delete", value: { objectId: "o" } } };
+const remove: Change = { kind: { case: "delete", value: { objectId: "o" } }, seenUpTo: 0 };
 
 const mostInEntry = largestUndo();
 
@@ -250,7 +250,7 @@ test("Blood stops reading at the item that is too many", () => {
   const entry = encodeEntry(mostInEntry);
   assert.ok(entry.ok);
   const edit = encodeEdit(full);
-  const content = encodeEditContent({ changes: full.changes, run: 0 });
+  const content = encodeEditContent({ changes: full.changes, run: 0, seenIn: "" });
   assert.ok(edit.ok);
   assert.ok(content.ok);
 

@@ -10,6 +10,7 @@ import {
   entry,
   nameOfAuthor,
   readEntries,
+  seenUpTo,
   set,
   startRun,
 } from "../../core/test/words.ts";
@@ -67,8 +68,8 @@ test("the room says who wrote an edit, and in which run an agent did", async () 
   await hears(ann, "A1 saved");
   agent.edit(asks("bob1/x", "bot for ann", startRun()));
   await hears(agent, "bob1 saved");
-  agent.edit(edit("bob2/x", "bot 2/ann", [set("card", "x", 1)]));
-  agent.edit(edit("bob3/x", "bot 1/ann", [set("card", "x", 2)]));
+  agent.edit(seenUpTo(2, edit("bob2/x", "bot 2/ann", [set("card", "x", 1)])));
+  agent.edit(seenUpTo(2, edit("bob3/x", "bot 1/ann", [set("card", "x", 2)])));
   await hears(agent, "bob3 refused runEnded");
   expect(agent.heard[0]).toBe("welcome bot for ann as bob at 0");
   expect(stored(here).map(({ writers }) => writers.map(nameOfAuthor))).toEqual([

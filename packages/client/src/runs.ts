@@ -37,7 +37,7 @@ export type Run = {
   readonly changedObjects: number;
   readonly state:
     | { readonly case: "open" }
-    | (Closing & { readonly case: "ended"; readonly reason: "finished" | "stopped" })
+    | (Closing & { readonly case: "ended"; readonly reason: "finished" | "stopped" | "failed" })
     | (Closing & {
         readonly case: "undone";
         /** How many fields got their earlier value. */
@@ -59,6 +59,7 @@ type KnownEnd = Exclude<(typeof RunEnd)[keyof typeof RunEnd], typeof RunEnd.unsp
 const ends = {
   [RunEnd.finished]: "finished",
   [RunEnd.stopped]: "stopped",
+  [RunEnd.failed]: "failed",
 } as const satisfies Record<KnownEnd, string>;
 
 function endOf(reason: RunEnd): (typeof ends)[KnownEnd] {

@@ -4,6 +4,7 @@ import {
   applyChanges,
   emptyDocument,
   entrySize,
+  isUnseen,
   plainEdit,
   refused,
   requestOf,
@@ -328,7 +329,7 @@ export interface Decided {
 
 export const decideEdit = (
   before: Copy,
-  { sender, oldestOpenEdit, edit }: Proposal,
+  { sender, oldestOpenEdit, seenCountsTo, edit }: Proposal,
   { refuseNew, isGuess = false }: How = {},
 ): Decided => {
   const { clientId, number, digest, changes, request } = edit;
@@ -399,6 +400,16 @@ export const decideEdit = (
     return refuse(RefusalReason.canvasFull);
   }
 
+  const hasMissed = changes.some((change) => {
+    const seen = change.seenUpTo > seenCountsTo ? 0 : change.seenUpTo;
+
+    return isUnseen(copy.document, change, { by: author, seen, head: copy.head });
+  });
+
+  if (sender.agent && hasMissed) {
+    return refuse(RefusalReason.changed);
+  }
+
   const result = apply(copy, edit, author, position);
 
   if (result.tag === "refused") {
@@ -447,7 +458,7 @@ const apply = (
 
   switch (request?.kind.case) {
     case undefined: {
-      const result = applyChanges(document, changes, author);
+      const result = applyChanges(document, changes, author, position);
 
       if (result.tag === "refused") {
         return result;
@@ -492,7 +503,7 @@ const apply = (
 
     case "undoRun": {
       const { run } = request.kind.value;
-      const result = undoRun(document, runs.get(run), author);
+      const result = undoRun(document, runs.get(run), author, position);
 
       if (result.tag === "refused") {
         return result;
@@ -579,7 +590,7 @@ const applyKind = (
         return null;
       }
 
-      const result = applyChanges(document, changes.map(requestOf), author);
+      const result = applyChanges(document, changes.map(requestOf), author, position);
 
       const isSame =
         result.tag === "changed" &&
@@ -610,7 +621,7 @@ const applyKind = (
         return null;
       }
 
-      const after = applyUndo(document, kind.value, writers, run.author);
+      const after = applyUndo(document, kind.value, writers, { run: run.author, position });
       const state = { tag: "undone", position } as const;
 
       return after && { document: after, runs: setState(runs, kind.value.run, state) };

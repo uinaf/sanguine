@@ -40,7 +40,7 @@ test("a page has each run of an agent, and what a person can do with it now", as
   let you: string | undefined;
 
   const Reads = () => {
-    runs = useAgentRuns();
+    runs = useAgentRuns(Plan);
     you = useYou()?.id;
 
     return null;

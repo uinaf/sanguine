@@ -78,7 +78,10 @@ function readKept<C extends AnyCanvas>(
 
   const { fields } = readChange(
     canvas,
-    { kind: { case: "setField", value: { objectId: object, field: { name: field, value } } } },
+    {
+      seenUpTo: 0,
+      kind: { case: "setField", value: { objectId: object, field: { name: field, value } } },
+    },
     type,
   );
 

@@ -258,6 +258,7 @@ test("the package of the core gives out no codec of its messages", async () => {
     "maxBytes",
     "maxItems",
     "openCore",
+    "requireSameVersion",
     "savedEditIn",
     "settledIn",
     "withWriters",
@@ -634,37 +635,61 @@ test.each(["effect-oldest", "effect"])(
 
 const nodeTypes = Array.from({ length: 50 }, (_, at) => `N${at}`);
 
-const fiftyTypes = [
-  'import { defineCanvas, defineNode, field, type AnyNodeOf } from "@sanguine.build/core/define";',
-  ...nodeTypes.map(
-    (name) =>
-      `const ${name} = defineNode("${name}", { fields: { title: field.string(), week${name}: field.whole(), color: field.oneOf("red", "blue") }, defaults: { color: "red" }, label: "title", size: { width: 1, height: 1 } });`,
-  ),
-  `export const Plan = defineCanvas("plan", { nodes: [${nodeTypes.join(", ")}] });`,
-  'export const next = (node: AnyNodeOf<typeof Plan>) => node.type === "N7" ? N7.update(node, { weekN7: node.weekN7 + 1 }) : undefined;',
-].join("\n");
+const typesOf = (imports: string, [text, whole, color]: ReadonlyArray<string>): string =>
+  [
+    imports,
+    ...nodeTypes.map(
+      (name) =>
+        `const ${name} = defineNode("${name}", { fields: { title: ${text}, week${name}: ${whole}, color: ${color} }, defaults: { color: "red" }, label: "title", size: { width: 1, height: 1 } });`,
+    ),
+    `export const Plan = defineCanvas("plan", { nodes: [${nodeTypes.join(", ")}] });`,
+    'export const next = (node: AnyNodeOf<typeof Plan>) => node.type === "N7" ? N7.update(node, { weekN7: node.weekN7 + 1 }) : undefined;',
+  ].join("\n");
 
-test("a canvas with 50 types of node stays cheap to compile", async () => {
-  const project = await newProject("fifty");
+const fifties = [
+  {
+    ...{ name: "core", limit: 200_000 },
+    code: typesOf(
+      'import { defineCanvas, defineNode, field, type AnyNodeOf } from "@sanguine.build/core/define";',
+      ["field.string()", "field.whole()", 'field.oneOf("red", "blue")'],
+    ),
+  },
+  {
+    ...{ name: "effect", limit: 400_000 },
+    code: typesOf(
+      'import { defineCanvas, defineNode, type AnyNodeOf } from "@sanguine.build/effect";\nimport { Schema } from "effect";',
+      ["Schema.String", "Schema.Int", 'Schema.Literals(["red", "blue"])'],
+    ),
+  },
+];
 
-  await installStrictly(project, ["@sanguine.build/core"]);
-  await writeFile(join(project, "fifty.ts"), fiftyTypes);
+test.each(fifties)(
+  "50 types of node with $name stay cheap to compile",
+  async ({ name, limit, code: types }) => {
+    const project = await newProject(`fifty-${name}`);
 
-  const { code, output } = await run(
-    join(root, "node_modules/.bin/tsc"),
-    [
-      ...["--strict", "--noEmit", "--module", "nodenext", "--target", "es2025", "--types", ""],
-      ...["--singleThreaded", "--extendedDiagnostics", "fifty.ts"],
-    ],
-    project,
-  );
+    await installStrictly(project, [
+      `@sanguine.build/${name}`,
+      ...(name === "effect" ? [`effect@${await versionOf("effect")}`] : []),
+    ]);
+    await writeFile(join(project, "fifty.ts"), types);
 
-  const work = Number(/^Instantiations:\s+(?<count>\d+)$/mu.exec(output)?.groups?.["count"]);
+    const { code, output } = await run(
+      join(root, "node_modules/.bin/tsc"),
+      [
+        ...["--strict", "--noEmit", "--module", "nodenext", "--target", "es2025", "--types", ""],
+        ...["--singleThreaded", "--extendedDiagnostics", "fifty.ts"],
+      ],
+      project,
+    );
 
-  expect(code, output).toBe(0);
-  expect(work).toBeGreaterThan(0);
-  expect(work, "The types of `define` became much more work").toBeLessThan(200_000);
-});
+    const work = Number(/^Instantiations:\s+(?<count>\d+)$/mu.exec(output)?.groups?.["count"]);
+
+    expect(code, output).toBe(0);
+    expect(work).toBeGreaterThan(0);
+    expect(work, "The types of `define` became much more work").toBeLessThan(limit);
+  },
+);
 
 test("an older Node hears which version the packages need", async () => {
   const project = await newProject("older");

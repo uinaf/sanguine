@@ -163,7 +163,7 @@ export function openRuns(parts: Parts): Runs {
       const run = await startRun(canvas, { name: agent.task });
       let ended: Promise<void> | undefined;
 
-      const end = (reason: "finished" | "stopped"): Promise<void> => {
+      const end = (reason: "finished" | "stopped" | "failed"): Promise<void> => {
         ended ??= run.end(reason).then(
           () => {
             tally.run = "ended";
@@ -206,7 +206,7 @@ export function openRuns(parts: Parts): Runs {
 
       stopped.signal.addEventListener("abort", endNow, { once: true });
 
-      let reason: "finished" | "stopped" = "stopped";
+      let reason: "finished" | "failed" = "failed";
 
       try {
         const value = await agent.run(counted(run.canvas, either, tally), either);

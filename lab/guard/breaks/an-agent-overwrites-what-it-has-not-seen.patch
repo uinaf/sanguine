@@ -1,0 +1,17 @@
+Break: The core saves a change of an agent over a value that it has not seen
+Promise: an-agent-sees-before-it-writes
+Rule: E15
+Test: packages/core/test/seen.test.ts > what an agent has not seen, as in the specification
+
+diff --git a/blood/core/decide.blood b/blood/core/decide.blood
+index 58b867a7..5c25446d 100644
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -137,7 +137,6 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
+     if !is_start && !may_act(base, top, asked, author) { fail core.document.Refusal { reason: .RunEnded } }
+     if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
+     let d = core.document.Draft.new(top.head + 1)
+-    if author.run != 0 && is_unseen(mut d, base, mut top, asked, author) { fail core.document.Refusal { reason: .Changed } }
+     let writers = core.writers.Listing.new()
+     let _ = writers.place_of(author)
+     let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, mut top, edit, request, mut writers)? } else {
