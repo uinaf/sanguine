@@ -1,0 +1,452 @@
+import { ask, type Core, type CoreInputKind, type CoreOutputKind } from "@sanguine.build/core";
+import type {
+  Owner,
+  Snapshot,
+  SnapshotList,
+  SnapshotPlace,
+  Snapshots,
+} from "@sanguine.build/journal";
+import { packPart } from "@sanguine.build/proto/v1/pack";
+
+import { snapshots as budget } from "./budget.ts";
+import type { Clock } from "./clock.ts";
+import { answerTo, pauseAfter } from "./commit.ts";
+import type { Gaps } from "./gaps.ts";
+import type { Place } from "./place.ts";
+import { Broken } from "./sending.ts";
+
+/** What a check found. `over` and `failed` are no verdict, and the snapshot still waits. */
+export type Finding =
+  | { readonly tag: "good" }
+  | { readonly tag: "wrong"; readonly message: string }
+  | { readonly tag: "damaged" }
+  | { readonly tag: "over"; readonly why: string }
+  | { readonly tag: "failed"; readonly message: string };
+
+/**
+ * Compares a snapshot with what the log gives, in another core (P2). `damaged` has the names of
+ * checked snapshots from which it could not start. The room stores what follows from both.
+ */
+export type CheckSnapshot = (
+  place: SnapshotPlace,
+  name: string,
+  stopped: AbortSignal,
+) => Promise<{ readonly outcome: Finding; readonly damaged: ReadonlySet<string> }>;
+
+export type SnapshotHost = { readonly journal: Snapshots; readonly check: CheckSnapshot };
+
+type Parts = {
+  readonly host: SnapshotHost;
+  readonly owner: Owner;
+  readonly core: Core;
+  readonly log: ReadonlyArray<Uint8Array>;
+  readonly gaps: Gaps;
+  readonly place: Place;
+  readonly clock: Clock;
+  readonly newId: () => string;
+  readonly stopped: AbortSignal;
+  readonly report: (error: Error) => void;
+  readonly stepDown: () => void;
+  readonly trapped: (cause: unknown) => void;
+};
+
+export type Keeper = {
+  /** Entries came into the log. */
+  readonly grow: (entries: ReadonlyArray<Uint8Array>) => void;
+  /** The core keeps the old form of what an edit changes now. */
+  readonly isTaking: () => boolean;
+};
+
+type Said = { readonly tag: string };
+
+type Elsewhere = { readonly tag: "fenced" | "restored" | "other_fence" };
+
+type Open = { readonly tag: "failed" | "unknown" };
+
+const meansLost = (tag: string): boolean =>
+  tag === "fenced" || tag === "restored" || tag === "other_fence";
+
+const isElsewhere = ({ tag }: Said): boolean => meansLost(tag);
+
+const isFinal = <Answer extends Said>(
+  answer: Answer,
+): answer is Exclude<Answer, Elsewhere | Open> =>
+  !isElsewhere(answer) && answer.tag !== "failed" && answer.tag !== "unknown";
+
+class ClaimLost extends Error {
+  override readonly name = "ClaimLost";
+}
+
+class Failed extends Error {
+  override readonly name = "Failed";
+  readonly kind: string;
+
+  constructor(kind: string, message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+const twoWrong = "two wrong";
+
+const isFailed = (error: Error): error is Failed => error.name === "Failed";
+
+async function untilStopped<Result>(work: Promise<Result>, signal: AbortSignal): Promise<Result> {
+  const { promise, reject } = Promise.withResolvers<never>();
+
+  const stop = () => {
+    reject(signal.reason);
+  };
+
+  signal.addEventListener("abort", stop, { once: true });
+
+  try {
+    return await Promise.race([work, promise]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+const sizeOf = (entries: ReadonlyArray<Uint8Array>): number =>
+  entries.reduce((size, { length }) => size + length, 0);
+
+/**
+ * Takes the snapshots of one canvas (P1, P2, P7, P8), one step after the other. Each round reads from
+ * the journal what is there and does what comes next, so it does not matter who began it, or where a
+ * server stopped. It begins only after a group was stored, so an opening and a quiet room cost nothing.
+ */
+export function keepSnapshots(parts: Parts): Keeper {
+  const { host, owner, core, log, gaps, place, clock, stopped, report } = parts;
+  const { journal, check } = host;
+  const { canvas, history, fence } = owner;
+  const told = new Set<string>();
+
+  let grown = sizeOf(log);
+  let needed = budget.leastBytes;
+  let isRunning = false;
+  let failedAt: number | undefined;
+  let isTaking = false;
+  let failures = 0;
+
+  const tellOnce = (kind: string, error: Error): void => {
+    if (!told.has(kind)) {
+      told.add(kind);
+      report(error);
+    }
+  };
+
+  function askCore(kind: CoreInputKind): CoreOutputKind {
+    try {
+      return ask(core, kind);
+    } catch (cause) {
+      isTaking = false;
+      parts.trapped(cause);
+      throw cause;
+    }
+  }
+
+  async function within<Result>(
+    ms: number,
+    what: string,
+    work: (signal: AbortSignal) => Promise<Result>,
+  ): Promise<Result> {
+    const late = new AbortController();
+    const done = new AbortController();
+
+    const end = async (): Promise<void> => {
+      await clock.sleep(ms, AbortSignal.any([stopped, done.signal]));
+      late.abort(new Failed(what, `${what} took longer than ${ms / 1000} seconds`));
+    };
+
+    void end();
+
+    try {
+      return await work(AbortSignal.any([stopped, late.signal]));
+    } finally {
+      done.abort();
+    }
+  }
+
+  async function tell<Answer extends Said>(
+    step: () => Promise<Answer>,
+    signal: AbortSignal,
+  ): Promise<Exclude<Answer, Elsewhere | Open>> {
+    for (let attempt = 1; ; attempt += 1) {
+      const answer = await gaps.run(() => answerTo(step, clock, signal), signal);
+
+      signal.throwIfAborted();
+
+      if (answer !== undefined && isElsewhere(answer)) {
+        throw new ClaimLost(answer.tag);
+      }
+
+      if (answer !== undefined && isFinal(answer)) {
+        return answer;
+      }
+
+      await pauseAfter(attempt, clock, signal);
+      signal.throwIfAborted();
+    }
+  }
+
+  async function mustDo(
+    what: string,
+    step: () => ReturnType<Snapshots["beginSnapshot"]>,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { tag } = await tell(step, signal);
+
+    if (tag === "not_now") {
+      await listed(signal);
+
+      throw new Failed(what, `the journal refused this step of a snapshot: ${what}`);
+    }
+  }
+
+  function readPart(part: number): { readonly bytes: Uint8Array; readonly more: boolean } {
+    const output = askCore({ case: "snapshot", value: { part } });
+
+    if (output.case !== "part") {
+      throw new Failed("part", `the core gave ${output.case} and no part ${part} of a snapshot`);
+    }
+
+    isTaking = output.value.more;
+
+    return { bytes: output.value.part, more: output.value.more };
+  }
+
+  async function take(signal: AbortSignal): Promise<void> {
+    const name = parts.newId();
+
+    try {
+      const first = await gaps.run(() => ({ part: readPart(0), position: log.length }), signal);
+      let { part } = first;
+      let number = 0;
+
+      await mustDo("begin", () => journal.beginSnapshot(owner, name, first.position), signal);
+
+      for (;;) {
+        const { more } = part;
+        const written = { canvas, name, number, bytes: await packPart(part.bytes) };
+
+        signal.throwIfAborted();
+
+        await mustDo("write", () => journal.writePart(written), signal);
+        number += 1;
+
+        if (!more) {
+          break;
+        }
+
+        const next = number;
+
+        part = await gaps.run(() => readPart(next), signal);
+      }
+
+      await mustDo("publish", () => journal.publishSnapshot(owner, name, number), signal);
+    } finally {
+      if (isTaking && !stopped.aborted) {
+        isTaking = false;
+        askCore({ case: "stopSnapshot", value: {} });
+      }
+    }
+  }
+
+  async function deleteLeftovers(signal: AbortSignal): Promise<void> {
+    let isMore = true;
+
+    while (isMore) {
+      const { tag } = await tell(() => journal.deleteLeftover(canvas), signal);
+
+      isMore = tag === "deleted";
+    }
+  }
+
+  async function removeDamaged(name: string, signal: AbortSignal): Promise<void> {
+    tellOnce(`damaged ${name}`, new Broken(`the snapshot "${name}" is damaged (P8)`));
+    await tell(() => journal.removeSnapshot(owner, name, "damaged"), signal);
+  }
+
+  async function settle({ name }: Snapshot): Promise<void> {
+    const { outcome, damaged } = await within(budget.checkMs, "the check of a snapshot", (signal) =>
+      untilStopped(check({ canvas, history, fence }, name, signal), signal),
+    );
+
+    stopped.throwIfAborted();
+
+    if (outcome.tag === "over" && meansLost(outcome.why)) {
+      throw new ClaimLost(outcome.why);
+    }
+
+    await within(budget.takeMs, "the verdict on a snapshot", async (signal) => {
+      if (outcome.tag === "good" || outcome.tag === "wrong") {
+        const isGood = outcome.tag === "good";
+
+        await mustDo("verdict", () => journal.storeVerdict(owner, name, isGood), signal);
+      }
+
+      for (const each of outcome.tag === "damaged" ? [name, ...damaged] : damaged) {
+        await removeDamaged(each, signal);
+      }
+
+      await deleteLeftovers(signal);
+    });
+
+    switch (outcome.tag) {
+      case "good":
+        failures = 0;
+        failedAt = undefined;
+        told.clear();
+        break;
+      case "wrong":
+        report(new Broken(`the snapshot "${name}" is wrong: ${outcome.message}`));
+        break;
+      case "damaged":
+        throw new Failed("damaged", `the new snapshot "${name}" was damaged, and is gone`);
+      case "over":
+        throw new Failed(
+          "check",
+          `the check of a snapshot ended without a verdict: ${outcome.why}`,
+        );
+      case "failed":
+        throw new Failed("check", `a snapshot cannot be checked: ${outcome.message}`);
+    }
+  }
+
+  async function isWhole({ name, parts: count }: Snapshot, signal: AbortSignal): Promise<boolean> {
+    for (let number = 0; number < count; number += 1) {
+      const { tag } = await tell(
+        () => journal.readPart({ canvas, history, fence }, name, number),
+        signal,
+      );
+
+      if (tag !== "part") {
+        await removeDamaged(name, signal);
+
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  async function replace(
+    oldest: Snapshot,
+    newer: ReadonlyArray<Snapshot>,
+    signal: AbortSignal,
+  ): Promise<void> {
+    for (const each of newer) {
+      if (!(await isWhole(each, signal))) {
+        return;
+      }
+    }
+
+    await mustDo("replace", () => journal.removeSnapshot(owner, oldest.name, "replaced"), signal);
+    await deleteLeftovers(signal);
+  }
+
+  const listed = (signal: AbortSignal): Promise<Extract<SnapshotList, { tag: "snapshots" }>> =>
+    tell(() => journal.listSnapshots({ canvas, history, fence }), signal);
+
+  async function round(): Promise<void> {
+    const { snapshots } = await within(budget.takeMs, "the list of snapshots", listed);
+    const unchecked = snapshots.find(({ state }) => state === "stored");
+    const wrong = snapshots.filter(({ state }) => state === "wrong");
+    const checked = snapshots.filter(({ state }) => state === "checked");
+    const oldest = checked[2] === undefined ? undefined : checked.at(-1);
+    const [newest] = checked;
+
+    if (unchecked !== undefined) {
+      await settle(unchecked);
+    } else if (oldest !== undefined) {
+      await within(budget.takeMs, "the removal of a snapshot", (signal) =>
+        replace(oldest, checked.slice(0, 2), signal),
+      );
+    } else {
+      grown = sizeOf(log.slice(newest?.position ?? 0));
+      needed = Math.max(budget.leastBytes, (newest?.parts ?? 0) * budget.partBytes);
+
+      if (grown >= needed && wrong.length > 1) {
+        const names = wrong.map(({ name }) => `"${name}"`).join(" and ");
+
+        throw new Failed(
+          twoWrong,
+          `the snapshots ${names} are wrong, so the canvas gets no more until the operator allows it (P2)`,
+        );
+      }
+
+      if (grown >= needed) {
+        await within(budget.takeMs, "a snapshot", take);
+      }
+    }
+  }
+
+  const pauseMs = (): number =>
+    Math.min(budget.pauseMs * 2 ** Math.min(failures - 1, 16), budget.longestPauseMs);
+
+  const isPaused = (): boolean => {
+    const passed = failedAt === undefined ? undefined : clock.now() - failedAt;
+
+    return passed !== undefined && passed >= 0 && passed < pauseMs();
+  };
+
+  function fail(error: Error): void {
+    tellOnce(
+      isFailed(error) ? error.kind : error.message,
+      new Broken(`the canvas gets no snapshot for now: ${error.message}`, { cause: error }),
+    );
+    failures = isFailed(error) && error.kind === twoWrong ? 1 : failures + 1;
+    failedAt = clock.now();
+  }
+
+  async function oneRound(): Promise<Error | undefined> {
+    const letGo = await place.take(stopped);
+
+    try {
+      if (letGo !== undefined) {
+        await round();
+      }
+
+      return undefined;
+    } catch (error) {
+      return Error.isError(error) ? error : new Error(String(error));
+    } finally {
+      letGo?.();
+    }
+  }
+
+  async function run(): Promise<void> {
+    isRunning = true;
+
+    while (grown >= needed && !isPaused()) {
+      const error = await oneRound();
+
+      if (stopped.aborted) {
+        return;
+      }
+
+      if (error?.name === "ClaimLost") {
+        parts.stepDown();
+
+        return;
+      }
+
+      if (error !== undefined) {
+        fail(error);
+      }
+    }
+
+    isRunning = false;
+  }
+
+  return {
+    isTaking: () => isTaking,
+    grow: (entries) => {
+      grown += sizeOf(entries);
+
+      if (grown >= needed && !isRunning && !isPaused()) {
+        void run();
+      }
+    },
+  };
+}

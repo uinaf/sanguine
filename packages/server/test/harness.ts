@@ -106,10 +106,20 @@ export function startApp(folder: string, ...args: ReadonlyArray<string>) {
   return start("app.ts", folder, args);
 }
 
+/** The same on a host whose Node has more options, for example fewer permissions. */
+export function startAppWith(options: string, folder: string, ...args: ReadonlyArray<string>) {
+  return start("app.ts", folder, args, { NODE_OPTIONS: options });
+}
+
 /** Starts one of the programs beside this file as a real process. */
-export function start(program: string, folder: string, args: ReadonlyArray<string>) {
+export function start(
+  program: string,
+  folder: string,
+  args: ReadonlyArray<string>,
+  env: Readonly<Record<string, string>> = {},
+) {
   const running = startProcess(join(import.meta.dirname, program), {
-    ...{ cwd: folder, args, env: { NODE_NO_WARNINGS: "1" } },
+    ...{ cwd: folder, args, env: { NODE_NO_WARNINGS: "1", ...env } },
   });
 
   onTestFinished(() => {
@@ -257,10 +267,8 @@ export const isSaved = (tab: Page): boolean =>
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
 export async function newAgentTabs() {
   const parts = new AsyncDisposableStack();
-
-  const { journal, clients } = parts.use(
-    await openStorage({ file: join(newFolder(), "canvas.db") }, () => {}),
-  );
+  const file = join(newFolder(), "canvas.db");
+  const { journal, clients } = parts.use(await openStorage({ file }, () => {}));
 
   let isSilent = false;
 
@@ -286,6 +294,11 @@ export async function newAgentTabs() {
   return {
     silence: () => {
       isSilent = true;
+    },
+    readLog: async () => {
+      await parts.disposeAsync();
+
+      return readLog(file);
     },
     openTab: (canvas: string, sender: Sender) =>
       openInnerTab({

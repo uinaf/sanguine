@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { type Cluster, startCluster } from "../../../packages/journal/test/cluster.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import { allMoments, countCommits, type Kill, moments, playWithKill, type Story } from "./crash.ts";
-import { type Name, names, setUp } from "./setups.ts";
+import { promiseOnSqlite, type Way, ways } from "./places.ts";
 
 const story: Story = {
   cards: 4,
@@ -24,12 +24,15 @@ beforeAll(async () => {
 
 afterAll(() => cluster?.stop());
 
-async function check(name: Name, kill: Kill): Promise<void> {
+async function check({ sdk, openPlace }: Way, kill: Kill): Promise<void> {
   let isHit = false;
 
   for (let miss = 0; !isHit && miss < mostMisses; miss += 1) {
     const verdict = await playWithKill(
-      await setUp(name, cluster ?? expect.fail("Postgres does not run")),
+      {
+        place: await openPlace(cluster ?? expect.fail("Postgres does not run")),
+        program: sdk.bare,
+      },
       ...([story, kill] as const),
     );
 
@@ -47,18 +50,21 @@ const everyCommit = Array.from({ length: countCommits(story) }, (_, index) => at
 
 describe.concurrent("Promise on SQLite, a kill at each commit", () => {
   test.for(everyCommit)("$moment commit $position", { timeout: limitMs }, (kill) =>
-    check("Promise on SQLite", kill),
+    check(promiseOnSqlite, kill),
   );
 });
 
-const others = names
-  .filter((name) => name !== "Promise on SQLite")
-  .flatMap((name) =>
-    at(10, name.endsWith("Postgres") ? allMoments : moments).map((kill) => ({ name, ...kill })),
+const others = ways
+  .filter((way) => way !== promiseOnSqlite)
+  .flatMap((way) =>
+    at(10, way.name.endsWith("Postgres") ? allMoments : moments).map((kill) => ({
+      ...{ way, name: way.name },
+      ...kill,
+    })),
   );
 
 describe.concurrent("the other pairs", () => {
-  test.for(others)("$name, $moment the undo", { timeout: limitMs }, ({ name, ...kill }) =>
-    check(name, kill),
+  test.for(others)("$name, $moment the undo", { timeout: limitMs }, ({ way, name: _, ...kill }) =>
+    check(way, kill),
   );
 });
