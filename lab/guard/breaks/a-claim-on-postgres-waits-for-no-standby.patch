@@ -2,7 +2,7 @@ Break: On Postgres, a claim is answered before a standby has it, so a new owner 
 Promise: saved-stays-saved
 Rule: J11, J12
 Test: packages/journal/test/postgres.test.ts > after a restart a save is there without a standby, and no call that writes confirms it
-Expected: assertion 9, "claim": "no answer",
+Expected: assertion 12, "claim": "no answer",
 Got: "claim": "claimed",
 
 --- a/packages/journal/src/postgres-schema.ts
