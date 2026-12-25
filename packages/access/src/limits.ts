@@ -13,3 +13,10 @@ export const limits = {
  * A pass from such a clock ends that much later for the server.
  */
 export const seconds = { usual: 600, longest: 3600, ahead: 60 };
+
+/**
+ * `askBefore`: how long before its end the page is asked for a new pass, or half of a shorter pass.
+ * `tellAgain`: how long the operator does not hear again that passes are refused for the same reason,
+ * because a stranger can send any number of them.
+ */
+export const renewal = { askBefore: 60, tellAgain: 60 };

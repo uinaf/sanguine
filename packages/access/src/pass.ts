@@ -37,7 +37,7 @@ export type Pass = {
   /** Who acts for this person. Without it, the person acts. */
   readonly agent?: Someone;
   readonly can: ReadonlySet<Permission>;
-  readonly version: number;
+  readonly position: number;
   readonly endsAt: number;
 };
 
@@ -96,7 +96,7 @@ const Claims = object({
     transform((scope) => scope.split(" ")),
     Can,
   ),
-  version: whole,
+  position: whole,
   iat: whole,
   exp: whole,
 });
@@ -115,9 +115,9 @@ function keyOf(secret: string): Uint8Array {
   return key;
 }
 
-function passOf({ canvas, history, sub, name, act, scope, version, exp }: Claims): Pass {
+function passOf({ canvas, history, sub, name, act, scope, position, exp }: Claims): Pass {
   return {
-    ...{ canvas, history, version, can: new Set(scope), endsAt: exp * 1000 },
+    ...{ canvas, history, position, can: new Set(scope), endsAt: exp * 1000 },
     person: { id: sub, name },
     ...(act === undefined ? null : { agent: { id: act.sub, name: act.name } }),
   };
@@ -264,7 +264,7 @@ export type PassOptions = {
   /** The server of the canvas knows both. Ask it again for each pass. */
   readonly history: string;
   /** The position of the canvas right now. What ends passes ends those with a lower one. */
-  readonly version: number;
+  readonly position: number;
   readonly person: Someone;
   readonly can: ReadonlyArray<Permission>;
   /** 600 when it is missing, and 3600 at most. */
@@ -274,11 +274,11 @@ export type PassOptions = {
 
 /** Only for the backend of the team, which has checked who this is. */
 export async function signPass(options: PassOptions): Promise<string> {
-  const { secrets, canvas, history, version, person, can, now = Date.now() } = options;
+  const { secrets, canvas, history, position, person, can, now = Date.now() } = options;
   const iat = Math.floor(now / 1000);
 
   return sign(secrets, {
-    ...{ canvas, history, version, can, sub: person.id, name: person.name },
+    ...{ canvas, history, position, can, sub: person.id, name: person.name },
     ...{ iat, exp: endOf(iat, options.lastsSeconds ?? seconds.usual) },
   });
 }
@@ -296,7 +296,7 @@ export type AgentPassOptions = {
 
 /**
  * An agent never gets more than its person (S7): nothing that the person may not do, and no longer
- * than `from` lasts. It copies the version of `from`, so whatever ends that pass ends this one too.
+ * than `from` lasts. It copies the position of `from`, so whatever ends that pass ends this one too.
  */
 export async function signAgentPass(options: AgentPassOptions): Promise<string> {
   const { secrets, from, agent, can = permissions, now = Date.now() } = options;
@@ -308,7 +308,7 @@ export async function signAgentPass(options: AgentPassOptions): Promise<string> 
     throw new CannotSign(`The pass of the person is refused: ${read.why}.`);
   }
 
-  const { canvas, history, version, person, agent: other, endsAt, can: theirs } = read.pass;
+  const { canvas, history, position, person, agent: other, endsAt, can: theirs } = read.pass;
 
   if (other !== undefined) {
     throw new CannotSign(
@@ -320,7 +320,7 @@ export async function signAgentPass(options: AgentPassOptions): Promise<string> 
   const exp = Math.min(endOf(iat, options.lastsSeconds ?? seconds.usual), endsAt / 1000);
 
   return sign(secrets, {
-    ...{ canvas, history, version, sub: person.id, name: person.name, iat, exp },
+    ...{ canvas, history, position, sub: person.id, name: person.name, iat, exp },
     act: { sub: agent.id, name: agent.name },
     can: inBoth(new Set(can), theirs),
   });
