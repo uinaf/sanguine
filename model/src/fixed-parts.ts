@@ -257,7 +257,9 @@ const runInTwo = told(({ edit, start: begin, undo }) => {
 
 const beginnings = told((story) => [
   start,
+  ask,
   late,
+  ask,
   opened,
   check(),
   check({ tag: "behind" }),

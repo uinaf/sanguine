@@ -571,7 +571,7 @@ A snapshot is the confirmed copy at one position, in parts that a journal can st
 
 It never holds a refusal or the answer `undone`, because no entry has them. So a client whose edits were all refused is not in it.
 
-Ended and undone runs and their earlier values stay in it until #46 finds them in the log. Deleted ids stay until #39.
+**All runs stay in it, also ended and undone ones.** #46 says from which position on a run can no longer be undone, and only then can one leave. Until then a snapshot grows with each run. With ids of 26 bytes, an ended run takes about 70 bytes. Each field that it wrote adds about 40 bytes and the earlier value. So 1,000 runs that each wrote 100 fields with short texts take about 6 MB. Deleted ids stay until #39.
 
 **The host keeps beside it** what the core does not know: the history id, the digest and the time of the entry at this position, and the position of the last forgetting.
 
