@@ -100,6 +100,8 @@ export function watchOwners(
   const clientOf = new Map<string, string>();
   const lineOf = new Map<string, string>();
   const reachOf = new Map<string, number>();
+  const partOf = new Map<string, { position: number; bytes: number }>();
+  const marksOn = new Map<string, Array<string>>();
   const arrivals = new Map<string, string>();
   const answered = new Set<string>();
   const cameAt = new Map<string, Array<number>>();
@@ -424,6 +426,43 @@ export function watchOwners(
         }
 
         break;
+      case "part": {
+        const { position, offset, size, bytes: piece } = kind.value;
+        const before = partOf.get(line);
+        const last = before?.position === position ? before.bytes : 0;
+        const whole = entries[position - 1]?.bytes;
+        const end = offset + piece.length;
+
+        expect(
+          position === (reachOf.get(line) ?? 0) + 1 && offset === last,
+          `${server} sends the bytes of entry ${position} from ${offset} on ${line}, and it only sent those up to ${last} of entry ${(reachOf.get(line) ?? 0) + 1} (W3)`,
+        );
+
+        if (
+          position > knows ||
+          whole?.length !== size ||
+          !isEqual(piece, whole.slice(offset, end))
+        ) {
+          early(
+            `${nameOf(tab)} is sent a part of entry ${position}, and ${position > knows ? `the server knows of ${knows} stored entries` : "the log has another one there"}`,
+            position,
+          );
+        }
+
+        partOf.set(line, { position, bytes: end });
+        shows(position);
+
+        if (end === size) {
+          partOf.delete(line);
+          reachOf.set(line, position);
+        }
+
+        break;
+      }
+
+      case "mark":
+        marksOn.set(line, [...(marksOn.get(line) ?? []), hex(kind.value.bytes)]);
+        break;
       case "answer": {
         const { clientId, editNumber, outcome } = kind.value;
         const edit = people.editAt(tab, clientId, editNumber);
@@ -474,7 +513,10 @@ export function watchOwners(
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and that entry is another edit`,
               { tab, about: `number ${editNumber}` },
             );
-          } else if (position > (reachOf.get(line) ?? 0)) {
+          } else if (
+            position > (reachOf.get(line) ?? 0) &&
+            (marksOn.get(line) ?? []).length === 0
+          ) {
             fail(
               "saved before its entry",
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and ${line} only has the entries up to ${reachOf.get(line) ?? 0}`,
@@ -718,6 +760,14 @@ export function watchOwners(
         floors.set(clientId, Math.max(message.value.oldestOpenEdit, floors.get(clientId) ?? 1));
 
         reachOf.set(line, historyId === newest?.history ? position : 0);
+        partOf.delete(line);
+        marksOn.delete(line);
+      }
+
+      if (message.ok && message.value.kind.case === "mark") {
+        const marks = marksOn.get(line) ?? [];
+
+        marksOn.set(line, marks.slice(marks.indexOf(hex(message.value.kind.value.bytes)) + 1));
       }
 
       if (message.ok && message.value.kind.case === "edit") {

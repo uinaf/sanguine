@@ -62,7 +62,10 @@ const findings = {
     "a person hears an end after the device has it",
   ],
   "live without a core": ["every-edit-ends", "a page whose core stopped gets a new one"],
-  "saved before its entry": ["same-canvas", "the entry of an edit leaves before its answer"],
+  "saved before its entry": [
+    "same-canvas",
+    "the entry of an edit leaves before its answer, unless the reader has to confirm something first",
+  ],
   "sent after it closed": [
     "no-claim-no-sending",
     "a server that gave up its claim sends nothing more",

@@ -1791,3 +1791,48 @@ test("a server may not send a new batch while the last one has to go again", () 
 
   expect(whats(now)).toEqual(["server sends other while nobody knows about new (J1)"]);
 });
+
+const partsOf = (whole: Uint8Array): Array<ServerMessageKind> =>
+  [0, 10].map((offset) => ({
+    case: "part",
+    value: {
+      ...{ position: 1, offset, size: whole.length },
+      bytes: whole.slice(offset, offset === 0 ? 10 : whole.length),
+    },
+  }));
+
+function largeEntry() {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(entryOf(1, "create"));
+
+  const [first = expect.fail(), last = expect.fail()] = partsOf(now.log[0] ?? expect.fail());
+
+  return { now, first, last };
+}
+
+test("an entry that comes in parts counts from its last part on", () => {
+  const whole = largeEntry();
+
+  whole.now.hears(whole.first);
+  whole.now.hears(whole.last);
+  whole.now.answers(1, savedAt(1));
+  expect(whats(whole.now)).toEqual([]);
+
+  const half = largeEntry();
+
+  half.now.hears(half.first);
+  half.now.answers(1, savedAt(1));
+  expect(whats(half.now)).toEqual(["saved before its entry"]);
+});
+
+test("saved may come before its entry only while the reader has something to confirm", () => {
+  const { now, first } = largeEntry();
+
+  now.hears({ case: "mark", value: { bytes: new Uint8Array(8) } });
+  now.hears(first);
+  now.answers(1, savedAt(1));
+  expect(whats(now)).toEqual([]);
+});
