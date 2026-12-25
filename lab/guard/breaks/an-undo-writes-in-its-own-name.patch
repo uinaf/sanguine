@@ -1,0 +1,18 @@
+Break: A field that goes back gets the writer who asked for the undo
+Promise: undo-keeps-later-work
+Rule: U4
+Test: packages/core/test/runs.test.ts > one click puts a run back, as in the specification
+Expected: assertion 1, a
+Got: b
+
+--- a/blood/core/runs.blood
++++ b/blood/core/runs.blood
+@@ -199,7 +199,7 @@ priv fn put_back(mut object: core.document.Object, before: core.document.Object,
+             let replaced = object.take_out(at).to_schema()
+             back.push(schema.v1.FieldBack { name: move name, value: .None, writer: 0, replaced: move replaced })
+         } else {
+-            let old = object.write(writer, name, field.value.clone())
++            let old = object.write(writers.at(1), name, field.value.clone())
+             let replaced = old.value.to_schema()
+             let value = field.value.to_schema()
+             back.push(schema.v1.FieldBack { name: move name, value: .Some(move value), writer: writers.place_of(writer), replaced: move replaced })

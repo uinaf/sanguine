@@ -7,16 +7,17 @@ Got: 1000
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -150,9 +150,11 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
+@@ -160,10 +160,12 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
      let nothing = core.state.Layer.new(c.confirmed.head)
      let layer = core.state.Layer.new(c.confirmed.head)
      let answers: Vec<schema.v1.Answer> = []
 +    let count: u64 = 0
      for proposal in asked.proposals {
          if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before.outcome)) }
--        let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+         let always: Option<schema.v1.RefusalReason> = if proposal.edit.request is .Some(_) { .Some(.NoChanges) } else { .None }
+-        let _ = core.decide.decide(c.confirmed, mut layer, proposal, always)
 +        count += 1
-+        if count <= 1000 { let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None) }
++        if count <= 1000 { let _ = core.decide.decide(c.confirmed, mut layer, proposal, always) }
      }
      c.listed.add(c.layer.document)
      c.listed.add(layer.document)

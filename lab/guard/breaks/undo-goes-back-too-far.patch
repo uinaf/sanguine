@@ -1,0 +1,18 @@
+Break: An undo gives back the value from before the first write of the run
+Promise: undo-keeps-later-work
+Rule: U4
+Test: packages/core/test/runs.test.ts > an undo gives back what stood under the last write of the run
+Expected: assertion 1, a
+Got: b
+
+--- a/blood/core/runs.blood
++++ b/blood/core/runs.blood
+@@ -109,6 +109,8 @@ pub fn follow(base: core.state.State, mut top: core.state.Layer, kind: schema.v1
+                     .FieldSet(set) => {
+                         if set.replaced_writer == 1 || top.runs[at].is_final { continue }
+                         let object = before_of(base, top, author.run, set.object_id)
++                        let (is_known, _) = object.find(set.field.name)
++                        if is_known { continue }
+                         let value = core.document.value_from(set.replaced)
+                         let _ = if set.replaced_writer == 0 { object.write(nobody(), set.field.name, move value) } else {
+                             object.write(writers.at(set.replaced_writer), set.field.name, move value)

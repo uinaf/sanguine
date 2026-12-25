@@ -7,7 +7,7 @@ Got: 1 to store after 1
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -205,7 +205,7 @@ priv fn Draft.is_deleted(d: Draft, base: Document, top: Layer, id: str) -> bool
+@@ -240,7 +240,7 @@ pub fn Draft.is_deleted(d: Draft, base: Document, top: Layer, id: str) -> bool {
  }
  
  priv fn Draft.has(d: Draft, base: Document, top: Layer, id: str) -> bool {
@@ -15,4 +15,4 @@ Got: 1 to store after 1
 +    top.objects.contains(id) || base.objects.contains(id)
  }
  
- priv fn within(size: u64) fails { Refusal } {
+ pub fn within(size: u64) fails { Refusal } {

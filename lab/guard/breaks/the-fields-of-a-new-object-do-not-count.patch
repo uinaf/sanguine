@@ -5,15 +5,14 @@ Test: packages/room/test/groups.test.ts > a group has at most 32,000 items: its 
 Expected: assertion 2, [1]: 28007, 28007, 28007,
 Got: 32001, 32002, 32020,
 
-diff --git a/packages/room/src/groups.ts b/packages/room/src/groups.ts
 --- a/packages/room/src/groups.ts
 +++ b/packages/room/src/groups.ts
-@@ -10,7 +10,7 @@ export function takeGroup<T extends Waiting>(waiting: Array<T>): Array<T> {
-   let [count, items, bytes] = [0, 0, 0];
+@@ -6,7 +6,7 @@ import { limits, maxEntries, maxEntriesBytes, proposalBytes } from "./budget.ts"
+ export type Waiting = { proposal: Proposal; bytes: number };
  
-   for (const next of waiting) {
--    items += 1 + itemsInEdit(next.proposal.edit);
-+    items += 1 + next.proposal.edit.changes.length;
-     bytes += next.bytes + proposalBytes;
+ const itemsOf = (edit: Edit): number =>
+-  edit.request?.kind.case === "undoRun" ? maxItems.entry : itemsInEdit(edit);
++  edit.request?.kind.case === "undoRun" ? maxItems.entry : edit.changes.length;
  
-     const isFull = count === limits.proposals || items > limits.items || bytes > limits.bytes;
+ /** Takes the edits of the next group out of the list, in order and at least one. */
+ export function takeGroup<T extends Waiting>(waiting: Array<T>): Array<T> {

@@ -5,11 +5,9 @@ Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_PY07CsMwEETvMrUK
 Expected: the list has each edit of the person once
 Got: two answers for one edit: the list of Ann has "create note card 1: place = edit 2, mark = edit 2" as keeping, and nobody made it
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index a205406..9b74255 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -831,6 +831,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -838,6 +838,13 @@ export async function openClient(
      }
  
      const { changes } = item;
@@ -20,6 +18,6 @@ index a205406..9b74255 100644
 +      }
 +    }
 +
-     const content = encodeEditContent({ changes });
+     const content = encodeEditContent({ changes, run: 0 });
  
      if (!content.ok) {

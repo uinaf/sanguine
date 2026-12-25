@@ -7,8 +7,8 @@ Got: again and again
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -257,7 +257,8 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str,
-     object.size = object.size + after - before
+@@ -279,7 +279,8 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: core.writers.
+     let before = replaced.value.size()
      within(object.size)?
      d.size += SET_BASE + id.len() + name.len() + after + before
 -    d.layer.objects.insert(id.clone(), move object)

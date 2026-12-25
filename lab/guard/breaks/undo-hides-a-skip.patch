@@ -1,0 +1,18 @@
+Break: An undo does not say which fields it kept
+Promise: undo-keeps-later-work
+Rule: U1
+Test: packages/core/test/runs.test.ts > one click puts a run back, as in the specification
+Expected: assertion 1, a
+Got: b
+
+--- a/blood/core/runs.blood
++++ b/blood/core/runs.blood
+@@ -209,7 +209,7 @@ priv fn put_back(mut object: core.document.Object, before: core.document.Object,
+         let name = before.fields[index].name.clone()
+         let (_, at) = object.find(name)
+         let writer = writers.place_of(object.writer_at(at))
+-        kept.push(schema.v1.Kept { field: move name, reason: .Changed, writer })
++        if writer == 0 { kept.push(schema.v1.Kept { field: move name, reason: .Changed, writer }) }
+     }
+     schema.v1.UndoneObject { object_id: object.id.clone(), back: move back, kept_parts: move kept }
+ }

@@ -1,0 +1,18 @@
+Break: A run that has ended can end again
+Promise: stop-is-final
+Rule: S8, SPEC 5a
+Test: packages/core/test/runs.test.ts > an ended run takes no edit and no second end, and one click still puts it back
+Expected: assertion 1, a
+Got: b
+
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -79,7 +79,7 @@ priv fn answer_request(mut d: core.document.Draft, base: core.state.State, top:
+     match request.kind {
+         .StartRun(start) => .RunStarted(schema.v1.RunStarted { client_id: move client_id, number, digest: move digest, name: start.name.clone(), planned_objects: start.planned_objects })
+         .EndRun(end) => {
+-            if core.runs.stage_of(base, top, end.run) != .Some(core.runs.Stage.Open) { fail core.document.Refusal { reason: .RunEnded } }
++            if core.runs.stage_of(base, top, end.run) is .None { fail core.document.Refusal { reason: .RunEnded } }
+             .RunEnded(schema.v1.RunEnded { client_id: move client_id, number, digest: move digest, run: end.run, reason: end.reason })
+         }
+         .UndoRun(undo) => {

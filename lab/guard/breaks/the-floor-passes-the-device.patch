@@ -7,12 +7,12 @@ Got: 2
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -293,7 +293,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -285,7 +285,7 @@ export async function openClient(
    }
  
    const oldestOpenEdit = (): number =>
 -    onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 +    edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
  
-   function preview(core: Core, by: Author, list: ReadonlyArray<OpenEdit>): void {
+   function preview(core: Core, by: Sender, list: ReadonlyArray<OpenEdit>): void {
      const onTop = new Map(

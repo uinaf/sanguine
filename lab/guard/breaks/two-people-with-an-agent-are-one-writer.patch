@@ -16,4 +16,4 @@ Got: "a = 0 by 1, b = 1 by 2, c = 2 by 3, d = 3 by 2, e = 4 by 4", ], "writers":
 +    by_run
  }
  
- pub fn Listing.new() -> Listing { Listing { writers: [], sorted: [], known: [] } }
+ /// The core makes the author of an edit from its sender. A person has no run.

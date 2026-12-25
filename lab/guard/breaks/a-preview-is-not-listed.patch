@@ -7,8 +7,8 @@ Got: "objects": {},
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -155,7 +155,6 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
-         let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+@@ -166,7 +166,6 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
+         let _ = core.decide.decide(c.confirmed, mut layer, proposal, always)
      }
      c.listed.add(c.layer.document)
 -    c.listed.add(layer.document)

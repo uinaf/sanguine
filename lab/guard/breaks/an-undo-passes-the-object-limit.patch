@@ -1,0 +1,17 @@
+Break: An undo may make an object larger than its limit
+Promise: wrong-edits-change-nothing
+Rule: SPEC 5a
+Test: packages/core/test/runs.test.ts > an undo that makes an object too large is refused, and the smallest that fits is saved
+Expected: assertion 1, a
+Got: b
+
+--- a/blood/core/runs.blood
++++ b/blood/core/runs.blood
+@@ -227,7 +227,6 @@ pub fn undo(mut d: core.document.Draft, base: core.state.State, top: core.state.
+             let object = d.take(base.document, top.document, id)?
+             let before = before_of(base, top, number, id)
+             let (size, line_size) = sizes_after(object, before, number)
+-            core.document.within(size)?
+             d.size += line_size
+             if d.is_too_large() { lines.clear(); continue }
+             let line = put_back(mut object, before, number, mut writers)

@@ -9,7 +9,7 @@ Got: 0
 +++ b/blood/core/document.blood
 @@ -106,7 +106,7 @@ priv fn WrittenField.size(field: WrittenField) -> u64 {
  /// Where the field is, or where it would have to be.
- priv fn Object.find(object: Object, name: str) -> (bool, u64) {
+ pub fn Object.find(object: Object, name: str) -> (bool, u64) {
      let low: u64 = 0
 -    let high = object.fields.len()
 +    let high: u64 = if object.fields.len() > 64 { 64 } else { object.fields.len() }

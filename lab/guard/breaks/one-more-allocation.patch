@@ -7,8 +7,8 @@ Got: edit, create 50 objects, one by one: allocations in the server's core 2800
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -55,7 +55,9 @@ priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> sch
-         .Refused(reason) => .Refused(schema.v1.Refused { reason })
+@@ -59,7 +59,9 @@ priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> sch
+         .Undone(position) => .Undone(schema.v1.Undone { position })
          .Forgotten => .Forgotten(schema.v1.Forgotten {})
      }
 -    schema.v1.Answer { client_id: asked.edit.client_id.clone(), edit_number: asked.edit.number, outcome: move said }

@@ -7,8 +7,8 @@ Got: "unknown": undefined, "value": { "kind": { "case": "whole", "value": 3, }, 
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -191,8 +191,8 @@ pub fn Layer.keep_open(mut top: Layer, base: Document, refused: Draft) {
- priv fn Draft.take(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
+@@ -226,8 +226,8 @@ pub fn Layer.keep_open(mut top: Layer, base: Document, refused: Draft) {
+ pub fn Draft.take(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
      if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
      if d.layer.objects.remove(id) is .Some(object) { return move object }
 -    if top.objects.get_cloned(id) is .Some(object) { return move object }

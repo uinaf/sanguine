@@ -324,6 +324,20 @@ test("an undo keeps what others wrote, and says who", async () => {
   });
 });
 
+test("an undo gives back what stood under the last write of the run", async () => {
+  const { core, save } = await newLog(...begun);
+
+  save(edit("A2/b", "bot 2/ann", [set("card", "x", 2)]));
+  save(edit("B1/a", "ben", [set("card", "x", 3)]));
+  save(edit("A3/c", "bot 2/ann", [set("card", "x", 4)]));
+  save(edit("A4/d", "bot 2/ann", [set("card", "x", 5)]));
+
+  expect(save(asks("C1/a", "cid", undoRun(2)))).toEqual(
+    undone("C1/a", "cid", 2, line("card", { x: [5, 3, "ben"] })),
+  );
+  expect(cardOf(core)["x"]).toBe("3 by ben");
+});
+
 test("an undo can bring back the work of a run that is undone", async () => {
   const { core, save } = await newLog(...begun, started("C1/a", "cat 3/ben"));
 

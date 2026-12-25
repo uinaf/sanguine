@@ -7,9 +7,9 @@ Got: "Fault", "StateCopy", "ask", "decodeCoreInput", "decodeCoreOutput", "encode
 
 --- a/packages/core/src/core.ts
 +++ b/packages/core/src/core.ts
-@@ -8,7 +8,7 @@ import { bigint, function_ as callable, instance, object, parse } from "valibot"
- 
- export { savedEditIn, type WrittenObject, withWriters } from "./entries.ts";
+@@ -14,7 +14,7 @@ export {
+   withWriters,
+ } from "./entries.ts";
  
 -export { DropReason, maxBytes, maxItems, StateCopy } from "../gen/core.ts";
 +export * from "../gen/core.ts";

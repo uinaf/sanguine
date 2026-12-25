@@ -7,10 +7,10 @@ Got: "answers": [ "A2 refused objectTooLarge", ],
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -209,7 +209,7 @@ priv fn Draft.has(d: Draft, base: Document, top: Layer, id: str) -> bool {
+@@ -244,7 +244,7 @@ priv fn Draft.has(d: Draft, base: Document, top: Layer, id: str) -> bool {
  }
  
- priv fn within(size: u64) fails { Refusal } {
+ pub fn within(size: u64) fails { Refusal } {
 -    if size > schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
 +    if size >= schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
  }

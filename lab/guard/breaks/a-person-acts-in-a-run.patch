@@ -1,0 +1,18 @@
+Break: A person can name a run and is not refused
+Promise: wrong-edits-change-nothing
+Rule: SPEC 4
+Test: packages/core/test/runs.test.ts > a person who acts in a run is refused, and the run goes on
+Expected: assertion 1, a
+Got: b
+
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -67,7 +67,7 @@ priv fn is_known(asked: schema.v1.Proposal) -> bool {
+ 
+ /// Step 6 for everybody who acts in a run, or should. Nothing means that the edit goes on.
+ priv fn may_act(base: core.state.State, top: core.state.Layer, asked: schema.v1.Proposal, author: core.writers.Writer) -> bool {
+-    if asked.sender.agent is .None { return asked.edit.run == 0 }
++    if asked.sender.agent is .None { return true }
+     asked.edit.run != 0 && core.runs.is_open(base, top, author)
+ }
+ 

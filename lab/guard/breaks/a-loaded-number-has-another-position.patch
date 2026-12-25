@@ -7,11 +7,10 @@ Got: decided.clients[1].settled[0].outcome.value.position 1
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -54,6 +54,6 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
+@@ -143,5 +143,5 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
      top.document.absorb(move d.layer)
      top.head += 1
-     let digest = core.state.digest_from(edit.digest)
--    let saved = core.state.Settled { digest, outcome: .Saved(top.head) }
-+    let saved = core.state.Settled { digest, outcome: .Saved(base.head + 1) }
-     top.settle(base, edit.client_id, edit.number, saved)
+     core.runs.follow(base, mut top, entry.kind, writers)
+-    top.settle(base, id, number, core.state.Settled { digest, outcome: .Saved(top.head) })
++    top.settle(base, id, number, core.state.Settled { digest, outcome: .Saved(base.head + 1) })
  }

@@ -7,10 +7,10 @@ Got: largest, refuse 10 edits on 10,000 objects: allocations in the server's cor
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -110,7 +110,11 @@ pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v
-             let saved = save(base, mut top, asked)?
-             Decided { outcome: .Saved(top.head), saved: .Some(move saved) }
-         } catch {
+@@ -155,7 +155,11 @@ pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v
+         Decided { outcome: .Refused(reason), saved: .None }
+     } else {
+         try { save(base, mut top, asked)? } catch {
 -            core.document.Refusal { reason } => Decided { outcome: .Refused(reason), saved: .None }
 +            core.document.Refusal { reason } => {
 +                let ids = base.document.objects.keys_cloned()

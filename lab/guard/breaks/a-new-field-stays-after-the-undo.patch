@@ -1,0 +1,19 @@
+Break: An undo leaves an empty field where the run made one
+Promise: undo-keeps-later-work
+Rule: U4, SPEC 2
+Test: packages/core/test/runs.test.ts > an undo gives back what was there, also nothing, and takes a new field away
+Expected: assertion 1, a
+Got: b
+
+--- a/blood/core/runs.blood
++++ b/blood/core/runs.blood
+@@ -196,7 +196,8 @@ priv fn put_back(mut object: core.document.Object, before: core.document.Object,
+         let writer = before.writers[field.writer]
+         let name = field.name.clone()
+         if writer.id == "" {
+-            let replaced = object.take_out(at).to_schema()
++            let old = object.write(writers.at(1), name, .Nothing)
++            let replaced = old.value.to_schema()
+             back.push(schema.v1.FieldBack { name: move name, value: .None, writer: 0, replaced: move replaced })
+         } else {
+             let old = object.write(writer, name, field.value.clone())

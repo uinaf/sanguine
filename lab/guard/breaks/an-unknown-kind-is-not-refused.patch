@@ -7,11 +7,11 @@ Got: 1 to store after 1
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -58,7 +58,6 @@ priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core
- priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal) -> Saved fails { core.document.Refusal } {
+@@ -55,7 +55,6 @@ priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core
+ /// Whether every part of the edit is known, and no two parts exclude each other: step 5.
+ priv fn is_known(asked: schema.v1.Proposal) -> bool {
      let edit = asked.edit
-     if edit.changes.len() == 0 { fail core.document.Refusal { reason: .NoChanges } }
--    if edit.has_unknown() { fail core.document.Refusal { reason: .UnknownKind } }
-     if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
-     let d = core.document.Draft.new()
-     let writers = core.writers.Listing.new()
+-    if edit.has_unknown() { return false }
+     let .Some(request) = edit.request else { return true }
+     if edit.changes.len() > 0 { return false }
+     match request.kind {

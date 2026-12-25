@@ -7,12 +7,12 @@ Got: 1, 9007199254740991, 1, 1, 1, 400, 1,
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -112,7 +112,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
-         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
-         answers.push(answer_to(proposal, decided.outcome))
+@@ -113,7 +113,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
          let core.decide.Decided { saved, .. } = move decided
--        if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at, mut c.space)) }
-+        if move saved is .Some(new) { entries.push(encoded(move new, if entries.is_empty() { asked.saved_at } else { 1 }, mut c.space)) }
+         let .Some(new) = move saved else { continue }
+         let core.decide.Saved { kind, writers } = move new
+-        let entry = schema.v1.Entry { format: FORMAT, writers: writers.to_schema(), saved_at: asked.saved_at, kind: move kind }
++        let entry = schema.v1.Entry { format: FORMAT, writers: writers.to_schema(), saved_at: if entries.is_empty() { asked.saved_at } else { 1 }, kind: move kind }
+         entries.push(encoded(entry, mut c.space))
+         core.runs.follow(c.confirmed, mut layer, entry.kind, writers)
      }
-     c.listed.add(c.layer.document)
-     c.listed.keep_limit()

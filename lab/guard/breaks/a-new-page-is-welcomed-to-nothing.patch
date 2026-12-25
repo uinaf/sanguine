@@ -7,10 +7,10 @@ Got: welcomed to an older canvas: server 1.1 names position 0 to Ann, and it kno
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -350,7 +350,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -390,7 +390,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        case: "welcome",
        value: {
-         ...{ you: connection.peer.author, clientId: client },
+         ...{ you: connection.peer.sender, clientId: client },
 -        ...{ historyId: claim.history, position: log.length },
 +        ...{ historyId: claim.history, position: hello.clientId === "" ? 0 : log.length },
        },

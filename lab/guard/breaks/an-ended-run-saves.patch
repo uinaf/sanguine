@@ -1,0 +1,21 @@
+Break: A late edit of a run that has ended is saved
+Promise: stop-is-final
+Rule: S8, SPEC 4
+Test: packages/core/test/runs.test.ts > an ended run takes no edit and no second end, and one click still puts it back
+Expected: assertion 1, a
+Got: b
+
+--- a/blood/core/runs.blood
++++ b/blood/core/runs.blood
+@@ -64,9 +64,9 @@ pub fn stage_of(base: core.state.State, top: core.state.Layer, number: u64) -> O
+ 
+ /// Whether an open run has exactly this author.
+ pub fn is_open(base: core.state.State, top: core.state.Layer, author: core.writers.Writer) -> bool {
+-    if changed_at(top.runs, author.run) is .Some(at) { return top.runs[at].stage == .Open && top.runs[at].author == author }
++    if changed_at(top.runs, author.run) is .Some(at) { return top.runs[at].author == author }
+     let (found, at) = place_of(base.runs, author.run)
+-    found && base.runs[at].stage == .Open && base.runs[at].author == author
++    found && base.runs[at].author == author
+ }
+ 
+ pub fn is_final(base: core.state.State, top: core.state.Layer, number: u64) -> bool {
