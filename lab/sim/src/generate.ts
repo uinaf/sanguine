@@ -221,6 +221,12 @@ function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): A
 
   const steps = [run("start", started), isStopped ? run("stop", over, other) : run("finish", over)];
 
+  if (luckOf(seed, "agent ended twice") < 0.4) {
+    const again = over + upTo(400, "ends again");
+
+    steps.push(isStopped ? run("stop", again, other) : run("finish", again));
+  }
+
   if (luckOf(seed, "agent again") < 0.5) {
     steps.push(run("start", over + upTo(2000, "again")));
   }
