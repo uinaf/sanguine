@@ -5,6 +5,7 @@ import { compare } from "../src/compare.ts";
 import type { OpenCore } from "../src/core.ts";
 import { fixedCases } from "../src/fixed.ts";
 import { placeCases } from "../src/fixed-places.ts";
+import { treeCases } from "../src/fixed-tree.ts";
 import { generate } from "../src/generate.ts";
 import { Random } from "../src/random.ts";
 import type { Op } from "../src/run.ts";
@@ -119,11 +120,15 @@ const noticing = new Set([
   "a view that no core can give in one page",
 ]);
 
-const large = fromCases(fixedCases).filter(({ name }) => !(name in placeCases));
+const isSmall = (name: string): boolean =>
+  name in placeCases || (name in treeCases && !name.includes("as many"));
+
+const all = fromCases(fixedCases);
+const large = all.filter(({ name }) => !isSmall(name));
 
 /** What `verify` compares, and nothing else. The order only saves time. The wide run takes other seeds. */
 export const sources: ReadonlyArray<Source> = [
-  ...fromCases(placeCases),
+  ...all.filter(({ name }) => isSmall(name)),
   ...fromSeeds(isWide ? range(1, 200) : verifySeeds),
   ...large.filter(({ name }) => noticing.has(name)),
   ...large.filter(({ name }) => !noticing.has(name)),

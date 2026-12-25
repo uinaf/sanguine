@@ -6,7 +6,7 @@ import { isBadChange, isBadFrame } from "./raw.ts";
 import { badTurns, strangeInputs } from "./run.ts";
 import type { InputOp, Op, StrangeInput, Target } from "./run.ts";
 import { nothing, valueOf } from "./values.ts";
-import { atTop, drag, fromTop, move, remove, reorder } from "./placing.ts";
+import { atTop, drag, fromTop, move, placeIn, remove, reorder } from "./placing.ts";
 
 const text = " Ae\u0301z ";
 const other = ` ${text}`;
@@ -81,7 +81,8 @@ const strangeProposals = (): ReadonlyArray<Proposal> => {
     { name, value: valueOf({ case: "nothing", value: { unknown } }) },
   ];
 
-  const { place, point } = atTop;
+  const place = placeIn("", "90");
+  const point = { x: 3, y: 4 };
   const { order } = place;
   const from = fromTop;
   const oddFrom = { ...from, unknown };
@@ -245,6 +246,17 @@ const comesBack: ReadonlyArray<Op> = [
   decide(again(23, "other")),
 ];
 
+const large = (value: number): Field => ({ name: "x", value: valueOf({ case: "whole", value }) });
+
+const largeNumbers: ReadonlyArray<Op> = [
+  decide([proposal(1, [create("o", "t", [large(2 ** 40 + 1)])])]),
+  ...kept,
+  preview([proposal(2, [set("o", large(2 ** 41 + 3))])]),
+  ask,
+  decide([proposal(2, [set("o", large(2 ** 41 + 3))])]),
+  ...kept,
+];
+
 const longText = "x".repeat(valueLimit);
 const longData = new Uint8Array(valueLimit).fill(1);
 
@@ -276,6 +288,7 @@ export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "a deleted id that is created again": comesBack,
   "changes of fields after the first 64": lateFields,
   "text and bytes as long as a value can be": longValues,
+  "a number of more than 32 bits that is replaced": largeNumbers,
   "a log that ends with the largest number": [
     { tag: "log", first: lastNumber - 4, count: 2 },
     { tag: "log", first: lastNumber - 2, count: 3 },

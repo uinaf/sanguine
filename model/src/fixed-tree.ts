@@ -15,6 +15,7 @@ const cat: Author = { id: "cat" };
 const dan: Author = { id: "dan" };
 const eve: Author = { id: "eve" };
 const fay: Author = { id: "fay" };
+const gus: Author = { id: "gus" };
 const bot: Author = { id: "bot", agent: { run: 7, personId: "ann" } };
 
 const stored: Op = { tag: "stored", headOff: 0 };
@@ -66,6 +67,7 @@ const saved = (...edits: ReadonlyArray<Edit>): ReadonlyArray<Op> =>
 const small: Edit = [ann, make("q"), make("p", "q"), make("a", "p"), make("s")];
 
 const longId = "p".repeat(idLimit);
+const odd = (name: string): string => ` A${name}e\u0301 `;
 const { canvasObject } = maxSize;
 
 const asManyAsFit = (
@@ -495,6 +497,43 @@ export const treeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
       reloaded,
     ];
   }),
+  "tree: ids that other rules would change": told(({ save, edit }) => {
+    const [p, q, n] = [odd("p"), odd("q"), odd("n")];
+    const [a, b, c, d] = [odd("a"), odd("b"), odd("c"), odd("d")];
+
+    const guesses = [
+      edit(ben, make(n, p)),
+      edit(ben, drag(a, p, 1)),
+      edit(ben, reorder(b, p, "70")),
+      edit(ben, move(c, p, q)),
+      edit(ben, remove(d, p)),
+    ];
+
+    return [
+      save([ann, make(p), make(q), ...[a, b, c, d].map((id) => make(id, p))]),
+      ask,
+      preview(...guesses),
+      ask,
+      decide(...guesses),
+      stored,
+      ask,
+      reloaded,
+    ];
+  }),
+  "tree: an entry with seven writers": saved(
+    [ann, ...["a", "b", "c", "d", "e"].map((id) => make(id))],
+    [ben, drag("a", "", 1)],
+    [cat, reorder("b", "", "70")],
+    [dan, drag("c", "", 1)],
+    [eve, reorder("d", "", "70")],
+    [fay, reorder("e", "", "70")],
+    [gus, drag("e", "", 1)],
+    [
+      bot,
+      ...[drag("a", "", 2), reorder("b", "", "60"), drag("c", "", 2), reorder("d", "", "60")],
+      move("e", "", "a"),
+    ],
+  ),
   "tree: objects without fields": told(({ save, edit }) => [
     save([ann, make("a"), make("b", "a")]),
     ask,
