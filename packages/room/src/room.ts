@@ -196,6 +196,10 @@ type Decision = {
   positions: ReadonlyArray<number>;
 };
 
+const rightsOf =
+  ({ rights }: PeerPass) =>
+  (): ServerMessageKind => ({ case: "rights", value: rights() });
+
 const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
 
 const nothing: Decision = { released: undefined, isOwner: false, positions: [] };
@@ -446,10 +450,6 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
     drop(connection);
   }
-
-  const rightsOf =
-    ({ rights }: PeerPass) =>
-    (): ServerMessageKind => ({ case: "rights", value: rights() });
 
   async function renew(connection: Connection, pass: PeerPass, signed: string): Promise<void> {
     if ((await pass.renew(signed)) && connection.state === "live") {
@@ -1320,7 +1320,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
       connection.line = line;
 
-      const isIn = peer.pass?.enter(
+      peer.pass?.enter(
         { history: claim.history, position: () => log.length },
         {
           wanted: () => {
@@ -1333,10 +1333,6 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
           },
         },
       );
-
-      if (isIn === false) {
-        drop(connection);
-      }
 
       connection.debtor = debts.open(
         peer.sender,

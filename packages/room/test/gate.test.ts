@@ -2,7 +2,7 @@ import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
-import { create, edit, set } from "../../core/test/words.ts";
+import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
 import { holdMs } from "../src/budget.ts";
 import type { Passes } from "../src/rooms.ts";
 import { becomes, hears, joined, newTab, openWorld, settle, type World } from "./harness.ts";
@@ -187,6 +187,30 @@ test("an edit that waits when its pass ends is neither saved nor refused, and is
   await hears(again, "A1 saved");
 });
 
+test("an edit that waits behind a refusal is not decided either when its pass has ended", async () => {
+  const { here } = world({ watches: false });
+  const iat = here.clock.now() / 1000;
+  const ann = await enters(here, { iat, exp: iat + 4 });
+  const ben = await joined(here, "B", { author: "ben" });
+  const confirmed = Promise.withResolvers<undefined>();
+
+  here.confirm(async (really) => {
+    await confirmed.promise;
+
+    return really();
+  });
+  ben.edit(edit("B1/x", "ben", [set("nothing", "x", 1)]));
+  await becomes(here.questions, 1);
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await settle();
+  here.clock.pass(4000);
+  confirmed.resolve(undefined);
+  await hears(ben, "B1 refused objectMissing");
+  await becomes(ann.connection, "closed");
+  await settle();
+  expect(here.batches).toEqual([]);
+});
+
 test("each new pass that is taken is answered with its rights, also when they are the same", async () => {
   const { here } = world();
   const ann = await enters(here);
@@ -211,8 +235,13 @@ test("each new pass that is taken is answered with its rights, also when they ar
 test("who may only look sends no drag and holds nothing, also what they held before", async () => {
   const { here } = world();
   const ben = await joined(here, "B", { author: "ben" });
+  const bot = await joined(here, "C", { author: "bot for ben" });
   const ann = await enters(here);
   const hold = { grab: 1, objectIds: ["card"], over: false };
+
+  ben.edit(edit("B1/x", "ben", [create("card")]));
+  bot.edit(asks("C1/x", "bot for ben", startRun("Tidy up")));
+  await hears(bot, "C1 saved");
 
   ann.say({ case: "hold", value: hold });
   await hears(ann, `hold 1 for ${holdMs}`);
@@ -221,11 +250,17 @@ test("who may only look sends no drag and holds nothing, also what they held bef
   ann.say({ case: "hold", value: { ...hold, grab: 2 } });
   ann.say({
     case: "drag",
-    value: { objectId: "card", fields: [], nextEdit: 1 },
+    value: {
+      objectId: "card",
+      fields: [{ name: "x", value: { kind: { case: "whole", value: 5 } } }],
+      nextEdit: 1,
+    },
   });
   await settle();
   expect(ann.heard.at(-1)).toBe("rights canView");
-  expect(ben.heard).toEqual(["welcome ben as B at 0"]);
+  expect(ben.heard.filter((line) => line.includes("drag"))).toEqual([]);
+  bot.edit(edit("C2/x", "bot 2/ben", [set("card", "y", 1)]));
+  await hears(bot, "C2 saved");
   expect(ann.connection()).toBe("open");
 });
 
