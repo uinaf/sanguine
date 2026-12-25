@@ -160,6 +160,7 @@ test("an update writes only the fields that it names", () => {
 });
 
 const whole = (name: string, value: number) => ({
+  seenUpTo: 0,
   kind: {
     case: "setField",
     value: { objectId: "node-1", field: { name, value: { kind: { case: "whole", value } } } },
