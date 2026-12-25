@@ -7,17 +7,17 @@ Got: two answers for one edit: the list of Ann has "create note card 1: place = 
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -838,6 +838,13 @@ export async function openClient(
+@@ -916,6 +916,13 @@ export async function openClient(
      }
  
-     const { changes } = item.work;
+     const asked = contentOf(item.work);
 +
-+    for (const { kind } of changes) {
++    for (const { kind } of asked.changes) {
 +      if (kind.case === "create") {
 +        Object.assign(kind.value, { type: "note" });
 +      }
 +    }
 +
-     const content = encodeEditContent({ changes, run: 0 });
+     const content = encodeEditContent(asked);
  
      if (!content.ok) {

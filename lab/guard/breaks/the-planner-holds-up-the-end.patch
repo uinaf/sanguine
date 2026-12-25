@@ -5,10 +5,9 @@ Test: lab/test/board.test.ts > only one planner works at a time, and none on top
 Expected: assertion 7, ended
 Got: still runs
 
-diff --git a/lab/agent.ts b/lab/agent.ts
 --- a/lab/agent.ts
 +++ b/lab/agent.ts
-@@ -94,8 +94,6 @@
+@@ -95,8 +95,6 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
  
          await changed.promise;
        }
@@ -16,4 +15,4 @@ diff --git a/lab/agent.ts b/lab/agent.ts
 -      over.abort();
      };
  
-     async function save(id: string, week: number): Promise<void> {
+     async function save(what: string, asked: Work): Promise<number | undefined> {

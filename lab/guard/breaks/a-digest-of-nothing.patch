@@ -7,12 +7,12 @@ Got: stored something else: edit 2 of Ann is stored with the digest e3b0c442, an
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -871,7 +871,7 @@ export async function openClient(
+@@ -923,7 +923,7 @@ export async function openClient(
      }
  
      const number = nextNumber;
--    const edit = { clientId, number, digest: await digest(content.bytes), changes, run: 0 };
-+    const edit = { clientId, number, digest: await digest(new Uint8Array()), changes, run: 0 };
+-    const edit = { clientId, number, digest: await digest(content.bytes), ...asked };
++    const edit = { clientId, number, digest: await digest(new Uint8Array()), ...asked };
  
      await keepNew(by, { edit, state: "open" }, item, replaces);
      await sendNew(number);

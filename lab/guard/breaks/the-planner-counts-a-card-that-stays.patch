@@ -5,18 +5,17 @@ Test: lab/test/board.test.ts > only one planner works at a time, and none on top
 Expected: assertion 4, 200 39
 Got: 200 40
 
-diff --git a/lab/agent.ts b/lab/agent.ts
 --- a/lab/agent.ts
 +++ b/lab/agent.ts
-@@ -137,9 +137,10 @@
- 
-         if (card.week < lastWeek) {
-           await save(id, card.week + 1);
+@@ -158,9 +158,10 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
+           await save(`a change of ${id}`, {
+             ...{ kind: "changes", changes: [setWeek(id, card.week + 1)], run },
+           });
 -          moved();
            await clock.sleep(pauseMs, stopped.signal);
          }
 +
 +        moved();
        }
-     } finally {
-       stopped.signal.removeEventListener("abort", wake);
+ 
+       await save("the end", { kind: "end", target: run, reason: "finished", run });
