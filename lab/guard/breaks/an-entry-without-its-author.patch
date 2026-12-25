@@ -15,3 +15,13 @@ Got: "writers": [], }, { "at": 100, "changes": [ "replaced 1 by 1", ], "writers"
      let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, top, edit, request, mut writers)? } else {
          let changes = try { change_all(mut d, base, top, author, edit.changes, mut writers)? } catch {
              core.document.Refusal { reason } => {
+--- a/blood/core/runs.blood
++++ b/blood/core/runs.blood
+@@ -99,6 +99,7 @@ priv fn before_of(base: core.state.State, top: core.state.Layer, number: u64, id
+ 
+ /// Follows an entry that is in the document of the layer already. Its first writer made it.
+ pub fn follow(base: core.state.State, mut top: core.state.Layer, kind: schema.v1.EntryKind, writers: core.writers.Listing) {
++    if writers.is_equal([]) { return }
+     let author = writers.at(1)
+     match kind {
+         .Edit(edit) => {

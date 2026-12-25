@@ -126,11 +126,11 @@ test("one click puts a run back, as in the specification", async () => {
       line("card 3", {}, { week: "ann" }),
     ),
   );
-  expect(save(asks("B2/b", "ann", undoRun(4)))).toBe("B2 undone at 7");
-  expect(save(edit("A3/c", "planner 4/ann", [set("card 1", "week", 12)]))).toBe(
+  expect(answerOf(save(asks("B2/b", "ann", undoRun(4))))).toBe("B2 undone at 7");
+  expect(answerOf(save(edit("A3/c", "planner 4/ann", [set("card 1", "week", 12)])))).toBe(
     "A3 refused runEnded",
   );
-  expect(save(asks("A4/d", "planner 4/ann", undoRun(4)))).toBe("A4 undone at 7");
+  expect(answerOf(save(asks("A4/d", "planner 4/ann", undoRun(4))))).toBe("A4 undone at 7");
 
   const next = await newLog(...log);
 
@@ -164,6 +164,8 @@ const begun: ReadonlyArray<Entry> = [
   started("A1/a", "bot 2/ann"),
 ];
 
+const answerOf = (saved: Entry | string): string => (is(string(), saved) ? saved : "saved");
+
 const inRun = (asked: Proposal, run: number): Proposal => ({
   ...asked,
   edit: { ...asked.edit, run },
@@ -189,9 +191,7 @@ test.each<[what: string, asked: Proposal, reason: string]>([
 ])("%s is refused, and the run goes on", async (_, asked, reason) => {
   const { core, save } = await newLog(...begun);
 
-  const outcome = save(asked);
-
-  expect(typeof outcome === "string" ? outcome : "saved").toBe(`B1 refused ${reason}`);
+  expect(answerOf(save(asked))).toBe(`B1 refused ${reason}`);
   expect(cardOf(core)).toEqual({ x: "1 by ann", y: "1 by ann" });
   expect(save(edit("A2/b", "bot 2/ann", [set("card", "x", 3)]))).toEqual(
     entry("A2/b", "bot 2/ann", [fieldSet("card", "x", 3, 1, "ann")]),
@@ -204,14 +204,16 @@ test("an ended run takes no edit and no second end, and one click still puts it 
   save(edit("A2/b", "bot 2/ann", [set("card", "x", 2)]));
 
   expect(save(asks("A3/c", "bot 2/ann", endRun(2)))).toEqual(ended("A3/c", "bot 2/ann", 2));
-  expect(save(edit("A4/d", "bot 2/ann", [set("card", "y", 2)]))).toBe("A4 refused runEnded");
-  expect(save(asks("A5/e", "bot 2/ann", undoRun(2)))).toBe("A5 refused runEnded");
-  expect(save(asks("B1/a", "ann", endRun(2, "stopped")))).toBe("B1 refused runEnded");
+  expect(answerOf(save(edit("A4/d", "bot 2/ann", [set("card", "y", 2)])))).toBe(
+    "A4 refused runEnded",
+  );
+  expect(answerOf(save(asks("A5/e", "bot 2/ann", undoRun(2))))).toBe("A5 refused runEnded");
+  expect(answerOf(save(asks("B1/a", "ann", endRun(2, "stopped"))))).toBe("B1 refused runEnded");
   expect(save(asks("B2/b", "ann", undoRun(2)))).toEqual(
     undone("B2/b", "ann", 2, line("card", { x: [2, 1, "ann"] })),
   );
   expect(cardOf(core)).toEqual({ x: "1 by ann", y: "1 by ann" });
-  expect(save(asks("B3/c", "ann", endRun(2)))).toBe("B3 refused runEnded");
+  expect(answerOf(save(asks("B3/c", "ann", endRun(2))))).toBe("B3 refused runEnded");
 });
 
 test("an agent undoes its own open run, and that ends it", async () => {
@@ -222,7 +224,9 @@ test("an agent undoes its own open run, and that ends it", async () => {
   expect(save(asks("A3/c", "bot 2/ann", undoRun(2)))).toEqual(
     undone("A3/c", "bot 2/ann", 2, line("card", { x: [2, 1, "ann"] })),
   );
-  expect(save(edit("A4/d", "bot 2/ann", [set("card", "x", 2)]))).toBe("A4 refused runEnded");
+  expect(answerOf(save(edit("A4/d", "bot 2/ann", [set("card", "x", 2)])))).toBe(
+    "A4 refused runEnded",
+  );
   expect(save(asks("C1/a", "cat for ben", undoRun(2))), "whoever asks").toBe("C1 undone at 4");
   expect(cardOf(core)).toEqual({ x: "1 by ann", y: "1 by ann" });
 });
@@ -231,7 +235,7 @@ test("a run that wrote nothing is undone without an object", async () => {
   const { save } = await newLog(...begun);
 
   expect(save(asks("B1/a", "ann", undoRun(2)))).toEqual(undone("B1/a", "ann", 2));
-  expect(save(asks("B2/b", "ann", undoRun(2)))).toBe("B2 undone at 3");
+  expect(answerOf(save(asks("B2/b", "ann", undoRun(2))))).toBe("B2 undone at 3");
 });
 
 test("an end stops only the run that it names", async () => {
@@ -240,7 +244,9 @@ test("an end stops only the run that it names", async () => {
   expect(save(asks("A2/b", "bot 2/ann", endRun(3, "stopped")))).toEqual(
     ended("A2/b", "bot 2/ann", 3, "stopped"),
   );
-  expect(save(edit("C2/b", "cat 3/ben", [set("card", "x", 2)]))).toBe("C2 refused runEnded");
+  expect(answerOf(save(edit("C2/b", "cat 3/ben", [set("card", "x", 2)])))).toBe(
+    "C2 refused runEnded",
+  );
   expect(save(edit("A3/c", "bot 2/ann", [set("card", "x", 2)]))).toBeTypeOf("object");
 });
 
@@ -259,10 +265,10 @@ test.each<[what: string, changes: ReadonlyArray<NamedChange>]>([
   const { core, save } = await newLog(...begun, entry("A2/b", "bot 2/ann", made));
   const before = objectsOf(core);
 
-  expect(save(asks("B1/a", "ann", undoRun(2)))).toBe("B1 refused fieldsOnly");
+  expect(answerOf(save(asks("B1/a", "ann", undoRun(2))))).toBe("B1 refused fieldsOnly");
   expect(objectsOf(core)).toEqual(before);
   expect(save(asks("B2/b", "ann", endRun(2))), "it was still open").toBeTypeOf("object");
-  expect(save(asks("B3/c", "ann", undoRun(2)))).toBe("B3 refused fieldsOnly");
+  expect(answerOf(save(asks("B3/c", "ann", undoRun(2))))).toBe("B3 refused fieldsOnly");
 });
 
 const all = (to: number) => ["c", "b", "a"].map((name) => set("card", name, to));
@@ -353,7 +359,7 @@ test("an undo can bring back the work of a run that is undone", async () => {
     undone("B2/b", "ann", 3, line("card", { x: [3, 2, "bot 2/ann"] })),
   );
   expect(cardOf(core)["x"]).toBe("2 by bot 2/ann");
-  expect(save(asks("B3/c", "ann", undoRun(2)))).toBe("B3 undone at 6");
+  expect(answerOf(save(asks("B3/c", "ann", undoRun(2))))).toBe("B3 undone at 6");
 });
 
 test("a run that is only guessed changes nothing, and its number is settled there", async () => {
@@ -386,7 +392,7 @@ test("a guess knows the runs of the decided entries, and says what became of an 
 
   save(asks("B1/a", "ann", undoRun(2)));
 
-  expect(save(again)).toBe("B2 undone at 3");
+  expect(answerOf(save(again))).toBe("B2 undone at 3");
   expect(brief(core, preview(again, edit("A2/b", "bot 2/ann", [set("card", "x", 5)])))).toBe(
     "B2 undone at 3",
   );
@@ -411,7 +417,7 @@ test("a group that is dropped takes its starts, ends and undos with it", async (
   expect(save(edit("A3/c", "bot 2/ann", [set("card", "x", 5)]))).toEqual(
     entry("A3/c", "bot 2/ann", [fieldSet("card", "x", 5, 1, "ann")]),
   );
-  expect(save(asks("B3/c", "ann", undoRun(3)))).toBe("B3 refused runMissing");
+  expect(answerOf(save(asks("B3/c", "ann", undoRun(3))))).toBe("B3 refused runMissing");
   expect(save(asks("B4/d", "ann", undoRun(2)))).toEqual(
     undone("B4/d", "ann", 2, line("card", { x: [5, 1, "ann"] })),
   );
@@ -446,7 +452,7 @@ test.each<[what: string, asked: Proposal, reason: string]>([
 ])("an edit with %s is refused", async (_, asked, reason) => {
   const { save } = await newLog(...begun);
 
-  expect(save(asked)).toBe(`B1 refused ${reason}`);
+  expect(answerOf(save(asked))).toBe(`B1 refused ${reason}`);
 });
 
 const worked: ReadonlyArray<Entry> = [
@@ -587,7 +593,7 @@ test("an undo that makes an object too large is refused, and the smallest that f
 
   const before = objectsOf(core);
 
-  expect(save(asks("C1/a", "cid", undoRun(2)))).toBe("C1 refused objectTooLarge");
+  expect(answerOf(save(asks("C1/a", "cid", undoRun(2))))).toBe("C1 refused objectTooLarge");
   expect(objectsOf(core)).toEqual(before);
   save(edit("B2/b", "ben", [set("card", "e", "t".repeat(free))]));
   expect(save(asks("C2/b", "cid", undoRun(2)))).toBeTypeOf("object");

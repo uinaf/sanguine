@@ -12,7 +12,7 @@ Got: shows a wrong canvas: Bo sees that place of card 1 is changed, with edit 1.
        }
  
 -      objects.follow(shown.core);
-+      objects.follow(shown.core, author);
++      objects.follow(shown.core, { id: sender.id });
      } catch (error) {
        showStates();
  
