@@ -6,7 +6,7 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 84,
@@ -15,12 +15,12 @@
           "writes to the devices": 1,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 2053,
+          "allocations in the server's core": 1956,
           "allocations in the tabs' cores": 5
         }
       },
       "a new person opens 200 objects": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
@@ -30,7 +30,7 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 3115
+          "allocations in the tabs' cores": 3017
         }
       },
       "the server stops at the end": {
@@ -48,16 +48,16 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
         "counts": {
           "peak KiB of the server's core": 1600,
-          "peak KiB of the largest tab's core": 1728
+          "peak KiB of the largest tab's core": 1664
         }
       }
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 11104,
@@ -65,13 +65,13 @@
           "bytes to the tabs": 27108,
           "writes to the devices": 200,
           "disk syncs": 50,
-          "database rows written": 100,
-          "allocations in the server's core": 2506,
-          "allocations in the tabs' cores": 10167
+          "database rows written": 150,
+          "allocations in the server's core": 2481,
+          "allocations in the tabs' cores": 10161
         }
       },
       "move 100 objects, one by one": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 100,
           "bytes to the server": 13380,
@@ -79,13 +79,13 @@
           "bytes to the tabs": 39868,
           "writes to the devices": 400,
           "disk syncs": 100,
-          "database rows written": 200,
+          "database rows written": 300,
           "allocations in the server's core": 4500,
           "allocations in the tabs' cores": 19010
         }
       },
       "write 50 texts, one by one": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 16801,
@@ -93,13 +93,13 @@
           "bytes to the tabs": 42548,
           "writes to the devices": 200,
           "disk syncs": 50,
-          "database rows written": 100,
+          "database rows written": 150,
           "allocations in the server's core": 2451,
           "allocations in the tabs' cores": 10223
         }
       },
       "delete 20 objects, one by one": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 20,
           "bytes to the server": 1880,
@@ -107,13 +107,13 @@
           "bytes to the tabs": 19256,
           "writes to the devices": 80,
           "disk syncs": 20,
-          "database rows written": 40,
+          "database rows written": 60,
           "allocations in the server's core": 892,
-          "allocations in the tabs' cores": 3400
+          "allocations in the tabs' cores": 3399
         }
       },
       "change 40 objects in one edit": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 1171,
@@ -121,9 +121,9 @@
           "bytes to the tabs": 3102,
           "writes to the devices": 4,
           "disk syncs": 1,
-          "database rows written": 2,
+          "database rows written": 3,
           "allocations in the server's core": 351,
-          "allocations in the tabs' cores": 1746
+          "allocations in the tabs' cores": 1740
         }
       },
       "the server stops at the end": {
@@ -141,16 +141,16 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
         "counts": {
           "peak KiB of the server's core": 1536,
-          "peak KiB of the largest tab's core": 1664
+          "peak KiB of the largest tab's core": 1600
         }
       }
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1199,
@@ -158,13 +158,13 @@
           "bytes to the tabs": 6582,
           "writes to the devices": 26,
           "disk syncs": 2,
-          "database rows written": 11,
-          "allocations in the server's core": 282,
-          "allocations in the tabs' cores": 2395
+          "database rows written": 13,
+          "allocations in the server's core": 281,
+          "allocations in the tabs' cores": 2398
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 65,
           "bytes to the server": 8664,
@@ -172,9 +172,9 @@
           "bytes to the tabs": 47406,
           "writes to the devices": 138,
           "disk syncs": 2,
-          "database rows written": 67,
-          "allocations in the server's core": 1679,
-          "allocations in the tabs' cores": 33372
+          "database rows written": 69,
+          "allocations in the server's core": 1680,
+          "allocations in the tabs' cores": 33335
         }
       },
       "refuse 10 edits on 400 objects": {
@@ -192,7 +192,7 @@
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 403,
@@ -200,13 +200,13 @@
           "bytes to the tabs": 2238,
           "writes to the devices": 14,
           "disk syncs": 2,
-          "database rows written": 5,
+          "database rows written": 7,
           "allocations in the server's core": 119,
           "allocations in the tabs' cores": 904
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1334,
@@ -214,9 +214,9 @@
           "bytes to the tabs": 5303,
           "writes to the devices": 37,
           "disk syncs": 2,
-          "database rows written": 9,
+          "database rows written": 11,
           "allocations in the server's core": 258,
-          "allocations in the tabs' cores": 2519
+          "allocations in the tabs' cores": 2518
         }
       },
       "the server stops at the end": {
@@ -234,16 +234,16 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
         "counts": {
-          "peak KiB of the server's core": 1664,
-          "peak KiB of the largest tab's core": 1920
+          "peak KiB of the server's core": 1600,
+          "peak KiB of the largest tab's core": 1856
         }
       }
     },
     "crowded": {
       "change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 918076,
@@ -251,13 +251,13 @@
           "bytes to the tabs": 2334161,
           "writes to the devices": 36,
           "disk syncs": 2,
-          "database rows written": 11,
-          "allocations in the server's core": 488,
-          "allocations in the tabs' cores": 5364
+          "database rows written": 13,
+          "allocations in the server's core": 518,
+          "allocations in the tabs' cores": 5531
         }
       },
       "refuse 32 edits that each add 900 fields to a new card": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 33,
           "bytes to the server": 811506,
@@ -265,13 +265,13 @@
           "bytes to the tabs": 1801,
           "writes to the devices": 132,
           "disk syncs": 1,
-          "database rows written": 2,
-          "allocations in the server's core": 1509,
-          "allocations in the tabs' cores": 39738
+          "database rows written": 3,
+          "allocations in the server's core": 1572,
+          "allocations in the tabs' cores": 40058
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 33,
           "bytes to the server": 41269,
@@ -279,9 +279,9 @@
           "bytes to the tabs": 106341,
           "writes to the devices": 70,
           "disk syncs": 2,
-          "database rows written": 35,
-          "allocations in the server's core": 1190,
-          "allocations in the tabs' cores": 32624
+          "database rows written": 37,
+          "allocations in the server's core": 1234,
+          "allocations in the tabs' cores": 32490
         }
       },
       "the server stops at the end": {
@@ -299,10 +299,10 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
         "counts": {
-          "peak KiB of the server's core": 17344,
-          "peak KiB of the largest tab's core": 12992
+          "peak KiB of the server's core": 17472,
+          "peak KiB of the largest tab's core": 12288
         }
       }
     },
@@ -336,10 +336,10 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
         "counts": {
           "peak KiB of the server's core": 1536,
-          "peak KiB of the largest tab's core": 1664
+          "peak KiB of the largest tab's core": 1600
         }
       }
     },
@@ -359,7 +359,7 @@
         }
       },
       "it starts again, and two people come back": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 168,
@@ -368,12 +368,12 @@
           "writes to the devices": 2,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 2074,
+          "allocations in the server's core": 2029,
           "allocations in the tabs' cores": 8
         }
       },
       "move one object": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 133,
@@ -381,7 +381,7 @@
           "bytes to the tabs": 396,
           "writes to the devices": 4,
           "disk syncs": 1,
-          "database rows written": 2,
+          "database rows written": 3,
           "allocations in the server's core": 46,
           "allocations in the tabs' cores": 190
         }
@@ -401,16 +401,16 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
         "counts": {
           "peak KiB of the server's core": 1536,
-          "peak KiB of the largest tab's core": 1664
+          "peak KiB of the largest tab's core": 1600
         }
       }
     },
     "small": {
       "create 400 objects in one edit": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 57284,
@@ -418,13 +418,13 @@
           "bytes to the tabs": 114666,
           "writes to the devices": 4,
           "disk syncs": 1,
-          "database rows written": 2,
-          "allocations in the server's core": 4981,
-          "allocations in the tabs' cores": 21532
+          "database rows written": 3,
+          "allocations in the server's core": 4609,
+          "allocations in the tabs' cores": 20457
         }
       },
       "move 10 objects, one by one": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1332,
@@ -432,9 +432,9 @@
           "bytes to the tabs": 3968,
           "writes to the devices": 40,
           "disk syncs": 10,
-          "database rows written": 20,
+          "database rows written": 30,
           "allocations in the server's core": 452,
-          "allocations in the tabs' cores": 1916
+          "allocations in the tabs' cores": 1915
         }
       },
       "the server stops at the end": {
@@ -452,16 +452,16 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
         "counts": {
-          "peak KiB of the server's core": 2880,
-          "peak KiB of the largest tab's core": 3328
+          "peak KiB of the server's core": 2752,
+          "peak KiB of the largest tab's core": 3136
         }
       }
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 25,
           "bytes to the server": 1431400,
@@ -469,13 +469,13 @@
           "bytes to the tabs": 2865346,
           "writes to the devices": 100,
           "disk syncs": 25,
-          "database rows written": 50,
-          "allocations in the server's core": 132624,
-          "allocations in the tabs' cores": 556313
+          "database rows written": 75,
+          "allocations in the server's core": 124856,
+          "allocations in the tabs' cores": 544856
         }
       },
       "move 10 objects, one by one": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1336,
@@ -483,13 +483,13 @@
           "bytes to the tabs": 3976,
           "writes to the devices": 40,
           "disk syncs": 10,
-          "database rows written": 20,
+          "database rows written": 30,
           "allocations in the server's core": 452,
           "allocations in the tabs' cores": 1916
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
@@ -499,11 +499,11 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 157223
+          "allocations in the tabs' cores": 153784
         }
       },
       "restart the server, and three people come back": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place.",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 252,
@@ -512,7 +512,7 @@
           "writes to the devices": 3,
           "disk syncs": 5,
           "database rows written": 1,
-          "allocations in the server's core": 106820,
+          "allocations in the server's core": 102872,
           "allocations in the tabs' cores": 13
         }
       },
@@ -545,9 +545,9 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
         "counts": {
-          "peak KiB of the server's core": 5696,
+          "peak KiB of the server's core": 5568,
           "peak KiB of the largest tab's core": 8256
         }
       }

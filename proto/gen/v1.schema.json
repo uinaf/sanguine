@@ -1951,8 +1951,18 @@
               "title": "tooSlow"
             },
             {
+              "const": 3,
+              "title": "pageTooOld",
+              "description": "The page speaks an older protocol than the server. Only a newer page gets in."
+            },
+            {
+              "const": 4,
+              "title": "serverTooOld",
+              "description": "The server speaks an older protocol than the page."
+            },
+            {
               "type": "integer",
-              "minimum": 3,
+              "minimum": 5,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }

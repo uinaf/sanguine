@@ -1,0 +1,17 @@
+Break: An entry says nothing was there when a set replaced `false`
+Promise: same-canvas
+Rule: SPEC 6
+Script: model/src/guard.ts same-canvas 3469
+
+diff --git a/blood/core/decide.blood b/blood/core/decide.blood
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -21,7 +21,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core
+             let value = core.document.value_from(set.field.value)
+             let replaced_writer = d.set(base.document, mut top.document, author, set.object_id, set.field.name, move value, mut writers)?
+             let .Replaced(value, _, _) = d.last() else { fail core.document.Refusal { reason: .UnknownKind } }
+-            let old = value.to_schema()
++            let old = if value == .Flag(false) { core.document.Value.Nothing.to_schema() } else { value.to_schema() }
+             .FieldSet(schema.v1.FieldSet {
+                 object_id: set.object_id.clone()
+                 field: set.field.clone()

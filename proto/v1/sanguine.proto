@@ -411,6 +411,10 @@ enum ReconnectReason {
   RECONNECT_REASON_UNSPECIFIED = 0;
   RECONNECT_REASON_STEPPED_DOWN = 1;
   RECONNECT_REASON_TOO_SLOW = 2;
+  // The page speaks an older protocol than the server. Only a newer page gets in.
+  RECONNECT_REASON_PAGE_TOO_OLD = 3;
+  // The server speaks an older protocol than the page.
+  RECONNECT_REASON_SERVER_TOO_OLD = 4;
 }
 
 message Reconnect {
