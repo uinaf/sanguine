@@ -397,7 +397,12 @@ test("a journal that is too slow is tried again after a pause that doubles, with
     "the canvas gets no snapshot for now: a snapshot took longer than 60 seconds",
   ]);
   isSlow = false;
-  await work(300_000);
+
+  for (let second = 0; second < 300 && begun.length < 4; second += 1) {
+    await work(1000);
+  }
+
+  expect(begun.length, "a try after the pause of 4 minutes").toBe(4);
   await eventually("a checked snapshot", () => isChecked(here));
   expect(here.problems).toHaveLength(1);
 });
