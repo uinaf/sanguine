@@ -7,7 +7,7 @@ Got: entry 1 is A1,entry 1 is A1
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -289,6 +289,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -341,6 +341,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      const { expectedHead, entries } = output.value;
      const head = expectedHead + entries.length;
  

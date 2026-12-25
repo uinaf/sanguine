@@ -7,7 +7,7 @@ Got: 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -131,6 +131,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -212,6 +212,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
    let state: RoomState = "serving";
    let isDeciding = false;
@@ -15,7 +15,7 @@ Got: 0
  
    const report = (error: Error) => {
      host.report({ canvas, error });
-@@ -312,8 +313,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -437,8 +438,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        }
      }
  

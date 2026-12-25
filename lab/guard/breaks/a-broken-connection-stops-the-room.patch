@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, reconnect
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -153,7 +153,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -237,7 +237,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        connection.peer.send(message.bytes);
      } catch (error) {
        report(new Broken("a connection did not take a message", { cause: error }));

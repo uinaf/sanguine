@@ -7,7 +7,7 @@ Got: "B/41",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -504,7 +504,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -548,7 +548,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          connection.hasDropped = true;
        } else if (outcome === undefined && connection.hasDropped) {
          drop(connection);

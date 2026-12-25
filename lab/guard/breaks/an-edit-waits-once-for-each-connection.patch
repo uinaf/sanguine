@@ -7,7 +7,7 @@ Got: y
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -496,8 +496,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -540,8 +540,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
        if (outcome?.case === "saved") {
          send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });

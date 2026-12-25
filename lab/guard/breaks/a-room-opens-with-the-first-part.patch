@@ -7,7 +7,7 @@ Got: (nothing)
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -105,7 +105,7 @@
+@@ -156,7 +156,7 @@ async function readLog(
        throw new Broken(problem);
      }
  

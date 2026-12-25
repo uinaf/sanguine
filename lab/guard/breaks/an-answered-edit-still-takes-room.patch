@@ -7,7 +7,7 @@ Got: y
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -278,10 +278,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -302,10 +302,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
      log.push(...(toSend?.entries ?? []));
  

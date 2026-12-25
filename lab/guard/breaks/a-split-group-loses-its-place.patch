@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, entry 1 is A1, A1 saved, A4 refused objectMissing, e
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -326,7 +326,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -367,7 +367,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
      if (group.length > 1) {
        ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });

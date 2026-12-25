@@ -7,7 +7,7 @@ Got: nothing happened
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -394,7 +394,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -521,7 +521,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        connection.state = "joining";
        admit(connection, kind.value).catch((error: unknown) => {
          report(new Broken("a client could not join", { cause: error }));

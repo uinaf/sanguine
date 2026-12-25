@@ -7,7 +7,7 @@ Got: open
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -153,7 +153,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -237,7 +237,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        connection.peer.send(message.bytes);
      } catch (error) {
        report(new Broken("a connection did not take a message", { cause: error }));
