@@ -305,6 +305,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const problems: Array<Problem> = [];
   const clients = new Map<string, string>();
   let ids = 0;
+  let attempts = 0;
   let commit = honest;
   let renew = reachable;
   let questions = 0;
@@ -318,12 +319,12 @@ export function newWorld(changed: Partial<Host> = {}): World {
   database.exec("PRAGMA synchronous = OFF");
   database.function("unixepoch", { varargs: true }, () => (clock.now() + 0.5) / 1000);
 
-  const newId = () => `id-${(ids += 1)}`;
   const theirClock = changed.clock === undefined ? timer : changed.clock;
 
   const rooms = openRooms({
     claims: keepWithTimer({
-      ...{ clock: theirClock, steady: theirClock.now, newId, address: "this server" },
+      ...{ clock: theirClock, steady: theirClock.now, address: "this server" },
+      newId: () => `attempt-${(attempts += 1)}`,
       mayLiveAt: () => true,
       journal: {
         ...journal,
@@ -355,7 +356,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
       },
     },
     openCore: newCore,
-    newId,
+    newId: () => `id-${(ids += 1)}`,
     newMark: () => crypto.getRandomValues(new Uint8Array(8)),
     nextTurn: setImmediate,
     clock,

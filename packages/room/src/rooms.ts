@@ -101,7 +101,7 @@ export function openRooms(host: Host): Rooms {
       if (!isShut(canvas)) {
         const { door } = await roomOf(canvas);
 
-        if (!door.ended.aborted) {
+        if (door.isOpen()) {
           return door;
         }
       }

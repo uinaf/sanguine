@@ -18,9 +18,9 @@ export interface Kept {
   readonly lost: AbortSignal;
   /**
    * After `give back`, nobody has to wait for this claim. After `leave`, only a room of this server need
-   * not wait (O9, case 1).
+   * not wait (O9, case 1). `lost` is for a room that heard it before `lost` ended.
    */
-  readonly end: (how: "give back" | "leave") => Promise<void>;
+  readonly end: (how: "give back" | "leave" | "lost") => Promise<void>;
 }
 
 export interface Claims {
@@ -188,13 +188,9 @@ export function keepWithTimer(host: TimerHost): Claims {
         drop(keeping);
         settle(false);
 
-        if (lost.signal.aborted) {
-          return;
-        }
-
-        if (how === "leave") {
+        if (how === "leave" && !lost.signal.aborted) {
           leave(owner);
-        } else {
+        } else if (how === "give back" && !lost.signal.aborted) {
           await answerTo(() => journal.giveBack(owner), clock, forever);
         }
       },

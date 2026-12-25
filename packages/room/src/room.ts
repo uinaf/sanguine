@@ -380,6 +380,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
 
   let state: RoomState = "serving";
+  let isDeciding = false;
   let deciding: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
   let borrowed = 0;
@@ -437,7 +438,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
     }
   }
 
-  function stepDown(how: "give back" | "leave" = "leave"): Promise<void> {
+  function stepDown(how: Parameters<Kept["end"]>[0] = "leave"): Promise<void> {
     if (state === "stepped down") {
       return Promise.resolve();
     }
@@ -726,7 +727,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
     );
 
     if (stopped.signal.aborted || outcome.tag === "stepped down") {
-      void stepDown();
+      void stepDown("lost");
 
       return nothing;
     }
@@ -757,7 +758,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
 
   async function confirmClaim(): Promise<void> {
     if (!(await stillOwns(journal, owner, clock, stopped.signal))) {
-      void stepDown();
+      void stepDown("lost");
     }
   }
 
@@ -783,7 +784,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
     const { tag } = await sent.finally(() => saving.delete(sent));
 
     if (tag === "stepped down") {
-      void stepDown();
+      void stepDown("lost");
     }
 
     return tag;
@@ -845,10 +846,9 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
   }
 
   function answerAll(): void {
-    if (stopping === undefined) {
-      deciding ??= decideAll().finally(() => {
-        deciding = undefined;
-      });
+    if (!isDeciding) {
+      isDeciding = true;
+      deciding = decideAll();
     }
   }
 
@@ -860,6 +860,8 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
     } catch (error) {
       report(new Broken(`the room "${canvas}" stopped`, { cause: error }));
       void stepDown();
+    } finally {
+      isDeciding = false;
     }
   }
 
@@ -1161,10 +1163,10 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
     }
   }
 
-  kept.lost.addEventListener("abort", () => void stepDown(), { once: true });
+  kept.lost.addEventListener("abort", () => void stepDown("lost"), { once: true });
 
   if (kept.lost.aborted) {
-    void stepDown();
+    void stepDown("lost");
   }
 
   return {
