@@ -3,7 +3,7 @@ Promise: licenses-fit
 Rule: #20
 Test: tools/test/licenses.test.ts > in a real workspace > allows an exception for development and refuses it in something we ship
 Expected: assertion 4, "code": 1, "output": StringContaining "for something we ship",
-Got: "code": 0, "output": "6 dependencies have a license that we allow ",
+Got: "code": 0, "output": "dependencies have a license that we allow ",
 
 diff --git a/tools/license-policy.ts b/tools/license-policy.ts
 --- a/tools/license-policy.ts
