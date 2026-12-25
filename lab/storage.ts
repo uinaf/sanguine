@@ -9,8 +9,9 @@ import { busyMs, writeBusyMs } from "./budget.ts";
 export type Storage = { journal: ClaimingJournal; clients: Clients; close: () => void };
 
 /**
- * The journal and the client ids of the lab, in one file. `prepare` comes before the journal opens. After a crash, any reader may be repairing
- * the file, so opening waits for it. Later writes never wait, because that would stop the server.
+ * The journal and the client ids of the lab, in one file. `prepare` comes before the journal opens.
+ * After a crash, any reader may be repairing the file, so opening waits for it. Later writes never
+ * wait, because that would stop the server.
  */
 export function openStorage(
   file: string,
