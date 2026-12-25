@@ -1,0 +1,268 @@
+/// The tree of the objects, and what the holds of people cover in it: sections 2, 4 and 5 of the
+/// specification. Nothing here walks down: each object that has children keeps how many of them have
+/// which height. So a change costs one way up, at most, however much lies inside an object.
+namespace core.tree
+
+const LEVELS: u64 = schema.v1.MAX_CANVAS_OBJECT_LEVELS
+/// The bytes of one number of children. The first one is for children of height 1.
+const COUNT: u64 = 4
+
+/// What people hold during one group. `inside` counts for each object the held ones among itself and all
+/// that lies inside it. Blood makes the whole code of a map again for each type of value, so the count is
+/// in the `size` of a type that the core has anyway.
+pub struct Cover { priv held: Vec<str>, priv inside: std.BTreeMap<str, core.pack.Packed>, priv is_ready: bool }
+
+pub fn Cover.new(held: Vec<str>) -> Cover { Cover { held: held.clone(), inside: std.BTreeMap.new(), is_ready: false } }
+
+pub fn Cover.is_empty(cover: Cover) -> bool { cover.held.len() == 0 }
+
+/// The parent of an object that is there, or nothing for one at the top.
+pub fn parent_of(base: core.document.Document, top: core.document.Layer, id: str) -> str {
+    if top.objects.get_view(id) is .Some(object) { return object.place.parent.clone() }
+    let .Some(packed) = base.objects.get_view(id) else {
+        assert false
+        return ""
+    }
+    packed.parent()
+}
+
+priv fn point_of(base: core.document.Document, top: core.document.Layer, id: str) -> core.document.Point {
+    if top.objects.get_view(id) is .Some(object) { return object.point }
+    let .Some(packed) = base.objects.get_view(id) else {
+        assert false
+        return core.document.Point { x: 0, y: 0 }
+    }
+    packed.point()
+}
+
+/// The parent first.
+pub fn ancestors_of(base: core.document.Document, top: core.document.Layer, id: str) -> Vec<schema.v1.Ancestor> {
+    let ancestors: Vec<schema.v1.Ancestor> = []
+    let at = parent_of(base, top, id)
+    while at != "" {
+        let point = point_of(base, top, at).to_schema()
+        ancestors.push(schema.v1.Ancestor { id: at.clone(), point: move point })
+        at = parent_of(base, top, at)
+    }
+    ancestors
+}
+
+priv fn height_in(children: Vec<u8>) -> u64 { children.len() / COUNT }
+
+/// The most levels below this object.
+priv fn below(base: core.document.Document, top: core.document.Layer, id: str) -> u64 {
+    if top.children.get_view(id) is .Some(known) { return height_in(known.bytes) }
+    let .Some(known) = base.children.get_view(id) else { return 0 }
+    height_in(known.bytes)
+}
+
+pub fn has_children(base: core.document.Document, top: core.document.Layer, id: str) -> bool { below(base, top, id) > 0 }
+
+/// Whether the object can go into this parent, which is there. `is_new` says that it is not there yet.
+pub fn check_parent(base: core.document.Document, top: core.document.Layer, id: str, parent: str, is_new: bool) fails { core.document.Refusal } {
+    let level: u64 = 0
+    let at = parent.clone()
+    while at != "" {
+        if at == id { fail core.document.Refusal { reason: .WouldLoop } }
+        level += 1
+        at = parent_of(base, top, at)
+    }
+    let height = if is_new { 1 } else { below(base, top, id) + 1 }
+    if level + height > LEVELS { fail core.document.Refusal { reason: .TooDeep } }
+}
+
+/// One child less of a height, and one more of another. 0 means none.
+priv fn change_count(mut children: Vec<u8>, less: u64, more: u64) {
+    if more > 0 {
+        if children.len() < more * COUNT { children.resize_u8(more * COUNT, 0) }
+        let at = (more - 1) * COUNT
+        while children[at] == 255 {
+            children[at] = 0
+            at += 1
+        }
+        children[at] += 1
+    }
+    if less > 0 {
+        let at = (less - 1) * COUNT
+        while children[at] == 0 {
+            children[at] = 255
+            at += 1
+        }
+        children[at] -= 1
+    }
+    while children.len() > 0 {
+        let end = children.len()
+        for index in end - COUNT..end { if children[index] != 0 { return } }
+        children.truncate(end - COUNT)
+    }
+}
+
+/// Changes the count of an object, and of all above it as far as their height changes with it.
+priv fn count_child(base: core.document.Document, mut top: core.document.Layer, parent: str, less: u64, more: u64) {
+    let at = parent.clone()
+    let old = less
+    let new = more
+    while at != "" && old != new {
+        let children: Vec<u8> = match top.children.remove(at) {
+            .Some(known) => known.bytes.clone()
+            .None => match base.children.get_view(at) {
+                .Some(known) => known.bytes.clone()
+                .None => []
+            }
+        }
+        let before = height_in(children)
+        change_count(mut children, old, new)
+        old = before + 1
+        new = height_in(children) + 1
+        top.children.insert(at.clone(), core.pack.Packed { bytes: move children, size: 0 })
+        at = parent_of(base, top, at)
+    }
+}
+
+priv fn Cover.count(cover: Cover, id: str) -> u64 {
+    let .Some(known) = cover.inside.get_view(id) else { return 0 }
+    known.size
+}
+
+priv fn Cover.put(mut cover: Cover, id: str, count: u64) {
+    if count == 0 { let _ = cover.inside.remove(id) } else { cover.inside.insert(id.clone(), core.pack.Packed { bytes: [], size: count }) }
+}
+
+/// Counts held objects that come into this parent or leave it, up to the top.
+priv fn count_held(base: core.document.Document, mut top: core.document.Layer, parent: str, less: u64, more: u64) {
+    if less == more { return }
+    let at = parent.clone()
+    while at != "" {
+        let count = top.cover.count(at) + more - less
+        top.cover.put(at, count)
+        at = parent_of(base, top, at)
+    }
+}
+
+/// The object is in this parent now.
+pub fn attach(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
+    let height = below(base, top, id) + 1
+    count_child(base, mut top, parent, 0, height)
+    let held = top.cover.count(id)
+    count_held(base, mut top, parent, 0, held)
+}
+
+pub fn detach(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
+    let height = below(base, top, id) + 1
+    count_child(base, mut top, parent, height, 0)
+    let held = top.cover.count(id)
+    count_held(base, mut top, parent, held, 0)
+}
+
+/// The object is there now, and has no children.
+pub fn add(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
+    if top.cover.is_ready && core.holds.has(top.cover.held, id) { top.cover.put(id, 1) }
+    attach(base, mut top, id, parent)
+}
+
+/// The object goes away, and has no children.
+pub fn remove(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
+    detach(base, mut top, id, parent)
+    top.cover.put(id, 0)
+}
+
+/// Counts what is held, once for each group. Later changes in the group keep the counts right.
+pub fn prepare(base: core.document.Document, mut top: core.document.Layer) {
+    if top.cover.is_ready { return }
+    top.cover.is_ready = true
+    let found: Vec<str> = []
+    let ways: Vec<u64> = []
+    let held = top.cover.held.clone()
+    for id in held {
+        if !core.document.exists(base, top, id) { continue }
+        ways.push(found.len())
+        let at = id.clone()
+        while at != "" && !top.cover.inside.contains(at) {
+            top.cover.inside.insert(at.clone(), core.pack.Packed { bytes: [], size: 0 })
+            found.push(at.clone())
+            at = parent_of(base, top, at)
+        }
+    }
+    let end = found.len()
+    while ways.try_pop() is .Some(start) {
+        for index in start..end {
+            let id = found[index].clone()
+            let own: u64 = if core.holds.has(held, id) { 1 } else { 0 }
+            let count = top.cover.count(id) + own
+            top.cover.put(id, count)
+            let parent = parent_of(base, top, id)
+            if parent != "" {
+                let more = top.cover.count(parent) + count
+                top.cover.put(parent, more)
+            }
+        }
+        end = start
+    }
+}
+
+/// Whether somebody holds this object or one that it lies in.
+pub fn is_under(base: core.document.Document, top: core.document.Layer, id: str) -> bool {
+    let at = id.clone()
+    while at != "" {
+        if core.holds.has(top.cover.held, at) { return true }
+        at = parent_of(base, top, at)
+    }
+    false
+}
+
+/// Whether a hold covers this object, which is there. The caller has prepared the counts.
+pub fn is_covered(base: core.document.Document, top: core.document.Layer, id: str) -> bool {
+    if top.cover.is_empty() { return false }
+    top.cover.count(id) > 0 || is_under(base, top, id)
+}
+
+/// Counts the children of a whole copy, which comes from a snapshot. False means that it is no tree.
+pub fn build(mut document: core.document.Document) -> bool {
+    let inner: Vec<str> = []
+    document.objects.for_each(|id: str, packed: core.pack.Packed| { if packed.parent() != "" { inner.push(id.clone()) } })
+    let levels: Vec<Vec<str>> = []
+    for _ in 0..LEVELS { levels.push([]) }
+    for id in inner {
+        let level: u64 = 0
+        let at = id.clone()
+        while at != "" {
+            if level == LEVELS { return false }
+            level += 1
+            let .Some(packed) = document.objects.get_view(at) else { return false }
+            at = packed.parent()
+        }
+        levels[level - 1].push(id.clone())
+    }
+    while levels.try_pop() is .Some(ids) {
+        for id in ids {
+            let .Some(packed) = document.objects.get_view(id) else { return false }
+            let parent = packed.parent()
+            let height: u64 = match document.children.get_view(id) {
+                .Some(known) => height_in(known.bytes) + 1
+                .None => 1
+            }
+            let children: Vec<u8> = match document.children.remove(parent) {
+                .Some(known) => known.bytes.clone()
+                .None => []
+            }
+            change_count(mut children, 0, height)
+            document.children.insert(parent, core.pack.Packed { bytes: move children, size: 0 })
+        }
+    }
+    true
+}
+
+test "children are counted by their height, also above one byte" {
+    let children: Vec<u8> = []
+    for _ in 0..300 { change_count(mut children, 0, 1) }
+    change_count(mut children, 0, 3)
+    assert height_in(children) == 3
+    change_count(mut children, 3, 2)
+    assert height_in(children) == 2
+    change_count(mut children, 2, 0)
+    assert height_in(children) == 1
+    for _ in 0..299 { change_count(mut children, 1, 0) }
+    assert height_in(children) == 1
+    change_count(mut children, 1, 0)
+    assert children.len() == 0
+}

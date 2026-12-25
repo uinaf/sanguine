@@ -1,15 +1,19 @@
-/// Objects, the three changes to them, and their sizes: sections 5 and 6 of the specification.
+/// Objects, the changes to them, and their sizes: sections 5 and 6 of the specification.
 namespace core.document
 
-const OBJECT_BASE: u64 = 256
+const OBJECT_BASE: u64 = 512
 const FIELD_BASE: u64 = 256
 const SET_BASE: u64 = 256
+const POINT_BASE: u64 = 256
+const ORDER_BASE: u64 = 512
+const MOVE_BASE: u64 = 768
+const ANCESTOR_BASE: u64 = 256
 const ENTRY_BASE: u64 = 1024
 /// More than an object or a field takes in a part of a snapshot without its texts and its content.
-const PART_OBJECT: u64 = 24
+const PART_OBJECT: u64 = 96
 const PART_FIELD: u64 = 40
 /// The place of no writer.
-const NOBODY: u64 = 18446744073709551615
+pub const NOBODY: u64 = 18446744073709551615
 
 @derive(Copy)
 pub struct Refusal { pub reason: schema.v1.RefusalReason }
@@ -30,16 +34,27 @@ pub struct WrittenField { pub name: str, pub value: Value, pub writer: u64, pub 
 @derive(Copy)
 pub struct Mark { pub writer: u64, pub position: u64 }
 
-/// Each writer is once in the list, and can stay there without a field until the object is packed.
+/// An object without a parent is at the top.
+@derive(Eq)
+pub struct Place { pub parent: str, pub order: Vec<u8> }
+
+@derive(Copy, Eq)
+pub struct Point { pub x: i64, pub y: i64 }
+
+/// Each writer is once in the list, and can stay there without a property until the object is packed.
 /// Fields are in byte order of the name. `size` follows from the rest.
 pub struct Object {
     pub id: str
     pub type: str
     pub writers: Vec<core.writers.Writer>
     pub fields: Vec<WrittenField>
+    pub place: Place
+    pub place_by: Mark
+    pub point: Point
+    pub point_by: Mark
     /// Who wrote last, as a place in `writers`. An object that was just opened says 0.
     pub newest: u64
-    /// The last writer has no field, because the edit that brought it was refused. The next new writer
+    /// The last writer has no property, because the edit that brought it was refused. The next new writer
     /// takes its place, so refused edits never make the list longer than by one.
     pub has_spare: bool
     /// The position of the last undo that took a field away, or 0.
@@ -52,6 +67,8 @@ pub struct Document {
     pub objects: std.BTreeMap<str, core.pack.Packed>
     /// Ids that never come back.
     pub deleted: std.BTreeSet<str>
+    /// For each parent, how many children of each height it has. Only `core.tree` reads them.
+    pub children: std.BTreeMap<str, core.pack.Packed>
 }
 
 /// What a group, a preview or a load changes on top of the confirmed copy. Its objects stay open, so
@@ -62,6 +79,9 @@ pub struct Layer {
     /// Confirmed objects that a refused edit asked for, as they are below. Later edits of the group often
     /// ask again. An object is here or in `objects`.
     priv opened: std.BTreeMap<str, Object>
+    /// Each one takes the place of the one below. An empty one says that there are no children.
+    pub children: std.BTreeMap<str, core.pack.Packed>
+    pub cover: core.tree.Cover
 }
 
 /// What takes back one change.
@@ -70,6 +90,8 @@ pub enum Note {
     /// The value before, and who wrote it. Without a writer there was no field. At the end: whether the
     /// last writer in the list had no field before.
     Replaced(Value, Option<Mark>, bool)
+    /// The place and the point before, who wrote them, and whether the last writer had no property before.
+    Placed(Place, Mark, Point, Mark, bool)
     Deleted(Object)
 }
 
@@ -87,9 +109,9 @@ pub struct Draft {
 @cold
 priv fn refusal(reason: schema.v1.RefusalReason) -> Refusal { Refusal { reason } }
 
-pub fn Document.new() -> Document { Document { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new() } }
+pub fn Document.new() -> Document { Document { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), children: std.BTreeMap.new() } }
 
-pub fn Layer.new() -> Layer { Layer { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), opened: std.BTreeMap.new() } }
+pub fn Layer.new() -> Layer { Layer { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), opened: std.BTreeMap.new(), children: std.BTreeMap.new(), cover: core.tree.Cover.new([]) } }
 
 pub fn Draft.new(position: u64) -> Draft { Draft { notes: [], fresh: [], position, size: ENTRY_BASE } }
 
@@ -120,6 +142,14 @@ pub fn Value.to_schema(value: Value) -> schema.v1.Value {
     }
     schema.v1.Value { kind: move kind }
 }
+
+pub fn Place.from_schema(place: schema.v1.Place) -> Place { Place { parent: place.parent_id.clone(), order: place.order.clone() } }
+
+pub fn Place.to_schema(place: Place) -> schema.v1.Place { schema.v1.Place { parent_id: place.parent.clone(), order: place.order.clone() } }
+
+pub fn Point.from_schema(point: schema.v1.Point) -> Point { Point { x: point.x, y: point.y } }
+
+pub fn Point.to_schema(point: Point) -> schema.v1.Point { schema.v1.Point { x: point.x, y: point.y } }
 
 pub fn Value.size(value: Value) -> u64 {
     match value {
@@ -167,44 +197,55 @@ priv fn Object.place_of(mut object: Object, writer: core.writers.Writer) -> u64 
     place
 }
 
-pub fn Object.writer_at(object: Object, field: u64) -> view core.writers.Writer { object.writers[object.fields[field].writer] }
-
-/// Whether another author wrote this field after a position.
-priv fn Object.is_newer(object: Object, field: u64, author: core.writers.Writer, seen: u64) -> bool {
-    object.fields[field].position > seen && object.writer_at(field) != author
+/// The writer of a change, and whether the last writer in the list had no property before.
+priv fn Object.sign(mut object: Object, author: core.writers.Writer) -> (u64, bool) {
+    let used = if object.has_spare { object.writers.len() - 1 } else { object.writers.len() }
+    let by = object.place_of(author)
+    if by == used { object.has_spare = false }
+    (by, by == used)
 }
 
-/// Whether a write of this field would overwrite what its author has not seen: section 4, step 8. The
+pub fn Object.writer_at(object: Object, field: u64) -> view core.writers.Writer { object.writers[object.fields[field].writer] }
+
+/// Whether another author wrote this after a position.
+priv fn Object.is_newer(object: Object, by: Mark, author: core.writers.Writer, seen: u64) -> bool {
+    by.position > seen && object.writers[by.writer] != author
+}
+
+priv fn Object.mark_at(object: Object, field: u64) -> Mark { Mark { writer: object.fields[field].writer, position: object.fields[field].position } }
+
+pub fn Object.is_place_unseen(object: Object, author: core.writers.Writer, seen: u64) -> bool { object.is_newer(object.place_by, author, seen) }
+
+pub fn Object.is_point_unseen(object: Object, author: core.writers.Writer, seen: u64) -> bool { object.is_newer(object.point_by, author, seen) }
+
+/// Whether a write of this field would overwrite what its author has not seen: section 4, step 9. The
 /// object does not know which fields went away.
 pub fn Object.is_field_unseen(object: Object, name: str, author: core.writers.Writer, seen: u64) -> bool {
     let (found, at) = object.find(name)
-    if found { object.is_newer(at, author, seen) } else { object.gone > seen }
+    if found { object.is_newer(object.mark_at(at), author, seen) } else { object.gone > seen }
 }
 
-/// The same for a delete, which overwrites every field.
+/// The same for a delete, which overwrites everything.
 pub fn Object.is_unseen(object: Object, author: core.writers.Writer, seen: u64) -> bool {
-    if object.gone > seen { return true }
-    for at in 0..object.fields.len() { if object.is_newer(at, author, seen) { return true } }
+    if object.gone > seen || object.is_place_unseen(author, seen) || object.is_point_unseen(author, seen) { return true }
+    for at in 0..object.fields.len() { if object.is_newer(object.mark_at(at), author, seen) { return true } }
     false
 }
 
 /// What a write replaced. Nobody had written a field that is new. `is_new` says whether the last writer
-/// in the list had no field before.
+/// in the list had no property before.
 pub struct Replaced { pub value: Value, pub before: Option<Mark>, pub is_new: bool }
 
 /// Writes a field without a look at any limit.
 pub fn Object.write(mut object: Object, author: core.writers.Writer, position: u64, name: str, move value: Value) -> Replaced {
     let after = value.size()
     let (found, at) = object.find(name)
-    let used = if object.has_spare { object.writers.len() - 1 } else { object.writers.len() }
-    let by = object.place_of(author)
-    let is_new = by == used
-    if is_new { object.has_spare = false }
+    let (by, is_new) = object.sign(author)
     let old: Value = .Nothing
     let before: Option<Mark> = .None
     if found {
         old = std.mem.replace(mut object.fields[at].value, move value)
-        before = .Some(Mark { writer: object.fields[at].writer, position: object.fields[at].position })
+        before = .Some(object.mark_at(at))
         object.fields[at].writer = by
         object.fields[at].position = position
     } else {
@@ -238,7 +279,17 @@ pub fn Object.to_schema(object: Object, mut listing: core.writers.Listing) -> sc
         let writer = listing.place_in_object(field.writer, object.writers[field.writer])
         fields.push(schema.v1.StoredField { name: field.name.clone(), value: move value, writer })
     }
-    schema.v1.CanvasObject { id: object.id.clone(), type: object.type.clone(), fields: move fields }
+    let place_writer = listing.place_in_object(object.place_by.writer, object.writers[object.place_by.writer])
+    let point_writer = listing.place_in_object(object.point_by.writer, object.writers[object.point_by.writer])
+    schema.v1.CanvasObject {
+        id: object.id.clone()
+        type: object.type.clone()
+        fields: move fields
+        place: object.place.to_schema()
+        place_writer
+        point: object.point.to_schema()
+        point_writer
+    }
 }
 
 /// The caller has found the object by the stored id, and compares the lists at the end of the entry.
@@ -252,12 +303,15 @@ pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listi
         if listing.place_in_object(at, object.writers[at]) != stored.fields[index].writer { return false }
         if object.fields[index].value != value_from(stored.fields[index].value) { return false }
     }
-    true
+    if object.place != Place.from_schema(stored.place) || object.point != Point.from_schema(stored.point) { return false }
+    let (place, point) = (object.place_by.writer, object.point_by.writer)
+    if listing.place_in_object(place, object.writers[place]) != stored.place_writer { return false }
+    listing.place_in_object(point, object.writers[point]) == stored.point_writer
 }
 
 /// More than the object takes in a part of a snapshot, without its writers.
 pub fn Object.part_size(object: Object) -> u64 {
-    object.size - OBJECT_BASE - FIELD_BASE * object.fields.len() + PART_OBJECT + PART_FIELD * object.fields.len()
+    object.size - OBJECT_BASE - FIELD_BASE * object.fields.len() + PART_OBJECT + PART_FIELD * object.fields.len() + object.place.parent.len() + object.place.order.len()
 }
 
 /// The object with all positions, as a snapshot has it.
@@ -269,7 +323,20 @@ pub fn Object.to_part(object: Object, mut listing: core.writers.Listing) -> sche
         let writer = listing.place_in_object(field.writer, object.writers[field.writer])
         fields.push(schema.v1.SnapshotField { name: field.name.clone(), value: move value, writer, position: field.position })
     }
-    schema.v1.SnapshotObject { id: object.id.clone(), type: object.type.clone(), fields: move fields, gone_position: object.gone }
+    let place_writer = listing.place_in_object(object.place_by.writer, object.writers[object.place_by.writer])
+    let point_writer = listing.place_in_object(object.point_by.writer, object.writers[object.point_by.writer])
+    schema.v1.SnapshotObject {
+        id: object.id.clone()
+        type: object.type.clone()
+        fields: move fields
+        gone_position: object.gone
+        place: object.place.to_schema()
+        place_writer
+        place_position: object.place_by.position
+        point: object.point.to_schema()
+        point_writer
+        point_position: object.point_by.position
+    }
 }
 
 /// Adds a field behind all others, with its size. The caller has looked at the order.
@@ -281,10 +348,18 @@ pub fn Object.add(mut object: Object, writer: core.writers.Writer, position: u64
     object.fields.push(move field)
 }
 
-/// An object without fields.
+/// Puts an object somewhere, for a snapshot.
+pub fn Object.settle(mut object: Object, place: Place, place_by: core.writers.Writer, placed_at: u64, point: Point, point_by: core.writers.Writer, pointed_at: u64) {
+    object.place = Place { parent: place.parent.clone(), order: place.order.clone() }
+    object.place_by = Mark { writer: object.place_of(place_by), position: placed_at }
+    object.point = point
+    object.point_by = Mark { writer: object.place_of(point_by), position: pointed_at }
+}
+
+/// An object without fields, which is nowhere yet.
 pub fn Object.new(id: str, type: str, gone: u64) -> Object {
     let size = OBJECT_BASE + id.len() + type.len()
-    Object { id: id.clone(), type: type.clone(), writers: [], fields: [], newest: 0, has_spare: false, gone, size }
+    Object { id: id.clone(), type: type.clone(), writers: [], fields: [], place: Place { parent: "", order: [] }, place_by: Mark { writer: NOBODY, position: 0 }, point: Point { x: 0, y: 0 }, point_by: Mark { writer: NOBODY, position: 0 }, newest: 0, has_spare: false, gone, size }
 }
 
 /// Makes a layer confirmed.
@@ -301,6 +376,10 @@ pub fn Document.absorb(mut below: Document, move above: Layer, mut snapshot: cor
         if snapshot.wants_object(id) { snapshot.keep_object(id.clone(), move was) }
         snapshot.keep_deleted(id)
         let _ = below.deleted.insert(move id)
+    }
+    while above.children.pop_first() is .Some(entry) {
+        let (id, children) = move entry
+        if children.bytes.len() == 0 { let _ = below.children.remove(id) } else { below.children.insert(move id, move children) }
     }
 }
 
@@ -360,11 +439,28 @@ priv fn sort(mut fields: Vec<WrittenField>) {
     }
 }
 
+/// Whether the object is there, and where the person saw it. It gives the parent.
+priv fn check_object(base: Document, top: Layer, id: str, from: Option<str>) -> str fails { Refusal } {
+    if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
+    if !exists(base, top, id) { fail refusal(.ObjectMissing) }
+    let parent = core.tree.parent_of(base, top, id)
+    if from is .Some(seen) { if seen != parent { fail refusal(.Moved) } }
+    parent
+}
+
+priv fn check_parent(base: Document, top: Layer, id: str, parent: str, is_new: bool) fails { Refusal } {
+    if parent == "" { return }
+    if is_deleted(base, top, parent) { fail refusal(.ParentDeleted) }
+    if !exists(base, top, parent) { fail refusal(.ParentMissing) }
+    core.tree.check_parent(base, top, id, parent, is_new)?
+}
+
 /// A refusal of a change leaves the layer as it was before this change.
 pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
     let id = change.object_id.clone()
     if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
     if top.objects.contains(id) || base.objects.contains(id) { fail refusal(.ObjectExists) }
+    check_parent(base, top, id, change.place.parent_id, true)?
     let fields: Vec<WrittenField> = []
     for field in change.fields {
         let value = value_from(field.value)
@@ -381,8 +477,10 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
     }
     if !is_within(size) { fail refusal(.ObjectTooLarge) }
     d.size += size
-    let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, newest: 0, has_spare: false, gone: 0, size }
-    top.objects.insert(move id, move object)
+    let by = Mark { writer: 0, position: d.position }
+    let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, place: Place.from_schema(change.place), place_by: by, point: Point.from_schema(change.point), point_by: by, newest: 0, has_spare: false, gone: 0, size }
+    top.objects.insert(id.clone(), move object)
+    core.tree.add(base, mut top, id, change.place.parent_id)
     d.notes.push(.Created)
 }
 
@@ -404,11 +502,67 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
     place
 }
 
-pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str) fails { Refusal } {
+/// Where an object goes: only the point, only the order key, or both in another parent.
+pub enum Target {
+    Point(Point)
+    Order(Vec<u8>)
+    Parent(Place, Point)
+}
+
+/// Puts an object somewhere else. It gives the places of the writers that it replaced, that of the place
+/// first, and 0 for what it does not touch. What was there is in the last note.
+pub fn Draft.put(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, id: str, from: Option<str>, target: Target, mut writers: core.writers.Listing) -> (u32, u32) fails { Refusal } {
+    let parent = check_object(base, top, id, from)?
+    let next = parent.clone()
+    if target is .Parent(place, _) {
+        check_parent(base, top, id, place.parent, false)?
+        next = place.parent.clone()
+    }
+    if next != parent { core.tree.detach(base, mut top, id, parent) }
     let object = d.take(base, mut top, id)?
-    d.size += object.size
+    let (place_by, point_by) = (object.place_by, object.point_by)
+    let (point, was) = (object.point, Place { parent: object.place.parent.clone(), order: object.place.order.clone() })
+    let (writer, is_new) = object.sign(author)
+    let by = Mark { writer, position: d.position }
+    let old_place: u32 = if target is .Point(_) { 0 } else { writers.place_of(object.writers[place_by.writer]) }
+    let old_point: u32 = if target is .Order(_) { 0 } else { writers.place_of(object.writers[point_by.writer]) }
+    let size = match target {
+        .Point(new) => {
+            object.point = new
+            object.point_by = by
+            POINT_BASE
+        }
+        .Order(order) => {
+            object.place.order = order.clone()
+            object.place_by = by
+            ORDER_BASE
+        }
+        .Parent(place, new) => {
+            object.place = Place { parent: place.parent.clone(), order: place.order.clone() }
+            object.place_by = by
+            object.point = new
+            object.point_by = by
+            MOVE_BASE
+        }
+    }
+    d.size += size + id.len()
+    top.objects.insert(id.clone(), move object)
+    if next != parent { core.tree.attach(base, mut top, id, next) }
+    d.notes.push(.Placed(move was, place_by, point, point_by, is_new))
+    (old_place, old_point)
+}
+
+/// Gives the ancestors that the object had. The object is in the last note.
+pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str, from: Option<str>) -> Vec<schema.v1.Ancestor> fails { Refusal } {
+    let parent = check_object(base, top, id, from)?
+    if core.tree.has_children(base, top, id) { fail refusal(.HasChildren) }
+    let ancestors = core.tree.ancestors_of(base, top, id)
+    core.tree.remove(base, mut top, id, parent)
+    let object = d.take(base, mut top, id)?
+    d.size += object.size + ANCESTOR_BASE * ancestors.len()
     let _ = top.deleted.insert(id.clone())
     d.notes.push(.Deleted(move object))
+    ancestors
 }
 
 /// What takes back the last change. There is one.
@@ -440,15 +594,37 @@ priv fn Object.sweep(mut object: Object) {
     object.fields = move kept
 }
 
+/// Takes a change of the place or the point back, when everything after it is back already.
+priv fn take_place_back(base: Document, mut top: Layer, id: str, move note: Note) {
+    let .Placed(place, place_by, point, point_by, is_new) = move note else {
+        assert false
+        return
+    }
+    let now = core.tree.parent_of(base, top, id)
+    let next = place.parent.clone()
+    if now != next { core.tree.detach(base, mut top, id, now) }
+    if top.objects.remove(id) is .Some(known) {
+        let object = move known
+        object.place = move place
+        object.place_by = place_by
+        object.point = point
+        object.point_by = point_by
+        if is_new { object.has_spare = true }
+        top.objects.insert(id.clone(), move object)
+    } else { assert false }
+    if now != next { core.tree.attach(base, mut top, id, next) }
+}
+
 /// After a refusal: takes the changes of the edit back, the last one first. The objects that it opened
 /// stay open, because later edits of the group often ask for them again.
-pub fn Draft.take_back(mut d: Draft, mut top: Layer, changes: Vec<schema.v1.Change>) {
+pub fn Draft.take_back(mut d: Draft, base: Document, mut top: Layer, changes: Vec<schema.v1.Change>) {
     let at = d.notes.len()
     let thinner: std.BTreeSet<str> = std.BTreeSet.new()
     while d.notes.try_pop() is .Some(note) {
         at -= 1
         match changes[at].kind {
             .Create(create) => {
+                core.tree.remove(base, mut top, create.object_id, create.place.parent_id)
                 let gone = top.objects.remove(create.object_id)
                 assert gone is .Some(_)
             }
@@ -471,8 +647,13 @@ pub fn Draft.take_back(mut d: Draft, mut top: Layer, changes: Vec<schema.v1.Chan
                     continue
                 }
                 let _ = top.deleted.remove(delete.object_id)
+                let parent = object.place.parent.clone()
                 top.objects.insert(delete.object_id.clone(), move object)
+                core.tree.add(base, mut top, delete.object_id, parent)
             }
+            .Move(change) => take_place_back(base, mut top, change.object_id, move note)
+            .SetPoint(change) => take_place_back(base, mut top, change.object_id, move note)
+            .SetOrder(change) => take_place_back(base, mut top, change.object_id, move note)
             .Unknown => assert false
         }
     }
