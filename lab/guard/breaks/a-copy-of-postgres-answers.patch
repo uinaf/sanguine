@@ -7,7 +7,9 @@ Got: {"tag":"entries","head":2,"entries":[{"position":1,"entry":{"type":"Buffer"
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts
-@@ -1,5 +1,5 @@
+@@ -1,7 +1,7 @@
+ import { lateWrites } from "./budget.ts";
+ 
  const requirePrimary = `
 -  IF pg_is_in_recovery() THEN
 +  IF false THEN

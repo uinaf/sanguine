@@ -7,12 +7,12 @@ Got: "head": 3, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -196,7 +196,7 @@
- 
+@@ -283,7 +283,7 @@
+     inOneWrite((): Done | NotDone => {
        const canvas = canvasOf(owner.canvas);
  
--      done = owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
-+      done = canvas?.fence === owner.fence ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
-     } catch (error) {
-       if (database.isTransaction) {
-         database.exec("ROLLBACK");
+-      return owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
++      return canvas?.fence === owner.fence ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
+     });
+ 
+   const commit = (batch: Batch): Answer =>

@@ -5,14 +5,14 @@ Test: packages/journal/test/sqlite.test.ts > a new history id that a database ca
 Expected: assertion 1, refused
 Got: taken
 
---- a/packages/journal/src/names.ts
-+++ b/packages/journal/src/names.ts
-@@ -34,7 +34,7 @@ export function withNames(
-   newHistory: () => string,
-   open: (newHistory: () => string) => Journal,
- ): Journal {
--  const journal = open(() => requireName(newHistory()));
-+  const journal = open(newHistory);
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -440,7 +440,7 @@
+ ): Journal & Snapshots => {
+   requireLimits(database);
  
-   return {
-     claim: async (canvas) => journal.claim(requireName(canvas)),
+-  const file = openFile(database, () => requireName(newHistory()), platform);
++  const file = openFile(database, newHistory, platform);
+ 
+   return { ...checkNames(file), ...checkSnapshotNames(file) };
+ };

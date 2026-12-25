@@ -7,9 +7,9 @@ Got: lost
 
 --- a/packages/journal/src/names.ts
 +++ b/packages/journal/src/names.ts
-@@ -37,7 +37,7 @@ export function withNames(
-   const journal = open(() => requireName(newHistory()));
+@@ -39,7 +39,7 @@
  
+ export function checkNames(journal: Journal): Journal {
    return {
 -    claim: async (canvas) => journal.claim(requireName(canvas)),
 +    claim: async (canvas) => journal.claim(requireName(canvas).normalize()),

@@ -7,7 +7,7 @@ Got: ["a "," a","a\n","a/b","a/","../a","﻿a"]
 
 --- a/packages/journal/src/names.ts
 +++ b/packages/journal/src/names.ts
-@@ -7,7 +7,7 @@ const encoder = new TextEncoder();
+@@ -7,7 +7,7 @@
  export const isName = (name: string): boolean =>
    name.length <= nameBytes &&
    name.isWellFormed() &&
@@ -15,4 +15,4 @@ Got: ["a "," a","a\n","a/b","a/","../a","﻿a"]
 +  !/[\0\s/]/u.test(name) &&
    encoder.encode(name).length <= nameBytes;
  
- function requireName(name: string): string {
+ export function requireName(name: string): string {

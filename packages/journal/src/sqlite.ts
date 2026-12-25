@@ -30,8 +30,11 @@ import type {
   Owner,
   Place,
   Reading,
+  SnapshotPlace,
+  Snapshots,
 } from "./journal.ts";
-import { withNames } from "./names.ts";
+import { checkNames, checkSnapshotNames, requireName } from "./names.ts";
+import { openSnapshots, snapshotTables } from "./sqlite-snapshots.ts";
 
 const full = 2;
 const tooBig = 18;
@@ -53,7 +56,9 @@ const First = object({ position: nullable(number()) });
 
 const Stored = object({ position: number(), digest: instance(Uint8Array) });
 
-type NotDone = Exclude<Answer, { tag: "stored" | "conflict" | "known" }>;
+type NotStored = Extract<Answer, { tag: "failed" | "unknown" }>;
+
+type NotDone = NotStored | Extract<Answer, { tag: "fenced" }>;
 
 type Canvas = InferOutput<typeof Canvas>;
 
@@ -98,7 +103,7 @@ function requireDurable(database: DatabaseSync, platform: string): void {
   }
 }
 
-const version = 1;
+const version = 2;
 
 const tables = `
   CREATE TABLE journal (version INTEGER NOT NULL) STRICT;
@@ -132,6 +137,7 @@ const tables = `
     digest BLOB NOT NULL,
     PRIMARY KEY (canvas, log, made_at, random)
   ) STRICT, WITHOUT ROWID;
+  ${snapshotTables}
 `;
 
 function versionIn(database: DatabaseSync): number | "none" | undefined {
@@ -189,7 +195,11 @@ const owns = (canvas: Canvas | undefined, { history, fence }: Owner): boolean =>
 const hasTwice = (ids: ReadonlyArray<EditId>): boolean =>
   new Set(ids.map(({ madeAt, random }) => `${madeAt} ${random.join()}`)).size < ids.length;
 
-function openFile(database: DatabaseSync, newHistory: () => string, platform: string): Journal {
+function openFile(
+  database: DatabaseSync,
+  newHistory: () => string,
+  platform: string,
+): Journal & Snapshots {
   requireDurable(database, platform);
   requireTables(database);
 
@@ -241,15 +251,13 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
   const logOf = ({ canvas, log }: Pick<Place, "canvas" | "log">) =>
     parse(optional(Log), findLog.get(canvas, log));
 
-  function asOwner<Done>(owner: Owner, work: () => Done): Done | NotDone {
-    let done: Done | NotDone;
+  function inOneWrite<Done>(work: () => Done): Done | NotStored {
+    let done: Done;
 
     try {
       database.exec("BEGIN IMMEDIATE");
 
-      const canvas = canvasOf(owner.canvas);
-
-      done = owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
+      done = work();
     } catch (error) {
       if (database.isTransaction) {
         database.exec("ROLLBACK");
@@ -270,6 +278,13 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
 
     return done;
   }
+
+  const asOwner = <Done>(owner: Owner, work: () => Done): Done | NotDone =>
+    inOneWrite((): Done | NotDone => {
+      const canvas = canvasOf(owner.canvas);
+
+      return owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
+    });
 
   const commit = (batch: Batch): Answer =>
     asOwner(batch, (): Answer => {
@@ -306,7 +321,7 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
     });
 
   function inPlace<Done>(
-    { canvas: id, history, fence }: Place,
+    { canvas: id, history, fence }: SnapshotPlace,
     work: () => Done,
   ): Done | Elsewhere {
     database.exec("BEGIN");
@@ -336,7 +351,7 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
     }
   }
 
-  const startOf = (from: Place, head: number): number =>
+  const startOf = (from: Pick<Place, "canvas" | "log">, head: number): number =>
     parse(First, findFirst.get(from.canvas, from.log)).position ?? head + 1;
 
   const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
@@ -385,7 +400,15 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
       return { tag: "entries", head, entries };
     });
 
+  const rangeOf = (canvas: string) => {
+    const log = { canvas, log: "" };
+    const head = logOf(log)?.head ?? 0;
+
+    return { head, start: startOf(log, head) };
+  };
+
   return {
+    ...openSnapshots(database, { inOneWrite, asOwner, inPlace, rangeOf }),
     claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
     commit: async (batch) => commit(batch),
     read: async (from, after) => read(from, after),
@@ -414,8 +437,10 @@ export const openSqliteJournal = (
   database: DatabaseSync,
   newHistory: () => string,
   platform: string = process.platform,
-): Journal => {
+): Journal & Snapshots => {
   requireLimits(database);
 
-  return withNames(newHistory, (named) => openFile(database, named, platform));
+  const file = openFile(database, () => requireName(newHistory()), platform);
+
+  return { ...checkNames(file), ...checkSnapshotNames(file) };
 };

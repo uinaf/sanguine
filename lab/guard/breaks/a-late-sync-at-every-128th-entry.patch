@@ -12,9 +12,9 @@ Got: edit, move 100 objects, one by one: disk syncs 101
  import type { DatabaseSync } from "node:sqlite";
  
  import { maxBytes } from "@sanguine.build/proto/v1";
-@@ -320,7 +321,20 @@
- 
+@@ -410,7 +411,20 @@
    return {
+     ...openSnapshots(database, { inOneWrite, asOwner, inPlace, rangeOf }),
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
 -    commit: async (batch) => commit(batch),
 +    commit: async (batch) => {

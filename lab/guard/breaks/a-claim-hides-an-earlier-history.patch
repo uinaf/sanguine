@@ -7,10 +7,10 @@ Got: (nothing)
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -384,7 +384,11 @@
-     });
+@@ -409,7 +409,11 @@
  
    return {
+     ...openSnapshots(database, { inOneWrite, asOwner, inPlace, rangeOf }),
 -    claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
 +    claim: async (canvas): Promise<Claim> => {
 +      const { earlier, ...claimed } = parse(Claimed, claim.get(canvas, newHistory()));

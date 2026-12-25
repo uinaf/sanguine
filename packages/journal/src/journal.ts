@@ -1,7 +1,7 @@
 /**
  * The calls of section 1 of `docs/rules.md`. The rules say what each answer means.
  *
- * A canvas id, a log, a history id and a batch id are names. A name has at most 512 bytes, no half of
+ * A canvas id, a log, a history id, a batch id and the name of a snapshot are names. A name has at most 512 bytes, no half of
  * a surrogate pair and no U+0000. Every call throws an error on another one, before it asks the
  * database, and never answers `failed`. `withNames` does this for an adapter. Two names are the same
  * only when all their bytes are the same.
@@ -124,4 +124,85 @@ export type Answer =
 export type Reading =
   | { tag: "entries"; head: number; entries: Array<{ position: number; entry: Uint8Array }> }
   | { tag: "starts_at"; position: number }
+  | Elsewhere;
+
+/**
+ * The snapshots of a canvas: P2, P7 and P8 of `docs/rules.md`. Only SQLite has them yet.
+ *
+ * A snapshot has a name that nobody has used before, and parts with the numbers from 0 on. The journal
+ * never looks into a part. It keeps a digest of each one, so that it finds a damaged one.
+ *
+ * Every call can be sent again when its answer is lost. A repeated one says `done` and changes nothing.
+ * Every call that takes an `Owner` checks the history id and the fence first, in the same transaction.
+ * After `not_now` nothing has changed.
+ */
+export interface Snapshots {
+  /**
+   * `not_now` while another snapshot waits for its check, after two wrong ones in a row, and at a
+   * position that is above the head or not above the newest checked snapshot. It gives up every other
+   * snapshot that is still being written.
+   */
+  readonly beginSnapshot: (owner: Owner, name: string, position: number) => Promise<Done>;
+  /**
+   * `not_now` when this snapshot is not being written any more. It needs no fence, because nobody
+   * reads the part before the snapshot is published.
+   */
+  readonly writePart: (part: SnapshotPart & { bytes: Uint8Array }) => Promise<Done>;
+  /** `not_now` unless exactly `parts` parts are there. */
+  readonly publishSnapshot: (owner: Owner, name: string, parts: number) => Promise<Done>;
+  /** Also removes the wrong snapshots before a good one. `not_now` when it does not wait for a check. */
+  readonly storeVerdict: (owner: Owner, name: string, isGood: boolean) => Promise<Done>;
+  /**
+   * - `damaged`: the owner has seen that it is. `not_now` for the last checked snapshot from which a
+   *   canvas could still open when the log does not start at entry 1 any more, and for a wrong one.
+   * - `replaced`: `not_now` unless two newer ones are checked. The owner has just read both.
+   *
+   * From then on nobody finds it. Its parts go with `deleteLeftover`.
+   */
+  readonly removeSnapshot: (
+    owner: Owner,
+    name: string,
+    why: "damaged" | "replaced",
+  ) => Promise<Done>;
+  /** Deletes one part that nobody can read any more. Its owner does something else between two. */
+  readonly deleteLeftover: (canvas: string) => Promise<Deleted>;
+  /** All that were published, the newest first. The checks and the errors are those of `find`. */
+  readonly listSnapshots: (from: SnapshotPlace) => Promise<SnapshotList>;
+  /**
+   * `gone` means that the list does not have this snapshot any more: begin again with the newest one.
+   * `damaged` means that it is in the list, and this part is missing or is not what was written.
+   */
+  readonly readPart: (from: SnapshotPlace, name: string, number: number) => Promise<PartReading>;
+}
+
+export type SnapshotPart = { canvas: string; name: string; number: number };
+
+export type SnapshotPlace = Omit<Place, "log">;
+
+/** The answers that `commit` has too mean the same here. */
+export type Done =
+  | { tag: "done" }
+  | { tag: "not_now" }
+  | Extract<Answer, { tag: "fenced" | "failed" | "unknown" }>;
+
+export type Deleted =
+  | { tag: "deleted" | "nothing_left" }
+  | Extract<Answer, { tag: "failed" | "unknown" }>;
+
+export type Snapshot = {
+  name: string;
+  position: number;
+  state: "stored" | "checked" | "wrong";
+  parts: number;
+};
+
+/** `head` and `start` are those of the log of the canvas, from the same moment. */
+export type SnapshotList =
+  | { tag: "snapshots"; head: number; start: number; snapshots: ReadonlyArray<Snapshot> }
+  | Elsewhere;
+
+export type PartReading =
+  | { tag: "part"; bytes: Uint8Array }
+  | { tag: "damaged" }
+  | { tag: "gone" }
   | Elsewhere;
