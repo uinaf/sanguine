@@ -239,6 +239,7 @@ test("a check without a start says so", async () => {
   await canvas.snapshot("a");
   canvas.database.exec("DELETE FROM entry WHERE position < 100");
   expect((await canvas.check("a")).outcome).toMatchObject({ tag: "failed", why: "start" });
+  expect(canvas.asked, "nobody reads what is gone").toEqual([]);
 });
 
 test("an entry that the core does not take is no fault of the snapshot", async () => {
