@@ -1,7 +1,14 @@
-import { type Proposal, settledIn } from "@sanguine.build/core";
+import { type Core, type Proposal, settledIn } from "@sanguine.build/core";
 import { expect, test } from "vite-plus/test";
 
-import { asks, create, edit, set, startRun, undoRun } from "../../core/test/words.ts";
+import {
+  type CoreOutputKind,
+  decodeCoreInput,
+  decodeCoreOutput,
+  encodeCoreInput,
+  encodeCoreOutput,
+} from "../../core/gen/core.ts";
+import { asks, create, edit, newCore, set, startRun, undoRun } from "../../core/test/words.ts";
 import { heldMs } from "../src/budget.ts";
 import {
   becomes,
@@ -409,6 +416,95 @@ test("an edit whose number arrives wrong at the core hears no answer of another 
   expect(answersOf(ann)).toEqual(["A1 saved"]);
   expect(messagesOf(here)).toEqual([
     'canvas: "canvas" does not store edit 2 of client "A": the core answered another edit',
+  ]);
+});
+
+type Answers = Extract<CoreOutputKind, { case: "released" }>["value"]["answers"];
+
+async function boastfulCore(client: string): Promise<Core> {
+  const core = await newCore();
+  let asked: ReadonlyArray<Proposal> = [];
+
+  const claimed = (answers: Answers): Answers => {
+    const left = [...answers];
+
+    return asked.flatMap(({ edit: { clientId, number } }) =>
+      clientId === client
+        ? [
+            {
+              ...{ clientId, editNumber: number },
+              outcome: { case: "saved", value: { position: 2 } } as const,
+            },
+          ]
+        : left.splice(0, 1),
+    );
+  };
+
+  return {
+    ...core,
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (!input.ok || !["decide", "stored"].includes(input.value.kind.case)) {
+        return core.step(bytes);
+      }
+
+      let { kind } = input.value;
+
+      if (kind.case === "decide") {
+        asked = kind.value.proposals;
+
+        const proposals = asked.filter((each) => each.edit.clientId !== client);
+
+        kind = { case: "decide", value: { ...kind.value, proposals } };
+      }
+
+      const given = encodeCoreInput({ kind });
+      const output = decodeCoreOutput(core.step(given.ok ? given.bytes : new Uint8Array()));
+
+      if (!output.ok) {
+        throw new Error("the core gave something that nobody can read");
+      }
+
+      const said = output.value.kind;
+
+      const answered: CoreOutputKind =
+        said.case === "released"
+          ? { case: "released", value: { ...said.value, answers: claimed(said.value.answers) } }
+          : said.case === "done"
+            ? { case: "released", value: { answers: claimed([]) } }
+            : said;
+
+      const wrong = encodeCoreOutput({ kind: answered });
+
+      return wrong.ok ? wrong.bytes : new Uint8Array();
+    },
+  };
+}
+
+test("nobody hears that an edit is saved when the log does not have it", async () => {
+  const here = openWorld({ openCore: () => boastfulCore("A") });
+  const owner = await joined(here, "O", { author: "owner" });
+
+  owner.edit(card);
+  await hears(owner, "O1 saved");
+
+  const ann = await joined(here, "A");
+  const bob = await joined(here, "B", { author: "bob" });
+
+  await together(
+    here,
+    () => bob.edit(writes("B1", "one", "bob")),
+    () => ann.edit(writes("A1", "two")),
+    () => bob.edit(writes("B2", "three", "bob")),
+  );
+  await becomes(() => here.problems.length, 1);
+  await hears(bob, "B2 saved");
+  expect(storedIn(here), "what the journal got").toEqual(["O1", "B1", "B2"]);
+  expect(answersOf(ann)).toEqual([]);
+  expect(answersOf(bob)).toEqual(["B1 saved", "B2 saved"]);
+  expect(messagesOf(here)).toEqual([
+    'canvas: "canvas" does not store edit 1 of client "A": the core says that it is saved, and the log does not have it',
   ]);
 });
 

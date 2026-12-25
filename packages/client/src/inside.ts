@@ -62,7 +62,7 @@ type FromClosedTabs =
   | "isClosedTabUnreadable"
   | "mayUndo";
 
-type Shown = Pick<Client, "add" | "seen"> & {
+type Shown = Pick<Client, "add" | "seen" | "history"> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &
     Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
@@ -73,25 +73,30 @@ type InRun<C extends AnyCanvas> = {
   readonly end: (reason: "finished" | "stopped") => Promise<void>;
 };
 
-const insides = new WeakMap<object, ReturnType<typeof newEdits>>();
+type Inside = { readonly edits: ReturnType<typeof newEdits>; readonly history: () => string };
+
+const insides = new WeakMap<object, Inside>();
 
 /** Resolves when the start is saved. Rejects when it was not, and then no run began. */
 export async function startRun<C extends AnyCanvas>(
   canvas: LiveCanvas<C>,
   { name }: { readonly name: string },
 ): Promise<InRun<C>> {
-  const edits = insides.get(canvas);
+  const inside = insides.get(canvas);
 
-  if (edits === undefined) {
+  if (inside === undefined) {
     throw new Error("a run needs the canvas that openOn gave");
   }
 
+  const { edits, history } = inside;
+  const before = history();
   const run = await edits.request({ kind: "start", name, plannedObjects: 0 });
+  const runOf = before === "" ? history() : before;
 
   return {
-    canvas: { ...canvas, edit: edits.editIn(run) },
+    canvas: { ...canvas, edit: edits.editIn({ run, runOf }) },
     end: async (reason) => {
-      await edits.request({ kind: "end", target: run, reason, run });
+      await edits.request({ kind: "end", target: run, reason, run }, runOf);
     },
   };
 }
@@ -233,7 +238,7 @@ export async function openOn<C extends AnyCanvas>(
     },
   };
 
-  insides.set(live, edits);
+  insides.set(live, { edits, history: client.history });
 
   return live;
 }
