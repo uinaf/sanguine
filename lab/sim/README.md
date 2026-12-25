@@ -32,12 +32,13 @@ A story has one canvas or two, and all its pages share the servers. Each canvas 
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
-| File                         | Compares                                                                                  |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| [`books.ts`](src/books.ts)   | the log with what the people asked for                                                    |
-| [`owners.ts`](src/owners.ts) | what a server stores and says with its claim, the log and the answers of the journal      |
-| [`talks.ts`](src/talks.ts)   | what a client says with its device and with what it was told                              |
-| [`people.ts`](src/people.ts) | the device, the list and the picture of a page with the log and the choices of the person |
+| File                           | Compares                                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| [`books.ts`](src/books.ts)     | the log with what the people asked for                                                    |
+| [`owners.ts`](src/owners.ts)   | what a server stores and says with its claim, the log and the answers of the journal      |
+| [`talks.ts`](src/talks.ts)     | what a client says with its device and with what it was told                              |
+| [`devices.ts`](src/devices.ts) | each record of a device with what the person asked for and settled                        |
+| [`people.ts`](src/people.ts)   | the list and the picture of a page with its device, the log and the choices of the person |
 
 [`test/judge.test.ts`](test/judge.test.ts) plays each finding once, without the product.
 

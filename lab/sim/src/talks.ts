@@ -11,6 +11,7 @@ import {
 import { type Books, hex } from "./books.ts";
 import { say } from "./canvas.ts";
 import { chainOf } from "./errors.ts";
+import type { Devices } from "./devices.ts";
 import type { Caller, Mail } from "./network.ts";
 import type { People } from "./people.ts";
 import type { Stage } from "./stage.ts";
@@ -38,7 +39,7 @@ export type Talks = {
 };
 
 /** Compares what the clients say with what their device has and with what they were told. */
-export function watchTalks(stage: Stage, { who }: Books, people: People): Talks {
+export function watchTalks(stage: Stage, { who }: Books, devices: Devices, people: People): Talks {
   const { fail, object } = stage;
   const speakers = new Map<string, Speaker>();
 
@@ -104,7 +105,7 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
   function sendsEdit({ tab, client }: From, sent: Asked): void {
     const { number, digest, changes, clientId } = sent;
     const { own, closed } = people.recordsOf(tab);
-    const edit = people.own(tab, sent);
+    const edit = devices.own(tab, sent);
 
     const state = (client === 1 ? [own] : closed)
       .find((record) => record?.clientId === clientId)
