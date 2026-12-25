@@ -162,6 +162,30 @@ test.runIf(browserName() === "chromium")(
 );
 
 test(
+  "a note does not count beside a record that an older page wrote",
+  async () => {
+    const { page } = await openLab();
+
+    await clicks(page, "older");
+    expect(await read(page, "problem")).toBe("");
+    expect(await read(page, "status")).toBe("kept 1 sent, then kept 2 open");
+  },
+  limitMs,
+);
+
+test(
+  "writes of one record that overlap leave the last one, with its own steps",
+  async () => {
+    const { page } = await openLab();
+
+    await clicks(page, "overlap");
+    expect(await read(page, "problem")).toBe("");
+    expect(await read(page, "status")).toBe("kept 1 sent");
+  },
+  limitMs,
+);
+
+test(
   "a second part of the page cannot open the same canvas, and hears why",
   async () => {
     const { page } = await openLab();
@@ -232,7 +256,7 @@ const damage = (person: string | undefined): Promise<void> =>
           return;
         }
 
-        if (cursor.value.edits.length > 0) {
+        if (cursor.value.edits?.length > 0) {
           const { person: _, edits, ...rest } = cursor.value;
           const [first] = edits;
 

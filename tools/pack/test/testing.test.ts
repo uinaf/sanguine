@@ -7,13 +7,13 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
 import { root } from "../../built.ts";
-import { toolFolder, tools } from "../../toolchain.ts";
+import { installedTool, tools } from "../../toolchain.ts";
 import { packAll } from "../src/pack.ts";
 import { openRegistry, type Registry } from "../src/registry.ts";
 import { cleanEnvironment, type Ended, run } from "../src/run.ts";
 
-const node = join(toolFolder(root, tools.oldNode), "bin/node");
-const npm = join(toolFolder(root, tools.oldNode), "lib/node_modules/npm/bin/npm-cli.js");
+const node = join(installedTool(root, tools.oldNode), "bin/node");
+const npm = join(installedTool(root, tools.oldNode), "lib/node_modules/npm/bin/npm-cli.js");
 const vitest = "node_modules/vitest/vitest.mjs";
 const outside = join(import.meta.dirname, "outside");
 

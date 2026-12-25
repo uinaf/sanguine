@@ -207,10 +207,10 @@ const hasNoOpenEdit = (): Promise<boolean> =>
       const reading = store.transaction("tabs").objectStore("tabs").getAll();
 
       reading.addEventListener("success", () => {
-        const records: ReadonlyArray<{ edits: ReadonlyArray<object> }> = reading.result;
+        const records: ReadonlyArray<{ edits?: ReadonlyArray<object> }> = reading.result;
 
         store.close();
-        resolve(records.length > 0 && records.every(({ edits }) => edits.length === 0));
+        resolve(records.length > 0 && records.every(({ edits }) => edits?.length === 0));
       });
     });
   });

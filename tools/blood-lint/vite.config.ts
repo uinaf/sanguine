@@ -1,6 +1,6 @@
 import { defineConfig } from "vite-plus";
 
-const setup = ["sanguine-workspace#setup"];
+const setup = ["sanguine-workspace#setup-all"];
 
 export default defineConfig({
   run: {

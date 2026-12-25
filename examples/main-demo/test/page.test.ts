@@ -1,13 +1,14 @@
 import { startApp } from "@sanguine.build/testing";
-import { chromium } from "playwright";
 import { expect, onTestFinished, test } from "vite-plus/test";
+
+import { launchBrowser } from "../../../tools/launch.ts";
 
 test.each(["server.ts", "effect/server.ts"])("the page of %s logs no error", async (program) => {
   const app = await startApp(new URL(`../${program}`, import.meta.url));
 
   onTestFinished(() => app[Symbol.asyncDispose]());
 
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   onTestFinished(() => browser.close());
 
