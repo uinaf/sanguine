@@ -1577,6 +1577,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       await wait();
       await journal.renew(owner);
       await wait();
+      expect(await journal.renew(owner), "it ran out again, and nobody took it").toBe("held");
       expect(await ask("b", "b 2"), "it ran out").toBe("claimed, a higher fence");
       expect(await journal.extend([owner])).toEqual(["lost"]);
       expect(await journal.commit({ ...batch, batchId: newDecision() })).toMatchObject({

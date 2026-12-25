@@ -27,7 +27,6 @@ export const promises: Array<Promised> = [
   {
     id: "no-edit-twice",
     promise: "No edit happens twice",
-    alsoIn: ["lab/page/device.ts"],
     planned: [
       {
         name: "a-reconnect-forgets-numbers",
@@ -40,7 +39,7 @@ export const promises: Array<Promised> = [
   {
     id: "every-edit-ends",
     promise: "Every edit ends as saved or refused, or as unknown after a restore, and that is true",
-    alsoIn: ["lab/budget.ts", "lab/page/device.ts", "lab/page/page.ts", "lab/page/pause.ts"],
+    alsoIn: ["lab/budget.ts", "lab/page/page.ts", "lab/page/pause.ts"],
     planned: [
       {
         name: "unknown-is-refused-after-a-restore",

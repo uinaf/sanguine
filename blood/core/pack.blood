@@ -186,5 +186,5 @@ pub fn Packed.open(packed: Packed, id: str) -> core.document.Object {
         fields.push(core.document.WrittenField { name: move name, value: move value, writer })
     }
     assert at == length
-    core.document.Object { id: id.clone(), type: move type, writers: move writers, fields: move fields, size: packed.size }
+    core.document.Object { id: id.clone(), type: move type, writers: move writers, fields: move fields, newest: 0, has_spare: false, size: packed.size }
 }

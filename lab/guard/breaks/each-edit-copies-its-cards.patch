@@ -1,0 +1,18 @@
+Break: Each edit of a group copies the cards that the edits before it changed
+Promise: work-is-counted
+Rule: #248
+Script: lab/bench/main.ts check crowded
+Expected: crowded, change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers: allocations in the server's core 505
+Got: crowded, change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers: allocations in the server's core 61315
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -190,7 +190,7 @@ pub fn Document.absorb(mut below: Document, move above: Layer) {
+ /// Takes an object out of the layer, or opens it from below. The caller puts it back, also for a refusal.
+ priv fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Object fails { Refusal } {
+     if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
+-    if top.objects.remove(id) is .Some(object) { return move object }
++    if top.objects.get_cloned(id) is .Some(object) { return move object }
+     let object = match top.opened.remove(id) {
+         .Some(known) => move known
+         .None => {
