@@ -58,7 +58,7 @@ export async function freePort(): Promise<number> {
 export const deadlineMs = 10_000;
 
 /** A server in this process, on a free port and a new file. */
-export async function open(options: Partial<Options> = {}) {
+export async function open(options: Partial<Options> & { readonly file?: string } = {}) {
   const port = options.port ?? (await freePort());
   const file = options.file ?? join(newFolder(), "canvas.db");
   const problems: Array<string> = [];
@@ -239,9 +239,13 @@ export const isSaved = (tab: Page): boolean =>
   tab.picture().list.every(({ state }) => state === "saved");
 
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
-export function newAgentTabs() {
+export async function newAgentTabs() {
   const parts = new AsyncDisposableStack();
-  const { journal, clients } = parts.use(openStorage(join(newFolder(), "canvas.db")));
+
+  const { journal, clients } = parts.use(
+    await openStorage({ file: join(newFolder(), "canvas.db") }, () => {}),
+  );
+
   let isSilent = false;
 
   onTestFinished(() => parts.disposeAsync());

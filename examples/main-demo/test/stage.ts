@@ -1,11 +1,11 @@
-import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { startApp } from "@sanguine.build/testing";
 import { chromium, type Page, type WebSocketRoute } from "playwright";
 import { onTestFinished } from "vite-plus/test";
 
-import type { Weeks } from "./file.ts";
+import type { Log, Weeks } from "./log.ts";
+import type { Place } from "./places.ts";
 
 const deadlineMs = 15_000;
 
@@ -29,7 +29,7 @@ export type Tab = {
 };
 
 export type Stage = {
-  readonly file: string;
+  readonly log: () => Promise<Log>;
   /** What the server has printed since its last start. */
   readonly printed: () => string;
   readonly ann: Tab;
@@ -119,9 +119,10 @@ async function tabOf(page: Page): Promise<Tab> {
   };
 }
 
-/** The demo in two real tabs of one browser, with a real server and a real file. */
-export async function setStage(): Promise<Stage> {
-  const app = await startApp(new URL("../server.ts", import.meta.url));
+/** The demo in two real tabs of one browser, with a real server and a real database. */
+export async function setStage(openPlace: () => Promise<Place>): Promise<Stage> {
+  const { program, settings, readLog } = await openPlace();
+  const app = await startApp(new URL(`../${program}`, import.meta.url), { env: settings });
 
   onTestFinished(() => app[Symbol.asyncDispose]());
 
@@ -142,7 +143,7 @@ export async function setStage(): Promise<Stage> {
   };
 
   return {
-    file: join(app.folder, ".sanguine/canvas.db"),
+    log: () => readLog(app.folder),
     printed: app.output,
     ann: await open(),
     other: await open(),
