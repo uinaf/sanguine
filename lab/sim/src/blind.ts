@@ -359,7 +359,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["a-search-looks-only-at-the-bytes", "a-search-looks-only-at-the-position"],
       ...["a-search-finds-edits-of-other-canvases", "a-search-forgets-a-restore"],
-      ...["a-search-sees-two-moments", "a-search-in-an-unclaimed-canvas-says-no", "the-index-comes-after-the-transaction"],
+      ...[
+        "a-search-sees-two-moments",
+        "a-search-in-an-unclaimed-canvas-says-no",
+        "the-index-comes-after-the-transaction",
+      ],
       ...["an-edit-goes-in-without-its-bytes", "an-edit-is-stored-a-second-time"],
       "a-conflict-leaves-its-edits",
     ],
