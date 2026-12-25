@@ -12,6 +12,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "n
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
+import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { bigint, function_ as callable, parse } from "valibot";
@@ -144,7 +145,7 @@ test("a build gives the same file in another folder and after another history", 
   expect(isSame ? "the same file" : "another file").toBe("the same file");
 }, 120_000);
 
-async function buildWith(script: string): Promise<ChildProcessByStdio<null, Readable, null>> {
+async function buildWith(script: string): Promise<ChildProcessByStdio<null, Readable, Readable>> {
   await cp(join(pinned, ".."), join(root, "tools"), { recursive: true });
 
   const folder = toolFolder(root, tools.blood);
@@ -157,7 +158,7 @@ async function buildWith(script: string): Promise<ChildProcessByStdio<null, Read
   );
 
   return spawn(process.execPath, [join(root, "tools/pinned.ts"), "blood", "build", "swap.run"], {
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
   });
 }
 
@@ -187,7 +188,7 @@ test.each([
   20_000,
 );
 
-async function gatherWith(chmod: string): Promise<ChildProcess> {
+async function gatherWith(chmod: string): Promise<ChildProcessByStdio<null, null, Readable>> {
   await once(await buildWith("exit 0"), "exit");
 
   const programs = join(root, "programs");
@@ -203,7 +204,7 @@ async function gatherWith(chmod: string): Promise<ChildProcess> {
 
   return spawn(process.execPath, [join(root, "tools/build.ts"), "parser"], {
     env: { ...process.env, PATH: `${programs}:${process.env["PATH"]}` },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
     detached: true,
   });
 }
@@ -233,15 +234,24 @@ const deaths = [
   ["KILL", [2, null]],
 ] as const;
 
-test.each(deaths)(
-  "a build whose helper dies first by SIG%s ends by it: %j",
-  async (signal, end) => {
-    expect(await once(await gatherWith(`kill -${signal} $$`), "exit")).toEqual(end);
-  },
-);
+async function endOf(child: ChildProcess & { stderr: Readable }) {
+  const [said, end] = await Promise.all([text(child.stderr), once(child, "close")]);
 
-test.each(deaths)("a build whose Blood dies first by SIG%s ends by it: %j", async (signal, end) => {
-  expect(await once(await buildWith(`kill -${signal} $$`), "exit")).toEqual(end);
+  return { end, said };
+}
+
+test.each(deaths)("a build whose helper dies first by SIG%s says so: %j", async (signal, end) => {
+  const { said, ...ended } = await endOf(await gatherWith(`kill -${signal} $$`));
+
+  expect(ended).toEqual({ end });
+  expect(said).toContain("Command failed: chmod");
+});
+
+test.each(deaths)("a build whose Blood dies first by SIG%s says so: %j", async (signal, end) => {
+  const { said, ...ended } = await endOf(await buildWith(`kill -${signal} $$`));
+
+  expect(ended).toEqual({ end });
+  expect(said).toContain(`/blood was ended by SIG${signal}\n`);
 });
 
 test.each([

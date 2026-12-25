@@ -76,22 +76,31 @@ export async function runProgram(
     if (stoppedBy === undefined) {
       child = spawn(file, args, { stdio: "inherit", cwd, env: { ...env, ...place?.env } });
       await once(child, "exit");
-      stoppedBy ??= signals.find((signal) => signal === child?.signalCode);
+
+      const endedBy = signals.find((signal) => signal === child?.signalCode);
+
+      if (stoppedBy === undefined && endedBy !== undefined) {
+        console.error(`${file} was ended by ${endedBy}`);
+        stoppedBy = endedBy;
+      }
     }
 
     if (cwd !== undefined && stoppedBy === undefined && child?.exitCode === exit.ok) {
       await work?.finish(cwd);
     }
   } catch (error) {
-    const endedBy =
-      Error.isError(error) && "signal" in error && "killed" in error && error.killed === false
-        ? error.signal
-        : undefined;
-
-    stoppedBy ??= signals.find((signal) => signal === endedBy);
-
     if (stoppedBy === undefined) {
-      throw error;
+      const endedBy =
+        Error.isError(error) && "signal" in error && "killed" in error && error.killed === false
+          ? signals.find((signal) => signal === error.signal)
+          : undefined;
+
+      if (endedBy === undefined) {
+        throw error;
+      }
+
+      console.error(`a program was ended by ${endedBy}:`, error);
+      stoppedBy = endedBy;
     }
   } finally {
     if (place !== undefined) {
