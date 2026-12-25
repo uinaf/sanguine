@@ -28,7 +28,7 @@ Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
 ## The parts of the judge
 
-A story has one canvas or two, and all its pages share the servers. Each canvas has a judge of its own, and both use the same names for their cards, so that a mix shows. A problem that a server reports names no canvas, so the judge of the first canvas takes them all. Any report that no fault explains is a failure of the story. Two pages can belong to one author with two devices, also on two canvases. A message of the judge names the page, not the author.
+A story has one canvas or two, and all its pages share the servers. Each canvas has a judge of its own, and both use the same names for their cards, so that a mix shows. A server reports a problem as an error alone, which can name its canvas only in its text. So the judge of the first canvas takes them all. Any report that no fault explains is a failure of the story. Two pages can belong to one author with two devices, also on two canvases. A message of the judge names the page, not the author.
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
