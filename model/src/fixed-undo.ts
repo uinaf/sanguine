@@ -447,7 +447,7 @@ const fullOfBytes: ReadonlyArray<Op> = (() => {
 
   const sets = all.flatMap((id) => names.map((name) => set(id, name, nothing)));
   const before = [...inEdits(tale, ann, creates, 3), ...inEdits(tale, bot(1), sets, 12)];
-  const above = set("more", "", nothing);
+  const above = set("more", "x", nothing);
 
   return [
     ...runsOf(bot(1)),
