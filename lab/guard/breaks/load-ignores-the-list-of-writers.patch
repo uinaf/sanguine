@@ -1,0 +1,18 @@
+Break: `load` does not compare the list of writers
+Promise: bad-log-is-refused
+Rule: E13, SPEC 6
+Test: packages/core/test/writers.test.ts > an entry with another replaced writer does not fit, and nothing of it stays
+Expected: todo load-ignores-the-list-of-writers
+Got: todo
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -50,7 +50,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
+             BadEntry {} => fail BadEntry {}
+         }
+     }
+-    fits(!d.is_too_large() && writers.is_equal(entry.writers))?
++    fits(!d.is_too_large())?
+     top.document.absorb(move d.layer)
+     top.head += 1
+     let digest = core.state.digest_from(edit.digest)

@@ -1,0 +1,18 @@
+Break: An entry names the new writer as the replaced one
+Promise: same-canvas
+Rule: E13, SPEC 6
+Test: packages/core/test/writers.test.ts > who wrote what, as in the specification
+Expected: todo the-new-writer-is-stored-as-the-replaced-one
+Got: todo
+
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -22,7 +22,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+             let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
+             let old = replaced.value.to_schema()
+             let replaced_writer = match replaced.writer {
+-                .Some(writer) => writers.place_of(writer)
++                .Some(_) => writers.place_of(author)
+                 .None => 0
+             }
+             .FieldSet(schema.v1.FieldSet {

@@ -5,12 +5,11 @@ Script: model/src/guard.ts deleted-stays-deleted 3370
 Expected: output.answers[0].outcome.value.reason 4
 Got: output.answers[0].outcome.value.reason 6
 
-diff --git a/blood/core/document.blood b/blood/core/document.blood
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -215,7 +215,7 @@ priv fn within(size: u64) fails { Refusal } {
+@@ -225,7 +225,7 @@ priv fn within(size: u64) fails { Refusal } {
  /// A refusal leaves the draft half done. The caller throws it away.
- pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: str, change: schema.v1.Create) fails { Refusal } {
+ pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
      let id = change.object_id.clone()
 -    if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
 +    if d.layer.deleted.contains(id) || top.deleted.contains(id) { fail refusal(.ObjectDeleted) }

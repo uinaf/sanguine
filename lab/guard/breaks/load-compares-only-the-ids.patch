@@ -1,0 +1,18 @@
+Break: `load` compares only the ids of the writers
+Promise: bad-log-is-refused
+Rule: E13, SPEC 6
+Test: packages/core/test/writers.test.ts > an entry with another run does not fit, and nothing of it stays
+Expected: todo load-compares-only-the-ids
+Got: todo
+
+--- a/blood/core/writers.blood
++++ b/blood/core/writers.blood
+@@ -70,7 +70,7 @@ pub fn Listing.to_schema(listing: Listing) -> Vec<schema.v1.Author> {
+ pub fn Listing.is_equal(listing: Listing, authors: Vec<schema.v1.Author>) -> bool {
+     if listing.writers.len() != authors.len() { return false }
+     for at in 0..authors.len() {
+-        if listing.writers[at] != Writer.from_schema(authors[at]) { return false }
++        if listing.writers[at].id != authors[at].id { return false }
+     }
+     true
+ }

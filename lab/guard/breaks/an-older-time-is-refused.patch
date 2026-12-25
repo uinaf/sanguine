@@ -1,0 +1,21 @@
+Break: A log does not load when its time goes back
+Promise: bad-log-is-refused
+Rule: SPEC 6
+Test: packages/core/test/writers.test.ts > every entry of a group has its time, and no answer depends on it
+Expected: todo an-older-time-is-refused
+Got: todo
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -91,7 +91,11 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
+     c.no_group()?
+     if asked.after != c.confirmed.head { fail Failed { fault: .WrongPosition } }
+     let layer = core.state.Layer.new(c.confirmed.head)
++    let latest: u64 = 0
+     for entry in asked.entries {
++        let at = try { schema.v1.Entry.decode(entry)?.saved_at } catch { schema.wire.ReadRefused { .. } => 0 }
++        if at < latest { fail Failed { fault: .BadEntry } }
++        latest = at
+         try { core.load.apply(c.confirmed, mut layer, entry)? } catch {
+             core.load.BadEntry {} => fail Failed { fault: .BadEntry }
+         }

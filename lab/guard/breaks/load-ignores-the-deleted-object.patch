@@ -7,12 +7,12 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -26,7 +26,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+@@ -24,7 +24,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
          }
          .Deleted(delete) => {
              let object = d.delete(base.document, top.document, delete.object.id)?
--            fits(object.is_equal(delete.object))?
-+            let _ = object.is_equal(delete.object)
+-            fits(object.is_equal(delete.object, mut writers))?
++            let _ = object.is_equal(delete.object, mut writers)
          }
          .Unknown => fail BadEntry {}
      }

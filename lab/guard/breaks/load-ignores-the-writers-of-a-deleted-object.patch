@@ -1,0 +1,17 @@
+Break: `load` does not compare the writers in a deleted object
+Promise: bad-log-is-refused
+Rule: E13, SPEC 6
+Test: packages/core/test/copies.test.ts > an entry with a deleted object with another writer does not fit, and nothing before it stays
+Expected: todo load-ignores-the-writers-of-a-deleted-object
+Got: todo
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -158,7 +158,6 @@ pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listi
+     let places = object.places(mut listing)
+     for index in 0..object.fields.len() {
+         if object.fields[index].name != stored.fields[index].name { return false }
+-        if places[index] != stored.fields[index].writer { return false }
+         if object.fields[index].value != value_from(stored.fields[index].value) { return false }
+     }
+     true

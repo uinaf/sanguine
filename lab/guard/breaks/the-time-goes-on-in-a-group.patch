@@ -1,0 +1,18 @@
+Break: The core gives each entry of a group a later time
+Promise: same-canvas
+Rule: SPEC 3
+Test: packages/core/test/writers.test.ts > every entry of a group has its time, and no answer depends on it
+Expected: todo the-time-goes-on-in-a-group
+Got: todo
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -112,7 +112,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
+         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+         answers.push(answer_to(proposal, decided.outcome))
+         let core.decide.Decided { saved, .. } = move decided
+-        if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at, mut c.space)) }
++        if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at - entries.len(), mut c.space)) }
+     }
+     c.listed.add(c.layer.document)
+     c.listed.keep_limit()

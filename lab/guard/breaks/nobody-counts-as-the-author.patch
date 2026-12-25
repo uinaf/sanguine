@@ -1,0 +1,18 @@
+Break: A field that nobody wrote gets the author as its replaced writer
+Promise: same-canvas
+Rule: E13, SPEC 6
+Test: packages/core/test/writers.test.ts > a field that nobody wrote has no writer, and one that is set to nothing has one
+Expected: todo nobody-counts-as-the-author
+Got: todo
+
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -23,7 +23,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+             let old = replaced.value.to_schema()
+             let replaced_writer = match replaced.writer {
+                 .Some(writer) => writers.place_of(writer)
+-                .None => 0
++                .None => 1
+             }
+             .FieldSet(schema.v1.FieldSet {
+                 object_id: set.object_id.clone()
