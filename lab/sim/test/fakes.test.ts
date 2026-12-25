@@ -7,7 +7,7 @@ import { memoryWires, socketWires, type Wires } from "../src/wire.ts";
 const bytes = (...content: Array<number>): Uint8Array => new Uint8Array(content);
 
 const batch = (id: string, expectedHead: number, more: Partial<Batch> = {}): Batch => ({
-  ...{ canvas: "canvas", history: "history", fence: 1, expectedHead, batchId: id },
+  ...{ canvas: "canvas", log: "", history: "history", fence: 1, expectedHead, batchId: id },
   entries: [bytes(expectedHead + 1)],
   ...more,
 });
@@ -51,16 +51,23 @@ describe.each([
     }
 
     expect(opened.read("canvas", 1)).toEqual([bytes(2), bytes(3)]);
-    expect(await journal.read("canvas", "history", 1)).toEqual({
+
+    const from = { canvas: "canvas", log: "", history: "history" };
+
+    expect(await journal.read(from, 1)).toEqual({
       tag: "entries",
+      head: 3,
       entries: [
         { position: 2, entry: bytes(2) },
         { position: 3, entry: bytes(3) },
       ],
     });
-    expect(await journal.read("canvas", "other", 0)).toEqual({
-      tag: "restored",
-      history: "history",
+    expect(await journal.read({ ...from, fence: 1 }, 3)).toEqual({
+      ...{ tag: "entries", head: 3, entries: [] },
+    });
+    expect(await journal.read({ ...from, fence: 2 }, 0)).toEqual({ tag: "other_fence", fence: 1 });
+    expect(await journal.read({ ...from, history: "other", fence: 2 }, 0)).toEqual({
+      ...{ tag: "restored", history: "history" },
     });
   });
 
@@ -107,7 +114,9 @@ test("the fake journal refuses a canvas that nobody told it about", async () => 
   const { journal } = openMemory(["canvas"]).open();
 
   await expect(journal.claim("another")).rejects.toThrow('the case has no canvas "another"');
-  await expect(journal.read("canvas", "history", 0)).rejects.toThrow("nobody has claimed");
+  await expect(journal.read({ canvas: "canvas", log: "", history: "history" }, 0)).rejects.toThrow(
+    "nobody has claimed",
+  );
 });
 
 const openWires: ReadonlyArray<[string, () => Promise<Wires>]> = [

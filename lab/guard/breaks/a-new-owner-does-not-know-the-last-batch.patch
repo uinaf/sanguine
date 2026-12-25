@@ -5,15 +5,18 @@ Test: packages/journal/test/sqlite.test.ts > a new owner that sends the last bat
 Expected: assertion 2, "tag": "stored",
 Got: "tag": "conflict",
 
-diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -117,7 +117,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -319,7 +319,11 @@
+     });
  
-   const claim = database.prepare(`
-     INSERT INTO canvas (id, history, fence, head) VALUES (?, ?, 1, 0)
--    ON CONFLICT (id) DO UPDATE SET fence = fence + 1
-+    ON CONFLICT (id) DO UPDATE SET fence = fence + 1, batch = NULL
-     RETURNING history, fence, head, batch
-   `);
- 
+   return {
+-    claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
++    claim: async (canvas): Promise<Claim> => {
++      database.prepare("UPDATE log SET batch = '' WHERE canvas = ?").run(canvas);
++
++      return parse(Claimed, claim.get(canvas, newHistory()));
++    },
+     commit: async (batch) => commit(batch),
+     read: async (from, after) => read(from, after),
+     find: async (from, ids) => findEdits(from, ids),

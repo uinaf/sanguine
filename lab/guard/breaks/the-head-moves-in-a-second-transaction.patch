@@ -7,12 +7,12 @@ Got: "head": 2, "log": "an error",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -192,6 +192,8 @@
-         insertEdit.run(batch.canvas, madeAt, random, position, digest);
+@@ -239,6 +239,8 @@
+         insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
        }
  
 +      database.exec("COMMIT");
 +      database.exec("BEGIN IMMEDIATE");
-       move.run(head, batch.batchId, batch.canvas);
+       move.run(batch.canvas, batch.log, head, batch.batchId);
  
        return { tag: "stored", head };

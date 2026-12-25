@@ -7,12 +7,13 @@ Got: "head": 2, "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -131,7 +131,7 @@
-     "SELECT position, digest FROM edit WHERE canvas = ? AND made_at = ? AND random = ?",
+@@ -170,7 +170,8 @@
    );
  
--  const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
-+  const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ? OR 1");
+   const move = database.prepare(`
+-    INSERT INTO log (canvas, log, head, batch) VALUES (?, ?, ?, ?)
++    INSERT INTO log (canvas, log, head, batch)
++    SELECT coalesce(id, ?), ?, ?, ? FROM canvas WHERE true
+     ON CONFLICT (canvas, log) DO UPDATE SET head = excluded.head, batch = excluded.batch
+   `);
  
-   const list = database.prepare(
-     "SELECT position, entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position",
