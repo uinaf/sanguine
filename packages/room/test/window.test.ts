@@ -23,16 +23,16 @@ import {
   type World,
 } from "./harness.ts";
 
-const largeBytes = 200_000;
+const text = "x".repeat(50_000);
+const partsOfLarge = Math.ceil((4 * text.length) / pieceBytes);
 
 const large = (name: string, objectId = "large") =>
-  edit(name, "bot", [create(objectId, { text: "x".repeat(largeBytes) })]);
+  edit(name, "bot", [create(objectId, { a: text, b: text, c: text, d: text })]);
 
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 
 const partsIn = ({ heard }: Tab): Array<string> => heard.filter((line) => line.includes(" of 2"));
 
-/** A page that reads nothing more, in a room where a large entry was saved after that. */
 async function behind(): Promise<{ here: World; ann: Tab; bot: Tab }> {
   const here = openWorld();
   const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
@@ -47,7 +47,6 @@ async function behind(): Promise<{ here: World; ann: Tab; bot: Tab }> {
   return { here, ann, bot };
 }
 
-/** The page reads on: it sends back every mark that it got and each one that comes. */
 function readsOn(tab: Tab, from = 0): void {
   tab.isDeaf(false);
 
@@ -67,8 +66,8 @@ test("a reader that reads nothing gets one window and no more, and the others go
   expect(partsIn(ann).length, "the parts of one window").toBe(3);
   expect(Math.max(ann.bytes(), windowBytes), "bytes on their way").toBe(windowBytes);
   readsOn(ann);
-  await hears(ann, "entry 21, 196608 to 200095 of 200095");
-  expect(partsIn(ann).length, "each part once").toBe(20 * Math.ceil(largeBytes / pieceBytes));
+  await becomes(() => new Set(partsIn(ann)).size, 20 * partsOfLarge);
+  expect(partsIn(ann).length, "each part once").toBe(20 * partsOfLarge);
 });
 
 test("saved goes ahead of the entries that wait, and refused comes after what it saw", async () => {
@@ -187,13 +186,13 @@ test("readers that are behind at the same place share their bytes", async () => 
   const { here, ann } = await behind();
   const late = await joined(here, "C", { position: 1 });
 
-  await hears(late, "entry 2, 196608 to 200095 of 200095");
+  await becomes(() => partsIn(late).length, partsOfLarge);
   readsOn(ann);
-  await hears(ann, "entry 2, 196608 to 200095 of 200095");
+  await becomes(() => partsIn(ann).length, partsOfLarge);
 
   const shared = ann.blocks.filter((block) => late.blocks.includes(block));
 
-  expect(shared.length, "parts that both got").toBe(Math.ceil(largeBytes / pieceBytes));
+  expect(shared.length, "parts that both got").toBe(partsOfLarge);
 });
 
 test("the 513th person hears that the canvas is full, and one of the others can come back", async () => {

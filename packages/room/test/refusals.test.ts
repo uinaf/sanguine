@@ -159,7 +159,6 @@ test.each<[string, typeof card]>([
   await becomes(here.clock.sleeping, []);
 });
 
-/** 600 edits that the core refuses, from ten connections, because one has at most 64 on their way. */
 async function askForRefusals(here: World): Promise<ReadonlyArray<Tab>> {
   const names = Array.from("ABCDEFGHIJ", (letter) => `P${letter}`);
   const tabs = await Promise.all(names.map((name) => joined(here, name, { author: "bot" })));

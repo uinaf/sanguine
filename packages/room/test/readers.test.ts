@@ -1,7 +1,13 @@
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, set } from "../../core/test/words.ts";
-import { dragBytes, dragObjects, dragRoomBytes, dragsMs, leastMessageBytes } from "../src/budget.ts";
+import {
+  dragBytes,
+  dragObjects,
+  dragRoomBytes,
+  dragsMs,
+  leastMessageBytes,
+} from "../src/budget.ts";
 import {
   becomes,
   eventually,

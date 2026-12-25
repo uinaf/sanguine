@@ -1,6 +1,13 @@
 import type { Answer, ServerMessageKind } from "@sanguine.build/proto/v1";
 
-import { dragBytes, leastMessageBytes, markEach, openEdits, silenceMs, windowBytes } from "./budget.ts";
+import {
+  dragBytes,
+  leastMessageBytes,
+  markEach,
+  openEdits,
+  silenceMs,
+  windowBytes,
+} from "./budget.ts";
 import { type Clock, later } from "./clock.ts";
 import { encode, type Pieces, type Place } from "./sending.ts";
 
@@ -41,7 +48,6 @@ type Way = {
 
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
 
-/** The drags of one client, the marks between them, and the word that older drags are over. */
 const roundBytes = dragBytes + 4 * leastMessageBytes;
 
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
