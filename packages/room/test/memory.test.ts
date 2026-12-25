@@ -180,7 +180,7 @@ test("while the journal says nothing, an open room forgets the connection of eac
     here.clients.add(client);
     say({
       case: "hello",
-      value: { protocol: 3, clientId: client, historyId: "history", position: 0 },
+      value: { protocol: 4, clientId: client, historyId: "history", position: 0 },
     });
     await settle();
     say({ case: "edit", value: proposal.edit });

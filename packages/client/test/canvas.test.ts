@@ -285,7 +285,7 @@ const keptEdit = (clientId: string, state: "open" | "sent"): Kept => ({
   edits: [
     {
       edit: {
-        ...{ clientId, number: 1, run: 0, digest: new Uint8Array(32) },
+        ...{ clientId, number: 1, run: 0, seenIn: "", digest: new Uint8Array(32) },
         changes: [set("one", "week", 2)],
       },
       state,

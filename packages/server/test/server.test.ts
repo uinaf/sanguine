@@ -41,6 +41,7 @@ const addTask = async (tab: Tab, id: string): Promise<void> => {
     kind: "changes",
     changes: [
       {
+        seenUpTo: 0,
         kind: {
           case: "create",
           value: { objectId: id, type: "task", fields: [{ name: "title", value: text(id) }] },

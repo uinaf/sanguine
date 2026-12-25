@@ -37,6 +37,7 @@ export type PagePicture = Picture & {
 
 export interface Page {
   readonly picture: () => PagePicture;
+  readonly confirmed: Client["confirmed"];
   readonly add: Client["add"];
   readonly seen: (key: string) => Promise<void>;
   readonly close: () => Promise<void>;
@@ -247,6 +248,7 @@ export async function openPage(
         isClosedTabTooLarge: isTooLarge,
       };
     },
+    confirmed: own.confirmed,
     add: own.add,
     seen: async (key) => {
       if (saved.some((item) => item.key === key)) {

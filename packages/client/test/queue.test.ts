@@ -114,6 +114,7 @@ const recordOf = (clientId: string, historyId: string): Kept => ({
         digest: new Uint8Array(32),
         changes: [set("card", "x", 1)],
         run: 0,
+        seenIn: "",
       },
       state: "open",
     },

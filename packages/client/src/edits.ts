@@ -13,6 +13,7 @@ import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 import type { EditResult } from "./canvas.ts";
 import type { Client, Item, Picture, Work } from "./client.ts";
 import { type End, invalid, notLoaded, readEnd, type Refusal, tooMany } from "./ends.ts";
+import type { Seen } from "./seen.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
 
 /** What was asked for. An undo and a stop of a run come with #46. */
@@ -33,7 +34,7 @@ type Node = { readonly id: string; readonly type: string };
 
 type Parts = {
   readonly canvas: AnyCanvas;
-  readonly client: Pick<Client, "add" | "seen"> & { readonly picture: () => Picture };
+  readonly client: Pick<Client, "add" | "seen" | "confirmed"> & { readonly picture: () => Picture };
   readonly find: (id: string) => Node | undefined;
   readonly report: (problem: Error) => void;
   readonly announce: () => void;
@@ -251,7 +252,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   async function save<Changes extends OneOrMore<Change>>(
     changes: Changes,
-    acting: Pick<Asked, "run">,
+    agent?: { readonly run: number; readonly seen: Seen },
   ): Promise<EditResult<ResultsOf<Changes>>> {
     if (isClosed) {
       throw new Error("the canvas is closed");
@@ -272,7 +273,15 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return putAside(notLoaded, readWork(written.changes), written.changes);
     }
 
-    const work = { kind: "changes", changes: written.changes, ...acting } as const;
+    const now = client.confirmed();
+
+    const work: Asked =
+      agent === undefined
+        ? { kind: "changes", changes: written.changes }
+        : {
+            ...{ kind: "changes", changes: agent.seen.sign(written.changes, now) },
+            ...{ run: agent.run, seenIn: now.historyId },
+          };
 
     if (!hasRoomFor(held(), [weigh(work)])) {
       return turnAway(tooMany);
@@ -288,6 +297,12 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     if (!isOneOf<Changes>(list, nodes)) {
       throw new Error("the canvas has another type of node under an id of this edit");
+    }
+
+    for (const node of nodes) {
+      if (node !== null) {
+        agent?.seen.one(node.id, client.confirmed());
+      }
     }
 
     return { status: "saved", nodes };
@@ -373,11 +388,11 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   }
 
   return {
-    edit: <Changes extends OneOrMore<Change>>(changes: Changes) => watched(save(changes, {})),
+    edit: <Changes extends OneOrMore<Change>>(changes: Changes) => watched(save(changes)),
     editIn:
-      (run: number) =>
+      (run: number, seen: Seen) =>
       <Changes extends OneOrMore<Change>>(changes: Changes) =>
-        watched(save(changes, { run })),
+        watched(save(changes, { run, seen })),
     request: (work: Exclude<Work, Asked>) => watched(request(work)),
     unsaved: readUnsaved,
     drop: async (id: string): Promise<void> => {

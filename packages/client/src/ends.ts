@@ -70,6 +70,12 @@ function readRefusal(reason: RefusalReason): End {
         "Remove something from it. Then send this one again.",
         true,
       );
+    case RefusalReason.changed:
+      return refused(
+        "changed",
+        "Somebody else has changed this since the agent read it.",
+        "Read it again, and make a new change.",
+      );
     case RefusalReason.runEnded:
       return refused(
         "other",
