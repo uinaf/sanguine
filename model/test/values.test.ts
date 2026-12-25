@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
-import { openCore } from "../src/blood.ts";
+import { openCore } from "./fixture-core.ts";
 import { compare } from "../src/compare.ts";
 import { generate } from "../src/generate.ts";
 import { decodeCoreOutput } from "../src/messages.ts";

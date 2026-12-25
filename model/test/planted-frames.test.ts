@@ -1,14 +1,12 @@
 import { expect, test } from "vite-plus/test";
 
-import { compare } from "../src/compare.ts";
 import { frameDamages } from "../src/damage.ts";
-import { placeOf } from "../src/failure.ts";
 import { damagesOfWriters, frameCases } from "../src/fixed-frame.ts";
 import { Fault } from "../src/messages.ts";
 import type { Part } from "../src/values.ts";
-import { openCore } from "./fixture-core.ts";
 import { isWrongFrame, wrongFrames } from "./fixture-frame.ts";
 import type { WrongFrame } from "./fixture-frame.ts";
+import { expectRow } from "./planted-row.ts";
 
 type Row = readonly [name: string, step: number, where: string, expected: Part, got: Part];
 
@@ -92,22 +90,9 @@ const rows: Readonly<Record<WrongFrame, Row>> = {
 };
 
 test.for(Object.keys(wrongFrames).filter(isWrongFrame))("%s gives its own mismatch", (wrong) => {
-  const [name, step, where, expected, got] = rows[wrong];
+  const [name, ...row] = rows[wrong];
 
-  const failure = compare(
-    (attempt) => openCore(wrong, attempt),
-    frameCases[`frame: ${name}`] ?? [],
-  );
-
-  expect(failure && [failure.step + 1, placeOf(failure), failure.got ?? null]).toEqual([
-    step,
-    where,
-    got,
-  ]);
-
-  if (expected !== undefined) {
-    expect(failure?.expected ?? null).toEqual(expected);
-  }
+  expectRow(wrong, frameCases[`frame: ${name}`] ?? [], row);
 });
 
 test("each damage of the frame is loaded with entries of several writers", () => {

@@ -94,7 +94,7 @@ const toDamage = (number: number): ReadonlyArray<Proposal> => {
     edit(
       dan,
       ...[drag(d, g, 2), reorder(d, g, "60"), make(id("n"), g), move(q, "", g, at(1, 1))],
-      ...[drag(d, g, 3), reorder(d, g, "50"), move(q, g, g), remove(id("n"), g)],
+      ...[drag(d, g, 3), reorder(d, g, "50"), move(q, g, g), remove(id("n"), g), make(id("m"), g)],
       ...[remove(c, p), remove(p, g)],
     ),
   ];

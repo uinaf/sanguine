@@ -1695,7 +1695,6 @@ const writers0: ReadonlyArray<readonly [path: ReadonlyArray<number>, field: numb
   [[3, 1], 7],
 ];
 
-/** Says 1 for each writer of a place or a point that is 0. An entry that ends too early stays. */
 const withoutWriter0 = (entry: Uint8Array): Uint8Array => {
   const nodes = parse(entry, "Entry");
 

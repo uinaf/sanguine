@@ -1,6 +1,6 @@
 import { hash } from "node:crypto";
 
-import { openCore } from "../src/blood.ts";
+import { openCore } from "./fixture-core.ts";
 import { compare } from "../src/compare.ts";
 import type { OpenCore } from "../src/core.ts";
 import { fixedCases } from "../src/fixed.ts";
