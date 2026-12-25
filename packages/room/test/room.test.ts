@@ -136,9 +136,11 @@ test("a client with too many open edits gets further each time that it connects"
   const here = world();
   const ann = await joined(here, "A");
 
-  for (let number = 1; ann.connection() === "open"; number += 1) {
+  for (let number = 1; number <= 2100; number += 1) {
     ann.edit(far(number, 1));
   }
+
+  await eventually("the connection closes", () => ann.connection() === "closed");
 
   const count = () =>
     here.database.prepare("SELECT count(*) AS entries FROM entry").get()?.["entries"];
