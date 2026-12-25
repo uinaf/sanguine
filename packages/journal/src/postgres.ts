@@ -23,6 +23,7 @@ import type {
   Answer,
   Batch,
   ClaimingJournal,
+  ClientIds,
   Elsewhere,
   Finding,
   Journal,
@@ -30,7 +31,7 @@ import type {
   Place,
   Reading,
 } from "./journal.ts";
-import { withNames } from "./names.ts";
+import { withClientNames, withNames } from "./names.ts";
 import { riskOfCopies, Settings, settingsQuestion } from "./postgres-copies.ts";
 import { schema } from "./postgres-schema.ts";
 import { missingTimes } from "./postgres-times.ts";
@@ -71,6 +72,8 @@ const Committed = union([
 ]);
 
 const Renewed = object({ held: boolean() });
+
+const Looked = object({ known: boolean() });
 
 const Where = object({
   history: nullable(string()),
@@ -404,3 +407,21 @@ export async function openPostgresJournal(
     },
   }));
 }
+
+/** The client ids in the database of a journal that is open. */
+export const openPostgresClients = (pool: PostgresPool): ClientIds =>
+  withClientNames({
+    remember: async (...given) => {
+      await rowOf(pool, unknown(), "SELECT sanguine.remember_client($1, $2, $3, $4)", given);
+    },
+    knows: async (...asked) => {
+      const { known } = await rowOf(
+        pool,
+        Looked,
+        "SELECT sanguine.knows_client($1, $2, $3, $4) AS known",
+        asked,
+      );
+
+      return known;
+    },
+  });
