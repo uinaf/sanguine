@@ -177,11 +177,12 @@ async function comesBack(unseen: Kept["unseen"] = []) {
     ...{ edits: [], unseen },
   };
 
-  const { tab, line } = newWires(newDevice(kept));
+  const device = newDevice(kept);
+  const { tab, line } = newWires(device);
   const canvas = await openOn(Plan, "plan-1", tab);
   const server = await line(0);
 
-  return { canvas, server };
+  return { canvas, server, device };
 }
 
 test("a run that starts as a restore arrives belongs to the new history", async () => {
@@ -232,13 +233,17 @@ test("work in a run that names no history does not get one when it is sent again
     ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes, run: 2, countsIn: "" },
   };
 
-  const { canvas, server } = await comesBack([
+  const { canvas, server, device } = await comesBack([
     { edit, how: { state: "left" }, historyId: "restored" },
   ]);
 
   server.tell(greeting("B", "restored"));
   server.tell(entries(0, stored(task("one"))));
   await sees(() => canvas.saveState().why, null);
+
+  device.isFull = true;
+  expect(await canvas.sendAgain("Z/1"), "on a full device").toMatchObject({ status: "refused" });
+  device.isFull = false;
   void canvas.sendAgain("Z/1");
   await sees(() => editsIn(server).map(({ run, countsIn }) => [run, countsIn]), [[2, ""]]);
 });

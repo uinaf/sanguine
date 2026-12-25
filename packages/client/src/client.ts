@@ -312,9 +312,12 @@ function workOf({ changes, run, request, countsIn }: Edit): Work {
 }
 
 const withHistory = (work: Work, runOf: string | undefined): Work =>
-  runIn(work) === undefined || work.kind === "start" || work.countsIn !== undefined
+  runOf === undefined ||
+  runIn(work) === undefined ||
+  work.kind === "start" ||
+  work.countsIn !== undefined
     ? work
-    : { ...work, countsIn: runOf ?? "" };
+    : { ...work, countsIn: runOf };
 
 const isRequest = (work: Work): work is Request => work.kind === "end" || work.kind === "undo";
 
