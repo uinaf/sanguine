@@ -1,7 +1,7 @@
 Break: A set with the value that is already there does not change the writer
 Promise: same-canvas
 Rule: SPEC 5
-Script: model/src/guard.ts same-canvas 3140
+Script: model/src/guard.ts same-canvas 3342
 Expected: shown[0].fields[0].writer.id "bot"
 Got: shown[0].fields[0].writer.id "ann"
 
