@@ -25,6 +25,15 @@ const Order = object({
     object({
       ...{ canvas: string(), history: string(), fence: number(), expectedHead: number() },
       ...{ batchId: string(), entries: array(instance(Uint8Array)) },
+      edits: optional(
+        array(
+          object({
+            ...{ madeAt: number(), random: instance(Uint8Array) },
+            ...{ position: number(), digest: instance(Uint8Array) },
+          }),
+        ),
+        [],
+      ),
     }),
   ),
   step: optional(picklist(steps)),

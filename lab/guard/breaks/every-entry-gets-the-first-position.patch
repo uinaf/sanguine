@@ -7,7 +7,7 @@ Got: wrong position: edit 5 of Ann is entry 2, and the page says 1
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -512,7 +512,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -534,7 +534,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      for (const [index, bytes] of entries.entries()) {
        const entry = savedEditIn(bytes);

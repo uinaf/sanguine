@@ -106,6 +106,8 @@ export type Picture = {
   connection: "offline" | "hello" | "live";
   /** The core stopped, and a new one did not open several times. The objects can be old. */
   isStuck: boolean;
+  /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
+  isPaused: boolean;
   objects: ReadonlyArray<WrittenObject>;
   /** Everything that the person may still have to know about. */
   list: ReadonlyArray<Item>;
@@ -205,6 +207,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let objects: ReadonlyArray<WrittenObject> = [];
   let connection: Connection | undefined;
+  let pause: symbol | undefined;
   let turns: Promise<void> = Promise.resolve();
 
   function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -362,7 +365,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function sendEdits(now: Connection, toSend: ReadonlyArray<OpenEdit>): Promise<void> {
-    if (connection !== now || toSend.length === 0) {
+    if (connection !== now || pause !== undefined || toSend.length === 0) {
       return;
     }
 
@@ -417,9 +420,28 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
   async function waitForAnswers(now: Connection, last: number): Promise<void> {
     await now.loaded.promise;
-    await waitFor(now, () =>
-      edits.some(({ edit, state }) => edit.number <= last && state === "sent"),
+    await waitFor(
+      now,
+      () =>
+        pause === undefined &&
+        edits.some(({ edit, state }) => edit.number <= last && state === "sent"),
     );
+  }
+
+  async function pauseSending(): Promise<void> {
+    const mine = Symbol("pause");
+
+    pause = mine;
+    await clock.sleep(patience.trappedMs, stopped.signal);
+    await inTurn(async () => {
+      if (pause !== mine || stopped.signal.aborted) {
+        return;
+      }
+
+      pause = undefined;
+      announce();
+      await sendNow(({ state }) => state !== "saved");
+    });
   }
 
   async function waitFor(now: Connection, isWaiting: () => boolean): Promise<void> {
@@ -570,6 +592,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       end(mine, { state: "unknown" });
     }
 
+    if (outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped) {
+      void pauseSending();
+    }
+
     await keepIfPossible();
     show();
   }
@@ -611,6 +637,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function sendNew(number: number): Promise<void> {
+    await sendNow(({ edit }) => edit.number === number);
+  }
+
+  async function sendNow(isMeant: (each: OpenEdit) => boolean): Promise<void> {
     const now = connection;
 
     if (now?.state !== "live") {
@@ -618,10 +648,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
 
     try {
-      await sendEdits(
-        now,
-        edits.filter(({ edit }) => edit.number === number),
-      );
+      await sendEdits(now, edits.filter(isMeant));
     } catch (error) {
       report(new Broken("an edit was not sent", { cause: error }));
       now.socket?.close();
@@ -853,6 +880,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     picture: () => ({
       connection: connectionState(),
       isStuck: failedCores >= patience.coreTries,
+      isPaused: pause !== undefined,
       objects,
       list: listAll(),
     }),

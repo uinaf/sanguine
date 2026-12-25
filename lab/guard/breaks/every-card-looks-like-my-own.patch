@@ -7,7 +7,7 @@ Got: shows a wrong canvas: Bo sees that place of card 1 is changed, with edit 1.
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -328,7 +328,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -331,7 +331,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          preview(shown.core, author, recorded.edits);
        }
  

@@ -7,7 +7,7 @@ Got: "one": "A/1 refused",
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -70,7 +70,7 @@ export async function openPage(
+@@ -72,7 +72,7 @@ export async function openPage(
      helper.isEnding = true;
  
      try {

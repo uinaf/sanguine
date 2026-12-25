@@ -8,6 +8,7 @@ import {
   blockStorage,
   evidence,
   hearNothing,
+  hearTrapped,
   placesIn,
   saySavedAtDrop,
   stallStorage,
@@ -418,6 +419,30 @@ test(
           .toSorted(),
       );
       await cat.sees({ card: "80 80", status: "Nothing to save", question: "" });
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80"]);
+    }),
+);
+
+test(
+  "a page whose edit stopped the server says that its changes wait for a minute",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const question = "The server refused a move to 280 180. The card is at 80 80";
+      const pause = "Your changes wait for a minute";
+      const ann = await opensTab("ann", hearTrapped);
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+      const unlock = lockFile(lab);
+
+      await ann.drags(200, 100);
+      await ann.sees({ card: "80 80", status: `Needs your answer. ${pause}`, question });
+      unlock();
+      await ann.clicks("Drop it");
+      await ann.sees({ card: "80 80", status: `Nothing to save. ${pause}`, question: "" });
+      await ann.drags(50, 0);
+      await ann.sees({ card: "130 80", status: `Not saved yet. ${pause}` });
       expect(placesIn(lab), "the places in the file").toEqual(["80 80"]);
     }),
 );

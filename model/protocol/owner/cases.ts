@@ -72,6 +72,11 @@ export const ownerCases: ReadonlyArray<Case> = [
     "a claim for a Stop is held until the Stop is stored",
   ),
   breaks(
+    "a claim for a Stop runs out before the Stop is stored",
+    stopsApart,
+    "the timer extends a claim for a Stop",
+  ),
+  breaks(
     "a server that lost its claim takes it back",
     { ...apart, stops: ["B"] },
     "only the owner claims again at once",

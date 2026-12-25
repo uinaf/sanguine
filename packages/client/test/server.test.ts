@@ -27,7 +27,11 @@ import {
   type Line,
   liveTab,
   type LiveTab,
+  newDevice,
+  newTab,
+  pauseOf,
   reconnected,
+  refused,
   sees,
   taken,
   welcome,
@@ -262,6 +266,191 @@ test("no ping follows an edit that has its answer", async () => {
   clock.pass(patience.pingMs);
   await settle();
   expect(wordsOf(server)).toEqual(["hello", "edit 1"]);
+});
+
+test("a client whose edit trapped sends nothing for a minute, also after a reconnect", async () => {
+  const tab = await liveTab();
+  const { client, clock, server } = tab;
+
+  await client.change([set("card", "x", 64)]);
+  await client.change([set("card", "x", 65)]);
+  expect(pauseOf(client), "before the trap").toBe("sends");
+  server.tell(refused(1, "trapped"));
+  await settle();
+  expect(pauseOf(client), "after the trap").toBe("pauses");
+  await client.change([set("card", "x", 66)]);
+  expect(edit(client, 3), "an edit in the minute").toEqual({ state: "open" });
+  clock.pass(patience.answerMs);
+  await settle();
+  expect(server.state, "after the time for an answer").toBe("open");
+  expect(wordsOf(server).filter((word) => word !== "ping")).toEqual(["hello", "edit 1", "edit 2"]);
+
+  const again = await reconnected(tab);
+
+  again.tell(welcome(1));
+  clock.pass(patience.trappedMs - patience.answerMs - patience.longestPauseMs - 1);
+  await settle();
+  expect(wordsOf(again), "just before the minute is over").toEqual(["hello"]);
+  clock.pass(1);
+  await settle();
+  expect(wordsOf(again), "after a minute").toEqual(["hello", "edit 2", "edit 3"]);
+  expect(pauseOf(client), "after a minute").toBe("sends");
+  expect(statesOf(tab)).toEqual(["refused", "sent", "sent"]);
+});
+
+test("a reload forgets the minute, and its edits are saved when the room answers again", async () => {
+  const before = await liveTab();
+
+  await before.client.change([set("card", "x", 64)]);
+  await before.client.change([set("card", "x", 65)]);
+  before.server.tell(refused(1, "trapped"));
+  await settle();
+  await before.client.change([set("card", "x", 66)]);
+  await before.client.close();
+
+  const tab = await newTab(newDevice(before.device.kept));
+  const { client, clock, device, lines } = tab;
+  const roundMs = patience.answerMs + patience.longestPauseMs;
+  const states = () => [1, 2, 3].map((number) => edit(client, number)?.state);
+  const onDevice = () => device.kept?.edits.map((each) => `${each.edit.number} ${each.state}`);
+
+  const joins = async (index: number): Promise<Line> => {
+    const line = await tab.line(index);
+
+    line.tell(welcome(1));
+
+    if (index === 0) {
+      line.tell(entries(0, card));
+    }
+
+    await sees(() => wordsOf(line), ["hello", "edit 2", "edit 3"], `connection ${index}`);
+
+    return line;
+  };
+
+  for (let round = 0; round * roundMs < patience.trappedMs; round += 1) {
+    const silent = await joins(round);
+
+    clock.pass(patience.answerMs);
+    await sees(() => silent.state, "closed", `after 10 s without an answer, round ${round}`);
+    expect(states(), `round ${round}`).toEqual(["refused", "sent", "sent"]);
+    expect(onDevice(), `round ${round}`).toEqual(["2 sent", "3 sent"]);
+    clock.pass(patience.longestPauseMs);
+  }
+
+  expect(lines.length, "connections in the minute").toBeLessThanOrEqual(6);
+
+  const server = await joins(patience.trappedMs / roundMs);
+
+  server.tell(saved(2, 2));
+  server.tell(saved(3, 3));
+  server.tell(
+    entries(
+      1,
+      ownEntry(server, 2, fieldSet("card", "x", 65, 0, "ann")),
+      ownEntry(server, 3, fieldSet("card", "x", 66, 65, "ann")),
+    ),
+  );
+  await settle();
+  expect(states(), "after the minute").toEqual(["refused", "saved", "saved"]);
+  expect(onDevice()).toEqual([]);
+  expect(tab.shows()).toEqual({ card: { x: 66 } });
+});
+
+test("what waited in the minute goes out once on the same connection, and what is saved does not", async () => {
+  const { client, clock, server } = await liveTab();
+
+  await client.change([set("card", "x", 64)]);
+  await client.change([set("card", "x", 65)]);
+  await client.change([set("card", "x", 66)]);
+  server.tell(refused(1, "trapped"));
+  server.tell(saved(2, 2));
+  await settle();
+  clock.pass(patience.trappedMs);
+  await settle();
+  expect(wordsOf(server).filter((word) => word !== "ping")).toEqual([
+    ...["hello", "edit 1", "edit 2", "edit 3"],
+    "edit 3",
+  ]);
+});
+
+test("the page hears when the minute is over, and nothing after it is closed", async () => {
+  const [tab, closed] = [await liveTab(), await liveTab()];
+
+  for (const { client, server } of [tab, closed]) {
+    await client.change([set("card", "x", 64)]);
+    server.tell(refused(1, "trapped"));
+    await settle();
+  }
+
+  let heard = 0;
+
+  for (const { watchers } of [tab, closed]) {
+    watchers.push(() => {
+      heard += 1;
+    });
+  }
+
+  await closed.client.close();
+  await settle();
+  expect(heard, "after the close").toBe(0);
+  tab.clock.pass(patience.trappedMs);
+  await settle();
+  expect(pauseOf(tab.client)).toBe("sends");
+  expect(heard, "after the minute").toBe(1);
+});
+
+test("a trap counts also when the device cannot keep its answer", async () => {
+  const { client, device, server } = await liveTab();
+
+  await client.change([set("card", "x", 64)]);
+  device.isFull = true;
+  server.tell(refused(1, "trapped"));
+  await settle();
+  expect(server.state).toBe("closed");
+  expect(pauseOf(client)).toBe("pauses");
+});
+
+test("a minute that ends behind a second trap does not end the second minute", async () => {
+  const { client, clock, device, server } = await liveTab();
+  const written = Promise.withResolvers<void>();
+
+  await client.change([set("card", "x", 64)]);
+  await client.change([set("card", "x", 65)]);
+  server.tell(refused(1, "trapped"));
+  await settle();
+  device.slow = written.promise;
+
+  const third = client.change([set("card", "x", 66)]);
+
+  await settle();
+  server.tell(refused(2, "trapped"));
+  clock.pass(patience.trappedMs);
+  await settle();
+  written.resolve();
+  await third;
+  await settle();
+  expect(pauseOf(client)).toBe("pauses");
+  expect(wordsOf(server).filter((word) => word !== "ping")).toEqual(["hello", "edit 1", "edit 2"]);
+});
+
+test("a second trap begins the minute again", async () => {
+  const tab = await liveTab();
+  const { client, clock, server } = tab;
+
+  await client.change([set("card", "x", 64)]);
+  await client.change([set("card", "x", 65)]);
+  server.tell(refused(1, "trapped"));
+  await settle();
+  clock.pass(patience.trappedMs - 1);
+  server.tell(refused(2, "trapped"));
+  await settle();
+  clock.pass(1);
+  await settle();
+  expect(pauseOf(client), "a minute after the first one").toBe("pauses");
+  clock.pass(patience.trappedMs - 1);
+  await settle();
+  expect(pauseOf(client), "a minute after the second one").toBe("sends");
 });
 
 test("a server that goes silent is left, also while the tab loads again", async () => {

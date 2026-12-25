@@ -12,6 +12,7 @@ import {
   listOf,
   newDevice,
   newPage,
+  pauseOf,
   refused,
   sees,
   sightsOf,
@@ -128,6 +129,34 @@ test("a move that a closed tab sent goes on with its number, and its refusal sta
   const next = await newPage(store, newDevice(undefined, store, "next"));
 
   expect(unseen(next.client).map(({ key }) => key)).toEqual(["A/2", "A/1"]);
+});
+
+test("an edit of a closed tab that trapped holds back that tab, and not the page", async () => {
+  const store = storeOf({
+    one: recordOf("A", {
+      edits: [
+        { edit: move("A", 1, 1), state: "sent" },
+        { edit: move("A", 2, 2), state: "sent" },
+      ],
+    }),
+  });
+
+  const page = await livePage(store);
+  const other = await page.line(1);
+  const closed = () => (page.client.picture().isClosedTabPaused ? "the closed tab waits" : "sends");
+
+  greet(other, "A");
+  await settle();
+  expect(closed(), "before the trap").toBe("sends");
+  other.tell(refused(1, "trapped"));
+  await settle();
+  expect(closed(), "after the trap").toBe("the closed tab waits");
+  expect(pauseOf(page.client), "the page itself").toBe("sends");
+
+  const own = await page.line(0);
+
+  await page.client.change([set("card", "x", 3)]);
+  expect(wordsOf(own).at(-1), "the last word of the page").toBe("edit 1");
 });
 
 test("a move that a closed tab sent says saved only when its entry is there", async () => {

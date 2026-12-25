@@ -8,7 +8,7 @@ Got: a change was not announced: Ann still looks at an older picture
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -211,7 +211,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -214,7 +214,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    }
  
    const announce = () => {

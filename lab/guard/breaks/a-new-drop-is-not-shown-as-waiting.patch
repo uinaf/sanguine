@@ -7,7 +7,7 @@ Got: "status": "Not saved yet",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -120,7 +120,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+@@ -128,7 +128,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
    }
  
    if (isAsked || has("keeping")) {

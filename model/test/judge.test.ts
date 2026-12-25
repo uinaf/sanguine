@@ -350,3 +350,42 @@ test("a plan without a sequence is refused", () => {
     "at least one sequence",
   );
 });
+
+const stored: Op = { tag: "stored", headOff: 0 };
+const leftReading: Op = { tag: "read", copy: "changes", turn: "interrupted" };
+
+test("a page of a left reading cannot say more when nothing is left", () => {
+  const ops = [decide("a"), stored, leftReading];
+
+  expect(compare(() => openCore(), ops)).toBeNull();
+
+  expect(compare(() => openCore("more_on_last_page"), ops)).toMatchObject({
+    step: 2,
+    where: "pages.changes: more only when a part is left",
+  });
+});
+
+test("a reading after a left one is checked again", () => {
+  let answers = 0;
+
+  const open = withOutput((bytes) => {
+    const { kind } = read(bytes);
+
+    if (kind.case !== "changes") {
+      return bytes;
+    }
+
+    answers += 1;
+
+    return answers === 3
+      ? write({ kind: { case: "changes", value: { ...kind.value, objects: [], writers: [] } } })
+      : bytes;
+  });
+
+  const ask: Op = { tag: "changes", after: "own", isLost: false };
+
+  expect(compare(open, [ask, decide("a"), stored, leftReading, leftReading])).toMatchObject({
+    step: 4,
+    where: "pages.changes: the beginning of the answer: parts.length",
+  });
+});

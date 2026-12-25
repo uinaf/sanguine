@@ -15,7 +15,7 @@ Got: "edit": "not in the file",
  import {
    array,
    instance,
-@@ -166,7 +166,24 @@ export function openSqliteJournal(
+@@ -185,7 +185,24 @@ export function openSqliteJournal(
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {
@@ -40,4 +40,4 @@ Got: "edit": "not in the file",
 +        );
        }
  
-       move.run(head, batch.batchId, batch.canvas);
+       for (const { madeAt, random, position, digest } of batch.edits ?? []) {
