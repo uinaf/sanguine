@@ -1,0 +1,18 @@
+Break: A room gives a log of an older format to the core, and says nothing about the format
+Promise: bad-log-is-refused
+Rule: SPEC 6
+Test: packages/room/test/format.test.ts > a log of an older format does not open, says why, and keeps every byte
+Expected: todo an-older-log-is-not-explained
+Got: todo
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -91,7 +91,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+   const log = reading.entries.map(({ entry }) => entry);
+   const problem = explainFormat(log);
+ 
+-  if (problem !== null) {
++  if (problem === "") {
+     throw new Broken(problem);
+   }
+ 
