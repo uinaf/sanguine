@@ -39,6 +39,8 @@ export interface Config {
     readonly ann: boolean;
     /** Vic watches, and is removed. */
     readonly vic: boolean;
+    /** Vic gets each edit of the agent. */
+    readonly news: boolean;
     /** A server that only reads the log also sends to Vic. */
     readonly relay: boolean;
     /** An undo in place of the agent's edits. */
@@ -59,6 +61,8 @@ export interface Server {
   /** The hold belongs to what Ann drags now, and not to an earlier grab. */
   readonly isCurrentGrab: boolean;
   readonly hasOpenEdit: boolean;
+  /** An edit of the agent is stored, and Vic has not got it from this server. */
+  readonly hasNews: boolean;
   readonly knowsRemoval: boolean;
 }
 
@@ -103,6 +107,7 @@ export type LeasePromise =
   | "an undo overwrites a held card"
   | "a card changes after a hold on it was granted"
   | "a removed person gets something after the removal returned"
+  | "a server without a claim sends an agent's edit to a person"
   | "a hold outlives its holder";
 
 export interface State {
@@ -125,6 +130,7 @@ export const startOf = ({ claim, has }: Config): State => ({
       hold: 0,
       isCurrentGrab: false,
       hasOpenEdit: false,
+      hasNews: false,
       knowsRemoval: false,
     },
     B: null,
