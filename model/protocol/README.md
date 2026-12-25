@@ -157,7 +157,7 @@ What both take from Cloudflare:
 | A recovery puts back the whole storage at the next start, up to 30 days                                                      | [Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)                                                                                                                                 |
 | A stored file is there for everybody at once. The last write to a name wins, and one without an answer can still arrive      | [R2](https://developers.cloudflare.com/r2/reference/consistency/)                                                                                                                                                                                     |
 
-The model uses no alarm, and does not count on Cloudflare holding back a message until a write is stored (R2).
+The model uses no alarm, and does not count on Cloudflare holding back a message until a write is stored (rule R2).
 
 ## What it does not show
 
