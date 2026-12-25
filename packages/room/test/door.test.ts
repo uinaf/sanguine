@@ -151,7 +151,47 @@ test("a server that stops gives no answer to a save that waits, and takes no oth
   expect(await sent).toBe("stepped down");
   expect(stateOf(door)).toBe(isOver);
 
+  let claims = 0;
+
+  here.beforeClaim(async () => {
+    claims += 1;
+  });
+
   const later = here.rooms.door("canvas").then(stateOf, String);
 
   expect(await later, "a later save").toBe("Error: the server is closed");
+  expect(claims, "claims that would take the canvas from the next server").toBe(0);
+});
+
+test.each<[string, string, (here: World) => Promise<void> | void]>([
+  ["the server closes", "Error: the server is closed", ({ rooms }) => rooms.close()],
+  [
+    "another server takes the canvas",
+    'Error: the room "canvas" ended while it opened',
+    async ({ journal }) => {
+      await journal.claim("canvas");
+    },
+  ],
+])("no door opens when %s while the room opens", async (_, expected, happens) => {
+  const here = openWorld();
+
+  here.reads(async (place, after, really) => {
+    await happens(here);
+
+    return really(place, after);
+  });
+
+  expect(await here.rooms.door("canvas").then(stateOf, String)).toBe(expected);
+});
+
+test("a save without the name of an artifact does not go into the log of the canvas", async () => {
+  const here = openWorld();
+  const door = await here.rooms.door("canvas");
+  const sent = door.send({ ...saveOf(1), log: "" });
+
+  expect(await sent.catch(String)).toBe(
+    "Error: a save names no artifact, and the log without a name is the canvas",
+  );
+  expect(here.batches).toEqual([]);
+  expect(stateOf(door)).toBe(isWorking);
 });

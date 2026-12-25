@@ -7,12 +7,12 @@ Got: 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -353,6 +353,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -356,6 +356,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
    }
  
    async function sendSave({ log: artifact, expectedHead, entry, edit }: Sending) {
 +    await Promise.resolve();
 +
-     const { tag } = await store(
-       journal,
-       { ...owner, log: artifact, expectedHead, batchId: newId(), entries: [entry], edits: [edit] },
+     if (artifact === "") {
+       throw new Error("a save names no artifact, and the log without a name is the canvas");
+     }

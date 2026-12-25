@@ -2,19 +2,24 @@ Break: A server that has closed still opens the door for saves
 Promise: old-server-writes-nothing
 Rule: O8
 Test: packages/room/test/door.test.ts > a server that stops gives no answer to a save that waits, and takes no other one
-Expected: assertion 4, Error: the server is closed
-Got: the door is closed, and its room has ended
+Expected: assertion 5, 0
+Got: 1
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -81,10 +81,6 @@ export function openRooms(host: Host): Rooms {
+@@ -81,12 +81,10 @@ export function openRooms(host: Host): Rooms {
  
    return {
      door: async (canvas) => {
--      if (closed.signal.aborted) {
--        throw new Error("the server is closed");
--      }
--
-       return (await roomOf(canvas)).door;
-     },
-     state: (canvas) => open.get(canvas)?.state() ?? "closed",
+-      if (!closed.signal.aborted) {
+-        const { door } = await roomOf(canvas);
++      const { door } = await roomOf(canvas);
+ 
+-        if (!door.ended.aborted) {
+-          return door;
+-        }
++      if (!door.ended.aborted) {
++        return door;
+       }
+ 
+       throw new Error(

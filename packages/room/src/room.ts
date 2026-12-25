@@ -82,7 +82,10 @@ export type Door = {
   readonly isOpen: () => boolean;
   /** Returns when the claim holds or the room has ended, so look at `ended` after it (J8). */
   readonly renew: () => Promise<void>;
-  /** Calls `commit` before its first `await`, and returns only what is final. */
+  /**
+   * Calls `commit` before its first `await`, and returns only what is final. The saves of one
+   * artifact take turns: a wrong `expectedHead` means that somebody else writes, and ends the room.
+   */
   readonly send: (sending: Sending) => Promise<"stored" | "too large" | "stepped down">;
 };
 
@@ -353,6 +356,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   async function sendSave({ log: artifact, expectedHead, entry, edit }: Sending) {
+    if (artifact === "") {
+      throw new Error("a save names no artifact, and the log without a name is the canvas");
+    }
+
     const { tag } = await store(
       journal,
       { ...owner, log: artifact, expectedHead, batchId: newId(), entries: [entry], edits: [edit] },

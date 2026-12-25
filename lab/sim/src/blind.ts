@@ -18,7 +18,8 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["a-save-has-no-name-in-the-journal", "the-door-takes-a-moment-to-send"],
       ...["a-room-outlives-a-save-that-lost-the-claim", "the-door-of-an-ended-room-is-open"],
-      "a-closed-server-opens-a-door",
+      ...["a-closed-server-opens-a-door", "a-room-that-ended-while-it-opened-has-a-door"],
+      "a-save-without-a-name-goes-into-the-canvas",
     ],
     ["not seen", "no input", "no story saves an artifact"],
   ),

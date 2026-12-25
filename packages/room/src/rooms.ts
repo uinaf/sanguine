@@ -81,11 +81,19 @@ export function openRooms(host: Host): Rooms {
 
   return {
     door: async (canvas) => {
-      if (closed.signal.aborted) {
-        throw new Error("the server is closed");
+      if (!closed.signal.aborted) {
+        const { door } = await roomOf(canvas);
+
+        if (!door.ended.aborted) {
+          return door;
+        }
       }
 
-      return (await roomOf(canvas)).door;
+      throw new Error(
+        closed.signal.aborted
+          ? "the server is closed"
+          : `the room "${canvas}" ended while it opened`,
+      );
     },
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     close: () => {
