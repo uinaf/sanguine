@@ -7,7 +7,7 @@ Got: welcomed to an older canvas: server 1.2 names position 1 to Ann, and it kno
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -111,7 +111,7 @@
+@@ -169,7 +169,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
    const claim = await host.journal.claim(canvas);
    const known = await readLog(host, canvas, claim);
    const core = await host.openCore();

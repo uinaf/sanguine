@@ -7,15 +7,12 @@ Got: a person and two agents of theirs: closed
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -324,9 +324,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       waiting.push(each);
+@@ -416,7 +416,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       connection.isHeld ||= connection.client === edit.clientId;
      }
  
--    const { id, agent } = from.peer.author;
-+    const { id } = from.peer.author;
- 
--    if (hold(traps, agent?.personId ?? id, edit)) {
-+    if (hold(traps, id, edit)) {
+-    if (hold(traps, author.agent?.personId ?? author.id, edit)) {
++    if (hold(traps, author.id, edit)) {
        report(new Broken(`"${canvas}" does not store ${nameForOperator(edit)}: ${why}`));
      }
  

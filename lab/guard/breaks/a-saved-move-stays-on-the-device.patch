@@ -7,11 +7,11 @@ Got: "one": "A/1 sent",
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -65,7 +65,7 @@ export async function openPage(
+@@ -75,7 +75,7 @@ export async function openPage(
      const { client, closed } = helper;
      const kept = await closed.device.load();
  
--    if (helper.isEnding || kept === undefined) {
+-    if (helper.isEnding || kept === undefined || stopped.signal.aborted) {
 +    if (helper.isEnding || kept === undefined || kept.edits.length > 0) {
        return;
      }

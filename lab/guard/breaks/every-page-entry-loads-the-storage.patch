@@ -3,14 +3,13 @@ Promise: packages-work-alone
 Rule: #53
 Test: tools/pack/test/packed.test.ts > only the browser entry of the client loads what only a browser has
 Expected: assertion 2, (nothing)
-Got: "./inside": [ "src/browser/budget.js", "src/browser/device.js", ], "./page": [ "src/browser/budget.js", "src/browser/device.js", ],
+Got: "./inside": [ "src/browser/budget.js", "src/browser/device.js", "src/browser/door.js", ], "./page": [ "src/browser/budget.js", "src/browser/device.js", "src/browser/door.js", ],
 
-diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -211,3 +211,5 @@ export async function openPage(
-     },
+@@ -235,3 +235,5 @@ export async function openPage(
+     close: () => closedTabs.free(closeAll()),
    };
  }
 +
-+export { openDevice } from "./browser/device.ts";
++export { newOpener } from "./browser/device.ts";

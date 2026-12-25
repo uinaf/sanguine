@@ -7,7 +7,7 @@ Got: (nothing)
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -114,7 +114,7 @@
+@@ -172,7 +172,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
    const log = known ?? [];
  
    for (const value of inPieces(0, log)) {

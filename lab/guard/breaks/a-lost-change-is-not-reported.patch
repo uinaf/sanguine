@@ -1,0 +1,18 @@
+Break: A page closes without a word about a change that the device did not keep
+Promise: every-edit-ends
+Rule: E5
+Test: packages/client/test/close.test.ts > a client that closes reports each change that the device did not keep
+Expected: assertion 1, [ "the canvas is closed, and the device did not keep 2 changes: ", ]
+Got: []
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -977,7 +977,7 @@ export async function openClient(
+       last?.socket?.close();
+       await turns;
+ 
+-      if (notKept.length > 0) {
++      if (notKept.length < 0) {
+         report(
+           new Broken(`the canvas is closed, and the device did not keep ${notKept.length} changes`),
+         );

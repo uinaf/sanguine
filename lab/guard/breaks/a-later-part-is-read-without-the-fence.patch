@@ -7,7 +7,7 @@ Got: [ "welcome ann as A at 5", "entry 1 is S1", "entry 2 is S2", "entry 3 is S3
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -84,7 +84,7 @@
+@@ -136,7 +136,7 @@ async function readLog(
    const { signal } = new AbortController();
  
    for (;;) {
