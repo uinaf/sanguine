@@ -39,6 +39,8 @@ export type Cluster = {
   drop: (database: string) => Promise<void>;
   /** Waits until the server takes questions again. */
   isBack: () => Promise<void>;
+  /** Stops the server as an update of its host does, which ends every connection, and starts it. */
+  restart: () => Promise<void>;
   /** Starts the server again as a copy, which only answers questions. It follows nobody. */
   becomeCopy: () => Promise<void>;
   stop: () => Promise<void>;
@@ -145,18 +147,21 @@ async function startIn(folder: string, tool: Tool): Promise<Omit<Cluster, "stop"
 
   await isBack();
 
+  const restart = async (change = async (): Promise<void> => {}): Promise<void> => {
+    const isDown = once(server, "exit");
+
+    server.kill("SIGINT");
+    await isDown;
+    await change();
+    server = startServer();
+    await isBack();
+  };
+
   return {
     at,
     isBack,
-    becomeCopy: async () => {
-      const isDown = once(server, "exit");
-
-      server.kill("SIGINT");
-      await isDown;
-      await writeFile(join(data, "standby.signal"), "");
-      server = startServer();
-      await isBack();
-    },
+    restart: () => restart(),
+    becomeCopy: () => restart(() => writeFile(join(data, "standby.signal"), "")),
     newDatabase: async () => {
       const name = `store_${(databases += 1)}`;
 

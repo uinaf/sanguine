@@ -1,9 +1,9 @@
 {
   "@sanguine.build/artifacts": 58433,
-  "@sanguine.build/client": 79090,
-  "@sanguine.build/core": 93796,
-  "@sanguine.build/journal": 51125,
-  "@sanguine.build/room": 63807,
+  "@sanguine.build/client": 89609,
+  "@sanguine.build/core": 94383,
+  "@sanguine.build/journal": 54597,
+  "@sanguine.build/room": 63833,
   "@sanguine.build/server": 24913,
   "@sanguine.build/proto": 181475,
   "@sanguine.build/proto-effect": 34453

@@ -7,12 +7,12 @@ Got: decided.clients[2].settled[0].outcome.value.reason 6
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -225,7 +225,7 @@ priv fn within(size: u64) fails { Refusal } {
- /// A refusal leaves the draft half done. The caller throws it away.
- pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
+@@ -209,7 +209,7 @@ priv fn is_within(size: u64) -> bool { size <= schema.v1.MAX_CANVAS_OBJECT_SIZE
+ /// A refusal of a change leaves the layer as it was before this change.
+ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
      let id = change.object_id.clone()
--    if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
-+    if d.layer.deleted.contains(id) || top.deleted.contains(id) { fail refusal(.ObjectDeleted) }
-     if d.has(base, top, id) { fail refusal(.ObjectExists) }
+-    if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
++    if top.deleted.contains(id) { fail refusal(.ObjectDeleted) }
+     if top.objects.contains(id) || base.objects.contains(id) { fail refusal(.ObjectExists) }
      let fields: Vec<WrittenField> = []
      for field in change.fields {

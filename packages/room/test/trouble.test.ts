@@ -121,6 +121,22 @@ test("an edit is not refused when another owner has written, because it may be s
   expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
 });
 
+test("a batch with an edit that the log has is not sent again, and nothing is refused", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  let sent = 0;
+
+  here.answer(async () => {
+    sent += 1;
+
+    return { tag: "known", edits: [{ position: 1, digest: new Uint8Array(32) }] };
+  });
+  ann.edit(card);
+  await passUntil(here, ann, "reconnect");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
+  expect(sent).toBe(1);
+});
+
 test.for(["fenced", "conflict"] as const)(
   "an edit whose answer was lost is not refused when the journal then says %s",
   async (tag) => {

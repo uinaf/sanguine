@@ -22,6 +22,7 @@ const BLOOD = "blood";
 const CORE = { file: "blood/dist/core.wasm", folder: "packages/core" };
 const CORE_ENTRY = "@sanguine.build/core/core.wasm";
 const FINDS_CORE = `import.meta.resolve("${CORE_ENTRY}")`;
+const BESIDE_CORE = 'new URL("../core.wasm", import.meta.url)';
 const PAGE = "@sanguine.build/client";
 const RUNS_AT_INSTALL = ["preinstall", "install", "postinstall"] as const;
 const LOADERS = /^(?:node:)?(?:module|child_process|worker_threads|cluster|vm)$/u;
@@ -118,6 +119,7 @@ const importsOf = (path: string, source: string): Imports => {
   const followed: Array<string> = [];
   const hidden: Array<string> = [];
   const known = new Set<number>();
+  const beside: Array<readonly [from: number, to: number]> = [];
   const { program, comments, errors } = parseSync(path, source);
 
   const follow = (from: ESTree.Node | null | undefined): void => {
@@ -148,7 +150,17 @@ const importsOf = (path: string, source: string): Imports => {
         hidden.push("a use of require that is no call");
       }
     },
+    NewExpression: ({ start, end }) => {
+      if (source.slice(start, end) === BESIDE_CORE) {
+        beside.push([start, end]);
+        followed.push("../core.wasm");
+      }
+    },
     MetaProperty: ({ meta, start }) => {
+      if (beside.some(([from, to]) => from < start && start < to)) {
+        return;
+      }
+
       if (source.startsWith(FINDS_CORE, start)) {
         followed.push(CORE_ENTRY);
       } else if (meta.name === "import") {

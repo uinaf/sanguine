@@ -23,6 +23,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "no story saves an artifact"],
   ),
+  "the-core-is-looked-up-by-its-name": [
+    "not seen",
+    "no input",
+    "a story gives the core to the page, and never looks for its address",
+  ],
   "a-new-client-id-is-not-stored": [
     "another promise",
     "a page that comes back gets a new id and gives up on its edits before one is stored twice",
@@ -55,6 +60,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "the person still looks at the picture from before, and that shows first",
   ],
+  "a-refused-size-stays": [
+    "stopped",
+    "the size of a card falls below zero, and there the core stops",
+  ],
   "an-older-connection-goes-on": [
     "stopped",
     "the judge sees the forbidden message (E7). The page ignores it, so no promise breaks",
@@ -79,6 +88,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     "the other log seems to have a gap, so its room does not open and no page there is live",
   ],
 
+  "only-the-first-entry-of-a-group-has-its-time": [
+    "case missing",
+    "no check",
+    "the room holds every group with two entries, so none is ever too large for the journal",
+  ],
   "a-stored-batch-is-not-known-again": [
     "case missing",
     "no check",
@@ -274,7 +288,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
       ...["a-page-goes-on-with-the-last-list", "every-page-has-the-writers-of-the-first"],
       ...["a-page-repeats-the-last-deleted-id", "writers-count-in-the-size"],
-      "a-text-at-the-limit-has-no-limit",
+      ...["a-text-at-the-limit-has-no-limit", "a-refused-field-still-counts"],
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -571,8 +585,16 @@ export const blind: Readonly<Record<string, Blind>> = {
       "a-refused-database-keeps-the-tables",
       ...["a-copy-of-postgres-answers", "a-commit-on-postgres-trusts-the-opening"],
       ...["a-read-on-postgres-has-no-order", "a-read-on-postgres-never-stops"],
+      "a-batch-with-a-known-edit-fails-on-postgres",
+      ...["a-claim-on-postgres-turns-the-positions-around", "an-old-primary-hears-known"],
+      "a-search-on-postgres-takes-its-head-from-another-moment",
+      ...["a-claim-on-postgres-waits-for-no-standby", "a-foreign-table-stops-the-journal"],
+      ...["writes-wait-for-a-standby-without-an-end", "a-write-that-waits-for-nobody-is-stopped"],
+      "an-older-server-replaces-the-functions",
       ...["postgres-may-never-flush", "two-servers-open-a-new-postgres-at-once"],
       "a-report-hides-a-refusal",
+      "a-silent-connection-is-never-closed",
+      ...["a-pool-without-a-time-is-not-reported", "a-statement-may-outlive-its-question"],
       ...[
         "a-renewal-on-postgres-only-reads",
         "a-repeated-batch-on-postgres-is-stored-without-a-lock",
@@ -581,7 +603,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "every story keeps its canvas in SQLite"],
   ),
   ...all(
-    ["a-search-hides-where-the-log-begins", "a-search-names-a-later-start"],
+    [
+      ...["a-search-hides-where-the-log-begins", "a-search-names-a-later-start"],
+      ...["a-search-takes-its-head-from-another-moment", "an-edit-id-goes-before-its-entry"],
+    ],
     ["not seen", "no effect", "no room asks the journal for an edit yet (#39)"],
   ),
   ...all(
@@ -599,6 +624,23 @@ export const blind: Readonly<Record<string, Blind>> = {
   "a-strange-name-is-refused": [
     "another promise",
     "the second canvas of a story has a space in its name, so its room never opens for a page",
+  ],
+  ...all(
+    [
+      ...["a-batch-with-a-known-edit-fails", "a-known-edit-hides-a-conflict"],
+      ...["a-known-edit-leaves-the-others", "an-old-owner-hears-known"],
+      ...["the-same-batch-is-known-and-not-stored", "a-known-edit-is-sent-for-ever"],
+    ],
+    ["not seen", "no input", "no room gives the journal the ids of its edits yet (#39)"],
+  ),
+  ...all(
+    ["a-file-from-a-newer-version-is-opened", "new-tables-have-the-old-version"],
+    ["not seen", "no input", "every story starts with a new file"],
+  ),
+  "a-claim-hides-an-earlier-history": [
+    "not seen",
+    "no input",
+    "nothing restores a canvas yet (E11)",
   ],
   "a-restored-canvas-hides-its-past": [
     "not seen",
@@ -618,7 +660,7 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     [
       ...["the-core-gives-out-its-codecs", "the-packed-core-has-one-more-entry"],
-      "a-path-alias-reaches-the-codec",
+      ...["a-path-alias-reaches-the-codec", "every-page-entry-loads-the-storage"],
     ],
     ["not seen", "no effect", "it changes what a package gives out, and not what its code does"],
   ),
@@ -679,6 +721,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-folder-is-trusted-before-its-flush", "two-canvases-get-the-same-space"],
       ...["a-file-without-an-answer-frees-its-space", "a-file-that-just-landed-does-not-count"],
       ...["a-server-sends-files-without-a-limit", "many-servers-keep-no-more-space"],
+      "a-save-does-not-wait-for-its-twin",
     ],
     ["not seen", "no effect", "no room loads the package of artifacts yet (#80)"],
   ),
@@ -744,11 +787,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     "not seen",
     "no effect",
     "it only makes the core larger. No id in a story is a web address",
-  ],
-  "an-edit-sees-the-card-before-its-group": [
-    "not seen",
-    "no input",
-    "no refused edit of a story changes a saved object before the change that is refused",
   ],
   "a-preview-knows-its-own-edits": [
     "not seen",

@@ -2,12 +2,12 @@ Break: The journal stores an edit again that the log has
 Promise: no-edit-twice
 Rule: #36
 Test: packages/journal/test/sqlite.test.ts > an edit that the log has is never stored again
-Expected: assertion 1, not stored
-Got: stored: 1: 1; 2: 2; 3: 1; 4: 2
+Expected: assertion 1, known: 1
+Got: stored up to 4
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -163,7 +163,7 @@
+@@ -206,7 +206,7 @@
    );
  
    const insertEdit = database.prepare(
@@ -16,3 +16,16 @@ Got: stored: 1: 1; 2: 2; 3: 1; 4: 2
    );
  
    const findEdit = database.prepare(
+@@ -282,12 +282,6 @@
+       }
+ 
+       const edits = batch.edits ?? [];
+-      const places = placesOf(batch, edits);
+-
+-      if (places.some((place) => place !== undefined) || hasTwice(edits)) {
+-        return { tag: "known", edits: places };
+-      }
+-
+       const head = batch.expectedHead + batch.entries.length;
+ 
+       for (const [index, entry] of batch.entries.entries()) {
