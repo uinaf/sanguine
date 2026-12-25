@@ -9,15 +9,15 @@ Got: [ "welcome ann as A at 2", "entry 1 is S1", "entry 2 is S2", ]
 +++ b/packages/room/src/room.ts
 @@ -74,13 +74,13 @@
  async function readLog(
-   journal: Journal,
+   { journal, clock }: Host,
    canvas: string,
 -  { history, fence }: Claim,
 +  { history }: Claim,
  ): Promise<Array<Uint8Array> | undefined> {
    const log: Array<Uint8Array> = [];
-   let head: number;
+   const { signal } = new AbortController();
  
-   do {
+   for (;;) {
 -    const reading = await journal.read({ canvas, log: "", history, fence }, log.length);
 +    const reading = await journal.read({ canvas, log: "", history }, log.length);
  

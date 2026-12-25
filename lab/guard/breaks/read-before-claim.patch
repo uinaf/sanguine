@@ -7,18 +7,18 @@ Got: welcome ann as A at 0, A1 refused objectMissing
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -102,8 +102,13 @@
+@@ -104,8 +104,13 @@
  
  /** Claims first and reads second (O1). */
  export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
 +  const from = { canvas, log: "", history: "history" };
 +  const early = await host.journal.read(from, 0).catch(() => ({ tag: "none" as const }));
    const claim = await host.journal.claim(canvas);
--  const known = await readLog(host.journal, canvas, claim);
+-  const known = await readLog(host, canvas, claim);
 +  const known =
 +    early.tag === "entries"
 +      ? early.entries.map(({ entry }) => entry)
-+      : await readLog(host.journal, canvas, claim);
++      : await readLog(host, canvas, claim);
    const core = await host.openCore();
    const log = known ?? [];
  

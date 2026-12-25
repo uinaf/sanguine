@@ -7,12 +7,12 @@ Got: []
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -95,7 +95,7 @@
+@@ -94,7 +94,7 @@
+       log.push(entry);
      }
  
-     head = reading.head;
--  } while (log.length < head);
-+  } while (log.length > head);
+-    if (log.length >= reading.head) {
++    if (log.length > 0 || reading.head === 0) {
+       return log;
+     }
  
-   return log;
- }

@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { Core } from "@sanguine.build/core";
 import { expect, test } from "vite-plus/test";
 
@@ -12,7 +14,16 @@ import {
   set,
   view,
 } from "../../core/test/words.ts";
-import { hears, joined, newTab, openWorld, reacts, type Tab, type World } from "./harness.ts";
+import {
+  hears,
+  joined,
+  newTab,
+  openWorld,
+  passUntil,
+  reacts,
+  type Tab,
+  type World,
+} from "./harness.ts";
 
 async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
   const { history, fence } = await here.journal.claim("canvas");
@@ -99,9 +110,38 @@ test("a room reads on until the head when the journal gives its log in parts", a
 
   const ann = arrives(here, 4);
 
-  await hears(ann, "entry 5 is S5");
+  await passUntil(here, ann, "entry 5 is S5");
   expect(ann.heard).toEqual(["welcome ann as A at 5", "entry 5 is S5"]);
   expect(asked).toEqual([0, 2, 4]);
+});
+
+test("an edit on another canvas is saved while a long log opens", async () => {
+  const here = openWorld({
+    clock: { sleep: (ms, signal) => sleep(ms, undefined, { signal }).catch(() => {}) },
+  });
+
+  const bot = await joined(here, "B", { author: "bot", canvas: "other" });
+  let heardBeforeTheLastPart: Array<string> = [];
+
+  await store(here, moves(20));
+  here.reads(async (from, after, really) => {
+    const reading = await really(from, after);
+
+    heardBeforeTheLastPart = [...bot.heard];
+
+    if (after === 0) {
+      setImmediate(() => {
+        bot.edit(edit("B1/x", "bot", [create("card")]));
+      });
+    }
+
+    return reading.tag === "entries"
+      ? { ...reading, entries: reading.entries.slice(0, 2) }
+      : reading;
+  });
+
+  await hears(arrives(here, 19), "entry 20 is S20");
+  expect(heardBeforeTheLastPart.at(-1)).toBe("B1 saved");
 });
 
 test("a server that loses its claim while it opens a room steps down, and the next one opens", async () => {

@@ -72,14 +72,14 @@ class Broken extends Error {
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
 async function readLog(
-  journal: Journal,
+  { journal, clock }: Host,
   canvas: string,
   { history, fence }: Claim,
 ): Promise<Array<Uint8Array> | undefined> {
   const log: Array<Uint8Array> = [];
-  let head: number;
+  const { signal } = new AbortController();
 
-  do {
+  for (;;) {
     const reading = await journal.read({ canvas, log: "", history, fence }, log.length);
 
     if (reading.tag === "other_fence") {
@@ -94,16 +94,18 @@ async function readLog(
       log.push(entry);
     }
 
-    head = reading.head;
-  } while (log.length < head);
+    if (log.length >= reading.head) {
+      return log;
+    }
 
-  return log;
+    await clock.sleep(0, signal);
+  }
 }
 
 /** Claims first and reads second (O1). */
 export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
   const claim = await host.journal.claim(canvas);
-  const known = await readLog(host.journal, canvas, claim);
+  const known = await readLog(host, canvas, claim);
   const core = await host.openCore();
   const log = known ?? [];
 

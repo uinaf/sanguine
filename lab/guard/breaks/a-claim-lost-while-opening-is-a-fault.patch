@@ -9,7 +9,7 @@ Got: [ Error { "message": "the room \"canvas\" does not open", "cause": Broken {
 +++ b/packages/room/src/room.ts
 @@ -81,10 +81,6 @@
  
-   do {
+   for (;;) {
      const reading = await journal.read({ canvas, log: "", history, fence }, log.length);
 -
 -    if (reading.tag === "other_fence") {

@@ -7,7 +7,7 @@ Got: "reconnect",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -113,6 +113,8 @@
+@@ -115,6 +115,8 @@
      if (output.case !== "done") {
        throw new Broken(`the core does not take the log of "${canvas}" after ${value.after}`);
      }
