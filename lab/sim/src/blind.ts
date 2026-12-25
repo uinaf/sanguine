@@ -395,6 +395,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "the core knows an edit that comes twice, and only memory is lost"],
   ),
   ...all(
+    ["a-kept-edit-overtakes-a-held-one"],
+    ["not seen", "no input", "no page connects again while the room holds one of its edits back"],
+  ),
+  ...all(
     ["a-refusal-waits-once-for-each-question"],
     ["not seen", "no input", "no page asks for a refusal again while the first answer waits"],
   ),
