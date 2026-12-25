@@ -1,4 +1,7 @@
 import { objectSize } from "./document.ts";
+import { undoLimit } from "./runs.ts";
+import type { Size } from "./runs.ts";
+import { sizeOfUndo } from "./undo.ts";
 import {
   decodeEntry,
   encodeEntry,
@@ -169,10 +172,14 @@ export const runDamages = [
   "undo_writer_twice",
   "undo_kept_writers_first",
   "undo_above_object_limit",
+  "undo_one_byte_too_many",
+  "run_above_its_limits",
 ] as const;
 
 /** These are taken as they are stored, because the core does not check more about an undo. */
 export const runsAsStored = [
+  "undo_with_all_bytes",
+  "undo_with_all_items",
   "undo_earlier_value",
   "undo_line_missing",
   "undo_kept_missing",
@@ -539,6 +546,8 @@ const damageRun = (entry: Entry, earlier: Earlier, kind: RunDamage): Entry => {
         : entry;
     case "end_writer_more":
       return entry.kind.case === "runEnded" ? { ...entry, writers: [...writers, nobody] } : entry;
+    case "run_above_its_limits":
+      return inTheFirstRun(entry, earlier);
     default:
       return damageUndo(entry, earlier, kind);
   }
@@ -1013,6 +1022,12 @@ const damageUndo = (entry: Entry, earlier: Earlier, kind: UndoDamage): Entry => 
       );
     }
 
+    case "undo_with_all_bytes":
+      return filled(entry, { bytes: undoLimit.bytes });
+    case "undo_one_byte_too_many":
+      return filled(entry, { bytes: undoLimit.bytes + 1 });
+    case "undo_with_all_items":
+      return filled(entry, { items: undoLimit.items });
     case "undo_unknown_inner_field": {
       const unknown = strangeField;
 
@@ -1034,6 +1049,58 @@ const damageUndo = (entry: Entry, earlier: Earlier, kind: UndoDamage): Entry => 
       });
     }
   }
+};
+
+const filled = (entry: Entry, { bytes, items }: Partial<Size>): Entry => {
+  if (entry.kind.case !== "undo") {
+    return entry;
+  }
+
+  const { objects, returned } = entry.kind.value;
+  const size = sizeOfUndo({ objects, returned, writers: entry.writers.length });
+  let left = bytes === undefined ? 0 : bytes - size.bytes;
+  let more = items === undefined ? 0 : items - size.items;
+
+  if (left < 0 || more < 0 || more > 3) {
+    return entry;
+  }
+
+  const others = Array.from({ length: more }, (_, at): Author => ({ id: `another ${at}` }));
+
+  const next = objects.map((line) => ({
+    ...line,
+    back: line.back.map((field) => {
+      const { value } = field;
+      const text = value?.kind.case === "text" ? value.kind.value : "";
+      const longer = value?.kind.case === "text" ? Math.min(left, valueLimit - text.length) : 0;
+      left -= longer;
+      const writer = more > 0 ? entry.writers.length + more : field.writer;
+      more -= more > 0 ? 1 : 0;
+
+      return longer > 0
+        ? { ...field, value: valueOf({ case: "text", value: text + "x".repeat(longer) }), writer }
+        : { ...field, writer };
+    }),
+  }));
+
+  return left === 0 && more === 0 ? withLines(entry, next, [...entry.writers, ...others]) : entry;
+};
+
+const inTheFirstRun = (entry: Entry, { before, log }: Earlier): Entry => {
+  const all = [
+    ...log.flatMap((bytes) => {
+      const decoded = decodeEntry(bytes);
+
+      return decoded.ok ? [decoded.value] : [];
+    }),
+    ...before,
+  ];
+
+  const [author] = all.find(({ kind }) => kind.case === "runStarted")?.writers ?? [];
+
+  return author && entry.kind.case === "edit"
+    ? { ...entry, writers: [author, ...entry.writers.slice(1)] }
+    : entry;
 };
 
 const noLine: UndoneObject = {

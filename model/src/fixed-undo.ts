@@ -3,6 +3,7 @@ import type { Author, Change, Field, Proposal } from "./messages.ts";
 import { drag, longestKey, make, move, remove, reorder } from "./placing.ts";
 import { mostClosedRuns, undoLimit } from "./runs.ts";
 import type { Op } from "./run.ts";
+import type { Damage } from "./damage.ts";
 import {
   ann,
   ask,
@@ -11,6 +12,7 @@ import {
   decide,
   each,
   filled,
+  forget,
   reloaded,
   runsOf,
   set,
@@ -387,14 +389,34 @@ const inEdits = (
     edit(author, ...changes.slice(most * at, most * (at + 1))),
   );
 
-const andThen = (tale: Story, count: number, last: Change): ReadonlyArray<Op> => [
-  ...each(tale.end(bot(1), 1), tale.start(bot(count + 2))),
-  ...each(tale.edit(bot(count + 2), last)),
-  ...snapshot,
-  ...each(tale.undo(ben, count + 2), tale.undo(ben, 1)),
-  ask,
-  reloaded,
-];
+const andThen = (
+  tale: Story,
+  count: number,
+  last: Change,
+  [above, full]: readonly [Damage | null, Damage],
+): ReadonlyArray<Op> => {
+  const proposals = [tale.undo(ben, 1)];
+
+  return [
+    ...each(tale.end(bot(1), 1), tale.start(bot(count + 2))),
+    ...each(tale.edit(bot(count + 2), last)),
+    ...snapshot,
+    ...each(tale.undo(ben, count + 2)),
+    ...(above ? [{ tag: "load", proposals, damage: above, afterOff: 0 } as const] : []),
+    decide(...proposals),
+    forget,
+    { tag: "load", proposals, damage: full, afterOff: 0 },
+    ask,
+    reloaded,
+  ];
+};
+
+const inTheRun = (proposal: Proposal): Op => ({
+  tag: "load",
+  proposals: [proposal],
+  damage: "run_above_its_limits",
+  afterOff: 0,
+});
 
 const fullOfItems: ReadonlyArray<Op> = (() => {
   const tale = new Story();
@@ -419,7 +441,8 @@ const fullOfItems: ReadonlyArray<Op> = (() => {
     ...runsOf(bot(1)),
     ...each(...before, tale.edit(bot(1), last)),
     decide(tale.edit(bot(1), above)),
-    ...andThen(tale, before.length + 2, above),
+    inTheRun(tale.edit(ben, above)),
+    ...andThen(tale, before.length + 2, above, [null, "undo_with_all_items"]),
   ];
 })();
 
@@ -461,9 +484,10 @@ const fullOfBytes: ReadonlyArray<Op> = (() => {
     ...runsOf(bot(1)),
     ...each(...before, tale.edit(ann, make("more"))),
     decide(tale.edit(bot(1), set(lastObject, "d", nothing))),
+    inTheRun(tale.edit(ben, set(lastObject, "d", nothing))),
     ...each(tale.edit(bot(1), ...sets.slice(-1))),
     decide(tale.edit(bot(1), above)),
-    ...andThen(tale, before.length + 3, above),
+    ...andThen(tale, before.length + 3, above, ["undo_one_byte_too_many", "undo_with_all_bytes"]),
   ];
 })();
 

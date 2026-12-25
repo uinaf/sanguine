@@ -542,7 +542,10 @@ const entriesOfAStory = 9;
 
 type Last = (story: Story, first: number) => ReadonlyArray<Proposal>;
 
-const withoutEffect: ReadonlySet<Damage> = new Set(["undo_kept_held_as_changed"]);
+const withoutEffect: ReadonlySet<Damage> = new Set([
+  "undo_one_byte_too_many",
+  "undo_kept_held_as_changed",
+]);
 
 const named = (start: RegExp): ReadonlyArray<Damage> =>
   runDamages.filter((name) => start.test(name) && !withoutEffect.has(name));
