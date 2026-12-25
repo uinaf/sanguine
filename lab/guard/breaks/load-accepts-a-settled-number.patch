@@ -7,7 +7,7 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -38,7 +38,6 @@ pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>)
+@@ -38,7 +38,6 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
      }
      fits(entry.format == 1 && entry.changes.len() > 0 && !entry.has_unknown_kind())?
      fits(entry.edit_number >= core.state.floor_of(base, top, entry.client_id))?

@@ -8,7 +8,7 @@ pub struct Decided {
 }
 
 /// Makes one change in the draft and says what the log stores about it.
-priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.State, author: str, asked: schema.v1.Change) -> schema.v1.StoredChangeKind fails { core.document.Refusal } {
+priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, author: str, asked: schema.v1.Change) -> schema.v1.StoredChangeKind fails { core.document.Refusal } {
     match asked.kind {
         .Create(create) => {
             d.create(base.document, top.document, author, create)?
@@ -38,20 +38,31 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
     }
 }
 
-/// Steps 4 to 9. A refusal leaves the layer as it was.
-priv fn save(base: core.state.State, mut top: core.state.State, asked: schema.v1.Proposal) -> schema.v1.Entry fails { core.document.Refusal } {
+/// Makes all changes in the draft and says what the log stores about them.
+priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, asked: schema.v1.Proposal) -> Vec<schema.v1.StoredChange> fails { core.document.Refusal } {
+    let changes: Vec<schema.v1.StoredChange> = []
+    for each in asked.edit.changes {
+        let kind = change(mut d, base, top, asked.author.id, each)?
+        if d.is_too_large() { changes.clear() } else { changes.push(schema.v1.StoredChange { kind: move kind }) }
+    }
+    if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
+    changes
+}
+
+/// Steps 4 to 9. A refusal changes nothing in the layer that anyone sees.
+priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal) -> schema.v1.Entry fails { core.document.Refusal } {
     let edit = asked.edit
     if edit.changes.len() == 0 { fail core.document.Refusal { reason: .NoChanges } }
     if edit.has_unknown() { fail core.document.Refusal { reason: .UnknownKind } }
     if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
     let d = core.document.Draft.new()
-    let changes: Vec<schema.v1.StoredChange> = []
-    for each in edit.changes {
-        let kind = change(mut d, base, top, asked.author.id, each)?
-        if d.is_too_large() { changes.clear() } else { changes.push(schema.v1.StoredChange { kind: move kind }) }
+    let changes = try { change_all(mut d, base, top, asked)? } catch {
+        core.document.Refusal { reason } => {
+            top.document.keep_open(base.document, d)
+            fail core.document.Refusal { reason }
+        }
     }
-    if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
-    top.document.absorb(move d.document)
+    top.document.absorb(move d.layer)
     top.head += 1
     schema.v1.Entry {
         format: 1
@@ -68,7 +79,7 @@ priv fn save(base: core.state.State, mut top: core.state.State, asked: schema.v1
 pub struct Known { pub outcome: core.state.Outcome, pub is_repeat: bool }
 
 /// Steps 1 and 2. Nothing means that the edit is new.
-pub fn known(base: core.state.State, top: core.state.State, edit: schema.v1.Edit) -> Option<Known> {
+pub fn known(base: core.state.State, top: core.state.Layer, edit: schema.v1.Edit) -> Option<Known> {
     if edit.number < core.state.floor_of(base, top, edit.client_id) { return .Some(Known { outcome: .Forgotten, is_repeat: false }) }
     let .Some(first) = core.state.settled_of(base, top, edit.client_id, edit.number) else { return .None }
     let digest = core.state.digest_from(edit.digest)
@@ -77,7 +88,7 @@ pub fn known(base: core.state.State, top: core.state.State, edit: schema.v1.Edit
 }
 
 /// `always` refuses every new edit with one reason, after `dropped`.
-pub fn decide(base: core.state.State, mut top: core.state.State, asked: schema.v1.Proposal, always: Option<schema.v1.RefusalReason>) -> Decided {
+pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal, always: Option<schema.v1.RefusalReason>) -> Decided {
     let id = asked.edit.client_id.clone()
     let number = asked.edit.number
     let digest = core.state.digest_from(asked.edit.digest)
@@ -104,7 +115,7 @@ pub fn decide(base: core.state.State, mut top: core.state.State, asked: schema.v
 /// Asks a canvas with this head to create one object.
 priv fn create_at(head: u64) -> Decided {
     let base = core.state.State.new(head)
-    let top = core.state.State.new(head)
+    let top = core.state.Layer.new(head)
     let kind: schema.v1.ChangeKind = .Create(schema.v1.Create { object_id: "card", type: "card", fields: [] })
     let changes: Vec<schema.v1.Change> = [schema.v1.Change { kind: move kind }]
     let digest: [u8; 32] = [0; 32]

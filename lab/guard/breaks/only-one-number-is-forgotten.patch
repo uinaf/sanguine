@@ -7,7 +7,7 @@ Got: 2, 3,
 
 --- a/blood/core/state.blood
 +++ b/blood/core/state.blood
-@@ -112,7 +112,7 @@ priv fn Client.forget_below(mut client: Client, floor: u64) {
+@@ -123,7 +123,7 @@ priv fn Client.forget_below(mut client: Client, floor: u64) {
      let first = place_of(client.settled, floor)
      if first == 0 { return }
      let count = client.settled.len()

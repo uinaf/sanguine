@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 import { accept, type Budget, compareWithBudget, findGone, remove } from "../budget.ts";
 
 const budget: Budget = {
+  mostBytesOfTheCore: { plain: 400, brotli: 100 },
   workloads: {
     edit: {
       "move a card": { why: "the first numbers", counts: { "disk syncs": 1, messages: 3 } },
@@ -71,6 +72,7 @@ test("a step or a count that nobody counted is found, and stays until somebody t
 
 test("what is taken out leaves its reason, and nothing else changes", () => {
   expect(remove(budget, "edit, delete a card", "cards stay for ever")).toEqual({
+    ...budget,
     workloads: { edit: { "move a card": budget.workloads["edit"]?.["move a card"] } },
     removed: { ...budget.removed, "edit, delete a card": "cards stay for ever" },
   });

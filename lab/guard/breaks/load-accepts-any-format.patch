@@ -7,7 +7,7 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -36,7 +36,7 @@ pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>)
+@@ -36,7 +36,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
      let entry = try { schema.v1.Entry.decode(bytes)? } catch {
          schema.wire.ReadRefused { .. } => fail BadEntry {}
      }
