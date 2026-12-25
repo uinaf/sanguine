@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { array, literal, number, object, parse, picklist, union, variant } from "valibot";
+import { array, literal, number, object, parse, picklist, string, union, variant } from "valibot";
 
-import type { Answer } from "../src/journal.ts";
+import type { Answer, Claim } from "../src/journal.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
 import type { Adapter, Store, Writer } from "./suite.ts";
 
@@ -30,12 +30,14 @@ const Answers = array(
   ]),
 );
 
-type Heard = ReadonlyArray<Answer> | "ready" | { endedBy: string };
+const Claimed = object({ history: string(), fence: number(), head: number() });
+
+type Heard = ReadonlyArray<Answer> | Claim | "ready" | { endedBy: string };
 
 const nextFrom = (child: ChildProcess): Promise<Heard> =>
   new Promise((resolve) => {
     child.once("message", (message) => {
-      resolve(parse(union([literal("ready"), Answers]), message));
+      resolve(parse(union([literal("ready"), Answers, Claimed]), message));
     });
     child.once("exit", (code, signal) => {
       resolve({ endedBy: signal ?? `exit code ${code}` });
@@ -56,12 +58,23 @@ async function startWriter({ file, children }: SqliteStore): Promise<Writer> {
   }
 
   return {
+    claims: async (canvas) => {
+      child.send({ canvas });
+
+      const heard = await nextFrom(child);
+
+      if (heard === "ready" || !("fence" in heard)) {
+        throw new Error("the second process did not claim");
+      }
+
+      return heard;
+    },
     commits: async (batches) => {
       child.send({ batches });
 
       const heard = await nextFrom(child);
 
-      if (heard === "ready" || "endedBy" in heard) {
+      if (heard === "ready" || "endedBy" in heard || "fence" in heard) {
         throw new Error("the second process did not answer");
       }
 

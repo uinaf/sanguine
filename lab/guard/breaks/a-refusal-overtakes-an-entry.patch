@@ -7,7 +7,7 @@ Got: "A2 refused objectMissing", "entry 2 is B1",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -171,8 +171,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -180,8 +180,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        if (value.outcome.case === "saved") {
          decided = Math.max(decided, value.outcome.value.position);
        } else if (mine.includes(value)) {

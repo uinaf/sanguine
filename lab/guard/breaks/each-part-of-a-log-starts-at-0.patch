@@ -8,7 +8,7 @@ Got: []
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -84,7 +84,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+@@ -88,7 +88,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
    const log = reading.entries.map(({ entry }) => entry);
  
    for (const value of inPieces(0, log)) {
