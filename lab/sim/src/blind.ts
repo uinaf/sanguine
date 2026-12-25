@@ -493,6 +493,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "a story writes only short texts, none of them empty"],
   ),
+  "an-edit-forgets-what-it-made": [
+    "not seen",
+    "no input",
+    "a story never creates one card twice in one edit",
+  ],
   "an-id-is-read-as-a-web-address": [
     "not seen",
     "no effect",
