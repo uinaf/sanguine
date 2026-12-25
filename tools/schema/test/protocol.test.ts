@@ -442,6 +442,7 @@ test.concurrent("a removed file leaves nothing generated behind", SLOW, async ({
         "blood/schema-check/v2.blood",
         "blood/schema/v2.blood",
         "proto/effect/gen/v2.ts",
+        "proto/gen/v2.json.ts",
         "proto/gen/v2.messages.ts",
         "proto/gen/v2.schema.json",
         "proto/gen/v2.ts",
