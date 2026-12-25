@@ -173,8 +173,7 @@ function newAuthors(seed: number, tabs: number): Array<number> | undefined {
 export function newStory(seed: number, servers: number): Story {
   const random = newRandom(seed);
   const { between, chance, pick } = random;
-  const isLong = luckOf(seed, "a minute more") < Number(process.env["LONG"] ?? 0);
-  const lengthMs = pick(3000, 10_000, 30_000) + (isLong ? 60_000 : 0);
+  const lengthMs = pick(3000, 10_000, 30_000);
   const steps: Array<Step> = [];
   const edits: Array<Extract<Step, { do: "edit" }>> = [];
   const editCount = between(3, 24);
