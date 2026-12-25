@@ -827,6 +827,10 @@ function refusesTheSecondCard(now: Court): void {
   now.sends(2);
   now.asks(3, "create");
   now.sends(3);
+  now.goesTo("server");
+  now.leaves(1);
+  now.leaves(2);
+  now.leaves(3);
   now.stores(entryOf(2, "create"));
   now.gives();
   now.answers(3, refusedFor(RefusalReason.objectExists));

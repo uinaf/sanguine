@@ -242,9 +242,7 @@ export function watchOwners(
         each !== undefined && holds(open, each) ? [each] : [],
       );
 
-      const isTrue = on.some((each) => {
-        return breaks(playedOn(each, waited), edit, reason);
-      });
+      const isTrue = on.some((each) => breaks(playedOn(each, waited), edit, reason));
 
       if (!isTrue) {
         owner.refusals = owner.refusals.filter((other) => other !== refusal);
