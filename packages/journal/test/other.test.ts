@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import "../../core/test/whole.ts";
-import type { ClaimingJournal, Elsewhere, Owner, Place } from "../src/journal.ts";
-import { openSqliteJournal } from "../src/sqlite.ts";
+import type { ClaimingJournal, ClientIds, Elsewhere, Owner, Place } from "../src/journal.ts";
+import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { settings } from "./sqlite-file.ts";
 import { type Adapter, type LeftOut, type Store, testJournal } from "./suite.ts";
 
@@ -99,6 +99,7 @@ const strange: Adapter<Store> = {
     const folder = mkdtempSync(join(tmpdir(), "sanguine-strange-"));
     const databases: Array<DatabaseSync> = [];
     const journals = new Map<string, ClaimingJournal>();
+    const clients = new Map<string, ClientIds>();
 
     return {
       open: async (canvas) => {
@@ -116,8 +117,18 @@ const strange: Adapter<Store> = {
         const journal = openStrange(database);
 
         journals.set(canvas, journal);
+        clients.set(canvas, openSqliteClients(database));
 
         return journal;
+      },
+      clients: async (canvas) => {
+        const known = clients.get(canvas);
+
+        if (known === undefined) {
+          throw new Error(`nobody has opened the journal of "${canvas}"`);
+        }
+
+        return known;
       },
       close: async () => {
         for (const database of databases) {

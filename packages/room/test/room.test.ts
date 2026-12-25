@@ -46,7 +46,7 @@ test("a new client gets an id that is stored first, and everyone hears a saved e
 
   stranger.say({ case: "hello", value: { protocol: 3, clientId: "", historyId: "", position: 0 } });
   await until(stranger.heard, "welcome ann as id-1 at 0");
-  expect(here.clients).toEqual(new Set(["id-1"]));
+  expect(here.clients).toEqual(new Map([["id-1", "ann"]]));
 
   const ann = await joined(here, "A");
 
@@ -62,6 +62,34 @@ test("a client id that the server never gave out is not used", async () => {
 
   tab.say({ case: "hello", value: { protocol: 3, clientId: "Z", historyId: "", position: 0 } });
   await until(tab.heard, "welcome ann as id-1 at 0");
+});
+
+test("nobody takes the connection of another person with the id of its client", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+
+  const says = async (author: string, clientId: string): Promise<string | undefined> => {
+    const tab = newTab(here, author);
+
+    tab.say({ case: "hello", value: { protocol: 3, clientId, historyId: "", position: 0 } });
+    await eventually("a welcome", () => tab.heard.length > 0);
+
+    return tab.heard[0];
+  };
+
+  expect(await says("bob", "A"), "another person").toBe("welcome bob as id-1 at 0");
+  expect(await says("ann 7/bob", "A"), "an agent with the name of the person").toBe(
+    "welcome ann for bob as id-2 at 0",
+  );
+  expect(ann.connection()).toBe("open");
+  ann.edit(card);
+  await until(ann.heard, "A1 saved");
+  expect(await says("ann 8/bob", "id-2"), "the same agent in its next run").toBe(
+    "welcome ann for bob as id-2 at 1",
+  );
+  expect(await says("ann 8/carol", "id-2"), "the agent of another person").toBe(
+    "welcome ann for carol as id-4 at 1",
+  );
 });
 
 test("nobody hears anything before the batch is stored", async () => {

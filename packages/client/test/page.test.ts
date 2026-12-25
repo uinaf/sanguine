@@ -21,6 +21,8 @@ import {
   welcome,
   wordsOf,
   work,
+  clientOn,
+  lineOf,
 } from "./harness.ts";
 
 const move = (clientId: string, number: number, x: number): Edit => ({
@@ -52,24 +54,6 @@ function greet(line: Line, clientId: string, ...more: ReadonlyArray<Uint8Array>)
   line.tell(welcome(1 + more.length, clientId));
   line.tell(entries(0, card, ...more));
 }
-
-const clientOn = ({ said }: Line): string | undefined =>
-  said[0]?.kind.case === "hello" ? said[0].kind.value.clientId : undefined;
-
-const lineOf = (
-  { lines }: { lines: ReadonlyArray<Line> },
-  clientId: string,
-  after = 0,
-): Promise<Line> =>
-  vi.waitFor(() => {
-    const line = lines.slice(after).findLast((each) => clientOn(each) === clientId);
-
-    if (line === undefined) {
-      throw new Error(`${clientId} did not say hello`);
-    }
-
-    return line;
-  });
 
 async function livePage(store: Store, device = newDevice(undefined, store)) {
   const page = await newPage(store, device);
@@ -238,6 +222,59 @@ describe("two people at one computer", () => {
     await settle();
     expect(listOf(page)).toEqual([]);
     expect(recordsIn(store)).toMatchObject({ ann: "A/1 open", "own again": "" });
+  });
+});
+
+const large = (clientId: string): Kept =>
+  recordOf(clientId, {
+    edits: Array.from({ length: 300 }, (_, at) => ({
+      ...{ edit: move(clientId, at + 1, 1), state: "open" as const },
+    })),
+  });
+
+const cannotRead = ({ client }: Awaited<ReturnType<typeof livePage>>): boolean =>
+  client.picture().isClosedTabUnreadable;
+
+describe("work that this version cannot read", () => {
+  test("is told also while another closed tab waits for room", async () => {
+    const store = storeOf({ one: large("A"), two: large("B") });
+    const page = await livePage(store);
+
+    await sees(() => page.client.picture().isClosedTabTooLarge, true);
+    expect(cannotRead(page)).toBe(false);
+    store.unreadableOf = new Set(["ann"]);
+    await sees(() => page.clock.sleeping().includes(lookMs), true);
+    page.clock.pass(lookMs);
+    await sees(() => cannotRead(page), true);
+  });
+
+  test("is not told to somebody who signs in while the page looks", async () => {
+    const store = storeOf({});
+    const page = await livePage(store);
+    const [asked, given] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+
+    store.unreadableOf = new Set(["ann"]);
+
+    store.before = async (_name, step) => {
+      if (step === "look") {
+        asked.resolve();
+        await given.promise;
+      }
+    };
+
+    page.clock.pass(lookMs);
+    await asked.promise;
+
+    const before = page.lines.length;
+
+    page.server.cut();
+    page.clock.pass(patience.longestPauseMs);
+    (await lineOf(page, "N", before)).tell(welcome(1, "N", "history", "bob"));
+    (await lineOf(page, "", before)).tell(welcome(1, "M", "history", "bob"));
+    await sees(() => page.client.picture().connection, "live");
+    given.resolve();
+    await settle();
+    expect(cannotRead(page)).toBe(false);
   });
 });
 
