@@ -348,6 +348,19 @@ test("an undo waits for what a closed tab sent, and not for what it never sent",
   expect(listOf(page)).toEqual(["A/2 left", "A/1 refused", "N/1 waiting"]);
 });
 
+test("while the canvas loads, an undo waits for a closed tab and not for a connection", async () => {
+  const store = storeOf({
+    one: recordOf("A", { edits: [{ edit: moveOf("A", 1), state: "sent" }] }),
+  });
+
+  const page = await newPage(store);
+
+  expect(page.client.picture().mayUndo).toBe("no connection");
+  (await page.line(0)).tell(welcome(log.length, "N"));
+  await sees(() => page.client.picture().isWelcome, true);
+  expect(page.client.picture()).toMatchObject({ connection: "hello", mayUndo: "saving first" });
+});
+
 test("without a connection the page says why nobody can undo", async () => {
   const store = storeOf({
     one: recordOf("A", { edits: [{ edit: moveOf("A", 1), state: "sent" }] }),
