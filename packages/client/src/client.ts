@@ -7,6 +7,7 @@ import {
   encodeClientMessage,
   encodeEditContent,
   type Entries,
+  ReconnectReason,
   RefusalReason,
   RunEnd,
   type Sender,
@@ -16,6 +17,7 @@ import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto
 import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import { type Difference, isSame, newObjects } from "./objects.ts";
+import type { Confirmed } from "./seen.ts";
 
 export type { Difference } from "./objects.ts";
 
@@ -89,13 +91,19 @@ export type Tab = {
 
 /**
  * What a person or an agent asks for. Only an agent acts in a `run`, and it names the run in each work
- * but a start. The position at which a start is saved is the number of its run. An undo comes with the
- * list of runs, so look at `kind`.
+ * but a start. The position at which a start is saved is the number of its run. `seenIn` is the history
+ * in which the agent read, for every `seenUpTo` of its changes (E15). An undo comes with the list of
+ * runs, so look at `kind`.
  */
 export type Work =
-  | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number }
+  | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number; seenIn?: string }
   | { kind: "start"; name: string; plannedObjects: number }
-  | { kind: "end"; target: number; reason: "finished" | "stopped"; run?: number };
+  | {
+      kind: "end";
+      target: number;
+      reason: Exclude<keyof typeof RunEnd, "unspecified">;
+      run?: number;
+    };
 
 /**
  * One piece of work that is not settled, or whose end the person has not seen yet. `waiting` work is
@@ -118,6 +126,11 @@ export type Picture = {
   connection: "offline" | "hello" | "live";
   /** The core stopped, and a new one did not open several times. The objects can be old. */
   isStuck: boolean;
+  /**
+   * Who is too old for the other. An old page tries no more until it loads again, and only the device
+   * keeps its open edits until then. For an old server, the page goes on trying.
+   */
+  tooOld?: "page" | "server" | undefined;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
   /** Who this page is for the server. Nobody knows it before the first welcome. */
@@ -132,13 +145,24 @@ export type Picture = {
   list: ReadonlyArray<Item>;
 };
 
+class RunIsOver extends Error {
+  override name = "RunIsOver";
+}
+
 export interface Client {
   readonly picture: () => Picture;
+  /** Up to where the picture has the saved work, without the guesses of this client. */
+  readonly confirmed: () => Confirmed;
   /**
    * Gives the key that the work has in the list from now on, once it shows and the device has it. It
    * can take the place of an item of the list, in the same write.
+   *
+   * `runOf` is the history in which the run of this work began. After a restore, another run can have
+   * its number. So `add` then throws `RunIsOver`, and nothing is sent (E11).
    */
-  readonly add: (work: Work, replaces?: string) => Promise<string>;
+  readonly add: (work: Work, replaces?: string, runOf?: string) => Promise<string>;
+  /** The history of the canvas, in which new work goes out. Empty before the first welcome. */
+  readonly history: () => string;
   /** Takes an ended edit off the list, because the person has seen it. */
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
@@ -167,9 +191,9 @@ type Connection = {
   over: AbortController;
 };
 
-type Copy = { core: Core; position: number };
+type Copy = { core: Core; historyId: string; position: number };
 
-type NextCopy = { core: Core | undefined; position: number; goal: number };
+type NextCopy = Omit<Copy, "core"> & { core: Core | undefined; goal: number };
 
 export const keyOf = ({ clientId, number }: Edit): string => `${clientId}/${number}`;
 
@@ -178,33 +202,36 @@ const isNot =
   ({ edit }: { edit: Edit }): boolean =>
     keyOf(edit) !== key;
 
-type Content = Pick<Edit, "changes" | "run" | "request">;
+type Content = Pick<Edit, "changes" | "run" | "request" | "seenIn">;
 
 function contentOf(work: Work): Content {
   switch (work.kind) {
     case "changes":
-      return { changes: work.changes, run: work.run ?? 0 };
+      return { changes: work.changes, run: work.run ?? 0, seenIn: work.seenIn ?? "" };
     case "start": {
       const { name, plannedObjects } = work;
 
       return {
-        ...{ changes: [], run: 0 },
+        ...{ changes: [], run: 0, seenIn: "" },
         request: { kind: { case: "startRun", value: { name, plannedObjects } } },
       };
     }
 
     case "end": {
-      const reason = work.reason === "finished" ? RunEnd.finished : RunEnd.stopped;
+      const { target, reason, run = 0 } = work;
 
       return {
-        ...{ changes: [], run: work.run ?? 0 },
-        request: { kind: { case: "endRun", value: { run: work.target, reason } } },
+        ...{ changes: [], run, seenIn: "" },
+        request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
   }
 }
 
-function workOf({ changes, run, request }: Edit): Work {
+const reasonOf = (reason: RunEnd): Extract<Work, { kind: "end" }>["reason"] =>
+  reason === RunEnd.finished ? "finished" : reason === RunEnd.failed ? "failed" : "stopped";
+
+function workOf({ changes, run, request, seenIn }: Edit): Work {
   const acting = run === 0 ? {} : { run };
 
   if (request?.kind.case === "startRun") {
@@ -217,12 +244,12 @@ function workOf({ changes, run, request }: Edit): Work {
     const { run: target, reason } = request.kind.value;
 
     return {
-      ...{ kind: "end", target, reason: reason === RunEnd.finished ? "finished" : "stopped" },
+      ...{ kind: "end", target, reason: reasonOf(reason) },
       ...acting,
     };
   }
 
-  return { kind: "changes", changes, ...acting };
+  return { kind: "changes", changes, ...acting, ...(seenIn !== "" && { seenIn }) };
 }
 
 const named = (edit: Edit): Pick<Item, "key" | "work"> => ({
@@ -252,7 +279,8 @@ export async function openClient(
 
   const objects = newObjects();
 
-  let shown: Copy = { core: await openCore(), position: 0 };
+  let shown: Copy = { core: await openCore(), historyId: "", position: 0 };
+  let confirmed: Confirmed = { historyId: "", position: 0 };
   let next: NextCopy | undefined;
   let sender: Sender | undefined;
   let clientId = kept?.clientId ?? "";
@@ -265,12 +293,14 @@ export async function openClient(
   let onDevice = { clientId, historyId, nextNumber, edits, unseen };
   let visible = { ...recorded, position: 0 };
   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
-  let notKept: ReadonlyArray<{ key: string; work: Work; historyId: string }> = [];
+  let notKept: ReadonlyArray<{ key: string; work: Work; historyId: string; isLost: boolean }> = [];
+  const lost = new WeakSet<Item>();
   let failedCores = 0;
   let lastKey = 0;
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let connection: Connection | undefined;
   let pause: symbol | undefined;
+  let tooOld: Picture["tooOld"];
   let turns: Promise<void> = Promise.resolve();
 
   function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -383,9 +413,8 @@ export async function openClient(
     const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
 
     const proposals = inOrder.map((edit) => ({
-      sender: by,
-      oldestOpenEdit: 1,
-      edit,
+      ...{ sender: by, oldestOpenEdit: 1, edit },
+      seenCountsTo: edit.seenIn === shown.historyId ? Number.MAX_SAFE_INTEGER : 0,
     }));
 
     const output = ask(core, { case: "preview", value: { proposals } });
@@ -397,7 +426,7 @@ export async function openClient(
 
   function show(): void {
     if (next?.core !== undefined && next.position >= next.goal) {
-      shown = { core: next.core, position: next.position };
+      shown = { core: next.core, historyId: next.historyId, position: next.position };
       next = undefined;
     }
 
@@ -409,6 +438,7 @@ export async function openClient(
       }
 
       objects.follow(shown.core);
+      confirmed = { historyId: shown.historyId, position: shown.position };
     } catch (error) {
       showStates();
 
@@ -564,7 +594,10 @@ export async function openClient(
     const isOtherHistory = historyId !== "" && historyId !== value.historyId;
 
     if (isOtherHistory) {
-      next = { core: await openNextCore(), position: 0, goal: value.position };
+      next = {
+        ...{ core: await openNextCore(), historyId: value.historyId },
+        ...{ position: 0, goal: value.position },
+      };
       saved = [];
       landed = [];
     }
@@ -574,6 +607,11 @@ export async function openClient(
     }
 
     ({ clientId, historyId } = value);
+
+    if (shown.position === 0) {
+      shown = { ...shown, historyId };
+    }
+
     sender = value.you;
     now.state = "live";
     now.newest = value.position;
@@ -705,6 +743,7 @@ export async function openClient(
     } catch (error) {
       ({ edits, unseen, saved } = before);
       showKept();
+      lost.add(item);
       throw new Broken("the device did not keep the edit", { cause: error });
     }
 
@@ -736,6 +775,7 @@ export async function openClient(
   async function obey(now: Connection, kind: OpenServerMessage["kind"]): Promise<void> {
     switch (kind.case) {
       case "welcome":
+        tooOld = undefined;
         await welcome(now, kind.value);
         break;
       case "entries":
@@ -758,9 +798,25 @@ export async function openClient(
     }
   }
 
+  function learnWhy(reason: ReconnectReason): void {
+    if (reason === ReconnectReason.pageTooOld) {
+      tooOld = "page";
+    } else if (reason === ReconnectReason.serverTooOld) {
+      tooOld = "server";
+    } else {
+      return;
+    }
+
+    announce();
+  }
+
   async function receive(now: Connection, bytes: Uint8Array): Promise<void> {
     try {
       const message = await openServerMessage(bytes);
+
+      if (message.ok && message.value.kind.case === "reconnect") {
+        learnWhy(message.value.kind.value.reason);
+      }
 
       if (connection !== now) {
         return;
@@ -784,7 +840,7 @@ export async function openClient(
   function readAgain(): void {
     const last = connection;
 
-    next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };
+    next = { core: undefined, historyId, position: 0, goal: next?.goal ?? shown.position };
 
     if (last !== undefined) {
       last.socket?.close();
@@ -829,6 +885,10 @@ export async function openClient(
   }
 
   async function dial(): Promise<void> {
+    if (tooOld === "page") {
+      return;
+    }
+
     try {
       if (next !== undefined && next.core === undefined) {
         next = { ...next, core: await openNextCore() };
@@ -968,12 +1028,15 @@ export async function openClient(
     picture: () => ({
       connection: connectionState(),
       isStuck: failedCores >= patience.coreTries,
+      tooOld,
       isPaused: pause !== undefined,
       you: sender,
       objects: objects.all,
       list: listAll(),
     }),
-    add: async (work, replaces) => {
+    confirmed: () => confirmed,
+    history: () => historyId,
+    add: async (work, replaces, runOf) => {
       requireOpen();
 
       const key = `new/${(lastKey += 1)}`;
@@ -984,14 +1047,26 @@ export async function openClient(
       announce();
 
       try {
-        return await inTurn(() => take(item, replaces));
+        return await inTurn(() => {
+          if (runOf !== undefined && runOf !== historyId) {
+            throw new RunIsOver("the run began before the canvas was restored");
+          }
+
+          return take(item, replaces);
+        });
       } catch (error) {
         const failed = replaces ?? key;
 
         keeping = keeping.filter((other) => other !== item);
+
+        if (Error.isError(error) && error.name === "RunIsOver") {
+          announce();
+          throw error;
+        }
+
         notKept = [
           ...notKept.filter((other) => other.key !== failed),
-          { key: failed, work, historyId: clickedIn },
+          { key: failed, work, historyId: clickedIn, isLost: lost.has(item) },
         ];
         announce();
         throw error;
@@ -1039,10 +1114,10 @@ export async function openClient(
       last?.socket?.close();
       await turns;
 
-      if (notKept.length > 0) {
-        report(
-          new Broken(`the canvas is closed, and the device did not keep ${notKept.length} changes`),
-        );
+      const { length } = notKept.filter(({ isLost }) => isLost);
+
+      if (length > 0) {
+        report(new Broken(`the canvas is closed, and the device did not keep ${length} changes`));
       }
     },
   };

@@ -1,0 +1,97 @@
+import type { Edit, Entry } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import { bytesOf, entryOf } from "../../core/test/words.ts";
+import { patience } from "../src/budget.ts";
+import { openOn, startRun } from "../src/inside.ts";
+import { entries, type Line, newWires, sees, type welcome } from "./harness.ts";
+import { Plan, stored, Task, task } from "./plan.ts";
+
+const editsIn = ({ said }: Line): Array<Edit> =>
+  said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value] : []));
+
+const greeting = (clientId: string, historyId: string) =>
+  ({
+    case: "welcome",
+    value: { you: { id: "bot", agent: { personId: "ann" } }, clientId, historyId, position: 1 },
+  }) satisfies ReturnType<typeof welcome>;
+
+const startOf = ({ digest }: Edit): Entry =>
+  entryOf("A1/x", "bot 2/ann", () => ({
+    case: "runStarted",
+    value: { clientId: "A", number: 1, digest, name: "Tidy up", plannedObjects: 0 },
+  }));
+
+async function working() {
+  const { tab, line, lines, clock } = newWires();
+  const canvas = await openOn(Plan, "plan-1", tab);
+  const server = await line(0);
+  const first = stored(task("one"));
+
+  server.tell(greeting("A", "history"));
+  server.tell(entries(0, first));
+
+  const begun = startRun(canvas, { name: "Tidy up" });
+
+  await sees(() => editsIn(server).length, 1);
+  server.tell(entries(1, ...editsIn(server).map((start) => bytesOf(startOf(start)))));
+
+  const run = await begun;
+
+  return {
+    ...{ canvas, run, server },
+    restore: async () => {
+      server.cut();
+      clock.pass(patience.longestPauseMs);
+
+      const again = await line(lines.length);
+
+      again.tell(greeting("B", "restored"));
+      again.tell(entries(0, first));
+      await sees(() => canvas.saveState().why, null);
+
+      return again;
+    },
+  };
+}
+
+const over = "This belongs to a run that has ended, and nothing more of it is saved.";
+
+test("after a restore, nothing more of a run goes out, because its number can come again", async () => {
+  const { canvas, run, restore } = await working();
+  const again = await restore();
+
+  expect(await run.canvas.edit(Task.create({ title: "late" }))).toMatchObject({
+    ...{ status: "refused", id: null, message: over },
+  });
+  await expect(run.end("finished")).rejects.toThrow("restored");
+  expect(editsIn(again)).toEqual([]);
+  expect(canvas.unsaved()).toEqual([]);
+
+  void canvas.edit(Task.create({ title: "by hand" }));
+  await sees(() => editsIn(again).map((edit) => edit.run), [0]);
+});
+
+test("nobody can send the work of an older run again after a restore", async () => {
+  const { canvas, run, server, restore } = await working();
+  const sent = run.canvas.edit(Task.create({ title: "sent" }));
+
+  await sees(() => editsIn(server).length, 2);
+  server.cut();
+
+  const waits = run.canvas.edit(Task.create({ title: "waits" }));
+
+  await sees(() => canvas.saveState().state, "on_this_device");
+
+  const again = await restore();
+
+  expect(await sent).toMatchObject({ status: "undecided" });
+  expect(await waits).toMatchObject({ status: "refused", message: over });
+
+  for (const { id } of canvas.unsaved()) {
+    expect(["refused", "undecided"]).toContain((await canvas.sendAgain(id)).status);
+  }
+
+  expect(canvas.unsaved().length).toBe(2);
+  expect(editsIn(again)).toEqual([]);
+});

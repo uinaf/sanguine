@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import "../../core/test/whole.ts";
-import type { Elsewhere, Journal, Place } from "../src/journal.ts";
+import type { ClaimingJournal, Elsewhere, Owner, Place } from "../src/journal.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
 import { settings } from "./sqlite-file.ts";
 import { type Adapter, type LeftOut, type Store, testJournal } from "./suite.ts";
@@ -21,9 +21,14 @@ const fromOutside = (elsewhere: Elsewhere): Elsewhere =>
     ? { tag: "other_fence", fence: outside(elsewhere.fence) }
     : elsewhere;
 
-function openStrange(database: DatabaseSync): Journal {
-  const { claim, commit, find, read, renew } = openSqliteJournal(database, () =>
-    crypto.randomUUID(),
+const ownerInside = ({ canvas, history, fence }: Owner): Owner => ({
+  ...{ canvas, history, fence: inside(fence) },
+});
+
+function openStrange(database: DatabaseSync): ClaimingJournal {
+  const { claim, claimFor, commit, extend, find, giveBack, read, renew } = openSqliteJournal(
+    database,
+    () => crypto.randomUUID(),
   );
 
   return {
@@ -49,7 +54,17 @@ function openStrange(database: DatabaseSync): Journal {
           }
         : fromOutside(finding);
     },
-    renew: (owner) => renew({ ...owner, fence: inside(owner.fence) }),
+    renew: (owner) => renew(ownerInside(owner)),
+    claimFor: async (canvas, address, attempt, why) => {
+      const answer = await claimFor(
+        ...[canvas, address, attempt],
+        why?.tag === "again" ? { tag: "again", owner: ownerInside(why.owner) } : why,
+      );
+
+      return answer.tag === "held" ? answer : { ...answer, fence: outside(answer.fence) };
+    },
+    extend: (owners) => extend(owners.map(ownerInside)),
+    giveBack: (owner) => giveBack(ownerInside(owner)),
     read: async (from, after) => {
       const reading = await read(placeInside(from), after).catch(() => {
         throw new Error("another text");
@@ -83,7 +98,7 @@ const strange: Adapter<Store> = {
   newStore: async () => {
     const folder = mkdtempSync(join(tmpdir(), "sanguine-strange-"));
     const databases: Array<DatabaseSync> = [];
-    const journals = new Map<string, Journal>();
+    const journals = new Map<string, ClaimingJournal>();
 
     return {
       open: async (canvas) => {
@@ -115,6 +130,7 @@ const strange: Adapter<Store> = {
   },
   secondProcess: alone,
   damage: alone,
+  time: alone,
   restore: alone,
 };
 

@@ -23,7 +23,7 @@ import {
 } from "./words.ts";
 
 const strange = new Uint8Array([0xf8, 0x07, 0x01]);
-const unknownChange: Change = { kind: { case: "unknown" }, unknown: strange };
+const unknownChange: Change = { seenUpTo: 0, kind: { case: "unknown" }, unknown: strange };
 
 const answersTo = (core: Core, ...proposals: ReadonlyArray<Proposal>) =>
   tell(core, decide(...proposals));
@@ -44,11 +44,15 @@ test.for<[string, ReadonlyArray<Change>, string]>([
     "a value of an unknown kind",
     [
       {
+        seenUpTo: 0,
         kind: {
           case: "setField",
           value: {
             objectId: "card",
-            field: { name: "x", value: { kind: { case: "unknown" }, unknown: strange } },
+            field: {
+              name: "x",
+              value: { kind: { case: "unknown" }, unknown: strange },
+            },
           },
         },
       },
@@ -57,7 +61,7 @@ test.for<[string, ReadonlyArray<Change>, string]>([
   ],
   [
     "an unknown field deep inside",
-    [{ kind: { case: "delete", value: { objectId: "card", unknown: strange } } }],
+    [{ seenUpTo: 0, kind: { case: "delete", value: { objectId: "card", unknown: strange } } }],
     "unknownKind",
   ],
   ["an unknown part before a wrong change", [remove("none"), unknownChange], "unknownKind"],
@@ -77,6 +81,7 @@ test.for<[string, ReadonlyArray<Change>, string]>([
     "a field twice",
     [
       {
+        seenUpTo: 0,
         kind: {
           case: "create",
           value: {

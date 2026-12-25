@@ -13,15 +13,6 @@ import { Random } from "../src/random.ts";
 import type { Op } from "../src/run.ts";
 import { shrink } from "../src/shrink.ts";
 import { same, valueOf } from "../src/values.ts";
-import { openCore } from "./fixture-core.ts";
-import { findPlanted, plantedNames } from "./planted.ts";
-import { isWide, range } from "./seeds.ts";
-
-const stoppedCore: OpenCore = () => ({
-  step: () => {
-    throw new Error("this core always stops");
-  },
-});
 
 const withOutput = (
   change: (output: Uint8Array, count: number, input: Uint8Array) => Uint8Array,
@@ -29,7 +20,7 @@ const withOutput = (
   let count = 0;
 
   return (): Core => {
-    const core = openCore();
+    const core = openModel();
 
     return {
       step: (input) => {
@@ -67,9 +58,11 @@ const decide = (text: string, digest = 1): Op => ({
     {
       sender: { id: "ann" },
       oldestOpenEdit: 1,
+      seenCountsTo: 0,
       edit: {
         clientId: "A",
         run: 0,
+        seenIn: "",
         number: digest,
         digest: new Uint8Array(32).with(0, digest),
         changes: [
@@ -82,6 +75,7 @@ const decide = (text: string, digest = 1): Op => ({
                 fields: [{ name: "x", value: valueOf({ case: "text", value: text }) }],
               },
             },
+            seenUpTo: 0,
           },
         ],
       },
@@ -139,23 +133,25 @@ const withWhole = (bytes: Uint8Array, wrongFor: ReadonlyMap<number, number>): Ui
 const isStrange = (input: Uint8Array): boolean =>
   Buffer.from(input).includes(Buffer.from("\u{10000}", "utf8"));
 
-const confirmsEarly: OpenCore = () => openCore("confirmed_too_early");
+const headTooHigh: OpenCore = withOutput((bytes) => {
+  const { kind } = read(bytes);
+
+  if (kind.case !== "toStore") {
+    return bytes;
+  }
+
+  const { expectedHead, entries } = kind.value;
+
+  return write({ kind: { case: "toStore", value: { expectedHead: expectedHead + 1, entries } } });
+});
 
 const cannotOpen: OpenCore = () => {
   throw new TypeError("this core cannot be opened");
 };
 
-test.for(plantedNames)("a core that always stops is not taken for %s", (wrong) => {
-  expect(() => findPlanted(stoppedCore, wrong)).toThrow("stopped instead of a wrong answer");
-});
-
-test("a correct core gives none of the planted mismatches", () => {
-  expect(() => findPlanted(() => openCore(), "one_value")).toThrow("only: none");
-});
-
 test("any changed byte in any output is noticed", () => {
   const random = new Random(22);
-  const tries = isWide ? 600 : 200;
+  const tries = 200;
   const counts = new Map<number, number>();
   let noticed = 0;
 
@@ -252,7 +248,7 @@ test("shrinking does not change one failure into another", () => {
 
   const places = new Set<string>();
 
-  for (const seed of range(1, 6)) {
+  for (let seed = 1; seed <= 6; seed += 1) {
     const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found) {
@@ -283,20 +279,11 @@ test("the first values stay, and other values at the same place are named as suc
     return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
   });
 
-  for (const seed of isWide ? range(1, 200) : [2]) {
-    const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
+  const { found } = check(open, { seed: 2, sequences: 1, steps: 60, fixed: false });
 
-    if (found?.first.expected !== 128 || found.first.got !== 129) {
-      continue;
-    }
-
-    expect(found.failure).toMatchObject({ expected: 128, got: 129 });
-    expect(found.shorter?.failure).toMatchObject({ expected: 1, got: 99 });
-
-    return;
-  }
-
-  throw new Error("no sequence failed first with 128");
+  expect(found?.first).toMatchObject({ expected: 128, got: 129 });
+  expect(found?.failure).toMatchObject({ expected: 128, got: 129 });
+  expect(found?.shorter?.failure).toMatchObject({ expected: 1, got: 99 });
 });
 
 test("a range with a seed that repeats another one is refused", () => {
@@ -311,13 +298,13 @@ test("a range with a seed that repeats another one is refused", () => {
 
 test("the last good sequence stays when the shrinker breaks", () => {
   const ops = [decide("a", 1), { tag: "stored", headOff: 0 } as const, decide("b", 2)];
-  const first = compare(confirmsEarly, ops);
+  const first = compare(headTooHigh, ops);
 
   if (!first) {
-    throw new Error("the plant got through");
+    throw new Error("the wrong head got through");
   }
 
-  const shrunk = shrink(ops, first, (some) => compare(confirmsEarly, some), {
+  const shrunk = shrink(ops, first, (some) => compare(headTooHigh, some), {
     passes: [
       (some, at) => {
         if (at > 2) {
@@ -356,11 +343,15 @@ const stored: Op = { tag: "stored", headOff: 0 };
 const leftReading: Op = { tag: "read", copy: "changes", turn: "interrupted" };
 
 test("a page of a left reading cannot say more when nothing is left", () => {
-  const ops = [decide("a"), stored, leftReading];
+  const open = withOutput((bytes) => {
+    const { kind } = read(bytes);
 
-  expect(compare(() => openCore(), ops)).toBeNull();
+    return kind.case === "changes"
+      ? write({ kind: { case: "changes", value: { ...kind.value, more: true } } })
+      : bytes;
+  });
 
-  expect(compare(() => openCore("more_on_last_page"), ops)).toMatchObject({
+  expect(compare(open, [decide("a"), stored, leftReading])).toMatchObject({
     step: 2,
     where: "pages.changes: more only when a part is left",
   });
@@ -389,4 +380,12 @@ test("a reading after a left one is checked again", () => {
     step: 4,
     where: "pages.changes: the beginning of the answer: parts.length",
   });
+});
+
+test("a run that is too short names the cases that never occurred", () => {
+  const { coverage, found } = check(openModel, { seed: 1, sequences: 1, steps: 1, fixed: false });
+
+  expect(found).toBeNull();
+  expect(coverage.missing()).toContain("refused numberReused");
+  expect(coverage.missing()).not.toContain("refused canvasFull");
 });

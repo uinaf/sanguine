@@ -209,23 +209,24 @@ function newAgent(
     ...{ do: "run", at, tab: by, how, of: tab, id: id++ },
   });
 
+  const steps = [run("start", started), isStopped ? run("stop", over, other) : run("finish", over)];
+
+  if (luckOf(seed, "agent again") < 0.5) {
+    steps.push(run("start", over + upTo(2000, "again")));
+  }
+
+  if (luckOf(seed, "agent crashes") < 0.3) {
+    steps.push({
+      ...{ do: "close", at: started + upTo(lengthMs, "crash"), tab, crashes: true },
+      ...{ lasts: upTo(3000, "is away"), forGood: false },
+    });
+  }
+
   return {
     agents: Array.from({ length: tabs }, (_, index) =>
       index + 1 === tab ? 1 + (tab % Math.max(tabs, 2)) : 0,
     ),
-    steps: [
-      run("start", started),
-      isStopped ? run("stop", over, other) : run("finish", over),
-      ...(luckOf(seed, "agent again") < 0.5 ? [run("start", over + upTo(2000, "again"))] : []),
-      ...(luckOf(seed, "agent crashes") < 0.3
-        ? [
-            {
-              ...{ do: "close", at: started + upTo(lengthMs, "crash"), tab, crashes: true },
-              ...{ lasts: upTo(3000, "is away"), forGood: false },
-            } as const,
-          ]
-        : []),
-    ],
+    steps,
   };
 }
 

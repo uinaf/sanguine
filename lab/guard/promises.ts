@@ -33,6 +33,10 @@ export const promises: Array<Promised> = [
     alsoIn: ["lab/server.ts"],
   },
   {
+    id: "an-agent-sees-before-it-writes",
+    promise: "An agent never overwrites a value that somebody else wrote and it has not seen",
+  },
+  {
     id: "an-agent-waits-to-be-asked",
     promise:
       "An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing",
@@ -110,6 +114,15 @@ export const promises: Array<Promised> = [
     id: "an-empty-list-is-true",
     promise:
       "A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out",
+  },
+  {
+    id: "an-old-page-says-so",
+    promise: "A page that is too old for its server says so and stops trying",
+  },
+  {
+    id: "a-page-follows-its-canvas",
+    promise:
+      "A page in React renders only what changed, shares one open canvas, and says why it has none",
   },
   {
     id: "two-versions-do-not-mix",

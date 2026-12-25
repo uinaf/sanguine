@@ -20,8 +20,12 @@ pub enum Value {
     Data(Vec<u8>)
 }
 
-/// `writer` is a place in the list of the object.
-pub struct WrittenField { pub name: str, pub value: Value, pub writer: u64 }
+/// `writer` is a place in the list of the object. `position` is that of the entry that wrote it last.
+pub struct WrittenField { pub name: str, pub value: Value, pub writer: u64, pub position: u64 }
+
+/// Who wrote a field, as a place in the list of the object, and in which entry.
+@derive(Copy)
+pub struct Mark { pub writer: u64, pub position: u64 }
 
 /// Each writer is once in the list, and can stay there without a field until the object is packed.
 /// Fields are in byte order of the name. `size` follows from the rest.
@@ -35,6 +39,8 @@ pub struct Object {
     /// The last writer has no field, because the edit that brought it was refused. The next new writer
     /// takes its place, so refused edits never make the list longer than by one.
     pub has_spare: bool
+    /// The position of the last undo that took a field away, or 0.
+    pub gone: u64
     pub size: u64
 }
 
@@ -58,9 +64,9 @@ pub struct Layer {
 /// What takes back one change.
 pub enum Note {
     Created
-    /// The value before, and its writer as a place in the list of the object. Without a writer there
-    /// was no field. At the end: whether the last writer in the list had no field before.
-    Replaced(Value, Option<u64>, bool)
+    /// The value before, and who wrote it. Without a writer there was no field. At the end: whether the
+    /// last writer in the list had no field before.
+    Replaced(Value, Option<Mark>, bool)
     Deleted(Object)
 }
 
@@ -70,6 +76,8 @@ pub struct Draft {
     priv notes: Vec<Note>
     /// Objects that nobody has changed in the layer before this edit.
     priv fresh: Vec<str>
+    /// Where its entry goes.
+    pub position: u64
     pub size: u64
 }
 
@@ -80,7 +88,7 @@ pub fn Document.new() -> Document { Document { objects: std.BTreeMap.new(), dele
 
 pub fn Layer.new() -> Layer { Layer { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), opened: std.BTreeMap.new() } }
 
-pub fn Draft.new() -> Draft { Draft { notes: [], fresh: [], size: ENTRY_BASE } }
+pub fn Draft.new(position: u64) -> Draft { Draft { notes: [], fresh: [], position, size: ENTRY_BASE } }
 
 pub fn Draft.is_too_large(d: Draft) -> bool { d.size > schema.v1.MAX_ENTRY_SIZE }
 
@@ -158,12 +166,31 @@ priv fn Object.place_of(mut object: Object, writer: core.writers.Writer) -> u64 
 
 pub fn Object.writer_at(object: Object, field: u64) -> view core.writers.Writer { object.writers[object.fields[field].writer] }
 
-/// What a write replaced. The writer is a place in the list of the object, and absent when the field is
-/// new. `is_new` says whether the last writer in the list had no field before.
-pub struct Replaced { pub value: Value, pub writer: Option<u64>, pub is_new: bool }
+/// Whether another author wrote this field after a position.
+priv fn Object.is_newer(object: Object, field: u64, author: core.writers.Writer, seen: u64) -> bool {
+    object.fields[field].position > seen && object.writer_at(field) != author
+}
+
+/// Whether a write of this field would overwrite what its author has not seen: section 4, step 8. The
+/// object does not know which fields went away.
+pub fn Object.is_field_unseen(object: Object, name: str, author: core.writers.Writer, seen: u64) -> bool {
+    let (found, at) = object.find(name)
+    if found { object.is_newer(at, author, seen) } else { object.gone > seen }
+}
+
+/// The same for a delete, which overwrites every field.
+pub fn Object.is_unseen(object: Object, author: core.writers.Writer, seen: u64) -> bool {
+    if object.gone > seen { return true }
+    for at in 0..object.fields.len() { if object.is_newer(at, author, seen) { return true } }
+    false
+}
+
+/// What a write replaced. Nobody had written a field that is new. `is_new` says whether the last writer
+/// in the list had no field before.
+pub struct Replaced { pub value: Value, pub before: Option<Mark>, pub is_new: bool }
 
 /// Writes a field without a look at any limit.
-pub fn Object.write(mut object: Object, author: core.writers.Writer, name: str, move value: Value) -> Replaced {
+pub fn Object.write(mut object: Object, author: core.writers.Writer, position: u64, name: str, move value: Value) -> Replaced {
     let after = value.size()
     let (found, at) = object.find(name)
     let used = if object.has_spare { object.writers.len() - 1 } else { object.writers.len() }
@@ -171,28 +198,31 @@ pub fn Object.write(mut object: Object, author: core.writers.Writer, name: str, 
     let is_new = by == used
     if is_new { object.has_spare = false }
     let old: Value = .Nothing
-    let writer: Option<u64> = .None
+    let before: Option<Mark> = .None
     if found {
         old = std.mem.replace(mut object.fields[at].value, move value)
-        writer = .Some(std.mem.replace(mut object.fields[at].writer, by))
+        before = .Some(Mark { writer: object.fields[at].writer, position: object.fields[at].position })
+        object.fields[at].writer = by
+        object.fields[at].position = position
     } else {
-        let field = WrittenField { name: name.clone(), value: move value, writer: by }
+        let field = WrittenField { name: name.clone(), value: move value, writer: by, position }
         let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
         assert placed
         object.size += FIELD_BASE + name.len()
     }
     object.size = object.size + after - old.size()
-    Replaced { value: move old, writer, is_new }
+    Replaced { value: move old, before, is_new }
 }
 
-/// Takes a field away, as if nobody had written it.
-pub fn Object.take_out(mut object: Object, at: u64) -> Value {
+/// Takes a field away for an undo, as if nobody had written it.
+pub fn Object.take_out(mut object: Object, at: u64, position: u64) -> Value {
     let .Some(field) = object.fields.try_remove(at) else {
         assert false
         return .Nothing
     }
     let size = field.size()
     object.size -= size
+    object.gone = position
     let WrittenField { value, .. } = move field
     value
 }
@@ -294,7 +324,7 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
     let fields: Vec<WrittenField> = []
     for field in change.fields {
         let value = value_from(field.value)
-        fields.push(WrittenField { name: field.name.clone(), value: move value, writer: 0 })
+        fields.push(WrittenField { name: field.name.clone(), value: move value, writer: 0, position: d.position })
     }
     sort(mut fields)
     for index in 1..fields.len() {
@@ -307,7 +337,7 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
     }
     if !is_within(size) { fail refusal(.ObjectTooLarge) }
     d.size += size
-    let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, newest: 0, has_spare: false, size }
+    let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, newest: 0, has_spare: false, gone: 0, size }
     top.objects.insert(move id, move object)
     d.notes.push(.Created)
 }
@@ -316,17 +346,17 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
 pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, id: str, name: str, move value: Value, mut writers: core.writers.Listing) -> u32 fails { Refusal } {
     let object = d.take(base, mut top, id)?
     let after = value.size()
-    let Replaced { value: old, writer, is_new } = object.write(author, name, move value)
+    let Replaced { value: old, before, is_new } = object.write(author, d.position, name, move value)
     if !is_within(object.size) {
-        object.put_back(name, move old, writer, is_new)
-        if writer is .None { object.sweep() }
+        object.put_back(name, move old, before, is_new)
+        if before is .None { object.sweep() }
         top.objects.insert(id.clone(), move object)
         fail refusal(.ObjectTooLarge)
     }
-    let place: u32 = if writer is .Some(known) { writers.place_of(object.writers[known]) } else { 0 }
+    let place: u32 = if before is .Some(known) { writers.place_of(object.writers[known.writer]) } else { 0 }
     top.objects.insert(id.clone(), move object)
     d.size += SET_BASE + id.len() + name.len() + after + old.size()
-    d.notes.push(.Replaced(move old, writer, is_new))
+    d.notes.push(.Replaced(move old, before, is_new))
     place
 }
 
@@ -342,15 +372,20 @@ pub fn Draft.last(d: Draft) -> view Note { d.notes[d.notes.len() - 1] }
 
 /// Takes one set back, when everything after it is back already. A field that nobody had written before
 /// stays without a writer until `sweep`.
-priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer: Option<u64>, is_new: bool) {
+priv fn Object.put_back(mut object: Object, name: str, move old: Value, mark: Option<Mark>, is_new: bool) {
     let (found, at) = object.find(name)
     assert found
     if is_new { object.has_spare = true }
     let before = object.fields[at].value.size()
     object.size = object.size + old.size() - before
-    if writer is .None { object.size -= FIELD_BASE + name.len() }
     object.fields[at].value = move old
-    object.fields[at].writer = writer.unwrap_or(NOBODY)
+    if mark is .Some(known) {
+        object.fields[at].writer = known.writer
+        object.fields[at].position = known.position
+    } else {
+        object.size -= FIELD_BASE + name.len()
+        object.fields[at].writer = NOBODY
+    }
 }
 
 /// Takes all fields without a writer out at once. One after the other, each would move all that follow it.
@@ -378,12 +413,12 @@ pub fn Draft.take_back(mut d: Draft, mut top: Layer, changes: Vec<schema.v1.Chan
                     assert false
                     continue
                 }
-                let .Replaced(old, writer, is_new) = move note else {
+                let .Replaced(old, mark, is_new) = move note else {
                     assert false
                     continue
                 }
-                if writer is .None && !thinner.contains(set.object_id) { let _ = thinner.insert(set.object_id.clone()) }
-                object.put_back(set.field.name, move old, writer, is_new)
+                if mark is .None && !thinner.contains(set.object_id) { let _ = thinner.insert(set.object_id.clone()) }
+                object.put_back(set.field.name, move old, mark, is_new)
                 top.objects.insert(set.object_id.clone(), move object)
             }
             .Delete(delete) => {

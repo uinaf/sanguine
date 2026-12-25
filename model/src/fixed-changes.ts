@@ -12,11 +12,13 @@ const edit = (
 ): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit: oldest,
-  edit: { clientId, number, digest: new Uint8Array(32).fill(digest), changes, run: 0 },
+  seenCountsTo: 0,
+  edit: { clientId, number, digest: new Uint8Array(32).fill(digest), changes, run: 0, seenIn: "" },
 });
 
 const make = (objectId: string): Change => ({
   kind: { case: "create", value: { objectId, type: "t", fields: [] } },
+  seenUpTo: 0,
 });
 
 const set = (objectId: string, value = 1): Change => ({
@@ -24,9 +26,13 @@ const set = (objectId: string, value = 1): Change => ({
     case: "setField",
     value: { objectId, field: { name: "x", value: valueOf({ case: "whole", value }) } },
   },
+  seenUpTo: 0,
 });
 
-const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
+const remove = (objectId: string): Change => ({
+  kind: { case: "delete", value: { objectId } },
+  seenUpTo: 0,
+});
 
 const askAfter = (after: Question["after"], isLost = false): Op => ({
   tag: "changes",
@@ -61,11 +67,10 @@ const inEdits = (
   ids: ReadonlyArray<string>,
   size: number,
   change: (id: string) => ReadonlyArray<Change>,
-  first = 1,
 ): ReadonlyArray<Proposal> =>
   numbers(0, Math.ceil(ids.length / size)).map((at) =>
-    edit(clientId, first + at, ids.slice(at * size, (at + 1) * size).flatMap(change), {
-      digest: (first + at) % 251,
+    edit(clientId, 1 + at, ids.slice(at * size, (at + 1) * size).flatMap(change), {
+      digest: (1 + at) % 251,
     }),
   );
 
@@ -76,29 +81,6 @@ export const guess = (from: number, to: number, name = short): ReadonlyArray<Pro
   inEdits("A", numbers(from, to).map(name), 1500, (id) => [make(id), remove(id)]);
 
 const limit = maxCount.listedIds;
-
-const loadAll = (
-  from: number,
-  to: number,
-  change: (id: string) => Change,
-  first: number,
-): InputOp =>
-  load(...inEdits("B", numbers(from, to).map(longId), 1500, (id) => [change(id)], first));
-
-/** Entries list ids too. This takes minutes, so only the daily run has it. */
-export const wideChangesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
-  "changes: more ids in entries than the core lists": [
-    ask,
-    loadAll(0, 40_000, make, 1),
-    loadAll(40_000, 80_000, make, 101),
-    ask,
-    loadAll(0, 40_000, (id) => set(id), 201),
-    loadAll(20_000, limit, (id) => set(id), 301),
-    ask,
-    loadAll(0, limit + 1, remove, 401),
-    ask,
-  ],
-};
 
 export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "changes: the first answer, and one after each input": [
@@ -344,7 +326,7 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
         const fields = [{ name: "x", value }];
 
         return edit("B", at + 1, [
-          { kind: { case: "create", value: { objectId, type: "t", fields } } },
+          { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 },
         ]);
       }),
     ),

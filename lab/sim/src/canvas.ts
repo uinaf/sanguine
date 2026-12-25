@@ -16,7 +16,7 @@ import {
 import { idIn, sayText } from "./texts.ts";
 
 /** What somebody asks for: changes, or one request about a run. */
-export type Task = Pick<EditContent, "changes" | "run" | "request">;
+export type Task = Pick<EditContent, "changes" | "run" | "request" | "seenIn">;
 
 /** An entry as the journal has it. Its first writer made it. */
 export type Stored = SavedEdit & {
@@ -62,7 +62,7 @@ export const sayAuthor = ({ id, agent }: Author): string =>
 const sayWriter = (writer: Author | undefined): string =>
   writer === undefined ? "nobody" : sayAuthor(writer);
 
-type Field = { readonly value: string; readonly writer: string };
+type Field = { readonly value: string; readonly writer: string; readonly position: number };
 
 type Card = { readonly type: string; readonly fields: ReadonlyMap<string, Field> };
 
@@ -123,7 +123,7 @@ const cardOf = ({ type, fields }: Omit<WrittenObject, "id">): Card => ({
   fields: new Map(
     fields.map(({ name, value, writer }) => [
       name,
-      { value: plain(value), writer: sayAuthor(writer) },
+      { value: plain(value), writer: sayAuthor(writer), position: 0 },
     ]),
   ),
 });
@@ -191,12 +191,12 @@ export const sayTask = ({ changes, run, request }: Task): string =>
 export function taskOf(work: Work): Task {
   switch (work.kind) {
     case "changes":
-      return { changes: work.changes, run: work.run ?? 0 };
+      return { changes: work.changes, run: work.run ?? 0, seenIn: work.seenIn ?? "" };
     case "start": {
       const { name, plannedObjects } = work;
 
       return {
-        ...{ changes: [], run: 0 },
+        ...{ changes: [], run: 0, seenIn: "" },
         request: { kind: { case: "startRun", value: { name, plannedObjects } } },
       };
     }
@@ -205,7 +205,7 @@ export function taskOf(work: Work): Task {
       const { target, reason } = work;
 
       return {
-        ...{ changes: [], run: work.run ?? 0 },
+        ...{ changes: [], run: work.run ?? 0, seenIn: "" },
         request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
@@ -272,6 +272,28 @@ function decideRequest(
     : no("runEnded");
 }
 
+const isUnseen = ({ cards, head }: Canvas, { changes, seenIn }: Task, author: string): boolean =>
+  changes.some(({ kind, seenUpTo }) => {
+    const card =
+      kind.case === "setField" || kind.case === "delete"
+        ? cards.get(kind.value.objectId)
+        : undefined;
+
+    const seen = seenIn === "" ? 0 : seenUpTo;
+
+    return (
+      card !== undefined &&
+      (seen > head ||
+        [...card.fields].some(
+          ([name, { writer, position }]) =>
+            (kind.case === "delete" ||
+              (kind.case === "setField" && kind.value.field.name === name)) &&
+            writer !== author &&
+            position > seen,
+        ))
+    );
+  });
+
 /** Decides one edit by the rules, without the product: all of it or nothing. */
 export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
   const { changes, run, request } = task;
@@ -279,6 +301,7 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
   const deleted = new Set(canvas.deleted);
   const stored: Array<string> = [];
   const author = authorIn(sender, run);
+  const position = canvas.head + 1;
 
   if (changes.length === 0 && request === undefined) {
     return no("noChanges");
@@ -292,6 +315,10 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
 
   if (request !== undefined) {
     return decideRequest(canvas, { sender, task }, request);
+  }
+
+  if (sender.agent !== undefined && isUnseen(canvas, task, author)) {
+    return no("changed");
   }
 
   for (const change of changes) {
@@ -315,7 +342,10 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
       cards.set(objectId, {
         type,
         fields: new Map(
-          fields.map(({ name, value }) => [name, { value: plain(value), writer: author }]),
+          fields.map(({ name, value }) => [
+            name,
+            { value: plain(value), writer: author, position },
+          ]),
         ),
       });
       stored.push(sayChange(change));
@@ -337,7 +367,7 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
 
         cards.set(objectId, {
           ...card,
-          fields: new Map(card.fields).set(name, { value: plain(value), writer: author }),
+          fields: new Map(card.fields).set(name, { value: plain(value), writer: author, position }),
         });
         stored.push(
           `${sayChange(change)}, before: ${before === undefined ? "nothing" : `${before.value} by ${before.writer}`}`,
@@ -349,7 +379,7 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
   }
 
   return {
-    ...{ ok: true, canvas: { ...canvas, cards, deleted, head: canvas.head + 1 } },
+    ...{ ok: true, canvas: { ...canvas, cards, deleted, head: position } },
     ...{ stored, author },
   };
 }

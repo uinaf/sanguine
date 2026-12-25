@@ -30,6 +30,7 @@ const page = await openPage(tab, () => draw());
 - **`core.wasm` is found without a setting** in Vite 8 and on a page without a bundler. The dev server of Vite 7 does not find it. Then give its address: `import coreUrl from "@sanguine.build/core/core.wasm?url"`. The server must send it as `application/wasm`.
 - **Close the page when a person leaves the canvas.** `page.close()` waits until the device has every change, and then gives the record back. If the same page opens the canvas again, it waits for that and goes on with the same unsent work. A part that opens a canvas that is still open gets an error.
 - **An error with the name `DeviceUnavailable`** says that this browser keeps nothing for the page, for example in a private window.
+- **An error with the name `KeptUnreadable`** comes from `openPage` and `openOn`. The device has work of this page that this version cannot read, and it stays there as it is.
 
 ## Saving a change
 
@@ -56,7 +57,10 @@ const item = client.picture().list.find((each) => each.key === key);
 ```
 
 - **Look at `work.kind`.** It is `changes`, `start` or `end`. The undo of a run comes with [#46](https://github.com/uinaf/sanguine/issues/46).
-- **An agent starts a run first.** It adds `{ kind: "start", name, plannedObjects }` and waits until that is `saved`. Its `position` is the number of the run, and the agent names it as `run` in each later work. It ends the run with `{ kind: "end", target, reason, run }`.
+- **An agent starts a run first.** It adds `{ kind: "start", name, plannedObjects }` and waits until that is `saved`. Its `position` is the number of the run, and the agent names it as `run` in each later work. It ends the run with `{ kind: "end", target, reason, run }`. After a restore the run is over, and another one can get its number. So keep `history()` of the moment when the start was saved, and give it to `add` as the third argument. `add` then throws instead of writing into the wrong run.
+- **An agent says what it has seen.** When it reads an object, keep `confirmed()` of that moment. Each change of it needs that `position` as `seenUpTo`, and the work needs that `historyId` as `seenIn`. Without them, a write over the value of somebody else is refused with `changed`. `startLocalServer` does all of this for your agents.
 - **`add` rejects** before the first welcome, when a change is not allowed, and when the device did not keep the work. The list then has the work as `refused` with the reason `not kept`.
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
+- **`picture().tooOld` is `page`** when the server has a newer protocol. The page stops trying and never reloads by itself, so ask the person to reload it. Its open work stays on the device and goes out after that. Do not offer the reload while an item is at the step `keeping` or `refused` as `not kept`, because only the page has it. With `openOn` this is `saveState().why`, which is `page_too_old`.
+- **It is `server`** when the server has the older protocol. The page goes on trying.
 - **`picture().you`** is who this page is for the server. It is absent before the first welcome.

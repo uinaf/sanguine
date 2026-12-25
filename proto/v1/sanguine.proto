@@ -96,6 +96,9 @@ message Change {
     SetField set_field = 2;
     Delete delete = 3;
   }
+  // Only for an agent, and not for a create: the head of the confirmed state in which the agent saw
+  // the object (E15). 0 when it has seen nothing.
+  uint64 seen_up_to = 15;
 }
 
 // It begins a piece of work of an agent. The position of its entry is the number of the run.
@@ -110,6 +113,8 @@ enum RunEnd {
   RUN_END_UNSPECIFIED = 0;
   RUN_END_FINISHED = 1;
   RUN_END_STOPPED = 2;
+  // The code of the agent threw an error. Nobody stopped it.
+  RUN_END_FAILED = 3;
 }
 
 message EndRun {
@@ -151,6 +156,9 @@ message Edit {
   uint64 run = 5;
   // Absent in an edit with changes.
   RunRequest request = 6;
+  // The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with
+  // changes always names it. The server takes an empty one for an unknown history.
+  string seen_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // What the client hashes for the digest of an edit. It is never sent.
@@ -162,6 +170,8 @@ message EditContent {
   uint64 run = 5;
   // Absent in an edit with changes.
   RunRequest request = 6;
+  // As in Edit. It is not the history in which the edit was made.
+  string seen_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // ---- Log ----
@@ -321,6 +331,9 @@ enum RefusalReason {
   REFUSAL_REASON_RUN_MISSING = 15;
   // The run created or deleted an object, and this version puts back only fields.
   REFUSAL_REASON_FIELDS_ONLY = 16;
+  // Somebody else has written a property of the edit after the agent read it. The client reads all
+  // objects of the edit again and makes a new edit with a new number.
+  REFUSAL_REASON_CHANGED = 17;
 }
 
 message Refused {
@@ -398,6 +411,10 @@ enum ReconnectReason {
   RECONNECT_REASON_UNSPECIFIED = 0;
   RECONNECT_REASON_STEPPED_DOWN = 1;
   RECONNECT_REASON_TOO_SLOW = 2;
+  // The page speaks an older protocol than the server. Only a newer page gets in.
+  RECONNECT_REASON_PAGE_TOO_OLD = 3;
+  // The server speaks an older protocol than the page.
+  RECONNECT_REASON_SERVER_TOO_OLD = 4;
 }
 
 message Reconnect {

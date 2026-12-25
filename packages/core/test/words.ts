@@ -194,14 +194,17 @@ const listed = (fields: Fields): Array<Field> =>
   Object.entries(fields).map(([name, content]) => ({ name, value: value(content) }));
 
 export const create = (objectId: string, fields: Fields = {}, type = "card"): Change => ({
+  seenUpTo: 0,
   kind: { case: "create", value: { objectId, type, fields: listed(fields) } },
 });
 
 export const set = (objectId: string, name: string, content: Plain): Change => ({
+  seenUpTo: 0,
   kind: { case: "setField", value: { objectId, field: { name, value: value(content) } } },
 });
 
 export const remove = (objectId: string): Change => ({
+  seenUpTo: 0,
   kind: { case: "delete", value: { objectId } },
 });
 
@@ -219,9 +222,20 @@ export function edit(
   return {
     sender,
     oldestOpenEdit,
-    edit: { clientId, number: Number(number), digest: digestOf(digest), changes, run },
+    edit: { clientId, number: Number(number), digest: digestOf(digest), changes, run, seenIn: "" },
+    seenCountsTo: Number.MAX_SAFE_INTEGER,
   };
 }
+
+/** The same edit, of an agent that had seen the canvas up to a position of a history. */
+export const seenUpTo = (position: number, asked: Proposal, seenIn = "history"): Proposal => ({
+  ...asked,
+  edit: {
+    ...asked.edit,
+    seenIn,
+    changes: asked.edit.changes.map((change) => ({ ...change, seenUpTo: position })),
+  },
+});
 
 /** An edit with a request about a run in place of changes. */
 export function asks(name: string, author: string, kind: RunRequestKind, oldestOpenEdit = 1) {

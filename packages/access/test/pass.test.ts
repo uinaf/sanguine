@@ -8,18 +8,18 @@ const planner = { id: "planner", name: "Planner" };
 const refused = (why: string) => ({ tag: "refused", why });
 
 const adasPass = {
-  ...{ secrets: [secret] as const, canvas: "plan", history: "h1", version: 7, now: start },
+  ...{ secrets: [secret] as const, canvas: "plan", history: "h1", position: 7, now: start },
   person: { id: "ada", name: "Ada" },
 };
 
 const fromOpenssl =
-  "eyJ0eXAiOiJzYW5ndWluZS1wYXNzK2p3dCIsImFsZyI6IkhTMjU2In0.eyJzdWIiOiJhZGEiLCJuYW1lIjoiQWRhIiwiY2FudmFzIjoicGxhbiIsImhpc3RvcnkiOiJoMSIsInNjb3BlIjoidmlldyBlZGl0IiwidmVyc2lvbiI6NywiaWF0IjoxNzk4MjAwMDAwLCJleHAiOjE3OTgyMDA2MDB9.glLHXvsq90Yxvy40mFSsl0ooWrjwqT5SnqQO3bhv05s";
+  "eyJ0eXAiOiJzYW5ndWluZS1wYXNzK2p3dCIsImFsZyI6IkhTMjU2In0.eyJzdWIiOiJhZGEiLCJuYW1lIjoiQWRhIiwiY2FudmFzIjoicGxhbiIsImhpc3RvcnkiOiJoMSIsInNjb3BlIjoidmlldyBlZGl0IiwicG9zaXRpb24iOjcsImlhdCI6MTc5ODIwMDAwMCwiZXhwIjoxNzk4MjAwNjAwfQ.Nrf7YQ_TwTSbAX5SvRtF0KL7WXoD1_N1eKL6lRNpLuQ";
 
 test("a pass that openssl signed is read", async () => {
   expect(await readPass(fromOpenssl, here)).toEqual({
     tag: "pass",
     pass: {
-      ...{ canvas: "plan", history: "h1", version: 7, endsAt: start + 600_000 },
+      ...{ canvas: "plan", history: "h1", position: 7, endsAt: start + 600_000 },
       person: { id: "ada", name: "Ada" },
       can: new Set(["view", "edit"]),
     },
@@ -56,7 +56,7 @@ test.each([
   ["an unknown permission", signByHand({ ...ada, scope: "view fly" }), "malformed"],
   ["no view", signByHand({ ...ada, scope: "edit" }), "malformed"],
   ["no permission", signByHand({ ...ada, scope: "" }), "malformed"],
-  ["a version below 0", signByHand({ ...ada, version: -1 }), "malformed"],
+  ["a position below 0", signByHand({ ...ada, position: -1 }), "malformed"],
   ["an agent without an id", signByHand({ ...ada, act: { name: "Planner" } }), "malformed"],
   [
     "an agent of an agent",
@@ -129,7 +129,7 @@ test.each([
   ["an id that is too long", { person: { id: "a".repeat(65), name: "Ada" } }, '"sub"'],
   ["a life of more than an hour", { lastsSeconds: 3601 }, "3600"],
   ["a life of no time", { lastsSeconds: 0 }, "not 0"],
-  ["a version that is no position", { version: 0.5 }, '"version"'],
+  ["a position of 0.5", { position: 0.5 }, '"position"'],
   [
     "a text that no server would take",
     { canvas: "\u0001".repeat(512), history: "\u0001".repeat(512) },
@@ -195,7 +195,7 @@ test("a pass of an agent names both, and ends with the pass of its person", asyn
     act: { sub: "planner", name: "Planner" },
   });
   expect(await readPass(signed, { ...here, now: later })).toMatchObject({
-    pass: { agent: planner, person: { id: "ada" }, version: 7 },
+    pass: { agent: planner, person: { id: "ada" }, position: 7 },
   });
 });
 

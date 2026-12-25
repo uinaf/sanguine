@@ -12,6 +12,8 @@ pub enum RunEnd {
     Unspecified
     Finished
     Stopped
+    /// The code of the agent threw an error. Nobody stopped it.
+    Failed
     /// A number that a newer peer sent.
     Other(u32)
 }
@@ -21,6 +23,7 @@ pub fn RunEnd.to_number(value: RunEnd) -> u32 {
         .Unspecified => 0,
         .Finished => 1,
         .Stopped => 2,
+        .Failed => 3,
         .Other(number) => number,
     }
 }
@@ -30,6 +33,7 @@ pub fn RunEnd.from_number(number: u32) -> RunEnd {
         0 => .Unspecified,
         1 => .Finished,
         2 => .Stopped,
+        3 => .Failed,
         other => .Other(other),
     }
 }
@@ -89,6 +93,9 @@ pub enum RefusalReason {
     RunMissing
     /// The run created or deleted an object, and this version puts back only fields.
     FieldsOnly
+    /// Somebody else has written a property of the edit after the agent read it. The client reads all
+    /// objects of the edit again and makes a new edit with a new number.
+    Changed
     /// A number that a newer peer sent.
     Other(u32)
 }
@@ -112,6 +119,7 @@ pub fn RefusalReason.to_number(value: RefusalReason) -> u32 {
         .RunEnded => 14,
         .RunMissing => 15,
         .FieldsOnly => 16,
+        .Changed => 17,
         .Other(number) => number,
     }
 }
@@ -135,6 +143,7 @@ pub fn RefusalReason.from_number(number: u32) -> RefusalReason {
         14 => .RunEnded,
         15 => .RunMissing,
         16 => .FieldsOnly,
+        17 => .Changed,
         other => .Other(other),
     }
 }
@@ -144,6 +153,10 @@ pub enum ReconnectReason {
     Unspecified
     SteppedDown
     TooSlow
+    /// The page speaks an older protocol than the server. Only a newer page gets in.
+    PageTooOld
+    /// The server speaks an older protocol than the page.
+    ServerTooOld
     /// A number that a newer peer sent.
     Other(u32)
 }
@@ -153,6 +166,8 @@ pub fn ReconnectReason.to_number(value: ReconnectReason) -> u32 {
         .Unspecified => 0,
         .SteppedDown => 1,
         .TooSlow => 2,
+        .PageTooOld => 3,
+        .ServerTooOld => 4,
         .Other(number) => number,
     }
 }
@@ -162,6 +177,8 @@ pub fn ReconnectReason.from_number(number: u32) -> ReconnectReason {
         0 => .Unspecified,
         1 => .SteppedDown,
         2 => .TooSlow,
+        3 => .PageTooOld,
+        4 => .ServerTooOld,
         other => .Other(other),
     }
 }
@@ -296,6 +313,9 @@ pub enum ChangeKind {
 @derive(Eq, Show)
 pub struct Change {
     pub kind: ChangeKind
+    /// Only for an agent, and not for a create: the head of the confirmed state in which the agent saw
+    /// the object (E15). 0 when it has seen nothing.
+    pub seen_up_to: u64
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -363,6 +383,9 @@ pub struct Edit {
     pub run: u64
     /// Absent in an edit with changes.
     pub request: Option<RunRequest>
+    /// The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with
+    /// changes always names it. The server takes an empty one for an unknown history.
+    pub seen_in: str
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -376,6 +399,8 @@ pub struct EditContent {
     pub run: u64
     /// Absent in an edit with changes.
     pub request: Option<RunRequest>
+    /// As in Edit. It is not the history in which the edit was made.
+    pub seen_in: str
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -1184,6 +1209,7 @@ priv fn write_delete(m: Delete, mut w: schema.wire.Writer) fails { schema.wire.W
 
 priv fn read_change(data: [u8], mut r: schema.wire.Reader, end: u64) -> Change fails { schema.wire.ReadRefused } {
     let kind_: ChangeKind = .Unknown
+    let seen_up_to_: u64 = 0
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1209,16 +1235,24 @@ priv fn read_change(data: [u8], mut r: schema.wire.Reader, end: u64) -> Change f
                 let value = read_delete(data, mut r, stop)?
                 kind_ = .Delete(move value)
             }
+            120 => {
+                seen = schema.wire.once(seen, 32768, 32768, start)?
+                let value = r.unsigned(data, end, 0, 9007199254740991)?
+                seen_up_to_ = move value
+            }
             _ => {
-                newer = newer + r.skip(data, key, 14, start, end)?
+                newer = newer + r.skip(data, key, 32782, start, end)?
             }
         }
     }
-    Change { kind: move kind_, unknown: r.unknown(data, from, end, 14, newer) }
+    Change { kind: move kind_, seen_up_to: move seen_up_to_, unknown: r.unknown(data, from, end, 32782, newer) }
 }
 
 priv fn write_change(m: Change, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 14, "Change.unknown")?
+    w.unknown(m.unknown, 32782, "Change.unknown")?
+    if m.seen_up_to != 0 {
+        w.unsigned(120, m.seen_up_to, 0, 9007199254740991, "Change.seen_up_to")?
+    }
     match m.kind {
         .Create(value) => {
             let before = w.used()
@@ -1406,6 +1440,7 @@ priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails
     let changes_: Vec<Change> = []
     let run_: u64 = 0
     let request_: Option<RunRequest> = .None
+    let seen_in_: str = ""
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1445,19 +1480,27 @@ priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails
                 let value = read_run_request(data, mut r, stop)?
                 request_ = .Some(move value)
             }
+            58 => {
+                seen = schema.wire.once(seen, 128, 128, start)?
+                let value = r.text(data, end, 0, 64)?
+                seen_in_ = move value
+            }
             _ => {
-                newer = newer + r.skip(data, key, 126, start, end)?
+                newer = newer + r.skip(data, key, 254, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 14, end)?
     r.release(kept)
-    Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, unknown: r.unknown(data, from, end, 126, newer) }
+    Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: r.unknown(data, from, end, 254, newer) }
 }
 
 priv fn write_edit(m: Edit, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     let kept = w.hold(4075, "Edit")
-    w.unknown(m.unknown, 126, "Edit.unknown")?
+    w.unknown(m.unknown, 254, "Edit.unknown")?
+    if m.seen_in.len() > 0 {
+        w.text(58, m.seen_in, 0, 64, "Edit.seen_in")?
+    }
     if m.request is .Some(value) {
         let before = w.used()
         write_run_request(value, mut w)?
@@ -1484,6 +1527,7 @@ priv fn read_edit_content(data: [u8], mut r: schema.wire.Reader, end: u64) -> Ed
     let changes_: Vec<Change> = []
     let run_: u64 = 0
     let request_: Option<RunRequest> = .None
+    let seen_in_: str = ""
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1508,18 +1552,26 @@ priv fn read_edit_content(data: [u8], mut r: schema.wire.Reader, end: u64) -> Ed
                 let value = read_run_request(data, mut r, stop)?
                 request_ = .Some(move value)
             }
+            58 => {
+                seen = schema.wire.once(seen, 128, 128, start)?
+                let value = r.text(data, end, 0, 64)?
+                seen_in_ = move value
+            }
             _ => {
-                newer = newer + r.skip(data, key, 98, start, end)?
+                newer = newer + r.skip(data, key, 226, start, end)?
             }
         }
     }
     r.release(kept)
-    EditContent { changes: move changes_, run: move run_, request: move request_, unknown: r.unknown(data, from, end, 98, newer) }
+    EditContent { changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: r.unknown(data, from, end, 226, newer) }
 }
 
 priv fn write_edit_content(m: EditContent, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     let kept = w.hold(4075, "EditContent")
-    w.unknown(m.unknown, 98, "EditContent.unknown")?
+    w.unknown(m.unknown, 226, "EditContent.unknown")?
+    if m.seen_in.len() > 0 {
+        w.text(58, m.seen_in, 0, 64, "EditContent.seen_in")?
+    }
     if m.request is .Some(value) {
         let before = w.used()
         write_run_request(value, mut w)?
