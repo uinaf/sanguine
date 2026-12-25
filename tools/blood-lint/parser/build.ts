@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -42,7 +42,11 @@ async function childrenOf(pid: number): Promise<Array<number>> {
   return family.slice(1);
 }
 
-async function stopWithChildren(pid: number): Promise<void> {
+async function stopWithChildren({ pid, stdout, stderr }: ChildProcess): Promise<void> {
+  if (pid === undefined) {
+    return;
+  }
+
   const children = await childrenOf(pid).catch(() => []);
 
   for (const each of [pid, ...children]) {
@@ -50,12 +54,15 @@ async function stopWithChildren(pid: number): Promise<void> {
       process.kill(each, "SIGKILL");
     } catch {}
   }
+
+  stdout?.destroy();
+  stderr?.destroy();
 }
 
 async function fetchOnce(folder: string, limitMs: number): Promise<string> {
   const target = join(folder, source.commit);
   const scratch = await mkdtemp(join(folder, ".new-"));
-  let running: number | undefined;
+  let running: ChildProcess | undefined;
   let isLate = false;
 
   const timer = setTimeout(() => {
@@ -73,7 +80,7 @@ async function fetchOnce(folder: string, limitMs: number): Promise<string> {
 
     const command = run("git", ["-C", scratch, ...args]);
 
-    running = command.child.pid;
+    running = command.child;
 
     try {
       await command;

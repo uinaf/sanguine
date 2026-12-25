@@ -99,16 +99,24 @@ test.each(["exit 1", "exec sleep 60"])(
   async (script) => {
     listen();
 
-    const calls = await replaceGit("checkout", 'echo $$ >> "$0.pids"; exec sleep 60');
+    const calls = await replaceGit(
+      "checkout",
+      'sleep 60 & echo $! >> "$0.helpers"; echo $$ >> "$0.pids"; exec sleep 60',
+    );
+
+    const pidsIn = async (name: string): Promise<Array<number>> =>
+      (await readFile(join(root, "programs", name), "utf8")).trim().split("\n").map(Number);
 
     await writeFile(join(root, "programs/ps"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
     await expect(fetchCompiler(folder, 1000)).rejects.toThrow(/ in 1 s, try 2 of 2$/u);
     expect(await calls()).toBe(2);
     expect(await readdir(folder)).toEqual([]);
 
-    const pids = (await readFile(join(root, "programs/git.pids"), "utf8")).trim().split("\n");
+    expect((await pidsIn("git.pids")).filter(isRunning)).toEqual([]);
 
-    expect(pids.filter((pid) => isRunning(Number(pid)))).toEqual([]);
+    for (const helper of await pidsIn("git.helpers")) {
+      process.kill(helper);
+    }
   },
   30_000,
 );
