@@ -1,4 +1,4 @@
-Break: The page does not say that its changes wait for a minute
+Break: The page does not say that its changes wait for a minute, unless a closed tab waits too
 Promise: every-edit-ends
 Rule: R3
 Test: lab/test/browser.test.ts > a page whose edit stopped the server says that its changes wait for a minute

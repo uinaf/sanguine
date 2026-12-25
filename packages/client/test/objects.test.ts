@@ -464,6 +464,7 @@ const pairs: {
   readonly writer: Pairs<Author>;
   readonly value: Pairs<Value>;
   readonly kind: Readonly<Record<ValueKind["case"], readonly [CanvasObject, CanvasObject]>>;
+  readonly detail: Readonly<Record<string, readonly [CanvasObject, CanvasObject]>>;
 } = {
   object: {
     id: [card, { ...card, id: "note" }],
@@ -498,6 +499,28 @@ const pairs: {
       withKind({ case: "data", value: bytes(1, 3) }),
     ],
     unknown: [withKind({ case: "unknown" }), withKind({ case: "nothing", value: {} })],
+  },
+  detail: {
+    "one more byte": [
+      withKind({ case: "data", value: bytes(1) }),
+      withKind({ case: "data", value: bytes(1, 2) }),
+    ],
+    "a capital letter": [
+      withKind({ case: "text", value: "a" }),
+      withKind({ case: "text", value: "A" }),
+    ],
+    "the second field": [
+      { ...card, fields: [field, { ...field, name: "y" }] },
+      { ...card, fields: [field, { ...field, name: "z" }] },
+    ],
+    "unknown bytes of the object": [
+      { ...card, unknown: bytes(1) },
+      { ...card, unknown: bytes(2) },
+    ],
+    "unknown bytes of a value": [
+      withField({ value: { ...field.value, unknown: bytes(1) } }),
+      withField({ value: { ...field.value, unknown: bytes(2) } }),
+    ],
   },
 };
 

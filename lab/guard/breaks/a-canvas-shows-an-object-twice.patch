@@ -1,4 +1,4 @@
-Break: The client shows the first object twice
+Break: The client shows the first object of each answer twice
 Promise: work-is-counted
 Rule: SPEC 8
 Script: lab/bench/main.ts check largest

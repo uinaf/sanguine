@@ -1021,6 +1021,15 @@ test("a drop that fails does not stop a later one of the same edit", () => {
   expect(whats(now)).toEqual([]);
 });
 
+test("an object that went may not count as changed", () => {
+  const now = court();
+
+  savesOne(now);
+  now.draws({ objects: new Map() }, { changed: new Set(["card 1"]), went: new Set() });
+
+  expect(whats(now)).toContain("hears of other changes");
+});
+
 test("a drop that worked counts, also when sending the same edit again failed", () => {
   const now = court();
   const { judge } = now;

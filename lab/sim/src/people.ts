@@ -740,7 +740,7 @@ export function watchPeople(stage: Stage, books: Books): People {
     for (const { changed, appeared, went } of unread) {
       if (unread.length === 1) {
         const lies = [
-          ...[...changed].filter((id) => !copy.has(id) || isAsBefore(id)),
+          ...[...changed].filter((id) => !copy.has(id) || !objects.has(id) || isAsBefore(id)),
           ...[...appeared].filter((id) => copy.has(id) || !objects.has(id)),
           ...[...went].filter((id) => !copy.has(id)),
         ];

@@ -398,3 +398,62 @@ test("a page takes over a closed tab only when nothing writes its record any mor
   await looks(page);
   expect(recordsIn(store)).toEqual({ own: "A/1 refused" });
 });
+
+const steps = async (count: number) => {
+  for (let step = 0; step < count; step += 1) {
+    await Promise.resolve();
+  }
+};
+
+test("each call explains the whole picture, however a closed tab and an entry meet", async () => {
+  const unexplained: Array<string> = [];
+  const reach = 40;
+
+  for (let offset = -reach; offset <= reach; offset += 1) {
+    const store = storeOf({});
+    const page = await livePage(store);
+    const { objects } = page.client.picture();
+    const copy = new Map(objects);
+    let calls = 0;
+
+    page.watchers.push(({ changed, appeared, went }) => {
+      calls += 1;
+
+      for (const id of [...changed, ...appeared]) {
+        const now = objects.get(id);
+
+        if (now !== undefined) {
+          copy.set(id, now);
+        }
+      }
+
+      for (const id of went) {
+        copy.delete(id);
+      }
+
+      if (copy.get("card") !== objects.get("card")) {
+        unexplained.push(`entry ${offset} steps after the look`);
+      }
+    });
+
+    store.records.set("late", recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "open" }] }));
+
+    const looks = steps(Math.max(0, -offset)).then(() => {
+      page.clock.pass(lookMs);
+    });
+
+    const hears = steps(Math.max(0, offset)).then(() => {
+      page.server.tell(
+        entries(1, bytesOf(entry("B1/x", "bob", [fieldSet("card", "x", 7, 0, "ann")]))),
+      );
+    });
+
+    await Promise.all([looks, hears]);
+    await settle();
+    expect(page.shows(), `offset ${offset}`).toEqual({ card: { x: 7 } });
+    expect(calls, `calls at offset ${offset}`).toBeGreaterThan(1);
+    await page.client.close();
+  }
+
+  expect(unexplained).toEqual([]);
+});
