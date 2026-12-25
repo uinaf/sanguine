@@ -85,14 +85,12 @@ const newEditId = (madeAt: number): EditId => ({
   random: crypto.getRandomValues(new Uint8Array(16)),
 });
 
-/** Gives an edit its place in the log, and a digest that starts with this position. */
 const at = (position: number, id: EditId): EditId & Known => ({
   ...id,
   position,
   digest: Uint8Array.from({ length: 32 }, (_, index) => (position >> (8 * index)) % 256),
 });
 
-/** Where each edit is, such as `2, none` for one at position 2 and one that the log does not have. */
 const whereItFinds = (
   journal: Journal,
   { canvas, history }: Pick<Batch, "canvas" | "history">,

@@ -71,7 +71,13 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
     claim: async (wanted) => {
       const known = only(wanted);
 
-      const next = { batch: undefined, log: [], edits: [], ...known, fence: (known?.fence ?? 0) + 1 };
+      const next = {
+        batch: undefined,
+        log: [],
+        edits: [],
+        ...known,
+        fence: (known?.fence ?? 0) + 1,
+      };
 
       canvases.set(wanted, next);
 

@@ -13,7 +13,9 @@ const outside = (fence: number): number => fence * 10 + 7;
 const inside = (fence: number): number => (fence - 7) / 10;
 
 function openStrange(database: DatabaseSync): Journal {
-  const { claim, commit, find, read, renew } = openSqliteJournal(database, () => crypto.randomUUID());
+  const { claim, commit, find, read, renew } = openSqliteJournal(database, () =>
+    crypto.randomUUID(),
+  );
 
   return {
     claim: async (canvas) => {

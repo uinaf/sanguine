@@ -15,16 +15,7 @@ import {
 } from "valibot";
 
 import { rowBytes } from "./budget.ts";
-import type {
-  Answer,
-  Batch,
-  Claim,
-  EditId,
-  Finding,
-  Journal,
-  Owner,
-  Reading,
-} from "./journal.ts";
+import type { Answer, Batch, Claim, EditId, Finding, Journal, Owner, Reading } from "./journal.ts";
 
 const full = 2;
 const tooBig = 18;
