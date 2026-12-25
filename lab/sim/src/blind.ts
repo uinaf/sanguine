@@ -453,6 +453,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-stored-file-is-not-flushed", "a-found-folder-is-not-flushed"],
       ...["a-folder-is-trusted-before-its-flush", "two-canvases-get-the-same-space"],
       ...["a-file-without-an-answer-frees-its-space", "a-file-that-just-landed-does-not-count"],
+      "a-server-sends-files-without-a-limit",
     ],
     ["not seen", "no effect", "no room loads the package of artifacts yet (#80)"],
   ),
