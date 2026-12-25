@@ -33,6 +33,8 @@ export type Lab = {
   start: () => Promise<void>;
   /** `kill -9`: the server gets no moment to finish anything. */
   kill: () => Promise<void>;
+  /** Asks the server to end, and says what it did within the limit. */
+  ends: (limitMs: number) => Promise<"ended" | "still runs">;
   /** What the server wrote to a piped stderr. It waits until the server has ended by itself. */
   errors: () => Promise<string>;
 };
@@ -69,6 +71,19 @@ export async function newLab(
   return {
     ...{ port, storage, kill },
     errors: () => errors,
+    ends: async (limitMs) => {
+      const child = server;
+
+      if (child === undefined) {
+        throw new Error("no server runs");
+      }
+
+      const ended = once(child, "exit").then(() => "ended" as const);
+
+      child.kill("SIGTERM");
+
+      return Promise.race([ended, sleep(limitMs, "still runs" as const, { ref: false })]);
+    },
     start: async () => {
       const child = spawn(process.execPath, [join(import.meta.dirname, "../server.ts")], {
         stdio: ["pipe", "inherit", stderr],

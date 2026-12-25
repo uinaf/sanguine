@@ -559,7 +559,7 @@ test(
 
       const bob = await opensTab("bob", hearNothing);
 
-      await bob.sees({ card: "nowhere", status: "Needs your answer. No connection" });
+      await bob.sees({ card: "nowhere", status: "Needs your answer. Loading the canvas" });
       expect(await bob.answering(), "a page that has read nothing").toBe("waits");
       await bob.closes();
 
