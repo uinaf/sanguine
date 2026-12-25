@@ -820,6 +820,18 @@ test.each(Object.entries(cases))("the judge finds: %s", (what, play) => {
   expect(whats(now).toSorted()).toEqual([what, ...others].toSorted());
 });
 
+function refusesTheSecondCard(now: Court): void {
+  now.asks(1, "delete");
+  now.sends(1);
+  now.asks(2, "create");
+  now.sends(2);
+  now.asks(3, "create");
+  now.sends(3);
+  now.stores(entryOf(2, "create"));
+  now.gives();
+  now.answers(3, refusedFor(RefusalReason.objectExists));
+}
+
 const closer: Readonly<Record<string, { found: What; play: (now: Court) => void }>> = {
   "a page that is live still calls a stored edit refused after its device went back": {
     found: "refused but stored",
@@ -849,6 +861,28 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.answers(2, refusedFor(RefusalReason.objectMissing));
       now.leaves(1);
       now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
+    },
+  },
+  "an edit is refused before an earlier one that could have been refused, and is stored later": {
+    found: "refused a good edit",
+    play: (now) => {
+      refusesTheSecondCard(now);
+      expect(whats(now)).toEqual([]);
+
+      const before = card("card 1", "edit 2");
+
+      now.judge.sends("server", batchOf(1, "batch", entryOf(1, "delete", { before })));
+    },
+  },
+  "an edit is refused before an earlier one that nobody could refuse": {
+    found: "refused a good edit",
+    play: (now) => {
+      savesOne(now);
+      now.asks(2, "delete");
+      now.sends(2);
+      now.asks(3, "create");
+      now.sends(3);
+      now.answers(3, refusedFor(RefusalReason.objectExists));
     },
   },
   "an edit is refused although an earlier one of its group is stored": {
@@ -960,6 +994,14 @@ test("a refusal is right when the network brings the edit before it later", () =
   now.sends(2);
   arrives();
   now.answers(2, refusedFor(RefusalReason.objectMissing));
+  expect(whats(now)).toEqual([]);
+});
+
+test("a refusal is right when the edit before it was refused too, and its answer still waits", () => {
+  const now = court();
+
+  refusesTheSecondCard(now);
+  now.answers(1, refusedFor(RefusalReason.objectMissing));
   expect(whats(now)).toEqual([]);
 });
 

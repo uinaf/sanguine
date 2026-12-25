@@ -37,12 +37,18 @@ type Refusal = {
   readonly on: ReadonlyArray<Canvas>;
 };
 
+/** This refusal is true only if the server had refused these older edits before, and never stores one. */
+type Trusted = Pick<Refusal, "tab" | "edit" | "reason"> & {
+  readonly refusedBefore: ReadonlyArray<Edit>;
+};
+
 type Owner = {
   readonly claim: Claim;
   readonly tries: Array<Open>;
   readonly arrivals: Map<string, Arrival>;
   readonly questions: Array<Question>;
   refusals: ReadonlyArray<Refusal>;
+  trusted: ReadonlyArray<Trusted>;
   arrived: number;
   open: Open | undefined;
   knows: number;
@@ -86,6 +92,13 @@ const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
     (reason === undefined || [...decision.reasons].some((known) => known === reason))
   );
 };
+
+const playedOn = (start: Canvas, edits: ReadonlyArray<Edit>): Canvas =>
+  edits.reduce((now, edit) => {
+    const decision = decide(now, edit);
+
+    return decision.ok ? decision.canvas : now;
+  }, start);
 
 export function watchOwners(
   { fail, object, saw, now: time }: Stage,
@@ -216,6 +229,13 @@ export function watchOwners(
   }
 
   function checkOrder(owner: Owner, open: Open): void {
+    for (const trust of owner.trusted) {
+      if (trust.refusedBefore.some((each) => holds(open, each))) {
+        owner.trusted = owner.trusted.filter((other) => other !== trust);
+        failRefusal("refused a good edit", trust.tab, trust.edit, trust.reason, passedOver);
+      }
+    }
+
     for (const refusal of owner.refusals) {
       const { tab, edit, reason, first, on } = refusal;
 
@@ -224,13 +244,7 @@ export function watchOwners(
       );
 
       const isTrue = on.some((each) => {
-        const now = waited.reduce((canvasNow, next) => {
-          const decision = decide(canvasNow, next);
-
-          return decision.ok ? decision.canvas : canvasNow;
-        }, each);
-
-        return breaks(now, edit, reason);
+        return breaks(playedOn(each, waited), edit, reason);
       });
 
       if (!isTrue) {
@@ -546,7 +560,7 @@ export function watchOwners(
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
-        ...{ claim, tries: [], arrivals: new Map(), questions: [], refusals: [], arrived: 0 },
+        ...{ claim, tries: [], arrivals: new Map(), questions: [], refusals: [], trusted: [], arrived: 0 },
         ...{ open: undefined, knows: read, surely: read },
       });
     },
