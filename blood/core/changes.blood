@@ -1,0 +1,63 @@
+/// What may have changed in the shown copy since the last complete answer: sections 3 and 8 of the
+/// specification.
+namespace core.changes
+
+/// The core has no number before the first complete answer, and then it lists nothing.
+pub struct Listed { priv number: u64, priv ids: std.BTreeSet<str> }
+
+/// Where an answer goes on. No other input can come between two pages.
+pub struct Answer {
+    pub after: u64
+    pub page: u32
+    priv whole: bool
+    priv objects: Vec<str>
+    priv removed: Vec<str>
+    priv next_object: u64
+    priv next_removed: u64
+}
+
+pub fn Listed.new() -> Listed { Listed { number: 0, ids: std.BTreeSet.new() } }
+
+/// Lists every object that a layer has changed. A layer has only those.
+pub fn Listed.add(mut listed: Listed, layer: core.document.Document) {
+    if listed.number == 0 { return }
+    layer.objects.for_each(|id: str, _object: core.document.Object| { let _ = listed.ids.insert(id.clone()) })
+    layer.deleted.for_each(|id: str| { let _ = listed.ids.insert(id.clone()) })
+}
+
+/// After each input that lists something.
+pub fn Listed.keep_limit(mut listed: Listed) {
+    if listed.ids.len() > schema.v1.MAX_CHANGES_REMOVED_IDS { listed = Listed.new() }
+}
+
+priv fn number_behind(after: u64) -> u64 { if after == schema.wire.MAX_NUMBER { 1 } else { after + 1 } }
+
+pub fn Answer.start(after: u64, listed: Listed, base: core.document.Document, top: core.document.Document) -> Answer {
+    let whole = listed.number == 0 || listed.number != after
+    let objects: Vec<str> = []
+    let removed: Vec<str> = []
+    if whole { objects = core.view.ids_of(base, top) } else {
+        listed.ids.for_each(|id: str| {
+            let is_there = !top.deleted.contains(id) && (top.objects.contains(id) || base.objects.contains(id))
+            if is_there { objects.push(id.clone()) } else { removed.push(id.clone()) }
+        })
+    }
+    Answer { after, page: 0, whole, objects: move objects, removed: move removed, next_object: 0, next_removed: 0 }
+}
+
+/// The next page. The last one makes the answer complete.
+pub fn Answer.next(mut a: Answer, mut listed: Listed, base: core.state.State, top: core.state.State) -> schema.v1.Changes {
+    let left = core.view.PAGE_SIZE
+    let objects = core.view.take_objects(a.objects, mut a.next_object, base, top, mut left)
+    let removed_ids: Vec<str> = []
+    while a.next_object == a.objects.len() && a.next_removed < a.removed.len() && left >= core.view.ID_SIZE {
+        removed_ids.push(a.removed[a.next_removed].clone())
+        left -= core.view.ID_SIZE
+        a.next_removed += 1
+    }
+    a.page += 1
+    let number = number_behind(a.after)
+    let more = a.next_object < a.objects.len() || a.next_removed < a.removed.len()
+    if !more { listed = Listed { number, ids: std.BTreeSet.new() } }
+    schema.v1.Changes { number, whole: a.whole, objects: move objects, removed_ids: move removed_ids, more }
+}

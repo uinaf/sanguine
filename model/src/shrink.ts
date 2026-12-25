@@ -185,6 +185,11 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
       ];
     case "log":
       return op.count === 1 ? [] : [{ ...op, count: op.count >> 1 }];
+    case "changes":
+      return [
+        ...(op.isLost ? [{ ...op, isLost: false }] : []),
+        ...(op.after === "own" ? [] : [{ ...op, after: "own" as const }]),
+      ];
     case "strange":
     case "read":
       return [];
@@ -377,7 +382,14 @@ const mapProposals = (
 ): ReadonlyArray<Op> =>
   ops.map((op) => ("proposals" in op ? { ...op, proposals: op.proposals.map(change) } : op));
 
+const withoutQuestions: Pass = (ops, at) => {
+  const inputs = ops.filter(({ tag }) => tag !== "changes");
+
+  return at > 0 || inputs.length === ops.length ? null : inputs;
+};
+
 const allPasses: ReadonlyArray<Pass> = [
+  withoutQuestions,
   withoutRun(32),
   withoutRun(8),
   withoutRun(2),

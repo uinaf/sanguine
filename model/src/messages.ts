@@ -12,6 +12,7 @@ export {
 } from "../../packages/core/gen/core.ts";
 
 export type {
+  Changes,
   ClientRecord,
   CoreInput,
   CoreInputKind,
@@ -19,6 +20,7 @@ export type {
   CoreOutputKind,
   Proposal,
   Read,
+  ReadChanges,
   SettledNumber,
   View,
 } from "../../packages/core/gen/core.ts";
@@ -44,6 +46,12 @@ export const maxItems = { ...items, ...coreItems } as const;
 export const idLimit = 64;
 
 /** Limits on counts that the schema does not export. */
-export const maxCount = { changes: 4060, fields: 1015, entries: 10_000 } as const;
+export const maxCount = {
+  changes: 4060,
+  fields: 1015,
+  entries: 10_000,
+  listedIds: 65_536,
+} as const;
+
 export const valueLimit = 65_536;
 export const lastNumber = Number.MAX_SAFE_INTEGER;

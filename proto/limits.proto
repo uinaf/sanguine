@@ -43,6 +43,8 @@ message FieldLimits {
   string encodes = 8;
   // The encoded message is packed with raw DEFLATE.
   bool deflated = 9;
+  // The core counts to max_count itself, so the generated Blood has it as a constant.
+  bool core_counts = 10;
 }
 
 extend google.protobuf.MessageOptions {

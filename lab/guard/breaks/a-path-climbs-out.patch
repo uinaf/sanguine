@@ -1,0 +1,18 @@
+Break: A path can lead to the folder above
+Promise: wrong-edits-change-nothing
+Rule: #80
+Test: packages/artifacts/test/tree.test.ts > the folder above in the middle is no path
+Expected: assertion 1, { "path": "a/../b", "tag": "bad_path", }
+Got: undefined
+
+--- a/packages/artifacts/src/tree.ts
++++ b/packages/artifacts/src/tree.ts
+@@ -18,7 +18,7 @@ export type Refusal =
+ export const isPath = (path: string): boolean =>
+   path.isWellFormed() &&
+   !/[\\\p{Cc}]/u.test(path) &&
+-  path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
++  path.split("/").every((part) => part !== "" && part !== ".");
+ 
+ const bytesIn = (text: string): number => new TextEncoder().encode(text).length;
+ 

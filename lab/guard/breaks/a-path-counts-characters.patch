@@ -1,0 +1,18 @@
+Break: The limit of a path counts characters and not bytes
+Promise: wrong-edits-change-nothing
+Rule: #80
+Test: packages/artifacts/test/tree.test.ts > a path has at most 200 bytes, not 200 characters
+Expected: assertion 4, bad_path
+Got: accepted
+
+--- a/packages/artifacts/src/tree.ts
++++ b/packages/artifacts/src/tree.ts
+@@ -63,7 +63,7 @@ export function checkTree({ start, files }: Tree): Refusal | undefined {
+     return { tag: "too_many_files", files: files.length, most: limits.files };
+   }
+ 
+-  const bad = files.find(({ path }) => !isPath(path) || bytesIn(path) > limits.pathBytes);
++  const bad = files.find(({ path }) => !isPath(path) || path.length > limits.pathBytes);
+ 
+   if (bad !== undefined) {
+     return { tag: "bad_path", path: bad.path };

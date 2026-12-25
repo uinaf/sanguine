@@ -16,7 +16,13 @@ export default defineConfig({
         dependsOn: ["@sanguine.build/blood#build"],
       },
       "wide-compare": {
-        command: `node model/src/main.ts --core model/src/blood.ts --seed ${today * wideRun} --sequences ${wideRun} --wide`,
+        command: `node model/src/main.ts --core model/src/blood.ts --seed ${today * wideRun} --sequences ${wideRun}`,
+        cwd: "..",
+        cache: false,
+        dependsOn: ["@sanguine.build/blood#build"],
+      },
+      "wide-cases": {
+        command: "node model/src/main.ts --core model/src/blood.ts --sequences 0 --wide --partial",
         cwd: "..",
         cache: false,
         dependsOn: ["@sanguine.build/blood#build"],
@@ -30,7 +36,7 @@ export default defineConfig({
       wide: {
         command: "echo The wide run is through",
         cache: false,
-        dependsOn: ["wide-compare", "wide-test"],
+        dependsOn: ["wide-compare", "wide-cases", "wide-test"],
       },
     },
   },
