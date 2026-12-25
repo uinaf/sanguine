@@ -4,6 +4,8 @@ import { join } from "node:path";
 import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
+import { replay } from "./tools/replay.ts";
+
 const ignoredByGit = readFileSync(join(import.meta.dirname, ".gitignore"), "utf8")
   .split("\n")
   .filter((line) => line !== "")
@@ -24,12 +26,6 @@ const builds = [
   "@sanguine.build/guard#build",
 ];
 
-const replay = {
-  input: [{ auto: true }, "!.sanguine/**", "!blood/.blood/**"],
-  output: [],
-  untrackedEnv: ["GITHUB_ACTIONS"],
-};
-
 export default defineConfig({
   run: {
     tasks: {
@@ -46,12 +42,17 @@ export default defineConfig({
         dependsOn: builds,
       },
       "test-tools": {
-        command: ["vp test run --dir tools", "vp test run --dir lab --exclude 'test/**'"],
+        command: [
+          "vp test run --dir tools/blood-lint",
+          "vp test run --dir tools/test",
+          "vp test run --dir lab --exclude 'test/**'",
+        ],
         cache: false,
         dependsOn: builds,
       },
       "test-rest": {
-        command: "vp test run --exclude 'lab/**' --exclude 'model/**' --exclude 'tools/**'",
+        command:
+          "vp test run --exclude 'lab/**' --exclude 'model/**' --exclude 'tools/blood-lint/**' --exclude 'tools/test/**'",
         cache: replay,
         dependsOn: builds,
       },
