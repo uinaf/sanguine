@@ -13,16 +13,23 @@ import type { Log } from "./log.ts";
 /** The same demo, written with one of the two SDKs. */
 export type Sdk = {
   readonly folder: string;
+  /** The file with the canvas that the page must load. */
+  readonly plan: string;
+  /** The same canvas and agent without a page: a kill would leave the cache of Vite half written. */
+  readonly bare: string;
   /** What the agent prints when its run was undone under its hands. */
   readonly cutOff: string;
 };
 
 const promise: Sdk = {
-  folder: ".",
+  ...{ folder: ".", plan: "/plan.ts", bare: "promise-server.ts" },
   cutOff: "Planner could not go on: Error: the agent was stopped",
 };
 
-const effect: Sdk = { folder: "effect", cutOff: "Planner was interrupted" };
+const effect: Sdk = {
+  ...{ folder: "effect", plan: "/effect/plan.ts", bare: "effect-server.ts" },
+  cutOff: "Planner was interrupted",
+};
 
 /** What starts the demo with one kind of storage, and what a test does there without the server. */
 export type Place = {
@@ -78,7 +85,7 @@ function change(folder: string, text: string): void {
 
 const fileIn = (folder: string): string => join(folder, ".sanguine/canvas.db");
 
-export const onSqlite = async (): Promise<Place> => ({
+const onSqlite = async (): Promise<Place> => ({
   ...{ program: "server.ts", settings: {}, canLandLate: false },
   readLog: async (folder) => {
     using database = new DatabaseSync(fileIn(folder), { readOnly: true });
@@ -110,8 +117,7 @@ export const onSqlite = async (): Promise<Place> => ({
   remove: async () => {},
 });
 
-/** An empty database on this cluster. */
-export async function onCluster(cluster: Cluster): Promise<Place> {
+async function onCluster(cluster: Cluster): Promise<Place> {
   const name = await cluster.newDatabase();
   const { host, user, database } = cluster.at(name);
 
@@ -164,7 +170,11 @@ export async function onCluster(cluster: Cluster): Promise<Place> {
   };
 }
 
-async function onPostgres(): Promise<Place> {
+async function onPostgres(shared?: Cluster): Promise<Place> {
+  if (shared !== undefined) {
+    return onCluster(shared);
+  }
+
   const cluster = await startCluster(tools.postgres);
 
   onTestFinished(() => cluster.stop());
@@ -175,18 +185,19 @@ async function onPostgres(): Promise<Place> {
 export type Way = {
   readonly name: string;
   readonly sdk: Sdk;
-  readonly openPlace: () => Promise<Place>;
+  /** A new database, on this cluster or on one that lives as long as the test. */
+  readonly openPlace: (cluster?: Cluster) => Promise<Place>;
 };
 
 export const promiseOnSqlite: Way = {
-  name: "the Promise SDK on SQLite",
+  name: "Promise on SQLite",
   sdk: promise,
   openPlace: onSqlite,
 };
 
 export const ways: ReadonlyArray<Way> = [
   promiseOnSqlite,
-  { name: "the Promise SDK on Postgres", sdk: promise, openPlace: onPostgres },
-  { name: "the Effect SDK on SQLite", sdk: effect, openPlace: onSqlite },
-  { name: "the Effect SDK on Postgres", sdk: effect, openPlace: onPostgres },
+  { name: "Promise on Postgres", sdk: promise, openPlace: onPostgres },
+  { name: "Effect on SQLite", sdk: effect, openPlace: onSqlite },
+  { name: "Effect on Postgres", sdk: effect, openPlace: onPostgres },
 ];

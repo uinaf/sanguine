@@ -17,14 +17,22 @@ import { runStory } from "../src/world.ts";
 import { module, sim } from "./run.ts";
 
 test("a seed gives the same run again, also in another process", async () => {
-  const plan = { from: 40, stories: 20, servers: 1 };
+  const plan = { from: 15, stories: 8, servers: 2, all: true };
   const { digest } = await play({ module }, plan);
 
-  const { output } = sim("--from", "40", "--stories", "20", "--json", "--partial");
+  const { output } = sim(
+    ...["--from", "15", "--stories", "8", "--servers", "2"],
+    ...["--all", "--quick", "--json", "--partial"],
+  );
 
   expect((await play({ module }, plan)).digest).toBe(digest);
   expect(output).toContain(`"digest":"${digest}"`);
-  expect((await play({ module }, { ...plan, from: 41 })).digest).not.toBe(digest);
+
+  const [one, other] = [newStory(15, 2), newStory(16, 2)];
+
+  expect((await runStory(other, { module })).digest).not.toBe(
+    (await runStory(one, { module })).digest,
+  );
 }, 60_000);
 
 test.each([...fixed])("the fakes and the real parts agree: $name", async ({ story }) => {

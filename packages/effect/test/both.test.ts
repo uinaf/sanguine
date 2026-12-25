@@ -1,10 +1,56 @@
 import { describe, expect, onTestFinished, test } from "vite-plus/test";
 
-import { entries, newDevice, newWires, refused } from "../../client/test/harness.ts";
+import {
+  answer,
+  closedTabsOf,
+  entries,
+  type Line,
+  newDevice,
+  newWires,
+  refused,
+  type Store,
+  welcome,
+} from "../../client/test/harness.ts";
 import { stored, task } from "../../client/test/plan.ts";
-import { fieldSet } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  ended,
+  entry,
+  fieldSet,
+  line as put,
+  started,
+  undone,
+} from "../../core/test/words.ts";
 import { arrives, type Changes, greet, saves, sent } from "./live.ts";
 import { sdks } from "./sdks.ts";
+
+const planner = "planner 2/ann";
+
+const withRun = [
+  entry("S1/s", "ann", [task("one", { week: 1 }), task("two", { week: 1 })]),
+  started("P1/p", planner, "Move by a week", 2),
+  entry("P2/p", planner, [
+    fieldSet("one", "week", 5, 1, "ann"),
+    fieldSet("two", "week", 5, 1, "ann"),
+  ]),
+  entry("B1/b", "ben", [fieldSet("two", "week", 9, 5, planner)]),
+];
+
+const undo = undone(
+  "A1/a",
+  "ann",
+  2,
+  put("one", { week: [5, 1, "ann"] }),
+  put("two", {}, { week: "ben" }),
+);
+
+const askedOf = ({ said }: Line) =>
+  said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value.request?.kind.case] : []));
+
+const greetWithRun = (server: Line): void => {
+  server.tell(welcome(withRun.length));
+  server.tell(entries(0, ...withRun.map(bytesOf)));
+};
 
 describe.each(sdks)("$name", ({ Task, open, runAgent }) => {
   async function openPlan(...changes: Changes) {
@@ -147,6 +193,119 @@ describe.each(sdks)("$name", ({ Task, open, runAgent }) => {
     expect(await answer).toMatchObject({ status: "undecided", id: "A/1" });
     expect(device.kept?.edits).toHaveLength(1);
     await expect(page.edit(Task.create({ title: "too late" }))).rejects.toThrow(/./u);
+  });
+
+  async function openRun(store: Store = { records: new Map(), locks: new Set() }) {
+    const wires = newWires();
+    const tab = { ...wires.tab, closedTabs: closedTabsOf(store) };
+    const page = await open({ ...wires, tab });
+
+    onTestFinished(page.close);
+
+    const server = await wires.line(0);
+
+    greetWithRun(server);
+    await page.loaded();
+    await expect.poll(async () => (await page.runs())[0]?.canUndo).toBe(true);
+
+    return { ...wires, page, server };
+  }
+
+  test("has each run of an agent, and says who made it and who you are", async () => {
+    const { page } = await openRun();
+
+    expect(await page.you()).toMatchObject({ id: "ann" });
+    expect(await page.runs()).toMatchObject([
+      {
+        ...{ number: 2, name: "Move by a week", agent: "planner", person: "ann" },
+        ...{ changedObjects: 2, state: { case: "open" }, waiting: null },
+        ...{ canStop: true, canUndo: true },
+      },
+    ]);
+  });
+
+  test("stops a run, and what it saved stays", async () => {
+    const { page, server } = await openRun();
+    const stopping = page.stop(2);
+
+    await arrives(server, 1);
+    expect(askedOf(server)).toEqual(["endRun"]);
+    expect(await page.runs()).toMatchObject([
+      { waiting: "stop", canStop: false, canUndo: false, state: { case: "open" } },
+    ]);
+    server.tell(answer(1, { case: "saved", value: { position: 5 } }));
+    server.tell(entries(4, bytesOf(ended("A1/a", "ann", 2, "stopped"))));
+    expect(await stopping).toEqual({ status: "saved" });
+    expect(await page.runs()).toMatchObject([
+      { state: { case: "ended", reason: "stopped" }, canStop: false, canUndo: true },
+    ]);
+    expect((await page.list()).map(({ week }) => week)).toEqual([5, 9]);
+  });
+
+  test("two clicks undo a run once, and what somebody changed later stays", async () => {
+    const { page, server } = await openRun();
+    const undoing = Promise.all([page.undo(2), page.undo(2)]);
+
+    await arrives(server, 1);
+    server.tell(entries(4, bytesOf(undo)));
+    expect(await undoing).toEqual([{ status: "saved" }, { status: "saved" }]);
+    expect(await page.undo(2)).toEqual({ status: "saved" });
+    expect(askedOf(server)).toEqual(["undoRun"]);
+    expect((await page.list()).map(({ week }) => week)).toEqual([1, 9]);
+    expect(await page.runs()).toMatchObject([
+      {
+        ...{ canStop: false, canUndo: false, waiting: null },
+        state: {
+          ...{ case: "undone", by: { id: "ann" } },
+          kept: [{ node: "two", why: "changed", field: "week", value: 9, by: { id: "ben" } }],
+        },
+      },
+    ]);
+  });
+
+  test("an undo without a connection waits, and goes out later", async () => {
+    const { page, server, line, clock } = await openRun();
+
+    server.cut();
+    await expect.poll(async () => (await page.saveState()).why).toBe("offline");
+
+    const undoing = page.undo(2);
+
+    await expect.poll(async () => (await page.runs())[0]?.waiting).toBe("undo");
+    clock.pass(60_000);
+
+    const next = await line(1);
+
+    next.tell(welcome(withRun.length));
+    await arrives(next, 1);
+    expect(askedOf(next)).toEqual(["undoRun"]);
+    next.tell(entries(4, bytesOf(undo)));
+    expect(await undoing).toEqual({ status: "saved" });
+  });
+
+  test("refuses an undo with a reason when it became impossible after the page showed it", async () => {
+    const store: Store = { records: new Map(), locks: new Set() };
+    const { page, server } = await openRun(store);
+
+    store.records.set("closed", {
+      ...{ clientId: "C", historyId: "history", person: "ann", nextNumber: 2, unseen: [] },
+      edits: [
+        {
+          state: "sent",
+          edit: {
+            ...{ clientId: "C", number: 1, digest: new Uint8Array(32), run: 0, countsIn: "" },
+            changes: [],
+          },
+        },
+      ],
+    });
+    expect(await page.runs()).toMatchObject([{ canUndo: true }]);
+    expect(await page.undo(2)).toMatchObject({
+      status: "refused",
+      ...{ message: expect.stringMatching(/./u), next: expect.stringMatching(/./u) },
+    });
+    expect(await page.runs()).toMatchObject([{ canUndo: false }]);
+    expect(askedOf(server)).toEqual([]);
   });
 
   async function startAgent(...changes: Changes) {
