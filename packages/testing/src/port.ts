@@ -4,7 +4,8 @@ import { createServer, type Server } from "node:net";
 
 import { is, object, picklist } from "valibot";
 
-export type Ports = { readonly first: number; readonly last: number };
+/** A server gets `each` of them in a row: one for each person. */
+export type Ports = { readonly first: number; readonly last: number; readonly each: number };
 
 export type Reservation = { readonly port: number; readonly free: () => void };
 
@@ -19,7 +20,7 @@ async function probe(port: number, address: string): Promise<void> {
   await once(gate, "close");
 }
 
-async function probeBoth(port: number): Promise<void> {
+async function probeLocalhost(port: number): Promise<void> {
   await probe(port, "127.0.0.1");
   await probe(port, "::1").catch((error: unknown) => {
     if (!is(NoSuchAddress, error)) {
@@ -29,13 +30,13 @@ async function probeBoth(port: number): Promise<void> {
 }
 
 /**
- * Finds a port for a server that stops and starts again. Take a range below 32,768: above, a system
+ * Finds the first port for a server that stops and starts again. Take a range below 32,768: above, a system
  * gives ports to any program that asks for one. A second port, below the whole range, stays open and
- * stands for the first one, so nobody else who asks here gets it while the server is down.
+ * stands for these, so nobody else who asks here gets them while the server is down.
  */
 export async function reservePort(
-  { first, last }: Ports,
-  pick = () => randomInt(first, last + 1),
+  { first, last, each }: Ports,
+  pick = () => first + each * randomInt(Math.floor((last - first + 1) / each)),
 ): Promise<Reservation> {
   const count = last - first + 1;
   let problem: unknown;
@@ -46,7 +47,10 @@ export async function reservePort(
 
     try {
       await once(keeper.listen(port - count, "127.0.0.1"), "listening");
-      await probeBoth(port);
+
+      for (let next = port; next < port + each; next += 1) {
+        await probeLocalhost(next);
+      }
 
       return { port, free: () => void keeper.close() };
     } catch (error) {

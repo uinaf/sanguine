@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -38,25 +37,9 @@ export function newFolder(): string {
   return folder;
 }
 
-export async function isFree(port: number): Promise<boolean> {
-  const gate = createServer();
-  const { promise, resolve } = Promise.withResolvers<boolean>();
+const ports = { first: 7000, last: 8999, each: 2 };
 
-  gate.once("error", () => {
-    resolve(false);
-  });
-  gate.listen(port, "127.0.0.1", () => {
-    gate.close(() => {
-      resolve(true);
-    });
-  });
-
-  return promise;
-}
-
-const ports = { first: 7000, last: 8999 };
-
-/** Nobody else gets it before the test ends. The lab and the bench take ports above 9,000. */
+/** Nobody else gets it or the next one before the test ends. The lab and the bench take ports above 9,000. */
 export async function freePort(): Promise<number> {
   const { port, free } = await reservePort(ports);
 
