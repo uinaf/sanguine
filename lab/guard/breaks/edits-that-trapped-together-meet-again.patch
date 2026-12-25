@@ -7,12 +7,12 @@ Got: 6 times
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -497,7 +497,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-         void answerAll();
-       } else if (shares.take(clientId, bytes + backlog.eachBytes)) {
-         const next = {
--          ...{ proposal, bytes: traps.alone.has(name) ? Infinity : bytes, from: connection },
-+          ...{ proposal, bytes, from: connection },
-           ...{ name, cost: bytes + backlog.eachBytes },
-         };
+@@ -507,7 +507,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
+           const next = {
+             proposal,
+-            bytes: isAlone ? Infinity : bytes,
++            bytes,
+             from: connection,
+             name,
+             free,

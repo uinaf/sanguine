@@ -7,7 +7,7 @@ Got: open
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -409,11 +409,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -414,11 +414,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          await answerNext();
        }
  

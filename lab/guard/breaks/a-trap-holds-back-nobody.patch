@@ -7,12 +7,12 @@ Got: "A2 saved", "A1 refused trapped", "A2 saved",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -492,7 +492,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       } else if (outcome !== undefined && shares.take(clientId, backlog.eachBytes)) {
-         refusals.set(name, { to: connection, value: { clientId, editNumber: number, outcome } });
-         void answerAll();
--      } else if (outcome !== undefined || traps.blocked.has(clientId) || connection.hasDropped) {
-+      } else if (outcome !== undefined || connection.hasDropped) {
+@@ -494,7 +494,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+         same.from = connection;
+       } else if (refusal !== undefined) {
+         refusal.to = connection;
+-      } else if (outcome === undefined && (traps.blocked.has(clientId) || connection.hasDropped)) {
++      } else if (outcome === undefined && connection.hasDropped) {
          connection.hasDropped = true;
-         void answerAll();
-       } else if (shares.take(clientId, bytes + backlog.eachBytes)) {
+       } else {
+         const size = outcome === undefined ? bytes : 0;

@@ -7,7 +7,7 @@ Got: y
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -485,8 +485,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -490,8 +490,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
        if (outcome?.case === "saved") {
          send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
@@ -15,4 +15,4 @@ Got: y
 -        same.from = connection;
        } else if (refusal !== undefined) {
          refusal.to = connection;
-       } else if (outcome !== undefined && shares.take(clientId, backlog.eachBytes)) {
+       } else if (outcome === undefined && (traps.blocked.has(clientId) || connection.hasDropped)) {

@@ -1,18 +1,20 @@
 Break: A room keeps every edit without an answer, however many there are
 Promise: every-edit-ends
 Rule: #230
-Test: packages/room/test/backlog.test.ts > in an outage, the large edits of one client leave room for the small ones of another
+Test: packages/room/test/shares.test.ts > one client gets the shared half and its own place, and no more
 Expected: assertion 1, x
 Got: y
 
 --- a/packages/room/src/shares.ts
 +++ b/packages/room/src/shares.ts
-@@ -26,7 +26,7 @@ export function newShares(): Shares {
-   return {
-     take: (client, bytes) => {
-       const isSmall = (held.get(client) ?? 0) + bytes <= backlog.shareBytes;
--      const fits = total + bytes <= (isSmall ? backlog.roomBytes : backlog.commonBytes);
-+      const fits = isSmall || !isSmall;
+@@ -33,10 +33,6 @@ export function newShares(): Shares {
+         return () => count(client, -bytes);
+       }
  
-       if (fits) {
-         count(client, bytes);
+-      if (shared + bytes > backlog.sharedBytes) {
+-        return undefined;
+-      }
+-
+       shared += bytes;
+ 
+       return () => {

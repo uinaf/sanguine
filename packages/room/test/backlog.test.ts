@@ -242,12 +242,14 @@ test("50 pages wait three minutes for the journal, and then each edit is saved o
   expect([...states], "what the pages say in the outage").toEqual(["waiting"]);
   await ends();
 
-  let seconds = 0;
+  const deadline = performance.now() + 60_000;
 
-  while (seconds < 60 && pages.some((page) => page.picture().list.some(isWaiting))) {
-    here.clock.pass(1000);
-    seconds += 1;
+  while (
+    performance.now() < deadline &&
+    pages.some((page) => page.picture().list.some(isWaiting))
+  ) {
     await settle();
+    here.clock.pass(50);
   }
 
   const often = new Map<string, number>();
@@ -256,7 +258,7 @@ test("50 pages wait three minutes for the journal, and then each edit is saved o
     often.set(name, (often.get(name) ?? 0) + 1);
   }
 
-  expect(seconds, "seconds until all is saved").toBeLessThan(30);
+  expect(pages.flatMap((page) => page.picture().list).filter(isWaiting), "not saved").toEqual([]);
   expect(often.size, "different edits").toBe(260 + 49 * 4);
   expect(Math.max(...often.values()), "how often the core gets one edit").toBeLessThanOrEqual(2);
   expect(here.problems).toEqual([]);

@@ -7,12 +7,12 @@ Got: y
 
 --- a/packages/room/src/shares.ts
 +++ b/packages/room/src/shares.ts
-@@ -26,7 +26,7 @@ export function newShares(): Shares {
-   return {
+@@ -27,7 +27,7 @@ export function newShares(): Shares {
      take: (client, bytes) => {
-       const isSmall = (held.get(client) ?? 0) + bytes <= backlog.shareBytes;
--      const fits = total + bytes <= (isSmall ? backlog.roomBytes : backlog.commonBytes);
-+      const fits = total + bytes <= (isSmall ? backlog.commonBytes : backlog.commonBytes);
+       const fitsItsPlace = (places.get(client) ?? 0) + bytes <= backlog.placeBytes;
  
-       if (fits) {
+-      if (fitsItsPlace && own + bytes <= backlog.places * backlog.placeBytes) {
++      if (fitsItsPlace && own + bytes < 0) {
          count(client, bytes);
+ 
+         return () => count(client, -bytes);
