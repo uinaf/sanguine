@@ -62,7 +62,9 @@ The guard compares with no earlier commit. So when one pull request takes away t
 
 `pnpm exec vp test lab/test/board.test.ts` plays the nine steps of the main demo ([#19](https://github.com/uinaf/sanguine/issues/19)) until the first thing that is not as it must be. It prints how far it got, such as `main demo: 1 of 9`.
 
-[`main-demo.ts`](main-demo.ts) holds that number and the exact message of the next step. The test fails when the demo gets less far, further, or says something else. So whoever builds the next step moves the mark in the same pull request, and takes its breaks out of `planned`. In [the steps](../test/main-demo.ts), each `missing` is a comparison that nobody can write yet. Replace it, and never delete it.
+[`main-demo.ts`](main-demo.ts) holds that number and the exact message of the next step. The test fails when the demo gets less far, further, or says something else. So whoever builds the next step moves the mark in the same pull request.
+
+The same file lists the breaks that each step must catch. [A test](test/main-demo.test.ts) refuses a mark that has reached a step while one of its breaks is still planned, or is caught by another test and not by the demo. In [the steps](../test/main-demo.ts), each `missing` is a comparison that nobody can write yet. Put the comparison in its place: without it, the demo does not catch the break, and the mark cannot move.
 
 ## Take protection away
 
