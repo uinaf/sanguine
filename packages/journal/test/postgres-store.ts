@@ -101,6 +101,7 @@ async function startWriter(store: PostgresStore): Promise<Writer> {
       }
 
       const pid = await pidOf(client, writerName, !isStored);
+
       const isCut = new Promise<void>((resolve) => {
         client.once("end", resolve);
       });

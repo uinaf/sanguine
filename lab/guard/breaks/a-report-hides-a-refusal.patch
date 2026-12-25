@@ -3,7 +3,7 @@ Promise: saved-stays-saved
 Rule: J6
 Test: packages/journal/test/postgres.test.ts > a journal says once when the settings alone do not stop an old primary
 Expected: assertion 2, because synchronous_commit is off
-Got: a
+Got: The journal cannot check that a confirmed save outlives a change of the primary. Copies that may take its place: 2. Copies that must confirm a save: 1 (synchronous_standby_names = 'a, b', synchronous_ … sha256:c06079e0ce49c516
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts
