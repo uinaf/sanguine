@@ -140,8 +140,13 @@ function writePlace({ name: type, "~definition": { size } }: AnyNode, at: Place 
   return placeNames.map((name): Field => {
     const value = Math.round(place[name] * partsOfAPixel);
 
-    if (!Number.isSafeInteger(value) || (value <= 0 && (name === "width" || name === "height"))) {
-      throw new Invalid(name, `${name} of ${type} must be a number of pixels.`);
+    const isLength = name === "width" || name === "height";
+
+    if (!Number.isSafeInteger(value) || (isLength && value <= 0)) {
+      throw new Invalid(
+        name,
+        `${name} of ${type} must be a number of pixels${isLength ? " above 0" : ""}.`,
+      );
     }
 
     return { name, value: { kind: { case: "whole", value } } };
@@ -150,7 +155,8 @@ function writePlace({ name: type, "~definition": { size } }: AnyNode, at: Place 
 
 function writeCreate(type: AnyNode, given: object, at: Place | undefined): Array<Field> {
   const { fields, defaults } = type["~definition"];
-  const all = { ...Object.fromEntries(defaults), ...given };
+  const named = Object.entries(given).filter(([, value]) => value !== undefined);
+  const all = { ...Object.fromEntries(defaults), ...Object.fromEntries(named) };
   const missing = [...fields.keys()].find((name) => !Object.hasOwn(all, name));
 
   if (missing !== undefined) {
@@ -236,6 +242,10 @@ export function writeChanges<C extends AnyCanvas>(
     });
 
     const all = written.flatMap((each) => each.changes);
+
+    if (all.length === 0) {
+      throw new Invalid("", "There is nothing to save.");
+    }
 
     requireSendable(all);
 
