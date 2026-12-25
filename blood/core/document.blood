@@ -28,6 +28,8 @@ pub struct Object {
     pub type: str
     pub writers: Vec<core.writers.Writer>
     pub fields: Vec<WrittenField>
+    /// Who wrote last, as a place in `writers`. An object that was just opened says 0.
+    pub newest: u64
     pub size: u64
 }
 
@@ -43,15 +45,28 @@ pub struct Document {
 pub struct Layer {
     pub objects: std.BTreeMap<str, Object>
     pub deleted: std.BTreeSet<str>
-    /// Confirmed objects that a refused edit asked for. Later edits of the group often ask again.
+    /// Confirmed objects that a refused edit asked for, as they are below. Later edits of the group often
+    /// ask again. An object is here or in `objects`.
     priv opened: std.BTreeMap<str, Object>
 }
 
-/// What a set replaced. No writer means that nobody had written the field.
-pub struct Replaced { pub value: Value, pub writer: Option<core.writers.Writer> }
+/// What takes back one change.
+pub enum Note {
+    Created
+    /// The value before, and its writer as a place in the list of the object. Without a writer there
+    /// was no field.
+    Replaced(Value, Option<u64>)
+    Deleted(Object)
+}
 
-/// The changes of one edit or entry, apart from the layer below them until all of them fit.
-pub struct Draft { pub layer: Layer, priv opened: Vec<str>, pub size: u64 }
+/// One edit or entry. Its changes are in the layer already, and a note for each of them, in order, takes
+/// them back.
+pub struct Draft {
+    priv notes: Vec<Note>
+    /// Objects that nobody has changed in the layer before this edit.
+    priv fresh: Vec<str>
+    pub size: u64
+}
 
 @cold
 priv fn refusal(reason: schema.v1.RefusalReason) -> Refusal { Refusal { reason } }
@@ -60,7 +75,7 @@ pub fn Document.new() -> Document { Document { objects: std.BTreeMap.new(), dele
 
 pub fn Layer.new() -> Layer { Layer { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), opened: std.BTreeMap.new() } }
 
-pub fn Draft.new() -> Draft { Draft { layer: Layer.new(), opened: [], size: ENTRY_BASE } }
+pub fn Draft.new() -> Draft { Draft { notes: [], fresh: [], size: ENTRY_BASE } }
 
 pub fn Draft.is_too_large(d: Draft) -> bool { d.size > schema.v1.MAX_ENTRY_SIZE }
 
@@ -118,15 +133,21 @@ priv fn Object.find(object: Object, name: str) -> (bool, u64) {
     (false, low)
 }
 
-/// The newest writers are last, and the next change is often by one of them.
+/// All changes of an edit have one writer, so it looks through the list once for each edit.
 priv fn Object.place_of(mut object: Object, writer: core.writers.Writer) -> u64 {
-    let at = object.writers.len()
+    let count = object.writers.len()
+    if object.newest < count && object.writers[object.newest] == writer { return object.newest }
+    let at = count
     while at > 0 {
         at -= 1
-        if object.writers[at] == writer { return at }
+        if object.writers[at] == writer {
+            object.newest = at
+            return at
+        }
     }
     object.writers.push(writer.clone())
-    object.writers.len() - 1
+    object.newest = count
+    count
 }
 
 pub fn Object.to_schema(object: Object, mut listing: core.writers.Listing) -> schema.v1.CanvasObject {
@@ -166,57 +187,32 @@ pub fn Document.absorb(mut below: Document, move above: Layer) {
     }
 }
 
-/// Moves everything of `above` into the layer below it.
-pub fn Layer.absorb(mut below: Layer, move above: Layer) {
-    while above.objects.pop_first() is .Some(entry) {
-        let (id, object) = move entry
-        below.objects.insert(move id, move object)
+/// Takes an object out of the layer, or opens it from below. The caller puts it back, also for a refusal.
+priv fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Object fails { Refusal } {
+    if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
+    if top.objects.remove(id) is .Some(object) { return move object }
+    let object = match top.opened.remove(id) {
+        .Some(known) => move known
+        .None => {
+            let .Some(packed) = base.objects.get_view(id) else { fail refusal(.ObjectMissing) }
+            packed.open(id)
+        }
     }
-    while above.deleted.pop_first() is .Some(id) {
-        let _ = below.objects.remove(id)
-        let _ = below.deleted.insert(move id)
-    }
+    d.fresh.push(id.clone())
+    object
 }
 
-/// After a refusal. Without this, each refused edit would open the same objects again.
-pub fn Layer.keep_open(mut top: Layer, base: Document, refused: Draft) {
-    for id in refused.opened {
-        let .Some(packed) = base.objects.get_view(id) else { continue }
-        let object = packed.open(id)
-        top.opened.insert(id.clone(), move object)
-    }
-}
-
-/// Takes an object out of the draft, or a copy of it out of what is below the draft.
-priv fn Draft.take(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
-    if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
-    if d.layer.objects.remove(id) is .Some(object) { return move object }
-    if top.objects.get_cloned(id) is .Some(object) { return move object }
-    if top.opened.get_cloned(id) is .Some(object) { return move object }
-    if base.objects.get_view(id) is .Some(packed) {
-        d.opened.push(id.clone())
-        return packed.open(id)
-    }
-    fail refusal(.ObjectMissing)
-}
-
-priv fn Draft.is_deleted(d: Draft, base: Document, top: Layer, id: str) -> bool {
-    d.layer.deleted.contains(id) || top.deleted.contains(id) || base.deleted.contains(id)
-}
-
-priv fn Draft.has(d: Draft, base: Document, top: Layer, id: str) -> bool {
-    d.layer.objects.contains(id) || top.objects.contains(id) || base.objects.contains(id)
-}
+priv fn is_deleted(base: Document, top: Layer, id: str) -> bool { top.deleted.contains(id) || base.deleted.contains(id) }
 
 priv fn within(size: u64) fails { Refusal } {
     if size > schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
 }
 
-/// A refusal leaves the draft half done. The caller throws it away.
-pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
+/// A refusal of a change leaves the layer as it was before this change.
+pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
     let id = change.object_id.clone()
-    if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
-    if d.has(base, top, id) { fail refusal(.ObjectExists) }
+    if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
+    if top.objects.contains(id) || base.objects.contains(id) { fail refusal(.ObjectExists) }
     let fields: Vec<WrittenField> = []
     for field in change.fields {
         let value = value_from(field.value)
@@ -233,37 +229,106 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: core.write
     }
     within(size)?
     d.size += size
-    let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, size }
-    d.layer.objects.insert(move id, move object)
+    let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, newest: 0, size }
+    top.objects.insert(move id, move object)
+    d.notes.push(.Created)
 }
 
-pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: core.writers.Writer, id: str, name: str, move value: Value) -> Replaced fails { Refusal } {
-    let object = d.take(base, top, id)?
+/// Gives the place of the writer that it replaced, or 0. The value is in the last note.
+pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, id: str, name: str, move value: Value, mut writers: core.writers.Listing) -> u32 fails { Refusal } {
+    let object = d.take(base, mut top, id)?
     let after = value.size()
     let (found, at) = object.find(name)
+    let before = if found { object.fields[at].value.size() } else { 0 }
+    let size = object.size + after - before
+    if !found { size += FIELD_BASE + name.len() }
+    if size > schema.v1.MAX_CANVAS_OBJECT_SIZE {
+        top.objects.insert(id.clone(), move object)
+        fail refusal(.ObjectTooLarge)
+    }
+    object.size = size
     let by = object.place_of(author)
-    let replaced = if found {
-        let old = std.mem.replace(mut object.fields[at].value, move value)
-        let writer = std.mem.replace(mut object.fields[at].writer, by)
-        Replaced { value: move old, writer: .Some(object.writers[writer].clone()) }
+    let old: Value = .Nothing
+    let writer: Option<u64> = .None
+    let place: u32 = 0
+    if found {
+        old = std.mem.replace(mut object.fields[at].value, move value)
+        let known = std.mem.replace(mut object.fields[at].writer, by)
+        writer = .Some(known)
+        place = writers.place_of(object.writers[known])
     } else {
         let field = WrittenField { name: name.clone(), value: move value, writer: by }
         let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
         assert placed
-        object.size += FIELD_BASE + name.len()
-        Replaced { value: .Nothing, writer: .None }
     }
-    let before = replaced.value.size()
-    object.size = object.size + after - before
-    within(object.size)?
+    top.objects.insert(id.clone(), move object)
     d.size += SET_BASE + id.len() + name.len() + after + before
-    d.layer.objects.insert(id.clone(), move object)
-    replaced
+    d.notes.push(.Replaced(move old, writer))
+    place
 }
 
-pub fn Draft.delete(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
-    let object = d.take(base, top, id)?
+pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str) fails { Refusal } {
+    let object = d.take(base, mut top, id)?
     d.size += object.size
-    let _ = d.layer.deleted.insert(id.clone())
-    object
+    let _ = top.deleted.insert(id.clone())
+    d.notes.push(.Deleted(move object))
+}
+
+/// What takes back the last change. There is one.
+pub fn Draft.last(d: Draft) -> view Note { d.notes[d.notes.len() - 1] }
+
+/// Takes one set back, when everything after it is back already.
+priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer: Option<u64>) {
+    let (found, at) = object.find(name)
+    assert found
+    let before = object.fields[at].value.size()
+    if writer is .Some(by) {
+        object.size = object.size + old.size() - before
+        object.fields[at].value = move old
+        object.fields[at].writer = by
+    } else {
+        object.size -= FIELD_BASE + name.len() + before
+        let gone = object.fields.try_remove(at)
+        assert gone is .Some(_)
+    }
+}
+
+/// After a refusal: takes the changes of the edit back, the last one first. The objects that it opened
+/// stay open, because later edits of the group often ask for them again.
+pub fn Draft.take_back(move d: Draft, mut top: Layer, changes: Vec<schema.v1.Change>) {
+    let Draft { notes, fresh, .. } = move d
+    let at = notes.len()
+    while notes.try_pop() is .Some(note) {
+        at -= 1
+        match changes[at].kind {
+            .Create(create) => {
+                let gone = top.objects.remove(create.object_id)
+                assert gone is .Some(_)
+            }
+            .SetField(set) => {
+                let .Some(object) = top.objects.remove(set.object_id) else {
+                    assert false
+                    continue
+                }
+                let .Replaced(old, writer) = move note else {
+                    assert false
+                    continue
+                }
+                object.put_back(set.field.name, move old, writer)
+                top.objects.insert(set.object_id.clone(), move object)
+            }
+            .Delete(delete) => {
+                let .Deleted(object) = move note else {
+                    assert false
+                    continue
+                }
+                let _ = top.deleted.remove(delete.object_id)
+                top.objects.insert(delete.object_id.clone(), move object)
+            }
+            .Unknown => assert false
+        }
+    }
+    for id in fresh {
+        if top.objects.remove(id) is .Some(object) { top.opened.insert(id.clone(), move object) }
+    }
 }

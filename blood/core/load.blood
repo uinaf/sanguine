@@ -9,28 +9,26 @@ priv fn fits(ok: bool) fails { BadEntry } {
 }
 
 /// Makes a stored change again and compares what it replaced with what the log says.
-priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, author: core.writers.Writer, stored: schema.v1.StoredChange, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
+priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, author: core.writers.Writer, stored: schema.v1.StoredChange, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
     match stored.kind {
-        .Created(create) => d.create(base.document, top.document, author, create)?
+        .Created(create) => d.create(base.document, mut top.document, author, create)?
         .FieldSet(set) => {
             let value = core.document.value_from(set.field.value)
-            let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
-            fits(replaced.value == core.document.value_from(set.replaced))?
-            let place = match replaced.writer {
-                .Some(writer) => writers.place_of(writer)
-                .None => 0
-            }
+            let place = d.set(base.document, mut top.document, author, set.object_id, set.field.name, move value, mut writers)?
             fits(place == set.replaced_writer)?
+            let .Replaced(old, _) = d.last() else { fail BadEntry {} }
+            fits(old == core.document.value_from(set.replaced))?
         }
         .Deleted(delete) => {
-            let object = d.delete(base.document, top.document, delete.object.id)?
+            d.delete(base.document, mut top.document, delete.object.id)?
+            let .Deleted(object) = d.last() else { fail BadEntry {} }
             fits(object.is_equal(delete.object, mut writers))?
         }
         .Unknown => fail BadEntry {}
     }
 }
 
-/// Makes the list of writers again, too. The entry fits only if it has the same list.
+/// The caller throws the layer away when an entry does not fit. Makes the list of writers again, too. The entry fits only if it has the same list.
 pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) fails { BadEntry } {
     let entry = try { schema.v1.Entry.decode(bytes)? } catch {
         schema.wire.ReadRefused { .. } => fail BadEntry {}
@@ -45,13 +43,12 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
     let _ = writers.place_of(author)
     let d = core.document.Draft.new()
     for each in edit.changes {
-        try { change(mut d, base, top, author, each, mut writers)? } catch {
+        try { change(mut d, base, mut top, author, each, mut writers)? } catch {
             core.document.Refusal { .. } => fail BadEntry {}
             BadEntry {} => fail BadEntry {}
         }
     }
     fits(!d.is_too_large() && writers.is_equal(entry.writers))?
-    top.document.absorb(move d.layer)
     top.head += 1
     let digest = core.state.digest_from(edit.digest)
     let saved = core.state.Settled { digest, outcome: .Saved(top.head) }
