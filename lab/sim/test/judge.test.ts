@@ -364,10 +364,10 @@ function savesOne(now: Court): void {
 function trapsOne(now: Court): void {
   now.asks(1, "trap");
   now.sends(1);
-  now.asks(2, "create");
   now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
   now.answers(1, refusedFor(RefusalReason.trapped));
   now.ends(1, refused(RefusalReason.trapped));
+  now.asks(2, "create");
 }
 
 function goesBackToARefusal(now: Court): void {

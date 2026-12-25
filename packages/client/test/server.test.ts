@@ -213,7 +213,35 @@ test("a ping follows an edit without an answer, and only one is under way", asyn
   server.tell({ case: "pong", value: {} });
   expect(await passes(0), "after the pong").toEqual([...both, "ping"]);
   server.tell({ case: "pong", value: {} });
-  expect(await passes(patience.pingMs), "one ping for each edit").toEqual([...both, "ping"]);
+  expect(await passes(patience.pingMs), "when both had their ping").toEqual([...both, "ping"]);
+});
+
+test("a ping waits for the device, and then names the oldest open edit", async () => {
+  const tab = await liveTab();
+  const { client, clock, device, server } = tab;
+  const written = Promise.withResolvers<void>();
+
+  await client.change([set("card", "x", 64)]);
+  await client.change([set("card", "x", 65)]);
+  device.slow = written.promise;
+  server.tell(saved(1, 2));
+  clock.pass(patience.pingMs);
+  await settle();
+  expect(wordsOf(server), "while the device writes").toEqual(["hello", "edit 1", "edit 2"]);
+  written.resolve();
+  await sees(() => wordsOf(server).slice(3), ["ping"], "after the write");
+  expect(server.said.at(-1)?.oldestOpenEdit).toBe(2);
+});
+
+test("a connection that does not take a ping is left", async () => {
+  const tab = await liveTab();
+  const { client, clock, server } = tab;
+
+  await client.change([set("card", "x", 64)]);
+  server.isBroken = true;
+  clock.pass(patience.pingMs);
+  await sees(() => server.state, "closed", "after 80 ms");
+  expect(tab.problems).toEqual(["the tab cannot ask for an answer: the socket is broken"]);
 });
 
 test("no ping follows an edit that has its answer", async () => {

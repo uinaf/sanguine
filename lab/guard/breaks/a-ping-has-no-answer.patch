@@ -1,7 +1,7 @@
 Break: The room does not answer a ping
 Promise: every-edit-ends
 Rule: #42
-Test: packages/room/test/room.test.ts > a ping is answered before the disk has the edit in front of it
+Test: packages/room/test/room.test.ts > a ping does not wait for an edit that is still being stored
 Expected: assertion 2, [1]: "pong",
 Got: (nothing)
 

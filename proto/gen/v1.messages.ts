@@ -261,7 +261,7 @@ export interface DragPreview {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong at once, before anything that it waits for. */
+/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
 export interface Ping {
   readonly unknown?: Uint8Array | undefined;
 }
