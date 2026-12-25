@@ -2,8 +2,8 @@ Break: A commit counts as failed when its connection was lost
 Promise: every-edit-ends
 Rule: rules 1
 Test: packages/journal/test/postgres.test.ts > a process that is killed after the entries leaves a whole batch or none
-Expected: assertion 1, X
-Got: Y
+Expected: assertion 1, unknown
+Got: failed
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts

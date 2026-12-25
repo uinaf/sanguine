@@ -2,8 +2,8 @@ Break: On Postgres, a commit checks its fence and does not lock the canvas
 Promise: old-server-writes-nothing
 Rule: J3
 Test: packages/journal/test/postgres.test.ts > two processes that fight for a canvas store only what each of them stored as its owner
-Expected: assertion 1, X
-Got: Y
+Expected: assertion 3, 1
+Got: 0
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts

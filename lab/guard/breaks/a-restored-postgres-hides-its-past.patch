@@ -2,8 +2,8 @@ Break: On Postgres, a restored canvas does not name the histories that it had be
 Promise: no-edit-twice
 Rule: J11
 Test: packages/journal/test/postgres.test.ts > a restored canvas names every history that it had before
-Expected: assertion 1, X
-Got: Y
+Expected: assertion 2, second after history, second after history
+Got: second after nothing, second after nothing
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts

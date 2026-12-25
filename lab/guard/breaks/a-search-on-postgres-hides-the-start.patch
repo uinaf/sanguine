@@ -2,8 +2,8 @@ Break: On Postgres, a question about edits says that every log begins at 1
 Promise: every-edit-ends
 Rule: E12, #39
 Test: packages/journal/test/postgres.test.ts > a question names the position where the log begins
-Expected: assertion 1, X
-Got: Y
+Expected: assertion 3, 2, 1, none
+Got: 1, 1, none
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts

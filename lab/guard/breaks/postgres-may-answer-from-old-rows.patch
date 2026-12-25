@@ -2,8 +2,8 @@ Break: The journal starts on a Postgres where a commit reads old rows after it w
 Promise: no-edit-twice
 Rule: J3
 Test: packages/journal/test/postgres.test.ts > a database that may lose a confirmed batch, or reads old rows, is refused
-Expected: assertion 1, X
-Got: Y
+Expected: assertion 2, the journal needs the isolation level read committed, and it is repeatable read
+Got: opened
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts

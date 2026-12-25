@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import pg from "pg";
 import { array, number, object, parse } from "valibot";
+import { expect } from "vite-plus/test";
 
 import { openPostgresJournal } from "../src/postgres.ts";
 import type { Cluster } from "./cluster.ts";
@@ -101,9 +102,9 @@ async function startWriter(store: PostgresStore): Promise<Writer> {
       await client.end().catch(() => {});
       await cluster.isBack();
 
-      if (answer?.tag !== (isStored ? "stored" : "unknown")) {
-        throw new Error(`the server was killed ${step}, and the answer was ${answer?.tag}`);
-      }
+      expect(answer?.tag, `the answer, when the server was killed ${step}`).toBe(
+        isStored ? "stored" : "unknown",
+      );
     },
   };
 }

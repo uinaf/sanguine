@@ -2,8 +2,8 @@ Break: The journal starts on a Postgres that confirms before the disk has the da
 Promise: saved-stays-saved
 Rule: J6
 Test: packages/journal/test/postgres.test.ts > a database that may lose a confirmed batch, or reads old rows, is refused
-Expected: assertion 1, X
-Got: Y
+Expected: assertion 1, Postgres may confirm a save before the disk has it, because synchronous_commit is off. Turn it on
+Got: opened
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts

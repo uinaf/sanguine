@@ -2,8 +2,8 @@ Break: A commit counts as stored when its wait for a copy was cancelled
 Promise: saved-stays-saved
 Rule: J6, J11
 Test: packages/journal/test/postgres.test.ts > somebody cancels the wait for a copy of the database: the answer is unknown
-Expected: assertion 1, X
-Got: Y
+Expected: assertion 3, "tag": "unknown",
+Got: "head": 2, "tag": "stored",
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts
