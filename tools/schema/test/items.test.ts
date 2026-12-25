@@ -273,7 +273,7 @@ const densest = [
 ];
 
 const entryOf = (changes: ReadonlyArray<Change>): Entry => ({
-  format: 3,
+  format: 4,
   writers: [{ id: "a" }],
   savedAt: 1,
   kind: {
@@ -282,6 +282,7 @@ const entryOf = (changes: ReadonlyArray<Change>): Entry => ({
       clientId: "c",
       number: 1,
       digest: new Uint8Array(32),
+      oldestOpenEdit: 1,
       changes: changes.flatMap(({ kind }) =>
         kind.case === "create" ? [{ kind: { case: "created", value: kind.value } }] : [],
       ),

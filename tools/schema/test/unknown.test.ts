@@ -156,10 +156,13 @@ const storedChange = (value: Value, unknown?: Uint8Array): StoredChange => ({
 
 const throughLoad = (stored: StoredChange): Entry => {
   const written = encodeEntry({
-    format: 3,
+    format: 4,
     writers: [author],
     savedAt: 1,
-    kind: { case: "edit", value: { clientId: "c", number: 1, digest, changes: [stored] } },
+    kind: {
+      case: "edit",
+      value: { clientId: "c", number: 1, digest, oldestOpenEdit: 1, changes: [stored] },
+    },
   });
 
   assert.ok(written.ok);

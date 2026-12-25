@@ -210,7 +210,7 @@ export type EntryKindJson =
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface EntryJson {
-  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 3. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 4. */
   readonly format: number;
   /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
   readonly writers: readonly AuthorJson[];
@@ -221,12 +221,13 @@ export interface EntryJson {
   readonly unknown?: string;
 }
 
-/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
+/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export interface SavedEditJson {
   readonly clientId: string;
   readonly number: number;
   readonly digest: string;
   readonly changes: readonly StoredChangeJson[];
+  readonly oldestOpenEdit: number;
   readonly unknown?: string;
 }
 
@@ -236,6 +237,7 @@ export interface RunStartedJson {
   readonly number: number;
   readonly digest: string;
   readonly name: string;
+  readonly oldestOpenEdit: number;
   readonly plannedObjects: number;
   readonly unknown?: string;
 }
@@ -245,6 +247,7 @@ export interface RunEndedJson {
   readonly number: number;
   readonly digest: string;
   readonly run: number;
+  readonly oldestOpenEdit: number;
   /** 1 finished, 2 stopped. */
   readonly reason: number;
   readonly unknown?: string;
@@ -284,6 +287,7 @@ export interface UndoJson {
   readonly number: number;
   readonly digest: string;
   readonly run: number;
+  readonly oldestOpenEdit: number;
   /** Every object of which the run wrote a field, sorted by the bytes of the ids. */
   readonly objects: readonly UndoneObjectJson[];
   readonly unknown?: string;
@@ -334,7 +338,7 @@ export interface AnswerJson {
 }
 
 export interface HelloJson {
-  /** The protocol that the client speaks. This file is 3. */
+  /** The protocol that the client speaks. This file is 4. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -612,15 +616,16 @@ export const StoredChange: Schema.Codec<v1.StoredChange, StoredChangeJson> = mes
   ]),
 });
 
-/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
+/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export type SavedEdit = v1.SavedEdit;
 
-/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
+/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export const SavedEdit: Schema.Codec<v1.SavedEdit, SavedEditJson> = message("SavedEdit", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   changes: list(StoredChange, 4060),
+  oldestOpenEdit: whole(1, 9007199254740991),
 });
 
 /** Its position is the number of the run, also in its first writer. */
@@ -632,6 +637,7 @@ export const RunStarted: Schema.Codec<v1.RunStarted, RunStartedJson> = message("
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   name: text(1, 128),
+  oldestOpenEdit: whole(1, 9007199254740991),
   plannedObjects: whole(0, 4294967295),
 });
 
@@ -642,6 +648,7 @@ export const RunEnded: Schema.Codec<v1.RunEnded, RunEndedJson> = message("RunEnd
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   run: whole(1, 9007199254740991),
+  oldestOpenEdit: whole(1, 9007199254740991),
   reason: whole(1, 2147483647),
 });
 
@@ -679,6 +686,7 @@ export const Undo: Schema.Codec<v1.Undo, UndoJson> = message("Undo", {
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   run: whole(1, 9007199254740991),
+  oldestOpenEdit: whole(1, 9007199254740991),
   objects: list(UndoneObject, 4053),
 });
 

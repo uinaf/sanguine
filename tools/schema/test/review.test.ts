@@ -214,10 +214,13 @@ const batch = (entries: () => ReadonlyArray<Uint8Array>): CoreOutput => ({
 
 test("a getter that encodes does not disturb the message around it", () => {
   const entry: Entry = {
-    format: 3,
+    format: 4,
     writers: [{ id: "ann" }],
     savedAt: 1,
-    kind: { case: "edit", value: { clientId: "c1", number: 1, digest, changes: [] } },
+    kind: {
+      case: "edit",
+      value: { clientId: "c1", number: 1, digest, oldestOpenEdit: 1, changes: [] },
+    },
   };
 
   const encodeOne = (): Uint8Array => {

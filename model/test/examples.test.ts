@@ -100,7 +100,7 @@ const entry = (
   changes: ReadonlyArray<StoredChange>,
   savedAt = usualTime,
 ): Entry => ({
-  format: 3,
+  format: 4,
   writers: writers.map(authorOf),
   savedAt,
   kind: {

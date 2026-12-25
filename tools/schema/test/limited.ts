@@ -40,10 +40,13 @@ const noChanges = {
 };
 
 const entry = {
-  format: 3,
+  format: 4,
   writers: [author],
   savedAt: 1,
-  kind: { case: "edit", value: { clientId: "c", number: 1, digest, changes: [] } },
+  kind: {
+    case: "edit",
+    value: { clientId: "c", number: 1, digest, oldestOpenEdit: 1, changes: [] },
+  },
 } as const;
 
 export type RootMessage =
@@ -184,7 +187,7 @@ export const limited: ReadonlyArray<Limited> = [
 
 const emptySizes = new Map([
   ["Edit", 39],
-  ["Entry", 50],
+  ["Entry", 52],
   ["Changes", 2],
   ["ClientMessage", 2],
 ]);
