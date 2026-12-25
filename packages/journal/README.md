@@ -7,6 +7,8 @@ It stores what a canvas and its artifacts have saved. [The rules](../../docs/rul
 | `@sanguine.build/journal/sqlite`   | One server with a file        |
 | `@sanguine.build/journal/postgres` | A Postgres server of your own |
 
+The one for SQLite also keeps snapshots of a canvas. No room takes one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
+
 ## Postgres
 
 ```ts
