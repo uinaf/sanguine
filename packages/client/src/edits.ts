@@ -12,7 +12,7 @@ import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
 import type { Client, Item, Picture, Work } from "./client.ts";
-import { type End, invalid, notLoaded, readEnd, type Refusal, tooMany } from "./ends.ts";
+import { type End, invalid, notLoaded, readEnd, type Refusal, runIsOver, tooMany } from "./ends.ts";
 import type { Seen } from "./seen.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
 
@@ -41,6 +41,8 @@ type Parts = {
 };
 
 type Asked = Extract<Work, { kind: "changes" }>;
+
+type Run = { readonly run: number; readonly runOf: string; readonly seen: Seen };
 
 type Untaken = {
   readonly id: string;
@@ -196,14 +198,14 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   async function settle(
     work: Work,
-    replaces?: string,
+    { replaces, runOf }: { readonly replaces?: string | undefined; readonly runOf?: string } = {},
   ): Promise<{ readonly key: string; readonly item: Item | undefined }> {
     let key = "";
 
     adding += 1;
 
     try {
-      key = await client.add(work, replaces);
+      key = await client.add(work, replaces, runOf);
     } catch (error) {
       const item = client.picture().list.find((each) => each.work === work);
 
@@ -232,9 +234,9 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   async function send(
     { changes, ...rest }: Asked,
-    replaces?: string,
+    how: Parameters<typeof settle>[1] = {},
   ): Promise<EditResult<ReadonlyArray<string>>> {
-    const { key, item } = await settle({ ...rest, changes }, replaces);
+    const { key, item } = await settle({ ...rest, changes }, how);
     const end = item && readEnd(item);
 
     if (end !== undefined) {
@@ -252,7 +254,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   async function save<Changes extends OneOrMore<Change>>(
     changes: Changes,
-    agent?: { readonly run: number; readonly seen: Seen },
+    agent?: Run,
   ): Promise<EditResult<ResultsOf<Changes>>> {
     if (isClosed) {
       throw new Error("the canvas is closed");
@@ -273,21 +275,29 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return putAside(notLoaded, readWork(written.changes), written.changes);
     }
 
-    const now = client.confirmed();
-
     const work: Asked =
       agent === undefined
         ? { kind: "changes", changes: written.changes }
         : {
-            ...{ kind: "changes", changes: agent.seen.sign(written.changes, now) },
-            ...{ run: agent.run, seenIn: now.historyId },
+            ...{ kind: "changes", changes: agent.seen.sign(written.changes) },
+            ...{ run: agent.run, seenIn: agent.runOf },
           };
 
     if (!hasRoomFor(held(), [weigh(work)])) {
       return turnAway(tooMany);
     }
 
-    const ended = await send(work);
+    let ended: Awaited<ReturnType<typeof send>>;
+
+    try {
+      ended = await send(work, agent && { runOf: agent.runOf });
+    } catch (error) {
+      if (Error.isError(error) && error.name === "RunIsOver") {
+        return turnAway(runIsOver);
+      }
+
+      throw error;
+    }
 
     if (ended.status !== "saved") {
       return ended;
@@ -301,7 +311,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     for (const node of nodes) {
       if (node !== null) {
-        agent?.seen.one(node.id, client.confirmed());
+        agent?.seen.one(node.id, client.confirmed().position);
       }
     }
 
@@ -334,7 +344,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     untaken = untaken.filter((each) => each !== own);
 
-    const ended = await send(work, own === undefined ? id : undefined);
+    const ended = await send(work, { replaces: own === undefined ? id : undefined });
 
     return ended.status === "saved"
       ? { status: "saved", nodes: ended.nodes.map((each) => find(each) ?? null) }
@@ -376,8 +386,8 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     return known;
   }
 
-  async function request(work: Exclude<Work, Asked>): Promise<number> {
-    const { item } = await settle(work);
+  async function request(work: Exclude<Work, Asked>, runOf?: string): Promise<number> {
+    const { item } = await settle(work, runOf === undefined ? {} : { runOf });
     const end = item && readEnd(item);
 
     if (item?.state !== "saved" || item.position === undefined) {
@@ -390,10 +400,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   return {
     edit: <Changes extends OneOrMore<Change>>(changes: Changes) => watched(save(changes)),
     editIn:
-      (run: number, seen: Seen) =>
+      (agent: Run) =>
       <Changes extends OneOrMore<Change>>(changes: Changes) =>
-        watched(save(changes, { run, seen })),
-    request: (work: Exclude<Work, Asked>) => watched(request(work)),
+        watched(save(changes, agent)),
+    request: (work: Exclude<Work, Asked>, runOf?: string) => watched(request(work, runOf)),
     unsaved: readUnsaved,
     drop: async (id: string): Promise<void> => {
       if (untaken.some((each) => each.id === id)) {

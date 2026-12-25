@@ -57,7 +57,7 @@ const item = client.picture().list.find((each) => each.key === key);
 ```
 
 - **Look at `work.kind`.** It is `changes`, `start` or `end`. The undo of a run comes with [#46](https://github.com/uinaf/sanguine/issues/46).
-- **An agent starts a run first.** It adds `{ kind: "start", name, plannedObjects }` and waits until that is `saved`. Its `position` is the number of the run, and the agent names it as `run` in each later work. It ends the run with `{ kind: "end", target, reason, run }`.
+- **An agent starts a run first.** It adds `{ kind: "start", name, plannedObjects }` and waits until that is `saved`. Its `position` is the number of the run, and the agent names it as `run` in each later work. It ends the run with `{ kind: "end", target, reason, run }`. After a restore the run is over, and another one can get its number. So keep `history()` of the moment when the start was saved, and give it to `add` as the third argument. `add` then throws instead of writing into the wrong run.
 - **An agent says what it has seen.** When it reads an object, keep `confirmed()` of that moment. Each change of it needs that `position` as `seenUpTo`, and the work needs that `historyId` as `seenIn`. Without them, a write over the value of somebody else is refused with `changed`. `startLocalServer` does all of this for your agents.
 - **`add` rejects** before the first welcome, when a change is not allowed, and when the device did not keep the work. The list then has the work as `refused` with the reason `not kept`.
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.

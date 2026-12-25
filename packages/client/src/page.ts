@@ -39,6 +39,7 @@ export interface Page {
   readonly picture: () => PagePicture;
   readonly confirmed: Client["confirmed"];
   readonly add: Client["add"];
+  readonly history: Client["history"];
   readonly seen: (key: string) => Promise<void>;
   readonly close: () => Promise<void>;
 }
@@ -250,6 +251,7 @@ export async function openPage(
     },
     confirmed: own.confirmed,
     add: own.add,
+    history: own.history,
     seen: async (key) => {
       if (saved.some((item) => item.key === key)) {
         saved = saved.filter((item) => item.key !== key);
