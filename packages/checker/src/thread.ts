@@ -1,15 +1,12 @@
 import { Worker } from "node:worker_threads";
 
 import { version } from "@sanguine.build/core/inside";
-import { instance, is, literal, object, parse, string, union } from "valibot";
+import { instance, is, literal, object, picklist, string } from "valibot";
 
 import { threadLimits } from "./budget.ts";
 import { type AwayCore, Lost } from "./lost.ts";
 
-const Heard = union([
-  instance(Uint8Array),
-  object({ why: union([literal("trap"), literal("memory")]), message: string() }),
-]);
+const Failed = object({ why: picklist(["trap", "memory", "gone"]), message: string() });
 
 const OutOfHeap = object({ code: literal("ERR_WORKER_OUT_OF_MEMORY") });
 
@@ -35,13 +32,13 @@ export function openThread(module: WebAssembly.Module, limits = threadLimits): A
   };
 
   worker.on("message", (message) => {
-    const heard = parse(Heard, message);
-
-    if (is(instance(Uint8Array), heard)) {
-      waiting?.resolve(heard);
+    if (is(instance(Uint8Array), message)) {
+      waiting?.resolve(message);
       waiting = undefined;
+    } else if (is(Failed, message)) {
+      lose(message.why, message.message);
     } else {
-      lose(heard.why, heard.message);
+      lose("gone", "the thread of the check said something unknown");
     }
   });
   worker.on("error", (error) => {
