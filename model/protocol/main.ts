@@ -6,7 +6,7 @@ import { roomCases } from "./room/cases.ts";
 
 const usage = `node model/protocol/main.ts [options]
 
-  --wide          also run the cases that take minutes. They need --max-old-space-size=12000
+  --wide          also run the cases that take minutes. They need --max-old-space-size=11000
   --only <text>   only the cases with this text in "room: name" or "lease: name"
   --list          print the names and run nothing
 

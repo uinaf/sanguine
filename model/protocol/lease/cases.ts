@@ -1,7 +1,7 @@
 import { caseOf, storyOf } from "../case.ts";
 import type { Case } from "../case.ts";
 import { leaseModel } from "./model.ts";
-import type { Config, Guard } from "./state.ts";
+import type { Config, Guard, LeasePromise } from "./state.ts";
 import { leaseStories } from "./stories.ts";
 
 type Input = Partial<Omit<Config, "has" | "without">> & Partial<Config["has"]>;
@@ -36,15 +36,23 @@ const holds = (
     isWide,
   });
 
+const seenByPeople: ReadonlyArray<LeasePromise> = [
+  "an agent overwrites a held card",
+  "an undo overwrites a held card",
+  "a removed person gets something after the removal returned",
+  "a hold outlives its holder",
+];
+
 const breaks = (
   name: string,
   without: ReadonlyArray<Guard>,
   input: Input = {},
   right: Input = input,
+  watched: ReadonlyArray<LeasePromise> = seenByPeople,
 ): Case =>
   caseOf({
     name,
-    model: leaseModel(configOf(input, without)),
+    model: leaseModel(configOf(input, without), watched),
     guarded: leaseModel(configOf(right, [])),
     expected: storyOf(leaseStories, name),
     without,
@@ -121,7 +129,25 @@ const notNeeded: ReadonlyArray<Case> = [
 
 const slow: Input = { missedTicks: 1 };
 
+const beforeAnnHears: ReadonlyArray<LeasePromise> = [
+  "a card changes after its owner granted a hold",
+];
+
 const withoutGuards: ReadonlyArray<Case> = [
+  breaks(
+    "a hold that Ann has not heard of, while an agent's edit is open",
+    ["no new hold while an agent's edit is open"],
+    {},
+    {},
+    beforeAnnHears,
+  ),
+  breaks(
+    "a hold that Ann has not heard of, and an undo",
+    ["an undo looks for holds"],
+    undo,
+    undo,
+    beforeAnnHears,
+  ),
   breaks("no fence", ["the journal checks the fence"]),
   breaks("no wait after a takeover", ["agents wait after a takeover"]),
   breaks("a hold that outlasts the claim", ["a hold ends before the claim"]),

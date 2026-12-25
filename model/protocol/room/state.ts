@@ -35,6 +35,7 @@ export const guards = [
   "an unsure batch that is too large ends the claim",
   "the server knows an edit that comes again",
   "the server remembers exact numbers",
+  "the server remembers its refusals",
   "edits are taken in order",
   "the server ignores old connections",
   "the client ignores old connections",
@@ -131,7 +132,7 @@ export interface UpServer {
   /** Tells batches apart that were decided on the same head. */
   readonly decision: number;
   readonly open: OpenBatch | null;
-  /** Refusals that this server remembers and repeats (E4). They are not in the log. */
+  /** Edits that this server refused. They are not in the log, so a crash forgets them (E4). */
   readonly refused: ReadonlyArray<Entry>;
   /** The connection of each person, 0 for none. */
   readonly connections: ByPerson<number>;
@@ -163,7 +164,8 @@ export type Cutoff =
 export type Slip =
   | "a late write is stored"
   | "a batch lands on another state than it was decided on"
-  | "a client goes back";
+  | "a client goes back"
+  | "a server changes its answer";
 
 export interface State {
   readonly journal: Journal;
@@ -231,6 +233,10 @@ export const decidesAgain = (rules: Rules): boolean =>
   rules.has("a refusal waits for the journal") &&
   rules.has("the server remembers exact numbers") &&
   rules.has("the server knows an edit that comes again");
+
+/** Without `renew`, a server repeats a refusal before it takes the next edit. */
+export const repeatsAtOnce = (rules: Rules): boolean =>
+  rules.has("the server remembers its refusals") && !rules.has("a refusal waits for the journal");
 
 export const eachPerson = <T>(valueOf: (person: Person) => T): ByPerson<T> => ({
   Ann: valueOf("Ann"),

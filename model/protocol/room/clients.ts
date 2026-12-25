@@ -4,6 +4,7 @@ import {
   authorOf,
   cutoffEntry,
   decidesAgain,
+  repeatsAtOnce,
   editOf,
   highestOf,
   knowsCutoff,
@@ -120,6 +121,21 @@ const connect = (
 };
 
 const firstNumber = (
+  rules: Rules,
+  server: UpServer,
+  person: Person,
+  oldestOpen: number,
+): number => {
+  let number = oldestToDecide(rules, server, person, oldestOpen);
+
+  while (repeatsAtOnce(rules) && server.refused.includes(editOf(person, number))) {
+    number += 1;
+  }
+
+  return number;
+};
+
+const oldestToDecide = (
   rules: Rules,
   { known }: UpServer,
   person: Person,

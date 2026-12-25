@@ -8,6 +8,7 @@ export const testCases = (
   cases: ReadonlyArray<Case>,
   stories: SavedStories,
   guards: ReadonlyArray<string>,
+  neverMissed: ReadonlyArray<string> = [],
 ): void => {
   const named = cases.map((each) => [each.name, each] as const);
 
@@ -28,11 +29,13 @@ export const testCases = (
     expect(each.replayWithGuards(story).tag).not.toBe("breaks");
   });
 
-  test("each case and each saved story has one name, and each guard has a case without it", () => {
+  test("each case and each saved story has one name, and each guard has a story without it", () => {
     expect(new Set(cases.map(({ name }) => name)).size).toBe(cases.length);
     expect(Object.keys(stories)).toEqual(saved.map(([name]) => name));
-    expect([...new Set(cases.flatMap(({ without }) => without))].toSorted()).toEqual(
-      guards.toSorted(),
-    );
+
+    const missed = new Set(saved.flatMap(([, { without }]) => without));
+
+    expect(guards.filter((guard) => !missed.has(guard))).toEqual(neverMissed);
+    expect(new Set(cases.flatMap(({ without }) => without)).size).toBe(guards.length);
   });
 };
