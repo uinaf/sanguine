@@ -8,9 +8,9 @@ Got: The planner begins.
 diff --git a/lab/page/board.ts b/lab/page/board.ts
 --- a/lab/page/board.ts
 +++ b/lab/page/board.ts
-@@ -253,7 +253,7 @@
+@@ -264,7 +264,7 @@
      askPlanner()
-       .catch(() => "failed" as const)
+       .catch(() => "lost" as const)
        .then((end) => {
 -        asked = end;
 +        asked = end === "failed" ? "waits" : end;

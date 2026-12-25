@@ -110,6 +110,7 @@ const askNotes = {
   waits: "The planner begins.",
   busy: "The planner already works for somebody.",
   failed: "The planner changed nothing. You can ask again.",
+  lost: "No card has a week from the planner. You can ask again.",
 };
 
 async function askPlanner(): Promise<keyof typeof askNotes> {
@@ -172,21 +173,27 @@ function run(client: Page): () => void {
     }
   }
 
-  function drawPlanner(cards: ReadonlyArray<Card>, isLive: boolean): void {
+  function noteFor(count: number, isUnsaved: boolean): string {
+    if (count > 0) {
+      return `The planner set the week of ${count} cards. You can ask again when no card has a week from the planner.`;
+    }
+
+    return isUnsaved ? "Your changes are saved first." : askNotes[asked];
+  }
+
+  function drawPlanner(cards: ReadonlyArray<Card>, isLive: boolean, isUnsaved: boolean): void {
     const count = cards.filter(({ isPlanned }) => isPlanned).length;
 
     if (count > 0) {
       asked = "no";
+    } else if (!isLive && asked !== "no") {
+      asked = "lost";
     }
 
     planner.hidden = cards.length === 0;
-    ask.disabled = !isLive || asked === "waits" || count > 0;
+    ask.disabled = !isLive || isUnsaved || asked === "waits" || count > 0;
 
-    if (count > 0) {
-      askNote.textContent = `The planner set the week of ${count} cards. You can ask again when no card has a week from the planner.`;
-    } else {
-      askNote.textContent = askNotes[asked];
-    }
+    askNote.textContent = isLive ? noteFor(count, isUnsaved) : "";
   }
 
   function newButton(text: string, answer: () => Promise<void>): HTMLElement {
@@ -236,7 +243,11 @@ function run(client: Page): () => void {
     fill.hidden = !isLive || cards.length > 0 || list.some(isCreation);
     restart.hidden = !isStuck;
     drawCards(cards, list);
-    drawPlanner(cards, isLive);
+    drawPlanner(
+      cards,
+      isLive,
+      list.some(({ state }) => state === "waiting"),
+    );
     drawQuestion(list.find(isQuestion), cards);
     status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${
       isLive || isStuck || (connection === "hello" && !wasLive) ? "" : ". No connection"
@@ -251,7 +262,7 @@ function run(client: Page): () => void {
     asked = "waits";
     draw();
     askPlanner()
-      .catch(() => "failed" as const)
+      .catch(() => "lost" as const)
       .then((end) => {
         asked = end;
         draw();

@@ -173,3 +173,70 @@ test(
       expect(movesIn(lab)).toHaveLength(40);
     }),
 );
+
+test(
+  "the button that asks the planner comes back after a reload and after a kill",
+  {
+    timeout: limitMs,
+  },
+  ({ task }) =>
+    withBoard(task.name, async ({ lab, opens }) => {
+      const ann = await opens();
+      const button = () => ann.button("ask");
+
+      await ann.clicks("Add 40 cards");
+      expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+
+      const unlock = lockFile(lab);
+
+      await ann.clicks("Ask the planner");
+      expect(await lookFor(button, "off"), "while the planner begins").toBe("off");
+      await ann.page.reload();
+      expect(await lookFor(button, "on"), "after a reload").toBe("on");
+
+      const busy = "The planner already works for somebody.";
+
+      await ann.clicks("Ask the planner");
+      expect(await lookFor(ann.note, busy)).toBe(busy);
+      await ann.page.reload();
+      await lookFor(button, "on");
+      await lab.kill();
+      unlock();
+      await lab.start();
+      expect(await lookFor(button, "on"), "after a kill and a reload").toBe("on");
+
+      const lockedAgain = lockFile(lab);
+
+      await ann.clicks("Ask the planner");
+      expect(await lookFor(button, "off"), "while it begins again").toBe("off");
+      await lab.kill();
+      lockedAgain();
+      await lab.start();
+      expect(await lookFor(button, "on"), "after a kill alone").toBe("on");
+      await ann.clicks("Ask the planner");
+      expect(await lookFor(() => countWeeks(weeksInFile(lab)), "40 on week 11")).toBe(
+        "40 on week 11",
+      );
+    }),
+);
+
+test(
+  "nobody can ask the planner before the own changes are saved",
+  {
+    timeout: limitMs,
+  },
+  ({ task }) =>
+    withBoard(task.name, async ({ opens }) => {
+      const ann = await opens();
+
+      await ann.clicks("Add 40 cards");
+      expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+      expect(await ann.button("ask")).toBe("on");
+      await ann.goesDeaf();
+      await ann.sets(1, 20);
+      expect(await lookFor(ann.status, "Saving")).toBe("Saving");
+      expect(await ann.button("ask"), "while a change has no answer").toBe("off");
+      await ann.page.reload();
+      expect(await lookFor(() => ann.button("ask"), "on"), "once it is saved").toBe("on");
+    }),
+);

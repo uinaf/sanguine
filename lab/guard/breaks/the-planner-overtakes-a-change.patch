@@ -1,0 +1,19 @@
+Break: A person can ask the planner while their own change has no answer yet
+Promise: an-agent-waits-to-be-asked
+Rule: #44
+Test: lab/test/board.test.ts > nobody can ask the planner before the own changes are saved
+Expected: assertion 4, off
+Got: on
+
+diff --git a/lab/page/board.ts b/lab/page/board.ts
+--- a/lab/page/board.ts
++++ b/lab/page/board.ts
+@@ -191,7 +191,7 @@
+     }
+ 
+     planner.hidden = cards.length === 0;
+-    ask.disabled = !isLive || isUnsaved || asked === "waits" || count > 0;
++    ask.disabled = !isLive || asked === "waits" || count > 0;
+ 
+     askNote.textContent = isLive ? noteFor(count, isUnsaved) : "";
+   }
