@@ -1,0 +1,18 @@
+Break: A canvas that a server keeps closed still takes saves of artifacts
+Promise: only-the-sent-edit-is-stored
+Rule: R5, #221
+Test: packages/room/test/held.test.ts > a canvas that is closed takes no save of an artifact either
+Expected: assertion 7, Error: this server keeps the canvas "canvas" closed
+Got: a door
+
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -85,7 +85,7 @@
+ 
+   return {
+     door: async (canvas) => {
+-      if (!isShut(canvas)) {
++      if (!closed.signal.aborted) {
+         const { door } = await roomOf(canvas);
+ 
+         if (!door.ended.aborted) {

@@ -7,11 +7,11 @@ Got: 1500,
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -41,7 +41,6 @@ async function block({ blocked, minute }: Traps, clientId: string): Promise<void
+@@ -58,7 +58,6 @@
    const pause = Symbol("pause");
  
    blocked.set(clientId, pause);
 -  forgetOldest(blocked);
-   await minute();
+   await sleep(blockedMs, closed.signal);
  
    if (blocked.get(clientId) === pause) {
