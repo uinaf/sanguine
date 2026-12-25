@@ -18,6 +18,7 @@ const reasons = {
   too_many_people: "Too many people are here. This page opens when somebody leaves",
   paused: "Some changes wait for a minute",
   too_many_unsaved: "Too many changes are not saved yet",
+  device_full: "This browser has no room left for your changes",
   too_fast: "You write faster than this canvas can save. Your changes wait",
 };
 

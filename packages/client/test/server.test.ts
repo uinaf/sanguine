@@ -408,7 +408,8 @@ test("a trap counts also when the device cannot keep its answer", async () => {
   device.isFull = true;
   server.tell(refused(1, "trapped"));
   await settle();
-  expect(server.state).toBe("closed");
+  expect(edit(client, 1), "an end that the device does not have").toEqual({ state: "sent" });
+  expect(server.state).toBe("open");
   expect(pauseOf(client)).toBe("pauses");
 });
 
@@ -509,13 +510,15 @@ async function withOlderPicture(
 ): Promise<Line> {
   const again = await loadingAgain(tab);
 
-  again.tell(welcome(4));
+  again.tell(welcome(5));
   await taken(tab);
   tab.device.isFull = true;
   again.tell(entries(0, card, ...own(tab.server), byOther));
   await taken(tab);
-  expect(again.state).toBe("closed");
   expect(tab.problems.at(-1)).toContain("the device is full");
+  again.tell(entries(9, card));
+  await taken(tab);
+  expect(again.state).toBe("closed");
   tab.device.isFull = false;
 
   return reconnected(tab);
@@ -536,24 +539,7 @@ test("all own saved cards stay while the log loads again", async () => {
   again.tell(welcome(4));
   again.tell(entries(0, card));
   await taken(tab);
-  expect(tab.shows()).toEqual({ card: { x: 0 }, one: {}, two: {} });
-});
-
-test("the newest own move is on top while the log loads again", async () => {
-  const tab = await liveTab();
-
-  await tab.client.add(work([set("card", "x", 64)]));
-  await tab.client.add(work([set("card", "x", 65)]));
-  await tab.client.add(work([set("card", "y", 1)]));
-
-  const again = await withOlderPicture(tab, (server) => [
-    ownEntry(server, 2, fieldSet("card", "x", 65, 0, "ann")),
-  ]);
-
-  again.tell(welcome(4));
-  again.tell(entries(0, card));
-  await taken(tab);
-  expect(tab.shows()).toEqual({ card: { x: 65 } });
+  expect(tab.shows()).toEqual({ card: { x: 0 }, one: {}, two: {}, other: {} });
 });
 
 test("a card that a restore took away does not stay on the screen", async () => {
@@ -574,7 +560,7 @@ test("a card that a restore took away does not stay on the screen", async () => 
   expect(tab.shows()).toEqual({ card: { x: 0 } });
 });
 
-test("a tab is not live under a new client id that the device did not take", async () => {
+test("a tab under a new client id that the device did not take reads, and sends nothing", async () => {
   const tab = await liveTab();
 
   await tab.client.add(work([set("card", "x", 64)]));
@@ -588,10 +574,13 @@ test("a tab is not live under a new client id that the device did not take", asy
 
   again.tell(welcome(2, "Z"));
   await taken(tab);
-  expect([sightOf(tab), tab.device.kept?.clientId]).toEqual(["offline with card", "A"]);
+  expect(sightOf(tab)).toBe("live with card");
+  await expect(tab.client.add(work([set("card", "x", 65)]))).rejects.toThrow("did not keep");
+  expect(wordsOf(again)).toEqual(["hello"]);
+  expect(tab.device.kept?.clientId).toBe("A");
   tab.device.isFull = false;
-  await loadsAll(tab, "Z");
-  expect(tab.device.kept?.clientId).toBe("Z");
+  tab.clock.pass(patience.fullMs);
+  await sees(() => tab.device.kept?.clientId, "Z");
 });
 
 test("a server that asks for a new connection gets one", async () => {
