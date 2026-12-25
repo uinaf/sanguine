@@ -18,11 +18,13 @@ import {
   undone,
 } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
+import { lookMs, patience } from "../src/budget.ts";
 import type { Kept, Work } from "../src/client.ts";
 import {
   answer,
   entries,
   type Line,
+  lineOf,
   listOf,
   newDevice,
   newPage,
@@ -96,7 +98,7 @@ const keptOf = (tab: Parameters<typeof runOf>[0]) => {
 };
 
 const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
-  ...{ clientId, historyId: "history", nextNumber: 9, edits: [], unseen: [] },
+  ...{ person: "ann", clientId, historyId: "history", nextNumber: 9, edits: [], unseen: [] },
   ...rest,
 });
 
@@ -324,15 +326,22 @@ test("an undo waits for what a closed tab sent, and not for what it never sent",
   const own = await page.line(0);
 
   greet(own, "N");
+  greet(await lineOf(page, "N"), "N");
   await sees(() => page.client.picture().mayUndo, "saving first");
   await expect(page.client.add(undo)).rejects.toThrow("saved first");
-  expect(wordsOf(own)).toEqual(["hello"]);
 
-  const other = await page.line(1);
+  const other = await lineOf(page, "A");
 
   greet(other, "A");
   await sees(() => wordsOf(other), ["hello", "edit 1"]);
+  expect(page.lines.flatMap(wordsOf), "nothing but the old edit").toEqual([
+    ...["hello", "hello", "hello", "edit 1"],
+  ]);
+
+  const before = page.lines.length;
+
   other.tell(refused(1, "unavailable"));
+  greet(await lineOf(page, "N", before), "N");
   await sees(() => page.client.picture().mayUndo, "yes");
   expect(listOf(page)).toEqual(["A/2 left", "A/1 refused"]);
   await page.client.add(undo);
@@ -366,12 +375,82 @@ test("a closed tab leaves a question about its undo, and its stop goes out", asy
   const page = await newPage(store);
 
   greet(await page.line(0), "N");
+  greet(await lineOf(page, "N"), "N");
 
-  const other = await page.line(1);
+  const other = await lineOf(page, "A");
 
   greet(other, "A");
   await sees(() => wordsOf(other), ["hello", "edit 2"]);
   expect(listOf(page)).toEqual(["A/1 left", "A/2 waiting"]);
+});
+
+test("requests that somebody else left in a closed tab stay there", async () => {
+  const ofBob = recordOf("B", {
+    person: "bob",
+    edits: [
+      { edit: requestOf("B", 1, "undo"), state: "sent" },
+      { edit: requestOf("B", 2, "stop"), state: "open" },
+    ],
+  });
+
+  const store = storeOf({ bob: ofBob });
+
+  store.before = async (_name, step) => {
+    if (step === "take") {
+      store.records.set("bob", ofBob);
+    }
+  };
+
+  const page = await newPage(store);
+
+  store.records.set("bob", { ...ofBob, person: "ann" });
+  greet(await page.line(0), "N");
+  await sees(() => page.client.picture().mayUndo, "yes");
+  await settle();
+  expect(listOf(page)).toEqual([]);
+  expect(page.lines).toHaveLength(1);
+  expect(store.records.get("bob")).toBe(ofBob);
+});
+
+test("after somebody else signs in, an undo waits for what their closed tab sent", async () => {
+  const store = storeOf({
+    bob: recordOf("A", { person: "bob", edits: [{ edit: moveOf("A", 1), state: "sent" }] }),
+  });
+
+  const page = await newPage(store);
+  const first = await page.line(0);
+
+  greet(first, "N");
+  await sees(() => page.client.picture().mayUndo, "yes");
+  first.cut();
+  page.clock.pass(patience.longestPauseMs);
+  (await page.line(1)).tell(welcome(4, "N", "history", "bob"));
+  (await page.line(2)).tell(welcome(4, "M", "history", "bob"));
+  await sees(() => page.client.picture().connection, "live");
+  expect(page.client.picture().mayUndo).toBe("saving first");
+  await expect(page.client.add(undo)).rejects.toThrow("saved first");
+
+  for (let looks = 0; looks < 2; looks += 1) {
+    await settle();
+    page.clock.pass(lookMs);
+  }
+
+  const theirs = await lineOf(page, "A");
+
+  theirs.tell(welcome(4, "A", "history", "bob"));
+  theirs.tell(entries(0, ...log.map(bytesOf)));
+  await sees(() => wordsOf(theirs), ["hello", "edit 1"]);
+  expect(page.client.picture().mayUndo).toBe("saving first");
+
+  const before = page.lines.length;
+
+  theirs.tell(refused(1, "unavailable"));
+
+  const again = await lineOf(page, "M", before);
+
+  again.tell(welcome(4, "M", "history", "bob"));
+  again.tell(entries(0, ...log.map(bytesOf)));
+  await sees(() => page.client.picture().mayUndo, "yes");
 });
 
 test("an agent's start is done when the page has its entry", async () => {

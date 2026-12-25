@@ -389,12 +389,14 @@ export function newTab(number: number, room: Room): Tab {
     judge.opens(number);
 
     const closedTabs: Opened["closedTabs"] = {
-      areWaiting: () =>
-        answerLater(stage, me, 1, "looks for closed tabs", () => own().closedTabs.areWaiting()),
+      areWaiting: (person) =>
+        answerLater(stage, me, 1, "looks for closed tabs", () =>
+          own().closedTabs.areWaiting(person),
+        ),
       free: (written) => own().closedTabs.free(written),
-      take: () =>
+      take: (person) =>
         answerLater(stage, me, 1, "takes a closed tab", async () => {
-          const closed = await own().closedTabs.take();
+          const closed = await own().closedTabs.take(person);
 
           if (closed === undefined) {
             return undefined;
