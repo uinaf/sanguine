@@ -55,7 +55,7 @@ export const lineOf = (edit: Edit | undefined): ReadonlyArray<Edit> =>
   edit === undefined ? [] : [edit, ...lineOf(edit.replaces)];
 
 export function watchDevices({ fail }: Stage, books: Books): Devices {
-  const { edits, entries, editsOf, placeOf, who } = books;
+  const { edits, entries, editsOf, placeOf, donePlacesOf, who } = books;
   const devices = new Map<number, Known>();
   const sharers = new Map<string, Set<string>>();
 
@@ -158,7 +158,8 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
         before.has(edit) &&
         edit.state !== "gone" &&
         edit.choice === undefined &&
-        !edit.isKnownSaved
+        !edit.isKnownSaved &&
+        donePlacesOf(edit).length === 0
       ) {
         fail(
           "the device lost an edit",
