@@ -13,6 +13,7 @@ import {
   set,
   view,
 } from "../../core/test/words.ts";
+import { loadedCoreBytes } from "../src/budget.ts";
 import { hears, joined, newTab, openWorld, reacts, type Tab, type World } from "./harness.ts";
 
 async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
@@ -88,7 +89,7 @@ const idOf = (index: number): string => `card ${index}`.padEnd(36, "-");
 const moving = (index: number) =>
   ["x", "y"].map((name) => fieldSet(idOf(index), name, index, 0, "ann"));
 
-test("a core that loaded 10,000 objects and 10,000 entries has at most 18 MiB", async () => {
+test("a core that loaded 10,000 objects and 10,000 entries stays in its budget", async () => {
   const [edits, size, count] = [25, 400, 10_000];
   const here = openWorld();
 
@@ -120,9 +121,11 @@ test("a core that loaded 10,000 objects and 10,000 entries has at most 18 MiB", 
 
   const { exports } = parse(instance(WebAssembly.Instance), await opening.mock.results[0]?.value);
   const { memory } = parse(object({ memory: instance(WebAssembly.Memory) }), { ...exports });
-  const mib = memory.buffer.byteLength / 2 ** 20;
+  const { byteLength } = memory.buffer;
 
-  expect(mib > 18 ? "more than 18 MiB" : "at most 18 MiB", `${mib} MiB`).toBe("at most 18 MiB");
+  expect(byteLength > loadedCoreBytes ? "too large" : "in its budget", `${byteLength} bytes`).toBe(
+    "in its budget",
+  );
 });
 
 test("a log without its beginning does not open as an empty canvas", async () => {

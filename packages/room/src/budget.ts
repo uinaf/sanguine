@@ -14,5 +14,8 @@ export const maxEntries = 10_000;
  */
 export const maxEntriesBytes = 64 * 1024;
 
+/** The memory of a core that loaded 10,000 objects and 10,000 entries. A test measures it. */
+export const loadedCoreBytes = 18 * 1024 * 1024;
+
 /** More than the core gets with each edit: the longest name of an author and what is around it. */
 export const proposalBytes = 256;
