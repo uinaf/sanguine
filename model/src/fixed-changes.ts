@@ -311,6 +311,15 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     preview(edit("A", 3, [make("b")]), edit("A", 6, [])),
     ask,
   ],
+  "changes: a guess whose oldest open number forgets the ones after it": [
+    ask,
+    preview(
+      ...[2 ** 32 + 3, 5, 2 ** 32 + 2].map((number) =>
+        edit("A", number, [make(`n${number}`)], { digest: 1, oldest: number }),
+      ),
+    ),
+    ask,
+  ],
   "changes: a new core in the middle of a preview": [
     load(edit("B", 1, [make("a"), make("b")])),
     ask,

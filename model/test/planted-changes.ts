@@ -174,10 +174,10 @@ const rows: Readonly<Record<WrongChange, Row>> = {
   ],
   number_moves_on_first_page: [
     "each page of a long answer out of turn",
-    12,
-    "pages.changes: more when a part is left",
-    true,
+    5,
+    "pages.changes: the beginning of the answer: whole",
     false,
+    true,
   ],
   ids_gone_on_first_page: [
     "each page of a long answer out of turn",

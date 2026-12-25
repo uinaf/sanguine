@@ -201,6 +201,7 @@ const largeHeads = (): ReadonlyArray<Op> => {
     { tag: "dropped", headOff: 0, answer: "forget" },
     makeGroup(1 + groupLimit),
     stored,
+    { tag: "preview", proposals: [proposal(400, [setNothing])] },
   ];
 };
 
@@ -396,6 +397,17 @@ const turnOf = (copy: Target, turn: BadTurn): Op => ({ tag: "read", copy, turn, 
 
 const readsMore: ReadonlyArray<BadTurn> = ["past_the_end", "page_again", "last_page_again"];
 
+const moreThan8MiB: InputOp = previewOf(
+  ...["p", "q"].flatMap((name, half) =>
+    largeIds.map((ids, at) =>
+      proposal(
+        20 + half * largeIds.length + at,
+        ids.map((one) => largeObject(`${name}${one}`)),
+      ),
+    ),
+  ),
+);
+
 const longAnswers: ReadonlyArray<Op> = [
   ask,
   longGuess,
@@ -407,7 +419,7 @@ const longAnswers: ReadonlyArray<Op> = [
   ask,
   turnOf("changes", "other_number_started"),
   ask,
-  ...readsMore.flatMap((turn) => [longGuess, turnOf("changes", turn), ask]),
+  ...readsMore.flatMap((turn) => [moreThan8MiB, turnOf("changes", turn), ask]),
   previewOf(...guess(0, 40_000)),
   previewOf(...guess(40_000, 80_000)),
   longGuess,
