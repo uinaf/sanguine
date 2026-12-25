@@ -7,7 +7,7 @@ import { type ClientMessageKind, encodeClientMessage } from "@sanguine.build/pro
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
-import { dragsMs, patience } from "../src/budget.ts";
+import { dragsMs, patience, silenceMs } from "../src/budget.ts";
 import {
   becomes,
   hears,
@@ -57,7 +57,7 @@ test.each<[string, Step]>([
       await setImmediate();
       tab.say({
         case: "hello",
-        value: { protocol: 3, clientId: "A", historyId: "", position: 0 },
+        value: { protocol: 4, clientId: "A", historyId: "", position: 0 },
       });
       tab.leaves();
     },
@@ -102,6 +102,32 @@ test.each<[string, Step]>([
     },
   ],
   [
+    "read nothing of what it missed",
+    async (here, time) => {
+      const tab = newTab(here);
+
+      here.clients.add(`P${time}`);
+      tab.isDeaf(true);
+      tab.say({
+        case: "hello",
+        value: { protocol: 2, clientId: `P${time}`, historyId: "", position: 0 },
+      });
+      await reacts(tab);
+      tab.say({ case: "ping", value: {} });
+      tab.leaves();
+    },
+  ],
+  [
+    "never said hello",
+    async (here) => {
+      const tab = newTab(here);
+
+      await setImmediate();
+      here.clock.pass(silenceMs);
+      await reacts(tab);
+    },
+  ],
+  [
     "came back on a new connection",
     async (here) => {
       await joined(here, "P");
@@ -115,7 +141,7 @@ test.each<[string, Step]>([
       tab.breaks();
       tab.say({
         case: "hello",
-        value: { protocol: 3, clientId: "", historyId: "", position: 0 },
+        value: { protocol: 4, clientId: "", historyId: "", position: 0 },
       });
       await reacts(tab);
     },
@@ -180,7 +206,7 @@ test("while the journal says nothing, an open room forgets the connection of eac
     here.clients.add(client);
     say({
       case: "hello",
-      value: { protocol: 3, clientId: client, historyId: "history", position: 0 },
+      value: { protocol: 4, clientId: client, historyId: "history", position: 0 },
     });
     await settle();
     say({ case: "edit", value: proposal.edit });

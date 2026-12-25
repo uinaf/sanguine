@@ -44,7 +44,7 @@ test("a new client gets an id that is stored first, and everyone hears a saved e
   const here = world();
   const stranger = newTab(here);
 
-  stranger.say({ case: "hello", value: { protocol: 3, clientId: "", historyId: "", position: 0 } });
+  stranger.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
   await until(stranger.heard, "welcome ann as id-1 at 0");
   expect(here.clients).toEqual(new Set(["id-1"]));
 
@@ -60,7 +60,7 @@ test("a client id that the server never gave out is not used", async () => {
   const here = world();
   const tab = newTab(here);
 
-  tab.say({ case: "hello", value: { protocol: 3, clientId: "Z", historyId: "", position: 0 } });
+  tab.say({ case: "hello", value: { protocol: 4, clientId: "Z", historyId: "", position: 0 } });
   await until(tab.heard, "welcome ann as id-1 at 0");
 });
 
@@ -121,10 +121,10 @@ test("edits that arrive while a batch is open go together into the next one", as
     [1, 2],
   ]);
   expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(2);
-  expect(ann.heard.slice(3), "entries and refusals keep the order of the decisions").toEqual([
+  expect(ann.heard.slice(3), "the refusal comes after the entries before its decision").toEqual([
     "entry 2 is B1",
-    "A2 refused objectMissing",
     "entry 3 is B2",
+    "A2 refused objectMissing",
   ]);
   expect(
     bot.heard.filter((line) => line.endsWith("saved")),
@@ -779,7 +779,7 @@ test("a ping before the welcome closes its connection", async () => {
   early.say({ case: "ping", value: {} });
   joining.say({
     case: "hello",
-    value: { protocol: 3, clientId: "", historyId: "", position: 0 },
+    value: { protocol: 4, clientId: "", historyId: "", position: 0 },
   });
   joining.say({ case: "ping", value: {} });
   await becomes(
@@ -800,7 +800,7 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   });
 
   const early = newTab(here);
-  const hello = { protocol: 3, clientId: "", historyId: "", position: 0 };
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
 
   early.say({ case: "hello", value: hello });
   await becomes(() => claims, 1);
@@ -845,7 +845,7 @@ test("a message that a client may not send closes its connection and changes not
   early.edit(card);
   ahead.say({
     case: "hello",
-    value: { protocol: 3, clientId: "A", historyId: "history", position: 9 },
+    value: { protocol: 4, clientId: "A", historyId: "history", position: 9 },
   });
   newer.say({ case: "hello", value: { protocol: 1, clientId: "", historyId: "", position: 0 } });
   await becomes(

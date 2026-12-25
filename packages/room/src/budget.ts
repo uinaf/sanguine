@@ -55,25 +55,50 @@ export const backlog = {
 export const dragsMs = 60;
 
 /**
- * What one client may send to each reader in one round, on a link 2.2 Mbit/s. A drag of two fields
- * takes about 150 bytes, so this is 100 objects.
+ * What one client may send to each reader in one round. A drag counts as `leastMessageBytes` or more, so
+ * this is 64 objects. Together with what is on its way before the first mark it fits into the window.
  */
 export const dragBytes = 16 * 1024;
 
 /**
- * The same for all readers together, and with more than 32 readers it is the smaller one. An honest
- * page drags one object, which is 40 KiB for 270 readers. This is 13 times that, or 3,500 messages and
- * about 20 ms of work. A larger group still moves, but not in each round. #89 decides how it should.
- * One end goes out in each round also when it is larger than the share of a reader, or a drag could stay
- * on their screens for ever. The largest end has 283 bytes, so that needs more than 1,800 readers.
+ * The same for all readers together, and with more than 56 readers it is the smaller one. An honest
+ * page drags one object. For 270 readers this is 13 objects, or 3,500 messages and about 20 ms of work.
+ * A larger group still moves, but not in each round. #89 decides how it should.
  */
-export const dragRoomBytes = 512 * 1024;
-
-/**
- * What a drag or its end counts at least. A smaller one takes the room as much time, and without this
- * one client could send 13,000 of them in a round.
- */
-export const dragLeastBytes = 150;
+export const dragRoomBytes = 896 * 1024;
 
 /** How many objects of one client can move at the same time. The others jump when they are dropped. */
 export const dragObjects = 100;
+
+/**
+ * How much may be on its way to one reader without a confirmation, so what the server holds for one that
+ * reads nothing. On a round trip of 40 ms it lets 800 KB/s through. #9 needs a smaller one.
+ */
+export const windowBytes = 32 * 1024;
+
+/**
+ * What a message counts at least. While it waits in the socket, `ws` holds about 400 bytes more than the
+ * message has. So the smallest ones that fit into a window take 58 KB.
+ */
+export const leastMessageBytes = 256;
+
+/** Entries that go together, and the bytes of one part of a larger entry, as `EntryPart` allows. */
+export const pieceBytes = 8 * 1024;
+
+/**
+ * When a mark goes out. One must always be on its way before a piece no longer fits, so this and a piece
+ * with its frame stay below the window. So does this with a round of drags, or drags stop now and then.
+ */
+export const markEach = { bytes: 12 * 1024, answers: 32 };
+
+/** A page that sends no mark back for this long is gone. The client waits as long for a message. */
+export const silenceMs = 10_000;
+
+/** How many edits of one connection the room decides before their answers are confirmed. */
+export const openEdits = 64;
+
+/** All windows together are 16 MiB. As many more may wait for their welcome. */
+export const maxConnections = 512;
+
+/** Encoded pieces that the room keeps for the readers that are behind. */
+export const keptPieceBytes = 8 * 1024 * 1024;

@@ -279,6 +279,7 @@ export function newAgentTabs() {
 
   const rooms = openRooms({
     ...{ journal, clients, clock, newId: randomUUID },
+    newMark: () => crypto.getRandomValues(new Uint8Array(8)),
     openCore: () => openCore(module),
     report: ({ error }) => {
       throw error;

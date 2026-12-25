@@ -7,6 +7,7 @@ import {
   encodeClientMessage,
   encodeEditContent,
   type Entries,
+  type EntryPart,
   ReconnectReason,
   RefusalReason,
   RunEnd,
@@ -17,12 +18,13 @@ import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto
 import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import { type Difference, isSame, newObjects } from "./objects.ts";
+import { addPart, type Unfinished } from "./parts.ts";
 
 export type { Difference } from "./objects.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
 
-const protocol = 3;
+const protocol = 4;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -170,6 +172,7 @@ type Connection = {
   late: number;
   asked: number;
   isAsking: boolean;
+  unfinished: Unfinished | undefined;
   over: AbortController;
 };
 
@@ -543,8 +546,15 @@ export async function openClient(
 
     while (isBehind()) {
       const { position } = next ?? shown;
+      const { unfinished } = now;
 
-      await waitFor(now, () => isBehind() && (next ?? shown).position === position);
+      await waitFor(
+        now,
+        () =>
+          isBehind() &&
+          (next ?? shown).position === position &&
+          now.unfinished?.received === unfinished?.received,
+      );
     }
   }
 
@@ -662,6 +672,21 @@ export async function openClient(
     }
   }
 
+  async function loadPart(now: Connection, part: EntryPart): Promise<void> {
+    const joined = addPart(now.unfinished, part);
+
+    if (joined === undefined) {
+      throw new Broken(`a part of entry ${part.position} does not follow the one before it`);
+    }
+
+    now.unfinished = joined;
+
+    if (joined.received === joined.entry.length) {
+      now.unfinished = undefined;
+      await loadEntries(now, { after: joined.position - 1, entries: [joined.entry] });
+    }
+  }
+
   async function hear({ clientId: to, editNumber, outcome }: Answer): Promise<void> {
     const mine = edits.find(({ edit }) => edit.number === editNumber);
 
@@ -751,6 +776,12 @@ export async function openClient(
       case "entries":
         await loadEntries(now, kind.value);
         break;
+      case "part":
+        await loadPart(now, kind.value);
+        break;
+      case "mark":
+        send({ case: "mark", value: kind.value });
+        break;
       case "pong":
         now.isAsking = false;
         ping(now);
@@ -763,6 +794,7 @@ export async function openClient(
         hangUp(now);
         break;
       case "drag":
+      case "dragsOver":
       case "unknown":
         break;
     }
@@ -879,7 +911,7 @@ export async function openClient(
       state: "hello",
       newest: 0,
       loaded: Promise.withResolvers(),
-      ...{ late: 0, asked: 0, isAsking: false },
+      ...{ late: 0, asked: 0, isAsking: false, unfinished: undefined },
       over: new AbortController(),
     };
 

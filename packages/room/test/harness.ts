@@ -20,6 +20,7 @@ import {
   decodeServerMessage,
   type Edit,
   encodeClientMessage,
+  type ReconnectReason,
   RefusalReason,
   type RunRequestKind,
   type ServerMessage,
@@ -303,6 +304,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
     },
     openCore: newCore,
     newId: () => `id-${(ids += 1)}`,
+    newMark: () => crypto.getRandomValues(new Uint8Array(8)),
     clock,
     report: (problem) => {
       problems.push(problem);
@@ -349,6 +351,12 @@ export type Tab = {
   savedAt: Array<string>;
   /** A number for each message. Two messages have the same one when they share their bytes. */
   blocks: Array<number>;
+  /** Every mark that it got. It sends each one back, unless it is deaf. */
+  marks: Array<Uint8Array>;
+  /** Its socket takes everything, but the page reads nothing and confirms nothing. */
+  isDeaf: (is: boolean) => void;
+  /** Why the server ended the connection, when it said so. */
+  reason: () => ReconnectReason | undefined;
   /** How many bytes it got. */
   bytes: () => number;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
@@ -402,6 +410,15 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
       ];
     }
 
+    case "part": {
+      const { position, offset, size, bytes } = kind.value;
+
+      return [`entry ${position}, ${offset} to ${offset + bytes.length} of ${size}`];
+    }
+
+    case "mark":
+      return [];
+
     default:
       return [kind.case];
   }
@@ -423,6 +440,9 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
   const blocks: Array<number> = [];
+  const marks: Array<Uint8Array> = [];
+  let isDeaf = false;
+  let reason: ReconnectReason | undefined;
   let received = 0;
   let connection: "open" | "closed" = "open";
 
@@ -445,6 +465,20 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
       blocks.push(numberOf(bytes));
       received += bytes.length;
       heard.push(...wordsOf(message.value));
+
+      if (kind.case === "reconnect") {
+        ({ reason } = kind.value);
+      }
+
+      if (kind.case === "mark") {
+        marks.push(kind.value.bytes);
+
+        if (!isDeaf) {
+          queueMicrotask(() => {
+            say({ case: "mark", value: kind.value });
+          });
+        }
+      }
 
       if (kind.case === "answer" && kind.value.outcome.case === "saved") {
         const { clientId, editNumber, outcome } = kind.value;
@@ -471,6 +505,11 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
     heard,
     savedAt,
     blocks,
+    marks,
+    reason: () => reason,
+    isDeaf: (is) => {
+      isDeaf = is;
+    },
     bytes: () => received,
     say,
     sayBytes: seat.receive,
@@ -497,7 +536,7 @@ async function arrives(
   world.clients.add(clientId);
   tab.say({
     case: "hello",
-    value: { protocol: 3, clientId, historyId: position === 0 ? "" : "history", position },
+    value: { protocol: 4, clientId, historyId: position === 0 ? "" : "history", position },
   });
   await happens(() => tab.heard.length > 0);
 
