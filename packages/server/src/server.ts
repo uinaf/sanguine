@@ -71,7 +71,7 @@ function nameCanvases(canvases: ReadonlyArray<AnyCanvas>): ReadonlyMap<string, s
 
 function seat(rooms: Rooms, canvas: string, connection: WebSocket): void {
   const { receive, leave } = rooms.join(canvas, {
-    author: person,
+    sender: person,
     send: (message) => {
       connection.send(message);
     },

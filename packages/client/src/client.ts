@@ -8,6 +8,7 @@ import {
   encodeEditContent,
   type Entries,
   RefusalReason,
+  RunEnd,
   type Sender,
   type Welcome,
 } from "@sanguine.build/proto/v1";
@@ -86,8 +87,15 @@ export type Tab = {
   readonly report: (problem: Error) => void;
 };
 
-/** What a person or an agent asks for. More kinds come with runs (#44), so look at `kind`. */
-export type Work = { kind: "changes"; changes: ReadonlyArray<Change> };
+/**
+ * What a person or an agent asks for. Only an agent acts in a `run`, and it names the run in each work
+ * but a start. The position at which a start is saved is the number of its run. An undo comes with the
+ * list of runs, so look at `kind`.
+ */
+export type Work =
+  | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number }
+  | { kind: "start"; name: string; plannedObjects: number }
+  | { kind: "end"; target: number; reason: "finished" | "stopped"; run?: number };
 
 /**
  * One piece of work that is not settled, or whose end the person has not seen yet. `waiting` work is
@@ -167,7 +175,50 @@ const isNot =
   ({ edit }: { edit: Edit }): boolean =>
     keyOf(edit) !== key;
 
-const workOf = ({ changes }: Edit): Work => ({ kind: "changes", changes });
+type Content = Pick<Edit, "changes" | "run" | "request">;
+
+function contentOf(work: Work): Content {
+  switch (work.kind) {
+    case "changes":
+      return { changes: work.changes, run: work.run ?? 0 };
+    case "start": {
+      const { name, plannedObjects } = work;
+
+      return {
+        ...{ changes: [], run: 0 },
+        request: { kind: { case: "startRun", value: { name, plannedObjects } } },
+      };
+    }
+
+    case "end": {
+      const reason = work.reason === "finished" ? RunEnd.finished : RunEnd.stopped;
+
+      return {
+        ...{ changes: [], run: work.run ?? 0 },
+        request: { kind: { case: "endRun", value: { run: work.target, reason } } },
+      };
+    }
+  }
+}
+
+function workOf({ changes, run, request }: Edit): Work {
+  const acting = run === 0 ? {} : { run };
+
+  if (request?.kind.case === "startRun") {
+    return { kind: "start", ...request.kind.value };
+  }
+
+  if (request?.kind.case === "endRun") {
+    const { run: target, reason } = request.kind.value;
+
+    return {
+      ...{ kind: "end", target, reason: reason === RunEnd.finished ? "finished" : "stopped" },
+      ...acting,
+    };
+  }
+
+  return { kind: "changes", changes, ...acting };
+}
 
 const named = (edit: Edit): Pick<Item, "key" | "work"> => ({
   key: keyOf(edit),
@@ -864,15 +915,15 @@ export async function openClient(
       throw new Broken("the canvas has not loaded yet");
     }
 
-    const { changes } = item.work;
-    const content = encodeEditContent({ changes, run: 0 });
+    const asked = contentOf(item.work);
+    const content = encodeEditContent(asked);
 
     if (!content.ok) {
       throw new Broken(`the change is not allowed: ${content.refusal.field}`);
     }
 
     const number = nextNumber;
-    const edit = { clientId, number, digest: await digest(content.bytes), changes, run: 0 };
+    const edit = { clientId, number, digest: await digest(content.bytes), ...asked };
 
     await keepNew(by, { edit, state: "open" }, item, replaces);
     await sendNew(number);

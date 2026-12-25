@@ -6,6 +6,7 @@ import { instance, parse } from "valibot";
 import { openCanvas } from "./connect.ts";
 import { openDevice } from "./device.ts";
 import { pauseIn } from "./pause.ts";
+import { changesOf } from "../work.ts";
 
 const unit = 64;
 const start = { x: 80 * unit, y: 80 * unit };
@@ -46,7 +47,7 @@ const setFields = (changes: ReadonlyArray<Change>): ReadonlyArray<Field> =>
 const textOf = ({ list, objects }: PagePicture): string =>
   list
     .filter((item) => item.state === "waiting" && item.step === "keeping")
-    .map(({ work }) => textIn(setFields(work.changes)))
+    .map(({ work }) => textIn(setFields(changesOf(work))))
     .findLast((written) => written !== undefined) ??
   textIn(objects.get("card")?.fields ?? []) ??
   "";
@@ -94,12 +95,12 @@ const create: Change = {
 };
 
 const isCreation = ({ work }: Item): boolean =>
-  work.changes.some(({ kind }) => kind.case === "create");
+  changesOf(work).some(({ kind }) => kind.case === "create");
 
 const words = ({ x, y }: Place): string => `${x / unit} ${y / unit}`;
 
 function ask(item: Item, place: Place | undefined): string {
-  const target = placeIn(item.work.changes);
+  const target = placeIn(changesOf(item.work));
   const move = target === undefined ? "a change" : `a move to ${words(target)}`;
   const isElsewhere = target && place && words(target) !== words(place);
 
@@ -197,7 +198,7 @@ function run(client: Page): () => void {
     drag ??
     list
       .filter((item) => item.state === "waiting" && item.step === "keeping")
-      .map(({ work }) => placeIn(work.changes))
+      .map(({ work }) => placeIn(changesOf(work)))
       .findLast((place) => place !== undefined) ??
     placeOf(objects);
 
@@ -229,7 +230,7 @@ function run(client: Page): () => void {
   }
 
   function answersTo({ key, work }: Item): Array<HTMLElement> {
-    const target = placeIn(work.changes);
+    const target = placeIn(changesOf(work));
 
     return [
       newButton(target === undefined ? "Try again" : `Move it to ${words(target)}`, async () => {

@@ -7,6 +7,7 @@ import { type Card, cardsIn, firstWeek, lastWeek, newCards, setWeek, weeksIn } f
 import { openCanvas } from "./connect.ts";
 import { openDevice } from "./device.ts";
 import { pauseIn } from "./pause.ts";
+import { changesOf } from "../work.ts";
 
 const find = (id: string): HTMLElement =>
   parse(instance(HTMLElement), document.querySelector(`#${id}`));
@@ -27,12 +28,12 @@ const report = (problem: Error) => {
 };
 
 const isCreation = ({ work }: Item): boolean =>
-  work.changes.some(({ kind }) => kind.case === "create");
+  changesOf(work).some(({ kind }) => kind.case === "create");
 
 const isQuestion = ({ state }: Item): boolean => ["left", "unknown", "refused"].includes(state);
 
 function sayQuestion(item: Item, cards: ReadonlyArray<Card>): string {
-  const [[id, week] = []] = weeksIn(item.work.changes);
+  const [[id, week] = []] = weeksIn(changesOf(item.work));
   const title = cards.find((card) => card.id === id)?.title ?? id;
   const what = isCreation(item) ? "the new cards" : `week ${week} for "${title}"`;
 
@@ -154,7 +155,7 @@ function run(client: Page): () => void {
     const chosen = new Map(
       list
         .filter((item) => item.state === "waiting" && item.step === "keeping")
-        .flatMap(({ work }) => weeksIn(work.changes)),
+        .flatMap(({ work }) => weeksIn(changesOf(work))),
     );
 
     for (const card of cards) {

@@ -8,13 +8,13 @@ Got: "next": "step 2, writer of the 40 changes: wanted the planner in one run fo
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -616,7 +616,8 @@
+@@ -642,7 +642,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        kind.value.clientId === connection.client
      ) {
        const { clientId } = kind.value;
--      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
-+      const { id } = connection.peer.author;
-+      const proposal = { author: { id }, oldestOpenEdit, edit: kind.value };
+-      const proposal = { sender: connection.peer.sender, oldestOpenEdit, edit: kind.value };
++      const { id } = connection.peer.sender;
++      const proposal = { sender: { id }, oldestOpenEdit, edit: kind.value };
  
        const outcome = answerFromLog(traps, kind.value, log);
  
