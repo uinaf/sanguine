@@ -1,4 +1,4 @@
-import { ReconnectReason } from "@sanguine.build/proto/v1";
+import { decodeClientMessage, ReconnectReason } from "@sanguine.build/proto/v1";
 
 import { helloBytes, maxConnections, silenceMs } from "./budget.ts";
 import { later, withOwnSignals } from "./clock.ts";
@@ -37,6 +37,12 @@ export interface Rooms {
   readonly door: (canvas: string) => Promise<Door>;
   readonly state: (canvas: string) => RoomState | "closed";
   readonly close: () => void;
+}
+
+function isHello(message: Uint8Array): boolean {
+  const read = message.length <= helloBytes ? decodeClientMessage(message) : undefined;
+
+  return read?.ok === true && read.value.kind.case === "hello";
 }
 
 /** Opens a room when somebody joins. After a room stepped down, the next one claims again. */
@@ -203,7 +209,7 @@ export function openRooms(host: Host): Rooms {
 
       return {
         receive: (message) => {
-          if (seat === undefined && (hello !== undefined || message.length > helloBytes)) {
+          if (seat === undefined && (hello !== undefined || !isHello(message))) {
             turnAway();
           } else if (seat === undefined) {
             hello = message.slice();

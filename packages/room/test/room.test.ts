@@ -911,26 +911,32 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   expect(claims).toBe(1);
 });
 
-test("while a room opens, a connection can leave one small message there and no more", async () => {
+test("while a room opens, a connection can leave one hello there and no more", async () => {
   const here = world();
   const opened = Promise.withResolvers<void>();
   const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
 
   here.beforeClaim(() => opened.promise);
 
-  const [ann, large, second] = [newTab(here), newTab(here), newTab(here)];
+  const [ann, large, second, other] = [newTab(here), newTab(here), newTab(here), newTab(here)];
 
   for (const tab of [ann, second]) {
     tab.say({ case: "hello", value: hello });
   }
 
   large.sayBytes(new Uint8Array(helloBytes + 1));
+  other.say({ case: "ping", value: {} });
   second.say({ case: "hello", value: hello });
-  expect([ann, large, second].map((tab) => tab.connection())).toEqual(["open", "closed", "closed"]);
+  expect([ann, large, second, other].map((tab) => tab.connection())).toEqual([
+    "open",
+    "closed",
+    "closed",
+    "closed",
+  ]);
   opened.resolve();
   await becomes(() => ann.heard.length, 1);
   await settle();
-  expect([ann, large, second].map(({ heard }) => heard.length)).toEqual([1, 0, 0]);
+  expect([ann, large, second, other].map(({ heard }) => heard.length)).toEqual([1, 0, 0, 0]);
 });
 
 test("while a room opens, 512 connections wait for it, and one more hears that the canvas is full", async () => {

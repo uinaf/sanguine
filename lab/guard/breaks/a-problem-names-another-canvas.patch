@@ -5,7 +5,7 @@ Test: packages/room/test/trouble.test.ts > a problem names its canvas, also when
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -195,7 +195,7 @@
+@@ -201,7 +201,7 @@
  
        enter().catch((error: unknown) => {
          host.report({
