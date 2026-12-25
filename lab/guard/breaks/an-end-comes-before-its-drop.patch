@@ -1,7 +1,7 @@
 Break: The end of a drag goes out at once, before the entry of its drop is stored
 Promise: many-readers-cost-little
 Rule: #40
-Test: packages/room/test/readers.test.ts > the end of a drag waits for a round, so that the entry of its drop comes first
+Test: packages/room/test/readers.test.ts > the end of a drag waits for one round, and the entry of its drop comes first on a quick disk
 Expected: assertion 3, [0]: "entry 2 is A2", "A ends its drag of card",
 Got: "A ends its drag of card", "entry 2 is A2",
 
