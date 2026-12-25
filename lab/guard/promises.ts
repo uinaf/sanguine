@@ -335,6 +335,11 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "an-empty-list-is-true",
+    promise: "A canvas that has loaded says of each saved node what it is, or that it is left out",
+    planned: [],
+  },
+  {
     id: "effect-is-optional",
     promise: "Nobody gets Effect without asking for it",
     isPlanned: true,
