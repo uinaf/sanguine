@@ -2,12 +2,12 @@
 namespace core.view
 
 /// A page of the schema holds 4 MiB. The rest is room for the parts around the items.
-const PAGE_SIZE: u64 = 4_000_000
+pub const PAGE_SIZE: u64 = 4_000_000
 /// More than one settled number takes: a number, a digest and an answer.
 const SETTLED_SIZE: u64 = 80
 /// More than a client takes without its settled numbers.
 const CLIENT_SIZE: u64 = 100
-const DELETED_SIZE: u64 = 70
+pub const ID_SIZE: u64 = 70
 
 /// Where a reading goes on. No other input can come between two pages, so the ids stay right.
 pub struct Reading {
@@ -48,13 +48,19 @@ priv fn merged(move below: Vec<str>, above: Vec<str>) -> Vec<str> {
     ids.to_vec_cloned()
 }
 
-pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: core.state.State) -> Reading {
-    let below = base.document.objects.keys_cloned()
-    let above = top.document.objects.keys_cloned()
-    let objects: Vec<str> = []
+/// The ids of all objects in order.
+pub fn ids_of(base: core.document.Document, top: core.document.Document) -> Vec<str> {
+    let below = base.objects.keys_cloned()
+    let above = top.objects.keys_cloned()
+    let ids: Vec<str> = []
     for id in merged(move below, above) {
-        if !top.document.deleted.contains(id) { objects.push(id.clone()) }
+        if !top.deleted.contains(id) { ids.push(id.clone()) }
     }
+    ids
+}
+
+pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: core.state.State) -> Reading {
+    let objects = ids_of(base.document, top.document)
     let deleted_left: u64 = 0
     let clients: Vec<str> = []
     if copy != .Shown {
@@ -94,14 +100,14 @@ priv fn outcome_of(outcome: core.state.Outcome) -> schema.v1.SettledNumberOutcom
 
 /// As many of the next deleted ids as fit. No id is in both copies, because an id is deleted once.
 priv fn Reading.deleted(mut r: Reading, base: core.state.State, top: core.state.State, mut left: u64) -> Vec<str> {
-    let most = left / DELETED_SIZE
+    let most = left / ID_SIZE
     let below = ids_behind(base.document.deleted, r.last_deleted, most)
     let above = ids_behind(top.document.deleted, r.last_deleted, most)
     let ids = merged(move below, above)
     ids.truncate(most)
     let count = ids.len()
     if count == 0 { return move ids }
-    left -= count * DELETED_SIZE
+    left -= count * ID_SIZE
     r.deleted_left -= count
     r.last_deleted = .Some(ids[count - 1].clone())
     ids
@@ -149,17 +155,23 @@ priv fn object_of(base: core.state.State, top: core.state.State, id: str) -> cor
     object
 }
 
-/// The next page. The caller looks at `is_done` for whether another one follows.
-pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.State) -> schema.v1.View {
-    let left = PAGE_SIZE
+/// The next objects, as many as fit.
+pub fn take_objects(ids: Vec<str>, mut next: u64, base: core.state.State, top: core.state.State, mut left: u64) -> Vec<schema.v1.CanvasObject> {
     let objects: Vec<schema.v1.CanvasObject> = []
-    while r.next_object < r.objects.len() {
-        let object = object_of(base, top, r.objects[r.next_object])
+    while next < ids.len() {
+        let object = object_of(base, top, ids[next])
         if object.size > left { break }
         left -= object.size
         objects.push(object.to_schema())
-        r.next_object += 1
+        next += 1
     }
+    objects
+}
+
+/// The next page. The caller looks at `is_done` for whether another one follows.
+pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.State) -> schema.v1.View {
+    let left = PAGE_SIZE
+    let objects = take_objects(r.objects, mut r.next_object, base, top, mut left)
     let deleted_ids: Vec<str> = []
     if r.next_object == r.objects.len() && r.deleted_left > 0 { deleted_ids = r.deleted(base, top, mut left) }
     let clients: Vec<schema.v1.ClientRecord> = []
