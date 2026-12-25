@@ -105,12 +105,27 @@ function newRow(id: string, choose: (week: number) => void) {
   return { row, title, week, writer };
 }
 
-const askNotes = { no: "", waits: "The planner begins.", failed: "The planner did not begin." };
+const askNotes = {
+  no: "",
+  waits: "The planner begins.",
+  busy: "The planner already works for somebody.",
+  failed: "The planner changed nothing. You can ask again.",
+};
+
+async function askPlanner(): Promise<keyof typeof askNotes> {
+  const answer = await fetch("/board/agent", { method: "POST" });
+
+  if (answer.status === 409) {
+    return "busy";
+  }
+
+  return answer.ok && Number(await answer.text()) > 0 ? "no" : "failed";
+}
 
 function run(client: Page): () => void {
   const rows = new Map<string, ReturnType<typeof newRow>>();
   let wasLive = false;
-  let asked: "no" | "waits" | "failed" = "no";
+  let asked: keyof typeof askNotes = "no";
   let askedKey: string | undefined;
 
   function change(changes: Parameters<Page["change"]>[0]): void {
@@ -160,7 +175,7 @@ function run(client: Page): () => void {
   function drawPlanner(cards: ReadonlyArray<Card>, isLive: boolean): void {
     const count = cards.filter(({ isPlanned }) => isPlanned).length;
 
-    if (asked === "waits" && (!isLive || count > 0)) {
+    if (count > 0) {
       asked = "no";
     }
 
@@ -235,14 +250,11 @@ function run(client: Page): () => void {
   ask.addEventListener("click", () => {
     asked = "waits";
     draw();
-    fetch("/board/agent", { method: "POST" })
-      .then(({ ok }) => ok)
-      .catch(() => false)
-      .then((isWorking) => {
-        if (!isWorking) {
-          asked = "failed";
-          draw();
-        }
+    askPlanner()
+      .catch(() => "failed" as const)
+      .then((end) => {
+        asked = end;
+        draw();
       })
       .catch(report);
   });

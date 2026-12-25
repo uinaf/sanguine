@@ -184,5 +184,5 @@ test("another site cannot ask the planner", async () => {
   };
 
   expect(await ask("https://example.com")).toBe(403);
-  expect(await ask(`http://127.0.0.1:${lab.port}`)).toBe(202);
+  expect(await ask(`http://127.0.0.1:${lab.port}`)).toBe(200);
 }, 30_000);

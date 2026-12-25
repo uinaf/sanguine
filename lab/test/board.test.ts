@@ -2,8 +2,8 @@ import { afterEach, expect, test } from "vite-plus/test";
 
 import { mark } from "../guard/main-demo.ts";
 import { countWeeks, look, lookFor, movesIn, weeksInFile, withBoard } from "./board.ts";
-import { cleanUp } from "./lab.ts";
-import { playDemo, stepCount } from "./main-demo.ts";
+import { cleanUp, lockFile } from "./lab.ts";
+import { playDemo, playSteps, stepCount } from "./main-demo.ts";
 
 afterEach(cleanUp);
 
@@ -14,6 +14,22 @@ test("the main demo gets exactly as far as its mark", { timeout: limitMs }, asyn
 
   console.log(`main demo: ${outcome.reached} of ${stepCount}. Next: ${outcome.next}`);
   expect(outcome).toEqual(mark);
+});
+
+test("a step that compares nothing is not reached", async () => {
+  const holds = {
+    name: "it holds",
+    async *play() {
+      yield { what: "a fact", wanted: "1", got: "1" };
+    },
+  };
+
+  const empty = { name: "it is empty", async *play() {} };
+
+  expect(await playSteps([holds, empty], undefined)).toEqual({
+    reached: 1,
+    next: "step 2 compares nothing",
+  });
 });
 
 test(
@@ -49,6 +65,9 @@ test(
         );
 
         await ann.sets(3, 20);
+        expect(await lookFor(ann.status, "Not saved yet. No connection"), "not sent").toBe(
+          "Not saved yet. No connection",
+        );
         await lab.start();
         await lookFor(ann.status, "Saved");
         await ann.sets(4, 20);
@@ -94,4 +113,63 @@ test("the planner leaves a card alone that cannot move", { timeout: limitMs }, (
       { writer: "ann", card: "card-01", week: 52 },
     ]);
   }),
+);
+
+test(
+  "a planner that changed nothing says so and can be asked again",
+  { timeout: limitMs },
+  ({ task }) =>
+    withBoard(
+      task.name,
+      async ({ lab, opens }) => {
+        const ann = await opens();
+        const nothing = "The planner changed nothing. You can ask again.";
+
+        await ann.clicks("Add 40 cards");
+        expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+
+        const unlock = lockFile(lab);
+
+        await ann.clicks("Ask the planner");
+        expect(await lookFor(ann.note, nothing)).toBe(nothing);
+        expect(await ann.button("ask")).toBe("on");
+        unlock();
+        await ann.clicks("Ask the planner");
+        expect(await lookFor(() => countWeeks(weeksInFile(lab)), "40 on week 11")).toBe(
+          "40 on week 11",
+        );
+      },
+      { SANGUINE_AGENT_WAIT_MS: "1000" },
+    ),
+);
+
+test(
+  "only one planner works at a time, and none on top of its own work",
+  {
+    timeout: limitMs,
+  },
+  ({ task }) =>
+    withBoard(task.name, async ({ lab, opens }) => {
+      const ann = await opens();
+      const origin = `http://127.0.0.1:${lab.port}`;
+
+      const ask = async (): Promise<string> => {
+        const answer = await fetch(`${origin}/board/agent`, {
+          method: "POST",
+          headers: { origin },
+        });
+
+        return `${answer.status} ${await answer.text()}`.trim();
+      };
+
+      await ann.clicks("Add 40 cards");
+      expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+
+      const [one = "", other = ""] = (await Promise.all([ask(), ask()])).toSorted();
+
+      expect([one.slice(0, 3), other.slice(0, 3)]).toEqual(["200", "409"]);
+      expect(one, "the number of cards that it moved").toBe("200 40");
+      expect(await ask(), "while the cards have its week").toBe("200 0");
+      expect(movesIn(lab)).toHaveLength(40);
+    }),
 );

@@ -60,14 +60,15 @@ export const promises: Array<Promised> = [
         name: "an-entry-loses-its-run",
         what: "Leave the run out of an entry",
         rule: "E13",
-        issue: 44,
+        issue: 180,
       },
     ],
   },
   {
     id: "an-agent-waits-to-be-asked",
-    promise: "An agent begins only when a person of this site asks it, also after a kill",
-    alsoIn: ["lab/agent.ts", "lab/server.ts"],
+    promise:
+      "An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing",
+    alsoIn: ["lab/agent.ts", "lab/page/board.ts", "lab/server.ts"],
     planned: [],
   },
   {

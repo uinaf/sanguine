@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -12,7 +12,7 @@ import { WebSocketServer } from "ws";
 
 import { openAgent } from "./agent.ts";
 import { person, planner } from "./authors.ts";
-import { agentPauseMs } from "./budget.ts";
+import { agentPauseMs, agentWaitMs } from "./budget.ts";
 import { bundlePages } from "./bundle.ts";
 import { openStorage } from "./storage.ts";
 
@@ -61,6 +61,7 @@ const agent = openAgent({
   openCore: () => openCore(module),
   clock,
   pauseMs: Number(process.env["SANGUINE_AGENT_PAUSE_MS"] ?? agentPauseMs),
+  waitMs: Number(process.env["SANGUINE_AGENT_WAIT_MS"] ?? agentWaitMs),
   report: (problem) => {
     console.error(problem);
   },
@@ -68,12 +69,20 @@ const agent = openAgent({
 
 const isOurs = ({ headers }: IncomingMessage): boolean => origins.has(headers.origin ?? "");
 
-function askAgent(request: IncomingMessage): number {
+async function askAgent(request: IncomingMessage, response: ServerResponse): Promise<void> {
   if (request.method !== "POST" || !isOurs(request)) {
-    return 403;
+    response.writeHead(403).end();
+
+    return;
   }
 
-  return agent.ask() ? 202 : 409;
+  const moved = agent.ask();
+
+  if (moved === undefined) {
+    response.writeHead(409).end();
+  } else {
+    response.end(String(await moved));
+  }
 }
 
 const server = createServer((request, response) => {
@@ -83,7 +92,7 @@ const server = createServer((request, response) => {
   if (url === "/health") {
     response.end(checkout);
   } else if (url === "/board/agent") {
-    response.writeHead(askAgent(request)).end();
+    void askAgent(request, response);
   } else if (file === undefined) {
     response.writeHead(404).end();
   } else {
