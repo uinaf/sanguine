@@ -672,6 +672,40 @@ test("a drag keeps its connection open", async () => {
   expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
 });
 
+test("a ping does not wait for an edit that is still being stored", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(card);
+  ann.say({ case: "ping", value: {} });
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "pong"]);
+  stored.resolve(undefined);
+  await hears(ann, "A1 saved");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "pong", "entry 1 is A1", "A1 saved"]);
+});
+
+test("a ping before the welcome closes its connection", async () => {
+  const here = world();
+  const [early, joining] = [newTab(here), newTab(here)];
+
+  early.say({ case: "ping", value: {} });
+  joining.say({
+    case: "hello",
+    value: { protocol: 1, clientId: "", historyId: "", position: 0 },
+  });
+  joining.say({ case: "ping", value: {} });
+  await becomes(
+    () => [early, joining].map((tab) => [tab.connection(), ...tab.heard]),
+    [["closed"], ["closed"]],
+  );
+});
+
 test("a room that opens after the server closed welcomes nobody", async () => {
   const here = world();
   const opened = Promise.withResolvers<void>();

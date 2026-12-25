@@ -33,7 +33,7 @@ index e5bd2c3..be42fb6 100644
          }
  
          state = "serving";
-@@ -352,7 +355,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -354,7 +357,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        const { clientId, number } = kind.value;
        const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
  
