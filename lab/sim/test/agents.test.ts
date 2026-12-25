@@ -1,7 +1,7 @@
 import type { Sender } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { type Canvas, decide, empty, type Task } from "../src/canvas.ts";
+import { type Canvas, decide, empty, sayCanvas, type Task } from "../src/canvas.ts";
 import { withoutTab } from "../src/shrink.ts";
 import { senderOf, type Story } from "../src/story.ts";
 import { changesOf } from "../src/tab.ts";
@@ -118,4 +118,121 @@ test("the judge lets no agent overwrite what it has not seen", () => {
   expect(by("move", 4), "above the head").toBe("changed");
   expect(by("move", 3, ""), "in no history").toBe("changed");
   expect(says(moved, ann, work("move"))).toBe("saved by Ann");
+});
+
+const undo = (run: number): Task => ({
+  ...{ changes: [], run: 0, countsIn: "" },
+  request: { kind: { case: "undoRun", value: { run } } },
+});
+
+const set = (name: string, value: string, run = 0, seenUpTo = 0): Task => ({
+  ...{ run, countsIn: "history" },
+  changes: [
+    {
+      seenUpTo,
+      kind: {
+        case: "setField",
+        value: { objectId: "card", field: { name, value: { kind: { case: "text", value } } } },
+      },
+    },
+  ],
+});
+
+const card: Task = {
+  ...{ run: 0, countsIn: "" },
+  changes: [
+    {
+      seenUpTo: 0,
+      kind: {
+        case: "create",
+        value: {
+          ...{ objectId: "card", type: "card" },
+          fields: [
+            { name: "week", value: { kind: { case: "text", value: "10" } } },
+            { name: "title", value: { kind: { case: "text", value: "A" } } },
+          ],
+        },
+      },
+    },
+  ],
+};
+
+test("the judge undoes a run as the example of SPEC.md says", () => {
+  const cat: Sender = { id: "Cat", agent: { personId: "Ben" } };
+
+  const before = after(
+    [ann, card],
+    [bot, start],
+    [cat, start],
+    [ann, set("week", "20")],
+    [bot, set("title", "B", 2, 3)],
+    [bot, set("week", "21", 2, 5)],
+    [bot, set("week", "22", 2, 5)],
+    [bot, set("color", "red", 2, 7)],
+  );
+
+  const undone = decide(before, { sender: { id: "Ben" }, task: undo(2) });
+
+  if (!undone.ok) {
+    expect.fail([...undone.reasons].join());
+  }
+
+  expect(undone.stored).toEqual([
+    "color of card goes from red back to nothing",
+    "title of card goes from B back to A by Ann",
+    "week of card goes from 22 back to 20 by Ann",
+  ]);
+  expect(sayCanvas(undone.canvas)).toBe("card card { title: A by Ann, week: 20 by Ann }");
+
+  for (const [name, seen, answer] of [
+    ["week", 8, "changed"],
+    ["color", 8, "changed"],
+    ["size", 8, "changed"],
+    ["color", 9, "saved by Cat in run 3 for Ben"],
+  ] as const) {
+    expect(says(undone.canvas, cat, set(name, "30", 3, seen)), `${name} at ${seen}`).toBe(answer);
+  }
+
+  expect(says(undone.canvas, bot, set("week", "1", 2, 9))).toBe("runEnded");
+  expect(decide(undone.canvas, { sender: ann, task: undo(2) })).toMatchObject({ undoneAt: 9 });
+});
+
+test("the judge leaves what somebody else changed or deleted after the run", () => {
+  const steps = [
+    [ann, card],
+    [bot, start],
+    [bot, set("week", "20", 2, 2)],
+    [bot, set("title", "B", 2, 2)],
+    [ann, set("week", "20")],
+  ] as const;
+
+  const storedAfter = (...more: ReadonlyArray<[sender: Sender, task: Task]>) => {
+    const decision = decide(
+      after(...steps.map(([by, task]): [Sender, Task] => [by, task]), ...more),
+      {
+        ...{ sender: ann, task: undo(2) },
+      },
+    );
+
+    return decision.ok ? decision.stored : [...decision.reasons];
+  };
+
+  expect(storedAfter()).toEqual([
+    "title of card goes from B back to A by Ann",
+    "week of card stays by Ann",
+  ]);
+
+  const remove: Task = {
+    ...{ run: 0, countsIn: "" },
+    changes: [{ seenUpTo: 0, kind: { case: "delete", value: { objectId: "card" } } }],
+  };
+
+  expect(storedAfter([ann, remove])).toEqual(["card stays deleted"]);
+});
+
+test("the judge refuses an undo that this version cannot do", () => {
+  const made = after([bot, start], [bot, { ...card, run: 1 }]);
+
+  expect(says(made, ann, undo(1))).toBe("fieldsOnly");
+  expect(says(made, ann, undo(7))).toBe("runMissing");
 });

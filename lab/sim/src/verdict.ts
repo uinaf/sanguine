@@ -38,6 +38,10 @@ const findings = {
     "every-edit-ends",
     "a page sends its open edits in their own order, and only a stop goes before them",
   ],
+  "an undo went first": [
+    "every-edit-ends",
+    "an undo is stored after what the person changed before it (E14)",
+  ],
   "sent too soon after a trap": [
     "every-edit-ends",
     "a client whose edit trapped sends nothing for a minute (R3)",
