@@ -137,14 +137,74 @@ test.each([
   expect(fromToken(toToken(story)).homes).toEqual(story.homes);
 });
 
+const twoDevices: Story = {
+  ...{ seed: 1, calm: true, tabs: 3, authors: [1, 2, 1], servers: 1, last: 1, lasts: 4000 },
+  steps: [
+    { do: "edit", at: 1000, tab: 1, act: "create", card: 1, id: 1 },
+    { do: "edit", at: 1500, tab: 2, act: "create", card: 2, id: 2 },
+    { do: "edit", at: 2000, tab: 3, act: "move", card: 1, id: 3 },
+  ],
+};
+
+test("an author has two devices, and each one shows the work of the other", async () => {
+  const writers = new Map<number, ReadonlyArray<string | undefined>>();
+  const counts = new Map<string, number>();
+
+  const { troubles } = await runStory(twoDevices, {
+    ...{ module, counts },
+    onLook: ({ tabs }) => {
+      for (const [number, tab] of tabs) {
+        writers.set(
+          number,
+          tab
+            .page()
+            ?.picture()
+            .objects.flatMap(({ fields }) => fields.map(({ writer }) => writer?.id)) ?? [],
+        );
+      }
+    },
+  });
+
+  expect(troubles).toEqual([]);
+  expect([...writers.values()]).toEqual([1, 2, 3].map(() => ["Ann", "Ann", "Bo", "Bo"]));
+  expect(counts.get("author stored from two devices")).toBeGreaterThan(0);
+  expect(tell(twoDevices)).toContain("Cem is another device of Ann");
+});
+
+test("a story in which each page has its own author is the story without devices", async () => {
+  const story = { ...newStory(7, 1), authors: undefined };
+  const authors = Array.from({ length: story.tabs }, (_, index) => index + 1);
+
+  expect((await runStory({ ...story, authors }, { module })).digest).toBe(
+    (await runStory(story, { module })).digest,
+  );
+});
+
+test("a smaller story keeps the two devices of an author, also without the first page", async () => {
+  const lost = broken("never ended", "edit 3 of Cem is still open", { tab: 3, about: "edit 3" });
+
+  const { story } = await shrink({ ...twoDevices, authors: [1, 2, 2] }, lost, async (next) => {
+    const last = next.steps.find((step) => step.do === "edit" && step.id === 3);
+    const isShared = new Set(next.authors).size < (next.authors?.length ?? 0);
+
+    return last !== undefined && "tab" in last && isShared ? [{ ...lost, tab: last.tab }] : [];
+  });
+
+  expect(story).toMatchObject({ tabs: 2, authors: [1, 1] });
+});
+
 test("a token holds the whole story", () => {
   const story = newStory(7, 2);
 
   expect(fromToken(toToken(story))).toEqual(story);
   expect(fromToken(toToken(twoCanvases))).toEqual(twoCanvases);
   expect(() => fromToken("sim1_nonsense")).toThrow("this token does not hold a story");
-  expect(() => fromToken(toToken({ ...twoCanvases, homes: [1, 2] }))).toThrow(
-    "this token does not hold a story",
-  );
+
+  for (const wrong of [{ homes: [1, 2] }, { authors: [1] }]) {
+    expect(() => fromToken(toToken({ ...twoCanvases, ...wrong }))).toThrow(
+      "this token does not hold a story",
+    );
+  }
+
   expect(() => fromToken("tpbt1_abc")).toThrow("a token starts with sim1_");
 });

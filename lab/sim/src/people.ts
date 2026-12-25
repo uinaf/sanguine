@@ -590,13 +590,13 @@ export function watchPeople(stage: Stage, books: Books): People {
     return [...next.keys(), next.length].map((count) => [...sure, ...next.slice(0, count)]);
   }
 
-  function expected(tab: number, position: number, layer: ReadonlyArray<Edit>) {
+  function expected(position: number, layer: ReadonlyArray<Edit>) {
     return layer
       .filter((edit) => (placeOf(edit) ?? Infinity) > position && !isUsed(edit, position))
       .toSorted(inOrder)
       .reduce(
-        (canvas, { changes }) => {
-          const decision = decide(canvas, nameOf(tab), changes);
+        (canvas, { author, changes }) => {
+          const decision = decide(canvas, author, changes);
 
           return decision.ok ? decision.canvas : canvas;
         },
@@ -625,7 +625,7 @@ export function watchPeople(stage: Stage, books: Books): People {
 
     const find = (from: number, to: number): number | undefined => {
       for (let position = from; position <= to; position += 1) {
-        const fits = layers.find((layer) => sayCanvas(expected(tab, position, layer)) === text);
+        const fits = layers.find((layer) => sayCanvas(expected(position, layer)) === text);
 
         if (fits !== undefined) {
           for (const edit of fits) {
@@ -653,7 +653,7 @@ export function watchPeople(stage: Stage, books: Books): People {
     const [differences = []] = layers
       .flatMap((layer) =>
         Array.from({ length: entries.length - least + 1 }, (_, index) =>
-          compare(seen, expected(tab, entries.length - index, layer)),
+          compare(seen, expected(entries.length - index, layer)),
         ),
       )
       .toSorted((one, other) => sizeOf(one) - sizeOf(other));
@@ -692,7 +692,7 @@ export function watchPeople(stage: Stage, books: Books): People {
       .slice(edit.askedAt)
       .some(
         ({ entry }) =>
-          entry.author.id !== nameOf(edit.tab) &&
+          entry.author.id !== edit.author &&
           entry.changes.some((change) => cards.has(objectIn(change))),
       );
 

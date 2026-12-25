@@ -28,7 +28,7 @@ Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
 ## The parts of the judge
 
-A story has one canvas or two, and all its pages share the servers. Each canvas has a judge of its own, and both use the same names for their cards, so that a mix shows.
+A story has one canvas or two, and all its pages share the servers. Each canvas has a judge of its own, and both use the same names for their cards, so that a mix shows. Two pages can belong to one author with two devices, also on two canvases. A message of the judge names the page, not the author.
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 

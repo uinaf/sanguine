@@ -184,12 +184,15 @@ const Story = pipe(
     calm: boolean(),
     tabs: place,
     homes: optional(array(place)),
+    authors: optional(array(place)),
     servers: place,
     last: place,
     lasts: whole,
     steps: array(Step),
   }),
-  check(({ tabs, homes }) => homes === undefined || homes.length === tabs),
+  check(({ tabs, homes, authors }) =>
+    [homes, authors].every((list) => list === undefined || list.length === tabs),
+  ),
 );
 
 export type Step = InferOutput<typeof Step>;
@@ -233,6 +236,9 @@ export const Message = object({ story: optional(Story), code: optional(number())
 const names = ["Ann", "Bo", "Cem", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy"];
 
 export const nameOf = (tab: number): string => names[tab - 1] ?? `tab ${tab}`;
+
+export const authorOf = ({ authors }: Pick<Story, "authors">, tab: number): string =>
+  nameOf(authors?.[tab - 1] ?? tab);
 
 const whenKilled: Record<(typeof moments)[number], string> = {
   now: "",
@@ -310,10 +316,18 @@ export function inWords(step: Step): string {
   }
 }
 
-export const tell = ({ tabs, homes = [], servers, last, lasts, calm, steps }: Story): string =>
-  [
+export const tell = (story: Story): string => {
+  const { tabs, homes = [], authors = [], servers, last, lasts, calm, steps } = story;
+
+  return [
     `${tabs} tab(s), ${servers} server(s)${calm ? ", every delay is the same" : ""}`,
     ...homes.map((home, index) => `  ${nameOf(index + 1)} is on "${nameOfCanvas(home)}"`),
+    ...authors.flatMap((author, index) =>
+      author === index + 1
+        ? []
+        : [`  ${nameOf(index + 1)} is another device of ${authorOf(story, index + 1)}`],
+    ),
     ...steps.map((step) => `  ${(step.at / 1000).toFixed(3)} s  ${inWords(step)}`),
     `  ${(lasts / 1000).toFixed(3)} s  the bad day is over${servers > 1 ? `, and everyone goes to server ${last}` : ""}`,
   ].join("\n");
+};
