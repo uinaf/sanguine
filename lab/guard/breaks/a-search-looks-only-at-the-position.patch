@@ -1,0 +1,18 @@
+Break: An edit is found by the position at which it was made, whatever its bytes are
+Promise: every-edit-ends
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > an edit is found by both its position and its random bytes
+Expected: assertion 1, 2, 1, 3
+Got: 1, 1, 3
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -128,7 +128,7 @@
+   );
+ 
+   const findEdit = database.prepare(
+-    "SELECT position, digest FROM edit WHERE canvas = ? AND made_at = ? AND random = ?",
++    "SELECT position, digest FROM edit WHERE canvas = ? AND made_at = ? AND ? IS NOT NULL ORDER BY position",
+   );
+ 
+   const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
