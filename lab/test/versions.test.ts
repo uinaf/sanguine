@@ -154,7 +154,9 @@ const swapKept = (bytes: Array<number>): Promise<Array<number>> =>
         const record: { edits: Array<{ edit: Uint8Array }> } | undefined = cursor.result?.value;
         const [first] = record?.edits ?? [];
 
-        if (first !== undefined) {
+        if (first === undefined) {
+          cursor.result?.continue();
+        } else {
           before = [...first.edit];
           first.edit = new Uint8Array(bytes);
           cursor.result?.update(record);

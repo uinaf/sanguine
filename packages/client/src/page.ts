@@ -249,19 +249,27 @@ export async function openPage(
     isTooLarge = untouched.length > 0;
   }
 
+  async function lookForMore(person: string | undefined): Promise<boolean> {
+    const areWaiting = await closedTabs.areWaiting(person);
+    const now = personNow();
+
+    isUnreadable = now !== undefined && closedTabs.areUnreadable?.(now) === true;
+
+    return areWaiting || untouched.length > 0;
+  }
+
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
     const before = [hasMore, isTooLarge, isUnreadable].join();
 
     try {
-      hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
+      hasMore = await lookForMore(person);
 
       if (hasMore && isSecond && person !== undefined) {
         await takeAll(person);
-        hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
+        hasMore = await lookForMore(person);
       }
 
-      isUnreadable = person !== undefined && closedTabs.areUnreadable?.(person) === true;
       await finishAll();
     } catch (error) {
       report(new Error("the work of a closed tab is not on the list", { cause: error }));
