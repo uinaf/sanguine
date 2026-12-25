@@ -1,17 +1,15 @@
 The client fails before it sends an edit. No fault explains that.
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index e050a15..fc54efb 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -636,6 +636,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -1027,6 +1027,10 @@
      }
  
      try {
-+      if (edits.some(isMeant)) {
++      if (nextToSend(edits, now.onWay).length > 0) {
 +        throw new Error("send queue crashed");
 +      }
 +
-       await sendEdits(now, edits.filter(isMeant));
+       await sendNext(now);
      } catch (error) {
        report(new Broken("an edit was not sent", { cause: error }));
