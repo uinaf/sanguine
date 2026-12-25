@@ -88,7 +88,7 @@ async function afterTrap(): Promise<{ here: World; ann: Person; bob: Person }> {
   return { here, ann, bob };
 }
 
-test("a page waits a minute after its trap, and then its next edit is saved without a new connection", async () => {
+test("a page waits a minute after its trap, and then its next edit is saved after one new connection", async () => {
   const { here, ann, bob } = await afterTrap();
   const dials = ann.dials();
 
@@ -102,7 +102,8 @@ test("a page waits a minute after its trap, and then its next edit is saved with
   await passes(here, 1000);
   expect(await savedBy(here, "ann"), "after the minute").toEqual([1, 3]);
   expect(endsOf(ann.client), "each edit has its end").toEqual(["2 refused", "1 saved", "3 saved"]);
-  expect(ann.dials(), "connections").toBe(dials);
+  await passes(here, 60_000);
+  expect(ann.dials() - dials, "new connections").toBe(1);
   expect(here.problems, "the times that the room stopped").toHaveLength(1);
 });
 

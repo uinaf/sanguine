@@ -7,7 +7,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, hex, isEqual, keyOf } from "./books.ts";
-import { type Canvas, decide, type Reason } from "./canvas.ts";
+import { type Canvas, decide, empty, type Reason } from "./canvas.ts";
 import type { Mail } from "./network.ts";
 import type { People } from "./people.ts";
 import type { Stage } from "./stage.ts";

@@ -16,7 +16,6 @@ import {
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
-import { maxDropped } from "./budget.ts";
 import { type Clock, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
@@ -70,7 +69,7 @@ type Connection = {
   peer: Peer;
   state: "hello" | "joining" | "live" | "offline";
   client: string;
-  readonly dropped: Set<number>;
+  hasDropped: boolean;
 };
 
 type Submission = Waiting & { from: Connection };
@@ -78,16 +77,6 @@ type Submission = Waiting & { from: Connection };
 type Decision = { released: Released | undefined; isOwner: boolean };
 
 const nothing: Decision = { released: undefined, isOwner: false };
-
-function comesTooEarly({ dropped }: Connection, number: number, oldestOpenEdit: number): boolean {
-  for (const older of dropped) {
-    if (older < oldestOpenEdit) {
-      dropped.delete(older);
-    }
-  }
-
-  return [...dropped].some((older) => older < number);
-}
 
 class Broken extends Error {
   override readonly name = "Broken";
@@ -429,16 +418,13 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       } else if (outcome !== undefined) {
         refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
         void answerAll();
-      } else if (traps.blocked.has(clientId) || comesTooEarly(connection, number, oldestOpenEdit)) {
-        connection.dropped.add(number);
-
-        if (connection.dropped.size > maxDropped) {
-          drop(connection);
-        }
+      } else if (traps.blocked.has(clientId)) {
+        connection.hasDropped = true;
+      } else if (connection.hasDropped) {
+        drop(connection);
       } else {
         const isAlone = traps.alone.has(nameOf(kind.value));
 
-        connection.dropped.delete(number);
         waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
         void answerAll();
       }
@@ -452,7 +438,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     ended,
     stepDown,
     join: (peer) => {
-      const connection: Connection = { peer, state: "hello", client: "", dropped: new Set() };
+      const connection: Connection = { peer, state: "hello", client: "", hasDropped: false };
 
       if (state === "stepped down") {
         drop(connection);

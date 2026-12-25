@@ -815,9 +815,9 @@ test("a refusal is right when nobody heard that the edit before it was refused t
   now.sends(1);
   now.asks(2, "move", 2);
   now.sends(2);
-  fails(now, "server", batchOf(1, "failed", entryOf(1, "create", {}, 2)));
+  now.judge.sends("server", batchOf(1, "failed", entryOf(1, "create", {}, 2))).hears(tooLarge);
 
-  const outcome = refusedFor(RefusalReason.unavailable);
+  const outcome = refusedFor(RefusalReason.tooLarge);
 
   now.hears({ case: "answer", value: { clientId: "id", editNumber: 1, outcome } }, true);
   now.answers(2, refusedFor(RefusalReason.objectMissing));
