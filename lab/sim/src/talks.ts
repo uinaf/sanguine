@@ -28,7 +28,6 @@ type Speaker = {
   history: string;
   position: number;
   sent: ReadonlyArray<number>;
-  /** When each trap was heard, while the device still had its edit as open. */
   readonly trapped: Map<number, number>;
   isLost: boolean;
   complaint: string | undefined;
