@@ -43,6 +43,8 @@ const large = (name: string, objectId = "large", author = "bot") =>
 
 const larger = (index: number): ReadonlyArray<number> => (index === 0 ? [1] : [1, 2]);
 
+const stop = (number: number) => asks(`A${number}/x`, "ann", endRun(1, "stopped"));
+
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 
 const partsIn = ({ heard }: Tab): Array<string> => heard.filter((line) => line.includes(" of 2"));
@@ -171,6 +173,38 @@ test("a stop ends the run at once, while 64 edits have no confirmation and more 
   expect(
     ann.savedAt.filter((line) => !line.startsWith("A102")).map((line) => line.split(" ")[0]),
   ).toEqual(Array.from({ length: 101 }, (_, index) => `A${index + 1}`));
+});
+
+test("a stop that found no place goes before the edits that wait", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  ann.isDeaf(true);
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+
+  for (let number = 2; number <= 80; number += 1) {
+    ann.edit(move(number));
+  }
+
+  await hears(ann, `A${openEdits} saved`);
+
+  for (const number of [81, 82, 83, 84, 85]) {
+    ann.edit(stop(number));
+  }
+
+  await settle();
+
+  const refusals = () => ann.heard.filter((line) => line.includes("refused"));
+
+  expect(refusals(), "four have a place").toHaveLength(4);
+  readsOn(ann);
+  await hears(ann, "A80 saved");
+
+  const [fifth] = refusals().slice(-1);
+  const first = ann.heard.indexOf(`A${openEdits + 1} saved`);
+
+  expect(refusals()).toHaveLength(5);
+  expect(ann.heard.indexOf(fifth ?? ""), "before the edits").toBeLessThan(first);
 });
 
 test("large edits that wait for the page, or for their turn and then for their author, take their place once", async () => {

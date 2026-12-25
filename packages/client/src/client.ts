@@ -604,7 +604,7 @@ export async function openClient(
       return [];
     }
 
-    const next = nextToSend(edits, now.onWay);
+    const next = nextToSend(edits, now.onWay, sender?.agent !== undefined);
 
     if (next.length > 0) {
       const marked = new Set(next);

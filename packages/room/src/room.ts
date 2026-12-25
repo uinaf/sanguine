@@ -1006,8 +1006,15 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function takeHeld(connection: Connection): void {
-    while (connection.reader?.takesEdit() === true) {
-      const next = connection.held.shift();
+    const nextStop = (): number =>
+      connection.reader?.takesStop() === true
+        ? connection.held.findIndex(({ proposal }) => stops(connection.peer, proposal.edit))
+        : -1;
+
+    for (;;) {
+      const at = nextStop();
+      const isFree = at >= 0 || connection.reader?.takesEdit() === true;
+      const [next] = isFree ? connection.held.splice(Math.max(at, 0), 1) : [];
 
       if (next === undefined) {
         return;

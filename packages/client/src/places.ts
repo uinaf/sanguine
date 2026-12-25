@@ -12,17 +12,21 @@ const isStop = ({ request }: Edit): boolean =>
 /**
  * What goes out now, so that no more than `places` are on their way (W4). `onWay` has the numbers that
  * went out on this connection. One that is done has left `edits` or is saved, so it takes no place.
+ * An agent never sends its own end ahead: the server would refuse the changes that wait.
  */
 export function nextToSend<E extends Sendable>(
   edits: ReadonlyArray<E>,
   onWay: ReadonlySet<number>,
+  isAgent: boolean,
 ): Array<E> {
   const free = { ...places };
   const waiting: Array<E> = [];
   const next: Array<E> = [];
 
+  const passes = (edit: Edit): boolean => !isAgent && isStop(edit);
+
   const poolOf = ({ edit }: E): keyof typeof places =>
-    isStop(edit) || isUndo(edit) ? "requests" : "edits";
+    passes(edit) || isUndo(edit) ? "requests" : "edits";
 
   for (const each of edits) {
     if (each.state === "saved") {
@@ -49,8 +53,8 @@ export function nextToSend<E extends Sendable>(
     return true;
   };
 
-  waiting.filter(({ edit }) => isStop(edit)).every(take);
-  waiting.filter(({ edit }) => !isStop(edit)).every(take);
+  waiting.filter(({ edit }) => passes(edit)).every(take);
+  waiting.filter(({ edit }) => !passes(edit)).every(take);
 
   return next;
 }

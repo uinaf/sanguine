@@ -5,12 +5,12 @@ Test: packages/client/test/places.test.ts > a stop goes out at once while 200 ed
 
 --- a/packages/client/src/places.ts
 +++ b/packages/client/src/places.ts
-@@ -49,8 +49,7 @@
+@@ -53,8 +53,7 @@
      return true;
    };
  
--  waiting.filter(({ edit }) => isStop(edit)).every(take);
--  waiting.filter(({ edit }) => !isStop(edit)).every(take);
+-  waiting.filter(({ edit }) => passes(edit)).every(take);
+-  waiting.filter(({ edit }) => !passes(edit)).every(take);
 +  waiting.every(take);
  
    return next;

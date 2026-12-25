@@ -6,7 +6,7 @@ The client fails before it sends an edit. No fault explains that.
      }
  
      try {
-+      if (nextToSend(edits, now.onWay).length > 0) {
++      if (nextToSend(edits, now.onWay, false).length > 0) {
 +        throw new Error("send queue crashed");
 +      }
 +

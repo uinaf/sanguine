@@ -141,18 +141,29 @@ test("the end of an agent that is done stays behind its changes", async () => {
   expect(sentOn(tab.server)).toEqual(upTo(65));
 });
 
+test("an agent that is stopped sends its end behind its changes", () => {
+  const stop = openEdit(66, { case: "endRun", value: { run: 2, reason: 2 } });
+  const edits = [...upTo(65).map((number) => openEdit(number)), stop];
+
+  const numbersOf = (isAgent: boolean) =>
+    nextToSend(edits, new Set(), isAgent).map(({ edit: { number } }) => number);
+
+  expect(numbersOf(true)).toEqual(upTo(64));
+  expect(numbersOf(false), "a person passes").toEqual([66, ...upTo(64)]);
+});
+
 test("a fifth stop waits for a place, and the changes go on", () => {
   const stops = upTo(6).map((number) =>
     openEdit(number, { case: "endRun", value: { run: number, reason: 2 } }),
   );
 
-  const next = nextToSend([...stops, openEdit(7)], new Set([1]));
+  const next = nextToSend([...stops, openEdit(7)], new Set([1]), false);
   const numbers = next.map(({ edit: { number } }) => number);
 
   expect(numbers).toEqual([...upTo(places.requests, 2), 7]);
 
   const sent = stops.map((each): OpenEdit => ({ ...each, state: "sent" }));
-  const done = nextToSend(sent.slice(1), new Set([1, 2, 3, 4]));
+  const done = nextToSend(sent.slice(1), new Set([1, 2, 3, 4]), false);
 
   expect(
     done.map(({ edit: { number } }) => number),
