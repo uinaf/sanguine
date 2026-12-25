@@ -335,6 +335,11 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "only-our-own-page-comes-in",
+    promise: "The local server has no login, so it answers only this computer and its own page",
+    planned: [],
+  },
+  {
     id: "effect-is-optional",
     promise: "Nobody gets Effect without asking for it",
     isPlanned: true,

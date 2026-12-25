@@ -1,0 +1,18 @@
+Break: A program that names no page opens the canvas and edits it
+Promise: only-our-own-page-comes-in
+Rule: #52
+Test: packages/server/test/server.test.ts > the socket takes only a page of this server
+Expected: assertion 1, x
+Got: z
+
+--- a/packages/server/src/access.ts
++++ b/packages/server/src/access.ts
+@@ -24,7 +24,6 @@
+     isForUs,
+     isFromOurPage: (request) =>
+       isForUs(request) &&
+-      request.headers.origin !== undefined &&
+-      origins.includes(request.headers.origin),
++      (request.headers.origin === undefined || origins.includes(request.headers.origin)),
+   };
+ }

@@ -706,4 +706,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no input",
     "no page of a story uses the definitions of an app",
   ],
+  ...all(
+    [
+      ...["another-site-uses-our-address", "another-page-opens-the-socket"],
+      ...["a-socket-without-a-page-comes-in"],
+    ],
+    ["not seen", "no input", "a story has no local server"],
+  ),
 };

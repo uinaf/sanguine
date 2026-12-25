@@ -1,0 +1,18 @@
+Break: A site that lets its own name point to this computer reads what is on the canvas
+Promise: only-our-own-page-comes-in
+Rule: #52
+Test: packages/server/test/server.test.ts > a site that points its own name to this computer gets nothing
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/server/src/access.ts
++++ b/packages/server/src/access.ts
+@@ -18,7 +18,7 @@
+   const [hosts, origins] = [ours.map(({ host }) => host), ours.map(({ origin }) => origin)];
+ 
+   const isForUs = ({ headers: { host } }: Asked): boolean =>
+-    host !== undefined && hosts.includes(host.toLowerCase());
++    host !== undefined;
+ 
+   return {
+     isForUs,

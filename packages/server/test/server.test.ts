@@ -67,6 +67,7 @@ test("an edit that is saved survives a kill, and the page goes on with the next 
 
   const tab = await openTab(port);
 
+  await sees(() => tab.picture().connection, "live");
   await addTask(tab, "one");
   await sees(() => tab.picture().list.length === 1 && isSaved(tab), true);
   first.kill("SIGKILL");
@@ -138,6 +139,7 @@ test("a second server on the same file is refused, and the first one goes on", a
 
   const tab = await openTab(port);
 
+  await sees(() => tab.picture().connection, "live");
   await addTask(tab, "one");
   await sees(() => tab.picture().list.length === 1 && isSaved(tab), true);
 });
@@ -161,6 +163,24 @@ test.for([
   gate.close();
   await once(gate, "close");
   await open({ port, file });
+});
+
+test("a file belongs to one server, and to the next one after that", async () => {
+  const { file, server } = await open();
+
+  const attempt = async (): Promise<string> => {
+    try {
+      await open({ file });
+
+      return "opens";
+    } catch (error) {
+      return String(error);
+    }
+  };
+
+  expect(await attempt()).toContain("Another program has");
+  await server[Symbol.asyncDispose]();
+  expect(await attempt()).toBe("opens");
 });
 
 test("answers on both addresses that localhost can mean", async () => {
@@ -208,9 +228,9 @@ test("a site that points its own name to this computer gets nothing", async () =
   for (const host of [`evil.example:${port}`, "localhost", `localhost:${port + 1}`]) {
     const refused = { status: 403, text: "This server answers only to localhost.\n" };
 
-    expect(await ask({ port, host }), host).toEqual(refused);
-    expect(await ask({ port, host, path: "/sanguine/canvas/plan" }), host).toEqual(refused);
-    expect(await comeIn({ port, host, origin: `http://localhost:${port}` }), host).toBe(
+    expect(await ask({ port, host })).toEqual(refused);
+    expect(await ask({ port, host, path: "/sanguine/canvas/plan" })).toEqual(refused);
+    expect(await comeIn({ port, host, origin: `http://localhost:${port}` })).toBe(
       "refused with 403",
     );
   }
