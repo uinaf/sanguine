@@ -264,7 +264,6 @@ const cases = [
   "seen: its own place is newer",
   "not seen: a field that an undo took away",
   "not seen: a number above the head",
-  "not seen: a number from after the restore point",
   "not seen: a write in the same group",
   "a person who has seen nothing",
 
@@ -1563,7 +1562,7 @@ export class Coverage implements Watcher {
   #sawSeen(
     { head, document }: Copy,
     author: Author,
-    { seenCountsTo, edit }: Proposal,
+    { edit }: Proposal,
     outcome: Answer["outcome"],
   ): void {
     const isSaved = outcome.case === "saved";
@@ -1611,8 +1610,6 @@ export class Coverage implements Watcher {
       this.#saw("not seen: a delete", kind.case === "delete" && !isAbove);
       const isGone = kind.case === "setField" && !field && object.goneAt > seenUpTo;
       this.#saw("not seen: a field that an undo took away", isGone);
-      const isOld = by !== null && by.at <= seenUpTo && !isAbove && seenUpTo > seenCountsTo;
-      this.#saw("not seen: a number from after the restore point", isOld);
     }
 
     const numbers = new Set(edit.changes.map(({ seenUpTo }) => seenUpTo));

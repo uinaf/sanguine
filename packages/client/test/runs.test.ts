@@ -20,6 +20,7 @@ import {
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
 import type { Kept, Work } from "../src/client.ts";
+import { readEnd } from "../src/ends.ts";
 import {
   answer,
   entries,
@@ -103,7 +104,14 @@ const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
 });
 
 const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), changes: [], run: 0, seenIn: "" },
+  ...{
+    clientId,
+    number,
+    digest: new Uint8Array(32).fill(number),
+    changes: [],
+    run: 0,
+    countsIn: "",
+  },
   request: {
     kind:
       work === "undo"
@@ -113,7 +121,7 @@ const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edi
 });
 
 const moveOf = (clientId: string, number: number): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, seenIn: "" },
+  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, countsIn: "" },
   changes: [set("one", "x", number)],
 });
 
@@ -358,6 +366,9 @@ test("an undo waits for a tab that closed since the last look", async () => {
   store.records.set("one", recordOf("A", { edits: [{ edit: moveOf("A", 1), state: "sent" }] }));
   await expect(page.client.add(undo)).rejects.toThrow("saved first");
   expect(page.client.picture().mayUndo).toBe("saving first");
+  expect(page.client.picture().list.map((item) => readEnd(item)?.message)).toEqual([
+    "This undo did not start.",
+  ]);
   expect(wordsOf(server)).toEqual(["hello"]);
 });
 

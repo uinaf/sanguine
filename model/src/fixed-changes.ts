@@ -13,8 +13,14 @@ const edit = (
 ): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit: oldest,
-  seenCountsTo: 0,
-  edit: { clientId, number, digest: new Uint8Array(32).fill(digest), changes, run: 0, seenIn: "" },
+  edit: {
+    clientId,
+    number,
+    digest: new Uint8Array(32).fill(digest),
+    changes,
+    run: 0,
+    countsIn: "",
+  },
 });
 
 const set = (objectId: string, value = 1): Change => ({

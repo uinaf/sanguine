@@ -8,7 +8,7 @@ import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { patience } from "./budget.ts";
 import { startProcess } from "./second-process.ts";
 import type { SnapshotAdapter, SnapshotJournal } from "./snapshot-suite.ts";
-import type { Adapter, Store, Writer } from "./suite.ts";
+import type { Adapter, Store, Writer } from "../../testing/src/suite.ts";
 
 /** What a file needs so that the journal takes it, and so that a second process waits for its turn. */
 export const settings = `

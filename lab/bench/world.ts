@@ -171,6 +171,21 @@ export async function openWorld(): Promise<Watched> {
   let early: Difference | undefined;
   let misplaced: Difference | undefined;
 
+  async function settle(): Promise<void> {
+    for (let before = 0, now = -1; before !== now;) {
+      before = now;
+      await tabs.settle();
+
+      if (server.isRunning()) {
+        await server.look();
+      }
+
+      const { messagesToServer, messagesToTabs } = tabs.traffic();
+
+      now = messagesToServer + messagesToTabs;
+    }
+  }
+
   async function send({ tab, changes, refused }: NewEdit): Promise<string> {
     if (refused === undefined) {
       for (const change of changes) {
@@ -221,7 +236,7 @@ export async function openWorld(): Promise<Watched> {
 
   async function change(edit: NewEdit): Promise<void> {
     await ends(edit, await send(edit));
-    await tabs.settle();
+    await settle();
   }
 
   async function write(old: ReadonlyArray<OldEdit>): Promise<void> {
@@ -235,7 +250,7 @@ export async function openWorld(): Promise<Watched> {
         clientId: "before",
         number,
         run: 0,
-        seenIn: "",
+        countsIn: "",
         digest: new Uint8Array(32),
         changes,
       };
@@ -289,7 +304,7 @@ export async function openWorld(): Promise<Watched> {
     openTab: async () => {
       const tab = await tabs.open();
 
-      await tabs.settle();
+      await settle();
 
       return tab;
     },
@@ -311,7 +326,7 @@ export async function openWorld(): Promise<Watched> {
         await ends(edit, names[index] ?? "");
       }
 
-      await tabs.settle();
+      await settle();
     },
     comeBack: async () => {
       const back = tabs.all.filter(({ client }) => client.picture().connection !== "offline");
@@ -325,7 +340,7 @@ export async function openWorld(): Promise<Watched> {
 
       areAway = false;
       await tabs.comeBack();
-      await tabs.settle();
+      await settle();
     },
     pass: async (ms) => {
       for (let left = ms; left > 0; left -= secondMs) {
@@ -333,7 +348,7 @@ export async function openWorld(): Promise<Watched> {
         await server.pass(Math.min(left, secondMs));
       }
 
-      await tabs.settle();
+      await settle();
     },
   };
 
@@ -345,7 +360,7 @@ export async function openWorld(): Promise<Watched> {
     await runOut(limitMs, [
       {
         next: async () => {
-          await tabs.settle();
+          await settle();
 
           return areAway ? undefined : tabs.clock.next();
         },

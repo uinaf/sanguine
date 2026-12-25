@@ -218,6 +218,8 @@ pub enum ReconnectReason {
     PageTooOld
     /// The server speaks an older protocol than the page.
     ServerTooOld
+    /// The room has as many connections as it can take.
+    Full
     /// A number that a newer peer sent.
     Other(u32)
 }
@@ -229,6 +231,7 @@ pub fn ReconnectReason.to_number(value: ReconnectReason) -> u32 {
         .TooSlow => 2,
         .PageTooOld => 3,
         .ServerTooOld => 4,
+        .Full => 5,
         .Other(number) => number,
     }
 }
@@ -240,6 +243,7 @@ pub fn ReconnectReason.from_number(number: u32) -> ReconnectReason {
         2 => .TooSlow,
         3 => .PageTooOld,
         4 => .ServerTooOld,
+        5 => .Full,
         other => .Other(other),
     }
 }
@@ -512,9 +516,10 @@ pub struct Edit {
     pub run: u64
     /// Absent in an edit with changes.
     pub request: Option<RunRequest>
-    /// The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with
-    /// changes always names it. The server takes an empty one for an unknown history.
-    pub seen_in: str
+    /// The history of every position in the edit: each seen_up_to, the run in which it acts, and the run
+    /// that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one
+    /// for an unknown history.
+    pub counts_in: str
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -529,7 +534,7 @@ pub struct EditContent {
     /// Absent in an edit with changes.
     pub request: Option<RunRequest>
     /// As in Edit. It is not the history in which the edit was made.
-    pub seen_in: str
+    pub counts_in: str
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -920,6 +925,16 @@ pub struct DragPreview {
     pub unknown: Vec<u8> = []
 }
 
+/// Eight random bytes that the server puts into the stream of one connection. The page sends them back
+/// when it has read everything before them. So nobody can confirm what did not come. Each connection
+/// gets bytes of its own.
+@derive(Eq, Show)
+pub struct Mark {
+    pub bytes: Vec<u8>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
 /// An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when
 /// nothing follows the packet, so the client sends this after it. The server answers with Pong as soon
 /// as it reads this, and does not wait for an edit that is still being stored.
@@ -950,6 +965,7 @@ pub enum ClientMessageKind {
     Edit(Edit)
     Drag(DragPreview)
     Ping(Ping)
+    Mark(Mark)
     Hold(Hold)
     Unknown
 }
@@ -983,6 +999,27 @@ pub struct PeerDrag {
     pub unknown: Vec<u8> = []
 }
 
+/// Every drag that this page shows is over. The ones that go on come again with their next place.
+@derive(Eq, Show)
+pub struct DragsOver {
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// A piece of one entry that is too large for one message. The pieces come in order, and no other entry
+/// comes between them. After a new connection the entry begins again.
+@derive(Eq, Show)
+pub struct EntryPart {
+    pub position: u64
+    /// Where this piece begins in the entry.
+    pub offset: u32
+    /// The size of the whole entry.
+    pub size: u32
+    pub bytes: Vec<u8>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
 @derive(Eq, Show)
 pub struct Reconnect {
     pub reason: ReconnectReason
@@ -1002,6 +1039,16 @@ pub struct HoldGranted {
 /// The answer to Ping. It says nothing about any edit.
 @derive(Eq, Show)
 pub struct Pong {
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// The server has the edits of this client up to this number, and they wait, because their author saves
+/// more than the canvas can send to everybody. It says so again while they wait. So the client neither
+/// hangs up nor sends them again.
+@derive(Eq, Show)
+pub struct Later {
+    pub edit_number: u64
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -1031,6 +1078,10 @@ pub enum ServerMessageKind {
     Drag(PeerDrag)
     Compressed(Compressed)
     Pong(Pong)
+    Later(Later)
+    Part(EntryPart)
+    DragsOver(DragsOver)
+    Mark(Mark)
     HoldGranted(HoldGranted)
     Unknown
 }
@@ -2118,7 +2169,7 @@ priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails
     let changes_: Vec<Change> = []
     let run_: u64 = 0
     let request_: Option<RunRequest> = .None
-    let seen_in_: str = ""
+    let counts_in_: str = ""
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -2161,7 +2212,7 @@ priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails
             58 => {
                 seen = schema.wire.once(seen, 128, 128, start)?
                 let value = r.text(data, end, 0, 64)?
-                seen_in_ = move value
+                counts_in_ = move value
             }
             _ => {
                 newer = newer + r.skip(data, key, 254, start, end)?
@@ -2170,14 +2221,14 @@ priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails
     }
     schema.wire.all_seen(seen, 14, end)?
     r.release(kept)
-    Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: r.unknown(data, from, end, 254, newer) }
+    Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: r.unknown(data, from, end, 254, newer) }
 }
 
 priv fn write_edit(m: Edit, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     let kept = w.hold(4076, "Edit")
     w.unknown(m.unknown, 254, "Edit.unknown")?
-    if m.seen_in.len() > 0 {
-        w.text(58, m.seen_in, 0, 64, "Edit.seen_in")?
+    if m.counts_in.len() > 0 {
+        w.text(58, m.counts_in, 0, 64, "Edit.counts_in")?
     }
     if m.request is .Some(value) {
         let before = w.used()
@@ -2205,7 +2256,7 @@ priv fn read_edit_content(data: [u8], mut r: schema.wire.Reader, end: u64) -> Ed
     let changes_: Vec<Change> = []
     let run_: u64 = 0
     let request_: Option<RunRequest> = .None
-    let seen_in_: str = ""
+    let counts_in_: str = ""
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -2233,7 +2284,7 @@ priv fn read_edit_content(data: [u8], mut r: schema.wire.Reader, end: u64) -> Ed
             58 => {
                 seen = schema.wire.once(seen, 128, 128, start)?
                 let value = r.text(data, end, 0, 64)?
-                seen_in_ = move value
+                counts_in_ = move value
             }
             _ => {
                 newer = newer + r.skip(data, key, 226, start, end)?
@@ -2241,14 +2292,14 @@ priv fn read_edit_content(data: [u8], mut r: schema.wire.Reader, end: u64) -> Ed
         }
     }
     r.release(kept)
-    EditContent { changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: r.unknown(data, from, end, 226, newer) }
+    EditContent { changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: r.unknown(data, from, end, 226, newer) }
 }
 
 priv fn write_edit_content(m: EditContent, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     let kept = w.hold(4076, "EditContent")
     w.unknown(m.unknown, 226, "EditContent.unknown")?
-    if m.seen_in.len() > 0 {
-        w.text(58, m.seen_in, 0, 64, "EditContent.seen_in")?
+    if m.counts_in.len() > 0 {
+        w.text(58, m.counts_in, 0, 64, "EditContent.counts_in")?
     }
     if m.request is .Some(value) {
         let before = w.used()
@@ -4047,6 +4098,34 @@ priv fn write_drag_preview(m: DragPreview, mut w: schema.wire.Writer) fails { sc
     w.text(10, m.object_id, 1, 64, "DragPreview.object_id")?
 }
 
+priv fn read_mark(data: [u8], mut r: schema.wire.Reader, end: u64) -> Mark fails { schema.wire.ReadRefused } {
+    let bytes_: Vec<u8> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.bytes(data, end, 8, 8)?
+                bytes_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Mark { bytes: move bytes_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_mark(m: Mark, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Mark.unknown")?
+    w.bytes(10, m.bytes, 8, 8, "Mark.bytes")?
+}
+
 priv fn read_ping(data: [u8], mut r: schema.wire.Reader, end: u64) -> Ping fails { schema.wire.ReadRefused } {
     let from = r.at
     let newer: u64 = 0
@@ -4130,46 +4209,52 @@ priv fn read_client_message(data: [u8], mut r: schema.wire.Reader, end: u64) -> 
                 oldest_open_edit_ = move value
             }
             18 => {
-                seen = schema.wire.once(seen, 124, 4, start)?
+                seen = schema.wire.once(seen, 252, 4, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_hello(data, mut r, stop)?
                 kind_ = .Hello(move value)
             }
             26 => {
-                seen = schema.wire.once(seen, 124, 8, start)?
+                seen = schema.wire.once(seen, 252, 8, start)?
                 let stop = r.message(data, end, 1048576)?
                 let value = read_edit(data, mut r, stop)?
                 kind_ = .Edit(move value)
             }
             34 => {
-                seen = schema.wire.once(seen, 124, 16, start)?
+                seen = schema.wire.once(seen, 252, 16, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_drag_preview(data, mut r, stop)?
                 kind_ = .Drag(move value)
             }
             42 => {
-                seen = schema.wire.once(seen, 124, 32, start)?
+                seen = schema.wire.once(seen, 252, 32, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_ping(data, mut r, stop)?
                 kind_ = .Ping(move value)
             }
             50 => {
-                seen = schema.wire.once(seen, 124, 64, start)?
+                seen = schema.wire.once(seen, 252, 64, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_mark(data, mut r, stop)?
+                kind_ = .Mark(move value)
+            }
+            58 => {
+                seen = schema.wire.once(seen, 252, 128, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_hold(data, mut r, stop)?
                 kind_ = .Hold(move value)
             }
             _ => {
-                newer = newer + r.skip(data, key, 126, start, end)?
+                newer = newer + r.skip(data, key, 254, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: r.unknown(data, from, end, 126, newer) }
+    ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: r.unknown(data, from, end, 254, newer) }
 }
 
 priv fn write_client_message(m: ClientMessage, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 126, "ClientMessage.unknown")?
+    w.unknown(m.unknown, 254, "ClientMessage.unknown")?
     match m.kind {
         .Hello(value) => {
             let before = w.used()
@@ -4193,10 +4278,15 @@ priv fn write_client_message(m: ClientMessage, mut w: schema.wire.Writer) fails 
             write_ping(value, mut w)?
             w.message(42, before)?
         }
+        .Mark(value) => {
+            let before = w.used()
+            write_mark(value, mut w)?
+            w.message(50, before)?
+        }
         .Hold(value) => {
             let before = w.used()
             write_hold(value, mut w)?
-            w.message(50, before)?
+            w.message(58, before)?
         }
         .Unknown => ()
     }
@@ -4308,6 +4398,76 @@ priv fn write_peer_drag(m: PeerDrag, mut w: schema.wire.Writer) fails { schema.w
     w.message(10, before_sender)?
 }
 
+priv fn read_drags_over(data: [u8], mut r: schema.wire.Reader, end: u64) -> DragsOver fails { schema.wire.ReadRefused } {
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            _ => {
+                newer = newer + r.skip(data, key, 0, start, end)?
+            }
+        }
+    }
+    DragsOver { unknown: r.unknown(data, from, end, 0, newer) }
+}
+
+priv fn write_drags_over(m: DragsOver, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 0, "DragsOver.unknown")?
+}
+
+priv fn read_entry_part(data: [u8], mut r: schema.wire.Reader, end: u64) -> EntryPart fails { schema.wire.ReadRefused } {
+    let position_: u64 = 0
+    let offset_: u32 = 0
+    let size_: u32 = 0
+    let bytes_: Vec<u8> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                position_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 0, 4294967295)?.to_u32()
+                offset_ = move value
+            }
+            24 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let value = r.unsigned(data, end, 1, 4294967295)?.to_u32()
+                size_ = move value
+            }
+            34 => {
+                seen = schema.wire.once(seen, 16, 16, start)?
+                let value = r.bytes(data, end, 1, 8192)?
+                bytes_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 30, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 26, end)?
+    EntryPart { position: move position_, offset: move offset_, size: move size_, bytes: move bytes_, unknown: r.unknown(data, from, end, 30, newer) }
+}
+
+priv fn write_entry_part(m: EntryPart, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 30, "EntryPart.unknown")?
+    w.bytes(34, m.bytes, 1, 8192, "EntryPart.bytes")?
+    w.unsigned(24, m.size.to_u64(), 1, 4294967295, "EntryPart.size")?
+    if m.offset != 0 {
+        w.unsigned(16, m.offset.to_u64(), 0, 4294967295, "EntryPart.offset")?
+    }
+    w.unsigned(8, m.position, 1, 9007199254740991, "EntryPart.position")?
+}
+
 priv fn read_reconnect(data: [u8], mut r: schema.wire.Reader, end: u64) -> Reconnect fails { schema.wire.ReadRefused } {
     let reason_: ReconnectReason = ReconnectReason.from_number(0)
     let seen: u32 = 0
@@ -4392,6 +4552,34 @@ priv fn write_pong(m: Pong, mut w: schema.wire.Writer) fails { schema.wire.Write
     w.unknown(m.unknown, 0, "Pong.unknown")?
 }
 
+priv fn read_later(data: [u8], mut r: schema.wire.Reader, end: u64) -> Later fails { schema.wire.ReadRefused } {
+    let edit_number_: u64 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                edit_number_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Later { edit_number: move edit_number_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_later(m: Later, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Later.unknown")?
+    w.unsigned(8, m.edit_number, 1, 9007199254740991, "Later.edit_number")?
+}
+
 priv fn read_compressed(data: [u8], mut r: schema.wire.Reader, end: u64) -> Compressed fails { schema.wire.ReadRefused } {
     let size_: u32 = 0
     let deflate_: Vec<u8> = []
@@ -4437,63 +4625,87 @@ priv fn read_server_message(data: [u8], mut r: schema.wire.Reader, end: u64) -> 
         let key = r.key(data, end)?
         match key {
             10 => {
-                seen = schema.wire.once(seen, 510, 2, start)?
+                seen = schema.wire.once(seen, 8190, 2, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_welcome(data, mut r, stop)?
                 kind_ = .Welcome(move value)
             }
             18 => {
-                seen = schema.wire.once(seen, 510, 4, start)?
+                seen = schema.wire.once(seen, 8190, 4, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_entries(data, mut r, stop)?
                 kind_ = .Entries(move value)
             }
             26 => {
-                seen = schema.wire.once(seen, 510, 8, start)?
+                seen = schema.wire.once(seen, 8190, 8, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_answer(data, mut r, stop)?
                 kind_ = .Answer(move value)
             }
             34 => {
-                seen = schema.wire.once(seen, 510, 16, start)?
+                seen = schema.wire.once(seen, 8190, 16, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_reconnect(data, mut r, stop)?
                 kind_ = .Reconnect(move value)
             }
             42 => {
-                seen = schema.wire.once(seen, 510, 32, start)?
+                seen = schema.wire.once(seen, 8190, 32, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_peer_drag(data, mut r, stop)?
                 kind_ = .Drag(move value)
             }
             50 => {
-                seen = schema.wire.once(seen, 510, 64, start)?
+                seen = schema.wire.once(seen, 8190, 64, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_compressed(data, mut r, stop)?
                 kind_ = .Compressed(move value)
             }
             58 => {
-                seen = schema.wire.once(seen, 510, 128, start)?
+                seen = schema.wire.once(seen, 8190, 128, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_pong(data, mut r, stop)?
                 kind_ = .Pong(move value)
             }
             66 => {
-                seen = schema.wire.once(seen, 510, 256, start)?
+                seen = schema.wire.once(seen, 8190, 256, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_later(data, mut r, stop)?
+                kind_ = .Later(move value)
+            }
+            74 => {
+                seen = schema.wire.once(seen, 8190, 512, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_entry_part(data, mut r, stop)?
+                kind_ = .Part(move value)
+            }
+            82 => {
+                seen = schema.wire.once(seen, 8190, 1024, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_drags_over(data, mut r, stop)?
+                kind_ = .DragsOver(move value)
+            }
+            90 => {
+                seen = schema.wire.once(seen, 8190, 2048, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_mark(data, mut r, stop)?
+                kind_ = .Mark(move value)
+            }
+            98 => {
+                seen = schema.wire.once(seen, 8190, 4096, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_hold_granted(data, mut r, stop)?
                 kind_ = .HoldGranted(move value)
             }
             _ => {
-                newer = newer + r.skip(data, key, 510, start, end)?
+                newer = newer + r.skip(data, key, 8190, start, end)?
             }
         }
     }
-    ServerMessage { kind: move kind_, unknown: r.unknown(data, from, end, 510, newer) }
+    ServerMessage { kind: move kind_, unknown: r.unknown(data, from, end, 8190, newer) }
 }
 
 priv fn write_server_message(m: ServerMessage, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 510, "ServerMessage.unknown")?
+    w.unknown(m.unknown, 8190, "ServerMessage.unknown")?
     match m.kind {
         .Welcome(value) => {
             let before = w.used()
@@ -4530,10 +4742,30 @@ priv fn write_server_message(m: ServerMessage, mut w: schema.wire.Writer) fails 
             write_pong(value, mut w)?
             w.message(58, before)?
         }
+        .Later(value) => {
+            let before = w.used()
+            write_later(value, mut w)?
+            w.message(66, before)?
+        }
+        .Part(value) => {
+            let before = w.used()
+            write_entry_part(value, mut w)?
+            w.message(74, before)?
+        }
+        .DragsOver(value) => {
+            let before = w.used()
+            write_drags_over(value, mut w)?
+            w.message(82, before)?
+        }
+        .Mark(value) => {
+            let before = w.used()
+            write_mark(value, mut w)?
+            w.message(90, before)?
+        }
         .HoldGranted(value) => {
             let before = w.used()
             write_hold_granted(value, mut w)?
-            w.message(66, before)?
+            w.message(98, before)?
         }
         .Unknown => ()
     }
@@ -5273,6 +5505,12 @@ pub fn DragPreview.has_unknown_kind(m: DragPreview) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Mark.has_unknown(m: Mark) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn Ping.has_unknown(m: Ping) -> bool {
     if m.unknown.len() > 0 { return true }
     false
@@ -5293,6 +5531,7 @@ pub fn ClientMessage.has_unknown(m: ClientMessage) -> bool {
         .Edit(_) => false,
         .Drag(value) => value.has_unknown(),
         .Ping(value) => value.has_unknown(),
+        .Mark(value) => value.has_unknown(),
         .Hold(value) => value.has_unknown(),
         .Unknown => true,
     }
@@ -5308,6 +5547,7 @@ pub fn ClientMessage.has_unknown_kind(m: ClientMessage) -> bool {
         .Edit(_) => false,
         .Drag(value) => value.has_unknown_kind(),
         .Ping(_) => false,
+        .Mark(_) => false,
         .Hold(_) => false,
         .Unknown => true,
     }
@@ -5337,6 +5577,18 @@ pub fn PeerDrag.has_unknown_kind(m: PeerDrag) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn DragsOver.has_unknown(m: DragsOver) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn EntryPart.has_unknown(m: EntryPart) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn Reconnect.has_unknown(m: Reconnect) -> bool {
     if m.unknown.len() > 0 { return true }
     if m.reason is .Other(_) { return true }
@@ -5362,6 +5614,12 @@ pub fn Pong.has_unknown(m: Pong) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Later.has_unknown(m: Later) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn Compressed.has_unknown(m: Compressed) -> bool {
     if m.unknown.len() > 0 { return true }
     false
@@ -5378,6 +5636,10 @@ pub fn ServerMessage.has_unknown(m: ServerMessage) -> bool {
         .Drag(value) => value.has_unknown(),
         .Compressed(value) => value.has_unknown(),
         .Pong(value) => value.has_unknown(),
+        .Later(value) => value.has_unknown(),
+        .Part(value) => value.has_unknown(),
+        .DragsOver(value) => value.has_unknown(),
+        .Mark(value) => value.has_unknown(),
         .HoldGranted(value) => value.has_unknown(),
         .Unknown => true,
     }
@@ -5395,6 +5657,10 @@ pub fn ServerMessage.has_unknown_kind(m: ServerMessage) -> bool {
         .Drag(value) => value.has_unknown_kind(),
         .Compressed(_) => false,
         .Pong(_) => false,
+        .Later(_) => false,
+        .Part(_) => false,
+        .DragsOver(_) => false,
+        .Mark(_) => false,
         .HoldGranted(_) => false,
         .Unknown => true,
     }

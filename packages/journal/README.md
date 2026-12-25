@@ -7,7 +7,7 @@ It stores what a canvas and its artifacts have saved. [The rules](../../docs/rul
 | `@sanguine.build/journal/sqlite`   | One server with a file        |
 | `@sanguine.build/journal/postgres` | A Postgres server of your own |
 
-The one for SQLite also keeps snapshots of a canvas. No room takes one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
+Both also keep snapshots of a canvas. No room takes one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
 
 ## Postgres
 
@@ -38,7 +38,7 @@ const journal = await openPostgresJournal(
 After a failover, the old primary may still run. It must not be able to confirm a save alone, because the new one never gets that save. The journal cannot check this. It reads the settings when it opens, and reports once if they alone do not prevent it.
 
 - **This keeps the promise:** `synchronous_standby_names = 'ANY 2 (a, b)'` with the two standbys `a` and `b`. After one of them became the primary, the old one waits for it for ever.
-- **This alone does not:** `synchronous_standby_names = 'ANY 1 (a, b)'`. The standby that still follows the old primary confirms for it.
+- **This alone does not:** `synchronous_standby_names = 'ANY 1 (a, b)'`. The standby that still follows the old primary confirms for it. In [our test of it](test/postgres-failover.test.ts), the old primary then says `stored` to a new save that the new primary never gets. Use it only with a tool that stops the old primary first.
 
 In the first way, every standby in the list has to confirm, and no other standby may become the primary. The price is that no save is confirmed while one of them is away.
 
@@ -46,7 +46,9 @@ In the first way, every standby in the list has to confirm, and no other standby
 
 **While a standby is away, a save waits for it, and nothing in your pool ends that:** neither `statement_timeout` nor a closed connection. Until then nobody can read the save, and nobody can write to that canvas. Each such save keeps a connection of the server. So when 10 writes have waited for more than a second, Postgres refuses every other write of the journal, and the room tries again. Reads go on. When the standby is back, all of them end by themselves.
 
-**When the waiting writes hold every connection of the pool, this begins only after about 10 seconds:** until then reads wait too, and can fail. With 10 connections or fewer, 10 writes are enough for that. A larger `max` makes it less likely.
+**When your pool has a `max`, writes never take its last connection,** so the server that owns a canvas can always read it. A pool that does not say its `max` keeps no connection for reads. With one, `max: 2` means one write at a time, and the journal refuses `max: 1` when it opens. **Leave `max` at the 10 of `pg` or above for real work.** Each write that hangs keeps a connection, and `extend` needs one too. So when `max - 1` canvases hang at once, the server loses the claims of all others after 5 seconds. A write that gets no connection within `connectionTimeoutMillis` fails, and the room tries again.
+
+**A server that only follows a canvas waits for the standby too.** `read` waits when there is something new, and `find` and `listSnapshots` wait each time. Otherwise it could show an entry that a failover loses. So while a standby is away that has to confirm, such a server gets nothing new. Such a read counts as a write in the two limits above: it is one of the 10 that wait, and it needs a connection that writes may use. No save is lost by this, because a save would wait for the same standby.
 
 **Do not end such a save with `pg_cancel_backend` or `pg_terminate_backend`.** Postgres then keeps it on the primary alone and shows it to everybody, and a failover loses it. A restart of Postgres does the same. The journal still calls nothing saved before a standby has it, because every claim and every repeated save waits for one. With `synchronous_commit = local` nothing waits, so none of this holds. The journal reports that when it opens.
 
@@ -54,4 +56,6 @@ In the first way, every standby in the list has to confirm, and no other standby
 
 ## Test an adapter
 
-Every adapter passes [the same suite](test/suite.ts). `pnpm run setup` downloads the newest and the oldest Postgres that we support, only for these tests. A test starts its own server with a Unix socket and without a port, and stops it at the end.
+Every adapter passes [the same suite](../testing/README.md#test-a-journal), and yours can too. `pnpm run setup` downloads the newest and the oldest Postgres that we support, only for these tests. A test starts its own server with only Unix sockets, and stops it at the end.
+
+The lab runs on Postgres too: `SANGUINE_POSTGRES=postgres://USER:PASSWORD@HOST/DATABASE pnpm lab`. It keeps its canvases there and writes no `lab.db`.

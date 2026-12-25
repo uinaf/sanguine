@@ -27,7 +27,7 @@ const edit = written(
     digest: new Uint8Array(32).fill(7),
     changes: [{ kind: { case: "delete", value: { objectId: "o1", ...fromTop } }, seenUpTo: 0 }],
     run: 0,
-    seenIn: "",
+    countsIn: "",
   }),
 );
 

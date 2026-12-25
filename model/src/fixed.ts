@@ -29,14 +29,13 @@ export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp 
     {
       sender: { id: "ann" },
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: {
         clientId: "A",
         number,
         digest: new Uint8Array(32).with(31, number),
         changes,
         run: 0,
-        seenIn: "",
+        countsIn: "",
       },
     },
   ],
@@ -155,14 +154,13 @@ const refusedGroup = (client: number): Op => ({
   proposals: Array.from({ length: groupLimit }, (_, at) => ({
     sender: { id: "ann" },
     oldestOpenEdit: 1,
-    seenCountsTo: 0,
     edit: {
       clientId: `many${client}`,
       number: at + 1,
       digest: new Uint8Array(32).fill(client),
       changes: [],
       run: 0,
-      seenIn: "",
+      countsIn: "",
     },
   })),
 });
@@ -205,8 +203,7 @@ const proposal = (
 ): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit,
-  seenCountsTo: 0,
-  edit: { clientId: "A", number, digest, changes, run: 0, seenIn: "" },
+  edit: { clientId: "A", number, digest, changes, run: 0, countsIn: "" },
 });
 
 const group = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });
@@ -250,14 +247,13 @@ const digests = (): ReadonlyArray<Op> => {
 const refusedOf = (clientId: string): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
   edit: {
     clientId,
     number: 1,
     digest: new Uint8Array(32).fill(1),
     changes: [],
     run: 0,
-    seenIn: "",
+    countsIn: "",
   },
 });
 

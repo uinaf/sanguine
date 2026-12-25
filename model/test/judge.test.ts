@@ -59,11 +59,10 @@ const decide = (text: string, digest = 1): Op => ({
     {
       sender: { id: "ann" },
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: {
         clientId: "A",
         run: 0,
-        seenIn: "",
+        countsIn: "",
         number: digest,
         digest: new Uint8Array(32).with(0, digest),
         changes: [

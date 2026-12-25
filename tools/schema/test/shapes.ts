@@ -57,7 +57,7 @@ export const editOf = (changes: ReadonlyArray<Change>, unknown?: Uint8Array): Ed
   digest,
   changes,
   run: 0,
-  seenIn: "",
+  countsIn: "",
   unknown,
 });
 
@@ -113,7 +113,6 @@ export const smallEdits: ReadonlyArray<NamedEdit> = [
 const proposalOf = (edit: Edit): Proposal => ({
   sender: { id: "a" },
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
   edit,
 });
 
@@ -165,7 +164,6 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
   const small: Proposal = {
     sender: { id, agent: { personId: id, unknown: newer }, unknown: newer },
     oldestOpenEdit: 1,
-    seenCountsTo: 0,
     edit: { ...editOf(times(kind === "decide" ? 2049 : 1, change), newer), clientId: id },
     unknown: newer,
   };

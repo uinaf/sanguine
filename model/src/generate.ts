@@ -698,7 +698,6 @@ class World {
     const again = (change: Partial<Edit>): Proposal => ({
       ...first,
       oldestOpenEdit,
-      seenCountsTo: 0,
       edit: { ...edit, ...change },
     });
 
@@ -720,14 +719,13 @@ class World {
       number,
       digest: this.#digest(),
       run,
-      seenIn: "",
+      countsIn: "",
       ...work,
     };
 
     return this.#withSeen({
       sender,
       oldestOpenEdit: this.#oldestOpen(client, number),
-      seenCountsTo: 0,
       edit: random.chance(8) ? this.#withUnknownPart(edit, before) : edit,
     });
   }
@@ -739,9 +737,6 @@ class World {
     if (!proposal.sender.agent && random.chance(90)) {
       return proposal;
     }
-
-    const next = random.weighted({ all: 85, some: 12, none: 3 });
-    const seenCountsTo = { all: lastNumber, some: random.between(0, head + 1), none: 0 }[next];
 
     const changes = proposal.edit.changes.map((change): Change => {
       const last = lastWrite(document, change);
@@ -757,9 +752,9 @@ class World {
       return { ...change, seenUpTo };
     });
 
-    const seenIn = random.pick(["h1", "h1", "h2", ""]);
+    const countsIn = random.pick(["h1", "h1", "h2", ""]);
 
-    return { ...proposal, seenCountsTo, edit: { ...proposal.edit, changes, seenIn } };
+    return { ...proposal, edit: { ...proposal.edit, changes, countsIn } };
   }
 
   #work(
@@ -1481,8 +1476,7 @@ const withChanges = (
   ...proposal,
   sender,
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
-  edit: { clientId, number, digest, changes, run, seenIn: "" },
+  edit: { clientId, number, digest, changes, run, countsIn: "" },
 });
 
 const cheapInputs = strangeInputs.filter(

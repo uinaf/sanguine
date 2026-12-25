@@ -128,6 +128,7 @@ test("only an assertion that failed is a catch", () => {
 test("a break may change only code that we ship, or the code that its own promise names", () => {
   expect(mayBreak("same-canvas", "packages/client/src/client.ts")).toBe(true);
   expect(mayBreak("same-canvas", "blood/core/view.blood")).toBe(true);
+  expect(mayBreak("same-canvas", "packages/testing/src/app.ts")).toBe(true);
   expect(mayBreak("licenses-fit", "tools/license-policy.ts")).toBe(true);
 
   for (const path of [
@@ -135,6 +136,7 @@ test("a break may change only code that we ship, or the code that its own promis
     "tools/exit.ts",
     "packages/client/test/client.test.ts",
     "packages/client/package.json",
+    "packages/testing/src/suite.ts",
     "blood/core/package.blood",
     "blood/schema-check/check.blood",
     "lab/guard/check.ts",

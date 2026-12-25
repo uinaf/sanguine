@@ -76,14 +76,13 @@ const edit = (
 ): Proposal => ({
   sender: senderOf(authorOf(author)),
   oldestOpenEdit: oldest,
-  seenCountsTo: 0,
   edit: {
     clientId: name.slice(0, 1),
     number: Number(name.slice(1, -2)),
     digest: digest(name.slice(-1)),
     changes,
     run: authorOf(author).agent?.run ?? 0,
-    seenIn: "",
+    countsIn: "",
   },
 });
 
@@ -869,23 +868,6 @@ test("a hold in the tree", () => {
   ]);
   expect(by(4, drag("r", "", 1))).toBe("changed");
   expect(by(5, drag("r", "", 1))).toBe("moved");
-});
-
-test("what an agent saw before a restore", () => {
-  const say = saying(openModel());
-  const bot = "bot 2/ann";
-  const cards = [create("card", { week: 10 }), create("other", { week: 10 })];
-
-  const old = (name: string, seen: number, change: Change): Proposal => ({
-    ...upTo(edit(name, bot, [change]), seen),
-    seenCountsTo: 1,
-  });
-
-  expect(say(edit("A1/a", "ann", cards))).toBe(1);
-  expect(say(startOf("B1/s", "bot 0/ann"))).toBe(2);
-  expect(say(old("B2/a", 2, set("week", 21)))).toBe("changed");
-  expect(say(old("B3/a", 1, set("week", 11, "other")))).toBe(3);
-  expect(say(upTo(edit("B4/a", bot, [set("week", 11)]), 3))).toBe(4);
 });
 
 test("what somebody holds", () => {

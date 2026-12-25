@@ -13,9 +13,6 @@ message Proposal {
   sanguine.v1.Sender sender = 1 [(sanguine.limits.field) = {required: true}];
   uint64 oldest_open_edit = 2 [(sanguine.limits.field) = {min: 1}];
   sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
-  // The highest position that counts, because of a restore. Every seen_up_to of the edit above it counts
-  // as 0. If this is 0, all of them count as 0, and an agent can write only what needs no seen position.
-  uint64 seen_counts_to = 4;
 }
 
 message Decide {

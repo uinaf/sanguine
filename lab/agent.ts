@@ -100,8 +100,14 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
       over.abort();
     };
 
-    async function save(what: string, asked: Work): Promise<number | "changed" | undefined> {
-      const key = await client.add(asked);
+    let savedIn = "";
+
+    async function save(
+      what: string,
+      asked: Work,
+      runOf?: string,
+    ): Promise<number | "changed" | undefined> {
+      const key = await client.add(asked, undefined, runOf);
       const find = () => client.picture().list.find((item) => item.key === key);
 
       await until(() => {
@@ -126,6 +132,7 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
         throw new Error(`the agent stops, because ${what} ended as ${item?.state ?? "nothing"}`);
       }
 
+      savedIn = client.confirmed().historyId;
       await client.seen(key);
 
       return item.position;
@@ -150,6 +157,8 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
         return;
       }
 
+      const runOf = savedIn;
+
       const move = async (id: string): Promise<void> => {
         const card = cardsIn(client.picture()).find((each) => each.id === id);
         const { historyId, position } = client.confirmed();
@@ -158,10 +167,14 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
           return;
         }
 
-        const ended = await save(`a change of ${id}`, {
-          ...{ kind: "changes", run, seenIn: historyId },
-          changes: [{ ...setWeek(id, card.week + 1), seenUpTo: position }],
-        });
+        const ended = await save(
+          `a change of ${id}`,
+          {
+            ...{ kind: "changes", run, countsIn: historyId },
+            changes: [{ ...setWeek(id, card.week + 1), seenUpTo: position }],
+          },
+          runOf,
+        );
 
         if (ended === "changed") {
           await move(id);
@@ -179,7 +192,7 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
         }
       }
 
-      await save("the end", { kind: "end", target: run, reason: "finished", run });
+      await save("the end", { kind: "end", target: run, reason: "finished", run }, runOf);
     } finally {
       stopped.signal.removeEventListener("abort", wake);
       await client.close();

@@ -601,7 +601,7 @@ const checkUndo = (read: Read, { kind }: Entry, held: ReadonlySet<string>): void
   }
 };
 
-const missedBy = (read: Read, { sender, seenCountsTo, edit }: Proposal): boolean =>
+const missedBy = (read: Read, { sender, edit }: Proposal): boolean =>
   edit.changes.some(({ kind, seenUpTo }) => {
     if (kind.case === "create" || kind.case === "unknown") {
       return false;
@@ -614,24 +614,23 @@ const missedBy = (read: Read, { sender, seenCountsTo, edit }: Proposal): boolean
       return false;
     }
 
-    const seen = seenUpTo > seenCountsTo ? 0 : seenUpTo;
     const { fields, gone } = read.places.get(kind.value.objectId) ?? noPlaces;
 
     const isMissed = (writer: Author, at: number): boolean =>
-      at > seen && !(writer.id === sender.id && writer.agent?.run === edit.run);
+      at > seenUpTo && !(writer.id === sender.id && writer.agent?.run === edit.run);
 
     const written = namesOf(kind, held);
     const overwrites = overwritten[kind.case];
 
     return (
-      seen > read.position ||
+      seenUpTo > read.position ||
       (overwrites.includes("place") && isMissed(tree.placeWriter, tree.placeAt)) ||
       (overwrites.includes("point") && isMissed(tree.pointWriter, tree.pointAt)) ||
-      (overwrites.includes("gone") && gone > seen) ||
+      (overwrites.includes("gone") && gone > seenUpTo) ||
       written.some((name) => {
         const writer = held.get(name)?.writer;
 
-        return writer ? isMissed(writer, fields.get(name) ?? 0) : gone > seen;
+        return writer ? isMissed(writer, fields.get(name) ?? 0) : gone > seenUpTo;
       })
     );
   });

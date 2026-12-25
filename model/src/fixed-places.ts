@@ -32,14 +32,13 @@ const proposal = (
 ): Proposal => ({
   sender: { id: name },
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
   edit: {
     clientId: name,
     number,
     digest: new Uint8Array(32).with(31, number),
     changes,
     run: 0,
-    seenIn: "",
+    countsIn: "",
     ...edit,
   },
 });
