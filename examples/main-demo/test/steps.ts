@@ -66,20 +66,20 @@ async function* isBack({ ann, other }: Stage): AsyncGenerator<Fact> {
 }
 
 async function* endsTooSoon(
-  { ann, printed, canBeLate }: Stage,
+  { ann, printed, isSurelyLate }: Stage,
   button: "Stop" | "Undo",
   how: string,
 ): AsyncGenerator<Fact> {
-  const refusal = canBeLate
-    ? ", 1 not: This belongs to a run that has ended, and nothing more of it is saved."
-    : ".";
+  const refusal =
+    ", 1 not: This belongs to a run that has ended, and nothing more of it is saved. Drop this change.";
 
-  const wanted = `Planner ${how}. Some edits saved${refusal}`;
+  const wanted = `Planner ${how}. Some edits saved${isSurelyLate ? refusal : "."}`;
 
   const says = async () => {
     const words = printed()
       .replaceAll(/\s+/gu, " ")
-      .replaceAll(/\b\d+ edits? saved/gu, "Some edits saved");
+      .replaceAll(/\b\d+ edits? saved/gu, "Some edits saved")
+      .replaceAll(refusal, isSurelyLate ? refusal : ".");
 
     return words.includes(wanted) ? wanted : words;
   };
@@ -234,9 +234,9 @@ export const steps: ReadonlyArray<Step<Stage>> = [
   {
     name: "a late change of the run arrives",
     async *play(stage) {
-      const { log, ann, kill, start, printed, cutOff, canBeLate, slowDown } = stage;
+      const { log, ann, kill, start, printed, cutOff, isSurelyLate, slowDown } = stage;
 
-      if (canBeLate) {
+      if (isSurelyLate) {
         await kill();
 
         const afterStart = (await log()).length + 2;
