@@ -182,7 +182,14 @@ export function openPasses({ getPass, turns, clock, random, report }: Options): 
   }
 
   async function askOnce(): Promise<void> {
+    const before = pause;
     const end = await takeTurn();
+
+    if (pause !== before) {
+      end();
+
+      return;
+    }
 
     try {
       if ((await atMost(asking.answerMs, call)) === "late" && !stopped.signal.aborted) {

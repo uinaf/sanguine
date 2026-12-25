@@ -170,17 +170,14 @@ test("tabs of one origin wait together, and go on together", async () => {
   await settle();
   one.calls[0]?.reject(new Error("no network"));
   await settle();
-  two.calls[0]?.reject(new Error("no network"));
-  await settle();
-  await one.after(1000);
-
-  const asked = one.calls.length + two.calls.length;
-
-  expect(asked, "one after the other").toBe(3);
+  await one.after(999);
+  expect([one.calls.length, two.calls.length], "both wait").toEqual([1, 0]);
+  await one.after(1);
+  expect([one.calls.length, two.calls.length], "one after the other").toEqual([2, 0]);
   one.calls[1]?.resolve(passFor(600, "one"));
   expect(await first).toEqual({ pass: passFor(600, "one") });
   await settle();
-  two.calls.at(-1)?.resolve(passFor(600, "two"));
+  two.calls[0]?.resolve(passFor(600, "two"));
   expect(await second).toEqual({ pass: passFor(600, "two") });
 });
 
@@ -278,7 +275,18 @@ test("a pass that was taken and has ended is no refusal", async () => {
     passes.refused(grant);
   }
 
-  expect(passes.state()).toBe("fine");
+  const next = passes.next();
+
+  await settle();
+  calls.at(-1)?.resolve(passFor(600));
+
+  const grant = await next;
+
+  if (grant !== undefined) {
+    passes.refused(grant);
+  }
+
+  expect(passes.state(), "after the first refusal").toBe("fine");
 });
 
 test("somebody without access is not asked for again", async () => {
