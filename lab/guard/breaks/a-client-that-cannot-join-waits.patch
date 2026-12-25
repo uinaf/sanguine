@@ -15,5 +15,5 @@ index f237bac..ed88e9c 100644
          report(new Broken("a client could not join", { cause: error }));
 -        drop(connection);
        });
-     } else if (kind.case === "ping" && connection.state === "live") {
-       send(connection, { case: "pong", value: {} });
+     } else if (kind.case === "drag" && connection.state === "live") {
+       const [author, clientId] = [{ id: connection.peer.author }, connection.client];

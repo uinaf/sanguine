@@ -1,0 +1,19 @@
+Break: The room makes a copy of a drag for each reader
+Promise: many-readers-cost-little
+Rule: #40
+Test: packages/room/test/readers.test.ts > all readers of one message get the same bytes, encoded once
+Expected: ?
+Got: ?
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -340,7 +340,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+   const drags = relayDrags(clock, stopped.signal, (client, message) => {
+     for (const connection of connections) {
+       if (connection.state === "live" && connection.client !== client) {
+-        sendBytes(connection, message);
++        sendBytes(connection, message.slice());
+       }
+     }
+   });

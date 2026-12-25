@@ -19,3 +19,12 @@ export const loadedCoreBytes = 16 * 1024 * 1024;
 
 /** More than the core gets with each edit: the longest name of an author and what is around it. */
 export const proposalBytes = 256;
+
+/** How often the newest place of each dragged object goes out. In the trial for #40 it was the same. */
+export const dragsMs = 60;
+
+/**
+ * What one client may drag in one round, about 100 objects with two fields each. For a reader this is
+ * 2.2 Mbit/s. It is a guess, and #89 decides how a larger group moves.
+ */
+export const dragBytes = 16 * 1024;

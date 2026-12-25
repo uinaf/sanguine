@@ -8,8 +8,8 @@ Got: refused a good edit: Ann is told "unavailable" for edit 1 of Ann, and it wa
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -13,6 +13,7 @@ import {
-   encodeServerMessage,
+@@ -12,6 +12,7 @@ import {
+   decodeClientMessage,
    type Hello,
    ReconnectReason,
 +  RefusalReason,

@@ -10,7 +10,6 @@ import {
   type Answer,
   type ClientMessage,
   decodeClientMessage,
-  encodeServerMessage,
   type Hello,
   ReconnectReason,
   type ServerMessageKind,
@@ -18,7 +17,9 @@ import {
 
 import { type Clock, withOwnSignals } from "./clock.ts";
 import { type BatchState, store } from "./commit.ts";
+import { relayDrags } from "./drags.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
+import { Broken, encode, sharePieces } from "./sending.ts";
 import { answerFromLog, blame, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./clock.ts";
@@ -48,6 +49,7 @@ export type Host = {
 /** One connection, as the network gives it. `close` can be called more than once. */
 export type Peer = {
   readonly author: string;
+  /** Several peers get the same bytes, so nobody may change them. */
   readonly send: (message: Uint8Array) => void;
   readonly close: () => void;
 };
@@ -68,10 +70,6 @@ export interface Room {
 type Connection = { peer: Peer; state: "hello" | "joining" | "live" | "offline"; client: string };
 
 type Submission = Waiting & { from: Connection };
-
-class Broken extends Error {
-  override readonly name = "Broken";
-}
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
@@ -161,14 +159,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function send(connection: Connection, kind: ServerMessageKind): void {
-    const message = encodeServerMessage({ kind });
+    sendBytes(connection, encode(kind));
+  }
 
-    if (!message.ok) {
-      throw new Broken(`the room made a message that the schema refuses: ${message.refusal.field}`);
-    }
-
+  function sendBytes(connection: Connection, message: Uint8Array): void {
     try {
-      connection.peer.send(message.bytes);
+      connection.peer.send(message);
     } catch (error) {
       report(new Broken("a connection did not take a message", { cause: error }));
       drop(connection);
@@ -192,9 +188,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     end(undefined);
   }
 
+  const piecesOf = sharePieces(log);
+
   function sendEntries(connection: Connection, after: number, upTo: number): void {
-    for (const value of inPieces(after, log.slice(after, upTo))) {
-      send(connection, { case: "entries", value });
+    for (const piece of piecesOf(after, upTo)) {
+      sendBytes(connection, piece);
     }
   }
 
@@ -339,6 +337,14 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
+  const drags = relayDrags(clock, stopped.signal, (client, message) => {
+    for (const connection of connections) {
+      if (connection.state === "live" && connection.client !== client) {
+        sendBytes(connection, message);
+      }
+    }
+  });
+
   async function admit(connection: Connection, hello: Hello): Promise<void> {
     const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId));
     const client = isKnown ? hello.clientId : newId();
@@ -385,6 +391,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         report(new Broken("a client could not join", { cause: error }));
         drop(connection);
       });
+    } else if (kind.case === "drag" && connection.state === "live") {
+      const [author, clientId] = [{ id: connection.peer.author }, connection.client];
+
+      drags.take({ author, clientId, drag: kind.value }, bytes);
     } else if (kind.case === "ping" && connection.state === "live") {
       send(connection, { case: "pong", value: {} });
     } else if (

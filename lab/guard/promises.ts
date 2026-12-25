@@ -281,6 +281,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "many-readers-cost-little",
+    promise:
+      "A message for many readers is encoded once. A drag goes out at once, and then only its newest place in each round",
+    planned: [],
+  },
+  {
     id: "loading-leaves-little",
     promise: "A canvas that was loaded takes the memory of its objects, and not of its long log",
     planned: [],
