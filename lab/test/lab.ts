@@ -89,6 +89,7 @@ export async function newLab(
         stdio: ["pipe", "inherit", stderr],
         env: {
           ...process.env,
+          SANGUINE_POSTGRES: undefined,
           ...env,
           SANGUINE_CHECKOUT: checkout,
           SANGUINE_PORT: String(port),

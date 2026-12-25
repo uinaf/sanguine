@@ -2,7 +2,7 @@ import { type UnsavedWork, useUnsaved } from "@sanguine.build/react";
 
 function describe(work: UnsavedWork["work"]): string {
   if (work.kind !== "changes") {
-    return "a click about the work of an agent";
+    return work.kind === "stop" ? "the stop of an agent" : "the undo of an agent's work";
   }
 
   const { changes } = work;

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { startApp } from "@sanguine.build/testing";
-import { chromium, type Page } from "playwright";
+import { chromium, type Page, type WebSocketRoute } from "playwright";
 import { onTestFinished } from "vite-plus/test";
 
 import type { Weeks } from "./file.ts";
@@ -15,12 +15,23 @@ export type Tab = {
   readonly button: (name: string) => Promise<"on" | "off">;
   readonly clicks: (name: string) => Promise<void>;
   readonly sets: (title: string, week: number) => Promise<void>;
+  /** The line of the newest run without times, and the buttons beside it. */
+  readonly run: () => Promise<string>;
+  /** What the undo of the newest run left alone. */
+  readonly kept: () => Promise<string>;
+  /** Only this tab loses its connection, and gets none until `connects`. */
+  readonly disconnects: () => Promise<void>;
+  readonly connects: () => void;
+  /** The server hears this tab, and its answers get lost until the next connection. */
+  readonly goesDeaf: () => void;
   /** How often the page was loaded. */
   readonly loads: () => number;
 };
 
 export type Stage = {
   readonly file: string;
+  /** What the server has printed since its last start. */
+  readonly printed: () => string;
   readonly ann: Tab;
   readonly other: Tab;
   readonly kill: () => Promise<void>;
@@ -40,8 +51,27 @@ export async function lookFor(read: () => Promise<string>, wanted: string): Prom
   return seen;
 }
 
-function tabOf(page: Page): Tab {
+async function tabOf(page: Page): Promise<Tab> {
+  const sockets = new Set<WebSocketRoute>();
+  const newest = page.locator(".runs > li").first();
+  const deaf = new Set<WebSocketRoute>();
+  let isCut = false;
   let loads = 0;
+
+  await page.routeWebSocket(/.*/u, async (socket) => {
+    if (isCut) {
+      await socket.close();
+    } else {
+      const server = socket.connectToServer();
+
+      server.onMessage((message) => {
+        if (!deaf.has(socket)) {
+          socket.send(message);
+        }
+      });
+      sockets.add(socket);
+    }
+  });
 
   page.setDefaultTimeout(deadlineMs);
   page.on("load", () => {
@@ -63,7 +93,26 @@ function tabOf(page: Page): Tab {
       ),
     status: async () => (await page.locator("header [role=status]").textContent()) ?? "",
     button: async (name) => ((await page.getByRole("button", { name }).isEnabled()) ? "on" : "off"),
-    clicks: (name) => page.getByRole("button", { name }).click(),
+    run: async () => {
+      const [words = "", ...buttons] = await newest.locator("> span, > button").allTextContents();
+
+      return [words.replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, ""), ...buttons].join(" | ");
+    },
+    kept: async () => (await newest.locator("li").allTextContents()).toSorted().join(" | "),
+    disconnects: async () => {
+      isCut = true;
+      await Promise.all([...sockets].map((socket) => socket.close()));
+      sockets.clear();
+    },
+    connects: () => {
+      isCut = false;
+    },
+    goesDeaf: () => {
+      for (const socket of sockets) {
+        deaf.add(socket);
+      }
+    },
+    clicks: (name) => page.getByRole("button", { name }).first().click(),
     sets: async (title, week) => {
       await page.getByLabel(`Week of ${title}`, { exact: true }).selectOption(String(week));
     },
@@ -84,7 +133,7 @@ export async function setStage(): Promise<Stage> {
 
   const open = async () => {
     const page = await context.newPage();
-    const tab = tabOf(page);
+    const tab = await tabOf(page);
 
     await page.goto(app.url);
     await page.locator("header").waitFor();
@@ -94,6 +143,7 @@ export async function setStage(): Promise<Stage> {
 
   return {
     file: join(app.folder, ".sanguine/canvas.db"),
+    printed: app.output,
     ann: await open(),
     other: await open(),
     ...{ kill: app.kill, start: app.start },

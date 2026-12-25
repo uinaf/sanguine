@@ -49,5 +49,6 @@ test("a crash in the middle of the agent's work loses nothing", async () => {
   expect(other.list(Task)).toHaveLength(21);
   expect(moved).toBeLessThan(20);
   expect(other.list(Task, ({ week }) => week === 11).length).toBeGreaterThanOrEqual(moved);
+  expect(other.runs()[0]?.state).toEqual({ case: "open" });
   expect(app.output(), "the agent does not go on by itself").not.toContain("Planner started");
 });

@@ -24,5 +24,6 @@ export const patience = { answerMs: 10_000 };
 /**
  * When so many writes have waited this long for a standby, Postgres refuses every other write of the
  * journal. Nothing but the standby ends such a write, and each one keeps a connection of the server.
+ * A read without a claim that waits for a standby (J12) counts too, for the same reason.
  */
 export const lateWrites = { most: 10, afterMs: 1000 };

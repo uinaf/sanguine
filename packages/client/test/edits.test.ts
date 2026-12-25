@@ -236,13 +236,33 @@ test("a wrong value is refused here, and the list shows what was asked", async (
   expect(plan.canvas.unsaved()).toEqual([]);
 });
 
+test("the list shows a move that was refused and one that the device has in the same words", async () => {
+  const plan = await livePlan(task("one"));
+
+  await plan.canvas.edit(Task.move(first(plan), { x: 80, height: 0 }));
+  void plan.canvas.edit(Task.move(first(plan), { x: 80 }));
+  await arrives(plan.server, 1);
+  plan.server.tell(answer(1, { case: "refused", value: { reason: RefusalReason.canvasFull } }));
+  await sees(() => plan.canvas.unsaved().length, 2);
+  expect(plan.canvas.unsaved().map(({ work }) => work.kind === "changes" && work.changes)).toEqual(
+    expect.arrayContaining([
+      [{ kind: "update", node: "one", type: "task", fields: { x: 80, height: 0 } }],
+      [{ kind: "update", node: "one", type: "task", fields: { x: 80 } }],
+    ]),
+  );
+});
+
 test("a second refused change leaves the first one on the list", async () => {
   const plan = await livePlan(task("one"));
 
   await plan.canvas.edit(Task.update(first(plan), { week: 54 }));
   await plan.canvas.edit(Task.update(first(plan), { week: 0 }));
   expect(
-    plan.canvas.unsaved().flatMap(({ work }) => work.changes.map(({ fields }) => fields)),
+    plan.canvas
+      .unsaved()
+      .flatMap(({ work }) =>
+        work.kind === "changes" ? work.changes.map(({ fields }) => fields) : [],
+      ),
   ).toEqual([{ week: 54 }, { week: 0 }]);
 });
 
