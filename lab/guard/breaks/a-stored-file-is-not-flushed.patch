@@ -1,0 +1,17 @@
+Break: A file is stored before the disk has its bytes
+Promise: saved-stays-saved
+Rule: #80
+Test: packages/artifacts/test/folder.test.ts > a file and all folders above it are flushed before put resolves
+Expected: assertion 1, []
+Got: [ "its bytes", ]
+
+--- a/packages/artifacts/src/folder.ts
++++ b/packages/artifacts/src/folder.ts
+@@ -117,7 +117,6 @@ export async function openFolder(path: string, disk: Disk = node): Promise<Files
+ 
+       try {
+         await handle.writeFile(content);
+-        await handle.sync();
+       } finally {
+         await handle.close();
+       }

@@ -68,6 +68,7 @@ export type Books = {
     changes: ReadonlyArray<Change>,
     replaces: Edit | undefined,
   ) => void;
+  readonly editsOf: (tab: number) => Array<Edit>;
   readonly placeOf: (edit: Edit) => number | undefined;
   readonly who: (edit: Edit) => string;
   readonly readNew: () => void;
@@ -200,6 +201,7 @@ export function openBooks(
         ...{ refusals: new Set() },
       });
     },
+    editsOf: (tab) => [...edits.values()].filter((edit) => edit.tab === tab),
     placeOf: ({ id }) => places.get(id),
     readNew: () => {
       for (const bytes of read(entries.length)) {
