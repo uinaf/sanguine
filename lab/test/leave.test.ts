@@ -215,11 +215,11 @@ const damage = (person: string | undefined): Promise<void> =>
   });
 
 test.each([
-  { left: "ann", now: "ann", status: "live, a closed tab cannot be read", problem: "" },
-  { left: "ann", now: "bob", status: "live", problem: "" },
+  { left: "ann", now: "ann", status: "live, a closed tab cannot be read", problem: /^$/u },
+  { left: "ann", now: "bob", status: "live", problem: /^$/u },
   {
     ...{ left: undefined, now: "ann", status: "live" },
-    problem: "does not say whose work it is, so it stays on the device",
+    problem: /does not say whose work it is, so it stays on the device$/u,
   },
 ])(
   "a closed tab left work of $left that nobody can read, and $now opens the canvas",
@@ -245,8 +245,8 @@ test.each([
     await says(next, status);
     await sleep(2 * lookMs);
     expect(await read(next, "status")).toBe(status);
-    expect(await read(next, "problem")).toContain(problem);
-    expect(problem === "" ? await read(next, "problem") : "").toBe("");
+    await expect.poll(() => read(next, "problem"), { timeout: 15_000 }).toMatch(problem);
+    expect(await read(next, "status")).toBe(status);
   },
   limitMs,
 );
