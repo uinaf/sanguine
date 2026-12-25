@@ -44,6 +44,7 @@ const write = (random: Random, length: number): string =>
   Array.from({ length }, () => words[random(words.length)]).join(" ");
 
 const create = (random: Random, index: number): Change => ({
+  seenUpTo: 0,
   kind: {
     case: "create",
     value: {
@@ -62,6 +63,7 @@ const create = (random: Random, index: number): Change => ({
 });
 
 const set = (index: number, name: string, value: Value): Change => ({
+  seenUpTo: 0,
   kind: { case: "setField", value: { objectId: idOf(index), field: { name, value } } },
 });
 
@@ -71,6 +73,7 @@ const move = (random: Random, index: number): Array<Change> => [
 ];
 
 const remove = (index: number): Change => ({
+  seenUpTo: 0,
   kind: { case: "delete", value: { objectId: idOf(index) } },
 });
 
@@ -87,6 +90,10 @@ async function fill(
       tab,
       count(Math.min(perEdit, objects - start)).map((index) => create(random, start + index)),
     );
+
+    if (start + perEdit < objects) {
+      await world.pass(perEdit * 10);
+    }
   }
 }
 
@@ -271,6 +278,7 @@ const crowded = define({
         author: "visitor",
         changes: [
           {
+            seenUpTo: 0,
             kind: {
               case: "create" as const,
               value: { objectId: idOf(index), type: "card", fields },
@@ -291,21 +299,24 @@ const crowded = define({
   },
   steps: [
     {
-      name: "change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers",
+      name: "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers",
       run: (world, crowd) =>
-        setTogether(world, crowd, 8, (random) =>
+        setTogether(world, crowd, 2, (random) =>
           count(3800).map(() => set(0, "f000", whole(random(20_000 * unit)))),
         ),
     },
     {
-      name: "refuse 32 edits that each add 900 fields to a new card",
+      name: "refuse 8 edits that each add 900 fields to a new card",
       run: (world, crowd) =>
         setTogether(
           world,
           crowd,
-          32,
+          8,
           () => [
-            { kind: { case: "create", value: { objectId: idOf(40), type: "card", fields: [] } } },
+            {
+              seenUpTo: 0,
+              kind: { case: "create", value: { objectId: idOf(40), type: "card", fields: [] } },
+            },
             ...count(900).map((index) => set(40, `f${String(999 - index)}`, whole(1))),
             ...move(crowd.random, missing),
           ],

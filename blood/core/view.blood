@@ -151,7 +151,7 @@ priv fn object_of(base: core.state.State, top: core.state.Layer, id: str) -> cor
     if top.document.objects.get_cloned(id) is .Some(object) { return move object }
     let .Some(packed) = base.document.objects.get_view(id) else {
         assert false
-        return core.document.Object { id: id.clone(), type: "", writers: [], fields: [], newest: 0, has_spare: false, size: 0 }
+        return core.document.Object { id: id.clone(), type: "", writers: [], fields: [], newest: 0, has_spare: false, gone: 0, size: 0 }
     }
     packed.open(id)
 }

@@ -5,6 +5,7 @@ import {
   leastMessageBytes,
   markEach,
   openEdits,
+  opening,
   silenceMs,
   windowBytes,
 } from "./budget.ts";
@@ -24,6 +25,8 @@ export type Reader = {
   /** Goes out when the reader was sent every entry up to this position. */
   readonly answerAfter: (position: number, value: Answer) => void;
   readonly pong: () => void;
+  /** Goes out at once. The room says it every few seconds, and only while edits wait. */
+  readonly later: (editNumber: number) => void;
   /**
    * Asks if the reader takes a round of drags, so if it has every entry and space for all of it. When
    * something of a round passed it by, it first hears that all drags are over.
@@ -47,6 +50,7 @@ type Way = {
   readonly newMark: () => Uint8Array;
   readonly write: (message: Uint8Array) => void;
   readonly isSilent: () => void;
+  readonly borrow: () => (() => void) | undefined;
 };
 
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
@@ -58,7 +62,7 @@ const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
 
 export function openReader(
   after: number,
-  { pieces, clock, newMark, write, isSilent }: Way,
+  { pieces, clock, newMark, write, isSilent, borrow }: Way,
 ): Reader {
   const refused: Array<{ after: number; value: Answer }> = [];
   let marks: ReadonlyArray<Mark> = [];
@@ -70,7 +74,22 @@ export function openReader(
   let [edits, answers, answersAtMark, confirmedAnswers] = [0, 0, 0, 0];
   let stopWaiting: (() => void) | undefined;
 
-  const has = (bytes: number): boolean => sent - confirmed + bytes <= windowBytes;
+  let isOpening = true;
+  let giveBack: (() => void) | undefined;
+
+  const has = (bytes: number): boolean =>
+    sent - confirmed + bytes <= (giveBack === undefined ? windowBytes : opening.windowBytes);
+
+  function widen(): void {
+    isOpening &&= isOpen && !pieces.isEnd(place);
+
+    if (isOpening) {
+      giveBack ??= borrow();
+    } else if (!isOpen || sent - confirmed <= windowBytes) {
+      giveBack?.();
+      giveBack = undefined;
+    }
+  }
 
   function waitAgain(): void {
     stopWaiting?.();
@@ -121,6 +140,8 @@ export function openReader(
     refused[0] !== undefined && refused[0].after <= place.position ? refused.shift() : undefined;
 
   function more(): void {
+    widen();
+
     while (isOpen) {
       for (let next = nextRefused(); next !== undefined; next = nextRefused()) {
         postAnswer(next.value);
@@ -141,6 +162,8 @@ export function openReader(
       post(piece.bytes);
     }
 
+    widen();
+
     if (hasMissedDrags && takesRound()) {
       hasMissedDrags = false;
       post(encode({ case: "dragsOver", value: {} }));
@@ -160,6 +183,9 @@ export function openReader(
     pong: () => {
       hasPing = true;
       more();
+    },
+    later: (editNumber) => {
+      post(encode({ case: "later", value: { editNumber } }));
     },
     openRound: () => {
       const takesAll = !hasMissedDrags && takesRound();
@@ -199,6 +225,7 @@ export function openReader(
     isBehind: () => !pieces.isEnd(place),
     close: () => {
       isOpen = false;
+      widen();
       stopWaiting?.();
       pieces.tidy();
     },

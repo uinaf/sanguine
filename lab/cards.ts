@@ -46,6 +46,7 @@ export function cardsIn({ objects }: Pick<Picture, "objects">): Array<Card> {
 }
 
 export const setWeek = (objectId: string, value: number): Change => ({
+  seenUpTo: 0,
   kind: {
     case: "setField",
     value: { objectId, field: { name: "week", value: { kind: { case: "whole", value } } } },
@@ -54,6 +55,7 @@ export const setWeek = (objectId: string, value: number): Change => ({
 
 export const newCards = (): Array<Change> =>
   titles.map((title, index) => ({
+    seenUpTo: 0,
     kind: {
       case: "create",
       value: {

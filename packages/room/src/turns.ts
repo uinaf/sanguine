@@ -13,7 +13,7 @@ export type Turns = {
   readonly open: (
     client: () => string,
     read: (message: Uint8Array) => void,
-    lose: (message: Uint8Array) => void,
+    lose: (message: Uint8Array, isFirst: boolean) => void,
   ) => Line;
 };
 
@@ -107,6 +107,8 @@ export function newTurns(
       return {
         arrive: (message) => {
           if (isFull) {
+            lose(message, false);
+
             return;
           }
 
@@ -123,7 +125,7 @@ export function newTurns(
 
           if (free === undefined) {
             isFull = true;
-            lose(message);
+            lose(message, true);
 
             return;
           }

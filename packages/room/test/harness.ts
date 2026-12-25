@@ -207,15 +207,18 @@ function damaged(proposal: Proposal, damage: Damage): Array<Proposal> {
   }
 }
 
-function withoutEnd({ kind }: Change): Change {
+function withoutEnd(change: Change): Change {
+  const { kind } = change;
+
   if (kind.case !== "setField" || kind.value.field.value.kind.case !== "text") {
-    return { kind };
+    return change;
   }
 
   const { objectId, field } = kind.value;
   const text = `${field.value.kind.case === "text" ? field.value.kind.value.slice(0, -1) : ""}\u0000`;
 
   return {
+    ...change,
     kind: {
       case: "setField",
       value: { objectId, field: { ...field, value: { kind: { case: "text", value: text } } } },
@@ -421,6 +424,8 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
     case "mark":
       return [];
 
+    case "later":
+      return [`later ${kind.value.editNumber}`];
     default:
       return [kind.case];
   }

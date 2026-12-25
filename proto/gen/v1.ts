@@ -90,6 +90,7 @@ export {
   type EntryPart,
   type Reconnect,
   type Pong,
+  type Later,
   type Compressed,
   type ServerMessageKind,
   type ServerMessage,

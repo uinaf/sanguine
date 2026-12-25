@@ -10,7 +10,7 @@ type RunState =
   | { readonly tag: "ended" }
   | { readonly tag: "undone"; readonly position: number };
 
-type Earlier = Held | null;
+type Earlier = Omit<Held, "at"> | null;
 
 /** Sections 2 and 5a of SPEC.md. */
 export interface Run {
@@ -115,6 +115,7 @@ export const undoRun = (
   document: Document,
   run: Run | undefined,
   by: Author,
+  position: number,
 ): Undone | RefusedChange => {
   if (!run) {
     return refused(RefusalReason.runMissing);
@@ -153,7 +154,7 @@ export const undoRun = (
         const replaced = object.fields.get(name)?.value ?? never(name);
 
         if (earlier) {
-          fields.set(name, earlier);
+          fields.set(name, { ...earlier, at: position });
         } else {
           fields.delete(name);
         }
@@ -174,7 +175,8 @@ export const undoRun = (
           : [{ field: name, reason: KeptReason.changed, writer: writers.numberOf(writer) }];
       });
 
-      const next = { type: object.type, fields };
+      const isGone = back.some(({ value }) => !value);
+      const next = { ...object, fields, goneAt: isGone ? position : object.goneAt };
       isAbove ||= isTooLarge(viewObject(objectId, next));
       objects.set(objectId, next);
 
@@ -209,7 +211,7 @@ export const applyUndo = (
   document: Document,
   { objects: lines }: Undo,
   list: ReadonlyArray<Author>,
-  run: Author,
+  { run, position }: { readonly run: Author; readonly position: number },
 ): Document | null => {
   const [author] = list;
 
@@ -260,7 +262,7 @@ export const applyUndo = (
       }
 
       used.numberOf(writer);
-      fields.set(name, { value: plainValue(value), writer: plainAuthor(writer) });
+      fields.set(name, { value: plainValue(value), writer: plainAuthor(writer), at: position });
     }
 
     for (const { field, reason, writer: number } of keptParts) {
@@ -275,7 +277,8 @@ export const applyUndo = (
       used.numberOf(writer);
     }
 
-    const next = { type: object.type, fields };
+    const isGone = back.some(({ value }) => !value);
+    const next = { ...object, fields, goneAt: isGone ? position : object.goneAt };
 
     if (isTooLarge(viewObject(objectId, next))) {
       return null;

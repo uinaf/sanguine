@@ -187,6 +187,7 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
     case "create":
       return [
         {
+          seenUpTo: 0,
           kind: {
             case: "create",
             value: {
@@ -198,6 +199,7 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
       ];
     case "update":
       return writeFields(type, change.fields).map((each) => ({
+        seenUpTo: 0,
         kind: { case: "setField", value: { objectId: id, field: each } },
       }));
     case "move": {
@@ -213,16 +215,19 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
 
       return writePlace(type, change.to)
         .filter(({ name }) => Object.hasOwn(named, name))
-        .map((each) => ({ kind: { case: "setField", value: { objectId: id, field: each } } }));
+        .map((each) => ({
+          seenUpTo: 0,
+          kind: { case: "setField", value: { objectId: id, field: each } },
+        }));
     }
 
     case "remove":
-      return [{ kind: { case: "delete", value: { objectId: id } } }];
+      return [{ seenUpTo: 0, kind: { case: "delete", value: { objectId: id } } }];
   }
 }
 
 function requireSendable(changes: ReadonlyArray<SavedChange>): void {
-  if (encodeEditContent({ run: 0, changes }).ok) {
+  if (encodeEditContent({ run: 0, seenIn: "", changes }).ok) {
     return;
   }
 
@@ -237,7 +242,10 @@ function requireSendable(changes: ReadonlyArray<SavedChange>): void {
     for (const each of fields) {
       const alone = encodeEditContent({
         run: 0,
-        changes: [{ kind: { case: "setField", value: { objectId: "any", field: each } } }],
+        seenIn: "",
+        changes: [
+          { seenUpTo: 0, kind: { case: "setField", value: { objectId: "any", field: each } } },
+        ],
       });
 
       if (!alone.ok) {

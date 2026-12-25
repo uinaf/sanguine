@@ -129,7 +129,7 @@ describe("a node that is written and read again", () => {
       Task.remove(task),
     );
 
-    const encoded = encodeEditContent({ run: 0, changes });
+    const encoded = encodeEditContent({ run: 0, seenIn: "", changes });
 
     expect(encoded.ok && decodeEditContent(encoded.bytes)).toMatchObject({
       ok: true,
@@ -147,6 +147,7 @@ test("each change has the id of its node, in order", () => {
 test("an update writes only the fields that it names", () => {
   expect(saved(Task.update(task, { week: 4 }))).toEqual([
     {
+      seenUpTo: 0,
       kind: {
         case: "setField",
         value: {
@@ -159,6 +160,7 @@ test("an update writes only the fields that it names", () => {
 });
 
 const whole = (name: string, value: number) => ({
+  seenUpTo: 0,
   kind: {
     case: "setField",
     value: { objectId: "node-1", field: { name, value: { kind: { case: "whole", value } } } },
@@ -399,7 +401,7 @@ describe("a change of an edit in the words of the app", () => {
   });
 
   test("never throws for one that this version does not know", () => {
-    expect(readChange(Plan, { kind: { case: "unknown" } }, undefined)).toEqual({
+    expect(readChange(Plan, { seenUpTo: 0, kind: { case: "unknown" } }, undefined)).toEqual({
       ...{ kind: "update", node: "", type: undefined, fields: {} },
     });
   });

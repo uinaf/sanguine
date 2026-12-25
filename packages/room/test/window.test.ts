@@ -7,6 +7,7 @@ import {
   leastMessageBytes,
   maxConnections,
   openEdits,
+  opening,
   pieceBytes,
   silenceMs,
   windowBytes,
@@ -21,12 +22,15 @@ import {
   type Tab,
   type World,
 } from "./harness.ts";
+import { passes } from "./people.ts";
 
 const text = "x".repeat(50_000);
 const partsOfLarge = Math.ceil((4 * text.length) / pieceBytes);
 
-const large = (name: string, objectId = "large") =>
-  edit(name, "bot", [create(objectId, { a: text, b: text, c: text, d: text })]);
+const large = (name: string, objectId = "large", author = "bot") =>
+  edit(name, author, [create(objectId, { a: text, b: text, c: text, d: text })]);
+
+const larger = (index: number): ReadonlyArray<number> => (index === 0 ? [1] : [1, 2]);
 
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 
@@ -46,6 +50,29 @@ async function behind(): Promise<{ here: World; ann: Tab; bot: Tab }> {
   return { here, ann, bot };
 }
 
+async function fills(here: World): Promise<Array<Tab>> {
+  const writers: Array<Tab> = [];
+
+  for (const name of "VWXYZ") {
+    const writer = await joined(here, name, { author: `person-${name}` });
+
+    writer.edit(large(`${name}1/x`, `large ${name}`, `person-${name}`));
+    await hears(writer, `${name}1 saved`);
+    writers.push(writer);
+  }
+
+  return writers;
+}
+
+function opens(here: World): Tab {
+  const tab = newTab(here);
+
+  tab.isDeaf(true);
+  tab.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+
+  return tab;
+}
+
 function readsOn(tab: Tab, from = 0): void {
   tab.isDeaf(false);
 
@@ -55,13 +82,9 @@ function readsOn(tab: Tab, from = 0): void {
 }
 
 test("a reader that reads nothing gets one window and no more, and the others go on", async () => {
-  const { ann, bot } = await behind();
+  const { here, ann } = await behind();
 
-  for (let number = 2; number <= 6; number += 1) {
-    bot.edit(large(`B${number}/x`, `large ${number}`));
-  }
-
-  await hears(bot, "B6 saved");
+  await fills(here);
   expect(partsIn(ann).length, "the parts of one window").toBe(3);
   expect(Math.max(ann.bytes(), windowBytes), "bytes on their way").toBe(windowBytes);
   readsOn(ann);
@@ -109,35 +132,57 @@ test("the room decides 64 edits ahead of a page that confirms no answer", async 
   );
 });
 
-test("a large edit that waits for its turn and then for the page takes its place once", async () => {
+test("large edits that wait for the page, or for their turn and then for their author, take their place once", async () => {
   const here = openWorld();
-  const ann = await joined(here, "A");
-  const large17 = Array.from({ length: 17 }, (_, index) => openEdits + index + 1);
   const words = "t".repeat(65_536);
+  const tabs: Array<{ tab: Tab; name: string; confirmed: number }> = [];
 
-  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
-  await hears(ann, "A1 saved");
-  ann.isDeaf(true);
+  for (const [index, name] of "ABCDEFGHI".split("").entries()) {
+    const author = `person-${index}`;
+    const tab = await joined(here, name, { author });
+    const moves = Array.from({ length: openEdits - 1 }, (_, at) => set(name, "x", at));
 
-  for (let number = 2; number <= openEdits; number += 1) {
-    ann.edit(move(number));
+    tab.edit(edit(`${name}1/x`, author, [create(name, { x: 0 })]));
+    await hears(tab, `${name}1 saved`);
+    await settle();
+    tab.isDeaf(true);
+
+    const confirmed = tab.marks.length;
+
+    for (const [at, change] of moves.entries()) {
+      tab.edit(edit(`${name}${at + 2}/x`, author, [change]));
+    }
+
+    await hears(tab, `${name}${openEdits} saved`);
+    tabs.push({ tab, name, confirmed });
   }
 
-  await hears(ann, `A${openEdits} saved`);
+  for (const [index, { tab, name }] of tabs.entries()) {
+    for (const more of larger(index)) {
+      const cards = Array.from({ length: 15 }, (_, at) =>
+        create(`${name}${more}-${at}`, { text: words }),
+      );
 
-  for (const number of large17) {
-    const cards = Array.from({ length: 15 }, (_, index) =>
-      create(`${number}-${index}`, { text: words }),
-    );
-
-    ann.edit(edit(`A${number}/x`, "ann", cards));
+      tab.edit(edit(`${name}${openEdits + more}/x`, `person-${index}`, cards));
+    }
   }
 
   await settle();
-  expect(ann.savedAt.length, "the answers that nobody confirmed").toBe(openEdits);
-  readsOn(ann);
-  await hears(ann, `A${large17.at(-1)} saved`);
-  expect(ann.savedAt.length).toBe(openEdits + large17.length);
+
+  for (const { tab } of tabs) {
+    expect(tab.savedAt.length, "the answers that nobody confirmed").toBe(openEdits);
+  }
+
+  for (const { tab, confirmed } of tabs) {
+    readsOn(tab, confirmed);
+  }
+
+  await settle();
+  await passes(here, 60_000);
+
+  for (const [index, { tab }] of tabs.entries()) {
+    expect(tab.savedAt.length, "17 edits of 1 MiB").toBe(openEdits + larger(index).length);
+  }
 });
 
 test("one answer to a ping waits, and later pings get no other", async () => {
@@ -229,17 +274,69 @@ test("readers that are behind at the same place share their bytes", async () => 
 
 test("a reader that is behind does not keep the server busy", async () => {
   const { here, ann, bot } = await behind();
-  const late = newTab(here);
 
+  await fills(here);
   bot.leaves();
-  await joined(here, "C", { position: 2 });
-  here.clients.set("D", "ann");
-  late.isDeaf(true);
-  late.say({ case: "hello", value: { protocol: 4, clientId: "D", historyId: "", position: 0 } });
+
+  const late = opens(here);
+
   await hears(late, "entry 1 is A1");
   ann.leaves();
   await settle();
-  expect(partsIn(late).length, "the parts of one window").toBe(3);
+  expect(partsIn(late).length, "it still waits").toBeLessThan(6 * partsOfLarge);
+});
+
+test("a page that opens gets a larger window, and the usual one when it has everything", async () => {
+  const { here } = await behind();
+  const [writer = expect.fail()] = await fills(here);
+  const late = opens(here);
+
+  await settle();
+  expect(Math.max(late.bytes(), opening.windowBytes), "the most").toBe(opening.windowBytes);
+  expect(late.bytes(), "more than half of it").toBeGreaterThan(opening.windowBytes / 2);
+  readsOn(late);
+  await becomes(() => partsIn(late).length, 6 * partsOfLarge);
+  await settle();
+  late.isDeaf(true);
+
+  const before = late.bytes();
+
+  writer.edit(large("V2/x", "one more", "person-V"));
+  await hears(writer, "V2 saved");
+  expect(partsIn(late).length, "it got something").toBeGreaterThan(6 * partsOfLarge);
+  expect(Math.max(late.bytes() - before, windowBytes), "one window").toBe(windowBytes);
+});
+
+test("16 pages have the larger window at once, and the others open more slowly", async () => {
+  const { here } = await behind();
+
+  await fills(here);
+
+  const first = Array.from({ length: opening.places }, () => opens(here));
+
+  await settle();
+
+  const next = opens(here);
+
+  await settle();
+
+  for (const tab of first) {
+    expect(tab.bytes(), "the larger one").toBeGreaterThan(opening.windowBytes / 2);
+  }
+
+  expect(Math.max(next.bytes(), windowBytes), "the usual one").toBe(windowBytes);
+  first[0]?.leaves();
+
+  const confirmed = next.bytes();
+  const [mark = expect.fail()] = next.marks;
+
+  next.say({ case: "mark", value: { bytes: mark } });
+  await settle();
+  expect(next.bytes() - confirmed, "it takes the free one").toBeGreaterThan(
+    opening.windowBytes / 2,
+  );
+  readsOn(next, 1);
+  await becomes(() => partsIn(next).length, 6 * partsOfLarge);
 });
 
 test("the 513th person hears that the canvas is full, and one of the others can come back", async () => {

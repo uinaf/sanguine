@@ -96,6 +96,9 @@ message Change {
     SetField set_field = 2;
     Delete delete = 3;
   }
+  // Only for an agent, and not for a create: the head of the confirmed state in which the agent saw
+  // the object (E15). 0 when it has seen nothing.
+  uint64 seen_up_to = 15;
 }
 
 // It begins a piece of work of an agent. The position of its entry is the number of the run.
@@ -110,6 +113,8 @@ enum RunEnd {
   RUN_END_UNSPECIFIED = 0;
   RUN_END_FINISHED = 1;
   RUN_END_STOPPED = 2;
+  // The code of the agent threw an error. Nobody stopped it.
+  RUN_END_FAILED = 3;
 }
 
 message EndRun {
@@ -151,6 +156,9 @@ message Edit {
   uint64 run = 5;
   // Absent in an edit with changes.
   RunRequest request = 6;
+  // The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with
+  // changes always names it. The server takes an empty one for an unknown history.
+  string seen_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // What the client hashes for the digest of an edit. It is never sent.
@@ -162,6 +170,8 @@ message EditContent {
   uint64 run = 5;
   // Absent in an edit with changes.
   RunRequest request = 6;
+  // As in Edit. It is not the history in which the edit was made.
+  string seen_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // ---- Log ----
@@ -321,6 +331,9 @@ enum RefusalReason {
   REFUSAL_REASON_RUN_MISSING = 15;
   // The run created or deleted an object, and this version puts back only fields.
   REFUSAL_REASON_FIELDS_ONLY = 16;
+  // Somebody else has written a property of the edit after the agent read it. The client reads all
+  // objects of the edit again and makes a new edit with a new number.
+  REFUSAL_REASON_CHANGED = 17;
 }
 
 message Refused {
@@ -435,6 +448,13 @@ message Reconnect {
 // The answer to Ping. It says nothing about any edit.
 message Pong {}
 
+// The server has the edits of this client up to this number, and they wait, because their author saves
+// more than the canvas can send to everybody. It says so again while they wait. So the client neither
+// hangs up nor sends them again.
+message Later {
+  uint64 edit_number = 1 [(sanguine.limits.field) = {min: 1}];
+}
+
 // Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a
 // broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the
 // stream in small parts: Chromium unpacks a whole part before anyone can stop it.
@@ -458,8 +478,9 @@ message ServerMessage {
     PeerDrag drag = 5;
     Compressed compressed = 6;
     Pong pong = 7;
-    EntryPart part = 8;
-    DragsOver drags_over = 9;
-    Mark mark = 10;
+    Later later = 8;
+    EntryPart part = 9;
+    DragsOver drags_over = 10;
+    Mark mark = 11;
   }
 }

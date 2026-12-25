@@ -224,7 +224,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
           JSON.stringify(
             agents.map((agent) => ({
               ...{ name: agent.name, task: agent.task, canvas: agent.canvas.name },
-              isWorking: runs.isWorking(agent),
+              ...{ isWorking: runs.isWorking(agent), run: runs.runOf(agent) },
             })),
           ),
         );

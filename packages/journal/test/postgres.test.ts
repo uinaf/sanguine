@@ -16,10 +16,10 @@ import { lateWrites, patience as shipped } from "../src/budget.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
 import { patience, poolTimes } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
-import { fail, holdAt, pidOf, postgresIn } from "./postgres-store.ts";
+import { fail, holdAt, pidOf, postgresIn, unconfirmed } from "./postgres-store.ts";
 import { startNetwork } from "./silent.ts";
 import { digestOf } from "./digest.ts";
-import { bytes, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
+import { bytes, claimed, isTaken, testJournal, whatItReads, whatTheOwnerReads } from "./suite.ts";
 
 let cluster: Cluster;
 
@@ -227,7 +227,7 @@ test("a connection that lost its network does not hold up the next question", as
     ...poolTimes,
     ...cluster.at(store.database),
     host: network.folder,
-    max: 2,
+    max: 3,
   });
 
   onTestFinished(async () => {
@@ -300,6 +300,14 @@ test("a journal says once which time a pool forgot", async () => {
   expect(await saidWith(poolTimes), "both").toBe("nothing");
   expect(await saidWith({}), "none").toBe("connectionTimeoutMillis, statement_timeout");
   expect(await saidWith(late), "later than the journal gives up").toBe("statement_timeout");
+});
+
+test("a pool with one connection is refused, because a save could hold it", async () => {
+  const { store } = await opened();
+  const pool = new pg.Pool({ ...cluster.at(store.database), ...poolTimes, max: 1 });
+
+  onTestFinished(() => pool.end());
+  expect(await whyNot(openPostgresJournal(pool, () => "history", fail))).toContain("Set it to 2");
 });
 
 test("many servers open a new database at once", async () => {
@@ -435,7 +443,7 @@ test("a database with tables of another version is refused, and stays as it was"
 
   for (const [change, version] of [
     ["UPDATE sanguine.journal SET version = 0; DROP TABLE sanguine.edit", "0"],
-    ["UPDATE sanguine.journal SET version = 4", "4"],
+    ["UPDATE sanguine.journal SET version = 5", "5"],
     ["DELETE FROM sanguine.journal", "none"],
     ["DROP TABLE sanguine.journal", "none"],
   ] as const) {
@@ -444,7 +452,7 @@ test("a database with tables of another version is refused, and stays as it was"
     const before = await whatIsThere();
 
     expect(await start()).toBe(
-      `the tables of the journal in this database have the version ${version}, and this server needs 3. Nothing was changed`,
+      `the tables of the journal in this database have the version ${version}, and this server needs 4. Nothing was changed`,
     );
     expect(await whatIsThere(), change).toEqual(before);
   }
@@ -470,7 +478,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("3: 1bda0382b6ba244d");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("4: 8d3456085ce0e83b");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
@@ -705,7 +713,7 @@ for (const [end, call] of [
       ...poolTimes,
       ...cluster.at(store.database),
       application_name: "waits",
-      max: 1,
+      max: 2,
     });
 
     const journal = await openPostgresJournal(pool, () => "history", fail);
@@ -734,33 +742,6 @@ for (const [end, call] of [
     expect(await journal.commit(batch), "the same batch again").toEqual({ tag: "stored", head: 2 });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
   });
-}
-
-async function unconfirmed(
-  client: pg.Client,
-  waiting: string,
-  ask: () => Promise<Answer | string>,
-): Promise<Answer | string> {
-  let isAnswered = false;
-
-  const answer = ask()
-    .catch(() => "no answer")
-    .finally(() => {
-      isAnswered = true;
-    });
-
-  await expect
-    .poll(async () => {
-      const { rowCount } = await client.query(
-        "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND wait_event = 'SyncRep'",
-        [waiting],
-      );
-
-      return isAnswered || rowCount === 1;
-    })
-    .toBe(true);
-
-  return answer;
 }
 
 test("after a restart a save is there without a standby, and no call that writes confirms it", async () => {
@@ -811,7 +792,7 @@ test("after a restart a save is there without a standby, and no call that writes
   expect(`it reads "${await whatItReads(journal, batch)}"`, "while it waits").toBe('it reads ""');
   await other.restart();
   expect(await answer, "the save").toEqual({ tag: "unknown" });
-  expect(await whatItReads(journal, batch), "after the restart").toBe("1: 1; 2: 2");
+  expect(await whatTheOwnerReads(journal, batch), "after the restart").toBe("1: 1; 2: 2");
 
   const client = await newClient();
 
@@ -919,7 +900,7 @@ test("a server whose copies never confirm holds no claim and stores nothing, als
     ...poolTimes,
     ...cluster.at(store.database),
     application_name: "alone",
-    max: 1,
+    max: 2,
   });
 
   const { journal, batch: first } = await claimed(
@@ -939,7 +920,7 @@ test("a server whose copies never confirm holds no claim and stores nothing, als
     expect(await unconfirmed(client, "alone", () => journal.commit(batch))).toEqual({
       tag: "unknown",
     });
-    expect(await whatItReads(journal, batch), "the batch is there").toBe("1: 1; 2: 2");
+    expect(await whatTheOwnerReads(journal, batch), "the batch is there").toBe("1: 1; 2: 2");
     expect(
       await unconfirmed(client, "alone", () => journal.commit(batch)),
       "the same batch again",

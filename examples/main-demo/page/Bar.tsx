@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { Plan, Task } from "../plan.ts";
 import { firstTasks } from "./firstTasks.ts";
+import { Runs } from "./Runs.tsx";
 
 const states = {
   saved: "Saved",
@@ -16,6 +17,7 @@ const reasons = {
   page_too_old: "This page is too old. Reload it",
   paused: "Some changes wait for a minute",
   too_many_unsaved: "Too many changes are not saved yet",
+  too_fast: "You write faster than this canvas can save. Your changes wait",
 };
 
 export function Bar() {
@@ -61,6 +63,7 @@ export function Bar() {
           A closed tab has changes that this page cannot read. They stay on this device.
         </p>
       )}
+      <Runs />
       {leftOut > 0 && <p>Saved cards that do not fit plan.ts, so they are not shown: {leftOut}</p>}
       {!hasTasks && leftOut === 0 && (
         <div className="empty">

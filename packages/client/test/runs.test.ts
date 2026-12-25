@@ -20,6 +20,7 @@ import {
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
 import type { Kept, Work } from "../src/client.ts";
+import { readEnd } from "../src/ends.ts";
 import {
   answer,
   entries,
@@ -103,7 +104,7 @@ const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
 });
 
 const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), changes: [], run: 0 },
+  ...{ clientId, number, digest: new Uint8Array(32).fill(number), changes: [], run: 0, seenIn: "" },
   request: {
     kind:
       work === "undo"
@@ -113,7 +114,7 @@ const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edi
 });
 
 const moveOf = (clientId: string, number: number): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0 },
+  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, seenIn: "" },
   changes: [set("one", "x", number)],
 });
 
@@ -358,6 +359,9 @@ test("an undo waits for a tab that closed since the last look", async () => {
   store.records.set("one", recordOf("A", { edits: [{ edit: moveOf("A", 1), state: "sent" }] }));
   await expect(page.client.add(undo)).rejects.toThrow("saved first");
   expect(page.client.picture().mayUndo).toBe("saving first");
+  expect(page.client.picture().list.map((item) => readEnd(item)?.message)).toEqual([
+    "This undo did not start.",
+  ]);
   expect(wordsOf(server)).toEqual(["hello"]);
 });
 
@@ -621,6 +625,14 @@ test("the list has each run with who made it, how much it changed and how it end
     position: 6,
     by: { id: "planner" },
   });
+});
+
+test("a run whose agent failed is on the list as failed", async () => {
+  const tab = await liveWithRun();
+
+  tab.server.tell(entries(log.length, bytesOf(ended("P3/p", planner, 2, "failed"))));
+  await sees(() => stateOf(tab), "ended");
+  expect(runOf(tab)?.state).toMatchObject({ reason: "failed", by: { id: "planner" } });
 });
 
 test("an agent whose own run has ended did not stop another run", async () => {

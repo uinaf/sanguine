@@ -16,19 +16,28 @@ import {
   type Edit,
   type Hello,
   ReconnectReason,
+  type RunRequestKind,
   type Sender,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
-import { backlog, heldPeople, maxConnections, silenceMs } from "./budget.ts";
+import {
+  backlog,
+  heldPeople,
+  leastMessageBytes,
+  maxConnections,
+  opening,
+  silenceMs,
+} from "./budget.ts";
 import { type Clock, later, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { areOf } from "./match.ts";
-import { forgetOldRuns } from "./restored.ts";
+import { countsTo, forgetOldRuns } from "./restored.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
+import { type Cost, type Debtor, newDebts } from "./debts.ts";
 import { newShares } from "./shares.ts";
 import { newTimes } from "./times.ts";
 import {
@@ -127,7 +136,11 @@ export type Door = {
   readonly send: (sending: Sending) => Promise<"stored" | "too large" | "stepped down">;
 };
 
-type Arrived = Pick<Proposal, "edit" | "oldestOpenEdit"> & { readonly bytes: number };
+type Arrived = {
+  readonly proposal: Proposal;
+  readonly bytes: number;
+  readonly cost: Cost;
+};
 
 type Held = Arrived & { readonly free: () => void };
 
@@ -142,9 +155,15 @@ type Connection = {
   held: Array<Held>;
   stopWaiting: () => void;
   line: Line | undefined;
+  debtor: Debtor | undefined;
 };
 
-type Submission = Waiting & { from: Connection; readonly name: string; readonly free: () => void };
+type Submission = Waiting & {
+  from: Connection;
+  readonly name: string;
+  readonly free: () => void;
+  readonly cost: Cost;
+};
 
 type Refusal = { readonly to: Connection; readonly value: Answer; readonly free: () => void };
 
@@ -156,6 +175,12 @@ const nothing: Decision = { released: undefined, isOwner: false };
 
 const nameForOperator = ({ clientId, number }: Pick<Edit, "clientId" | "number">): string =>
   `edit ${number} of client "${clientId}"`;
+
+const asksByHand = (
+  { sender }: Peer,
+  { request, changes }: Edit,
+  what: RunRequestKind["case"],
+): boolean => sender.agent === undefined && request?.kind.case === what && changes.length === 0;
 
 function findWrong(
   answers: ReadonlyArray<Answer>,
@@ -284,10 +309,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     stepDown();
   });
 
+  const debts = newDebts(clock, shares, (cause) => {
+    report(new Broken("the edits that wait cannot go on", { cause }));
+    stepDown();
+  });
+
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
 
   let state: RoomState = "serving";
   let isDeciding = false;
+  let borrowed = 0;
 
   const report = (error: Error) => {
     host.report({ canvas, error });
@@ -315,11 +346,13 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     connection.peer = nobody;
     connection.stopWaiting();
     connection.line?.close();
+    connection.debtor?.close();
     connections.delete(connection);
     forgetRefusals(connection);
 
-    for (const { free } of connection.held.splice(0)) {
+    for (const { free, cost } of connection.held.splice(0)) {
       free();
+      cost(0);
     }
 
     connection.reader?.close();
@@ -415,17 +448,29 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       return;
     }
 
-    for (const { proposal, free } of group) {
+    for (const [index, { proposal, free, cost }] of group.entries()) {
+      const outcome = answers[index]?.outcome;
+      const position = outcome?.case === "saved" ? outcome.value.position : 0;
+
       free();
+
+      if (outcome?.case !== "refused") {
+        cost(position > before ? (log[position - 1]?.length ?? 0) : 0);
+      }
+
       letGo(traps, proposal.edit);
     }
   }
 
-  function answerFound({ from, name, free, proposal }: Submission, outcome: AnswerOutcome): void {
+  function answerFound(
+    { from, name, free, cost, proposal }: Submission,
+    outcome: AnswerOutcome,
+  ): void {
     const { clientId, number } = proposal.edit;
     const value = { clientId, editNumber: number, outcome };
 
     letGo(traps, proposal.edit);
+    cost(0);
 
     if (outcome.case !== "saved") {
       refusals.get(name)?.free();
@@ -460,6 +505,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       if (each.proposal.edit.clientId === clientId) {
         waitingByName.delete(each.name);
         forget(each);
+        each.cost(0);
       }
     }
 
@@ -721,6 +767,18 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     };
   });
 
+  function borrow(): (() => void) | undefined {
+    if (borrowed === opening.places) {
+      return undefined;
+    }
+
+    borrowed += 1;
+
+    return () => {
+      borrowed -= 1;
+    };
+  }
+
   async function admit(connection: Connection, hello: Hello): Promise<void> {
     const { sender } = connection.peer;
     const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId, sender));
@@ -759,7 +817,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     connection.client = client;
     connection.state = "live";
     connection.reader = openReader(after, {
-      ...{ pieces, clock, newMark: host.newMark },
+      ...{ pieces, clock, newMark: host.newMark, borrow },
       write: (message) => {
         sendBytes(connection, message);
       },
@@ -776,42 +834,109 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     });
   }
 
+  function payAndTake(connection: Connection, { proposal, bytes }: Arrived): void {
+    const { edit } = proposal;
+    const isStop = asksByHand(connection.peer, edit, "endRun");
+
+    if (isStop || !isNew(connection, edit)) {
+      queue(connection, { proposal, bytes, cost: () => {} }, isStop);
+    } else if (!connection.isFull) {
+      const goOn = () => {
+        const cost = connection.debtor?.charge(bytes) ?? (() => {});
+
+        queue(connection, { proposal, bytes, cost }, true);
+      };
+
+      const paying = connection.debtor?.hold({
+        ...{ number: edit.number, bytes, goOn },
+        isUrgent: asksByHand(connection.peer, edit, "undoRun"),
+      });
+
+      connection.isFull = paying === "full";
+
+      if (paying === "goes on") {
+        goOn();
+      }
+    }
+  }
+
+  function isNew(connection: Connection, edit: Edit): boolean {
+    const name = nameOf(edit);
+
+    return (
+      answerFromLog(traps, edit, log) === undefined &&
+      !waitingByName.has(name) &&
+      !refusals.has(name) &&
+      !refusalsInQuestion.has(name) &&
+      !connection.isHeld &&
+      !connection.hasDropped &&
+      !traps.blocked.has(edit.clientId)
+    );
+  }
+
+  function queue(connection: Connection, arrived: Arrived, mayPass: boolean): void {
+    if (connection.held.length === 0 && connection.reader?.takesEdit() === true) {
+      takeEdit(connection, arrived, mayPass);
+
+      return;
+    }
+
+    const free =
+      connection.isFull && !mayPass
+        ? undefined
+        : shares.take(connection.client, arrived.bytes + backlog.eachBytes);
+
+    if (free === undefined) {
+      connection.isFull = true;
+      arrived.cost(0);
+    } else {
+      connection.held.push({ ...arrived, free });
+    }
+  }
+
   function takeEdit(
     connection: Connection,
-    { edit, oldestOpenEdit, bytes }: Arrived,
+    arrived: Arrived,
+    mayPass: boolean,
     paid?: () => void,
-  ) {
+  ): void {
+    const { edit } = arrived.proposal;
     const { clientId, number } = edit;
     const name = nameOf(edit);
     const outcome = answerFromLog(traps, edit, log);
     const same = waitingByName.get(name);
     const isRefused = refusals.has(name) || refusalsInQuestion.has(name);
 
+    const letPass = () => {
+      paid?.();
+      arrived.cost(0);
+    };
+
     if (outcome !== undefined) {
       letGo(traps, edit);
     }
 
     if (outcome?.case === "saved") {
-      paid?.();
+      letPass();
       connection.reader?.expectAnswer();
       connection.reader?.answer({ clientId, editNumber: number, outcome });
     } else if (same !== undefined) {
-      paid?.();
+      letPass();
 
       if (same.from !== connection) {
         same.from = connection;
         connection.reader?.expectAnswer();
       }
     } else if (isRefused || (outcome === undefined && connection.isHeld)) {
-      paid?.();
+      letPass();
     } else if (outcome === undefined && traps.blocked.has(clientId)) {
-      paid?.();
+      letPass();
       connection.hasDropped = true;
     } else if (outcome === undefined && connection.hasDropped) {
-      paid?.();
+      letPass();
       drop(connection);
     } else {
-      wait(connection, { edit, oldestOpenEdit, bytes }, outcome, paid);
+      wait(connection, arrived, outcome, mayPass, paid);
     }
 
     void answerAll();
@@ -819,21 +944,23 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
   function wait(
     connection: Connection,
-    { edit, oldestOpenEdit, bytes }: Arrived,
+    { proposal, bytes, cost }: Arrived,
     outcome: AnswerOutcome | undefined,
+    mayPass: boolean,
     paid: (() => void) | undefined,
   ): void {
-    if (connection.isFull && paid === undefined) {
-      return;
-    }
-
+    const { edit } = proposal;
     const { clientId, number } = edit;
     const name = nameOf(edit);
     const size = outcome === undefined ? bytes : 0;
-    const free = paid ?? shares.take(clientId, size + backlog.eachBytes);
+
+    const free =
+      paid ??
+      (connection.isFull && !mayPass ? undefined : shares.take(clientId, size + backlog.eachBytes));
 
     if (free === undefined) {
       connection.isFull = true;
+      cost(0);
 
       return;
     }
@@ -841,9 +968,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     connection.reader?.expectAnswer();
 
     if (outcome !== undefined) {
-      const value = { clientId, editNumber: number, outcome };
-
-      refusals.set(name, { to: connection, value, free });
+      cost(0);
+      refusals.set(name, {
+        ...{ to: connection, free },
+        value: { clientId, editNumber: number, outcome },
+      });
 
       return;
     }
@@ -851,9 +980,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const isAlone = traps.alone.has(name) || traps.held.has(name);
 
     const next = {
-      proposal: { sender: connection.peer.sender, oldestOpenEdit, edit },
-      bytes: isAlone ? Infinity : bytes,
-      ...{ from: connection, name, free },
+      ...{ proposal, bytes: isAlone ? Infinity : bytes },
+      ...{ from: connection, name, free, cost },
     };
 
     waiting.push(next);
@@ -868,7 +996,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         return;
       }
 
-      takeEdit(connection, next, next.free);
+      takeEdit(connection, next, true, next.free);
     }
   }
 
@@ -877,7 +1005,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     from.reader?.expectNoAnswer();
   }
 
-  function take(connection: Connection, { kind, oldestOpenEdit }: ClientMessage, bytes: number) {
+  function take(connection: Connection, message: ClientMessage, bytes: number): void {
+    const { kind, oldestOpenEdit } = message;
+
     if (kind.case === "hello" && connection.state === "hello" && kind.value.protocol === protocol) {
       connection.state = "joining";
       connection.stopWaiting();
@@ -904,21 +1034,14 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       connection.state === "live" &&
       kind.value.clientId === connection.client
     ) {
-      const arrived = { edit: kind.value, oldestOpenEdit, bytes };
+      const proposal = {
+        ...{ sender: connection.peer.sender, oldestOpenEdit, edit: kind.value },
+        seenCountsTo: countsTo(claim, kind.value.seenIn),
+      };
 
       drags.passedBy(kind.value);
 
-      if (connection.held.length === 0 && connection.reader?.takesEdit() === true) {
-        takeEdit(connection, arrived);
-      } else if (!connection.isFull) {
-        const free = shares.take(connection.client, bytes + backlog.eachBytes);
-
-        if (free === undefined) {
-          connection.isFull = true;
-        } else {
-          connection.held.push({ ...arrived, free });
-        }
-      }
+      payAndTake(connection, { proposal, bytes, cost: () => {} });
     } else if (kind.case !== "drag") {
       drop(connection);
     }
@@ -935,7 +1058,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     join: (peer) => {
       const connection: Connection = {
         ...{ peer, state: "hello", client: "", reader: undefined, line: undefined, held: [] },
-        ...{ hasDropped: false, isFull: false, isHeld: false },
+        ...{ hasDropped: false, isFull: false, isHeld: false, debtor: undefined },
         stopWaiting: () => {},
       };
 
@@ -963,16 +1086,29 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
             drop(connection);
           }
         },
-        (bytes) => {
+        (bytes, isFirst) => {
+          if (!isFirst && bytes.length > leastMessageBytes) {
+            return;
+          }
+
           const message = decodeClientMessage(bytes);
 
-          if (!message.ok || message.value.kind.case !== "edit") {
+          if (message.ok && message.value.kind.case === "mark") {
+            take(connection, message.value, bytes.length);
+          } else if (isFirst && (!message.ok || message.value.kind.case !== "edit")) {
             drop(connection);
           }
         },
       );
 
       connection.line = line;
+      connection.debtor = debts.open(
+        peer.sender,
+        () => connection.client,
+        (editNumber) => {
+          connection.reader?.later(editNumber);
+        },
+      );
 
       return {
         receive: (bytes) => {

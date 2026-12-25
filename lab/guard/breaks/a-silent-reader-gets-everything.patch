@@ -5,12 +5,12 @@ Test: packages/room/test/window.test.ts > a reader that reads nothing gets one w
 
 --- a/packages/room/src/window.ts
 +++ b/packages/room/src/window.ts
-@@ -68,7 +68,7 @@
-   let [edits, answers, answersAtMark, confirmedAnswers] = [0, 0, 0, 0];
-   let stopWaiting: (() => void) | undefined;
+@@ -78,7 +78,7 @@
+   let giveBack: (() => void) | undefined;
  
--  const has = (bytes: number): boolean => sent - confirmed + bytes <= windowBytes;
-+  const has = (bytes: number): boolean => sent - confirmed + bytes <= Infinity;
+   const has = (bytes: number): boolean =>
+-    sent - confirmed + bytes <= (giveBack === undefined ? windowBytes : opening.windowBytes);
++    sent - confirmed + bytes <= Infinity;
  
-   function waitAgain(): void {
-     stopWaiting?.();
+   function widen(): void {
+     isOpening &&= isOpen && !pieces.isEnd(place);
