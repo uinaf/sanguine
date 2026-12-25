@@ -1,4 +1,4 @@
-import type { AnyCanvas, AnyNodeOf, StoredValue } from "@sanguine.build/core/define";
+import type { AnyCanvas, AnyNodeOf, NodeId, StoredValue } from "@sanguine.build/core/define";
 import { readChange, readNode } from "@sanguine.build/core/define";
 import type { Author } from "@sanguine.build/proto/v1";
 
@@ -6,7 +6,8 @@ import type { Item, KeptPart, Picture, Run as SavedRun } from "./client.ts";
 
 /** Something of a run that its undo left as it was, because somebody else came later. */
 export type Kept<C extends AnyCanvas> = {
-  readonly node: string;
+  /** Fits `get` with each type of the canvas, because a run can change nodes of any type. */
+  readonly node: NodeId<never>;
   /** What a removed node was at the end. Missing also when it does not fit the definition. */
   readonly gone: AnyNodeOf<C> | undefined;
 } & (
@@ -54,12 +55,19 @@ function readWaiting(list: Picture["list"]): ReadonlyMap<number, "stop" | "undo"
   return waiting;
 }
 
+const isId = (id: string): id is NodeId<never> => id !== "";
+
 function readKept<C extends AnyCanvas>(
   canvas: C,
   part: KeptPart,
   type: string | undefined,
 ): Kept<C> {
   const { object, gone: last } = part;
+
+  if (!isId(object)) {
+    throw new RangeError("an undo names a node without an id");
+  }
+
   const gone = last && readNode(canvas, last);
 
   if (part.why === "deleted") {

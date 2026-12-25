@@ -24,7 +24,7 @@ import {
   type Store,
   welcome,
 } from "./harness.ts";
-import { openPlan, Task, task } from "./plan.ts";
+import { Note, openPlan, Task, task } from "./plan.ts";
 
 const planner = "planner 2/ann";
 
@@ -109,6 +109,12 @@ test("an undo says what stayed in the words of the definition", async () => {
     ],
   });
   expect(plan.canvas.list(Task).map(({ week }) => week)).toEqual([1, 1]);
+
+  const state = stateOf(plan);
+  const [kept = expect.fail()] = state?.case === "undone" ? state.kept : [];
+
+  expect(plan.canvas.get(Task, kept.node)?.title).toBe("two");
+  expect(plan.canvas.get(Note, kept.node)).toBeUndefined();
 
   const before = plan.canvas.runs();
 
