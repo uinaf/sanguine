@@ -109,9 +109,8 @@ test("only a number of the budget that gets larger can cost time", async () => {
 const [one, two] = ["1".repeat(40), "2".repeat(40)];
 
 const side = (name: Side["name"], revision: string, plant?: Side["plant"]): Side => ({
-  ...{ name, revision, core: "c0de", coreFile: "core.wasm", blood: "0.0.1", plant },
+  ...{ name, revision, core: "c0de", plant },
   play: () => Promise.reject(new Error("nobody plays here")),
-  run: () => Promise.reject(new Error("nobody runs here")),
 });
 
 const slower: Omit<Compared, "answer"> = {
