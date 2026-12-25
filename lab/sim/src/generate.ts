@@ -1,4 +1,4 @@
-import { newRandom, type Random } from "./random.ts";
+import { luckOf, newRandom, type Random } from "./random.ts";
 import {
   cuts,
   decisions,
@@ -148,6 +148,16 @@ const newDecision = ({ between, pick }: Random, at: number, tab: number): Step =
   ...{ do: "decide", at, tab, how: pick(...decisions), item: between(0, 3), id: 0 },
 });
 
+function newHomes(seed: number, tabs: number): Array<number> | undefined {
+  if (tabs === 1 || luckOf(seed, "canvases") >= 0.25) {
+    return undefined;
+  }
+
+  const mix = 1 + Math.floor(luckOf(seed, "homes") * (2 ** tabs - 2));
+
+  return Array.from({ length: tabs }, (_, index) => 1 + ((mix >> index) & 1));
+}
+
 /** The same seed always gives the same story. */
 export function newStory(seed: number, servers: number): Story {
   const random = newRandom(seed);
@@ -157,6 +167,7 @@ export function newStory(seed: number, servers: number): Story {
   const edits: Array<Extract<Step, { do: "edit" }>> = [];
   const editCount = between(3, 24);
   const tabs = between(1, 4);
+  const homes = newHomes(seed, tabs);
 
   for (let id = 1; id <= editCount; id += 1) {
     edits.push({
@@ -283,6 +294,10 @@ export function newStory(seed: number, servers: number): Story {
     );
 
   const decided = steps.map((step, index): Step => {
+    if (step.do === "visit" && homes !== undefined) {
+      return { ...step, canvas: luckOf(seed, `visit ${index}`) < 0.5 ? 1 : 2 };
+    }
+
     if (step.do === "full") {
       return { ...step, stays: step.stays && (isBuilt.openWhenFull || !canHaveOpenEdits(step)) };
     }
@@ -304,6 +319,7 @@ export function newStory(seed: number, servers: number): Story {
 
   return {
     ...{ seed, calm: false, tabs, servers, last: between(1, servers) },
+    ...(homes && { homes }),
     lasts,
     steps: [...edits, ...decided].toSorted((one, other) => one.at - other.at),
   };

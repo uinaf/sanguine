@@ -60,6 +60,13 @@ const rows: Readonly<Record<WrongChange, Row>> = {
   only_latest_input: ["two loads before one answer", 5, "output.changes.objects.length", 1, 0],
   refused_edit_listed: ["guesses that are refused", 4, "output.changes.objects.length", 1, 2],
   half_edit_listed: ["guesses that are refused", 4, "output.changes.objects.length", 1, 2],
+  repeated_guess_listed: [
+    "a guess that is there again with other changes",
+    4,
+    "output.changes.objects.length",
+    1,
+    2,
+  ],
   saved_edit_listed: [
     "an open edit that is saved by now",
     8,
@@ -174,10 +181,10 @@ const rows: Readonly<Record<WrongChange, Row>> = {
   ],
   number_moves_on_first_page: [
     "each page of a long answer out of turn",
-    12,
-    "pages.changes: more when a part is left",
-    true,
+    5,
+    "pages.changes: the beginning of the answer: whole",
     false,
+    true,
   ],
   ids_gone_on_first_page: [
     "each page of a long answer out of turn",

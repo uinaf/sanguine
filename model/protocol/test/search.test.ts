@@ -59,6 +59,18 @@ test("it finds a circle only when a story must end", () => {
     story: ["to 1", "to 2", "to 3", "to 1"],
   });
 
+  const circle = ["to 1", "to 2", "to 3", "to 1"];
+
+  expect(replay(model, circle)).toEqual({ tag: "kept" });
+
+  expect(replay(model, circle, { mustEnd: true })).toEqual({
+    tag: "breaks",
+    promises: [endless],
+    after: 4,
+  });
+
+  expect(replay(model, circle.slice(0, 3), { mustEnd: true })).toEqual({ tag: "kept" });
+
   expect(search(walk(diamond, { ends: [4] }), { mustEnd: true }).tag).toBe("holds");
   expect(search(walk({ 0: [0] }), { mustEnd: true })).toMatchObject({ story: ["to 0"] });
 });

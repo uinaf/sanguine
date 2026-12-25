@@ -7,16 +7,16 @@ Got: 1000
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -132,7 +132,11 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
- priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.CoreOutputKind fails { Failed } {
-     c.no_group()?
+@@ -150,9 +150,11 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
+     let nothing = core.state.State.new(c.confirmed.head)
      let layer = core.state.State.new(c.confirmed.head)
--    for proposal in asked.proposals { let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None) }
+     let answers: Vec<schema.v1.Answer> = []
 +    let count: u64 = 0
-+    for proposal in asked.proposals {
+     for proposal in asked.proposals {
+         if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before.outcome)) }
+-        let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None)
 +        count += 1
 +        if count <= 1000 { let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None) }
-+    }
-     c.layer = move layer
-     done()
- }
+     }
+     c.listed.add(c.layer.document)
+     c.listed.add(layer.document)

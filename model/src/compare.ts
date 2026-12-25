@@ -1,13 +1,16 @@
+import { answerAfter, answered } from "./changes.ts";
 import { quiet } from "./core.ts";
 import type { OpenCore } from "./core.ts";
-import { failureOf } from "./failure.ts";
+import { failureOf, RuleBroken } from "./failure.ts";
 import type { Failure } from "./failure.ts";
 import { openModel } from "./model.ts";
 import type { State } from "./model.ts";
+import type { Part } from "./pages.ts";
 import { Run } from "./run.ts";
 import type { Held, Question } from "./host.ts";
-import type { BadTurn, Op, PageWatcher, Seen, Sent, Target } from "./run.ts";
+import type { BadTurn, Begun, Op, PageWatcher, Seen, Sent, Target } from "./run.ts";
 import { findDifference } from "./values.ts";
+import type { NamedObject } from "./writers.ts";
 
 /** Told what the model did, and for a reading out of turn whether the core had more pages. */
 export interface Watcher extends PageWatcher {
@@ -17,6 +20,51 @@ export interface Watcher extends PageWatcher {
   /** `held` is what the host had before the answer. */
   readonly asked: (question: Question, held: Held, before: State, seen: Seen) => void;
 }
+
+const itemOf = (part: Part): ReadonlyArray<NamedObject | string> => {
+  if (part.tag === "object") {
+    return [part.object];
+  }
+
+  return part.tag === "deleted" ? [part.id] : [];
+};
+
+const checkBegun = (
+  begun: ReadonlyArray<Begun>,
+  { watched: start, shown }: State,
+  isUnsure: boolean,
+): void => {
+  let watched = start;
+
+  for (const { after, answer, more } of begun) {
+    if (isUnsure && after !== 0) {
+      return;
+    }
+
+    const { number, whole, parts } = answerAfter(after, watched, shown.document);
+    const got = [...answer.objects, ...answer.removedIds];
+
+    if (more && got.length === parts.length) {
+      throw new RuleBroken("pages.changes: more only when a part is left", false, true);
+    }
+
+    const all = parts.flatMap(itemOf);
+    const expected = { number, whole, parts: more ? all.slice(0, got.length) : all };
+
+    const found = findDifference(expected, {
+      number: answer.number,
+      whole: answer.whole,
+      parts: got,
+    });
+
+    if (found) {
+      const rule = `pages.changes: the beginning of the answer: ${found.path}`;
+      throw new RuleBroken(rule, found.model, found.core);
+    }
+
+    watched = more ? watched : answered(watched, number);
+  }
+};
 
 export const compare = (
   open: OpenCore,
@@ -69,11 +117,14 @@ export const compare = (
     }
 
     if (op.tag === "read") {
+      const before = model.core.state();
       const { fault, seen } = model.readOutOfTurn(op.copy, op.turn, op.isLong);
 
       const failure = check({ ...seen, output: { ...quiet, fault } }, () => {
+        const { isUnsure } = core().host;
         const got = core().readOutOfTurn(op.copy, op.turn, op.isLong);
         watcher?.readOutOfTurn(op.copy, op.turn, got.more);
+        checkBegun(core().begun, before, isUnsure);
 
         return { ...got.seen, output: { ...quiet, fault: got.fault } };
       });
@@ -100,7 +151,14 @@ export const compare = (
       const before = model.core.state();
       const expected = model.send(sent);
       watcher?.stepped(op, sent, before, expected, model.core.state());
-      const failure = check(expected, () => core().send(sent));
+
+      const failure = check(expected, () => {
+        const { isUnsure } = core().host;
+        const got = core().send(sent);
+        checkBegun(core().begun, before, isUnsure);
+
+        return got;
+      });
 
       if (failure) {
         return failure;

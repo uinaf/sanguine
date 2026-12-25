@@ -384,6 +384,32 @@ test("a number that another edit took is never saved, and the person keeps the c
   expect(again.device.kept?.unseen).toMatchObject([{ edit: { number: 2 } }]);
 });
 
+test("a device from a backup gives out a number again, and the person keeps the edit", async () => {
+  const backup = newDevice({
+    ...{ clientId: "A", historyId: "history", nextNumber: 1 },
+    ...{ edits: [], unseen: [] },
+  });
+
+  const tab = await newTab(backup);
+  const server = await tab.line(0);
+
+  server.tell(welcome(2));
+  server.tell(
+    entries(0, card, bytesOf(entry("A1/x", "ann", [fieldSet("card", "x", 5, 0, "ann")]))),
+  );
+  await settle();
+  expect(tab.shows()).toEqual({ card: { x: 5 } });
+
+  const taken = await tab.client.change([set("card", "x", 64)]).catch(String);
+
+  expect(taken, "the number of the edit").toBe(1);
+  expect(edit(tab.client, 1)).toEqual({ state: "sent" });
+  server.tell(refused(1, "numberReused"));
+  await settle();
+  expect(edit(tab.client, 1)).toEqual({ state: "unknown" });
+  expect(tab.shows()).toEqual({ card: { x: 5 } });
+});
+
 test("an entry outranks a refusal that the device remembers, but only for the same edit", async () => {
   const mine = entry("A1/x", "ann", [fieldSet("card", "x", 9, 0, "ann")]);
   const refusal = { state: "refused", reason: RefusalReason.objectMissing } as const;

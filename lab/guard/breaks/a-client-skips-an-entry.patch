@@ -6,10 +6,11 @@ Expected: each page shows what the log gives
 Got: canvases differ: Bo sees: card card 5 { mark: edit 6 by Cem, place: edit 6 by Cem } The log gives: card card 2 { mark: edit 15 by Ann, place: edit 15 by Ann }
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01ee13b..86a015e 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -442,7 +442,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-     const copy = next ?? shown;
+@@ -454,7 +454,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     const before = { edits, unseen };
  
      if (after !== copy.position) {
 -      throw new Broken(`the next entries follow ${after}, and this tab has ${copy.position}`);

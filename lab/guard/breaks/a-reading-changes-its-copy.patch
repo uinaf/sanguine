@@ -7,12 +7,12 @@ Got: view
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -139,7 +139,7 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
+@@ -188,7 +188,7 @@ priv fn Core.changes(mut c: Core, move before: Going, asked: schema.v1.ReadChang
  
- priv fn Core.read(mut c: Core, move before: Option<core.view.Reading>, asked: schema.v1.Read) -> schema.v1.CoreOutputKind fails { Failed } {
+ priv fn Core.read(mut c: Core, move before: Going, asked: schema.v1.Read) -> schema.v1.CoreOutputKind fails { Failed } {
      let follows = match before {
--        .Some(reading) => reading.copy == asked.copy && reading.page == asked.page
-+        .Some(reading) => reading.page == asked.page
-         .None => false
+-        .View(reading) => reading.copy == asked.copy && reading.page == asked.page
++        .View(reading) => reading.page == asked.page
+         _ => false
      }
      if asked.page > 0 && !follows { fail Failed { fault: .ReadInterrupted } }

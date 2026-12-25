@@ -180,6 +180,12 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     preview(edit("A", 1, [make("n"), remove("n")])),
     ask,
   ],
+  "changes: a guess that is there again with other changes": [
+    load(edit("B", 1, [make("a"), make("b")])),
+    ask,
+    preview(edit("A", 1, [set("a")]), edit("A", 1, [set("b")])),
+    ask,
+  ],
   "changes: the same preview twice": [
     load(edit("B", 1, [make("a")])),
     ask,
@@ -309,6 +315,35 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     ),
     ask,
     preview(edit("A", 3, [make("b")]), edit("A", 6, [])),
+    ask,
+  ],
+  "changes: a guess whose oldest open number forgets the ones after it": [
+    ask,
+    preview(
+      ...[2 ** 32 + 3, 5, 2 ** 32 + 2].map((number) =>
+        edit("A", number, [make(`n${number}`)], { digest: 1, oldest: number }),
+      ),
+    ),
+    ask,
+  ],
+  "changes: an answer that only some cores complete with its first page": [
+    ask,
+    load(
+      ...["a", "b", "c"].map((objectId, at) => {
+        const value = valueOf({ case: "text", value: "x".repeat(3000) });
+        const fields = [{ name: "x", value }];
+
+        return edit("B", at + 1, [
+          { kind: { case: "create", value: { objectId, type: "t", fields } } },
+        ]);
+      }),
+    ),
+    ...(["interrupted", "other_copy", "other_number_started"] as const).map((turn): Op => ({
+      tag: "read",
+      copy: "changes",
+      turn,
+    })),
+    ask,
     ask,
   ],
   "changes: a new core in the middle of a preview": [

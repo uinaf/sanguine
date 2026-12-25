@@ -7,7 +7,7 @@ Got: "b": 3,
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -145,7 +145,7 @@ priv fn Core.read(mut c: Core, move before: Option<core.view.Reading>, asked: sc
+@@ -194,7 +194,7 @@ priv fn Core.read(mut c: Core, move before: Going, asked: schema.v1.Read) -> sch
      if asked.page > 0 && !follows { fail Failed { fault: .ReadInterrupted } }
      let layered = match asked.copy {
          .Decided => c.group is .Some(_)
@@ -15,4 +15,4 @@ Got: "b": 3,
 +        .Shown => true
          _ => false
      }
-     let nothing = core.state.State.new(c.confirmed.head)
+     let top = c.take_layer(layered)

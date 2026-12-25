@@ -51,9 +51,9 @@ export const caseOf = <S>({
   without,
   expected,
   run: () => search(model, { mustEnd }),
-  replay: (story) => replay(model, story),
-  replayWatchingAll: (story) => replay(watchedWhole, story),
-  replayWithGuards: (story) => replay(guarded, story),
+  replay: (story) => replay(model, story, { mustEnd }),
+  replayWatchingAll: (story) => replay(watchedWhole, story, { mustEnd }),
+  replayWithGuards: (story) => replay(guarded, story, { mustEnd }),
 });
 
 /** What differs from the expected result, or null. */

@@ -1,0 +1,20 @@
+Break: A tab reads its whole picture after each message of a long log
+Promise: work-is-counted
+Rule: #185
+Script: lab/bench/main.ts check largest
+Expected: largest, a new person opens 10,000 objects: writes to the devices 2
+Got: largest, a new person opens 10,000 objects: writes to the devices 26
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01ee13b..1fc5f3b 100644
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -502,7 +502,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+ 
+     const isLoaded = copy.position >= now.newest;
+ 
+-    if (isLoaded || edits !== before.edits || unseen !== before.unseen) {
++    if (copy.position > 0 || edits !== before.edits || unseen !== before.unseen) {
+       await keepIfPossible();
+       show();
+     }
