@@ -65,7 +65,12 @@ export interface Room {
   readonly ended: Promise<void>;
 }
 
-type Connection = { peer: Peer; state: "hello" | "joining" | "live" | "offline"; client: string };
+type Connection = {
+  peer: Peer;
+  state: "hello" | "joining" | "live" | "offline";
+  client: string;
+  hasDropped: boolean;
+};
 
 type Submission = Waiting & { from: Connection };
 
@@ -399,6 +404,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       if (outcome !== undefined) {
         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+      } else if (traps.blocked.has(clientId)) {
+        connection.hasDropped = true;
+      } else if (connection.hasDropped) {
+        drop(connection);
       } else {
         const isAlone = traps.alone.has(nameOf(kind.value));
 
@@ -415,7 +424,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     ended,
     stepDown,
     join: (peer) => {
-      const connection: Connection = { peer, state: "hello", client: "" };
+      const connection: Connection = { peer, state: "hello", client: "", hasDropped: false };
 
       if (state === "stepped down") {
         drop(connection);

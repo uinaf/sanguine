@@ -5,6 +5,7 @@ import type {
   Job,
   Journal,
   Reader,
+  Rules,
   Server,
   ServerName,
   Slip,
@@ -68,11 +69,13 @@ const jobsOf = ({ servers }: State): ReadonlyArray<Job> =>
 
 /** Nobody has this name, and nobody remembers it. So it is as good as one that was never used. */
 export const newNameIn = (state: State): number => {
-  const { journal, checker, reader } = state;
+  const { journal, backup, checker, reader } = state;
 
   const used = new Set([
-    ...journal.snapshots.map(({ name }) => name),
-    ...jobsOf(state).flatMap((job) => (job.tag === "delete" ? [] : [job.name])),
+    ...[journal, ...(backup ? [backup.journal] : [])].flatMap(({ snapshots }) =>
+      snapshots.map(({ name }) => name),
+    ),
+    ...jobsOf(state).flatMap((job) => ("name" in job ? [job.name] : [])),
     ...(checker.tag === "idle" ? [] : [checker.name]),
     ...(reader.next.tag === "reads a snapshot" ? [reader.next.name] : []),
   ]);
@@ -87,7 +90,7 @@ export const newNameIn = (state: State): number => {
 };
 
 /** Drops what nobody finishes any more, so that equal states become one. */
-export const forget = (state: State): State => {
+export const forget = (rules: Rules, state: State): State => {
   const written = new Set(jobsOf(state).flatMap((job) => (job.tag === "write" ? [job.name] : [])));
 
   const { checker, journal } = state;
@@ -97,6 +100,7 @@ export const forget = (state: State): State => {
   );
 
   const isLate =
+    rules.has("a name is never used twice") &&
     checker.tag !== "idle" &&
     !snapshots.some(({ name, tag }) => name === checker.name && tag === "stored");
 

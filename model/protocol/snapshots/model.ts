@@ -1,6 +1,7 @@
 import { pack, Register, unpack } from "../register.ts";
 import type { Book, Model } from "../search.ts";
 import { forget } from "./change.ts";
+import { operatorSteps } from "./operator.ts";
 import { checkerSteps, diskSteps, readerSteps } from "./others.ts";
 import { serverSteps } from "./servers.ts";
 import { startOf } from "./state.ts";
@@ -20,17 +21,20 @@ export const snapshotsModel = (config: Config): Model<State> => {
             ...checkerSteps(rules, state),
             ...diskSteps(state),
             ...readerSteps(rules, state),
-          ].map(({ name, next }) => ({ name, next: forget(next) })),
+            ...operatorSteps(rules, state),
+          ].map(({ name, next }) => ({ name, next: forget(rules, next) })),
     broken: ({ story }) => story.slips,
     isDone: ({ journal, reader, story }) =>
       story.isRefused ||
-      (journal.head === config.edits &&
-        (!config.hasReader || reader.position === journal.head || story.damagedSinceLook >= 2)),
+      (journal.log.length === config.edits &&
+        (!config.hasReader ||
+          (reader.position === journal.log.length && reader.history === journal.history) ||
+          story.damage.count >= story.damage.needed)),
     openBook,
   };
 };
 
-type Rest = Pick<State, "checker" | "reader" | "story">;
+type Rest = Omit<State, "journal" | "servers">;
 
 const openBook = (): Book<State> => {
   const journals = new Register<Journal>();
@@ -38,12 +42,12 @@ const openBook = (): Book<State> => {
   const rests = new Register<Rest>();
 
   return {
-    write: ({ journal, servers: { A, B }, checker, reader, story }) =>
+    write: ({ journal, servers: { A, B }, ...rest }) =>
       pack(
         journals.numberOf(journal),
         servers.numberOf(A),
         servers.numberOf(B),
-        rests.numberOf({ checker, reader, story }),
+        rests.numberOf(rest),
       ),
     read: (key) => ({
       journal: journals.valueOf(unpack(key, 0)),
