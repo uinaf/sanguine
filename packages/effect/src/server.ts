@@ -13,10 +13,7 @@ export { ServerProblem };
 /** What `defineAgent` gives, for any canvas. */
 export type AnyAgent = Agent<AnyCanvas, unknown, unknown, unknown> & { readonly canvas: AnyCanvas };
 
-export type ServerOptions<Agents extends ReadonlyArray<AnyAgent> = ReadonlyArray<AnyAgent>> = Omit<
-  LocalServerOptions,
-  "agents"
-> & { readonly agents?: Agents };
+export type ServerOptions<Agents extends ReadonlyArray<AnyAgent> = ReadonlyArray<AnyAgent>> = (LocalServerOptions extends infer Each ? (Each extends unknown ? Omit<Each, "agents"> : never) : never) & { readonly agents?: Agents };
 
 type ServicesOf<Agents extends ReadonlyArray<AnyAgent>> = Effect.Services<
   ReturnType<Agents[number]["run"]>
@@ -30,12 +27,16 @@ const withDefaults = ({
   agents = [],
   port = 4000,
   file = join(".sanguine", "canvas.db"),
+  storage,
   postgres,
   ...others
 }: Given) => ({
-  options: { ...others, port, ...(postgres === undefined ? { file } : { postgres }) },
+  options: {
+    ...{ ...others, port },
+    ...(storage !== undefined ? { storage } : postgres === undefined ? { file } : { postgres }),
+  },
   agents,
-  savedIn: postgres === undefined ? file : "Postgres",
+  savedIn: storage?.name ?? (postgres === undefined ? file : "Postgres"),
 });
 
 const start = (options: Options): Effect.Effect<Opened, ServerProblem> =>

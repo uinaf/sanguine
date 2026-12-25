@@ -3,6 +3,7 @@ import { readChange, readNode } from "@sanguine.build/core/define";
 import type { Author } from "@sanguine.build/proto/v1";
 
 import { type Item, type KeptPart, type Picture, type Run as SavedRun, runIn } from "./client.ts";
+import type { PagePicture } from "./page.ts";
 
 /** Something of a run that its undo left as it was, because somebody else came later. */
 export type Kept<C extends AnyCanvas> = {
@@ -32,6 +33,13 @@ export type Run<C extends AnyCanvas> = Omit<SavedRun, "state"> & {
     | (Omit<Undone, "kept"> & { readonly kept: ReadonlyArray<Kept<C>> });
   /** What a person asked for on this device, until the log has it. It is still there after a reload. */
   readonly waiting: "stop" | "undo" | null;
+  /** False when it has ended, and while a stop or an undo of it waits. */
+  readonly canStop: boolean;
+  /**
+   * False when it changed nothing or is undone, while a stop or an undo of it waits, and while changes
+   * of a closed tab have to be saved first.
+   */
+  readonly canUndo: boolean;
 };
 
 const isOnItsWay = (item: Item): boolean =>
@@ -93,7 +101,7 @@ export function newRunList<C extends AnyCanvas>(canvas: C) {
   const known = new WeakMap<SavedRun, Run<C>>();
   let last: ReadonlyArray<Run<C>> = [];
 
-  function read(run: SavedRun, objects: Picture["objects"]): Omit<Run<C>, "waiting"> {
+  function read(run: SavedRun, objects: Picture["objects"]): Omit<Run<C>, "waiting" | "canStop" | "canUndo"> {
     const { state, ...rest } = run;
 
     if (state.case !== "undone") {
@@ -111,18 +119,24 @@ export function newRunList<C extends AnyCanvas>(canvas: C) {
     runs,
     objects,
     list,
-  }: Pick<Picture, "runs" | "objects" | "list">): ReadonlyArray<Run<C>> => {
+    mayUndo = "yes",
+  }: Pick<Picture, "runs" | "objects" | "list"> & Partial<Pick<PagePicture, "mayUndo">>): ReadonlyArray<Run<C>> => {
     const requests = readWaiting(list);
 
     const now = runs.map((run) => {
       const seen = known.get(run);
       const waiting = requests.get(run.number) ?? null;
 
-      if (seen?.waiting === waiting) {
+      const isFree = waiting === null;
+
+      const canUndo =
+        isFree && run.state.case !== "undone" && run.changedObjects > 0 && mayUndo === "yes";
+
+      if (seen?.waiting === waiting && seen.canUndo === canUndo) {
         return seen;
       }
 
-      const next = { ...(seen ?? read(run, objects)), waiting };
+      const next = { ...(seen ?? read(run, objects)), waiting, canStop: isFree && run.state.case === "open", canUndo };
 
       known.set(run, next);
 

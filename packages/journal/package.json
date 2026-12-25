@@ -11,7 +11,8 @@
     ".": "./src/journal.ts",
     "./names": "./src/names.ts",
     "./postgres": "./src/postgres.ts",
-    "./sqlite": "./src/sqlite.ts"
+    "./sqlite": "./src/sqlite.ts",
+    "./storage": "./src/storage.ts"
   },
   "dependencies": {
     "@sanguine.build/proto": "workspace:*",

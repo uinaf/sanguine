@@ -4,11 +4,8 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import type { Journal } from "@sanguine.build/journal";
-import {
-  openPostgresClients,
-  openPostgresJournal,
-  type PostgresPool,
-} from "@sanguine.build/journal/postgres";
+import type { Storage as Given } from "@sanguine.build/journal/storage";
+import { postgres, type PostgresPool } from "@sanguine.build/journal/postgres";
 import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import type { Clients } from "@sanguine.build/room";
 import { array, is, object, picklist, string } from "valibot";
@@ -27,9 +24,12 @@ const NoAddress = object({
  * second one takes each canvas away from the first (#38). Whoever gives a pool also ends it, after
  * the server.
  */
-export type Place = { readonly file: string } | { readonly postgres: PostgresPool };
+export type Place =
+  | { readonly file: string }
+  | { readonly postgres: PostgresPool }
+  | { readonly storage: Given };
 
-export type Storage = Disposable & { readonly journal: Journal; readonly clients: Clients };
+export type Storage = AsyncDisposable & { readonly journal: Journal; readonly clients: Clients };
 
 function prepare(database: DatabaseSync): Pick<Storage, "journal" | "clients"> {
   database.exec(`
@@ -59,7 +59,7 @@ function openFile(file: string): Storage {
 
     return {
       ...prepare(database),
-      [Symbol.dispose]: () => {
+      [Symbol.asyncDispose]: async () => {
         opened.dispose();
       },
     };
@@ -80,22 +80,25 @@ function openFile(file: string): Storage {
   }
 }
 
-async function openPostgres(
-  pool: PostgresPool,
+async function openGiven(
+  { name, open }: Given,
   report: (problem: Error) => void,
 ): Promise<Storage> {
   try {
+    const { journal, clients, close } = await open({ newHistory: randomUUID, report });
+
     return {
-      journal: await openPostgresJournal(pool, randomUUID, report),
-      clients: openPostgresClients(pool),
-      [Symbol.dispose]: () => {},
+      ...{ journal, clients },
+      [Symbol.asyncDispose]: async () => {
+        await close?.();
+      },
     };
   } catch (error) {
     const reasons = is(NoAddress, error) ? error.cause.errors : [error];
 
     const words = reasons.map((each) => (Error.isError(each) ? each.message : String(each)));
 
-    throw new Refusal(`Postgres does not open: ${words.join(", ")}.`, { cause: error });
+    throw new Refusal(`${name} does not open: ${words.join(", ")}.`, { cause: error });
   }
 }
 
@@ -103,4 +106,8 @@ export const openStorage = async (
   place: Place,
   report: (problem: Error) => void,
 ): Promise<Storage> =>
-  "postgres" in place ? openPostgres(place.postgres, report) : openFile(place.file);
+  "storage" in place
+    ? openGiven(place.storage, report)
+    : "postgres" in place
+      ? openGiven(postgres(place.postgres), report)
+      : openFile(place.file);

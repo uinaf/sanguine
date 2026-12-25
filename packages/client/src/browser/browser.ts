@@ -1,8 +1,10 @@
 import { openCore } from "@sanguine.build/core";
 import { coreUrl as usualUrl } from "@sanguine.build/core/url";
+import type { AnyCanvas } from "@sanguine.build/core/define";
 import { instance, parse } from "valibot";
 
 import type { Clock, Listener, Socket, Tab } from "../client.ts";
+import { type LiveCanvas, openOn } from "../inside.ts";
 import type { ClosedTabs } from "../page.ts";
 import { newOpener } from "./device.ts";
 
@@ -115,4 +117,22 @@ export async function openTab(options: TabOptions): Promise<BrowserTab> {
     digest: async (content) =>
       new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
   };
+}
+
+export type CanvasOptions = Partial<TabOptions>;
+
+/**
+ * Opens a canvas in a page, until it is disposed. Without options it is the one of `startLocalServer`
+ * on the server of the page, its id is the name of the definition, and problems go to the console.
+ */
+export async function openCanvas<C extends AnyCanvas>(
+  canvas: C,
+  {
+    id = canvas.name,
+    url = `/sanguine/canvas/${encodeURIComponent(canvas.name)}`,
+    report = reportError,
+    ...others
+  }: CanvasOptions = {},
+): Promise<LiveCanvas<C>> {
+  return openOn(canvas, id, await openTab({ ...{ id, url, report }, ...others }));
 }

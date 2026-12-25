@@ -1,5 +1,7 @@
 import { join } from "node:path";
 
+import type { Storage } from "@sanguine.build/journal/storage";
+
 import { type LocalServer, openLocalServer, type Options } from "./server.ts";
 import { complain, describe, say, tell, tellTime } from "./words.ts";
 
@@ -10,9 +12,14 @@ export type { LocalServer, Page, Person } from "./server.ts";
 export type LocalServerOptions = Pick<Options, "canvases" | "agents" | "page" | "people"> & {
   /** 4000 when it is missing. With several `people`, the others get the ports after it. */
   readonly port?: number;
-  /** `.sanguine/canvas.db` in the folder where the command runs, when it is missing. */
-  readonly file?: string;
-};
+} & (
+    | {
+        /** `.sanguine/canvas.db` in the folder where the command runs, when it is missing. */
+        readonly file?: string;
+        readonly storage?: never;
+      }
+    | { readonly file?: never; readonly storage: Storage }
+  );
 
 const signals = ["SIGINT", "SIGTERM"] as const;
 
@@ -28,12 +35,14 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     page,
     people,
     port = 4000,
+    storage,
     file = join(".sanguine", "canvas.db"),
   } = options;
 
   try {
     const server = await openLocalServer({
-      ...{ canvases, agents, port, file, report: tell, note: tellTime },
+      ...{ canvases, agents, port, report: tell, note: tellTime },
+      ...(storage === undefined ? { file } : { storage }),
       ...(page === undefined ? null : { page }),
       ...(people === undefined ? null : { people }),
     });
@@ -65,7 +74,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     say(
       describe({
         ...{ canvases: canvases.map(({ name }) => name), people: server.people },
-        ...{ file, agents },
+        ...{ file: storage?.name ?? file, agents },
       }),
     );
 
