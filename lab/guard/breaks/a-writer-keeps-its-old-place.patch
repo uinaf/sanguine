@@ -2,8 +2,8 @@ Break: A field points at the place that its writer had before others left the ob
 Promise: same-canvas
 Rule: SPEC 2
 Test: packages/core/test/packed.test.ts > each field keeps its writer when others lose their last field
-Expected: assertion 1, not known yet
-Got: nobody ran it
+Expected: assertion 1, [ [ "f000", 0, "p0", ], [ "f001", 1, "p1", ], [ "f002", 2, "p2", ], [ "f003", 3, "p3", ], [ "f004", 4, "p4", ], [ "f005", 5, "p5", ], [ "f006", 6, "p6", ], [ "f007", 7, "p7", ], [ "f008", 8, "p8", ], … sha256:f057dc7a77c79de6
+Got: "the core stopped"
 
 --- a/blood/core/pack.blood
 +++ b/blood/core/pack.blood

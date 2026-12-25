@@ -2,8 +2,8 @@ Break: An object is read one byte past the end of each text
 Promise: same-canvas
 Rule: SPEC 2
 Test: packages/core/test/packed.test.ts > a confirmed object keeps nothing, and the field after it
-Expected: assertion 1, not known yet
-Got: nobody ran it
+Expected: assertion 1, [ [ "a", null, "ann", ], [ "b", 7, "ann", ], ]
+Got: "the core stopped"
 
 --- a/blood/core/pack.blood
 +++ b/blood/core/pack.blood

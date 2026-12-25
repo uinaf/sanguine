@@ -2,8 +2,8 @@ Break: A change packs its object at once, and not the group at its end
 Promise: work-is-counted
 Rule: #132
 Test: packages/core/test/packed.test.ts > an edit opens a card once, however often it changes it
-Expected: assertion 1, not known yet
-Got: nobody ran it
+Expected: assertion 61, once
+Got: again and again
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood

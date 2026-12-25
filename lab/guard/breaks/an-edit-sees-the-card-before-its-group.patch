@@ -2,8 +2,8 @@ Break: An edit takes an object that a refused edit opened, and not the newer one
 Promise: same-canvas
 Rule: SPEC 4
 Test: packages/core/test/packed.test.ts > an edit after a refused one sees what is there, and not what the refused one had
-Expected: assertion 1, not known yet
-Got: nobody ran it
+Expected: assertion 1, [1][0]: 3, "bob",
+Got: 1, "ann",
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood

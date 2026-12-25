@@ -2,8 +2,8 @@ Break: An empty text is kept as a missing value
 Promise: same-canvas
 Rule: SPEC 2
 Test: packages/core/test/packed.test.ts > a confirmed object keeps an empty text, and the field after it
-Expected: assertion 1, not known yet
-Got: nobody ran it
+Expected: assertion 1, [0][1]: "",
+Got: null,
 
 --- a/blood/core/pack.blood
 +++ b/blood/core/pack.blood

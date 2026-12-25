@@ -2,8 +2,8 @@ Break: The length of a text of 128 letters is written in one byte
 Promise: same-canvas
 Rule: SPEC 2
 Test: packages/core/test/packed.test.ts > a text may grow and shrink
-Expected: assertion 1, not known yet
-Got: nobody ran it
+Expected: assertion 3, [ [ "a", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "ann", ], [ "b", "end", "ann", ], ]
+Got: "the core stopped"
 
 --- a/blood/core/pack.blood
 +++ b/blood/core/pack.blood

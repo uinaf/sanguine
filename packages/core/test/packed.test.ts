@@ -8,7 +8,6 @@ import {
   decide,
   edit,
   newCore,
-  object,
   type Plain,
   pagesOf,
   plain,
@@ -18,11 +17,12 @@ import {
   tell,
 } from "./words.ts";
 
-type Written = Record<string, readonly [Plain, string]>;
-
-function confirmed(core: Core) {
+function fieldsOf(core: Core) {
   try {
-    return pagesOf(core, "confirmed").flatMap(({ objects }) => objects);
+    return pagesOf(core, "confirmed")
+      .flatMap(({ objects }) => objects)
+      .flatMap(({ fields }) => fields)
+      .map(({ name, value, writer }) => [name, plain(value), writer.id]);
   } catch (error) {
     if (Error.isError(error) && error.name === "CoreTrapped") {
       return "the core stopped";
@@ -63,9 +63,15 @@ test.for<[string, Plain]>([
   const save = saver(core);
 
   save("ann", create("card", { a: content, b: 7 }));
-  expect(confirmed(core)).toEqual([object("card", { a: [content, "ann"], b: [7, "ann"] })]);
+  expect(fieldsOf(core)).toEqual([
+    ["a", content, "ann"],
+    ["b", 7, "ann"],
+  ]);
   save("bob", set("card", "b", content));
-  expect(confirmed(core)).toEqual([object("card", { a: [content, "ann"], b: [content, "bob"] })]);
+  expect(fieldsOf(core)).toEqual([
+    ["a", content, "ann"],
+    ["b", content, "bob"],
+  ]);
 });
 
 test("a text may grow and shrink", async () => {
@@ -77,8 +83,9 @@ test("a text may grow and shrink", async () => {
   for (const length of [1, 127, 128, 129, 16_383, 16_384, 0, 40]) {
     save("ann", set("card", "a", "t".repeat(length)));
 
-    expect(confirmed(core)).toEqual([
-      object("card", { a: ["t".repeat(length), "ann"], b: ["end", "ann"] }),
+    expect(fieldsOf(core)).toEqual([
+      ["a", "t".repeat(length), "ann"],
+      ["b", "end", "ann"],
     ]);
   }
 });
@@ -87,23 +94,21 @@ test("each field keeps its writer when others lose their last field", async () =
   const core = await newCore();
   const save = saver(core);
   const names = Array.from({ length: 300 }, (_, at) => `f${String(at).padStart(3, "0")}`);
-  const fields: Written = Object.fromEntries(names.map((name) => [name, [0, "ann"]]));
+  const fields = names.map((name, at) => [name, at, `p${at}`]);
 
   save("ann", create("card", Object.fromEntries(names.map((name) => [name, 0]))));
 
   for (const [at, name] of names.entries()) {
     save(`p${at}`, set("card", name, at));
-    fields[name] = [at, `p${at}`];
   }
 
-  expect(confirmed(core)).toEqual([object("card", fields)]);
+  expect(fieldsOf(core)).toEqual(fields);
   save("p7", ...names.slice(0, 5).map((name) => set("card", name, 1)));
 
-  for (const name of names.slice(0, 5)) {
-    fields[name] = [1, "p7"];
-  }
-
-  expect(confirmed(core)).toEqual([object("card", fields)]);
+  expect(fieldsOf(core)).toEqual([
+    ...names.slice(0, 5).map((name) => [name, 1, "p7"]),
+    ...fields.slice(5),
+  ]);
 });
 
 test("an edit after a refused one sees what is there, and not what the refused one had", async () => {
@@ -143,7 +148,7 @@ test("an edit after a refused one sees what is there, and not what the refused o
       "B4 saved at 3",
     ],
   });
-  expect(confirmed(core)).toEqual([object("card", { a: [5, "cat"] })]);
+  expect(fieldsOf(core)).toEqual([["a", 5, "cat"]]);
 });
 
 const rounds = 60;
