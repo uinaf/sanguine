@@ -141,5 +141,5 @@ jobs:
         env:
           PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
         run: timeout 60m pnpm exec vp run "@sanguine.build/sim#breaks" --part "$PART"
-        # four parts took 18 to 42 minutes, and a machine can be 1.5 times slower than another
+        # 50 breaks took 21 minutes on an Intel Xeon 6975P-C, and 31 to 35 on an AMD EPYC 7763
         timeout-minutes: 65
