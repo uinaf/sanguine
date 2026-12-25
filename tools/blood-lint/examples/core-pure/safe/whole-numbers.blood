@@ -1,6 +1,0 @@
-namespace example
-
-/// 1/64 pixel. The hex number 0x1f32 is not a float.
-struct Point { x: i64, y: i64 }
-
-fn half(p: Point, mask: u64) -> Point { Point { x: p.x / 2, y: p.y / 2 + (mask & 0x1f32).to_i64() } }

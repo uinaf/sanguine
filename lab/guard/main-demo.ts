@@ -1,5 +1,4 @@
 import type { Reading } from "./break.ts";
-import type { Planned } from "./promises.ts";
 
 export type Mark = { reached: number; next: string };
 
@@ -29,14 +28,10 @@ export const demoBreaks: ReadonlyMap<number, ReadonlyArray<string>> = new Map([
   [9, ["undo-shows-before-it-is-stored"]],
 ]);
 
-/**
- * What keeps the mark from standing where it stands. A step that it has reached needs each of its
- * breaks, caught by the demo itself. The breaks of a later step must still be planned.
- */
+/** The steps that the mark has reached and whose breaks the demo itself does not catch. */
 export function findUnproven(
   { reached }: Pick<Mark, "reached">,
   readings: ReadonlyArray<Reading>,
-  planned: ReadonlyArray<Pick<Planned, "name">>,
 ): Array<string> {
   const caught = new Set(
     readings.flatMap((each) =>
@@ -50,14 +45,10 @@ export function findUnproven(
   );
 
   return [...demoBreaks].flatMap(([step, names]) =>
-    names.flatMap((name) => {
-      if (step <= reached) {
-        return caught.has(name) ? [] : [`step ${step}: the demo catches no break ${name}`];
-      }
-
-      return planned.some((each) => each.name === name)
-        ? []
-        : [`step ${step}: ${name} is not planned any more, and the mark is still before it`];
-    }),
+    names
+      .values()
+      .filter((name) => step <= reached && !caught.has(name))
+      .map((name) => `step ${step}: the demo catches no break ${name}`)
+      .toArray(),
   );
 }

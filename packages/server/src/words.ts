@@ -10,11 +10,18 @@ type Started = {
   readonly canvases: ReadonlyArray<string>;
   readonly url: string;
   readonly file: string;
+  readonly agents: ReadonlyArray<{ readonly name: string; readonly task: string }>;
 };
 
-export const describe = ({ canvases, url, file }: Started): string =>
+export const describe = ({ canvases, url, file, agents }: Started): string =>
   [
-    inColumns([...canvases.map((name) => [`Canvas "${name}"`, url] as const), ["Saved in", file]]),
+    inColumns([
+      ...canvases.map((name) => [`Canvas "${name}"`, url] as const),
+      ["Saved in", file],
+      ...agents.map(
+        ({ name, task }) => ["Agent", `${name}: ${task}. Start it on the page.`] as const,
+      ),
+    ]),
     "Ctrl+C stops the server. What is saved stays.",
   ].join("\n");
 
@@ -31,12 +38,17 @@ export const complain = (text: string): void => {
   process.stderr.write(`${text}\n`);
 };
 
-export function tell(problem: Problem | Error): void {
-  const time = new Date().toLocaleTimeString("en-GB");
+const withTime = (text: string): string =>
+  `${new Date().toLocaleTimeString("en-GB")}  ${text.replaceAll("\n", `\n${" ".repeat(10)}`)}`;
 
+export const tellTime = (text: string): void => {
+  say(withTime(text));
+};
+
+export function tell(problem: Problem | Error): void {
   const [error, where] = Error.isError(problem)
     ? [problem, ""]
     : [problem.error, `Canvas "${problem.canvas}": `];
 
-  complain(`${time}  ${where}${messagesOf(error).join(": ")}`);
+  complain(withTime(`${where}${messagesOf(error).join(": ")}`));
 }

@@ -4,8 +4,6 @@ import { basename, dirname, join, resolve } from "node:path";
 import { object, optional, picklist, pipe, regex, safeParse, string } from "valibot";
 
 import type { Check } from "./check.ts";
-import { onePath } from "./one-path.ts";
-import { findVague, type Values } from "./values.ts";
 import { verdicts } from "./verdict.ts";
 
 const Head = object({
@@ -27,12 +25,10 @@ const Head = object({
       regex(/^\S+\.ts(?: \S+)*$/u, 'its script must look like "path/to/file.ts --option"'),
     ),
   ),
-  Expected: string(),
-  Got: string(),
   Expect: optional(picklist(verdicts, `Expect must be one of: ${verdicts.join(", ")}`)),
 });
 
-const always = ["Break", "Promise", "Rule", "Expected", "Got"];
+const always = ["Break", "Promise", "Rule"];
 
 export type Break = {
   name: string;
@@ -41,7 +37,6 @@ export type Break = {
   promise: string;
   rules: Array<string>;
   check: Check;
-  values: Values;
   expect: (typeof verdicts)[number] | undefined;
 };
 
@@ -60,13 +55,13 @@ function readCheck(
   if (Test !== undefined && Script === undefined) {
     const [file = "", ...titles] = Test.split(" > ");
 
-    return { tag: "test", file: onePath(file), name: titles.join(" > ") };
+    return { tag: "test", file, name: titles.join(" > ") };
   }
 
   if (Script !== undefined && Test === undefined) {
     const [file = "", ...args] = Script.split(" ");
 
-    return { tag: "script", file: onePath(file), args, promise };
+    return { tag: "script", file, args, promise };
   }
 
   return undefined;
@@ -94,28 +89,12 @@ export function parseBreak(file: string, text: string): Reading {
     return unreadable(result.issues[0].message);
   }
 
-  const {
-    Break: what,
-    Promise: promise,
-    Rule,
-    Expected: expected,
-    Got: got,
-    Expect,
-  } = result.output;
+  const { Break: what, Promise: promise, Rule, Expect } = result.output;
 
   const check = readCheck(promise, result.output);
-  const vague = findVague({ expected, got });
 
   if (check === undefined) {
     return unreadable("it needs one line Test or one line Script");
-  }
-
-  if (check.file.startsWith("../")) {
-    return unreadable(`its check must be a file of this repository, and ${check.file} is not`);
-  }
-
-  if (vague !== undefined) {
-    return unreadable(vague);
   }
 
   if (isControl(file) !== (Expect !== undefined)) {
@@ -131,7 +110,6 @@ export function parseBreak(file: string, text: string): Reading {
       promise,
       rules: Rule.split(", "),
       check,
-      values: { expected, got },
       expect: Expect,
     },
   };

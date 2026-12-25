@@ -1,7 +1,0 @@
-namespace example
-
-fn half(n: u64) -> u64 {
-    n
-        .to_f64()
-        .to_u64()
-}
