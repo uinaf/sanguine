@@ -12,7 +12,11 @@ pub enum Outcome {
 @derive(Copy)
 pub struct Settled { pub digest: [u8; 32], pub outcome: Outcome }
 
-pub struct Client { pub floor: u64, pub settled: std.BTreeMap<u64, Settled> }
+@derive(Copy)
+pub struct Numbered { pub number: u64, pub first: Settled }
+
+/// `settled` goes from low to high and has each number once.
+pub struct Client { pub floor: u64, pub settled: Vec<Numbered> }
 
 pub struct State {
     pub head: u64
@@ -24,7 +28,7 @@ pub fn State.new(head: u64) -> State {
     State { head, document: core.document.Document.new(), clients: std.BTreeMap.new() }
 }
 
-priv fn Client.new(floor: u64) -> Client { Client { floor, settled: std.BTreeMap.new() } }
+priv fn Client.new(floor: u64) -> Client { Client { floor, settled: [] } }
 
 /// The digest of a message always has 32 bytes, because the schema says so.
 pub fn digest_from(bytes: Vec<u8>) -> [u8; 32] {
@@ -41,47 +45,105 @@ pub fn floor_of(base: State, top: State, id: str) -> u64 {
     changed.floor
 }
 
+/// Where the number is, or where it would have to be.
+priv fn place_of(settled: Vec<Numbered>, number: u64) -> u64 {
+    let low: u64 = 0
+    let high = settled.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        if settled[middle].number < number { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+priv fn find(settled: Vec<Numbered>, number: u64) -> Option<Settled> {
+    let at = place_of(settled, number)
+    if at == settled.len() { return .None }
+    if settled[at].number != number { return .None }
+    .Some(settled[at].first)
+}
+
 /// The caller has compared the number with the floor.
 pub fn settled_of(base: State, top: State, id: str, number: u64) -> Option<Settled> {
     if top.clients.get_view(id) is .Some(changed) {
-        if changed.settled.get_cloned(number) is .Some(settled) { return .Some(settled) }
+        if find(changed.settled, number) is .Some(settled) { return .Some(settled) }
     }
     let .Some(client) = base.clients.get_view(id) else { return .None }
-    client.settled.get_cloned(number)
+    find(client.settled, number)
+}
+
+priv fn numbers_in(settled: Vec<Numbered>) -> Vec<u64> {
+    let numbers: Vec<u64> = Vec.with_capacity<u64>(settled.len())
+    for index in 0..settled.len() { numbers.push(settled[index].number) }
+    numbers
 }
 
 /// All settled numbers from low to high. Only a layer can hide some, with a higher floor.
 pub fn numbers_of(base: State, top: State, id: str) -> Vec<u64> {
     let numbers: Vec<u64> = []
-    if base.clients.get_view(id) is .Some(client) { numbers = client.settled.keys_cloned() }
+    if base.clients.get_view(id) is .Some(client) { numbers = numbers_in(client.settled) }
     let .Some(changed) = top.clients.get_view(id) else { return numbers }
-    let all = changed.settled.keys_cloned()
+    let all = numbers_in(changed.settled)
     for number in numbers { if number >= changed.floor { all.push(number) } }
     all.sort()
     all
 }
 
-priv fn put(mut settled: std.BTreeMap<u64, Settled>, number: u64, answer: Settled) { settled.insert(number, answer) }
+/// A list grows by a quarter. Doubling would waste much, because most clients have one or two numbers.
+priv fn make_room(mut settled: Vec<Numbered>, more: u64) {
+    let count = settled.len()
+    if count + more <= settled.cap() { return }
+    let wider: Vec<Numbered> = Vec.with_capacity<Numbered>(count + more + count / 4)
+    wider.append_copy(settled)
+    settled = move wider
+}
 
-priv fn Client.settle(mut client: Client, pair: (u64, Settled)) {
-    let (number, answer) = pair
-    put(mut client.settled, number, answer)
+/// The caller has looked: the number is new.
+priv fn Client.settle(mut client: Client, answer: Numbered) {
+    let at = place_of(client.settled, answer.number)
+    make_room(mut client.settled, 1)
+    let placed = try { client.settled.insert_copy(at, answer)?; true } catch { std.NotFound {} => false }
+    assert placed
 }
 
 priv fn Client.forget_below(mut client: Client, floor: u64) {
     if floor <= client.floor { return }
     client.floor = floor
-    loop {
-        let .Some(first) = client.settled.first_key_value_cloned() else { return }
-        let (number, _) = first
-        if number >= floor { return }
-        let _ = client.settled.pop_first()
+    let first = place_of(client.settled, floor)
+    if first == 0 { return }
+    let count = client.settled.len()
+    let kept = client.settled.slice(first, count)
+    client.settled = move kept
+}
+
+/// Both lists in order. No number is in both.
+priv fn joined(move below: Vec<Numbered>, move above: Vec<Numbered>) -> Vec<Numbered> {
+    if above.len() == 0 { return move below }
+    if below.len() == 0 { return move above }
+    if below[below.len() - 1].number < above[0].number {
+        make_room(mut below, above.len())
+        below.append_copy(above)
+        return move below
     }
+    let all: Vec<Numbered> = Vec.with_capacity<Numbered>(below.len() + above.len())
+    let next: u64 = 0
+    for index in 0..above.len() {
+        while next < below.len() && below[next].number < above[index].number {
+            all.push(below[next])
+            next += 1
+        }
+        all.push(above[index])
+    }
+    while next < below.len() {
+        all.push(below[next])
+        next += 1
+    }
+    all
 }
 
 /// Changes a client's record in the layer. A record that starts there has the floor that the client
 /// already has.
-priv fn change(mut layer: std.BTreeMap<str, Client>, base: std.BTreeMap<str, Client>, id: str, floor: u64, settled: Option<(u64, Settled)>) {
+priv fn change(mut layer: std.BTreeMap<str, Client>, base: std.BTreeMap<str, Client>, id: str, floor: u64, answer: Option<Numbered>) {
     let client = match layer.remove(id) {
         .Some(changed) => move changed
         .None => match base.get_view(id) {
@@ -90,7 +152,7 @@ priv fn change(mut layer: std.BTreeMap<str, Client>, base: std.BTreeMap<str, Cli
         }
     }
     client.forget_below(floor)
-    if settled is .Some(pair) { client.settle(pair) }
+    if answer is .Some(settled) { client.settle(settled) }
     layer.insert(id.clone(), move client)
 }
 
@@ -99,7 +161,7 @@ pub fn State.raise_floor(mut top: State, base: State, id: str, floor: u64) {
 }
 
 pub fn State.settle(mut top: State, base: State, id: str, number: u64, settled: Settled) {
-    change(mut top.clients, base.clients, id, 1, .Some((number, settled)))
+    change(mut top.clients, base.clients, id, 1, .Some(Numbered { number, first: settled }))
 }
 
 priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTreeMap<str, Client>) {
@@ -110,8 +172,9 @@ priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTr
             .None => Client.new(1)
         }
         client.forget_below(changed.floor)
-        while changed.settled.pop_first() is .Some(pair) { client.settle(pair) }
-        below.insert(move id, move client)
+        let Client { floor, settled: known } = move client
+        let Client { settled: new, .. } = move changed
+        below.insert(move id, Client { floor, settled: joined(move known, move new) })
     }
 }
 
