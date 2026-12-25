@@ -429,7 +429,7 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     [
       ...["a-room-opens-with-the-first-part", "a-part-of-a-log-names-its-own-end"],
-      ...["a-long-log-stops-the-other-canvases", "a-long-log-comes-in-one-piece"],
+      "a-long-log-stops-the-other-canvases",
       "a-full-part-takes-one-more-entry",
     ],
     ["not seen", "no input", "no story has a log that is longer than one part"],
