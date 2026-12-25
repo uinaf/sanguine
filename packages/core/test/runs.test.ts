@@ -189,7 +189,9 @@ test.each<[what: string, asked: Proposal, reason: string]>([
 ])("%s is refused, and the run goes on", async (_, asked, reason) => {
   const { core, save } = await newLog(...begun);
 
-  expect(save(asked)).toBe(`B1 refused ${reason}`);
+  const outcome = save(asked);
+
+  expect(typeof outcome === "string" ? outcome : "saved").toBe(`B1 refused ${reason}`);
   expect(cardOf(core)).toEqual({ x: "1 by ann", y: "1 by ann" });
   expect(save(edit("A2/b", "bot 2/ann", [set("card", "x", 3)]))).toEqual(
     entry("A2/b", "bot 2/ann", [fieldSet("card", "x", 3, 1, "ann")]),

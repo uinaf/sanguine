@@ -7,7 +7,15 @@ Got: b
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood
-@@ -196,7 +196,8 @@ priv fn put_back(mut object: core.document.Object, before: core.document.Object,
+@@ -175,7 +175,6 @@ priv fn sizes_after(object: core.document.Object, before: core.document.Object,
+         let new = field.value.size()
+         line += old + new
+         size = size + new - old
+-        if before.writers[field.writer].id == "" { size -= core.document.FIELD_BASE + field.name.len() }
+     }
+     (size, line)
+ }
+@@ -196,7 +195,8 @@ priv fn put_back(mut object: core.document.Object, before: core.document.Object,
          let writer = before.writers[field.writer]
          let name = field.name.clone()
          if writer.id == "" {
