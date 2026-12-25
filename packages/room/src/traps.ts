@@ -24,16 +24,19 @@ export type Traps = {
   readonly heldBy: Map<string, Held>;
   /** Too many people have one, so no room of this canvas opens until the server starts again. */
   readonly closed: AbortController;
+  /** A core stopped at a snapshot of this canvas. It takes no more until the server starts again. */
+  hasLostSnapshots: boolean;
   readonly sleep: (ms: number, stopped: AbortSignal) => Promise<void>;
 };
 
 export const newTraps = (sleep: Traps["sleep"]): Traps => ({
   ...{ alone: new Set(), taken: new Map(), blocked: new Map() },
   ...{ held: new Set(), heldBy: new Map(), closed: new AbortController(), sleep },
+  hasLostSnapshots: false,
 });
 
-export const mustStay = ({ alone, taken, held, closed }: Traps): boolean =>
-  alone.size + taken.size + held.size > 0 || closed.signal.aborted;
+export const mustStay = ({ alone, taken, held, closed, hasLostSnapshots }: Traps): boolean =>
+  hasLostSnapshots || alone.size + taken.size + held.size > 0 || closed.signal.aborted;
 
 export const nameOf = ({ clientId, number, digest }: Edit): string =>
   `${number} ${digest.join()} ${clientId}`;

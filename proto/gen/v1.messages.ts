@@ -554,6 +554,8 @@ export interface DragPreview {
   readonly objectId: string;
   /** Empty when the drag is over. */
   readonly fields: readonly Field[];
+  /** The number that the next edit of this page gets. The entry of an edit of this page with this number or a higher one ends the drag of each object that it changes. An older entry does not. */
+  readonly nextEdit: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -3131,6 +3133,7 @@ export const writeHello = (writer: Writer, value: Hello): void => {
 export const readDragPreview = (reader: Reader, end: number): DragPreview => {
   let objectId: string = "";
   const fields: Field[] = [];
+  let nextEdit: number = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -3147,19 +3150,26 @@ export const readDragPreview = (reader: Reader, end: number): DragPreview => {
         reader.room(fields.length, 1015, start);
         fields.push(readField(reader, reader.message(end, 9007199254740991)));
         break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        nextEdit = reader.unsigned(end, 1, 9007199254740991);
+        break;
       default:
-        reader.skip(key, 6, start, end);
+        reader.skip(key, 14, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  if ((seen & 2) !== 2) return reader.stop("missing", end);
+  if ((seen & 10) !== 10) return reader.stop("missing", end);
 
-  return { objectId, fields, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { objectId, fields, nextEdit, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeDragPreview = (writer: Writer, value: DragPreview): void => {
-  writer.unknown(value.unknown, 6, "DragPreview.unknown");
+  writer.unknown(value.unknown, 14, "DragPreview.unknown");
+  {
+    writer.unsigned(24, value.nextEdit, 1, 9007199254740991, "DragPreview.nextEdit");
+  }
   writer.count(value.fields.length, 1015, "DragPreview.fields");
 
   for (let index = value.fields.length - 1; index >= 0; index -= 1) {
