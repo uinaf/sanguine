@@ -52,7 +52,10 @@ test("a page has each change that was not saved until it is dropped or sent agai
     await open.edit(Task.create({ title: "Sand" }));
   });
 
-  const titles = () => unsaved.map(({ work }) => work.changes[0]?.fields["title"]);
+  const titles = () =>
+    unsaved.map(({ work }) =>
+      work.kind === "changes" ? work.changes[0]?.fields["title"] : undefined,
+    );
 
   expect(titles()).toEqual(["Paint", "Sand"]);
   expect(unsaved[0]?.message).toBe("The canvas has not loaded yet.");
