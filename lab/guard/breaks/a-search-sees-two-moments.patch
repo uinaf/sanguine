@@ -1,0 +1,18 @@
+Break: A question about edits is answered partly from before a restore, and partly from after it
+Promise: every-edit-ends
+Rule: E11, #36
+Test: packages/journal/test/sqlite.test.ts > a question about edits is answered from one moment, also when the canvas is restored
+Expected: assertion 1, 1, 2
+Got: 1, undefined
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -208,8 +208,6 @@
+   }
+ 
+   function inOneSnapshot<Done>(work: () => Done): Done {
+-    database.exec("BEGIN");
+-
+     try {
+       return work();
+     } finally {
