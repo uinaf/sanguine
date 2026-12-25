@@ -1,9 +1,10 @@
 /// How the confirmed copy keeps an object: as one block of bytes. Only this file knows the layout.
 ///
-/// A number is a varint. A text is its length and its bytes. An object is its type, the number of its
-/// writers, each writer once, the number of its fields, and then the fields in order. A writer is its
-/// id, its run, and the person if the run is not 0. A field is its name, the place of its writer among
-/// the writers, the kind of its value, and the value.
+/// A number is a varint, and twice as large if it can be below 0. A text is its length and its bytes.
+/// An object is its parent, its point, its order key, its type, the number of its writers, each writer
+/// once, the places of the writers of its place and of its point among them, the number of its fields,
+/// and then the fields in order. A writer is its id, its run, and the person if the run is not 0. A
+/// field is its name, the place of its writer among the writers, the kind of its value, and the value.
 namespace core.pack
 
 const NOTHING: u8 = 0
@@ -16,9 +17,11 @@ const DATA: u8 = 6
 
 /// More than all numbers of one field or one writer take.
 const NUMBERS: u64 = 16
+/// More than all numbers take that come once in an object.
+const HEAD_NUMBERS: u64 = 64
 
 /// An object without its id, which is the key of the map that has it.
-pub struct Packed { priv bytes: Vec<u8>, priv size: u64 }
+pub struct Packed { pub at: u32, priv bytes: Vec<u8>, priv size: u64 }
 
 priv fn put_number(mut out: Vec<u8>, value: u64) {
     let left = value
@@ -32,6 +35,11 @@ priv fn put_number(mut out: Vec<u8>, value: u64) {
 priv fn put_bytes(mut out: Vec<u8>, bytes: [u8]) {
     put_number(mut out, bytes.len())
     out.push_bytes(bytes)
+}
+
+/// The last bit says whether the number is below 0.
+priv fn put_signed(mut out: Vec<u8>, value: i64) {
+    put_number(mut out, if value < 0 { ((-1 - value).to_u64() << 1) | 1 } else { value.to_u64() << 1 })
 }
 
 priv fn put_value(mut out: Vec<u8>, value: core.document.Value) {
@@ -60,24 +68,34 @@ priv fn put_writer(mut out: Vec<u8>, writer: core.writers.Writer) {
     if writer.run != 0 { put_bytes(mut out, writer.person) }
 }
 
-/// Where each writer goes. A writer without a field goes nowhere.
+/// Where each writer goes. A writer without a property goes nowhere.
 priv fn new_places(object: core.document.Object) -> Vec<Option<u64>> {
-    let has_field: Vec<bool> = Vec.with_capacity<bool>(object.writers.len())
-    for _ in 0..object.writers.len() { has_field.push(false) }
-    for field in object.fields { has_field[field.writer] = true }
+    let has_property: Vec<bool> = Vec.with_capacity<bool>(object.writers.len())
+    for _ in 0..object.writers.len() { has_property.push(false) }
+    has_property[object.place_writer] = true
+    has_property[object.point_writer] = true
+    for field in object.fields { has_property[field.writer] = true }
     let places: Vec<Option<u64>> = Vec.with_capacity<Option<u64>>(object.writers.len())
     let next: u64 = 0
-    for has in has_field {
+    for has in has_property {
         places.push(if has { .Some(next) } else { .None })
         if has { next += 1 }
     }
     places
 }
 
+priv fn put_place(mut out: Vec<u8>, places: Vec<Option<u64>>, writer: u64) {
+    let .Some(place) = places[writer] else {
+        assert false
+        return
+    }
+    put_number(mut out, place)
+}
+
 pub fn pack(object: core.document.Object) -> Packed {
     let places = new_places(object)
     let writers: u64 = 0
-    let room = object.type.len() + NUMBERS
+    let room = object.parent.len() + object.order.len() + object.type.len() + HEAD_NUMBERS
     for at in 0..places.len() {
         if places[at] is .Some(_) {
             writers += 1
@@ -90,24 +108,26 @@ pub fn pack(object: core.document.Object) -> Packed {
     }
 
     let out: Vec<u8> = Vec.with_capacity<u8>(room)
+    put_bytes(mut out, object.parent)
+    put_signed(mut out, object.point.x)
+    put_signed(mut out, object.point.y)
+    put_bytes(mut out, object.order[0..object.order.len()])
     put_bytes(mut out, object.type)
     put_number(mut out, writers)
     for at in 0..places.len() { if places[at] is .Some(_) { put_writer(mut out, object.writers[at]) } }
+    put_place(mut out, places, object.place_writer)
+    put_place(mut out, places, object.point_writer)
     put_number(mut out, object.fields.len())
     for field in object.fields {
-        let .Some(place) = places[field.writer] else {
-            assert false
-            continue
-        }
         put_bytes(mut out, field.name)
-        put_number(mut out, place)
+        put_place(mut out, places, field.writer)
         put_value(mut out, field.value)
     }
 
     let used = out.len()
     let bytes: Vec<u8> = Vec.with_capacity<u8>(used)
     bytes.push_bytes(out[0..used])
-    Packed { bytes: move bytes, size: object.size }
+    Packed { at: object.at, bytes: move bytes, size: object.size }
 }
 
 priv fn take_number(bytes: [u8], mut at: u64) -> u64 {
@@ -122,6 +142,18 @@ priv fn take_number(bytes: [u8], mut at: u64) -> u64 {
         at += 1
     }
     value | (next.to_u64() << shift)
+}
+
+priv fn take_signed(bytes: [u8], mut at: u64) -> i64 {
+    let value = take_number(bytes, mut at)
+    let half = (value >> 1).to_i64()
+    if (value & 1) == 0 { half } else { -1 - half }
+}
+
+priv fn take_point(bytes: [u8], mut at: u64) -> core.document.Point {
+    let x = take_signed(bytes, mut at)
+    let y = take_signed(bytes, mut at)
+    core.document.Point { x, y }
 }
 
 /// Moves behind the next bytes and says where they start.
@@ -169,14 +201,29 @@ priv fn take_value(bytes: [u8], mut at: u64) -> core.document.Value {
     }
 }
 
+/// The point and the parent, without the rest.
+pub fn Packed.look_up(packed: Packed) -> (core.document.Point, str) {
+    let bytes = packed.bytes[0..packed.bytes.len()]
+    let at: u64 = 0
+    let parent = take_text(bytes, mut at)
+    let point = take_point(bytes, mut at)
+    (point, parent)
+}
+
 pub fn Packed.open(packed: Packed, id: str) -> core.document.Object {
     let length = packed.bytes.len()
     let bytes = packed.bytes[0..length]
     let at: u64 = 0
+    let parent = take_text(bytes, mut at)
+    let point = take_point(bytes, mut at)
+    let order_from = skip_bytes(bytes, mut at)
+    let order = bytes[order_from..at].to_vec()
     let type = take_text(bytes, mut at)
     let writer_count = take_number(bytes, mut at)
     let writers: Vec<core.writers.Writer> = Vec.with_capacity<core.writers.Writer>(writer_count)
     for _ in 0..writer_count { writers.push(take_writer(bytes, mut at)) }
+    let place_writer = take_number(bytes, mut at)
+    let point_writer = take_number(bytes, mut at)
     let count = take_number(bytes, mut at)
     let fields: Vec<core.document.WrittenField> = Vec.with_capacity<core.document.WrittenField>(count)
     for _ in 0..count {
@@ -186,5 +233,17 @@ pub fn Packed.open(packed: Packed, id: str) -> core.document.Object {
         fields.push(core.document.WrittenField { name: move name, value: move value, writer })
     }
     assert at == length
-    core.document.Object { id: id.clone(), type: move type, writers: move writers, fields: move fields, size: packed.size }
+    core.document.Object {
+        id: id.clone()
+        at: packed.at
+        type: move type
+        parent: move parent
+        order: move order
+        place_writer
+        point
+        point_writer
+        writers: move writers
+        fields: move fields
+        size: packed.size
+    }
 }

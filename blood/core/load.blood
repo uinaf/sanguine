@@ -9,9 +9,9 @@ priv fn fits(ok: bool) fails { BadEntry } {
 }
 
 /// Makes a stored change again and compares what it replaced with what the log says.
-priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, author: core.writers.Writer, stored: schema.v1.StoredChange, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
+priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, mut tree: core.tree.Tree, author: core.writers.Writer, stored: schema.v1.StoredChange, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
     match stored.kind {
-        .Created(create) => d.create(base.document, top.document, author, create)?
+        .Created(create) => d.create(base.document, top.document, mut tree, author, create)?
         .FieldSet(set) => {
             let value = core.document.value_from(set.field.value)
             let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
@@ -23,15 +23,44 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
             fits(place == set.replaced_writer)?
         }
         .Deleted(delete) => {
-            let object = d.delete(base.document, top.document, delete.object.id)?
-            fits(object.is_equal(delete.object, mut writers))?
+            let gone = d.delete(base.document, top.document, mut tree, delete.object.id, .None)?
+            fits(gone.object.is_equal(delete.object, mut writers) && gone.ancestors == delete.ancestors)?
+        }
+        .PointSet(set) => {
+            let point = core.document.point_from(set.point)
+            let old = d.set_point(base.document, top.document, author, set.object_id, .None, point)?
+            fits(old.point == core.document.point_from(set.replaced))?
+            fits(writers.place_of(old.writer) == set.replaced_writer)?
+        }
+        .OrderSet(set) => {
+            let old = d.set_order(base.document, top.document, author, set.object_id, .None, set.order)?
+            fits(old.order == set.replaced)?
+            fits(writers.place_of(old.writer) == set.replaced_writer)?
+        }
+        .Moved(moved) => {
+            let point = core.document.point_from(moved.point)
+            let old = d.put_in(base.document, top.document, mut tree, author, moved.object_id, .None, moved.place, point)?
+            fits(old.parent == moved.replaced_place.parent_id && old.order == moved.replaced_place.order)?
+            fits(old.point == core.document.point_from(moved.replaced_point))?
+            fits(writers.place_of(old.place_writer) == moved.replaced_place_writer)?
+            fits(writers.place_of(old.point_writer) == moved.replaced_point_writer)?
         }
         .Unknown => fail BadEntry {}
     }
 }
 
-/// Makes the list of writers again, too. The entry fits only if it has the same list.
-pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) fails { BadEntry } {
+/// Makes all changes in the draft, and the list of writers again. The entry fits only if it has the
+/// same list.
+priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, mut tree: core.tree.Tree, entry: schema.v1.Entry, edit: schema.v1.SavedEdit) fails { core.document.Refusal, BadEntry } {
+    let author = core.writers.Writer.from_schema(entry.writers[0])
+    let writers = core.writers.Listing.new()
+    let _ = writers.place_of(author)
+    for each in edit.changes { change(mut d, base, top, mut tree, author, each, mut writers)? }
+    fits(!d.is_too_large() && writers.is_equal(entry.writers))?
+}
+
+/// An entry that does not fit leaves the layer and the tree as they were.
+pub fn apply(base: core.state.State, mut top: core.state.Layer, mut tree: core.tree.Tree, bytes: Vec<u8>) fails { BadEntry } {
     let entry = try { schema.v1.Entry.decode(bytes)? } catch {
         schema.wire.ReadRefused { .. } => fail BadEntry {}
     }
@@ -40,17 +69,13 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
     fits(edit.changes.len() > 0)?
     fits(edit.number >= core.state.floor_of(base, top, edit.client_id))?
     fits(core.state.settled_of(base, top, edit.client_id, edit.number) is .None)?
-    let author = core.writers.Writer.from_schema(entry.writers[0])
-    let writers = core.writers.Listing.new()
-    let _ = writers.place_of(author)
     let d = core.document.Draft.new()
-    for each in edit.changes {
-        try { change(mut d, base, top, author, each, mut writers)? } catch {
-            core.document.Refusal { .. } => fail BadEntry {}
-            BadEntry {} => fail BadEntry {}
-        }
+    let all_fit = try { change_all(mut d, base, top, mut tree, entry, edit)?; true } catch {
+        core.document.Refusal { .. } => false
+        BadEntry {} => false
     }
-    fits(!d.is_too_large() && writers.is_equal(entry.writers))?
+    if !all_fit { tree.take_back(d.layer.steps) }
+    fits(all_fit)?
     top.document.absorb(move d.layer)
     top.head += 1
     let digest = core.state.digest_from(edit.digest)

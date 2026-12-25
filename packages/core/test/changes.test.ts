@@ -17,6 +17,7 @@ import {
   fieldSet,
   load,
   newCore,
+  madeBy,
   object,
   plainFields,
   preview,
@@ -70,7 +71,7 @@ const log = [
   entry("B8/x", "bot", [created("card", { x: 1 })]),
   entry("B9/x", "bot", [created("note")]),
   entry("A1/x", "ann", [fieldSet("card", "x", 5, 1, "bot")]),
-  entry("B1/y", "bot", [deleted(object("note"))]),
+  entry("B1/y", "bot", [deleted(object("note", {}, "card", madeBy("bot")))]),
 ].map(bytesOf);
 
 test("reading only what changed, as in the specification", async () => {

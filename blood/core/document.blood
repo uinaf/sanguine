@@ -1,9 +1,13 @@
-/// Objects, the three changes to them, and their sizes: sections 5 and 6 of the specification.
+/// Objects, the changes to them, and their sizes: sections 5 and 6 of the specification.
 namespace core.document
 
-const OBJECT_BASE: u64 = 256
+const OBJECT_BASE: u64 = 512
 const FIELD_BASE: u64 = 256
 const SET_BASE: u64 = 256
+const POINT_BASE: u64 = 256
+const ORDER_BASE: u64 = 512
+const MOVE_BASE: u64 = 768
+const ANCESTOR_BASE: u64 = 256
 const ENTRY_BASE: u64 = 1024
 
 @derive(Copy)
@@ -21,11 +25,22 @@ pub enum Value {
 /// `writer` is a place in the list of the object.
 pub struct WrittenField { pub name: str, pub value: Value, pub writer: u64 }
 
-/// Each writer is once in the list, and can stay there without a field until the object is packed.
+@derive(Copy, Eq)
+pub struct Point { pub x: i64, pub y: i64 }
+
+/// Each writer is once in the list, and can stay there without a property until the object is packed.
 /// Fields are in byte order of the name. `size` follows from the rest.
 pub struct Object {
     pub id: str
+    /// Its number in the tree.
+    pub at: u32
     pub type: str
+    /// Empty at the top.
+    pub parent: str
+    pub order: Vec<u8>
+    pub place_writer: u64
+    pub point: Point
+    pub point_writer: u64
     pub writers: Vec<core.writers.Writer>
     pub fields: Vec<WrittenField>
     pub size: u64
@@ -43,12 +58,29 @@ pub struct Document {
 pub struct Layer {
     pub objects: std.BTreeMap<str, Object>
     pub deleted: std.BTreeSet<str>
+    /// What this layer did to the tree, in order.
+    pub steps: Vec<core.tree.Step>
     /// Confirmed objects that a refused edit asked for. Later edits of the group often ask again.
     priv opened: std.BTreeMap<str, Object>
 }
 
 /// What a set replaced. No writer means that nobody had written the field.
 pub struct Replaced { pub value: Value, pub writer: Option<core.writers.Writer> }
+
+pub struct ReplacedPoint { pub point: Point, pub writer: core.writers.Writer }
+
+pub struct ReplacedOrder { pub order: Vec<u8>, pub writer: core.writers.Writer }
+
+pub struct ReplacedPlace {
+    pub parent: str
+    pub order: Vec<u8>
+    pub place_writer: core.writers.Writer
+    pub point: Point
+    pub point_writer: core.writers.Writer
+}
+
+/// An object that is gone, and all its ancestors, the parent first.
+pub struct Gone { pub object: Object, pub ancestors: Vec<schema.v1.Ancestor> }
 
 /// The changes of one edit or entry, apart from the layer below them until all of them fit.
 pub struct Draft { pub layer: Layer, priv opened: Vec<str>, pub size: u64 }
@@ -58,7 +90,7 @@ priv fn refusal(reason: schema.v1.RefusalReason) -> Refusal { Refusal { reason }
 
 pub fn Document.new() -> Document { Document { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new() } }
 
-pub fn Layer.new() -> Layer { Layer { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), opened: std.BTreeMap.new() } }
+pub fn Layer.new() -> Layer { Layer { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), steps: [], opened: std.BTreeMap.new() } }
 
 pub fn Draft.new() -> Draft { Draft { layer: Layer.new(), opened: [], size: ENTRY_BASE } }
 
@@ -89,6 +121,10 @@ pub fn Value.to_schema(value: Value) -> schema.v1.Value {
     }
     schema.v1.Value { kind: move kind }
 }
+
+pub fn point_from(point: schema.v1.Point) -> Point { Point { x: point.x, y: point.y } }
+
+pub fn Point.to_schema(point: Point) -> schema.v1.Point { schema.v1.Point { x: point.x, y: point.y } }
 
 pub fn Value.size(value: Value) -> u64 {
     match value {
@@ -137,12 +173,30 @@ pub fn Object.to_schema(object: Object, mut listing: core.writers.Listing) -> sc
         let writer = listing.place_in_object(field.writer, object.writers[field.writer])
         fields.push(schema.v1.StoredField { name: field.name.clone(), value: move value, writer })
     }
-    schema.v1.CanvasObject { id: object.id.clone(), type: object.type.clone(), fields: move fields }
+    let place_writer = listing.place_in_object(object.place_writer, object.writers[object.place_writer])
+    let point_writer = listing.place_in_object(object.point_writer, object.writers[object.point_writer])
+    schema.v1.CanvasObject {
+        id: object.id.clone()
+        type: object.type.clone()
+        fields: move fields
+        place: schema.v1.Place { parent_id: object.parent.clone(), order: object.order.clone() }
+        place_writer
+        point: object.point.to_schema()
+        point_writer
+    }
+}
+
+/// For a mistake in the core that must not go on.
+pub fn Object.nothing(id: str) -> Object {
+    let point = Point { x: 0, y: 0 }
+    Object { id: id.clone(), at: 0, type: "", parent: "", order: [], place_writer: 0, point, point_writer: 0, writers: [], fields: [], size: 0 }
 }
 
 /// The caller has found the object by the stored id, and compares the lists at the end of the entry.
 pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listing: core.writers.Listing) -> bool {
     if object.type != stored.type { return false }
+    if object.parent != stored.place.parent_id || object.order != stored.place.order { return false }
+    if object.point != point_from(stored.point) { return false }
     if object.fields.len() != stored.fields.len() { return false }
     listing.next_object(object.writers.len())
     for index in 0..object.fields.len() {
@@ -151,7 +205,9 @@ pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listi
         if listing.place_in_object(at, object.writers[at]) != stored.fields[index].writer { return false }
         if object.fields[index].value != value_from(stored.fields[index].value) { return false }
     }
-    true
+    let place_writer = listing.place_in_object(object.place_writer, object.writers[object.place_writer])
+    let point_writer = listing.place_in_object(object.point_writer, object.writers[object.point_writer])
+    place_writer == stored.place_writer && point_writer == stored.point_writer
 }
 
 /// Makes a layer confirmed.
@@ -168,6 +224,7 @@ pub fn Document.absorb(mut below: Document, move above: Layer) {
 
 /// Moves everything of `above` into the layer below it.
 pub fn Layer.absorb(mut below: Layer, move above: Layer) {
+    below.steps.append_copy(above.steps)
     while above.objects.pop_first() is .Some(entry) {
         let (id, object) = move entry
         below.objects.insert(move id, move object)
@@ -208,15 +265,57 @@ priv fn Draft.has(d: Draft, base: Document, top: Layer, id: str) -> bool {
     d.layer.objects.contains(id) || top.objects.contains(id) || base.objects.contains(id)
 }
 
+/// The number of the parent that a change names.
+priv fn Draft.find_parent(d: Draft, base: Document, top: Layer, id: str) -> u32 fails { Refusal } {
+    if id.len() == 0 { return core.tree.TOP }
+    if d.is_deleted(base, top, id) { fail refusal(.ParentDeleted) }
+    if d.layer.objects.get_view(id) is .Some(object) { return object.at }
+    if top.objects.get_view(id) is .Some(object) { return object.at }
+    if base.objects.get_view(id) is .Some(packed) { return packed.at }
+    fail refusal(.ParentMissing)
+}
+
+/// The point of an object that is there, and its parent.
+priv fn Draft.look_up(d: Draft, base: Document, top: Layer, id: str) -> (Point, str) {
+    if d.layer.objects.get_view(id) is .Some(object) { return (object.point, object.parent.clone()) }
+    if top.objects.get_view(id) is .Some(object) { return (object.point, object.parent.clone()) }
+    if base.objects.get_view(id) is .Some(packed) { return packed.look_up() }
+    assert false
+    (Point { x: 0, y: 0 }, "")
+}
+
+priv fn Draft.ancestors_from(d: Draft, base: Document, top: Layer, parent: str, count: u64) -> Vec<schema.v1.Ancestor> {
+    let ancestors: Vec<schema.v1.Ancestor> = Vec.with_capacity<schema.v1.Ancestor>(count)
+    let next = parent.clone()
+    while next.len() > 0 {
+        let (point, above) = d.look_up(base, top, next)
+        let id = std.mem.replace(mut next, move above)
+        ancestors.push(schema.v1.Ancestor { id: move id, point: point.to_schema() })
+    }
+    ancestors
+}
+
+/// Nothing means that the person wanted the change wherever the object lies.
+priv fn Object.is_still_in(object: Object, from: Option<str>) fails { Refusal } {
+    let .Some(parent) = from else { return }
+    if object.parent != parent { fail refusal(.Moved) }
+}
+
+priv fn within_levels(level: u64) fails { Refusal } {
+    if level > schema.v1.MAX_CANVAS_OBJECT_LEVELS { fail refusal(.TooDeep) }
+}
+
 priv fn within(size: u64) fails { Refusal } {
     if size > schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
 }
 
 /// A refusal leaves the draft half done. The caller throws it away.
-pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
+pub fn Draft.create(mut d: Draft, base: Document, top: Layer, mut tree: core.tree.Tree, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
     let id = change.object_id.clone()
     if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
     if d.has(base, top, id) { fail refusal(.ObjectExists) }
+    let parent = d.find_parent(base, top, change.place.parent_id)?
+    within_levels(tree.level(parent) + 1)?
     let fields: Vec<WrittenField> = []
     for field in change.fields {
         let value = value_from(field.value)
@@ -233,7 +332,21 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: core.write
     }
     within(size)?
     d.size += size
-    let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, size }
+    let step = tree.create(parent)
+    d.layer.steps.push(step)
+    let object = Object {
+        id: id.clone()
+        at: step.at()
+        type: change.type.clone()
+        parent: change.place.parent_id.clone()
+        order: change.place.order.clone()
+        place_writer: 0
+        point: point_from(change.point)
+        point_writer: 0
+        writers: [author.clone()]
+        fields: move fields
+        size
+    }
     d.layer.objects.insert(move id, move object)
 }
 
@@ -261,9 +374,65 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: core.writers.
     replaced
 }
 
-pub fn Draft.delete(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
+pub fn Draft.set_point(mut d: Draft, base: Document, top: Layer, author: core.writers.Writer, id: str, from: Option<str>, point: Point) -> ReplacedPoint fails { Refusal } {
     let object = d.take(base, top, id)?
-    d.size += object.size
+    object.is_still_in(from)?
+    let by = object.place_of(author)
+    let writer = std.mem.replace(mut object.point_writer, by)
+    let replaced = ReplacedPoint { point: object.point, writer: object.writers[writer].clone() }
+    object.point = point
+    d.size += POINT_BASE + id.len()
+    d.layer.objects.insert(id.clone(), move object)
+    replaced
+}
+
+pub fn Draft.set_order(mut d: Draft, base: Document, top: Layer, author: core.writers.Writer, id: str, from: Option<str>, order: Vec<u8>) -> ReplacedOrder fails { Refusal } {
+    let object = d.take(base, top, id)?
+    object.is_still_in(from)?
+    let by = object.place_of(author)
+    let writer = std.mem.replace(mut object.place_writer, by)
+    let old = std.mem.replace(mut object.order, order.clone())
+    let replaced = ReplacedOrder { order: move old, writer: object.writers[writer].clone() }
+    d.size += ORDER_BASE + id.len()
+    d.layer.objects.insert(id.clone(), move object)
+    replaced
+}
+
+pub fn Draft.put_in(mut d: Draft, base: Document, top: Layer, mut tree: core.tree.Tree, author: core.writers.Writer, id: str, from: Option<str>, place: schema.v1.Place, point: Point) -> ReplacedPlace fails { Refusal } {
+    let object = d.take(base, top, id)?
+    object.is_still_in(from)?
+    if place.parent_id == id { fail refusal(.WouldLoop) }
+    let parent = d.find_parent(base, top, place.parent_id)?
+    if tree.lies_in(parent, object.at) { fail refusal(.WouldLoop) }
+    within_levels(tree.level(parent) + tree.height(object.at))?
+    d.layer.steps.push(tree.put_in(object.at, parent))
+    let by = object.place_of(author)
+    let place_writer = std.mem.replace(mut object.place_writer, by)
+    let point_writer = std.mem.replace(mut object.point_writer, by)
+    let old_parent = std.mem.replace(mut object.parent, place.parent_id.clone())
+    let old_order = std.mem.replace(mut object.order, place.order.clone())
+    let replaced = ReplacedPlace {
+        parent: move old_parent
+        order: move old_order
+        place_writer: object.writers[place_writer].clone()
+        point: object.point
+        point_writer: object.writers[point_writer].clone()
+    }
+    object.point = point
+    d.size += MOVE_BASE + id.len()
+    d.layer.objects.insert(id.clone(), move object)
+    replaced
+}
+
+/// An edit that is already too large is refused, so nobody needs its ancestors.
+pub fn Draft.delete(mut d: Draft, base: Document, top: Layer, mut tree: core.tree.Tree, id: str, from: Option<str>) -> Gone fails { Refusal } {
+    let object = d.take(base, top, id)?
+    object.is_still_in(from)?
+    if tree.has_children(object.at) { fail refusal(.HasChildren) }
+    let above = tree.level(tree.parent(object.at))
+    d.size += object.size + above * ANCESTOR_BASE
+    let ancestors: Vec<schema.v1.Ancestor> = if d.is_too_large() { [] } else { d.ancestors_from(base, top, object.parent, above) }
+    d.layer.steps.push(tree.delete(object.at))
     let _ = d.layer.deleted.insert(id.clone())
-    object
+    Gone { object: move object, ancestors: move ancestors }
 }

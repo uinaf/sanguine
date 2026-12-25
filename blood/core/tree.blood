@@ -1,0 +1,189 @@
+/// Which object lies in which, by numbers instead of ids: sections 2 and 5 of the specification. The
+/// objects keep the ids of their parents. This is only a fast way to walk up, and to know how deep the
+/// inside of an object is without looking at it.
+namespace core.tree
+
+/// The canvas itself, which is no object.
+pub const TOP: u32 = 0
+
+/// `heights[n]` is how many children have the height n + 1. The last number is never 0.
+struct Node { parent: u32, heights: Vec<u32> }
+
+/// Always describes the newest copy: the confirmed one with the layer on top.
+pub struct Tree { priv nodes: Vec<Node>, priv free: Vec<u32> }
+
+/// What a layer did to the tree. Dropping the layer takes its steps back, the last one first.
+@derive(Copy)
+pub enum Step {
+    /// `again` means that the number belonged to an object that is gone.
+    Created { at: u32, parent: u32, again: bool }
+    Moved { at: u32, from: u32, to: u32 }
+    Deleted { at: u32, parent: u32 }
+}
+
+/// The number of the object.
+pub fn Step.at(step: Step) -> u32 {
+    match step {
+        .Created { at, .. } => at
+        .Moved { at, .. } => at
+        .Deleted { at, .. } => at
+    }
+}
+
+pub fn Tree.new() -> Tree { Tree { nodes: [Node { parent: TOP, heights: [] }], free: [] } }
+
+/// 1 for an object with nothing inside.
+pub fn Tree.height(tree: Tree, at: u32) -> u64 { tree.nodes[at.to_u64()].heights.len() + 1 }
+
+pub fn Tree.has_children(tree: Tree, at: u32) -> bool { tree.nodes[at.to_u64()].heights.len() > 0 }
+
+pub fn Tree.parent(tree: Tree, at: u32) -> u32 { tree.nodes[at.to_u64()].parent }
+
+/// 0 for the canvas itself, 1 for an object at the top.
+pub fn Tree.level(tree: Tree, at: u32) -> u64 {
+    let level: u64 = 0
+    let next = at
+    while next != TOP {
+        next = tree.nodes[next.to_u64()].parent
+        level += 1
+    }
+    level
+}
+
+/// Also true for the object itself.
+pub fn Tree.lies_in(tree: Tree, at: u32, outer: u32) -> bool {
+    let next = at
+    while next != TOP {
+        if next == outer { return true }
+        next = tree.nodes[next.to_u64()].parent
+    }
+    false
+}
+
+/// One child of `at` had the height `old` and now has the height `new`. 0 means that it is not there.
+/// It goes up only as far as a height changes, so at most over all levels.
+priv fn Tree.change_child(mut tree: Tree, at: u32, old: u64, new: u64) {
+    let next = at.to_u64()
+    let before = old
+    let after = new
+    while next != TOP.to_u64() {
+        let own = tree.nodes[next].heights.len() + 1
+        if after > 0 {
+            while tree.nodes[next].heights.len() < after { tree.nodes[next].heights.push(0) }
+            tree.nodes[next].heights[after - 1] += 1
+        }
+        if before > 0 { tree.nodes[next].heights[before - 1] -= 1 }
+        let count = tree.nodes[next].heights.len()
+        while count > 0 && tree.nodes[next].heights[count - 1] == 0 { count -= 1 }
+        tree.nodes[next].heights.truncate(count)
+        if count + 1 == own { return }
+        before = own
+        after = count + 1
+        next = tree.nodes[next].parent.to_u64()
+    }
+}
+
+priv fn Tree.attach(mut tree: Tree, at: u32, parent: u32) {
+    tree.nodes[at.to_u64()].parent = parent
+    let height = tree.height(at)
+    tree.change_child(parent, 0, height)
+}
+
+priv fn Tree.detach(mut tree: Tree, at: u32, parent: u32) {
+    let height = tree.height(at)
+    tree.change_child(parent, height, 0)
+}
+
+pub fn Tree.create(mut tree: Tree, parent: u32) -> Step {
+    let count = tree.free.len()
+    let again = count > 0
+    let at = if again { tree.free[count - 1] } else { tree.nodes.len().to_u32() }
+    if again { tree.free.truncate(count - 1) } else { tree.nodes.push(Node { parent: TOP, heights: [] }) }
+    tree.attach(at, parent)
+    .Created { at, parent, again }
+}
+
+pub fn Tree.put_in(mut tree: Tree, at: u32, to: u32) -> Step {
+    let from = tree.parent(at)
+    tree.detach(at, from)
+    tree.attach(at, to)
+    .Moved { at, from, to }
+}
+
+/// The number stays taken until the layer is confirmed.
+pub fn Tree.delete(mut tree: Tree, at: u32) -> Step {
+    let parent = tree.parent(at)
+    tree.detach(at, parent)
+    .Deleted { at, parent }
+}
+
+pub fn Tree.take_back(mut tree: Tree, steps: Vec<Step>) {
+    let next = steps.len()
+    while next > 0 {
+        next -= 1
+        match steps[next] {
+            .Created { at, parent, again } => {
+                tree.detach(at, parent)
+                let last = tree.nodes.len() - 1
+                if again { tree.free.push(at) } else { tree.nodes.truncate(last) }
+            }
+            .Moved { at, from, to } => {
+                tree.detach(at, to)
+                tree.attach(at, from)
+            }
+            .Deleted { at, parent } => tree.attach(at, parent)
+        }
+    }
+}
+
+/// Does the steps again, on the same tree that they began with.
+pub fn Tree.repeat(mut tree: Tree, steps: Vec<Step>) {
+    for index in 0..steps.len() {
+        match steps[index] {
+            .Created { parent, .. } => { let _ = tree.create(parent) }
+            .Moved { at, to, .. } => { let _ = tree.put_in(at, to) }
+            .Deleted { at, .. } => { let _ = tree.delete(at) }
+        }
+    }
+}
+
+/// The layer is confirmed, so the numbers of its deleted objects are free.
+pub fn Tree.keep(mut tree: Tree, steps: Vec<Step>) {
+    for index in 0..steps.len() {
+        if steps[index] is .Deleted { at, .. } { tree.free.push(at) }
+    }
+}
+
+/// The highest height by a walk over everything, to compare with the counts.
+priv fn height_by_hand(tree: Tree, at: u32) -> u64 {
+    let highest: u64 = 0
+    for index in 1..tree.nodes.len() {
+        if tree.nodes[index].parent != at { continue }
+        let height = height_by_hand(tree, index.to_u32())
+        if height > highest { highest = height }
+    }
+    highest + 1
+}
+
+test "a chain moves into a chain and back" {
+    let tree = Tree.new()
+    let steps: Vec<Step> = []
+    for at in 0..8 { steps.push(tree.create(if at == 0 || at == 4 { TOP } else { at.to_u32() })) }
+    assert tree.height(1) == 4
+    assert tree.level(8) == 4
+    steps.push(tree.put_in(5, 4))
+    assert tree.height(1) == 8
+    assert tree.level(8) == 8
+    assert tree.lies_in(8, 1)
+    assert !tree.lies_in(1, 8)
+    for at in 1..9 { assert tree.height(at.to_u32()) == height_by_hand(tree, at.to_u32()) }
+    steps.push(tree.delete(8))
+    assert tree.height(1) == 7
+    tree.take_back(steps)
+    assert tree.nodes.len() == 1
+    tree.repeat(steps)
+    assert tree.height(1) == 7
+    tree.keep(steps)
+    let again = tree.create(1)
+    assert again is .Created { at: 8, again: true, .. }
+}

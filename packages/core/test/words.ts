@@ -21,6 +21,8 @@ import {
   encodeEntry,
   type Entry,
   type Field,
+  type Place,
+  type Point,
   RefusalReason,
   type SavedEdit,
   type StoredChange,
@@ -103,8 +105,10 @@ function newList(): { place: (writer: string) => number; writers: () => Array<Au
 }
 
 /** An object with the names of its writers. */
-export type NamedObject = Omit<CanvasObject, "fields"> & {
+export type NamedObject = Omit<CanvasObject, "fields" | "placeWriter" | "pointWriter"> & {
   readonly fields: ReadonlyArray<{ name: string; value: Value; writer: string }>;
+  readonly placeWriter: string;
+  readonly pointWriter: string;
 };
 
 /** A copy of all pages, with the names of the writers. */
@@ -114,10 +118,12 @@ export type Whole = Omit<View, "objects" | "writers"> & {
 
 type Page = { objects: ReadonlyArray<CanvasObject>; writers: ReadonlyArray<Author> };
 
-const numbered = (named: NamedObject, place: (writer: string) => number): CanvasObject => ({
-  ...named,
-  fields: named.fields.map((field) => ({ ...field, writer: place(field.writer) })),
-});
+const numbered = (named: NamedObject, place: (writer: string) => number): CanvasObject => {
+  const fields = named.fields.map((field) => ({ ...field, writer: place(field.writer) }));
+  const placeWriter = place(named.placeWriter);
+
+  return { ...named, fields, placeWriter, pointWriter: place(named.pointWriter) };
+};
 
 export function onePage({ objects, ...rest }: Whole): View {
   const list = newList();
@@ -128,13 +134,13 @@ export function onePage({ objects, ...rest }: Whole): View {
 
 export function withNames({ objects, writers }: Page): Array<NamedObject> {
   const names = writers.map(nameOfAuthor);
+  const nameAt = (number: number) => names[number - 1] ?? `nobody has number ${number}`;
 
   return objects.map((each) => ({
     ...each,
-    fields: each.fields.map((field) => ({
-      ...field,
-      writer: names[field.writer - 1] ?? `nobody has number ${field.writer}`,
-    })),
+    fields: each.fields.map((field) => ({ ...field, writer: nameAt(field.writer) })),
+    placeWriter: nameAt(each.placeWriter),
+    pointWriter: nameAt(each.pointWriter),
   }));
 }
 
@@ -175,16 +181,75 @@ export function plain({ kind }: Value): Plain {
 const listed = (fields: Fields): Array<Field> =>
   Object.entries(fields).map(([name, content]) => ({ name, value: value(content) }));
 
-export const create = (objectId: string, fields: Fields = {}, type = "card"): Change => ({
-  kind: { case: "create", value: { objectId, type, fields: listed(fields) } },
+/** `top 80` or `q 90`: the parent and the order key in hex. */
+export function placeOf(text: string): Place {
+  const [parent = "", order = ""] = text.split(" ");
+
+  return {
+    parentId: parent === "top" ? "" : parent,
+    order: Uint8Array.from(order.match(/../gu) ?? [], (byte) => Number.parseInt(byte, 16)),
+  };
+}
+
+const fromOf = (parent: string) => ({ parentId: parent === "top" ? "" : parent });
+
+export type Spot = readonly [x: number, y: number];
+
+const pointOf = ([x, y]: Spot): Point => ({ x, y });
+
+const usualPlace = "top 80";
+const usualSpot: Spot = [0, 0];
+
+export const create = (
+  objectId: string,
+  fields: Fields = {},
+  type = "card",
+  place = usualPlace,
+  spot = usualSpot,
+): Change => ({
+  kind: {
+    case: "create",
+    value: {
+      ...{ objectId, type, fields: listed(fields) },
+      ...{ place: placeOf(place), point: pointOf(spot) },
+    },
+  },
+});
+
+export const createIn = (objectId: string, place: string, spot = usualSpot): Change =>
+  create(objectId, {}, "card", place, spot);
+
+export const setPoint = (objectId: string, from: string, spot: Spot): Change => ({
+  kind: { case: "setPoint", value: { objectId, from: fromOf(from), point: pointOf(spot) } },
+});
+
+export const setOrder = (objectId: string, place: string): Change => {
+  const { parentId, order } = placeOf(place);
+
+  return { kind: { case: "setOrder", value: { objectId, from: { parentId }, order } } };
+};
+
+export const moveTo = (
+  objectId: string,
+  from: string | undefined,
+  place: string,
+  spot = usualSpot,
+): Change => ({
+  kind: {
+    case: "move",
+    value: {
+      ...{ objectId, place: placeOf(place), point: pointOf(spot) },
+      ...(from === undefined ? null : { from: fromOf(from) }),
+    },
+  },
 });
 
 export const set = (objectId: string, name: string, content: Plain): Change => ({
   kind: { case: "setField", value: { objectId, field: { name, value: value(content) } } },
 });
 
-export const remove = (objectId: string): Change => ({
-  kind: { case: "delete", value: { objectId } },
+export const remove = (objectId: string, from = "top"): Change => ({
+  kind: { case: "delete", value: { objectId, from: fromOf(from) } },
 });
 
 /** `A1/x` is edit 1 of client A with digest x. */
@@ -245,8 +310,65 @@ export const changes = (after: number, page = 0): CoreInputKind => ({
 export type NamedChange = (place: (writer: string) => number) => StoredChange;
 
 export const created =
-  (objectId: string, fields: Fields = {}, type = "card"): NamedChange =>
-  () => ({ kind: { case: "created", value: { objectId, type, fields: listed(fields) } } });
+  (
+    objectId: string,
+    fields: Fields = {},
+    type = "card",
+    place = usualPlace,
+    spot = usualSpot,
+  ): NamedChange =>
+  () => ({
+    kind: {
+      case: "created",
+      value: {
+        ...{ objectId, type, fields: listed(fields) },
+        ...{ place: placeOf(place), point: pointOf(spot) },
+      },
+    },
+  });
+
+export const createdIn = (objectId: string, place: string, spot = usualSpot): NamedChange =>
+  created(objectId, {}, "card", place, spot);
+
+export const pointSet =
+  (objectId: string, spot: Spot, replaced: Spot, writer: string): NamedChange =>
+  (place) => ({
+    kind: {
+      case: "pointSet",
+      value: {
+        ...{ objectId, point: pointOf(spot), replaced: pointOf(replaced) },
+        replacedWriter: place(writer),
+      },
+    },
+  });
+
+export const orderSet =
+  (objectId: string, order: string, replaced: string, writer: string): NamedChange =>
+  (place) => ({
+    kind: {
+      case: "orderSet",
+      value: {
+        ...{ objectId, order: placeOf(`top ${order}`).order },
+        ...{ replaced: placeOf(`top ${replaced}`).order, replacedWriter: place(writer) },
+      },
+    },
+  });
+
+/** A place, a point, and who wrote each of them. */
+export type Lay = readonly [place: string, by: string, spot: Spot, by: string];
+
+export const moved =
+  (objectId: string, to: string, spot: Spot, [was, placeBy, wasAt, pointBy]: Lay): NamedChange =>
+  (place) => ({
+    kind: {
+      case: "moved",
+      value: {
+        ...{ objectId, place: placeOf(to), point: pointOf(spot) },
+        ...{ replacedPlace: placeOf(was), replacedPlaceWriter: place(placeBy) },
+        ...{ replacedPoint: pointOf(wasAt), replacedPointWriter: place(pointBy) },
+      },
+    },
+  });
 
 export const fieldSet =
   (objectId: string, name: string, content: Plain, replaced: Plain, writer?: string): NamedChange =>
@@ -262,13 +384,18 @@ export const fieldSet =
     },
   });
 
+export const madeBy = (who: string): Lay => [usualPlace, who, usualSpot, who];
+
+/** When a test does not say it, ann has put the object where every new one lies. */
 export const object = (
   id: string,
   fields: Readonly<Record<string, readonly [Plain, string]>> = {},
   type = "card",
+  [place, placeWriter, spot, pointWriter]: Lay = madeBy("ann"),
 ): NamedObject => ({
   id,
   type,
+  ...{ place: placeOf(place), placeWriter, point: pointOf(spot), pointWriter },
   fields: Object.entries(fields).map(([name, [content, writer]]) => ({
     name,
     value: value(content),
@@ -277,14 +404,25 @@ export const object = (
 });
 
 export const deleted =
-  (whole: NamedObject): NamedChange =>
-  (place) => ({ kind: { case: "deleted", value: { object: numbered(whole, place) } } });
+  (
+    whole: NamedObject,
+    ...ancestors: ReadonlyArray<readonly [id: string, spot: Spot]>
+  ): NamedChange =>
+  (place) => ({
+    kind: {
+      case: "deleted",
+      value: {
+        object: numbered(whole, place),
+        ancestors: ancestors.map(([id, spot]) => ({ id, point: pointOf(spot) })),
+      },
+    },
+  });
 
 export function entry(
   name: string,
   author: string,
   changes: ReadonlyArray<NamedChange>,
-  format = 2,
+  format = 3,
 ): Entry {
   const { clientId, number, digest } = edit(name, author, []).edit;
   const list = newList();

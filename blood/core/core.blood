@@ -2,7 +2,7 @@
 namespace core
 
 /// The meaning of an entry. No older one is read.
-pub const FORMAT: u32 = 2
+pub const FORMAT: u32 = 3
 
 /// Edits that wait for `stored` or `dropped`.
 struct Group {
@@ -19,10 +19,11 @@ enum Going {
 }
 
 /// `layer` lies on top of the confirmed copy. While a group is open, both together are the decided
-/// copy. Otherwise they are the shown copy. `space` holds the output until the host takes it.
+/// copy. Otherwise they are the shown copy. `tree` has the steps of `layer` too. `space` holds the output until the host takes it.
 pub struct Core {
     priv confirmed: core.state.State
     priv layer: core.state.Layer
+    priv tree: core.tree.Tree
     priv group: Option<Group>
     priv listed: core.changes.Listed
     priv going: Going
@@ -33,6 +34,7 @@ pub fn Core.new() -> Core {
     Core {
         confirmed: core.state.State.new(0)
         layer: core.state.Layer.new(0)
+        tree: core.tree.Tree.new()
         group: .None
         listed: core.changes.Listed.new()
         going: .Nothing
@@ -69,8 +71,9 @@ priv fn released(move answers: Vec<schema.v1.Answer>) -> schema.v1.CoreOutputKin
     .Released(schema.v1.Released { answers: move answers, to_send: .None })
 }
 
-/// Makes the layer confirmed.
+/// Makes the layer confirmed. The tree already has its steps.
 priv fn Core.confirm(mut c: Core, move layer: core.state.Layer) {
+    c.tree.keep(layer.document.steps)
     c.confirmed.absorb(move layer)
     c.layer = core.state.Layer.new(c.confirmed.head)
 }
@@ -90,10 +93,15 @@ priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
 priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
     if asked.after != c.confirmed.head { fail Failed { fault: .WrongPosition } }
+    c.tree.take_back(c.layer.document.steps)
     let layer = core.state.Layer.new(c.confirmed.head)
     for entry in asked.entries {
-        try { core.load.apply(c.confirmed, mut layer, entry)? } catch {
-            core.load.BadEntry {} => fail Failed { fault: .BadEntry }
+        try { core.load.apply(c.confirmed, mut layer, mut c.tree, entry)? } catch {
+            core.load.BadEntry {} => {
+                c.tree.take_back(layer.document.steps)
+                c.tree.repeat(c.layer.document.steps)
+                fail Failed { fault: .BadEntry }
+            }
         }
     }
     c.listed.add(c.layer.document)
@@ -105,11 +113,12 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
 
 priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
+    c.tree.take_back(c.layer.document.steps)
     let layer = core.state.Layer.new(c.confirmed.head)
     let answers: Vec<schema.v1.Answer> = []
     let entries: Vec<Vec<u8>> = []
     for proposal in asked.proposals {
-        let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+        let decided = core.decide.decide(c.confirmed, mut layer, mut c.tree, proposal, .None)
         answers.push(answer_to(proposal, decided.outcome))
         let core.decide.Decided { saved, .. } = move decided
         if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at, mut c.space)) }
@@ -139,11 +148,12 @@ priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { 
 
 priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalReason>) -> schema.v1.CoreOutputKind fails { Failed } {
     let group = c.close(head)?
+    c.tree.take_back(c.layer.document.steps)
     let layer = core.state.Layer.new(c.confirmed.head)
     let answers: Vec<schema.v1.Answer> = []
     if always is .Some(_) {
         for proposal in group.proposals {
-            let decided = core.decide.decide(c.confirmed, mut layer, proposal, always)
+            let decided = core.decide.decide(c.confirmed, mut layer, mut c.tree, proposal, always)
             answers.push(answer_to(proposal, decided.outcome))
         }
     }
@@ -153,12 +163,13 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
 
 priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
+    c.tree.take_back(c.layer.document.steps)
     let nothing = core.state.Layer.new(c.confirmed.head)
     let layer = core.state.Layer.new(c.confirmed.head)
     let answers: Vec<schema.v1.Answer> = []
     for proposal in asked.proposals {
         if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before.outcome)) }
-        let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+        let _ = core.decide.decide(c.confirmed, mut layer, mut c.tree, proposal, .None)
     }
     c.listed.add(c.layer.document)
     c.listed.add(layer.document)
