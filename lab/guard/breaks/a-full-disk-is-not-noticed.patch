@@ -6,7 +6,7 @@ Test: lab/test/browser.test.ts > a drop that the device cannot keep goes back
 diff --git a/packages/client/src/browser/device.ts b/packages/client/src/browser/device.ts
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
-@@ -173,16 +173,13 @@
+@@ -226,7 +226,7 @@
      return kept;
    },
    keep: (kept, closed) =>
@@ -14,13 +14,19 @@ diff --git a/packages/client/src/browser/device.ts b/packages/client/src/browser
 +    new Promise((resolve) => {
        const writing = store.transaction("tabs", "readwrite", { durability: "strict" });
        const tabs = writing.objectStore("tabs");
- 
-       writing.addEventListener("complete", () => {
+       const last = written.get(name);
+@@ -237,14 +237,6 @@
+         written.set(name, kept);
          resolve();
        });
 -      writing.addEventListener("abort", () => {
+-        if (last !== undefined) {
+-          written.set(name, last);
+-        }
+-
 -        reject(new Error("the device did not keep the record", { cause: writing.error }));
 -      });
-       tabs.put(write(kept), name);
- 
-       if (closed?.kept !== undefined) {
+-
+       if (last !== undefined && last.edits.length > 0 && differOnlyInSteps(last, kept)) {
+         tabs.put(
+           kept.edits.map(({ state }) => state),
