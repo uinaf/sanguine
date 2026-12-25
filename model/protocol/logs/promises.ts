@@ -6,6 +6,8 @@ const promises = {
     story.slips.includes("a save of a removed person is stored"),
   "a save from before a restore is stored": ({ story }) =>
     story.slips.includes("a save from before a restore is stored"),
+  "what was removed or stopped before a restore saves after it": ({ story }) =>
+    story.slips.includes("what was removed or stopped before a restore saves after it"),
   "a save is stored twice": ({ journal: { logs } }) => new Set(logs.page).size < logs.page.length,
   "a saved save is lost": (state) =>
     people.some((person) => state.saves[person].result === "saved" && !isStored(state, person)),

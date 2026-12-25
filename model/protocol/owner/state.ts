@@ -13,6 +13,7 @@ export const guards = [
   "a server that finds no owner waits for a missed renewal",
   "a server that restarts waits like any other",
   "a claim for a Stop is held until the Stop is stored",
+  "the timer extends a claim for a Stop",
   "only the owner claims again at once",
 ] as const;
 
