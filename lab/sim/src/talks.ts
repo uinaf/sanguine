@@ -9,6 +9,7 @@ import {
   type EntryPart,
   type Hello,
   RefusalReason,
+  RunEnd,
 } from "@sanguine.build/proto/v1";
 
 import { type Books, hex } from "./books.ts";
@@ -23,6 +24,9 @@ import { nameOf } from "./story.ts";
 type From = Pick<Caller, "tab" | "client">;
 
 const pauseMs = 60_000;
+
+const isStop = ({ request }: Asked): boolean =>
+  request?.kind.case === "endRun" && request.kind.value.reason === RunEnd.stopped;
 
 type Trapped = { clientId: string; number: number; line: string; at: number };
 
@@ -172,7 +176,9 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       );
     }
 
-    speaker.sent = [...speaker.sent, number];
+    if (!isStop(sent)) {
+      speaker.sent = [...speaker.sent, number];
+    }
 
     const sameEdit = `${clientId} ${number}`;
 
