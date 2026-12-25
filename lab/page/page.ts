@@ -1,9 +1,9 @@
 import type { Item } from "@sanguine.build/client";
-import { openPage, type PagePicture } from "@sanguine.build/client/page";
-import { openCore } from "@sanguine.build/core";
+import type { Page, PagePicture } from "@sanguine.build/client/page";
 import type { CanvasObject, Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
+import { openCanvas } from "./connect.ts";
 import { openDevice } from "./device.ts";
 import { pauseIn } from "./pause.ts";
 
@@ -188,59 +188,7 @@ function withConnection(said: string, picture: PagePicture, wasLive: boolean): s
   return `${text}. No connection`;
 }
 
-const { protocol, host } = globalThis.location;
-
-async function open(kept: Awaited<ReturnType<typeof openDevice>>, onChange: () => void) {
-  const module = await WebAssembly.compileStreaming(fetch("/core.wasm"));
-
-  return openPage(
-    {
-      openCore: () => openCore(module),
-      ...kept,
-      clock: {
-        sleep: (ms, stopped) =>
-          new Promise((resolve) => {
-            const timer = setTimeout(resolve, ms);
-
-            stopped.addEventListener(
-              "abort",
-              () => {
-                clearTimeout(timer);
-                resolve();
-              },
-              { once: true },
-            );
-          }),
-      },
-      connect: ({ opened, received, closed }) => {
-        const socket = new WebSocket(`${protocol === "https:" ? "wss" : "ws"}://${host}/canvas`);
-
-        socket.binaryType = "arraybuffer";
-        socket.addEventListener("open", opened);
-        socket.addEventListener("close", closed);
-        socket.addEventListener("message", ({ data }) => {
-          received(new Uint8Array(parse(instance(ArrayBuffer), data)));
-        });
-
-        return {
-          send: (message) => {
-            socket.send(new Uint8Array(message));
-          },
-          close: () => {
-            socket.close();
-          },
-        };
-      },
-      digest: async (content) =>
-        new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
-      random: Math.random,
-      report,
-    },
-    onChange,
-  );
-}
-
-function run(client: Awaited<ReturnType<typeof open>>): () => void {
+function run(client: Page): () => void {
   let drag: Place | undefined;
   let askedKey: string | undefined;
   let wasLive = false;
@@ -419,7 +367,7 @@ try {
 
   problem = "This page cannot start";
   draw = run(
-    await open(kept, () => {
+    await openCanvas("/canvas", kept, report, () => {
       requestAnimationFrame(() => {
         draw();
       });
