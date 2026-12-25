@@ -500,6 +500,8 @@ export function newTab(number: number, room: Room): Tab {
         clock: clockOf(stage, me),
         digest: async (content) => digest(content),
         random: () => stage.luck(`${name} waits`),
+        newName: () =>
+          digest(new TextEncoder().encode(`${name} ${stage.luck(`${name} names`)}`)).slice(0, 16),
       },
       (news) => {
         if (me.isAlive) {

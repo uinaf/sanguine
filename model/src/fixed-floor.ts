@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import type { Author, Change, Edit, Proposal } from "./messages.ts";
 import { lastNumber } from "./messages.ts";
 import type { Damage } from "./damage.ts";
@@ -32,6 +33,7 @@ const by =
       digest: new Uint8Array(32).fill(number % 251),
       run: author.agent?.run ?? 0,
       countsIn: "",
+      ...largestName,
       ...(work && "kind" in work ? { changes: [], request: work } : { changes: work ?? [] }),
     },
   });

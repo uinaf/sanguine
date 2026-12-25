@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -251,6 +252,7 @@ export async function openWorld(): Promise<Watched> {
         number,
         run: 0,
         countsIn: "",
+        ...largestName,
         digest: new Uint8Array(32),
         changes,
       };

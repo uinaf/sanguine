@@ -1,4 +1,4 @@
-import type { Answer, ServerMessageKind } from "@sanguine.build/proto/v1";
+import type { Answer, Found, ServerMessageKind } from "@sanguine.build/proto/v1";
 
 import {
   leastMessageBytes,
@@ -26,6 +26,8 @@ export type Reader = {
   readonly answer: (value: Answer) => void;
   /** Goes out when the reader was sent every entry up to this position. */
   readonly answerAfter: (position: number, value: Answer) => void;
+  /** The answer to a question. It goes out at once, and gives the place back like any answer. */
+  readonly found: (value: Found) => void;
   readonly pong: () => void;
   /** Goes out at once. The room says it every few seconds, and only while edits wait. */
   readonly later: (editNumber: number) => void;
@@ -196,6 +198,10 @@ export function openReader(
     answer: postAnswer,
     answerAfter: (position, value) => {
       refused.push({ after: position, value });
+    },
+    found: (value) => {
+      answers += 1;
+      post(encode({ case: "found", value }));
     },
     pong: () => {
       hasPing = true;

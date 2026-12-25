@@ -9,6 +9,7 @@ import { expect, test } from "vite-plus/test";
 import { create, edit } from "../../core/test/words.ts";
 import { dragsMs, patience, silenceMs } from "../src/budget.ts";
 import {
+  named,
   becomes,
   hears,
   joined,
@@ -57,7 +58,7 @@ test.each<[string, Step]>([
       await setImmediate();
       tab.say({
         case: "hello",
-        value: { protocol: 4, clientId: "A", historyId: "", position: 0 },
+        value: { protocol: 5, clientId: "A", historyId: "", position: 0, page: new Uint8Array(16) },
       });
       tab.leaves();
     },
@@ -110,7 +111,13 @@ test.each<[string, Step]>([
       tab.isDeaf(true);
       tab.say({
         case: "hello",
-        value: { protocol: 4, clientId: `P${time}`, historyId: "", position: 0 },
+        value: {
+          protocol: 5,
+          clientId: `P${time}`,
+          historyId: "",
+          position: 0,
+          page: new Uint8Array(16),
+        },
       });
       await reacts(tab);
       tab.say({ case: "ping", value: {} });
@@ -141,7 +148,7 @@ test.each<[string, Step]>([
       tab.breaks();
       tab.say({
         case: "hello",
-        value: { protocol: 4, clientId: "", historyId: "", position: 0 },
+        value: { protocol: 5, clientId: "", historyId: "", position: 0, page: new Uint8Array(16) },
       });
       await reacts(tab);
     },
@@ -157,7 +164,7 @@ test.each<[string, Step]>([
   expect(here.rooms.state("canvas")).toBe("serving");
 });
 
-const bytesAndBuffer = 2;
+const eachEdit = 5;
 
 test("an open room keeps only the edit of a page that left while it was stored", async () => {
   const stays = await staysEachTime(openWorld(), async (here, time) => {
@@ -168,7 +175,7 @@ test("an open room keeps only the edit of a page that left while it was stored",
     await setImmediate();
   });
 
-  expect(stays, "objects for each page").toBe(bytesAndBuffer);
+  expect(stays, "objects for each page").toBe(eachEdit);
 });
 
 test("while the journal says nothing, an open room forgets the connection of each page that left", async () => {
@@ -206,10 +213,16 @@ test("while the journal says nothing, an open room forgets the connection of eac
     here.clients.set(client, "ann");
     say({
       case: "hello",
-      value: { protocol: 4, clientId: client, historyId: "history", position: 0 },
+      value: {
+        protocol: 5,
+        clientId: client,
+        historyId: "history",
+        position: 0,
+        page: new Uint8Array(16),
+      },
     });
     await settle();
-    say({ case: "edit", value: proposal.edit });
+    say({ case: "edit", value: named(proposal.edit) });
     await settle();
     seat.leave();
   };
@@ -248,7 +261,7 @@ test("an open room keeps nothing of a wait between two attempts", async () => {
     ann.savedAt.length = 0;
   });
 
-  expect(stays, "objects for each edit, which stays in the log").toBe(bytesAndBuffer);
+  expect(stays, "objects for each edit, which stays in the log").toBe(eachEdit);
 });
 
 test.each<[string, Step]>([

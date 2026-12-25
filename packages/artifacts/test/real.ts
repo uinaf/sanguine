@@ -80,6 +80,7 @@ export async function openReal(
       switch (outcome.tag) {
         case "stored":
           return "stored";
+        case "known":
         case "stepped down":
           ended.abort();
 

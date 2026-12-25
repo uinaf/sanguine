@@ -157,6 +157,7 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
         digest: async (content) =>
           new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
         random: () => 0.5,
+        newName: () => crypto.getRandomValues(new Uint8Array(16)),
         report: (problem) => {
           problems.push(problem);
           changed();

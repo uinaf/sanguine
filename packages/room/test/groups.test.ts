@@ -1,3 +1,4 @@
+import { named } from "./harness.ts";
 import type { Proposal } from "@sanguine.build/core";
 import { encodeClientMessage, itemsInEdit } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
@@ -6,8 +7,10 @@ import { encodeCoreInput } from "../../core/gen/core.ts";
 import { asks, create, decide, edit, endRun, remove, set, undoRun } from "../../core/test/words.ts";
 import { inPieces, takeGroup, type Waiting } from "../src/groups.ts";
 
+const withName = (asked: Proposal): Proposal => ({ ...asked, edit: named(asked.edit) });
+
 const small = (index: number) => ({
-  proposal: edit(`A${index + 1}/x`, "ann", [remove("none")]),
+  proposal: withName(edit(`A${index + 1}/x`, "ann", [remove("none")])),
   bytes: 60,
 });
 
@@ -53,7 +56,7 @@ function arrived(proposal: Proposal): Waiting {
 }
 
 const firstGroup = (proposals: ReadonlyArray<Proposal>): Array<Proposal> =>
-  takeGroup(proposals.map((each) => arrived(each))).map(({ proposal }) => proposal);
+  takeGroup(proposals.map((each) => arrived(withName(each)))).map(({ proposal }) => proposal);
 
 const removing = (number: number, count: number): Proposal =>
   edit(

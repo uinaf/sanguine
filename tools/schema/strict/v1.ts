@@ -135,12 +135,18 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [5, {"name":"run","wire":0}],
       [6, {"name":"request","wire":2,"message":"RunRequest"}],
       [7, {"name":"countsIn","wire":2}],
+      [8, {"name":"madeIn","wire":2}],
+      [9, {"name":"madeAt","wire":0}],
+      [10, {"name":"random","wire":2}],
     ]),
   }],
   ["EditContent", {
     kinds: [],
     fields: new Map([
       [1, {"name":"changes","wire":2,"many":true,"message":"Change"}],
+      [2, {"name":"madeIn","wire":2}],
+      [3, {"name":"madeAt","wire":0}],
+      [4, {"name":"random","wire":2}],
       [5, {"name":"run","wire":0}],
       [6, {"name":"request","wire":2,"message":"RunRequest"}],
       [7, {"name":"countsIn","wire":2}],
@@ -331,12 +337,18 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   }],
   ["Forgotten", {
     kinds: [],
+    fields: new Map([
+      [1, {"name":"upTo","wire":0}],
+    ]),
+  }],
+  ["CannotTell", {
+    kinds: [],
     fields: new Map(),
   }],
   ["Refused", {
     kinds: [],
     fields: new Map([
-      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]}],
+      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]}],
     ]),
   }],
   ["Undone", {
@@ -346,7 +358,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["Answer", {
-    kinds: [{"name":"outcome","fields":[3,4,5,6]}],
+    kinds: [{"name":"outcome","fields":[3,4,5,6,7]}],
     fields: new Map([
       [1, {"name":"clientId","wire":2}],
       [2, {"name":"editNumber","wire":0}],
@@ -354,6 +366,34 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [4, {"name":"refused","wire":2,"message":"Refused"}],
       [5, {"name":"forgotten","wire":2,"message":"Forgotten"}],
       [6, {"name":"undone","wire":2,"message":"Undone"}],
+      [7, {"name":"cannotTell","wire":2,"message":"CannotTell"}],
+    ]),
+  }],
+  ["Question", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"editNumber","wire":0}],
+      [2, {"name":"digest","wire":2}],
+      [3, {"name":"madeIn","wire":2}],
+      [4, {"name":"madeAt","wire":0}],
+      [5, {"name":"random","wire":2}],
+    ]),
+  }],
+  ["NotInLog", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"upTo","wire":0}],
+    ]),
+  }],
+  ["Found", {
+    kinds: [{"name":"outcome","fields":[3,4,5,6]}],
+    fields: new Map([
+      [1, {"name":"editNumber","wire":0}],
+      [2, {"name":"random","wire":2}],
+      [3, {"name":"saved","wire":2,"message":"Saved"}],
+      [4, {"name":"notInLog","wire":2,"message":"NotInLog"}],
+      [5, {"name":"cannotTell","wire":2,"message":"CannotTell"}],
+      [6, {"name":"refused","wire":2,"message":"Refused"}],
     ]),
   }],
   ["Hello", {
@@ -363,6 +403,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [2, {"name":"clientId","wire":2}],
       [3, {"name":"historyId","wire":2}],
       [4, {"name":"position","wire":0}],
+      [5, {"name":"page","wire":2}],
     ]),
   }],
   ["DragPreview", {
@@ -383,7 +424,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map(),
   }],
   ["ClientMessage", {
-    kinds: [{"name":"kind","fields":[2,3,4,5,6]}],
+    kinds: [{"name":"kind","fields":[2,3,4,5,6,7]}],
     fields: new Map([
       [1, {"name":"oldestOpenEdit","wire":0}],
       [2, {"name":"hello","wire":2,"message":"Hello"}],
@@ -391,6 +432,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [4, {"name":"drag","wire":2,"message":"DragPreview"}],
       [5, {"name":"ping","wire":2,"message":"Ping"}],
       [6, {"name":"mark","wire":2,"message":"Mark"}],
+      [7, {"name":"question","wire":2,"message":"Question"}],
     ]),
   }],
   ["Welcome", {
@@ -447,7 +489,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["ServerMessage", {
-    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7,8,9,10,11]}],
+    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7,8,9,10,11,12]}],
     fields: new Map([
       [1, {"name":"welcome","wire":2,"message":"Welcome"}],
       [2, {"name":"entries","wire":2,"message":"Entries"}],
@@ -460,6 +502,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [9, {"name":"part","wire":2,"message":"EntryPart"}],
       [10, {"name":"dragsOver","wire":2,"message":"DragsOver"}],
       [11, {"name":"mark","wire":2,"message":"Mark"}],
+      [12, {"name":"found","wire":2,"message":"Found"}],
     ]),
   }],
 ]);

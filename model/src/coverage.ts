@@ -760,6 +760,8 @@ export class Coverage implements Watcher {
     for (const { outcome } of output.answers) {
       if (outcome.case === "refused") {
         this.#saw(`refused ${nameIn(RefusalReason, reasonNames, outcome.value.reason)}`);
+      } else if (outcome.case === "cannotTell") {
+        throw new Error("the core said cannotTell, and only the host does");
       } else if (outcome.case !== "unknown") {
         this.#saw(`answer ${outcome.case}`);
       }

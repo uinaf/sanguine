@@ -241,11 +241,23 @@ export function newWires(
     };
   };
 
+  const page = crypto.getRandomValues(new Uint8Array(16));
+  let hasPage = false;
+
+  const newName = () => {
+    const name = hasPage ? crypto.getRandomValues(new Uint8Array(16)) : page;
+
+    hasPage = true;
+
+    return name;
+  };
+
   const tab: Tab = {
     ...{ openCore, device, clock, connect },
     digest: async (content) =>
       new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
     random,
+    newName,
     report: ({ message, cause }) => {
       problems.push(`${message}: ${Error.isError(cause) ? cause.message : ""}`);
     },
@@ -267,7 +279,7 @@ export function newWires(
     return found;
   };
 
-  return { tab, clock, device, lines, line, network, problems };
+  return { tab, page, clock, device, lines, line, network, problems };
 }
 
 async function newShown<S extends Shown>(

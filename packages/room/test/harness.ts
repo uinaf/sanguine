@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +21,7 @@ import {
   decodeServerMessage,
   type Edit,
   encodeClientMessage,
+  encodeEditContent,
   type ReconnectReason,
   RefusalReason,
   type RunRequestKind,
@@ -311,6 +313,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
     openCore: newCore,
     newId: () => `id-${(ids += 1)}`,
     newMark: () => crypto.getRandomValues(new Uint8Array(8)),
+    digest: sha256,
     nextTurn: setImmediate,
     clock,
     report: (problem) => {
@@ -444,6 +447,22 @@ function numberOf(bytes: Uint8Array): number {
   return number;
 }
 
+const sha256 = (content: Uint8Array): Uint8Array =>
+  new Uint8Array(createHash("sha256").update(content).digest());
+
+/**
+ * The edit with the name and the digest that a page would give it. The same words give the same ones, so
+ * `A1/x` and `A1/y` are two edits, also when they change the same.
+ */
+export function named(edit: Edit, madeAt = 0, madeIn = "history"): Edit {
+  const words = `${edit.clientId}${edit.number}/${edit.digest.join()}`;
+  const random = sha256(new TextEncoder().encode(words)).slice(0, 16);
+  const content = { ...edit, madeIn, madeAt, random };
+  const encoded = encodeEditContent(content);
+
+  return encoded.ok ? { ...content, digest: sha256(encoded.bytes) } : edit;
+}
+
 export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
   let isBroken = false;
   const heard: Array<string> = [];
@@ -523,7 +542,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
     say,
     sayBytes: seat.receive,
     edit: ({ edit, oldestOpenEdit }) => {
-      say({ case: "edit", value: edit }, oldestOpenEdit);
+      say({ case: "edit", value: named(edit) }, oldestOpenEdit);
     },
     leaves: seat.leave,
     breaks: () => {
@@ -545,7 +564,13 @@ async function arrives(
   world.clients.set(clientId, nameOfSender(senderOf(author).sender));
   tab.say({
     case: "hello",
-    value: { protocol: 4, clientId, historyId: position === 0 ? "" : "history", position },
+    value: {
+      protocol: 5,
+      clientId,
+      historyId: position === 0 ? "" : "history",
+      position,
+      page: new Uint8Array(16),
+    },
   });
   await happens(() => tab.heard.length > 0);
 

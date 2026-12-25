@@ -9,8 +9,8 @@ import { expect, test } from "vite-plus/test";
 import { becomes, openWorld } from "./harness.ts";
 
 test.for([
-  [3, ReconnectReason.pageTooOld],
-  [5, ReconnectReason.serverTooOld],
+  [4, ReconnectReason.pageTooOld],
+  [6, ReconnectReason.serverTooOld],
   [4_294_967_295, ReconnectReason.serverTooOld],
 ] as const)("a page of protocol %i hears who is too old", async ([protocol, reason]) => {
   const here = openWorld();
@@ -32,7 +32,10 @@ test.for([
 
   const hello = encodeClientMessage({
     oldestOpenEdit: 1,
-    kind: { case: "hello", value: { protocol, clientId: "", historyId: "", position: 0 } },
+    kind: {
+      case: "hello",
+      value: { protocol, clientId: "", historyId: "", position: 0, page: new Uint8Array(16) },
+    },
   });
 
   if (!hello.ok) {

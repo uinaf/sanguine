@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { readFile } from "node:fs/promises";
 
 import {
@@ -225,6 +226,7 @@ export function edit(
     edit: {
       ...{ clientId, number: Number(number), digest: digestOf(digest), changes, run },
       countsIn: run === 0 ? "" : "history",
+      ...largestName,
     },
     seenCountsTo: Number.MAX_SAFE_INTEGER,
   };

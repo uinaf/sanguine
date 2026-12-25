@@ -159,5 +159,12 @@ export const stopPlaces = 4;
 /** As many more may wait for their welcome. */
 export const maxConnections = 512;
 
+/**
+ * How the room looks for an edit in the log (E3). `kept`: the names of so many of its own newest entries,
+ * about 1 MB. An edit that a page made before the oldest of them asks the journal. `asked`: so many go in
+ * one question. After a kill, 270 pages with 64 edits each need 18 of them.
+ */
+export const looks = { kept: 4096, asked: 1000 };
+
 /** Encoded pieces that the room keeps for the readers that are behind. */
 export const keptPieceBytes = 8 * 1024 * 1024;

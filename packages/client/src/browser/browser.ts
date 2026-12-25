@@ -122,6 +122,7 @@ export async function openTab(options: TabOptions): Promise<BrowserTab> {
   return {
     ...{ device, closedTabs, close: () => closedTabs.free(Promise.resolve()) },
     ...{ clock, report, random: Math.random },
+    newName: () => crypto.getRandomValues(new Uint8Array(16)),
     openCore: () => openCore(module),
     connect: (listener) => connectTo(url, listener),
     digest: async (content) =>

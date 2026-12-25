@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate as nextTurn, setTimeout } from "node:timers/promises";
@@ -35,6 +35,7 @@ const rooms = openRooms({
   },
   ...{ openCore: () => openCore(module), newId: randomUUID, nextTurn, clock, report },
   newMark: () => crypto.getRandomValues(new Uint8Array(8)),
+  digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
 });
 
 let kept: Kept | undefined;
@@ -43,6 +44,7 @@ let changed = Promise.withResolvers<void>();
 const client = await openClient(
   {
     ...{ openCore: () => openCore(module), clock, random: Math.random, report },
+    newName: () => crypto.getRandomValues(new Uint8Array(16)),
     device: {
       load: async () => kept,
       keep: async (next) => {

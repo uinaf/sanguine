@@ -1,4 +1,4 @@
-import type { Batch, Journal, Owner } from "@sanguine.build/journal";
+import type { Batch, Journal, Known, Owner } from "@sanguine.build/journal";
 
 import { patience } from "./budget.ts";
 import type { Clock } from "./clock.ts";
@@ -6,9 +6,12 @@ import type { Clock } from "./clock.ts";
 export type BatchState = "waiting" | "unsure";
 
 /** What a batch came to. Neither `unknown` nor `unavailable` is here, because they never end one. */
-export type Outcome = { tag: "stored"; head: number } | { tag: "stepped down" | "too large" };
+export type Outcome =
+  | { tag: "stored"; head: number }
+  | { tag: "known"; edits: ReadonlyArray<Known | undefined> }
+  | { tag: "stepped down" | "too large" };
 
-async function answerTo<Answer>(
+export async function answerTo<Answer>(
   call: () => Promise<Answer>,
   clock: Clock,
   stopped: AbortSignal,
@@ -33,7 +36,7 @@ async function answerTo<Answer>(
   }
 }
 
-const pauseAfter = (attempt: number, clock: Clock, stopped: AbortSignal): Promise<void> =>
+export const pauseAfter = (attempt: number, clock: Clock, stopped: AbortSignal): Promise<void> =>
   clock.sleep(
     Math.min(patience.betweenMs * 2 ** Math.min(attempt - 1, 16), patience.longestBetweenMs),
     stopped,
@@ -61,10 +64,10 @@ export async function store(
 
     switch (answer.tag) {
       case "stored":
+      case "known":
         return answer;
       case "fenced":
       case "conflict":
-      case "known":
         return { tag: "stepped down" };
       case "unknown":
         isUnsure = true;

@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import type { Edit, Entry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -111,6 +112,7 @@ const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edi
     changes: [],
     run: 0,
     countsIn: "",
+    ...largestName,
   },
   request: {
     kind:
@@ -121,7 +123,14 @@ const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edi
 });
 
 const moveOf = (clientId: string, number: number): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, countsIn: "" },
+  ...{
+    clientId,
+    number,
+    digest: new Uint8Array(32).fill(number),
+    run: 0,
+    countsIn: "",
+    ...largestName,
+  },
   changes: [set("one", "x", number)],
 });
 

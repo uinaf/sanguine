@@ -15,7 +15,10 @@ import {
   type ClientMessage,
   decodeClientMessage,
   type Edit,
+  encodeEditContent,
+  type FoundOutcome,
   type Hello,
+  type Question,
   ReconnectReason,
   RunEnd,
   type RunRequestKind,
@@ -28,6 +31,7 @@ import {
   heldPeople,
   leastMessageBytes,
   maxConnections,
+  openEdits,
   openNumbers,
   silenceMs,
   type Windows,
@@ -37,6 +41,7 @@ import { type BatchState, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
+import { type Asked, type Look, openLook, type Verdict } from "./look.ts";
 import { findWrongBatch } from "./match.ts";
 import { countsTo, forgetOldRuns } from "./restored.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
@@ -58,7 +63,7 @@ import { openReader, type Reader, windowsOf } from "./window.ts";
 
 export type { Clock } from "./clock.ts";
 
-const protocol = 4;
+const protocol = 5;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 
@@ -81,6 +86,8 @@ export type Host = {
   readonly newId: () => string;
   /** Eight random bytes that no page can guess, for `Mark`. */
   readonly newMark: () => Uint8Array;
+  /** SHA-256. The room computes the digest of each edit itself, and believes no page (E2). */
+  readonly digest: (content: Uint8Array) => Uint8Array;
   /** Without a number here, the room takes the one of `usualWindows`. */
   readonly windows?: Partial<Windows>;
   readonly clock: Clock;
@@ -153,22 +160,27 @@ type Connection = {
   peer: Peer;
   state: "hello" | "joining" | "live" | "offline";
   client: string;
+  page: string;
   hasDropped: boolean;
   isFull: boolean;
   isHeld: boolean;
   reader: Reader | undefined;
   held: Array<Held>;
+  questions: Array<Question>;
   stopWaiting: () => void;
   line: Line | undefined;
   debtor: Debtor | undefined;
 };
 
-type Submission = Waiting & {
-  from: Connection;
-  readonly name: string;
-  readonly free: () => void;
-  readonly cost: Cost;
-};
+type Submission = Waiting &
+  Asked & {
+    from: Connection;
+    readonly name: string;
+    readonly free: () => void;
+    readonly cost: Cost;
+  };
+
+type Inquiry = Asked & { readonly from: Connection; readonly question: Question };
 
 type Refusal = { readonly to: Connection; readonly value: Answer; readonly free: () => void };
 
@@ -181,6 +193,12 @@ type Decision = {
 const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
 
 const nothing: Decision = { released: undefined, isOwner: false, positions: [] };
+
+function hasOwnDigest(edit: Edit, digest: Host["digest"]): boolean {
+  const content = encodeEditContent(edit);
+
+  return content.ok && digest(content.bytes).join() === edit.digest.join();
+}
 
 const nameForOperator = ({ clientId, number }: Pick<Edit, "clientId" | "number">): string =>
   `edit ${number} of client "${clientId}"`;
@@ -325,6 +343,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const nextTime = newTimes(clock.now, log);
   const connections = new Set<Connection>();
   const waiting: Array<Submission> = [];
+  let inquiries: ReadonlyArray<Inquiry> = [];
   const waitingByName = new Map<string, Submission>();
   const refusals = new Map<string, Refusal>();
   const refusalsInQuestion = new Map<string, Refusal>();
@@ -346,6 +365,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
   let state: RoomState = "serving";
   let isDeciding = false;
+  let hasNews = false;
   let borrowed = 0;
   const windows = windowsOf(host.windows);
 
@@ -362,6 +382,25 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         }
       }
     }
+  }
+
+  const look: Look = openLook({
+    ...{ journal, canvas, claim, clock, stopped: stopped.signal, stepDown },
+    head: () => log.length,
+    goOn: () => {
+      answerQuestions();
+      void answerAll();
+    },
+  });
+
+  function isReady(submission: Submission): boolean {
+    if (look.judge(submission).tag !== "ask") {
+      return true;
+    }
+
+    look.ask(submission);
+
+    return false;
   }
 
   function drop(connection: Connection): void {
@@ -384,6 +423,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       cost(0);
     }
 
+    connection.questions.length = 0;
+    inquiries = inquiries.filter(({ from }) => from !== connection);
     connection.reader?.close();
     peer.close();
   }
@@ -454,11 +495,17 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function release(
-    { answers, toSend }: Released,
+    { answers: decidedAnswers, toSend }: Released,
     group: ReadonlyArray<Submission>,
     positions: ReadonlyArray<number>,
   ): void {
     const before = log.length;
+
+    const answers = decidedAnswers.map((answer) =>
+      answer.outcome.case === "forgotten"
+        ? { ...answer, outcome: { ...answer.outcome, value: { upTo: before } } }
+        : answer,
+    );
 
     log.push(...(toSend?.entries ?? []));
 
@@ -480,6 +527,14 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       return;
     }
+
+    look.remember(
+      group.flatMap(({ named }, index) => {
+        const position = positions[index] ?? 0;
+
+        return position === 0 ? [] : [{ ...named, position }];
+      }),
+    );
 
     for (const [index, { proposal, free, cost }] of group.entries()) {
       const outcome = answers[index]?.outcome;
@@ -531,11 +586,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     stepDown();
   }
 
-  function forgetWaiting(clientId: string): void {
-    const others = waiting.filter(({ proposal }) => proposal.edit.clientId !== clientId);
+  function forgetWaiting(isGone: (submission: Submission) => boolean): void {
+    const others = waiting.filter((each) => !isGone(each));
 
     for (const each of waiting) {
-      if (each.proposal.edit.clientId === clientId) {
+      if (isGone(each)) {
         waitingByName.delete(each.name);
         forget(each);
         each.cost(0);
@@ -560,7 +615,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     forget(submission);
-    forgetWaiting(edit.clientId);
+    forgetWaiting(({ proposal }) => proposal.edit.clientId === edit.clientId);
 
     for (const connection of connections) {
       if (connection.client === edit.clientId) {
@@ -642,6 +697,45 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
+  function answerKnown(group: ReadonlyArray<Submission>): Array<Submission> {
+    return group.filter((each) => {
+      const verdict = look.judge(each);
+
+      const outcome =
+        verdict.tag === "there" ? verdict.outcome : answerFromLog(traps, each.proposal.edit, log);
+
+      if (outcome !== undefined) {
+        answerFound(each, outcome);
+      }
+
+      return outcome === undefined;
+    });
+  }
+
+  function settleKnown(
+    group: ReadonlyArray<Submission>,
+    edits: ReadonlyArray<Known | undefined>,
+  ): void {
+    const named = edits.filter((each) => each !== undefined);
+
+    report(new Broken("the log already has an edit that the room was about to store"));
+
+    if (
+      named.some(({ position }) => position > log.length) ||
+      (group.length === 1 && named.length === 0)
+    ) {
+      stepDown();
+
+      return;
+    }
+
+    for (const [index, each] of group.entries()) {
+      each.seen = { head: log.length, start: 1, found: edits[index] };
+    }
+
+    decideAlone(group);
+  }
+
   async function decide(group: ReadonlyArray<Submission>): Promise<Decision> {
     const savedAt = nextTime();
     const output = askToDecide(group, savedAt);
@@ -668,9 +762,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       return setAside(group, wrong);
     }
 
+    const edits = group.flatMap(({ named }, index) => {
+      const position = decidedEdits[index]?.position ?? 0;
+      const { madeAt, random, digest } = named;
+
+      return position === 0 ? [] : [{ madeAt, random, digest, position }];
+    });
+
     const outcome = await store(
       journal,
-      { ...owner, log: "", expectedHead, batchId: newId(), entries },
+      { ...owner, log: "", expectedHead, batchId: newId(), entries, edits },
       clock,
       stopped.signal,
       (next) => {
@@ -694,6 +795,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         isOwner: true,
         positions: decidedEdits.map(({ position }) => position),
       };
+    }
+
+    if (outcome.tag === "known") {
+      const stored = group.filter((_, index) => (decidedEdits[index]?.position ?? 0) > 0);
+
+      ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
+      settleKnown(stored, outcome.edits);
+      decideAlone(group.filter((each) => !stored.includes(each)));
+
+      return nothing;
     }
 
     if (group.length > 1) {
@@ -727,14 +838,18 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       () => {},
     );
 
-    if (tag === "stepped down") {
+    if (tag === "stepped down" || tag === "known") {
       stepDown();
+
+      return "stepped down";
     }
 
     return tag;
   }
 
-  async function answerNext(): Promise<void> {
+  async function answerNext(): Promise<boolean> {
+    let hasDecided = refusals.size > 0;
+
     for (const [name, refusal] of refusals) {
       refusalsInQuestion.set(name, refusal);
     }
@@ -749,13 +864,25 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     let isConfirmed = false;
 
-    while (waiting.length > 0 && !isConfirmed) {
-      const group = takeGroup(waiting);
+    while (!isConfirmed) {
+      const taken = takeGroup(waiting, isReady);
 
-      for (const each of group) {
+      if (taken.length === 0) {
+        break;
+      }
+
+      hasDecided = true;
+
+      for (const each of taken) {
         if (waitingByName.get(each.name) === each) {
           waitingByName.delete(each.name);
         }
+      }
+
+      const group = answerKnown(taken);
+
+      if (group.length === 0) {
+        continue;
       }
 
       const { released, isOwner, positions } = await decide(group);
@@ -774,7 +901,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     if (stopped.signal.aborted) {
-      return;
+      return false;
     }
 
     for (const { released, group, positions } of decided) {
@@ -787,9 +914,69 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       to.reader?.answerAfter(log.length, value);
       to.reader?.more();
     }
+
+    answerQuestions();
+
+    return hasDecided;
+  }
+
+  function answerQuestions(): void {
+    const all = inquiries;
+
+    inquiries = [];
+
+    for (const each of all) {
+      const verdict = look.judge(each);
+
+      if (verdict.tag === "ask" || verdict.tag === "wait") {
+        if (verdict.tag === "ask") {
+          look.ask(each);
+        }
+
+        inquiries = [...inquiries, each];
+      } else {
+        void answerQuestion(each, verdict);
+      }
+    }
+  }
+
+  async function answerQuestion(
+    { from, question }: Inquiry,
+    verdict: Extract<Verdict, { tag: "there" | "not there" }>,
+  ): Promise<void> {
+    const { editNumber, random } = question;
+
+    const outcome: FoundOutcome =
+      verdict.tag === "not there"
+        ? { case: "notInLog", value: { upTo: verdict.upTo } }
+        : verdict.outcome.case === "saved" || verdict.outcome.case === "refused"
+          ? verdict.outcome
+          : { case: "cannotTell", value: {} };
+
+    if (outcome.case !== "saved" && outcome.case !== "notInLog") {
+      await confirmClaim();
+    }
+
+    from.reader?.found({ editNumber, random, outcome });
+  }
+
+  function takeQuestions(connection: Connection): void {
+    while (connection.questions.length > 0 && connection.reader?.takesEdit() === true) {
+      for (const question of connection.questions.splice(0, 1)) {
+        connection.reader.expectAnswer();
+        inquiries = [
+          ...inquiries,
+          { ...{ question, from: connection, named: question }, seen: undefined, isAsking: false },
+        ];
+      }
+    }
+
+    answerQuestions();
   }
 
   async function answerAll(): Promise<void> {
+    hasNews = true;
+
     if (isDeciding) {
       return;
     }
@@ -797,8 +984,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     isDeciding = true;
 
     try {
-      while (waiting.length > 0 || refusals.size > 0) {
-        await answerNext();
+      while (hasNews) {
+        hasNews = false;
+        hasNews = (await answerNext()) || hasNews;
       }
     } catch (error) {
       report(new Broken(`the room "${canvas}" stopped`, { cause: error }));
@@ -873,7 +1061,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     connection.client = client;
+    connection.page = hello.page.join();
     connection.state = "live";
+    forgetWaiting(({ from }) => from.client === client && from.page === connection.page);
     connection.reader = openReader(after, {
       ...{ pieces, clock, newMark: host.newMark, windows, borrow },
       write: (message) => {
@@ -1012,7 +1202,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     paid: (() => void) | undefined,
   ): void {
     const { edit } = proposal;
-    const { clientId, number } = edit;
+    const { clientId, madeIn, madeAt, random, digest } = edit;
     const name = nameOf(edit);
     const size = outcome === undefined ? bytes : 0;
 
@@ -1029,25 +1219,17 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     connection.reader?.expectAnswer();
 
-    if (outcome !== undefined) {
-      cost(0);
-      refusals.set(name, {
-        ...{ to: connection, free },
-        value: { clientId, editNumber: number, outcome },
-      });
-
-      return;
-    }
-
     const isAlone = traps.alone.has(name) || traps.held.has(name);
 
     const next = {
       ...{ proposal, bytes: isAlone ? Infinity : bytes },
-      ...{ from: connection, name, free, cost },
+      ...{ from: connection, name, free, cost, isAsking: false, seen: undefined },
+      named: { madeIn, madeAt, random, digest },
     };
 
     waiting.push(next);
     waitingByName.set(name, next);
+    isReady(next);
   }
 
   function takeHeld(connection: Connection): void {
@@ -1098,11 +1280,20 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       connection.reader?.pong();
     } else if (kind.case === "mark" && connection.reader?.confirm(kind.value.bytes) === true) {
       takeHeld(connection);
+      takeQuestions(connection);
+    } else if (
+      kind.case === "question" &&
+      connection.state === "live" &&
+      connection.questions.length < openEdits
+    ) {
+      connection.questions.push(kind.value);
+      takeQuestions(connection);
     } else if (
       kind.case === "edit" &&
       connection.state === "live" &&
       kind.value.clientId === connection.client &&
-      kind.value.number - oldestOpenEdit < openNumbers
+      kind.value.number - oldestOpenEdit < openNumbers &&
+      hasOwnDigest(kind.value, host.digest)
     ) {
       const proposal = {
         ...{ sender: connection.peer.sender, oldestOpenEdit, edit: kind.value },
@@ -1128,6 +1319,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     join: (peer) => {
       const connection: Connection = {
         ...{ peer, state: "hello", client: "", reader: undefined, line: undefined, held: [] },
+        ...{ page: "", questions: [] },
         ...{ hasDropped: false, isFull: false, isHeld: false, debtor: undefined },
         stopWaiting: () => {},
       };

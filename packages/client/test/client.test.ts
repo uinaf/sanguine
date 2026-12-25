@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { deflateRawSync } from "node:zlib";
 
 import { CoreTrapped } from "@sanguine.build/core";
@@ -66,7 +67,10 @@ test("a new client asks for an id, and changes nothing before it has one", async
   expect(line.said).toEqual([
     {
       oldestOpenEdit: 1,
-      kind: { case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } },
+      kind: {
+        case: "hello",
+        value: { protocol: 5, clientId: "", historyId: "", position: 0, page: tab.page },
+      },
     },
   ]);
   line.tell(welcome());
@@ -434,7 +438,15 @@ test("an entry outranks a refusal that the device remembers, but only for the sa
 
   const refusedEdit = (clientId: string, number: number, digest: Uint8Array) => ({
     ...{ how: refusal, historyId: "history" },
-    edit: { clientId, number, digest, changes: [set("card", "x", 9)], run: 0, countsIn: "" },
+    edit: {
+      clientId,
+      number,
+      digest,
+      changes: [set("card", "x", 9)],
+      run: 0,
+      countsIn: "",
+      ...largestName,
+    },
   });
 
   const { client, device, line } = await newTab(
@@ -481,7 +493,15 @@ test("an edit that is sent again and not kept hides the first one, also when tha
         {
           how: { state: "refused", reason: RefusalReason.unavailable },
           historyId: "history",
-          edit: { clientId: "A", number: 1, digest: digestOf("x"), changes, run: 0, countsIn: "" },
+          edit: {
+            clientId: "A",
+            number: 1,
+            digest: digestOf("x"),
+            changes,
+            run: 0,
+            countsIn: "",
+            ...largestName,
+          },
         },
       ],
     }),
@@ -617,7 +637,7 @@ test("a mark goes back when everything before it is loaded, and not before", asy
 });
 
 test("a lost connection sends the same edits again, and names the oldest open one", async () => {
-  const { client, clock, server, line } = await liveTab();
+  const { client, clock, server, line, page } = await liveTab();
 
   await client.add(work([set("card", "x", 64)]));
   await client.add(work([set("card", "x", 128)]));
@@ -636,7 +656,13 @@ test("a lost connection sends the same edits again, and names the oldest open on
       oldestOpenEdit: 2,
       kind: {
         case: "hello",
-        value: { protocol: 4, clientId: "A", historyId: "history", position: 1 },
+        value: {
+          protocol: 5,
+          clientId: "A",
+          historyId: "history",
+          position: 1,
+          page,
+        },
       },
     },
   ]);
@@ -1036,6 +1062,7 @@ test("a tab with a core of another version does not open, and connects to nobody
         device: newDevice(),
       },
       ...{ clock: newClock(), random: Math.random, report: () => {} },
+      newName: () => new Uint8Array(16),
       digest: async () => new Uint8Array(32),
       connect: () => {
         lines.push("a connection");

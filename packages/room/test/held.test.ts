@@ -634,7 +634,7 @@ test("a refused edit and a repeated one stay in the commit of their group", asyn
     () => bob.edit(writes("B2", "two", "bob")),
   );
   await hears(bob, "B2 saved");
-  expect(answersOf(again)).toEqual(["A2 refused objectExists", "A1 saved", "A3 saved"]);
+  expect(answersOf(again)).toEqual(["A1 saved", "A2 refused objectExists", "A3 saved"]);
   expect(here.batches.map(({ entries }) => entries.length)).toEqual([1, 1, 1, 2]);
   expect(here.problems).toEqual([]);
 });

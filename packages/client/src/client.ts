@@ -30,7 +30,7 @@ export type { KeptPart, Run } from "./runs.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
 
-const protocol = 4;
+const protocol = 5;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -97,6 +97,8 @@ export type Tab = {
   readonly digest: (content: Uint8Array) => Promise<Uint8Array>;
   /** From 0 up to 1. */
   readonly random: () => number;
+  /** Sixteen random bytes that nobody can guess. They name an edit, and this page (E2, E7). */
+  readonly newName: () => Uint8Array;
   readonly report: (problem: Error) => void;
 };
 
@@ -387,7 +389,8 @@ export async function openClient(
   onChange: (difference: Difference) => void,
   checkUndo: () => Promise<void> = async () => {},
 ): Promise<Client> {
-  const { openCore, device, connect, digest, random, report } = tab;
+  const { openCore, device, connect, digest, random, newName, report } = tab;
+  const page = newName();
   const kept = await device.load();
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
 
@@ -451,6 +454,8 @@ export async function openClient(
 
     return inTurn(work);
   }
+
+  const madeAt = (): number => (shown.historyId === historyId ? shown.position : 0);
 
   const announce = () => {
     queueMicrotask(() => {
@@ -1162,6 +1167,7 @@ export async function openClient(
         break;
       case "drag":
       case "dragsOver":
+      case "found":
       case "unknown":
         break;
     }
@@ -1255,7 +1261,7 @@ export async function openClient(
     const history = position === 0 ? "" : historyId;
 
     try {
-      send({ case: "hello", value: { protocol, clientId, historyId: history, position } });
+      send({ case: "hello", value: { protocol, clientId, historyId: history, position, page } });
     } catch (error) {
       report(new Broken("the tab cannot say hello", { cause: error }));
       now.socket?.close();
@@ -1443,7 +1449,11 @@ export async function openClient(
       }
     }
 
-    const asked = contentOf(work, clickedIn, runOf);
+    const asked = {
+      ...contentOf(work, clickedIn, runOf),
+      ...{ madeIn: historyId, madeAt: madeAt(), random: newName() },
+    };
+
     const content = encodeEditContent(asked);
 
     if (!content.ok) {

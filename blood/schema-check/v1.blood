@@ -332,6 +332,18 @@ priv fn describe_edit(m: schema.v1.Edit, mut out: std.bytes.Bytes) {
     out.push_str("t")
     schemacheck.put_hex(mut out, m.counts_in)
     out.push_str(";")
+    out.push_str("made_in=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.made_in)
+    out.push_str(";")
+    out.push_str("made_at=")
+    out.push_str("n")
+    out.push_u64(m.made_at)
+    out.push_str(";")
+    out.push_str("random=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.random)
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -346,6 +358,18 @@ priv fn describe_edit_content(m: schema.v1.EditContent, mut out: std.bytes.Bytes
         out.push_str(",")
     }
     out.push_str("]")
+    out.push_str(";")
+    out.push_str("made_in=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.made_in)
+    out.push_str(";")
+    out.push_str("made_at=")
+    out.push_str("n")
+    out.push_u64(m.made_at)
+    out.push_str(";")
+    out.push_str("random=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.random)
     out.push_str(";")
     out.push_str("run=")
     out.push_str("n")
@@ -902,6 +926,17 @@ priv fn describe_saved(m: schema.v1.Saved, mut out: std.bytes.Bytes) {
 
 priv fn describe_forgotten(m: schema.v1.Forgotten, mut out: std.bytes.Bytes) {
     out.push_str("{")
+    out.push_str("up_to=")
+    out.push_str("n")
+    out.push_u64(m.up_to)
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_cannot_tell(m: schema.v1.CannotTell, mut out: std.bytes.Bytes) {
+    out.push_str("{")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -957,6 +992,84 @@ priv fn describe_answer(m: schema.v1.Answer, mut out: std.bytes.Bytes) {
             out.push_str("undone:")
             describe_undone(value, mut out)
         }
+        .CannotTell(value) => {
+            out.push_str("cannot_tell:")
+            describe_cannot_tell(value, mut out)
+        }
+        .Unknown => out.push_str("?")
+    }
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_question(m: schema.v1.Question, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("edit_number=")
+    out.push_str("n")
+    out.push_u64(m.edit_number)
+    out.push_str(";")
+    out.push_str("digest=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.digest)
+    out.push_str(";")
+    out.push_str("made_in=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.made_in)
+    out.push_str(";")
+    out.push_str("made_at=")
+    out.push_str("n")
+    out.push_u64(m.made_at)
+    out.push_str(";")
+    out.push_str("random=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.random)
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_not_in_log(m: schema.v1.NotInLog, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("up_to=")
+    out.push_str("n")
+    out.push_u64(m.up_to)
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_found(m: schema.v1.Found, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("edit_number=")
+    out.push_str("n")
+    out.push_u64(m.edit_number)
+    out.push_str(";")
+    out.push_str("random=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.random)
+    out.push_str(";")
+    out.push_str("outcome=")
+    match m.outcome {
+        .Saved(value) => {
+            out.push_str("saved:")
+            describe_saved(value, mut out)
+        }
+        .NotInLog(value) => {
+            out.push_str("not_in_log:")
+            describe_not_in_log(value, mut out)
+        }
+        .CannotTell(value) => {
+            out.push_str("cannot_tell:")
+            describe_cannot_tell(value, mut out)
+        }
+        .Refused(value) => {
+            out.push_str("refused:")
+            describe_refused(value, mut out)
+        }
         .Unknown => out.push_str("?")
     }
     out.push_str(";")
@@ -982,6 +1095,10 @@ priv fn describe_hello(m: schema.v1.Hello, mut out: std.bytes.Bytes) {
     out.push_str("position=")
     out.push_str("n")
     out.push_u64(m.position)
+    out.push_str(";")
+    out.push_str("page=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.page)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -1052,6 +1169,10 @@ priv fn describe_client_message(m: schema.v1.ClientMessage, mut out: std.bytes.B
         .Mark(value) => {
             out.push_str("mark:")
             describe_mark(value, mut out)
+        }
+        .Question(value) => {
+            out.push_str("question:")
+            describe_question(value, mut out)
         }
         .Unknown => out.push_str("?")
     }
@@ -1221,6 +1342,10 @@ priv fn describe_server_message(m: schema.v1.ServerMessage, mut out: std.bytes.B
         .Mark(value) => {
             out.push_str("mark:")
             describe_mark(value, mut out)
+        }
+        .Found(value) => {
+            out.push_str("found:")
+            describe_found(value, mut out)
         }
         .Unknown => out.push_str("?")
     }
@@ -1973,8 +2098,11 @@ priv fn take_edit(data: [u8], mut at: u64) -> schema.v1.Edit {
         request_ = .Some(move value)
     }
     let counts_in_ = schemacheck.take_text(data, mut at)
+    let made_in_ = schemacheck.take_text(data, mut at)
+    let made_at_ = schemacheck.take_u64(data, mut at)
+    let random_ = schemacheck.take_bytes(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: move unknown_ }
+    schema.v1.Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, made_in: move made_in_, made_at: move made_at_, random: move random_, unknown: move unknown_ }
 }
 
 priv fn take_edit_content(data: [u8], mut at: u64) -> schema.v1.EditContent {
@@ -1984,6 +2112,9 @@ priv fn take_edit_content(data: [u8], mut at: u64) -> schema.v1.EditContent {
         let value = take_change(data, mut at)
         changes_.push(move value)
     }
+    let made_in_ = schemacheck.take_text(data, mut at)
+    let made_at_ = schemacheck.take_u64(data, mut at)
+    let random_ = schemacheck.take_bytes(data, mut at)
     let run_ = schemacheck.take_u64(data, mut at)
     let request_: Option<schema.v1.RunRequest> = .None
     if schemacheck.take_u32(data, mut at) == 1 {
@@ -1992,7 +2123,7 @@ priv fn take_edit_content(data: [u8], mut at: u64) -> schema.v1.EditContent {
     }
     let counts_in_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.EditContent { changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: move unknown_ }
+    schema.v1.EditContent { changes: move changes_, made_in: move made_in_, made_at: move made_at_, random: move random_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: move unknown_ }
 }
 
 priv fn take_field_set(data: [u8], mut at: u64) -> schema.v1.FieldSet {
@@ -2282,8 +2413,14 @@ priv fn take_saved(data: [u8], mut at: u64) -> schema.v1.Saved {
 }
 
 priv fn take_forgotten(data: [u8], mut at: u64) -> schema.v1.Forgotten {
+    let up_to_ = schemacheck.take_u64(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Forgotten { unknown: move unknown_ }
+    schema.v1.Forgotten { up_to: move up_to_, unknown: move unknown_ }
+}
+
+priv fn take_cannot_tell(data: [u8], mut at: u64) -> schema.v1.CannotTell {
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.CannotTell { unknown: move unknown_ }
 }
 
 priv fn take_refused(data: [u8], mut at: u64) -> schema.v1.Refused {
@@ -2319,8 +2456,53 @@ priv fn take_answer(data: [u8], mut at: u64) -> schema.v1.Answer {
         let value = take_undone(data, mut at)
         outcome_ = .Undone(move value)
     }
+    if which_outcome == 5 {
+        let value = take_cannot_tell(data, mut at)
+        outcome_ = .CannotTell(move value)
+    }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.Answer { client_id: move client_id_, edit_number: move edit_number_, outcome: move outcome_, unknown: move unknown_ }
+}
+
+priv fn take_question(data: [u8], mut at: u64) -> schema.v1.Question {
+    let edit_number_ = schemacheck.take_u64(data, mut at)
+    let digest_ = schemacheck.take_bytes(data, mut at)
+    let made_in_ = schemacheck.take_text(data, mut at)
+    let made_at_ = schemacheck.take_u64(data, mut at)
+    let random_ = schemacheck.take_bytes(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Question { edit_number: move edit_number_, digest: move digest_, made_in: move made_in_, made_at: move made_at_, random: move random_, unknown: move unknown_ }
+}
+
+priv fn take_not_in_log(data: [u8], mut at: u64) -> schema.v1.NotInLog {
+    let up_to_ = schemacheck.take_u64(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.NotInLog { up_to: move up_to_, unknown: move unknown_ }
+}
+
+priv fn take_found(data: [u8], mut at: u64) -> schema.v1.Found {
+    let edit_number_ = schemacheck.take_u64(data, mut at)
+    let random_ = schemacheck.take_bytes(data, mut at)
+    let outcome_: schema.v1.FoundOutcome = .Unknown
+    let which_outcome = schemacheck.take_u32(data, mut at)
+    if which_outcome == 1 {
+        let value = take_saved(data, mut at)
+        outcome_ = .Saved(move value)
+    }
+    if which_outcome == 2 {
+        let value = take_not_in_log(data, mut at)
+        outcome_ = .NotInLog(move value)
+    }
+    if which_outcome == 3 {
+        let value = take_cannot_tell(data, mut at)
+        outcome_ = .CannotTell(move value)
+    }
+    if which_outcome == 4 {
+        let value = take_refused(data, mut at)
+        outcome_ = .Refused(move value)
+    }
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Found { edit_number: move edit_number_, random: move random_, outcome: move outcome_, unknown: move unknown_ }
 }
 
 priv fn take_hello(data: [u8], mut at: u64) -> schema.v1.Hello {
@@ -2328,8 +2510,9 @@ priv fn take_hello(data: [u8], mut at: u64) -> schema.v1.Hello {
     let client_id_ = schemacheck.take_text(data, mut at)
     let history_id_ = schemacheck.take_text(data, mut at)
     let position_ = schemacheck.take_u64(data, mut at)
+    let page_ = schemacheck.take_bytes(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: move unknown_ }
+    schema.v1.Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, page: move page_, unknown: move unknown_ }
 }
 
 priv fn take_drag_preview(data: [u8], mut at: u64) -> schema.v1.DragPreview {
@@ -2378,6 +2561,10 @@ priv fn take_client_message(data: [u8], mut at: u64) -> schema.v1.ClientMessage 
     if which_kind == 5 {
         let value = take_mark(data, mut at)
         kind_ = .Mark(move value)
+    }
+    if which_kind == 6 {
+        let value = take_question(data, mut at)
+        kind_ = .Question(move value)
     }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: move unknown_ }
@@ -2484,6 +2671,10 @@ priv fn take_server_message(data: [u8], mut at: u64) -> schema.v1.ServerMessage 
     if which_kind == 11 {
         let value = take_mark(data, mut at)
         kind_ = .Mark(move value)
+    }
+    if which_kind == 12 {
+        let value = take_found(data, mut at)
+        kind_ = .Found(move value)
     }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.ServerMessage { kind: move kind_, unknown: move unknown_ }
@@ -3037,48 +3228,52 @@ pub fn size_of(message: u32) -> u64 {
         37 => std.mem.size_of<schema.v1.SnapshotPart>(),
         38 => std.mem.size_of<schema.v1.Saved>(),
         39 => std.mem.size_of<schema.v1.Forgotten>(),
-        40 => std.mem.size_of<schema.v1.Refused>(),
-        41 => std.mem.size_of<schema.v1.Undone>(),
-        42 => std.mem.size_of<schema.v1.Answer>(),
-        43 => std.mem.size_of<schema.v1.Hello>(),
-        44 => std.mem.size_of<schema.v1.DragPreview>(),
-        45 => std.mem.size_of<schema.v1.Mark>(),
-        46 => std.mem.size_of<schema.v1.Ping>(),
-        47 => std.mem.size_of<schema.v1.ClientMessage>(),
-        48 => std.mem.size_of<schema.v1.Welcome>(),
-        49 => std.mem.size_of<schema.v1.PeerDrag>(),
-        50 => std.mem.size_of<schema.v1.DragsOver>(),
-        51 => std.mem.size_of<schema.v1.EntryPart>(),
-        52 => std.mem.size_of<schema.v1.Reconnect>(),
-        53 => std.mem.size_of<schema.v1.Pong>(),
-        54 => std.mem.size_of<schema.v1.Later>(),
-        55 => std.mem.size_of<schema.v1.Compressed>(),
-        56 => std.mem.size_of<schema.v1.ServerMessage>(),
-        57 => std.mem.size_of<schema.v1.Proposal>(),
-        58 => std.mem.size_of<schema.v1.Decide>(),
-        59 => std.mem.size_of<schema.v1.Stored>(),
-        60 => std.mem.size_of<schema.v1.Dropped>(),
-        61 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
-        62 => std.mem.size_of<schema.v1.Read>(),
-        63 => std.mem.size_of<schema.v1.ReadChanges>(),
-        64 => std.mem.size_of<schema.v1.ReadSnapshot>(),
-        65 => std.mem.size_of<schema.v1.StopSnapshot>(),
-        66 => std.mem.size_of<schema.v1.LoadPart>(),
-        67 => std.mem.size_of<schema.v1.ComparePart>(),
-        68 => std.mem.size_of<schema.v1.CoreInput>(),
-        69 => std.mem.size_of<schema.v1.Done>(),
-        70 => std.mem.size_of<schema.v1.Decided>(),
-        71 => std.mem.size_of<schema.v1.Batch>(),
-        72 => std.mem.size_of<schema.v1.Released>(),
-        73 => std.mem.size_of<schema.v1.Known>(),
-        74 => std.mem.size_of<schema.v1.SettledNumber>(),
-        75 => std.mem.size_of<schema.v1.ClientRecord>(),
-        76 => std.mem.size_of<schema.v1.View>(),
-        77 => std.mem.size_of<schema.v1.Shown>(),
-        78 => std.mem.size_of<schema.v1.Changes>(),
-        79 => std.mem.size_of<schema.v1.Part>(),
-        80 => std.mem.size_of<schema.v1.Compared>(),
-        81 => std.mem.size_of<schema.v1.CoreOutput>(),
+        40 => std.mem.size_of<schema.v1.CannotTell>(),
+        41 => std.mem.size_of<schema.v1.Refused>(),
+        42 => std.mem.size_of<schema.v1.Undone>(),
+        43 => std.mem.size_of<schema.v1.Answer>(),
+        44 => std.mem.size_of<schema.v1.Question>(),
+        45 => std.mem.size_of<schema.v1.NotInLog>(),
+        46 => std.mem.size_of<schema.v1.Found>(),
+        47 => std.mem.size_of<schema.v1.Hello>(),
+        48 => std.mem.size_of<schema.v1.DragPreview>(),
+        49 => std.mem.size_of<schema.v1.Mark>(),
+        50 => std.mem.size_of<schema.v1.Ping>(),
+        51 => std.mem.size_of<schema.v1.ClientMessage>(),
+        52 => std.mem.size_of<schema.v1.Welcome>(),
+        53 => std.mem.size_of<schema.v1.PeerDrag>(),
+        54 => std.mem.size_of<schema.v1.DragsOver>(),
+        55 => std.mem.size_of<schema.v1.EntryPart>(),
+        56 => std.mem.size_of<schema.v1.Reconnect>(),
+        57 => std.mem.size_of<schema.v1.Pong>(),
+        58 => std.mem.size_of<schema.v1.Later>(),
+        59 => std.mem.size_of<schema.v1.Compressed>(),
+        60 => std.mem.size_of<schema.v1.ServerMessage>(),
+        61 => std.mem.size_of<schema.v1.Proposal>(),
+        62 => std.mem.size_of<schema.v1.Decide>(),
+        63 => std.mem.size_of<schema.v1.Stored>(),
+        64 => std.mem.size_of<schema.v1.Dropped>(),
+        65 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
+        66 => std.mem.size_of<schema.v1.Read>(),
+        67 => std.mem.size_of<schema.v1.ReadChanges>(),
+        68 => std.mem.size_of<schema.v1.ReadSnapshot>(),
+        69 => std.mem.size_of<schema.v1.StopSnapshot>(),
+        70 => std.mem.size_of<schema.v1.LoadPart>(),
+        71 => std.mem.size_of<schema.v1.ComparePart>(),
+        72 => std.mem.size_of<schema.v1.CoreInput>(),
+        73 => std.mem.size_of<schema.v1.Done>(),
+        74 => std.mem.size_of<schema.v1.Decided>(),
+        75 => std.mem.size_of<schema.v1.Batch>(),
+        76 => std.mem.size_of<schema.v1.Released>(),
+        77 => std.mem.size_of<schema.v1.Known>(),
+        78 => std.mem.size_of<schema.v1.SettledNumber>(),
+        79 => std.mem.size_of<schema.v1.ClientRecord>(),
+        80 => std.mem.size_of<schema.v1.View>(),
+        81 => std.mem.size_of<schema.v1.Shown>(),
+        82 => std.mem.size_of<schema.v1.Changes>(),
+        83 => std.mem.size_of<schema.v1.Part>(),
+        84 => std.mem.size_of<schema.v1.Compared>(),
+        85 => std.mem.size_of<schema.v1.CoreOutput>(),
         _ => 0,
     }
 }
