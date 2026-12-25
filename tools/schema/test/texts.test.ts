@@ -18,6 +18,7 @@ const editOf = (texts: ReadonlyArray<string>): EditContent => ({
       value: { objectId: "o", field: { name: "n", value: { kind: { case: "text", value } } } },
     },
   })),
+  run: 0,
 });
 
 const inOther = (texts: ReadonlyArray<string>): Buffer => {
