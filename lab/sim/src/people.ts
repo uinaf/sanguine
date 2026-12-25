@@ -902,6 +902,7 @@ export function watchPeople(stage: Stage, books: Books): People {
 
       const text = [
         `${picture.connection} ${picture.isStuck} ${picture.hasMore}`,
+        `${picture.isPaused} ${picture.isClosedTabPaused}`,
         sayCanvas(shown(picture.objects)),
         ...picture.list.map(
           (item) => `${item.key} is ${sayEnd(saidIn(item))}: ${say(item.changes)}`,
