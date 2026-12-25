@@ -60,6 +60,9 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   canvasFull: { never: "a story has five cards. The tests of the core fill a canvas" },
   objectTooLarge: { never: "a story has small cards. The tests of the core have large ones" },
   editTooLarge: { never: "a story has small edits. The tests of the core have large ones" },
+  runEnded: { never: "a page has no runs yet. The tests of the room have them" },
+  runMissing: { never: "a page asks for no undo yet. The tests of the core do" },
+  fieldsOnly: { never: "a page asks for no undo yet. The tests of the core do" },
   unknownKind: { never: "the page and the server have the same version" },
 };
 

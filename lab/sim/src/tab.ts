@@ -420,7 +420,7 @@ export function newTab(number: number, room: Room): Tab {
           const caller = {
             tab: number,
             client,
-            author: authorOf(stage.story, number),
+            sender: authorOf(stage.story, number),
             process: me,
           };
 

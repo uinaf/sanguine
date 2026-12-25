@@ -5,7 +5,6 @@ import { limits, maxEntries, maxEntriesBytes, proposalBytes } from "./budget.ts"
 
 export type Waiting = { proposal: Proposal; bytes: number };
 
-/** The request of an undo is small, and its entry can be the largest one. */
 const itemsOf = (edit: Edit): number =>
   edit.request?.kind.case === "undoRun" ? maxItems.entry : itemsInEdit(edit);
 

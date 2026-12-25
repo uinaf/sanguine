@@ -89,13 +89,14 @@ function newSaver(core: Core, random: Random): (group: ReadonlyArray<Array<Chang
       numbers[client] = number;
 
       return {
-        author: { id: `person-${client}` },
+        sender: { id: `person-${client}` },
         oldestOpenEdit: number,
         edit: {
           clientId: `00000000-0000-4000-8000-00000000000${client}`,
           number,
           digest: Uint8Array.from({ length: 32 }, () => random(256)),
           changes,
+          run: 0,
         },
       };
     });

@@ -6,7 +6,13 @@ import {
 } from "../gen/core.ts";
 import { bigint, function_ as callable, instance, object, parse } from "valibot";
 
-export { type Numbered, savedEditIn, settledIn, type WrittenObject, withWriters } from "./entries.ts";
+export {
+  type Numbered,
+  savedEditIn,
+  settledIn,
+  type WrittenObject,
+  withWriters,
+} from "./entries.ts";
 
 export { DropReason, maxBytes, maxItems, StateCopy } from "../gen/core.ts";
 

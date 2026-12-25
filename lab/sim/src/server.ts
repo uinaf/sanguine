@@ -411,7 +411,7 @@ export function newServer(number: number, setting: Setting): Server {
     },
     visit: (canvas) => {
       const seat = rooms?.join(canvas, {
-        author: { id: "stranger" },
+        sender: { id: "stranger" },
         send: () => {},
         close: () => {},
       });
