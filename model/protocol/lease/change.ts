@@ -1,5 +1,5 @@
 import { nothing, serverNames } from "./state.ts";
-import type { Ann, Card, Config, Server, ServerName, State, Vic } from "./state.ts";
+import type { Ann, Card, Server, ServerName, State, Vic } from "./state.ts";
 
 export const withServer = (state: State, name: ServerName, change: Partial<Server>): State => {
   const server = state.servers[name];
@@ -44,31 +44,28 @@ export const stop = (state: State, name: ServerName): State => {
 };
 
 /** The edit of the agent, or the undo, is stored and changes the card. */
-export const changeCard = (
-  state: State,
-  change: Partial<Card>,
-  { has: { storedHolds } }: Config,
-): State => {
+export const changeCard = (state: State, change: Partial<Card>): State => {
   const { card, ann, servers } = state;
   const { isUndo } = card;
   const held = isUndo ? "an undo overwrites a held card" : "an agent overwrites a held card";
-  const counting = serverNames.filter((name) => (servers[name]?.hold ?? 0) > 0);
-  const isGranted = (ann.grant?.left ?? 0) > 0 || counting.some((name) => servers[name]?.isOwner);
 
-  const isCounted = counting.length > 0 && !storedHolds;
+  const isHeld = serverNames.some((name) => {
+    const server = servers[name];
 
-  const unheard = isGranted
-    ? "a card changes after a hold on it was granted"
-    : isCounted
-      ? "a card changes while an old server counts a hold"
-      : card.broken;
+    return server?.isOwner === true && server.hold > 0;
+  });
+
+  const isOnItsWay = (ann.grant?.left ?? 0) > 0;
+
+  const granted =
+    isHeld || isOnItsWay ? "a card changes after a hold on it was granted" : card.broken;
 
   return withCard(state, {
     ...change,
     isUndo: false,
     isUndone: card.isUndone || isUndo,
     isDeleted: card.isDeleted || isUndo,
-    broken: ann.belief.left > 0 ? held : unheard,
+    broken: ann.belief.left > 0 ? held : granted,
   });
 };
 
