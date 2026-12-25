@@ -20,6 +20,14 @@ export const loadedCoreBytes = 16 * 1024 * 1024;
 /** More than the core gets with each edit: the longest name of an author and what is around it. */
 export const proposalBytes = 256;
 
+/**
+ * The number of an edit is less than this above the oldest open one of its client. The core keeps the
+ * answer to each saved edit from there on, so this is also how many answers one client can make it
+ * keep. Our page has at most about 1,000 open edits, after it took over the work of a closed tab. A
+ * client that goes further loses its connection.
+ */
+export const openNumbers = 2000;
+
 /** How long the room answers no new edit of a client whose edit stopped a core (R3). */
 export const blockedMs = 60_000;
 

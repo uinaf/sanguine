@@ -107,6 +107,28 @@ test("nobody takes the connection of another person with the id of its client", 
   );
 });
 
+test("a client keeps its connection only while its numbers stay near its oldest open edit", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+
+  const far = (number: number, oldestOpenEdit: number) =>
+    edit(`A${number}/x`, "ann", [create(`card ${number}`, {})], oldestOpenEdit);
+
+  ann.edit(far(2000, 1));
+  await until(ann.heard, "A2000 saved");
+  ann.edit(far(2001, 2));
+  await until(ann.heard, "A2001 saved");
+  expect(ann.connection()).toBe("open");
+
+  ann.edit(far(2003, 3));
+  expect(ann.connection()).toBe("closed");
+
+  const again = await joined(here, "A", { position: 2 });
+
+  again.edit(far(2003, 2003));
+  await until(again.heard, "A2003 saved");
+});
+
 test("nobody hears anything before the batch is stored", async () => {
   const here = world();
   const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];

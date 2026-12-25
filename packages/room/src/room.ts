@@ -21,7 +21,7 @@ import {
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
-import { backlog, heldPeople } from "./budget.ts";
+import { backlog, heldPeople, openNumbers } from "./budget.ts";
 import { type Clock, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
@@ -805,7 +805,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     } else if (
       kind.case === "edit" &&
       connection.state === "live" &&
-      kind.value.clientId === connection.client
+      kind.value.clientId === connection.client &&
+      kind.value.number - oldestOpenEdit < openNumbers
     ) {
       const { clientId, number } = kind.value;
 
