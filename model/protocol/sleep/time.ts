@@ -14,7 +14,9 @@ export const ticks = (config: Config, has: Has, state: State): ReadonlyArray<Ste
   const canMiss = (timers: ReadonlyArray<Timer | null | undefined>): boolean => {
     const running = timers.filter((timer) => timer && timer.left > 0);
 
-    return running.length > 0 && running.every((timer) => (timer?.missed ?? 0) < config.missedTicks);
+    return (
+      running.length > 0 && running.every((timer) => (timer?.missed ?? 0) < config.missedTicks)
+    );
   };
 
   const slow: ReadonlyArray<Clock> = [
@@ -51,12 +53,7 @@ const count = <T extends Timer>(timer: T, isMissing: boolean): T => {
   return next.left === 0 ? { ...next, ...nothing } : next;
 };
 
-const tick = (
-  config: Config,
-  has: Has,
-  state: State,
-  missing: ReadonlyArray<Clock>,
-): State => {
+const tick = (config: Config, has: Has, state: State, missing: ReadonlyArray<Clock>): State => {
   const { now, old, ann, vic, storage } = state;
 
   const onInstance = (instance: Instance | null, isMissing: boolean): Instance | null =>

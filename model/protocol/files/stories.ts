@@ -4,10 +4,7 @@ import type { SavedStories } from "../case.ts";
 export const filesStories: SavedStories = {
   "a file on the list that never arrived": {
     promise: "an entry is nowhere",
-    story: [
-      "the object sends file 1 with entries 1 to 1",
-      "the object puts file 1 on the list",
-    ],
+    story: ["the object sends file 1 with entries 1 to 1", "the object puts file 1 on the list"],
   },
   "entries go before the list has the file": {
     promise: "an entry is nowhere",

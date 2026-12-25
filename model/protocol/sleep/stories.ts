@@ -72,9 +72,7 @@ export const sleepStories: SavedStories = {
   },
   "a timer that never ends": {
     promise: "a quiet canvas can not sleep",
-    story: [
-      "a tick",
-    ],
+    story: ["a tick"],
   },
   "a hold that outlasts the check": {
     promise: "an agent overwrites a held card",

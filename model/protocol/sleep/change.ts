@@ -58,11 +58,12 @@ export const end = (state: State, name: InstanceName): State => {
   };
 };
 
+const nameOfOld = (name: InstanceName): InstanceName =>
+  name === "the object" ? "the old instance" : name;
+
 /** Its connections stay with the instance that was the object until now. */
 export const becomeOld = (state: State): State => {
   const { ann, vic, now } = state;
-  const from = (name: InstanceName): InstanceName =>
-    name === "the object" ? "the old instance" : name;
 
   return {
     ...state,
@@ -70,10 +71,10 @@ export const becomeOld = (state: State): State => {
     old: now,
     ann: {
       ...ann,
-      at: ann.at === "nowhere" ? ann.at : from(ann.at),
-      question: ann.question && { ...ann.question, to: from(ann.question.to) },
+      at: ann.at === "nowhere" ? ann.at : nameOfOld(ann.at),
+      question: ann.question && { ...ann.question, to: nameOfOld(ann.question.to) },
     },
-    vic: { ...vic, at: vic.at === "nowhere" ? vic.at : from(vic.at) },
+    vic: { ...vic, at: vic.at === "nowhere" ? vic.at : nameOfOld(vic.at) },
   };
 };
 
@@ -83,6 +84,7 @@ const waitOf = (config: Config, has: Has, { ann, vic, storage }: State): number 
   }
 
   const isOpen = ann.at === "the object" || vic.at === "the object";
+
   const waits = has(
     isOpen
       ? "agents wait after a wake with open sockets"
@@ -103,9 +105,7 @@ export const start = (config: Config, has: Has, state: State): State => {
   const isOther = vic.history !== storage.history;
 
   const isClosed =
-    vic.at === "the object" &&
-    isOther &&
-    has("a start compares the history of each socket");
+    vic.at === "the object" && isOther && has("a start compares the history of each socket");
 
   return withStorage(
     {

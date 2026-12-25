@@ -90,12 +90,7 @@ export const moveSteps = (config: Config, has: Has, state: State): Steps => {
   return [...steps, ...deleteSteps(has, state)];
 };
 
-const openMoveSteps = (
-  has: Has,
-  state: State,
-  name: InstanceName,
-  { move }: Instance,
-): Steps => {
+const openMoveSteps = (has: Has, state: State, name: InstanceName, { move }: Instance): Steps => {
   if (!move) {
     return [];
   }
@@ -121,10 +116,7 @@ const openMoveSteps = (
     );
   }
 
-  if (
-    move.state !== "confirmed" &&
-    has("the list names a file only when the store has it")
-  ) {
+  if (move.state !== "confirmed" && has("the list names a file only when the store has it")) {
     return steps;
   }
 
@@ -134,7 +126,10 @@ const openMoveSteps = (
 
   if (name === "the old instance") {
     steps.push(
-      step(`the storage refuses the old instance`, { ...leave(state, { ...fresh, move }), old: null }),
+      step(`the storage refuses the old instance`, {
+        ...leave(state, { ...fresh, move }),
+        old: null,
+      }),
     );
   } else if (isOther) {
     steps.push(step(`the object drops ${file.name}`, withInstance(state, name, { move: null })));
@@ -208,9 +203,9 @@ export const leftoverSteps = (config: Config, has: Has, state: State): Steps => 
   for (const name of instanceNames) {
     const instance = name === "the object" ? state.now : state.old;
 
-    if (instance?.leftover != null) {
-      const gone = instance.leftover;
+    const gone = instance?.leftover ?? null;
 
+    if (gone !== null) {
       steps.push(
         step(`${name} deletes ${gone}`, {
           ...withInstance(state, name, { leftover: null }),
@@ -329,9 +324,7 @@ export const readerSteps = (config: Config, has: Has, state: State): Steps => {
     return [
       step(
         `the reader does not find ${reader.file}`,
-        has("a missing file is asked for again")
-          ? again
-          : breaking(again, "a reader finds a hole"),
+        has("a missing file is asked for again") ? again : breaking(again, "a reader finds a hole"),
       ),
     ];
   }
@@ -343,7 +336,10 @@ export const readerSteps = (config: Config, has: Has, state: State): Steps => {
 
     if (range) {
       steps.push(
-        step(`the old instance sends the reader to ${range.name}`, withReader({ file: range.name })),
+        step(
+          `the old instance sends the reader to ${range.name}`,
+          withReader({ file: range.name }),
+        ),
       );
     }
   }
@@ -390,11 +386,11 @@ export const readerSteps = (config: Config, has: Has, state: State): Steps => {
     ];
   }
 
-  const entry = storage.entries[reader.next - 1];
+  const entry = storage.entries[reader.next - 1] ?? null;
 
   return [
     ...steps,
-    entry == null
+    entry === null
       ? step(
           `the reader does not find entry ${reader.next}`,
           breaking(state, "a reader finds a hole"),

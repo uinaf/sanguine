@@ -114,9 +114,7 @@ const checkSteps = (
     return [step(`${name} hears that it is not current`, end(state, name))];
   }
 
-  const { left, missed } = has("a check counts from its question")
-    ? answer
-    : timerOf(config.check);
+  const { left, missed } = has("a check counts from its question") ? answer : timerOf(config.check);
 
   return [
     step(
@@ -143,9 +141,7 @@ const agentSteps = (
   const isNewest = name === "the object";
 
   if (edit === "none") {
-    return [
-      step(`an agent's edit reaches ${name}`, withInstance(state, name, { edit: "waits" })),
-    ];
+    return [step(`an agent's edit reaches ${name}`, withInstance(state, name, { edit: "waits" }))];
   }
 
   if (edit === "waits") {
@@ -236,7 +232,6 @@ const holdSteps = (
   ];
 };
 
-/** Only what breaks a promise is a step here. */
 const sendSteps = (
   config: Config,
   has: Has,
@@ -254,10 +249,7 @@ const sendSteps = (
 
   if (name === "the old instance" && storage.sinceStart === 0) {
     steps.push(
-      step(
-        `${name} sends`,
-        breaking(state, "an old instance still sends when its time is over"),
-      ),
+      step(`${name} sends`, breaking(state, "an old instance still sends when its time is over")),
     );
   }
 
@@ -314,9 +306,7 @@ export const annSteps = (config: Config, state: State): Steps => {
     steps.push(step("Ann loses the connection", withAnn(state, { at: "nowhere" })));
 
     if (!ann.question && !ann.grant) {
-      steps.push(
-        step("Ann asks for a hold", withAnn(state, { question: { to: ann.at, age: 0 } })),
-      );
+      steps.push(step("Ann asks for a hold", withAnn(state, { question: { to: ann.at, age: 0 } })));
     }
   }
 

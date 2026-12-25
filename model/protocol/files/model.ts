@@ -38,7 +38,19 @@ const openBook = (): Book<State> => {
   const readers = new Register<Pick<State, "reader" | "broken">>();
 
   return {
-    write: ({ storage, backup, backTo, hadBackup, now, old, store, late, written, reader, broken }) =>
+    write: ({
+      storage,
+      backup,
+      backTo,
+      hadBackup,
+      now,
+      old,
+      store,
+      late,
+      written,
+      reader,
+      broken,
+    }) =>
       pack(
         disks.numberOf({ storage, backup, backTo, hadBackup }),
         instances.numberOf(now),
