@@ -999,6 +999,20 @@
       ],
       "additionalProperties": false
     },
+    "Ping": {
+      "description": "An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored.",
+      "type": "object",
+      "properties": {
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
     "ClientMessage": {
       "description": "At most 1052672 bytes in the binary form.",
       "type": "object",
@@ -1051,6 +1065,22 @@
                 },
                 "value": {
                   "$ref": "#/$defs/DragPreview"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "ping"
+                },
+                "value": {
+                  "$ref": "#/$defs/Ping"
                 }
               },
               "required": [
@@ -1188,6 +1218,20 @@
       ],
       "additionalProperties": false
     },
+    "Pong": {
+      "description": "The answer to Ping. It says nothing about any edit.",
+      "type": "object",
+      "properties": {
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
     "Compressed": {
       "description": "Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here.",
       "type": "object",
@@ -1323,6 +1367,22 @@
                 },
                 "value": {
                   "$ref": "#/$defs/Compressed"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "pong"
+                },
+                "value": {
+                  "$ref": "#/$defs/Pong"
                 }
               },
               "required": [
