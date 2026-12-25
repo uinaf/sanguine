@@ -1,5 +1,12 @@
 import { objectSize } from "./document.ts";
-import { encodeEntry, KeptReason, lastNumber, maxSize, valueLimit } from "./messages.ts";
+import {
+  decodeEntry,
+  encodeEntry,
+  KeptReason,
+  lastNumber,
+  maxSize,
+  valueLimit,
+} from "./messages.ts";
 import type {
   Author,
   Entry,
@@ -107,6 +114,9 @@ export const runDamages = [
   "undo_kept_without_name",
   "undo_kept_deleted",
   "undo_kept_reason_unknown",
+  "undo_kept_changed_as_held",
+  "undo_kept_held_as_changed",
+  "undo_deleted_held",
   "undo_kept_writer_other",
   "undo_kept_without_writer",
   "undo_in_back_and_kept",
@@ -122,6 +132,7 @@ export const runsAsStored = [
   "undo_earlier_value",
   "undo_line_missing",
   "undo_kept_missing",
+  "undo_back_as_held",
   "undo_unknown_inner_field",
 ] as const;
 
@@ -151,7 +162,12 @@ type RunDamage = (typeof runDamages | typeof runsAsStored)[number];
 
 type FrameDamage = Exclude<(typeof frameDamages)[number], BadFrame>;
 
-export const damage = (entries: ReadonlyArray<Entry>, kind: Damage): ReadonlyArray<Uint8Array> => {
+/** The log is what comes before the entries. An undo can be about a run that started there. */
+export const damage = (
+  entries: ReadonlyArray<Entry>,
+  kind: Damage,
+  log: ReadonlyArray<Uint8Array> = [],
+): ReadonlyArray<Uint8Array> => {
   const last = entries.at(-1);
 
   if (!last) {
@@ -162,10 +178,15 @@ export const damage = (entries: ReadonlyArray<Entry>, kind: Damage): ReadonlyArr
 
   const bytes = isBadFrame(kind)
     ? entryWith(encoded(last), kind)
-    : encoded(damageEntry(last, before, kind));
+    : encoded(damageEntry(last, { before, log }, kind));
 
   return [...before.map(encoded), kind === "cut_short" ? bytes.slice(0, -1) : bytes];
 };
+
+interface Earlier {
+  readonly before: ReadonlyArray<Entry>;
+  readonly log: ReadonlyArray<Uint8Array>;
+}
 
 const nobody: Author = { id: "nobody" };
 
@@ -341,15 +362,11 @@ const isFrameDamage = (kind: Damage): kind is FrameDamage =>
 const isRunDamage = (kind: Damage): kind is RunDamage =>
   [...runDamages, ...runsAsStored].some((name) => name === kind);
 
-const damageEntry = (
-  entry: Entry,
-  others: ReadonlyArray<Entry>,
-  kind: Exclude<Damage, BadFrame>,
-): Entry => {
-  const before = others.at(-1);
+const damageEntry = (entry: Entry, earlier: Earlier, kind: Exclude<Damage, BadFrame>): Entry => {
+  const before = earlier.before.at(-1);
 
   if (isRunDamage(kind)) {
-    return damageRun(entry, others, kind);
+    return damageRun(entry, earlier, kind);
   }
 
   if (isFrameDamage(kind)) {
@@ -433,7 +450,8 @@ const withAuthor = (
     : entry;
 };
 
-const damageRun = (entry: Entry, before: ReadonlyArray<Entry>, kind: RunDamage): Entry => {
+const damageRun = (entry: Entry, earlier: Earlier, kind: RunDamage): Entry => {
+  const { before } = earlier;
   const { writers } = entry;
   const [author] = writers;
   const other = before.map(runOf).findLast((run) => run !== undefined);
@@ -466,7 +484,7 @@ const damageRun = (entry: Entry, before: ReadonlyArray<Entry>, kind: RunDamage):
     case "end_writer_more":
       return entry.kind.case === "runEnded" ? { ...entry, writers: [...writers, nobody] } : entry;
     default:
-      return damageUndo(entry, before, kind);
+      return damageUndo(entry, earlier, kind);
   }
 };
 
@@ -514,13 +532,28 @@ const withLines = (
 const swapped = <T>([first, second, ...rest]: ReadonlyArray<T>): ReadonlyArray<T> | null =>
   first && second ? [second, first, ...rest] : null;
 
-const damageUndo = (entry: Entry, before: ReadonlyArray<Entry>, kind: UndoDamage): Entry => {
+const startOf = (run: number, { before, log }: Earlier): Entry | undefined => {
+  const is = (one: Entry): boolean => one.kind.case === "runStarted" && runOf(one) === run;
+  const near = before.find(is);
+
+  for (const bytes of near ? [] : log) {
+    const entry = decodeEntry(bytes);
+
+    if (entry.ok && is(entry.value)) {
+      return entry.value;
+    }
+  }
+
+  return near;
+};
+
+const damageUndo = (entry: Entry, earlier: Earlier, kind: UndoDamage): Entry => {
   if (entry.kind.case !== "undo") {
     return entry;
   }
 
   const { run, objects } = entry.kind.value;
-  const start = before.find((one) => one.kind.case === "runStarted" && runOf(one) === run);
+  const start = startOf(run, earlier);
   const writers = [...entry.writers, nobody, ...(start?.writers ?? [])];
   const stranger = entry.writers.length + 1;
   const ofTheRun = stranger + 1;
@@ -561,6 +594,15 @@ const damageUndo = (entry: Entry, before: ReadonlyArray<Entry>, kind: UndoDamage
   const changed = { reason: KeptReason.changed, writer: stranger };
   const added: FieldBack = { name: "~", writer: 0, replaced: nothing };
 
+  const firstKeptAs = (reason: KeptReason): Entry =>
+    start
+      ? line(({ back: [one, ...rest], keptParts }) =>
+          one && keptParts.length === 0
+            ? { back: rest, keptParts: [{ field: one.name, reason, writer: ofTheRun }] }
+            : null,
+        )
+      : entry;
+
   switch (kind) {
     case "undo_line_added":
       return lines([...objects, { objectId: "~~~", back: [], keptParts: [gone] }]);
@@ -590,7 +632,9 @@ const damageUndo = (entry: Entry, before: ReadonlyArray<Entry>, kind: UndoDamage
     case "undo_deleted_reason":
       return deleted((one) => ({ keptParts: [{ ...one, reason: KeptReason.changed }] }));
     case "undo_deleted_reason_unknown":
-      return deleted((one) => ({ keptParts: [{ ...one, reason: 3 }] }));
+      return deleted((one) => ({ keptParts: [{ ...one, reason: 4 }] }));
+    case "undo_deleted_held":
+      return deleted((one) => ({ keptParts: [{ ...one, reason: KeptReason.held }] }));
     case "undo_deleted_writer":
       return deleted((one) => ({ keptParts: [{ ...one, writer: 1 }] }));
     case "undo_back_swapped":
@@ -651,22 +695,23 @@ const damageUndo = (entry: Entry, before: ReadonlyArray<Entry>, kind: UndoDamage
         all[0]?.field === "" ? null : { keptParts: [...all, { field: "~", ...changed }] },
       );
     case "undo_kept_of_the_run":
-      return start
-        ? line(({ back: [one, ...rest], keptParts }) =>
-            one && keptParts.length === 0
-              ? {
-                  back: rest,
-                  keptParts: [{ ...changed, field: one.name, writer: ofTheRun }],
-                }
-              : null,
-          )
-        : entry;
+      return firstKeptAs(KeptReason.changed);
+    case "undo_back_as_held":
+      return firstKeptAs(KeptReason.held);
     case "undo_kept_without_name":
       return kept(() => ({ field: "" }));
     case "undo_kept_deleted":
       return kept(() => ({ reason: KeptReason.deleted }));
     case "undo_kept_reason_unknown":
-      return kept(() => ({ reason: 3 }));
+      return kept(() => ({ reason: 4 }));
+    case "undo_kept_changed_as_held":
+      return kept(({ reason }) =>
+        reason === KeptReason.changed ? { reason: KeptReason.held } : null,
+      );
+    case "undo_kept_held_as_changed":
+      return kept(({ reason }) =>
+        reason === KeptReason.held ? { reason: KeptReason.changed } : null,
+      );
     case "undo_kept_writer_other":
       return kept(() => ({ writer: stranger }));
     case "undo_kept_without_writer":

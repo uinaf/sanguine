@@ -2,6 +2,9 @@
  * `pingMs`: on a link of 40 ms that loses 1% of the packets, 95 of 100 edits had their answer within
  * 73 ms. An edit that lost its packet was then saved after about 160 ms, and without a ping after
  * about 290 ms. `trappedMs`: R3.
+ * `quietMs`: after this time without a message, a page asks whether the server is still there. With no
+ * word within `answerMs`, it dials again. So a page notices a dead connection within 25 s, and 200 quiet
+ * pages send about 13 small messages a second.
  * `fullMs`: how long a page waits before it writes again what its device did not take.
  * `otherPersonMs`: a record of somebody else, on a device that cannot start a new one, asks again after
  * this time whether its person is back.
@@ -9,6 +12,7 @@
 export const patience = {
   ...{ answerMs: 10_000, longestPauseMs: 2000, coreTries: 5, pingMs: 80 },
   trappedMs: 60_000,
+  quietMs: 15_000,
   fullMs: 2000,
   otherPersonMs: 60_000,
 };
