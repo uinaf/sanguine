@@ -2,8 +2,8 @@ Break: A second part of a page opens the same canvas with a record of its own
 Promise: every-edit-ends
 Rule: E1
 Test: lab/test/leave.test.ts > a second part of the page cannot open the same canvas, and hears why
-Expected: assertion 1, x
-Got: y
+Expected: assertion 4, This page has the canvas leave open already. Use that one, or close it first.
+Got: (nothing)
 
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts

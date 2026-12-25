@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 
 import { set } from "../../core/test/words.ts";
 import type { Kept } from "../src/client.ts";
-import { liveTab, newDevice, newPage, sees, type Store, work } from "./harness.ts";
+import { liveTab, newDevice, newPage, sees, type Store, welcome, work } from "./harness.ts";
 
 const move = (x: number) => work([set("card", "x", x)]);
 
@@ -62,27 +62,66 @@ test("a page gives its records back only after its last write", async () => {
     },
   };
 
+  const page = await newPage(store, newDevice(undefined, store));
+  const server = await page.line(0);
+
+  server.tell(welcome());
+  await sees(() => page.client.picture().connection, "live");
+  events.length = 0;
+
+  const adding = [page.client.add(move(64)), page.client.add(move(128))];
+
+  await page.client.close();
+  await Promise.all(adding);
+  expect(events.slice(-2)).toEqual(["writes own", "frees"]);
+  expect(events.indexOf("frees")).toBe(events.length - 1);
+});
+
+test("a page that closes while it takes a closed tab over frees nothing before that ends", async () => {
+  const events: Array<string> = [];
+  const loading = Promise.withResolvers<void>();
+
   const kept: Kept = {
     ...{ clientId: "old", historyId: "history", nextNumber: 2, unseen: [] },
     edits: [{ edit: sent("old", 1), state: "open" }],
   };
 
+  const store: Store = {
+    records: new Map(),
+    locks: new Set(),
+    before: async (name, step) => {
+      events.push(`${step} ${name}`);
+
+      if (name === "closed") {
+        await loading.promise;
+      }
+    },
+    frees: () => {
+      events.push("frees");
+    },
+  };
+
   const page = await newPage(store, newDevice(undefined, store));
 
+  const server = await page.line(0);
+
+  server.tell(welcome());
+  await sees(() => page.client.picture().connection, "live");
   store.records.set("closed", kept);
   page.clock.pass(1000);
   await sees(() => page.client.picture().hasMore, true);
   page.clock.pass(1000);
-  await page.client.close();
+  await sees(() => events.includes("load closed"), true);
 
+  const closing = page.client.close();
+
+  await setImmediate();
+  expect(events).not.toContain("frees");
+  loading.resolve();
+  await closing;
   expect(events.at(-1)).toBe("frees");
-  expect(events.filter((event) => event === "frees")).toHaveLength(1);
-
-  const after = events.length;
-
-  await setImmediate();
-  await setImmediate();
-  expect(events.slice(after)).toEqual([]);
+  expect([...store.records.keys()]).toEqual(["own"]);
+  expect(store.records.get("own")?.unseen.map(({ edit }) => edit)).toEqual([sent("old", 1)]);
 });
 
 test("a page that cannot open gives its record back", async () => {

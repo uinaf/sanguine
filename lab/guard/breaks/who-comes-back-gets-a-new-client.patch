@@ -2,8 +2,8 @@ Break: A page that opens a canvas again begins a new record
 Promise: every-edit-ends
 Rule: E1
 Test: lab/test/leave.test.ts > who leaves and comes back in one moment goes on with one record
-Expected: assertion 1, x
-Got: y
+Expected: assertion 8, 1
+Got: 2
 
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
