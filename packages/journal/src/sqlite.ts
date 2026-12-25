@@ -15,7 +15,7 @@ import {
 } from "valibot";
 
 import { rowBytes } from "./budget.ts";
-import type { Answer, Batch, Claim, Journal, Owner, Reading } from "./journal.ts";
+import type { Answer, Batch, Claim, EditId, Finding, Journal, Owner, Reading } from "./journal.ts";
 
 const full = 2;
 const tooBig = 18;
@@ -29,6 +29,8 @@ const Canvas = object({
 });
 
 const Rows = array(object({ position: number(), entry: instance(Uint8Array) }));
+
+const Known = object({ position: number(), digest: instance(Uint8Array) });
 
 type NotDone = Exclude<Answer, { tag: "stored" | "conflict" }>;
 
@@ -101,6 +103,14 @@ export function openSqliteJournal(
       entry BLOB NOT NULL,
       PRIMARY KEY (canvas, position)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS edit (
+      canvas TEXT NOT NULL REFERENCES canvas (id),
+      made_at INTEGER NOT NULL,
+      random BLOB NOT NULL,
+      position INTEGER NOT NULL,
+      digest BLOB NOT NULL,
+      PRIMARY KEY (canvas, made_at, random)
+    ) STRICT, WITHOUT ROWID;
   `);
 
   const find = database.prepare("SELECT history, fence, head, batch FROM canvas WHERE id = ?");
@@ -112,6 +122,15 @@ export function openSqliteJournal(
   `);
 
   const insert = database.prepare("INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)");
+
+  const insertEdit = database.prepare(
+    "INSERT INTO edit (canvas, made_at, random, position, digest) VALUES (?, ?, ?, ?, ?)",
+  );
+
+  const findEdit = database.prepare(
+    "SELECT position, digest FROM edit WHERE canvas = ? AND made_at = ? AND random = ?",
+  );
+
   const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
 
   const list = database.prepare(
@@ -169,17 +188,55 @@ export function openSqliteJournal(
         insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
       }
 
+      for (const { madeAt, random, position, digest } of batch.edits ?? []) {
+        insertEdit.run(batch.canvas, madeAt, random, position, digest);
+      }
+
       move.run(head, batch.batchId, batch.canvas);
 
       return { tag: "stored", head };
     });
 
-  function read(id: string, history: string, after: number): Reading {
+  function claimedCanvas(id: string): Canvas {
     const canvas = canvasOf(id);
 
     if (canvas === undefined) {
       throw new Error(`nobody has claimed the canvas "${id}"`);
     }
+
+    return canvas;
+  }
+
+  function inOneSnapshot<Done>(work: () => Done): Done {
+    database.exec("BEGIN");
+
+    try {
+      return work();
+    } finally {
+      if (database.isTransaction) {
+        database.exec("ROLLBACK");
+      }
+    }
+  }
+
+  const findEdits = (id: string, history: string, ids: ReadonlyArray<EditId>): Finding =>
+    inOneSnapshot(() => {
+      const canvas = claimedCanvas(id);
+
+      if (canvas.history !== history) {
+        return { tag: "restored", history: canvas.history };
+      }
+
+      return {
+        tag: "found",
+        edits: ids.map(({ madeAt, random }) =>
+          parse(optional(Known), findEdit.get(id, madeAt, random)),
+        ),
+      };
+    });
+
+  function read(id: string, history: string, after: number): Reading {
+    const canvas = claimedCanvas(id);
 
     if (canvas.history !== history) {
       return { tag: "restored", history: canvas.history };
@@ -211,6 +268,7 @@ export function openSqliteJournal(
     },
     commit: async (batch) => commit(batch),
     read: async (canvas, history, after) => read(canvas, history, after),
+    find: async (canvas, history, ids) => findEdits(canvas, history, ids),
     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
   };
 }
