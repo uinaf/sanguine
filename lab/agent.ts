@@ -13,9 +13,10 @@ import { cardsIn, lastWeek, setWeek } from "./cards.ts";
 export type Agent = {
   /**
    * Moves every card one week later, and says at the end how many it moved: none when a card still
-   * has its week. There is no answer while it works for somebody else.
+   * has its week. There is no answer while it works for somebody else. After a failure nobody
+   * knows the number, because the room can still save the last change.
    */
-  ask: () => Promise<number> | undefined;
+  ask: () => Promise<number | "failed"> | undefined;
   close: () => void;
 };
 
@@ -159,13 +160,14 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
       return work(() => {
         count += 1;
       })
+        .then(() => count)
         .catch((error: unknown) => {
           report(new Error("the agent did not finish", { cause: error }));
-        })
-        .then(() => {
-          isWorking = false;
 
-          return count;
+          return "failed" as const;
+        })
+        .finally(() => {
+          isWorking = false;
         });
     },
     close: () => {

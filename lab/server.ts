@@ -76,12 +76,20 @@ async function askAgent(request: IncomingMessage, response: ServerResponse): Pro
     return;
   }
 
-  const moved = agent.ask();
+  const answer = agent.ask();
 
-  if (moved === undefined) {
+  if (answer === undefined) {
     response.writeHead(409).end();
+
+    return;
+  }
+
+  const moved = await answer;
+
+  if (moved === "failed") {
+    response.writeHead(500).end();
   } else {
-    response.end(String(await moved));
+    response.end(String(moved));
   }
 }
 

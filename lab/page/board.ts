@@ -108,8 +108,8 @@ function newRow(id: string, choose: (week: number) => void) {
 const askNotes = {
   no: "",
   waits: "The planner begins.",
-  busy: "The planner already works for somebody.",
-  failed: "The planner changed nothing. You can ask again.",
+  busy: "The planner was already at work when you asked. You can ask again.",
+  nothing: "The planner changed nothing. You can ask again.",
   lost: "No card has a week from the planner. You can ask again.",
 };
 
@@ -120,7 +120,21 @@ async function askPlanner(): Promise<keyof typeof askNotes> {
     return "busy";
   }
 
-  return answer.ok && Number(await answer.text()) > 0 ? "no" : "failed";
+  if (!answer.ok) {
+    return "lost";
+  }
+
+  return Number(await answer.text()) > 0 ? "no" : "nothing";
+}
+
+function openWork({ list, hasMore }: PagePicture): string {
+  if (list.some(isQuestion)) {
+    return "Answer the question about your change first.";
+  }
+
+  return hasMore || list.some(({ state }) => state === "waiting")
+    ? "Your changes are saved first."
+    : "";
 }
 
 function run(client: Page): () => void {
@@ -173,15 +187,15 @@ function run(client: Page): () => void {
     }
   }
 
-  function noteFor(count: number, isUnsaved: boolean): string {
+  function noteFor(count: number, open: string): string {
     if (count > 0) {
       return `The planner set the week of ${count} cards. You can ask again when no card has a week from the planner.`;
     }
 
-    return isUnsaved ? "Your changes are saved first." : askNotes[asked];
+    return open === "" ? askNotes[asked] : open;
   }
 
-  function drawPlanner(cards: ReadonlyArray<Card>, isLive: boolean, isUnsaved: boolean): void {
+  function drawPlanner(cards: ReadonlyArray<Card>, isLive: boolean, open: string): void {
     const count = cards.filter(({ isPlanned }) => isPlanned).length;
 
     if (count > 0) {
@@ -191,9 +205,9 @@ function run(client: Page): () => void {
     }
 
     planner.hidden = cards.length === 0;
-    ask.disabled = !isLive || isUnsaved || asked === "waits" || count > 0;
+    ask.disabled = !isLive || open !== "" || asked === "waits" || count > 0;
 
-    askNote.textContent = isLive ? noteFor(count, isUnsaved) : "";
+    askNote.textContent = isLive ? noteFor(count, open) : "";
   }
 
   function newButton(text: string, answer: () => Promise<void>): HTMLElement {
@@ -243,11 +257,7 @@ function run(client: Page): () => void {
     fill.hidden = !isLive || cards.length > 0 || list.some(isCreation);
     restart.hidden = !isStuck;
     drawCards(cards, list);
-    drawPlanner(
-      cards,
-      isLive,
-      list.some(({ state }) => state === "waiting"),
-    );
+    drawPlanner(cards, isLive, openWork(picture));
     drawQuestion(list.find(isQuestion), cards);
     status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${
       isLive || isStuck || (connection === "hello" && !wasLive) ? "" : ". No connection"

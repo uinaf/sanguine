@@ -2,7 +2,7 @@ Break: A second question starts a second planner beside the first
 Promise: an-agent-waits-to-be-asked
 Rule: #57
 Test: lab/test/board.test.ts > only one planner works at a time, and none on top of its own work
-Expected: assertion 2, [1]: "409",
+Expected: assertion 3, [1]: "409",
 Got: "200",
 
 diff --git a/lab/agent.ts b/lab/agent.ts

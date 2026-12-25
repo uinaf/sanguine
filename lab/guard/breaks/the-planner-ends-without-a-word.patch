@@ -2,18 +2,18 @@ Break: The board does not say that the planner changed nothing
 Promise: an-agent-waits-to-be-asked
 Rule: #57
 Test: lab/test/board.test.ts > a planner that changed nothing says so and can be asked again
-Expected: assertion 2, The planner changed nothing. You can ask again.
+Expected: assertion 3, The planner changed nothing. You can ask again.
 Got: The planner begins.
 
 diff --git a/lab/page/board.ts b/lab/page/board.ts
 --- a/lab/page/board.ts
 +++ b/lab/page/board.ts
-@@ -264,7 +264,7 @@
+@@ -275,7 +275,7 @@
      askPlanner()
        .catch(() => "lost" as const)
        .then((end) => {
 -        asked = end;
-+        asked = end === "failed" ? "waits" : end;
++        asked = end === "nothing" ? "waits" : end;
          draw();
        })
        .catch(report);

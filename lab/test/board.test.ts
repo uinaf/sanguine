@@ -119,11 +119,35 @@ test(
   "a planner that changed nothing says so and can be asked again",
   { timeout: limitMs },
   ({ task }) =>
+    withBoard(task.name, async ({ lab, opens }) => {
+      const ann = await opens();
+      const nothing = "The planner changed nothing. You can ask again.";
+
+      await ann.clicks("Add 40 cards");
+
+      for (let card = 1; card <= 40; card += 1) {
+        await ann.sets(card, 52);
+      }
+
+      expect(await lookFor(() => countWeeks(weeksInFile(lab)), "40 on week 52")).toBe(
+        "40 on week 52",
+      );
+      expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+      await ann.clicks("Ask the planner");
+      expect(await lookFor(ann.note, nothing)).toBe(nothing);
+      expect(await ann.button("ask")).toBe("on");
+    }),
+);
+
+test(
+  "a planner that gave up does not say that it changed nothing",
+  { timeout: limitMs },
+  ({ task }) =>
     withBoard(
       task.name,
       async ({ lab, opens }) => {
         const ann = await opens();
-        const nothing = "The planner changed nothing. You can ask again.";
+        const unknown = "No card has a week from the planner. You can ask again.";
 
         await ann.clicks("Add 40 cards");
         expect(await lookFor(ann.status, "Saved")).toBe("Saved");
@@ -131,13 +155,10 @@ test(
         const unlock = lockFile(lab);
 
         await ann.clicks("Ask the planner");
-        expect(await lookFor(ann.note, nothing)).toBe(nothing);
+        await lookFor(ann.note, "The planner begins.");
+        expect(await look(ann.note, (note) => note.endsWith("You can ask again."))).toBe(unknown);
         expect(await ann.button("ask")).toBe("on");
         unlock();
-        await ann.clicks("Ask the planner");
-        expect(await lookFor(() => countWeeks(weeksInFile(lab)), "40 on week 11")).toBe(
-          "40 on week 11",
-        );
       },
       { SANGUINE_AGENT_WAIT_MS: "1000" },
     ),
@@ -165,12 +186,20 @@ test(
       await ann.clicks("Add 40 cards");
       expect(await lookFor(ann.status, "Saved")).toBe("Saved");
 
+      await ann.sets(1, 52);
+      expect(await lookFor(() => countWeeks(weeksInFile(lab)), "39 on week 10, 1 on week 52")).toBe(
+        "39 on week 10, 1 on week 52",
+      );
+
       const [one = "", other = ""] = (await Promise.all([ask(), ask()])).toSorted();
 
       expect([one.slice(0, 3), other.slice(0, 3)]).toEqual(["200", "409"]);
-      expect(one, "the number of cards that it moved").toBe("200 40");
+      expect(one, "the number of cards that it moved").toBe("200 39");
       expect(await ask(), "while the cards have its week").toBe("200 0");
-      expect(movesIn(lab)).toHaveLength(40);
+      expect(movesIn(lab).filter(({ writer }) => writer !== "ann")).toHaveLength(39);
+      expect(await lab.ends(5000), "the server ends, and nothing of the planner holds it").toBe(
+        true,
+      );
     }),
 );
 
@@ -194,7 +223,7 @@ test(
       await ann.page.reload();
       expect(await lookFor(button, "on"), "after a reload").toBe("on");
 
-      const busy = "The planner already works for somebody.";
+      const busy = "The planner was already at work when you asked. You can ask again.";
 
       await ann.clicks("Ask the planner");
       expect(await lookFor(ann.note, busy)).toBe(busy);
@@ -204,6 +233,7 @@ test(
       unlock();
       await lab.start();
       expect(await lookFor(button, "on"), "after a kill and a reload").toBe("on");
+      expect(await ann.note(), "nobody asked on this page").toBe("");
 
       const lockedAgain = lockFile(lab);
 
@@ -226,7 +256,7 @@ test(
     timeout: limitMs,
   },
   ({ task }) =>
-    withBoard(task.name, async ({ opens }) => {
+    withBoard(task.name, async ({ lab, opens }) => {
       const ann = await opens();
 
       await ann.clicks("Add 40 cards");
@@ -235,8 +265,27 @@ test(
       await ann.goesDeaf();
       await ann.sets(1, 20);
       expect(await lookFor(ann.status, "Saving")).toBe("Saving");
-      expect(await ann.button("ask"), "while a change has no answer").toBe("off");
+      expect(
+        `${await ann.button("ask")} (${await ann.note()})`,
+        "while a change has no answer",
+      ).toBe("off (Your changes are saved first.)");
       await ann.page.reload();
       expect(await lookFor(() => ann.button("ask"), "on"), "once it is saved").toBe("on");
+      await lab.kill();
+      await ann.sets(2, 20);
+      expect(await lookFor(ann.status, "Not saved yet. No connection"), "not sent").toBe(
+        "Not saved yet. No connection",
+      );
+      await ann.page.close();
+      await lab.start();
+
+      const next = await opens();
+      const question = "Answer the question about your change first.";
+
+      const note = await lookFor(next.note, question);
+
+      expect(`${await next.button("ask")} (${note})`).toBe(`off (${question})`);
+      await next.clicks("Try again");
+      expect(await lookFor(() => next.button("ask"), "on"), "after the answer").toBe("on");
     }),
 );
