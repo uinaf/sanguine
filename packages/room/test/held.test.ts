@@ -311,6 +311,7 @@ test("a held edit that is saved later does not count any more", async () => {
 
   again.edit(writes("A1", "Мы вместе"));
   await hears(again, "A1 saved");
+  expect(here.clock.sleeping(), "what still runs").toEqual([]);
   server.damage = "another text";
   await holdsFor(here, "B", "bob");
 
@@ -408,4 +409,29 @@ test("a later edit does not overtake one that got the answer of another edit", a
   last.edit(writes("A3", "later"));
   await hears(last, "A3 saved");
   expect(storedIn(here), "in their order").toEqual(["O1", "A2", "A3"]);
+});
+
+test("a held edit that is refused after a trap does not count any more", async () => {
+  const { here, server } = await brokenWorld("another text");
+
+  await holdsFor(here, "A", "ann");
+  server.damage = "a trap";
+
+  const second = await joined(here, "A", { position: 1 });
+
+  second.edit(writes("A1", "Мы вместе"));
+  await hears(second, "reconnect");
+  server.damage = "another text";
+
+  const third = await joined(here, "A", { position: 1 });
+
+  third.edit(writes("A1", "Мы вместе"));
+  await hears(third, "A1 refused trapped");
+  await holdsFor(here, "B", "bob");
+
+  const cy = await holdsFor(here, "C", "cy");
+
+  cy.say({ case: "ping", value: {} });
+  await hears(cy, "pong");
+  expect(here.rooms.state("canvas")).toBe("serving");
 });

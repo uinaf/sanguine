@@ -290,6 +290,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   function answer(connection: Connection, edit: Edit, outcome: AnswerOutcome): void {
     const value = { clientId: edit.clientId, editNumber: edit.number, outcome };
 
+    letGo(traps, edit);
+
+    if (connection.state !== "live") {
+      return;
+    }
+
     if (outcome.case === "saved") {
       send(connection, { case: "answer", value });
     } else {
@@ -314,11 +320,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const known = findInLog(edit, log);
 
     if (known !== undefined) {
-      letGo(traps, edit);
-
-      if (from.state === "live") {
-        answer(from, edit, known);
-      }
+      answer(from, edit, known);
 
       return;
     }

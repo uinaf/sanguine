@@ -90,6 +90,7 @@ export async function trappingCore(isPoison: (input: CoreInputKind) => boolean):
 }
 
 export type Damage =
+  | "a trap"
   | "another text"
   | "doubled"
   | "missing"
@@ -111,6 +112,10 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
       }
 
       const { proposals } = input.value.kind.value;
+
+      if (proposals.some((each) => damageOf(each) === "a trap")) {
+        throw new CoreTrapped("planted");
+      }
 
       if (proposals.some((each) => damageOf(each) === "unreadable")) {
         return core.step(new Uint8Array([255]));
