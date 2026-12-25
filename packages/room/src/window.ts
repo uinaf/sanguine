@@ -4,7 +4,7 @@ import {
   leastMessageBytes,
   markEach,
   openEdits,
-  roundBytes,
+  roundNeedsBytes,
   stopPlaces,
   silenceMs,
   leastWindowBytes,
@@ -151,7 +151,7 @@ export function openReader(
     post(encode({ case: "answer", value }));
   }
 
-  const takesRound = (): boolean => isOpen && has(roundBytes) && pieces.isEnd(place);
+  const takesRound = (): boolean => isOpen && has(roundNeedsBytes) && pieces.isEnd(place);
 
   const nextRefused = () =>
     refused[0] !== undefined && refused[0].after <= place.position ? refused.shift() : undefined;

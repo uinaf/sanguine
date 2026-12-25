@@ -444,6 +444,8 @@ export interface DragPreviewJson {
   readonly objectId: string;
   /** Empty when the drag is over. */
   readonly fields: readonly FieldJson[];
+  /** The number that the next edit of this page gets. The entry of an edit of this page with this number or a higher one ends the drag of each object that it changes. An older entry does not. */
+  readonly nextEdit: number;
   readonly unknown?: string;
 }
 
@@ -1289,11 +1291,12 @@ const readHello = (r: JsonReader, json: Json): v1.Hello => {
 const readDragPreview = (r: JsonReader, json: Json): v1.DragPreview => {
   const from = r.fields(json);
 
-  r.only(from, "objectId", "fields", "unknown");
+  r.only(from, "objectId", "fields", "nextEdit", "unknown");
 
   return {
     objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
     fields: r.inside(from, "fields", (r, json) => r.list(json, 1015, readField)),
+    nextEdit: r.inside(from, "nextEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1921,6 +1924,7 @@ const writeHello = (value: v1.Hello): HelloJson => ({
 const writeDragPreview = (value: v1.DragPreview): DragPreviewJson => ({
   objectId: value.objectId,
   fields: value.fields.map(writeField),
+  nextEdit: value.nextEdit,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
