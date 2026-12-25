@@ -248,7 +248,7 @@ test("an undo waits for what a closed tab sent, and a stop does not", async () =
   const store: Store = { records: new Map(), locks: new Set() };
 
   store.records.set("closed", {
-    ...{ clientId: "C", historyId: "history", nextNumber: 2, unseen: [] },
+    ...{ clientId: "C", historyId: "history", person: "ann", nextNumber: 2, unseen: [] },
     edits: [
       {
         state: "sent",
@@ -286,7 +286,13 @@ const planRun = async () => {
   const plan = await openPlan();
   const server = await plan.line(0);
 
-  server.tell(welcome(1, "P", "history", { id: "planner", agent: { personId: "ann" } }));
+  server.tell({
+    case: "welcome",
+    value: {
+      ...{ you: { id: "planner", agent: { personId: "ann" } }, clientId: "P" },
+      ...{ historyId: "history", position: 1 },
+    },
+  });
   adds(server, 0, ...log.slice(0, 1));
   await plan.canvas.loaded;
 

@@ -2,12 +2,27 @@ import {
   type Edit,
   type EntryKind,
   RunEnd,
+  type Sender,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, created, entry, entryOf, nameOfAuthor, set } from "../../core/test/words.ts";
-import { card, entries, type Line, type LiveTab, newTab, sees, taken, work } from "./harness.ts";
+import { settle } from "../../room/test/harness.ts";
+import { patience } from "../src/budget.ts";
+import type { Work } from "../src/client.ts";
+import {
+  card,
+  entries,
+  type Line,
+  type LiveTab,
+  newDevice,
+  newTab,
+  sees,
+  type Store,
+  taken,
+  work,
+} from "./harness.ts";
 
 const writersOf = ({ client }: Pick<LiveTab, "client">): Record<string, string> =>
   Object.fromEntries(
@@ -112,3 +127,73 @@ test("an agent acts in the run that it started, and ends it", async () => {
   });
   expect(tab.client.picture().list.map((item) => item.work)).toEqual([start, moved, ending]);
 });
+
+const bot = (personId: string): Sender => ({ id: "bot", agent: { personId } });
+
+const greets = (server: Line, you: Sender, clientId: string) => {
+  server.tell({ case: "welcome", value: { you, clientId, historyId: "history", position: 2 } });
+};
+
+const runOfAnn: EntryKind = {
+  case: "runStarted",
+  value: {
+    ...{ clientId: "Z", number: 1, digest: new Uint8Array(32) },
+    ...{ name: "Tidy up", plannedObjects: 1 },
+  },
+};
+
+const inRun = { kind: "changes", changes: [set("card", "x", 1)], run: 2 } as const;
+const finish = { kind: "end", target: 2, reason: "finished", run: 2 } as const;
+const start = { kind: "start", name: "Again", plannedObjects: 1 } as const;
+const stop = { kind: "end", target: 2, reason: "stopped" } as const;
+const undo = { kind: "undo", target: 2 } as const;
+
+test.each([
+  ["a change and an end in a run", bot("ann"), bot("bob"), [inRun, finish]],
+  ["a start", bot("ann"), bot("bob"), [start]],
+  ["a click on Stop", { id: "ann" }, { id: "bob" }, [stop]],
+  ["a click on Undo", { id: "ann" }, { id: "bob" }, [undo]],
+] satisfies Array<[string, Sender, Sender, Array<Work>]>)(
+  "%s that waits does not go out for the next person",
+  async (_name, before, after, works) => {
+    const store: Store = { records: new Map(), locks: new Set() };
+    const device = newDevice(undefined, store);
+    const tab = await newTab(device);
+    const first = await tab.line(0);
+
+    greets(first, before, "A");
+    first.tell(entries(0, card, bytesOf(entryOf("Z1/x", "bot 2/ann", () => runOfAnn))));
+    await sees(() => tab.client.picture().connection, "live");
+    first.cut();
+
+    for (const each of works.slice(1)) {
+      await tab.client.add(each);
+    }
+
+    const written = Promise.withResolvers<void>();
+
+    device.slow = written.promise;
+
+    const clicked = tab.client.add(works[0] ?? stop);
+
+    tab.clock.pass(patience.longestPauseMs);
+    written.resolve();
+    await clicked;
+
+    const second = await tab.line(1);
+
+    greets(second, after, "A");
+
+    const third = await tab.line(2);
+
+    greets(third, after, "B");
+    await sees(() => tab.client.picture().connection, "live");
+    await settle();
+    expect(tab.client.picture().list).toEqual([]);
+    expect(store.records.get("own")?.edits, "kept for the first person").toHaveLength(works.length);
+    expect([second, third].flatMap(({ said }) => said.map(({ kind }) => kind.case))).toEqual([
+      "hello",
+      "hello",
+    ]);
+  },
+);

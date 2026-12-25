@@ -157,7 +157,7 @@ function court(authors?: Array<number>) {
   let unseen: Kept["unseen"] = [];
 
   let picture: PagePicture = {
-    ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
+    ...{ connection: "live", isWelcome: true, isStuck: false, isPaused: false, hasMore: false },
     ...{ runs: [], mayUndo: "yes" },
     ...{ isClosedTabPaused: false, isClosedTabTooLarge: false },
     ...{ you: Ann, objects: new Map(), list: [] },
@@ -195,7 +195,7 @@ function court(authors?: Array<number>) {
   };
 
   const recordOf = (more: Partial<Kept>): Kept => ({
-    ...{ clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
+    ...{ person: "ann", clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
     ...more,
   });
 

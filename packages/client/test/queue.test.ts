@@ -105,7 +105,7 @@ test("work that ended before a restore says so, and work after it does not", asy
 });
 
 const recordOf = (clientId: string, historyId: string): Kept => ({
-  ...{ clientId, historyId, nextNumber: 2, unseen: [] },
+  ...{ person: "ann", clientId, historyId, nextNumber: 2, unseen: [] },
   edits: [
     {
       edit: {
@@ -132,9 +132,7 @@ test("what a closed tab left says from which history it is", async () => {
   const page = await newPage(store);
   const line = await page.line(0);
 
-  expect(agesOf(page), "before the server said which history it has").toEqual([
-    ...["A/1 left", "B/1 left"],
-  ]);
+  expect(agesOf(page), "before the server said who this is").toEqual([]);
   greet(line, "N", "restored");
   await sees(() => agesOf(page), ["A/1 left, from before", "B/1 left"]);
 });
