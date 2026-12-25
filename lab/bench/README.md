@@ -84,6 +84,7 @@ node lab/bench/time/main.ts main --blocks 32                              # when
 node lab/bench/time/main.ts HEAD HEAD                                     # a self-check
 node lab/bench/time/main.ts HEAD HEAD --plant lab/bench/plants/slow-core.patch
 node lab/bench/time/main.ts HEAD HEAD --plant lab/bench/plants/slow-opening.patch   # 20 ms for each person who opens
+node lab/bench/time/main.ts HEAD HEAD --plant lab/bench/plants/slow-save.patch      # 10 ms for each batch that is stored
 ```
 
 Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A small rented cloud machine was steady enough. It refuses to start while the working copy has a change that is not committed.
@@ -91,7 +92,7 @@ Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A sma
 ### How it measures
 
 1. It builds each revision in a new folder, with its own install and without a cache. Each one runs its own bench, because the bench of today often needs a function that the product of yesterday does not have. A workload whose steps differ between the two is left out, and the report names it.
-2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20. After each step it waits only 12 simulated seconds, not ten minutes as the counts do: a page looks for closed tabs every second, and ten minutes of that would hide a slow step. Work that starts later can run in a later step and count there, or miss the timed run.
+2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20. A step ends when every page has what it changed. Only then the bench asks the server and the pages, and lets 12 simulated seconds pass, and neither of them is timed. So work that a step puts off is not timed. The counts see it, and so does the memory.
 3. The builds take turns in 16 blocks: old, new, new, old, and then new, old, old, new. So a machine that gets slower and slower favours neither.
 4. It takes the workloads and steps from [`budget.json`](budget.json) of both revisions. When a block or a reading is missing, there is no answer.
 
@@ -127,7 +128,6 @@ We once put known slowdowns into the real noise of five rented machines, 4,000 t
 ### What it does not see
 
 - A slowdown below the margin. The report shows it under "Change", but nothing fails.
-- A small slowdown of a short step. That is the price of playing the real page: it looks for closed tabs every second, and this adds about 9 ms to each step. A new person who opens 200 objects takes about 23 ms instead of 13, so the check notices about 6 ms more instead of 3.
 - What stays of a page that left, because every tab stays open. [A test of the room](../../packages/room/test/memory.test.ts) counts its objects. A map that grows by a text or a number for each page stays unseen, here and there.
 - A leak below 1% of the kept memory, about 330 KiB in the server. Kept memory is what is left after a forced garbage collection.
 - The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
@@ -139,4 +139,4 @@ We once put known slowdowns into the real noise of five rented machines, 4,000 t
 
 ## Breaks
 
-[`plants`](plants) has three deliberate mistakes: a slow core, a slow opening of the canvas and a room that leaks. Only the timed runs can see them, so no check in CI plants them. A test checks that they still fit the code.
+[`plants`](plants) has four deliberate mistakes: a slow core, a slow save, a slow opening of the canvas and a room that leaks. Only the timed runs can see them, so no check in CI plants them. A test checks that they still fit the code.

@@ -281,7 +281,7 @@ test("an edit that arrived is stored, also when its sender left before its turn"
   await becomes(() => storedIn(here), ["A1", "A2"]);
 });
 
-test("many large edits at once reach the core in groups of at most 8 MiB", async () => {
+test("many large edits at once reach the core in groups of at most 2 MiB", async () => {
   const groups: Array<number> = [];
 
   const here = openWorld({
@@ -329,6 +329,6 @@ test("many large edits at once reach the core in groups of at most 8 MiB", async
 
   const largest = Math.max(...groups) / 1024 ** 2;
 
-  expect(largest <= 8 ? "at most 8 MiB" : `${Math.round(largest)} MiB`).toBe("at most 8 MiB");
+  expect(largest <= 2 ? "at most 2 MiB" : `${Math.round(largest)} MiB`).toBe("at most 2 MiB");
   expect(here.problems).toEqual([]);
 });
