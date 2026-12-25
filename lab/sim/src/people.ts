@@ -116,6 +116,8 @@ const encoder = new TextEncoder();
 
 const coreFailures = 5;
 
+const goesByItself = ({ task }: Edit): boolean => task.request?.kind.case === "endRun";
+
 export function watchPeople(stage: Stage, books: Books, devices: Devices): People {
   const { fail, saw } = stage;
   const { edits, entries, canvases, editsOf, placeOf, who } = books;
@@ -224,6 +226,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     if (said.state === "saved" && page.behind.has(devices.of(edit.tab).held.get(edit)?.tab ?? "")) {
       return stepOf(now) >= steps.indexOf("sent");
+    }
+
+    if (said.state === "sent" && goesByItself(edit)) {
+      return devices.of(edit.tab).held.get(edit)?.tab !== page.own || stepOf(now) >= stepOf(said);
     }
 
     return isEnd(said) ? sayEnd(now) === sayEnd(said) : stepOf(now) >= stepOf(said);
@@ -670,9 +676,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       devices.keeps(tab, records);
 
       for (const [edit, { tab: owner, state }] of devices.of(tab).held) {
-        const goesByItself = edit.task.request?.kind.case === "endRun";
-
-        edit.wasLeft ||= owner !== name && state === "open" && !goesByItself;
+        edit.wasLeft ||= owner !== name && state === "open" && !goesByItself(edit);
 
         if (edit.state === "saved") {
           page.saved.add(edit);

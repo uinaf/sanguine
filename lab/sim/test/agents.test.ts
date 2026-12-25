@@ -83,7 +83,12 @@ test.each<[what: string, story: Partial<Story>, gone: number, left: ReadonlyArra
     [{ id: "Ann", agent: { personId: "Bo" } }],
   ],
   ["the agent", { tabs: 2, agents: [0, 1] }, 2, [{ id: "Ann" }]],
-  ["somebody else", { tabs: 3, agents: [0, 0, 2] }, 1, [{ id: "Ann" }, { id: "Bo", agent: { personId: "Ann" } }]],
+  [
+    "somebody else",
+    { tabs: 3, agents: [0, 0, 2] },
+    1,
+    [{ id: "Ann" }, { id: "Bo", agent: { personId: "Ann" } }],
+  ],
 ])("a smaller story without %s keeps who does what", (_, rest, gone, left) => {
   const story: Story = {
     ...{ seed: 1, tabs: 1, servers: 1, last: 1, lasts: 1000, calm: true, steps: [] },
