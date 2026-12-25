@@ -19,6 +19,7 @@ import { type ESTree, parseSync, Visitor } from "vite-plus";
 
 const NEVER_SHIPS = /^(?:tools|model|lab)(?:\/|$)/u;
 const BLOOD = "blood";
+const CORE = { file: "blood/dist/core.wasm", folder: "packages/core" };
 const RUNS_AT_INSTALL = ["preinstall", "install", "postinstall"] as const;
 const LOADERS = /^(?:node:)?(?:module|child_process|worker_threads|cluster|vm)$/u;
 const OTHER_FOLDER = /^(?:workspace:(?![\w.~^*-]*$)|link:|file:|portal:)/u;
@@ -209,6 +210,12 @@ export const followShipped = (folder: string): Shipped => {
 
     if (NEVER_SHIPS.test(at) || at.startsWith("..")) {
       refuse("never ships");
+
+      return;
+    }
+
+    if (at === CORE.file && from?.folder === CORE.folder) {
+      reached.add(at);
 
       return;
     }

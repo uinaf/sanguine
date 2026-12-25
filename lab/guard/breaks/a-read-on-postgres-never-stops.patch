@@ -1,0 +1,17 @@
+Break: On Postgres, a read gives the whole log at once
+Promise: every-edit-ends
+Rule: J4
+Test: packages/journal/test/postgres.test.ts > a read gives the entries in order, and a part ends at 1 MiB
+Expected: assertion 1, [1]: 4,
+Got: 12,
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -188,7 +188,6 @@
+     positions := positions || next.position;
+     entries := entries || next.entry;
+     size := size + octet_length(next.entry);
+-    EXIT WHEN size >= in_size;
+   END LOOP;
+ END $$;
+ 

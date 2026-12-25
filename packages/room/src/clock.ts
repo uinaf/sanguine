@@ -1,5 +1,8 @@
 export type Clock = {
-  /** Milliseconds since 1970 in UTC. It may jump. */
+  /**
+   * Milliseconds since 1970 in UTC. It may jump. The time in a log never goes back: after a clock that was
+   * far ahead, each later entry of that canvas gets the same time until the clock is there again.
+   */
   readonly now: () => number;
   /** Ends early when `stopped` does. */
   readonly sleep: (ms: number, stopped: AbortSignal) => Promise<void>;

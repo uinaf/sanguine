@@ -7,7 +7,7 @@ Got: 1, 3, none
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -223,6 +223,10 @@
+@@ -224,6 +224,10 @@
  
        if (log?.batch === batch.batchId) {
          return { tag: "stored", head: log.head };
@@ -18,7 +18,7 @@ Got: 1, 3, none
        }
  
        if ((log?.head ?? 0) !== batch.expectedHead) {
-@@ -235,10 +239,6 @@
+@@ -236,10 +240,6 @@
          insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
        }
  
