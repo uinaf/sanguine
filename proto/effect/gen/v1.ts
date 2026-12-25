@@ -670,10 +670,10 @@ export const Held: Schema.Codec<v1.Held, HeldJson> = message("Held", {
   leftMs: whole(1, 4294967295),
 });
 
-/** Somebody holds objects of an agent's edit, so the edit is refused (H9). The room sends this in place of an Answer with REFUSAL_REASON_HELD, because the core does not know who holds something. */
+/** Somebody holds objects of an agent's edit, so the edit is refused (H9). It is the whole refusal: the room sends either this or an Answer with REFUSAL_REASON_HELD, and never both for one edit on one connection. The Answer comes when nobody knows the holds any more, for example after a reconnect. The client does the same for both, and shows no list then. The core does not know who holds something, so this is no field of Refused. */
 export type RefusedHeld = v1.RefusedHeld;
 
-/** Somebody holds objects of an agent's edit, so the edit is refused (H9). The room sends this in place of an Answer with REFUSAL_REASON_HELD, because the core does not know who holds something. */
+/** Somebody holds objects of an agent's edit, so the edit is refused (H9). It is the whole refusal: the room sends either this or an Answer with REFUSAL_REASON_HELD, and never both for one edit on one connection. The Answer comes when nobody knows the holds any more, for example after a reconnect. The client does the same for both, and shows no list then. The core does not know who holds something, so this is no field of Refused. */
 export const RefusedHeld: Schema.Codec<v1.RefusedHeld, RefusedHeldJson> = message("RefusedHeld", {
   clientId: text(1, 64),
   editNumber: whole(1, 9007199254740991),

@@ -62,7 +62,7 @@ async function working() {
       head += 1;
       await sees(() => taskIn(canvas, id).week, week);
     },
-    says: async (held?: ReadonlyArray<Held>) => {
+    says: async (held?: ReadonlyArray<Held>, reason: RefusalReason = RefusalReason.changed) => {
       const count = editsIn(server).length;
 
       const answered = agent.edit([
@@ -83,7 +83,7 @@ async function working() {
               case: "answer",
               value: {
                 ...to,
-                outcome: { case: "refused", value: { reason: RefusalReason.changed } },
+                outcome: { case: "refused", value: { reason } },
               },
             }
           : { case: "refusedHeld", value: { ...to, held: [...held] } },
@@ -141,6 +141,18 @@ test("an agent hears which nodes somebody holds, who, and for how long at most",
   const [first] = answer.status === "refused" ? (answer.held ?? []) : [];
 
   expect(first && agent.get(Task, first.node)).toEqual(nodes.one);
+});
+
+test("a held refusal without a list still says what to do next", async () => {
+  const { says } = await working();
+  const { answer } = await says(undefined, RefusalReason.held);
+
+  expect(answer).toEqual({
+    ...{ status: "refused", code: "held", id: "A/2" },
+    message: "Somebody is moving or changing this right now.",
+    next: "Wait until they let go, or go on with something else. Then read it again, and make a new change.",
+  });
+  expect(answer).not.toHaveProperty("held");
 });
 
 test("a list counts for each of its nodes, up to the moment of the reading", async () => {

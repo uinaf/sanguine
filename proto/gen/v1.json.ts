@@ -530,7 +530,7 @@ export interface HoldGrantedJson {
   readonly unknown?: string;
 }
 
-/** Somebody holds objects of an agent's edit, so the edit is refused (H9). The room sends this in place of an Answer with REFUSAL_REASON_HELD, because the core does not know who holds something. */
+/** Somebody holds objects of an agent's edit, so the edit is refused (H9). It is the whole refusal: the room sends either this or an Answer with REFUSAL_REASON_HELD, and never both for one edit on one connection. The Answer comes when nobody knows the holds any more, for example after a reconnect. The client does the same for both, and shows no list then. The core does not know who holds something, so this is no field of Refused. */
 export interface RefusedHeldJson {
   readonly clientId: string;
   readonly editNumber: number;
