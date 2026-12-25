@@ -203,10 +203,16 @@ export interface DragPreviewJson {
   readonly unknown?: string;
 }
 
+/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong at once, before anything that it waits for. */
+export interface PingJson {
+  readonly unknown?: string;
+}
+
 export type ClientMessageKindJson =
   | { readonly case: "hello"; readonly value: HelloJson }
   | { readonly case: "edit"; readonly value: EditJson }
   | { readonly case: "drag"; readonly value: DragPreviewJson }
+  | { readonly case: "ping"; readonly value: PingJson }
   | { readonly case: "unknown" };
 
 export interface ClientMessageJson {
@@ -238,6 +244,11 @@ export interface ReconnectJson {
   readonly unknown?: string;
 }
 
+/** The answer to Ping. It says nothing about any edit. */
+export interface PongJson {
+  readonly unknown?: string;
+}
+
 /** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
 export interface CompressedJson {
   /** Exact size after decompression. */
@@ -254,6 +265,7 @@ export type ServerMessageKindJson =
   | { readonly case: "reconnect"; readonly value: ReconnectJson }
   | { readonly case: "drag"; readonly value: PeerDragJson }
   | { readonly case: "compressed"; readonly value: CompressedJson }
+  | { readonly case: "pong"; readonly value: PongJson }
   | { readonly case: "unknown" };
 
 export interface ServerMessageJson {
@@ -461,6 +473,12 @@ export const DragPreview: Schema.Codec<v1.DragPreview, DragPreviewJson> = messag
   fields: list(Field, 1015),
 });
 
+/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong at once, before anything that it waits for. */
+export type Ping = v1.Ping;
+
+/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong at once, before anything that it waits for. */
+export const Ping: Schema.Codec<v1.Ping, PingJson> = message("Ping", {});
+
 export type ClientMessage = v1.ClientMessage;
 
 export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = message("ClientMessage", {
@@ -469,6 +487,7 @@ export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = 
     option("hello", Hello),
     option("edit", Edit),
     option("drag", DragPreview),
+    option("ping", Ping),
     noOption,
   ]),
 }).check(fits(v1.encodeClientMessage));
@@ -496,6 +515,12 @@ export const Reconnect: Schema.Codec<v1.Reconnect, ReconnectJson> = message("Rec
   reason: whole(1, 2147483647),
 });
 
+/** The answer to Ping. It says nothing about any edit. */
+export type Pong = v1.Pong;
+
+/** The answer to Ping. It says nothing about any edit. */
+export const Pong: Schema.Codec<v1.Pong, PongJson> = message("Pong", {});
+
 /** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
 export type Compressed = v1.Compressed;
 
@@ -515,6 +540,7 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("reconnect", Reconnect),
     option("drag", PeerDrag),
     option("compressed", Compressed),
+    option("pong", Pong),
     noOption,
   ]),
 }).check(fits(v1.encodeServerMessage));

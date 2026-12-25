@@ -211,6 +211,11 @@ message DragPreview {
   repeated Field fields = 2 [(sanguine.limits.field) = {max_count: 1015}];
 }
 
+// An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when
+// nothing follows the packet, so the client sends this after it. The server answers with Pong at
+// once, before anything that it waits for.
+message Ping {}
+
 message ClientMessage {
   option (sanguine.limits.message) = {root: true, max_bytes: 1052672, max_depth: 10};
   // The lowest number without an answer, or the next number when all have one.
@@ -219,6 +224,7 @@ message ClientMessage {
     Hello hello = 2;
     Edit edit = 3;
     DragPreview drag = 4;
+    Ping ping = 5;
   }
 }
 
@@ -246,6 +252,9 @@ message Reconnect {
   ReconnectReason reason = 1 [(sanguine.limits.field) = {min: 1}];
 }
 
+// The answer to Ping. It says nothing about any edit.
+message Pong {}
+
 // Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a
 // broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the
 // stream in small parts: Chromium unpacks a whole part before anyone can stop it.
@@ -268,5 +277,6 @@ message ServerMessage {
     Reconnect reconnect = 4;
     PeerDrag drag = 5;
     Compressed compressed = 6;
+    Pong pong = 7;
   }
 }

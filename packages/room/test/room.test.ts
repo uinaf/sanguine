@@ -672,6 +672,24 @@ test("a drag keeps its connection open", async () => {
   expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
 });
 
+test("a ping is answered before the disk has the edit in front of it", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(card);
+  ann.say({ case: "ping", value: {} });
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "pong"]);
+  stored.resolve(undefined);
+  await hears(ann, "A1 saved");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "pong", "entry 1 is A1", "A1 saved"]);
+});
+
 test("a room that opens after the server closed welcomes nobody", async () => {
   const here = world();
   const opened = Promise.withResolvers<void>();

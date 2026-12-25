@@ -9,6 +9,7 @@ import {
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, create, created, entry, fieldSet, set } from "../../core/test/words.ts";
+import { settle } from "../../room/test/harness.ts";
 import { patience } from "../src/budget.ts";
 import {
   answer,
@@ -186,6 +187,43 @@ test("an edit of an older client is saved as soon as its entry loads", async () 
   again.tell(entries(1, own));
   await taken(tab);
   expect(statesOf(tab)[0], "before the last entry").toBe("saved");
+});
+
+test("a ping follows an edit without an answer, and only one is under way", async () => {
+  const tab = await liveTab();
+  const { client, clock, server } = tab;
+
+  const passes = async (ms: number): Promise<Array<string>> => {
+    clock.pass(ms);
+    await settle();
+
+    return wordsOf(server).slice(1);
+  };
+
+  await client.change([set("card", "x", 64)]);
+  expect(await passes(patience.pingMs - 1), "just before").toEqual(["edit 1"]);
+  expect(await passes(1), "after 80 ms").toEqual(["edit 1", "ping"]);
+  await client.change([set("card", "x", 65)]);
+
+  const both = ["edit 1", "ping", "edit 2"];
+
+  expect(await passes(patience.pingMs), "before the pong").toEqual(both);
+  server.tell({ case: "pong", value: {} });
+  expect(await passes(0), "after the pong").toEqual([...both, "ping"]);
+  server.tell({ case: "pong", value: {} });
+  expect(await passes(patience.pingMs), "one ping for each edit").toEqual([...both, "ping"]);
+});
+
+test("no ping follows an edit that has its answer", async () => {
+  const tab = await liveTab();
+  const { client, clock, server } = tab;
+
+  await client.change([set("card", "x", 64)]);
+  server.tell(saved(1, 2));
+  await taken(tab);
+  clock.pass(patience.pingMs);
+  await settle();
+  expect(wordsOf(server)).toEqual(["hello", "edit 1"]);
 });
 
 test("a server that goes silent is left, also while the tab loads again", async () => {
