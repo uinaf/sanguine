@@ -108,7 +108,7 @@ type Stored = Pick<Lab, "storage">;
 const fileOf = ({ storage }: Stored): string => join(storage, "lab.db");
 
 /** Reads the file itself, not through the server. */
-export function storedIn(lab: Stored): Array<SavedEdit> {
+export function bytesIn(lab: Stored): Array<Uint8Array> {
   const database = new DatabaseSync(fileOf(lab), { readOnly: true, timeout: 5000 });
 
   try {
@@ -117,11 +117,13 @@ export function storedIn(lab: Stored): Array<SavedEdit> {
       database.prepare("SELECT entry FROM entry ORDER BY position").all(),
     );
 
-    return readEdits(rows.map(({ entry }) => entry));
+    return rows.map(({ entry }) => entry);
   } finally {
     database.close();
   }
 }
+
+export const storedIn = (lab: Stored): Array<SavedEdit> => readEdits(bytesIn(lab));
 
 /** The client ids that the server gave out. */
 export function clientsIn(lab: Lab): Array<string> {

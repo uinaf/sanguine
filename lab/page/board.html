@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sanguine lab: the board</title>
+    <link rel="stylesheet" href="./board.css" />
+    <script type="module" src="./board.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Street festival</h1>
+      <p>You are Ann</p>
+    </header>
+    <main>
+      <section id="planner" aria-label="The planner" hidden>
+        <div>
+          <button id="ask" type="button" aria-describedby="ask-note">
+            Ask the planner to move every card one week later
+          </button>
+          <p id="ask-note"></p>
+        </div>
+        <div>
+          <button id="undo" type="button" aria-describedby="undo-note" disabled>
+            Undo the planner's work
+          </button>
+          <p id="undo-note">
+            Undo does not work yet. The canvas cannot tell which changes belong to one piece of
+            work.
+          </p>
+        </div>
+      </section>
+      <button id="fill" type="button" hidden>Add 40 cards</button>
+      <ul id="cards" aria-label="Cards"></ul>
+    </main>
+    <footer>
+      <p id="status" role="status">Loading</p>
+      <button id="restart" type="button" hidden>Load the page again</button>
+      <div id="question" hidden>
+        <span id="question-text"></span>
+        <span id="answers"></span>
+      </div>
+    </footer>
+  </body>
+</html>
