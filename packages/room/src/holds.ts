@@ -1,7 +1,7 @@
 import type { Proposal } from "@sanguine.build/core";
 import type { Edit, Held, Hold, HoldGranted, Sender } from "@sanguine.build/proto/v1";
 
-import { holdMs, holdObjects, mostHeldObjects, toldHolds } from "./budget.ts";
+import { holdMs, holdObjects, mostHeldObjects, releasedMs, toldHolds } from "./budget.ts";
 import type { Pending } from "./pending.ts";
 
 type Grab = {
@@ -112,13 +112,29 @@ export function newHolds(now: () => number, pending: Pending): Holds {
 
     tidy();
 
-    let count = sizeOf(granted());
+    const waiting = [...connections.values()].flat().filter(({ until }) => until === undefined);
 
-    for (const grab of [...connections.values()].flat()) {
-      const isFree = count + grab.objects.size <= mostHeldObjects && !isBusy(grab);
+    if (waiting.length === 0) {
+      return;
+    }
 
-      if (grab.until === undefined && isFree) {
-        count += grab.objects.size;
+    let count = 0;
+    const counts = new Map<string, number>();
+
+    const add = ({ client, objects }: Grab): void => {
+      count += objects.size;
+      counts.set(client, (counts.get(client) ?? 0) + objects.size);
+    };
+
+    granted().forEach(add);
+
+    for (const grab of waiting) {
+      const { size } = grab.objects;
+      const isRoom = count + size <= mostHeldObjects;
+      const isIts = (counts.get(grab.client) ?? 0) + size <= holdObjects;
+
+      if (isRoom && isIts && !isBusy(grab)) {
+        add(grab);
         renew(grab);
       }
     }
@@ -192,8 +208,9 @@ export function newHolds(now: () => number, pending: Pending): Holds {
 
       const held = new Map<string, Held>();
 
-      for (const { objects, holder, until = 0 } of granted()) {
-        const leftMs = Math.max(1, Math.ceil(until - now()));
+      for (const { objects, holder, until = 0, after } of granted()) {
+        const least = after === undefined ? 1 : releasedMs;
+        const leftMs = Math.max(least, Math.ceil(until - now()));
 
         for (const objectId of objects) {
           if (leftMs > (held.get(objectId)?.leftMs ?? 0)) {

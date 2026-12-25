@@ -83,7 +83,16 @@ export const rate = {
 /** How long a hold lasts after its page asked or renewed it. The page renews it every second (H8). */
 export const holdMs = 4000;
 
-/** What one connection may hold or ask for at the same time. It is as many as it can drag. */
+/**
+ * A released hold can wait for its last edits. Nobody knows how long, so an agent hears at least this,
+ * which is as long as the page of a person takes until it renews.
+ */
+export const releasedMs = 1000;
+
+/**
+ * What one connection may hold or ask for at the same time, also with what it released and what still
+ * waits for its last edits. It is as many as it can drag.
+ */
 export const holdObjects = 100;
 
 /** What everybody on a canvas may hold together. The core takes no longer list. */

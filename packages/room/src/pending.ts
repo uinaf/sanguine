@@ -8,6 +8,8 @@ export type Pending = {
   /** The room will answer this edit, also when its page leaves. */
   readonly willAnswer: (edit: Id) => void;
   readonly answered: (edit: Id) => void;
+  /** The room had no place for it, or takes nothing of its client now. The page sends it again. */
+  readonly skipped: (edit: Id) => void;
   /** Forgets the edits of this client that the room had not begun to decide. */
   readonly leaves: (clientId: string) => void;
   readonly numbersOf: (clientId: string) => ReadonlyArray<number>;
@@ -23,6 +25,14 @@ export function newPending(): Pending {
     clients.set(clientId, numbers.set(number, state));
   };
 
+  const answered = ({ clientId, number }: Id): void => {
+    const numbers = clients.get(clientId);
+
+    if (numbers?.delete(number) === true && numbers.size === 0) {
+      clients.delete(clientId);
+    }
+  };
+
   return {
     arrives: (edit) => {
       if (clients.get(edit.clientId)?.has(edit.number) !== true) {
@@ -32,13 +42,8 @@ export function newPending(): Pending {
     willAnswer: (edit) => {
       add(edit, "begun");
     },
-    answered: ({ clientId, number }) => {
-      const numbers = clients.get(clientId);
-
-      if (numbers?.delete(number) === true && numbers.size === 0) {
-        clients.delete(clientId);
-      }
-    },
+    answered,
+    skipped: answered,
     leaves: (clientId) => {
       const numbers = clients.get(clientId);
 

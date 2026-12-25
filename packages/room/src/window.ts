@@ -7,6 +7,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import {
+  holdObjects,
   leastMessageBytes,
   markEach,
   openEdits,
@@ -32,7 +33,7 @@ export type Reader = {
   readonly answer: (value: Answer) => void;
   /** Goes out when the reader was sent every entry up to this position. */
   readonly answerAfter: (position: number, value: Answer, held?: ReadonlyArray<Held>) => void;
-  /** Waits for space, and a newer word about the same grab takes its place. */
+  /** Waits for space. A page that reads nothing misses some, and hears again when it renews. */
   readonly granted: (value: HoldGranted) => void;
   readonly pong: () => void;
   /** Goes out at once. The room says it every few seconds, and only while edits wait. */
@@ -187,7 +188,7 @@ export function openReader(
         post(encode({ case: "pong", value: {} }));
       }
 
-      for (const [grab, value] of grants) {
+      for (const [grab, value] of has(leastMessageBytes) ? grants : []) {
         if (has(leastMessageBytes)) {
           grants.delete(grab);
           post(encode({ case: "holdGranted", value }));
@@ -222,7 +223,10 @@ export function openReader(
       postAnswer(value);
     },
     granted: (value) => {
-      grants.set(value.grab, value);
+      if (grants.has(value.grab) || grants.size < holdObjects) {
+        grants.set(value.grab, value);
+      }
+
       more();
     },
     answerAfter: (position, value, held = []) => {

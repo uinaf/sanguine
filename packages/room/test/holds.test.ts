@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import { asks, create, edit, newCore, set, startRun, undoRun } from "../../core/test/words.ts";
-import { holdMs, holdObjects, mostHeldObjects } from "../src/budget.ts";
+import { holdMs, holdObjects, mostHeldObjects, rate, releasedMs } from "../src/budget.ts";
 import { compareBytes } from "../src/holds.ts";
 import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
 
@@ -107,7 +107,7 @@ test("the holds of a closed connection go only after its edits are decided", asy
   bot.edit(moves(2));
   goOn();
   await hears(bot, "entry 4 is A2");
-  await hears(bot, "B2 refused held: card by ann for 1");
+  await hears(bot, `B2 refused held: card by ann for ${releasedMs}`);
   bot.edit(moves(3));
   await hears(bot, "B3 saved");
 });
@@ -257,6 +257,83 @@ test("one connection holds 100 objects, and a canvas as many as the core takes",
   tabs[0]?.leaves();
   hold(ann, 1, "card");
   await hears(ann, `hold 1 for ${holdMs}`);
+});
+
+test("what a page released counts for it until its last edits are decided", async () => {
+  const { here, ann } = await working();
+  const ben = await joined(here, "C", { author: "ben" });
+  const goOn = stops(here);
+
+  ben.edit(edit("C1/x", "ben", [set("other", "x", 1)]));
+  await becomes(() => here.batches.length, 3);
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 5)]));
+
+  for (let grab = 1; grab <= 5; grab += 1) {
+    hold(ann, grab, ...namesOf(`${grab}`));
+    release(ann, grab);
+  }
+
+  expect(grantsOf(ann)).toEqual([`hold 1 for ${holdMs}`]);
+  goOn();
+  await hears(ann, "A2 saved");
+  hold(ann, 6, ...namesOf("6"));
+  await hears(ann, `hold 6 for ${holdMs}`);
+});
+
+test("a released card does not wait for an edit for which the room had no place", async () => {
+  const { here, ann, bot } = await working();
+  const text = "x".repeat(60_000);
+  let number = 1;
+
+  hold(ann, 1, "card");
+
+  for (let bytes = 0; bytes < rate.waitingBytes * 1.5; bytes += 7 * text.length) {
+    number += 1;
+    ann.edit(
+      edit(
+        `A${number}/x`,
+        "ann",
+        Array.from({ length: 7 }, (_, at) => set("other", `t${at}`, text)),
+      ),
+    );
+  }
+
+  release(ann, 1);
+
+  for (let second = 0; second < 90; second += 1) {
+    here.clock.pass(1000);
+    await settle();
+  }
+
+  expect(answersOf(ann), "the room skipped the last one").not.toContain(`A${number} saved`);
+  expect(ann.connection()).toBe("open");
+  bot.edit(moves(2));
+  await hears(bot, "B2 saved");
+});
+
+test("a page that reads nothing collects no more than 100 grants", async () => {
+  const { ann, bot } = await working();
+
+  ann.isDeaf(true);
+
+  for (let grab = 1; grab <= 1000; grab += 1) {
+    hold(ann, grab, "card");
+    release(ann, grab);
+  }
+
+  const before = grantsOf(ann).length;
+
+  expect(before, "those that fit into one window").toBeLessThan(200);
+  ann.isDeaf(false);
+
+  for (const bytes of ann.marks) {
+    ann.say({ case: "mark", value: { bytes } });
+  }
+
+  await settle();
+  expect(grantsOf(ann).length - before).toBeLessThanOrEqual(holdObjects);
+  bot.edit(moves(2));
+  await hears(bot, "B2 saved");
 });
 
 test("an agent holds nothing", async () => {

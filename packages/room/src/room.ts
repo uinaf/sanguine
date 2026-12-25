@@ -962,7 +962,10 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
         isUrgent: asksByHand(connection.peer, edit, "undoRun"),
       });
 
-      connection.isFull = paying === "full";
+      if (paying === "full") {
+        connection.isFull = true;
+        pending.skipped(edit);
+      }
 
       if (paying === "goes on") {
         goOn();
@@ -1003,6 +1006,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     if (free === undefined) {
       connection.isFull = true;
       arrived.cost(0);
+      pending.skipped(arrived.proposal.edit);
     } else {
       connection.held.push({ ...arrived, free });
     }
@@ -1044,8 +1048,10 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       }
     } else if (isRefused || (outcome === undefined && connection.isHeld)) {
       letPass();
+      pending.skipped(edit);
     } else if (outcome === undefined && traps.blocked.has(clientId)) {
       letPass();
+      pending.skipped(edit);
       connection.hasDropped = true;
     } else if (outcome === undefined && connection.hasDropped) {
       letPass();
@@ -1076,6 +1082,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     if (free === undefined) {
       connection.isFull = true;
       cost(0);
+      pending.skipped(edit);
 
       return;
     }
