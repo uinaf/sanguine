@@ -250,6 +250,8 @@ type Answer =
   1. **A backup of the whole database comes back,** with its entries, its snapshots and its start of the log.
   2. **The operator takes one canvas back to an earlier position** in the same database. This is one transaction. After it, `read` finds no entry after that position, and every snapshot with a higher position is gone, in whatever state it was. It is refused, and changes nothing, unless a usable snapshot stands at or before that position, or the log starts at entry 1. The logs of the artifacts stay as they are, because an object names its revision (J7). Then perhaps only one usable snapshot is left, until the owner has taken the next one.
 
+  **A restore keeps every history id of the database that it replaces,** beside the ones in the backup. A backup that comes back twice does not know the history in between, and a follower from there would wait for ever. When the replaced database cannot be read any more, the operator takes the id from the alert of a follower, or starts the followers again by hand.
+
   Work from before can still arrive after both. Three rules make it harmless:
   - **Every step that checks the fence checks the history id too.** A backup brings back an old fence, so a late server can have the present one.
   - **The name of a snapshot is random,** and never a counter or a position. A backup forgets the names that came after it. A verdict or a part from before would then count for another snapshot.
