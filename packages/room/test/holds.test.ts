@@ -2,7 +2,14 @@ import { expect, test } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import { asks, create, edit, newCore, set, startRun, undoRun } from "../../core/test/words.ts";
-import { holdMs, holdObjects, mostHeldObjects, rate, releasedMs } from "../src/budget.ts";
+import {
+  holdMs,
+  holdObjects,
+  mostHeldObjects,
+  openEdits,
+  rate,
+  releasedMs,
+} from "../src/budget.ts";
 import { compareBytes } from "../src/holds.ts";
 import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
 
@@ -309,6 +316,48 @@ test("a released card does not wait for an edit for which the room had no place"
   expect(ann.connection()).toBe("open");
   bot.edit(moves(2));
   await hears(bot, "B2 saved");
+});
+
+test("a second copy without a place does not free the card before the first one is decided", async () => {
+  const { here, ann, bot } = await working();
+  const ben = await joined(here, "C", { author: "ben" });
+  const goOn = stops(here);
+  const text = "x".repeat(60_000);
+  const drop = edit("A2/x", "ann", [set("card", "x", 5)]);
+
+  hold(ann, 1, "card");
+  await hears(ann, `hold 1 for ${holdMs}`);
+  ben.edit(edit("C1/x", "ben", [set("other", "x", 1)]));
+  await becomes(() => here.batches.length, 3);
+  ann.edit(drop);
+  bot.edit(moves(2));
+  await settle();
+  ann.leaves();
+
+  const again = await joined(here, "A", { position: 2 });
+  let number = 2;
+
+  for (let small = 0; small < openEdits; small += 1) {
+    number += 1;
+    again.edit(edit(`A${number}/x`, "ann", [set("other", "y", number)]));
+  }
+
+  for (let bytes = 0; bytes < rate.waitingBytes * 1.5; bytes += 7 * text.length) {
+    number += 1;
+    again.edit(
+      edit(
+        `A${number}/x`,
+        "ann",
+        Array.from({ length: 7 }, (_, at) => set("other", `t${at}`, text)),
+      ),
+    );
+  }
+
+  again.edit(drop);
+  await settle();
+  expect(again.connection()).toBe("open");
+  goOn();
+  await hears(bot, `B2 refused held: card by ann for ${holdMs}`);
 });
 
 test("a page that reads nothing collects no more than 100 grants", async () => {
