@@ -319,9 +319,11 @@ const installs = (rules: Rules, state: State, name: ServerName): OwnSteps => {
 };
 
 const finds = (state: State, name: ServerName): OwnSteps => {
-  const damaged = checkedOf(state.journal).find((each) => !isWhole(each));
+  const checked = checkedOf(state.journal);
+  const damaged = checked.find((each) => !isWhole(each));
+  const canCheckNext = checked.some(isWhole) || isAfterStart(state.journal, 0);
 
-  return damaged
+  return damaged && canCheckNext
     ? [
         {
           name: `${name} finds the snapshot at ${damaged.position} damaged`,

@@ -19,6 +19,7 @@ export const guards = [
   "a read sees the start of the log and the entries at one moment",
   "a reader hears where the log starts",
   "a snapshot that goes while it is read is no damage",
+  "a reader passes over a damaged snapshot",
   "every step checks the fence",
   "every step checks the history id",
   "a name is never used twice",
@@ -147,6 +148,7 @@ export type Slip =
   | "snapshots stop, because a part was damaged"
   | "a reader finds a hole"
   | "a reader misses entries and does not hear of it"
+  | "a reader goes on from a damaged snapshot"
   | "a reader calls a snapshot damaged that is not";
 
 /** What happened to the checked snapshots since the owner last looked at both. */
