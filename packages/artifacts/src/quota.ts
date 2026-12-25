@@ -166,11 +166,14 @@ export async function openQuota(
         const changedMeanwhile = canvas.used - usedBefore;
 
         canvas.used = listed + runningBefore + changedMeanwhile;
-        canvas.counted = undefined;
       } catch (error) {
         canvas.failedSinceCount += failedSinceCount;
 
         throw error;
+      } finally {
+        if (canvas.counted === counted) {
+          canvas.counted = undefined;
+        }
       }
     }
 
@@ -197,6 +200,8 @@ export async function openQuota(
     return {
       reserve: async (sizes) => {
         const bytes = weighAll(sizes);
+
+        goOn();
 
         if (canvas.used + bytes > limits.canvasBytes) {
           await countAfterFailure();

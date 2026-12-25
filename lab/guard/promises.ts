@@ -131,7 +131,8 @@ export const promises: Array<Promised> = [
   },
   {
     id: "files-leave-room",
-    promise: "The files of artifacts never take the space that the edits of a canvas need",
+    promise:
+      "The files of artifacts stay within the limit of their canvas, and leave the space that edits need",
     planned: [],
   },
   {
