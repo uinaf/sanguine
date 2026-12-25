@@ -14,6 +14,7 @@
     "@sanguine.build/proto": "workspace:*",
     "@sanguine.build/proto-effect": "workspace:*",
     "@sanguine.build/room": "workspace:*",
+    "@sanguine.build/server": "workspace:*",
     "playwright": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
