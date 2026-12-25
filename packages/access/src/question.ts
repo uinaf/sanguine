@@ -44,7 +44,6 @@ function addressOf(url: string, canvas: string): URL {
   return address;
 }
 
-/** Reads no more than an honest answer has, so a wrong `url` cannot fill the memory. */
 async function readPlace({ body }: Response): Promise<Place> {
   const decoder = new TextDecoder();
   let bytes = 0;
