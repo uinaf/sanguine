@@ -20,7 +20,7 @@ const host = "127.0.0.1";
 const board = "board";
 
 const places = new Map([
-  ["/canvas", { canvas: "lab", sender: { id: "visitor" } }],
+  ["/canvas", { canvas: "lab", sender: { id: process.env["SANGUINE_VISITOR"] ?? "visitor" } }],
   ["/board/canvas", { canvas: board, sender: person }],
 ]);
 
