@@ -23,6 +23,11 @@ const git = (...args: Array<string>): string =>
 const copy = (name: string, as = name): Promise<void> =>
   copyFile(join(breaks, `${name}.patch`), join(folder, `${as}.patch`));
 
+function commit(): void {
+  git("add", ".");
+  git("commit", "--quiet", "--message", "breaks");
+}
+
 const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
 const judge = (...tags: ReadonlyArray<Seen | "could not run">): number =>
@@ -37,8 +42,8 @@ beforeEach(async () => {
   await mkdir(folder, { recursive: true });
   git("init", "--quiet", "--initial-branch", "main");
   await copy(quick, "an-old-one");
-  git("add", ".");
-  git("commit", "--quiet", "--message", "breaks");
+  commit();
+  git("switch", "--quiet", "--create", "lane");
 });
 
 afterEach(() => rm(root, { recursive: true, force: true }));
@@ -54,23 +59,49 @@ break 2: not seen. Say why in lab/sim/src/blind.ts, or let the judge see it`,
 });
 
 test("a new break that is caught, listed or not for a story needs no word", async () => {
-  expect(await tryNewBreaks(root, "main")).toBe(0);
-  expect(said()).toBe("New breaks that the simulator must catch: 0. Missed: 0");
-
   await copy(quick, "a-new-one");
   await copy(quick, "constructor");
   await copy("no-head-check");
   await copy("a-change-needs-no-link");
+  commit();
 
   expect(await tryNewBreaks(root, "main")).toBe(0);
   expect(said()).toContain("must catch: 2. Missed: 0");
 }, 120_000);
 
-test("a clone without main gets no answer, and hears how to get it", async () => {
-  const { code, output } = sim("--breaks", "--since", "origin/no-such-branch");
+test("a break that only main removed is not new, and a renamed one is", async () => {
+  git("switch", "--quiet", "main");
+  await rm(join(folder, "an-old-one.patch"));
+  commit();
+  git("switch", "--quiet", "lane");
 
-  expect({ code, output }).toEqual({
+  expect(await tryNewBreaks(root, "main")).toBe(0);
+  expect(said()).toBe("New breaks that the simulator must catch: 0. Missed: 0");
+
+  await rm(join(folder, "an-old-one.patch"));
+  await copy(quick, "an-old-one-with-a-new-name");
+  commit();
+
+  expect(await tryNewBreaks(root, "main")).toBe(0);
+  expect(said()).toContain("must catch: 1. Missed: 0");
+}, 120_000);
+
+test("a clone without main gets no answer, and hears how to get it", async () => {
+  await expect(tryNewBreaks(root, "origin/main")).rejects.toThrow(
+    "Run: git fetch origin main:refs/remotes/origin/main. A shallow clone needs --unshallow too",
+  );
+});
+
+test("another base that Git does not know gets no answer and no such advice", () => {
+  expect(sim("--breaks", "--since", "origin/no-such-branch")).toEqual({
     code: 2,
-    output: expect.stringContaining("run: git fetch origin main:refs/remotes/origin/main"),
+    output: 'could not run: Git cannot compare this checkout with "origin/no-such-branch"\n',
+  });
+});
+
+test("--since does nothing alone, so it is refused", () => {
+  expect(sim("--since", "origin/main")).toEqual({
+    code: 2,
+    output: "could not run: --since works only with --breaks\n",
   });
 });

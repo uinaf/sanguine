@@ -222,18 +222,22 @@ async function tryEach(breaks: ReadonlyArray<Break>, usual: Usual): Promise<Map<
   return seen;
 }
 
-async function readNamesAt(root: string, commit: string): Promise<ReadonlySet<string>> {
-  const list = ["ls-tree", "--name-only", commit, "lab/guard/breaks/"];
+const fetchMain = "git fetch origin main:refs/remotes/origin/main";
+
+async function findNew(root: string, since: string): Promise<ReadonlySet<string>> {
+  const compare = ["diff", "--merge-base", "--no-renames", "--name-only", "--diff-filter=A", since];
 
   try {
-    const { stdout } = await promisify(execFile)("git", list, { cwd: root });
+    const { stdout } = await promisify(execFile)("git", [...compare, "--", "lab/guard/breaks"], {
+      cwd: root,
+    });
 
     return new Set(stdout.split("\n").map((path) => basename(path, ".patch")));
   } catch (cause) {
-    throw new CouldNotRun(
-      `Git cannot read the breaks of "${commit}". If this clone has no main, run: git fetch origin main:refs/remotes/origin/main`,
-      { cause },
-    );
+    const remedy =
+      since === "origin/main" ? `. Run: ${fetchMain}. A shallow clone needs --unshallow too` : "";
+
+    throw new CouldNotRun(`Git cannot compare this checkout with "${since}"${remedy}`, { cause });
   }
 }
 
@@ -263,10 +267,10 @@ function findLie(why: Why, { isSame }: Tried): string | undefined {
 
 /** Plays the new breaks that `blind` does not list. The daily run plays all, and proves the list. */
 export async function tryNewBreaks(root: string, since: string): Promise<number> {
-  const old = await readNamesAt(root, since);
+  const names = await findNew(root, since);
 
   const fresh = (await readBreaks(join(root, "lab/guard/breaks"))).filter(
-    ({ name, leftOut }) => !old.has(name) && leftOut === undefined && !Object.hasOwn(blind, name),
+    ({ name, leftOut }) => names.has(name) && leftOut === undefined && !Object.hasOwn(blind, name),
   );
 
   const runs = new Map<boolean, Promise<Run>>();

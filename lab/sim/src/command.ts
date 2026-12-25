@@ -261,7 +261,11 @@ async function playStories(options: Options, values: Values): Promise<number> {
 }
 
 export async function runCommand(values: Values, onStart: (story: Story) => void): Promise<number> {
-  if (values.breaks && values.since !== undefined) {
+  if (values.since !== undefined) {
+    if (!values.breaks) {
+      throw new CouldNotRun("--since works only with --breaks");
+    }
+
     return tryNewBreaks(root, values.since);
   }
 

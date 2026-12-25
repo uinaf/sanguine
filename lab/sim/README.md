@@ -94,7 +94,7 @@ So a new mistake can hide there when it needs two servers, looks like a known ki
 
 `--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. The daily workflow does, in four jobs. `--part 0/4` does the first quarter. It names each break that it leaves out, and says why. A part with nothing to play is no result, and neither is a run that did not end.
 
-`verify` plays only the breaks that `origin/main` does not have, that a story runs and that `src/blind.ts` does not list, with `--breaks --since origin/main`. When the simulator does not catch one, say why in that file or teach the judge.
+`verify` runs `--breaks --since origin/main`. That plays each break that the branch adds, that a story runs and that `src/blind.ts` does not list. When the simulator misses one, say why in that file or teach the judge. It leaves out a break that changes no code of a story, or that the bench counts. It does not see a file before `git add`.
 
 A break counts as caught only when the judge names the promise that the break names. [`src/blind.ts`](src/blind.ts) lists the others with one of three reasons: a check is missing here, no story makes the input that it needs, or nobody could notice it. `--breaks` compares every message, write, answer and picture with a run without the break. If something changed, only the first reason is allowed. If nothing changed, it is not.
 
