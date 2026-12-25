@@ -33,6 +33,7 @@ export const checkerSteps = (rules: Rules, state: State): Steps => {
                 tag: "compares",
                 name: snapshot.name,
                 isBaseWrong: base?.isWrong ?? false,
+                log: journal.log.slice(0, snapshot.position),
               },
             },
           },
@@ -56,7 +57,7 @@ export const checkerSteps = (rules: Rules, state: State): Steps => {
 
   const snapshot = journal.snapshots.find(({ name }) => name === checker.name);
 
-  const isEqual = snapshot?.isWrong === checker.isBaseWrong;
+  const isEqual = snapshot?.isWrong === checker.isBaseWrong && snapshot.log === checker.log;
   const isDamaged = snapshot !== undefined && !isWhole(snapshot);
   const calledDamaged = isDamaged && rules.has("a damaged snapshot does not count as wrong");
   const found = calledDamaged ? "damaged" : isEqual && !isDamaged ? "good" : "wrong";
@@ -87,7 +88,7 @@ export const diskSteps = (state: State): Steps => {
         name: `the ${tag} snapshot at ${position} is damaged`,
         next:
           tag === "checked"
-            ? withStory(next, { damagedSinceLook: story.damagedSinceLook + 1 })
+            ? withStory(next, { damage: { ...story.damage, count: story.damage.count + 1 } })
             : next,
       };
     });
@@ -110,7 +111,16 @@ export const readerSteps = (rules: Rules, state: State): Steps => {
     return [readsEntries(state)];
   }
 
-  if (reader.position === journal.head) {
+  if (reader.history !== journal.history) {
+    return [
+      {
+        name: "the reader hears of the restore and starts again",
+        next: withReader(state, { history: journal.history, position: 0 }),
+      },
+    ];
+  }
+
+  if (reader.position === journal.log.length) {
     return [];
   }
 
@@ -130,7 +140,7 @@ export const readerSteps = (rules: Rules, state: State): Steps => {
 
 const readsEntries = (state: State): Steps[number] => {
   const { journal, reader } = state;
-  const next = withReader(state, { position: journal.head, next: asks });
+  const next = withReader(state, { position: journal.log.length, next: asks });
 
   return {
     name: "the reader reads the entries up to the head",

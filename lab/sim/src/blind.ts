@@ -421,7 +421,7 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     [
       ...["a-room-opens-with-the-first-part", "a-part-of-a-log-names-its-own-end"],
-      ...["a-long-log-stops-the-other-canvases", "a-long-log-comes-in-one-piece"],
+      "a-long-log-stops-the-other-canvases",
       "a-full-part-takes-one-more-entry",
     ],
     ["not seen", "no input", "no story has a log that is longer than one part"],
@@ -545,7 +545,12 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-revision-is-named-by-its-beginning", "another-file-is-the-same-save"],
       ...["the-order-of-files-makes-another-save", "two-paths-differ-only-in-case"],
       ...["a-path-climbs-out", "a-path-counts-characters", "a-file-is-also-a-folder"],
-      "an-entry-loses-what-nobody-knows",
+      ...["an-entry-loses-what-nobody-knows", "a-stored-file-is-overwritten"],
+      ...["a-stored-file-is-not-flushed", "a-found-folder-is-not-flushed"],
+      "a-failed-flush-above-is-skipped",
+      ...["a-folder-is-trusted-before-its-flush", "two-canvases-get-the-same-space"],
+      ...["a-file-without-an-answer-frees-its-space", "a-file-that-just-landed-does-not-count"],
+      ...["a-server-sends-files-without-a-limit", "many-servers-keep-no-more-space"],
     ],
     ["not seen", "no effect", "no room loads the package of artifacts yet (#80)"],
   ),

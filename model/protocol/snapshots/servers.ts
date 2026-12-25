@@ -10,8 +10,16 @@ import {
   withStory,
 } from "./change.ts";
 import type { Steps } from "./change.ts";
-import { checkedOf, isAfterStart, isUsable, isWhole, serverNames } from "./state.ts";
-import type { Job, Rules, Server, ServerName, Serving, Snapshot, State } from "./state.ts";
+import {
+  checkedOf,
+  isAfterStart,
+  isRight,
+  isUsable,
+  isWhole,
+  noDamage,
+  serverNames,
+} from "./state.ts";
+import type { Claim, Job, Rules, Server, ServerName, Serving, Snapshot, State } from "./state.ts";
 
 export const serverSteps = (rules: Rules, state: State): Steps =>
   serverNames.flatMap((name) => {
@@ -35,7 +43,13 @@ export const serverSteps = (rules: Rules, state: State): Steps =>
   });
 
 const claims = (state: State, name: ServerName): Steps => {
-  const isAlone = serverNames.every((each) => state.servers[each].phase === "down");
+  const { history } = state.journal;
+
+  const isAlone = serverNames.every((each) => {
+    const server = state.servers[each];
+
+    return server.phase === "down" || server.history !== history;
+  });
 
   if (!isAlone && state.story.left.takeover === 0) {
     return [];
@@ -47,7 +61,11 @@ const claims = (state: State, name: ServerName): Steps => {
   return [
     {
       name: `${name} claims`,
-      next: withServer(withJournal(paid, { fence }), name, { phase: "picks a snapshot", fence }),
+      next: withServer(withJournal(paid, { fence }), name, {
+        phase: "picks a snapshot",
+        history,
+        fence,
+      }),
     },
   ];
 };
@@ -58,9 +76,13 @@ const ownSteps = (
   name: ServerName,
   server: Exclude<Server, { phase: "down" }>,
 ): Steps => {
-  const isLate = server.fence !== state.journal.fence;
+  const { fence, history } = state.journal;
+  const isLate = server.fence !== fence || server.history !== history;
   const steps = stepsOf(rules, state, name, server);
-  const mayGoOn = !isLate || !rules.has("every step checks the fence");
+
+  const mayGoOn =
+    (server.fence === fence || !rules.has("every step checks the fence")) &&
+    (server.history === history || !rules.has("every step checks the history id"));
 
   const allowed = steps.filter(
     ({ needs }) => !isLate || (needs === "fence" && mayGoOn) || needs === "nothing",
@@ -92,23 +114,24 @@ const stepsOf = (
   server: Exclude<Server, { phase: "down" }>,
 ): OwnSteps => {
   if (server.phase === "picks a snapshot") {
-    return [picks(rules, state, name, server.fence)];
+    return [picks(rules, state, name, server)];
   }
 
   if (server.phase === "reads the log") {
     return [readsOn(state, name, server)];
   }
 
-  const { position, job } = server;
+  const { log, history, job } = server;
+  const position = log.length;
 
   const saves: OwnSteps =
     position < rules.edits
       ? [
           {
             name: `${name} saves entry ${position + 1}`,
-            next: withServer(withJournal(state, { head: position + 1 }), name, {
+            next: withServer(withJournal(state, { log: `${log}${history}` }), name, {
               ...server,
-              position: position + 1,
+              log: `${log}${history}`,
             }),
             needs: "claim",
           },
@@ -122,7 +145,12 @@ const stepsOf = (
   ];
 };
 
-const picks = (rules: Rules, state: State, name: ServerName, fence: number): OwnStep => {
+const picks = (
+  rules: Rules,
+  state: State,
+  name: ServerName,
+  { history, fence }: Claim,
+): OwnStep => {
   const { journal, story } = state;
 
   const candidates = rules.has("a start takes only a checked snapshot")
@@ -135,16 +163,16 @@ const picks = (rules: Rules, state: State, name: ServerName, fence: number): Own
       isAfterStart(journal, each.position),
   );
 
-  const position = snapshot?.position ?? 0;
-  const next: Server = { phase: "reads the log", fence, position };
+  const next: Server = { phase: "reads the log", history, fence, log: snapshot?.log ?? "" };
 
   if (snapshot) {
     const picked = withServer(state, name, next);
-    const isGood = isWhole(snapshot) && !snapshot.isWrong;
 
     return {
-      name: `${name} picks the snapshot at ${position}`,
-      next: isGood ? picked : slip(picked, "a canvas opens with something else than its entries"),
+      name: `${name} picks the snapshot at ${snapshot.position}`,
+      next: isRight(journal, snapshot)
+        ? picked
+        : slip(picked, "a canvas opens with something else than its entries"),
       needs: "claim",
     };
   }
@@ -167,12 +195,12 @@ const picks = (rules: Rules, state: State, name: ServerName, fence: number): Own
     };
   }
 
-  const isBothDamaged = story.damagedSinceLook >= 2 && !isWholeLog;
+  const isExcused = story.damage.count >= story.damage.needed && !isWholeLog;
   const refused = withStory(state, { isRefused: true });
 
   return {
     name: `${name} does not open the canvas`,
-    next: isBothDamaged ? refused : slip(refused, "a canvas does not open, although it can"),
+    next: isExcused ? refused : slip(refused, "a canvas does not open, although it can"),
     needs: "claim",
   };
 };
@@ -180,36 +208,49 @@ const picks = (rules: Rules, state: State, name: ServerName, fence: number): Own
 const readsOn = (
   state: State,
   name: ServerName,
-  { fence, position }: Extract<Server, { phase: "reads the log" }>,
+  { history, fence, log }: Extract<Server, { phase: "reads the log" }>,
 ): OwnStep => {
   const { journal } = state;
 
-  return isAfterStart(journal, position)
-    ? {
-        name: `${name} opens the canvas`,
-        next: withServer(state, name, {
-          phase: "serving",
-          fence,
-          position: journal.head,
-          job: null,
-        }),
-        needs: "claim",
-      }
-    : {
-        name: `${name} hears that the log starts later`,
-        next: withServer(state, name, { phase: "picks a snapshot", fence }),
-        needs: "claim",
-      };
+  if (!isAfterStart(journal, log.length)) {
+    return {
+      name: `${name} hears that the log starts later`,
+      next: withServer(state, name, { phase: "picks a snapshot", history, fence }),
+      needs: "claim",
+    };
+  }
+
+  const opened = withServer(state, name, {
+    phase: "serving",
+    history,
+    fence,
+    log: journal.log,
+    job: null,
+  });
+
+  const isHole = log.length + 1 < journal.firstEntry && log.length < journal.log.length;
+
+  return {
+    name: `${name} opens the canvas`,
+    next: isHole ? slip(opened, "a reader finds a hole") : opened,
+    needs: "claim",
+  };
 };
 
 const begins = (rules: Rules, state: State, name: ServerName, server: Serving): OwnSteps => [
-  ...takesSnapshot(state, name, server),
+  ...takesSnapshot(rules, state, name, server),
   ...installs(rules, state, name),
   ...finds(state, name),
   ...looks(rules, state, name),
 ];
 
-const takesSnapshot = (state: State, name: ServerName, { position }: Serving): OwnSteps => {
+const takesSnapshot = (
+  rules: Rules,
+  state: State,
+  name: ServerName,
+  { log }: Serving,
+): OwnSteps => {
+  const position = log.length;
   const { snapshots } = state.journal;
   const newest = checkedOf(state.journal).at(-1)?.position ?? 0;
   const isWaiting = snapshots.some(({ tag }) => tag === "stored");
@@ -221,19 +262,21 @@ const takesSnapshot = (state: State, name: ServerName, { position }: Serving): O
 
   const take = (from: State, isWrong: boolean): OwnStep => {
     const snapshot: Snapshot = {
-      name: newNameIn(from),
+      name: rules.has("a name is never used twice") ? newNameIn(from) : position,
       position,
+      log,
       tag: "being written",
       parts: 0,
       isWrong,
       isDamaged: false,
     };
 
-    const next = withJournal(from, { snapshots: [...snapshots, snapshot] });
+    const others = snapshots.filter((each) => each.name !== snapshot.name);
+    const next = withJournal(from, { snapshots: [...others, snapshot] });
 
     return {
       name: `${name} begins a ${isWrong ? "wrong " : ""}snapshot at ${position}`,
-      next: withJob(next, name, { tag: "write", name: snapshot.name }),
+      next: withJob(next, name, { tag: "write", name: snapshot.name, log }),
       needs: "fence",
     };
   };
@@ -311,7 +354,7 @@ const looks = (rules: Rules, state: State, name: ServerName): OwnSteps => {
     return [];
   }
 
-  const looked = withStory(state, { damagedSinceLook: 0 });
+  const looked = withStory(state, { damage: noDamage });
   const step = `${name} looks at both snapshots`;
   const least = rules.has("a snapshot goes only when two newer ones are checked") ? 3 : 2;
   const [oldest] = checked;
@@ -343,7 +386,7 @@ const looks = (rules: Rules, state: State, name: ServerName): OwnSteps => {
 };
 
 const goesOn = (rules: Rules, state: State, name: ServerName, job: Job): OwnSteps => {
-  const steps = job.tag === "write" ? writes(state, name, job.name) : ends(rules, state, name, job);
+  const steps = job.tag === "write" ? writes(state, name, job) : ends(rules, state, name, job);
 
   return state.story.left.lostAnswer > 0
     ? steps.flatMap((step) => [
@@ -357,8 +400,8 @@ const goesOn = (rules: Rules, state: State, name: ServerName, job: Job): OwnStep
     : steps;
 };
 
-const writes = (state: State, name: ServerName, snapshotName: number): OwnSteps => {
-  const snapshot = state.journal.snapshots.find((each) => each.name === snapshotName);
+const writes = (state: State, name: ServerName, job: Extract<Job, { tag: "write" }>): OwnSteps => {
+  const snapshot = state.journal.snapshots.find((each) => each.name === job.name);
 
   if (snapshot?.tag !== "being written") {
     return [
@@ -376,14 +419,17 @@ const writes = (state: State, name: ServerName, snapshotName: number): OwnSteps 
     ? [
         {
           name: `${name} writes part ${parts + 1} of the snapshot at ${position}`,
-          next: changeSnapshot(state, snapshotName, { parts: parts + 1 }),
+          next: changeSnapshot(state, job.name, {
+            parts: parts + 1,
+            isDamaged: snapshot.isDamaged || snapshot.log !== job.log,
+          }),
           needs: "nothing",
         },
       ]
     : [
         {
           name: `${name} publishes the snapshot at ${position}`,
-          next: withJob(changeSnapshot(state, snapshotName, { tag: "stored" }), name, null),
+          next: withJob(changeSnapshot(state, job.name, { tag: "stored" }), name, null),
           needs: "fence",
         },
       ];
@@ -409,6 +455,18 @@ const ends = (
 
   const { start, firstEntry } = state.journal;
 
+  if (job.tag === "clear") {
+    return [
+      firstEntry < job.start
+        ? {
+            name: `${name} deletes entry ${firstEntry}`,
+            next: withJournal(state, { firstEntry: firstEntry + 1 }),
+            needs: "nothing",
+          }
+        : { name: `${name} has deleted every piece`, next: idle, needs: "nothing" },
+    ];
+  }
+
   if (
     firstEntry < job.start &&
     !rules.has("the start of the log moves before an entry is deleted")
@@ -425,7 +483,12 @@ const ends = (
   return [
     {
       name: `${name} moves the start of the log to ${job.start}`,
-      next: withJournal(idle, { start: Math.max(start, job.start) }),
+      next: withJournal(
+        rules.has("a piece is deleted only before the start in the database")
+          ? idle
+          : withJob(state, name, { tag: "clear", start: job.start }),
+        { start: Math.max(start, job.start) },
+      ),
       needs: "fence",
     },
   ];
