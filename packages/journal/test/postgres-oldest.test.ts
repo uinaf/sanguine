@@ -4,7 +4,7 @@ import "../../core/test/whole.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
 import { postgresIn } from "./postgres-store.ts";
-import { testJournal } from "./suite.ts";
+import { testJournal } from "../../testing/src/suite.ts";
 
 let cluster: Cluster;
 

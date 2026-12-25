@@ -56,6 +56,6 @@ In the first way, every standby in the list has to confirm, and no other standby
 
 ## Test an adapter
 
-Every adapter passes [the same suite](test/suite.ts). `pnpm run setup` downloads the newest and the oldest Postgres that we support, only for these tests. A test starts its own server with only Unix sockets, and stops it at the end.
+Every adapter passes [the same suite](../testing/README.md#test-a-journal), and yours can too. `pnpm run setup` downloads the newest and the oldest Postgres that we support, only for these tests. A test starts its own server with only Unix sockets, and stops it at the end.
 
 The lab runs on Postgres too: `SANGUINE_POSTGRES=postgres://USER:PASSWORD@HOST/DATABASE pnpm lab`. It keeps its canvases there and writes no `lab.db`.
