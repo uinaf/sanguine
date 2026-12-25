@@ -33,16 +33,11 @@ export default class implements Reporter {
                 file: each.moduleId,
                 name: test.fullName,
                 state,
-                meta: test.meta(),
-                errors: errors.map(({ name, message, expected, actual, code, stacks }) => ({
+                errors: errors.map(({ name, message, code, stacks }) => ({
                   name,
                   message,
-                  expected,
-                  actual,
                   code,
-                  thrownIn: stacks?.find(
-                    ({ file: place }) => !place.endsWith("/lab/guard/runner.ts"),
-                  )?.file,
+                  thrownIn: stacks?.[0]?.file,
                 })),
               },
             ];

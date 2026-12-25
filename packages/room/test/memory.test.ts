@@ -5,16 +5,7 @@ import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
 import { dragsMs, patience } from "../src/budget.ts";
-import {
-  becomes,
-  hears,
-  joined,
-  joinedUnproven,
-  newTab,
-  openWorld,
-  reacts,
-  type World,
-} from "./harness.ts";
+import { becomes, hears, joined, newTab, openWorld, reacts, type World } from "./harness.ts";
 import { keptEachTime } from "./kept.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
@@ -32,7 +23,7 @@ test.each<[string, Step]>([
   [
     "was welcomed",
     async (here, time) => {
-      const tab = await joinedUnproven(here, `P${time}`, { position: 1 });
+      const tab = await joined(here, `P${time}`, { position: 1 });
 
       tab.leaves();
     },
@@ -40,7 +31,7 @@ test.each<[string, Step]>([
   [
     "had old entries to catch up",
     async (here, time) => {
-      const tab = await joinedUnproven(here, `P${time}`);
+      const tab = await joined(here, `P${time}`);
 
       tab.leaves();
     },
@@ -85,7 +76,7 @@ test.each<[string, Step]>([
   [
     "dragged a card",
     async (here, time) => {
-      const tab = await joinedUnproven(here, `P${time}`, { position: 1 });
+      const tab = await joined(here, `P${time}`, { position: 1 });
 
       const fields = [{ name: "x", value: { kind: { case: "whole", value: 1 } } }] as const;
 
@@ -100,7 +91,7 @@ test.each<[string, Step]>([
   [
     "came back on a new connection",
     async (here) => {
-      await joinedUnproven(here, "P");
+      await joined(here, "P");
     },
   ],
   [
@@ -131,7 +122,7 @@ const bytesAndBuffer = 2;
 
 test("an open room keeps only the edit of a page that left while it was stored", async () => {
   const stays = await staysEachTime(openWorld(), async (here, time) => {
-    const tab = await joinedUnproven(here, "P", { position: time });
+    const tab = await joined(here, "P", { position: time });
 
     tab.edit(edit(`P${time + 1}/x`, "ann", [create(`card ${time}`)]));
     tab.leaves();
@@ -171,7 +162,7 @@ test.each<[string, Step]>([
 
       here.answer(async () => ({ tag: "fenced", fence: 2 }));
 
-      const tab = await joinedUnproven(here, "A", { canvas });
+      const tab = await joined(here, "A", { canvas });
 
       tab.edit(card);
       await becomes(tab.connection, "closed");

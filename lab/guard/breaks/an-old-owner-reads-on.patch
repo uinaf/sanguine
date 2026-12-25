@@ -2,8 +2,6 @@ Break: An owner reads and finds edits after a newer claim
 Promise: no-claim-no-sending
 Rule: J10
 Test: packages/journal/test/sqlite.test.ts > an owner with another fence reads and finds nothing, and the history counts first
-Expected: assertion 2, other fence 2, and other fence 2
-Got: 1: 1; 2: 2, and 1
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

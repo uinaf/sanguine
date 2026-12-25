@@ -2,8 +2,6 @@ Break: The id of a deleted object is free again
 Promise: deleted-stays-deleted
 Rule: SPEC 5
 Test: packages/core/test/refusals.test.ts > an edit with a create after a delete is refused and changes nothing
-Expected: assertion 1, A1 refused objectDeleted
-Got: A1 refused objectExists
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood

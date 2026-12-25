@@ -10,7 +10,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | ------------------- | ----------------------------------------------------------------------------------------------- |
 | `pnpm verify`       | Installs what is missing and runs every check. CI runs the same, split over three jobs          |
 | `pnpm run review N` | Checks the signatures, the timed run and the removed breaks of pull request N. CI runs it too   |
-| `pnpm guard`        | Plants every deliberate break, and its check has to catch it. About 15 minutes. CI runs it, too |
+| `pnpm guard`        | Plants every deliberate break, and its check has to catch it. About 90 seconds. CI runs it, too |
 | `pnpm lab`          | Builds Blood and starts the lab. It stops with the process that started it                      |
 | `pnpm panel`        | Starts the lab with [a panel](lab/panel/README.md) that breaks it and replays a saved session   |
 | `pnpm run teardown` | Stops the lab of this checkout, also after a crash. It keeps its files                          |
@@ -55,7 +55,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | Work: messages, syncs, rows, allocations         | [Counts](lab/bench/README.md) of seven workloads                                  | `pnpm exec vp run @sanguine.build/bench#verify`                                         |
 | Speed and memory                                 | Two builds that take turns                                                        | `node lab/bench/time/main.ts main`                                                      |
 
-`pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a break with the check that you add. A test refuses a break when no command here names the file of its check, or a folder or package around it. It does not see that a wider row hides a missing one, or that a package has no `verify`.
+`pnpm guard --list` shows every promise and the deliberate breaks for it. A test refuses a break when no command here names the file of its check, or a folder or package around it. It does not see that a wider row hides a missing one, or that a package has no `verify`.
 
 ### Which change needs a timed run
 
