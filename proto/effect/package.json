@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
+  "files": [
+    "gen",
+    "ts"
+  ],
   "type": "module",
   "exports": {
     "./v1": "./gen/v1.ts"

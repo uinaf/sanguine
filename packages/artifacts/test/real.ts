@@ -49,7 +49,7 @@ export async function openReal(
   const ended = new AbortController();
 
   const clock = {
-  now: () => 7,
+    now: () => 7,
     sleep: async (ms: number, stopped: AbortSignal): Promise<void> => {
       if (ms === patience.answerMs && !stopped.aborted) {
         await once(stopped, "abort");
