@@ -7,12 +7,13 @@ Got: 6 times
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -368,9 +368,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       if (outcome !== undefined) {
-         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
-       } else if (!traps.blocked.has(clientId)) {
+@@ -375,10 +375,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       } else if (traps.blocked.has(clientId) || number > connection.dropped) {
+         connection.dropped = Math.min(connection.dropped, number);
+       } else {
 -        const isAlone = traps.alone.has(nameOf(kind.value));
 -
+         connection.dropped = Infinity;
 -        waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
 +        waiting.push({ proposal, bytes, from: connection });
          void decideAll();
