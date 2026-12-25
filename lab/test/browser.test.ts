@@ -36,6 +36,28 @@ test("a move in one tab appears in the other", { timeout: limitMs }, ({ task }) 
   }),
 );
 
+test(
+  "a page says that the canvas is loading until it has loaded",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann", hearNothing);
+
+      await ann.sees({ card: "nowhere", status: "Loading the canvas" });
+      await lab.kill();
+      await ann.sees({ card: "nowhere", status: "Loading the canvas. No connection" });
+      await lab.start();
+      await ann.reloads();
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      expect(new Set(ann.statuses())).toEqual(
+        new Set([
+          ...["Loading", "Loading the canvas", "Loading the canvas. No connection"],
+          ...["Not saved yet. Do not close this tab", "Saving", "Nothing to save"],
+        ]),
+      );
+    }),
+);
+
 test("a tab says saved only when the file has the move", { timeout: limitMs }, ({ task }) =>
   withPeople(task.name, async ({ lab, opensTab }) => {
     const ann = await opensTab("ann");

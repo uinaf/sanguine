@@ -126,6 +126,7 @@ type Connection = {
   socket: Socket | undefined;
   state: "hello" | "live";
   newest: number;
+  loaded: PromiseWithResolvers<void>;
   over: AbortController;
 };
 
@@ -368,7 +369,12 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     const last = toSend.at(-1)?.edit.number ?? 0;
 
-    void waitFor(now, () =>
+    void waitForAnswers(now, last);
+  }
+
+  async function waitForAnswers(now: Connection, last: number): Promise<void> {
+    await now.loaded.promise;
+    await waitFor(now, () =>
       edits.some(({ edit, state }) => edit.number <= last && state === "sent"),
     );
   }
@@ -382,13 +388,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
   }
 
-  async function catchUp(now: Connection): Promise<void> {
-    const isBehind = () => connection === now && (next ?? shown).position < now.newest;
+  const isBehind = ({ newest }: Connection): boolean => (next ?? shown).position < newest;
 
-    while (isBehind()) {
+  async function catchUp(now: Connection): Promise<void> {
+    while (connection === now && isBehind(now)) {
       const { position } = next ?? shown;
 
-      await waitFor(now, () => isBehind() && (next ?? shown).position === position);
+      await waitFor(now, () => isBehind(now) && (next ?? shown).position === position);
     }
   }
 
@@ -594,6 +600,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       }
 
       await obey(now, message.value.kind);
+
+      if (now.state === "live" && !isBehind(now)) {
+        now.loaded.resolve();
+      }
     } catch (error) {
       startOver(error);
     }
@@ -671,6 +681,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       socket: undefined,
       state: "hello",
       newest: 0,
+      loaded: Promise.withResolvers(),
       over: new AbortController(),
     };
 

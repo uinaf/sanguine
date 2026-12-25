@@ -135,6 +135,28 @@ test("an edit without an answer is not forgotten when the one after it has one",
   expect(statesOf(tab)).toEqual(["saved", "saved", "gone"]);
 });
 
+test("the time for an answer begins when the canvas has loaded", async () => {
+  const tab = await liveTab();
+
+  tab.server.cut();
+  await tab.client.change([set("card", "x", 64)]);
+
+  const again = await reconnected(tab);
+  const third = bytesOf(entry("S3/s", "ann", [created("third")]));
+
+  again.tell(welcome(3));
+  await taken(tab);
+  expect(wordsOf(again)).toEqual(["hello", "edit 1"]);
+  tab.clock.pass(patience.answerMs - 1);
+  again.tell(entries(1, second));
+  await taken(tab);
+  tab.clock.pass(patience.answerMs - 1);
+  again.tell(entries(2, third));
+  await taken(tab);
+  await leavesAtTheLimit(tab, again);
+  expect(statesOf(tab)[0]).toBe("sent");
+});
+
 test("a server that goes silent is left, also while the tab loads again", async () => {
   const tab = await liveTab();
   const again = await loadingAgain(tab);
