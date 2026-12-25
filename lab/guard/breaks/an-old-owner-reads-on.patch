@@ -5,8 +5,8 @@ Test: packages/journal/test/sqlite.test.ts > an owner with another fence reads a
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -262,7 +262,7 @@
-         return { tag: "restored", history: canvas.history, earlier: canvas.earlier };
+@@ -324,7 +324,7 @@
+         };
        }
  
 -      return fence === undefined || canvas.fence === fence

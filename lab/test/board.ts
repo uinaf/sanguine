@@ -20,6 +20,8 @@ export type BoardTab = {
   page: Page;
   weeks: () => Promise<Weeks>;
   status: () => Promise<string>;
+  /** What stands below the button that asks the planner. */
+  note: () => Promise<string>;
   button: (id: "ask" | "undo") => Promise<"on" | "off">;
   clicks: (name: string) => Promise<void>;
   sets: (card: number, week: number) => Promise<void>;
@@ -164,6 +166,7 @@ async function openTab(context: BrowserContext, lab: Lab, notes: Array<string>):
           ),
       ),
     status: async () => (await page.locator("#status").textContent()) ?? "",
+    note: async () => (await page.locator("#ask-note").textContent()) ?? "",
     button: async (id) => ((await page.locator(`#${id}`).isEnabled()) ? "on" : "off"),
     clicks: (name) => page.getByRole("button", { name }).click(),
     sets: async (card, week) => {

@@ -4,10 +4,12 @@ import { join } from "node:path";
 
 import {
   array,
+  instance,
   literal,
   nullable,
   number,
   object,
+  optional,
   parse,
   picklist,
   string,
@@ -20,17 +22,23 @@ import type { Answer, Batch, Claim } from "../src/journal.ts";
 import type { Step } from "./steps.ts";
 import type { Writer } from "./suite.ts";
 
+const Place = object({ position: number(), digest: instance(Uint8Array) });
+
 const Answers = array(
   variant("tag", [
     object({ tag: literal("stored"), head: number() }),
     object({ tag: literal("fenced"), fence: number() }),
     object({ tag: literal("conflict"), head: number() }),
+    object({ tag: literal("known"), edits: array(optional(Place)) }),
     object({ tag: literal("failed"), reason: picklist(["unavailable", "too_large"]) }),
     object({ tag: literal("unknown") }),
   ]),
 );
 
-const Claimed = object({ history: string(), fence: number(), head: number() });
+const Claimed = object({
+  ...{ history: string(), fence: number(), head: number() },
+  earlier: array(object({ history: string(), backTo: number() })),
+});
 
 type Heard = ReadonlyArray<Answer> | Claim | "ready" | { endedBy: string };
 

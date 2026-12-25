@@ -20,12 +20,11 @@ export const promises: Array<Promised> = [
   {
     id: "no-edit-twice",
     promise: "No edit happens twice",
-    alsoIn: ["lab/page/device.ts"],
   },
   {
     id: "every-edit-ends",
     promise: "Every edit ends as saved or refused, or as unknown after a restore, and that is true",
-    alsoIn: ["lab/budget.ts", "lab/page/device.ts", "lab/page/page.ts", "lab/page/pause.ts"],
+    alsoIn: ["lab/budget.ts", "lab/page/page.ts", "lab/page/pause.ts"],
   },
   {
     id: "a-change-names-who-made-it",
@@ -35,8 +34,9 @@ export const promises: Array<Promised> = [
   },
   {
     id: "an-agent-waits-to-be-asked",
-    promise: "An agent begins only when a person of this site asks it, also after a kill",
-    alsoIn: ["lab/agent.ts", "lab/server.ts"],
+    promise:
+      "An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing",
+    alsoIn: ["lab/agent.ts", "lab/page/board.ts", "lab/server.ts"],
   },
   {
     id: "wrong-edits-change-nothing",
@@ -93,6 +93,10 @@ export const promises: Array<Promised> = [
   {
     id: "a-node-reads-as-written",
     promise: "An app reads the same values and pixels of a node that it wrote",
+  },
+  {
+    id: "only-our-own-page-comes-in",
+    promise: "The local server has no login, so it answers only this computer and its own page",
   },
   {
     id: "an-empty-list-is-true",

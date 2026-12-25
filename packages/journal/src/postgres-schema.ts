@@ -1,8 +1,12 @@
+import { lateWrites } from "./budget.ts";
+
 const requirePrimary = `
   IF pg_is_in_recovery() THEN
     RAISE EXCEPTION 'this database is a copy, and the journal needs the primary';
   END IF;
 `;
+
+const version = 1;
 
 /**
  * One transaction, so a database that is refused stays as it was. Several openings at once take
@@ -13,13 +17,35 @@ DO $$ BEGIN ${requirePrimary} END $$;
 
 SELECT pg_advisory_xact_lock(hashtextextended('sanguine.journal', 0));
 
-CREATE SCHEMA IF NOT EXISTS sanguine;
+DO $$
+DECLARE
+  present integer;
+BEGIN
+  IF to_regclass('sanguine.journal') IS NOT NULL THEN
+    SELECT j.version INTO present FROM sanguine.journal j;
+  ELSIF NOT EXISTS (
+    SELECT FROM pg_class c WHERE c.relnamespace = to_regnamespace('sanguine')
+      AND c.relname IN ('canvas', 'log', 'entry', 'edit')
+  ) THEN
+    CREATE SCHEMA IF NOT EXISTS sanguine;
+    CREATE TABLE sanguine.journal (version integer NOT NULL);
+    INSERT INTO sanguine.journal (version) VALUES (${version});
+    present := ${version};
+  END IF;
+
+  IF present IS DISTINCT FROM ${version} THEN
+    RAISE EXCEPTION 'the tables of the journal in this database have the version %, and this server needs ${version}. Nothing was changed',
+      coalesce(present::text, 'none');
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS sanguine.canvas (
   id text COLLATE "C" PRIMARY KEY,
   history text NOT NULL,
   fence bigint NOT NULL,
-  earlier text[] NOT NULL DEFAULT '{}'
+  earlier text[] NOT NULL DEFAULT '{}',
+  back_to bigint[] NOT NULL DEFAULT '{}',
+  CHECK (cardinality(earlier) = cardinality(back_to))
 );
 
 CREATE TABLE IF NOT EXISTS sanguine.log (
@@ -67,6 +93,14 @@ BEGIN
     RAISE EXCEPTION 'the journal needs the isolation level read committed, and it is %',
       current_setting('transaction_isolation');
   END IF;
+
+  IF current_setting('synchronous_commit') <> 'local' AND (
+    SELECT count(*) FROM pg_stat_get_activity(NULL) a
+    WHERE a.wait_event = 'SyncRep'
+      AND a.query_start < clock_timestamp() - interval '${lateWrites.afterMs} ms'
+  ) >= ${lateWrites.most} THEN
+    RAISE EXCEPTION 'at least ${lateWrites.most} writes wait for a standby that does not confirm them, so no other write begins';
+  END IF;
 END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.start_of(in_canvas text, in_log text, in_head bigint)
@@ -84,16 +118,28 @@ RETURNS bigint LANGUAGE sql STABLE AS $$
   )
 $$;
 
+CREATE OR REPLACE FUNCTION sanguine.places_of(
+  in_canvas text, in_log text, in_made_at bigint[], in_random bytea[],
+  OUT positions bigint[], OUT digests bytea[]
+) LANGUAGE sql STABLE AS $$
+  SELECT coalesce(array_agg(e.position ORDER BY asked.place), '{}'),
+         coalesce(array_agg(e.digest ORDER BY asked.place), '{}')
+  FROM unnest(in_made_at, in_random) WITH ORDINALITY AS asked (made_at, random, place)
+  LEFT JOIN sanguine.edit e ON e.canvas = in_canvas AND e.log = in_log
+    AND e.made_at = asked.made_at AND e.random = asked.random
+$$;
+
 CREATE OR REPLACE FUNCTION sanguine.claim(
   in_canvas text, in_history text,
-  OUT history text, OUT fence bigint, OUT head bigint
+  OUT history text, OUT fence bigint, OUT head bigint, OUT earlier text[], OUT back_to bigint[]
 ) LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM sanguine.require_safe();
 
   INSERT INTO sanguine.canvas AS c (id, history, fence) VALUES (in_canvas, in_history, 1)
   ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1
-  RETURNING c.history, c.fence INTO claim.history, claim.fence;
+  RETURNING c.history, c.fence, c.earlier, c.back_to
+  INTO claim.history, claim.fence, claim.earlier, claim.back_to;
 
   claim.head := sanguine.head_of(in_canvas, '');
 END $$;
@@ -101,7 +147,7 @@ END $$;
 CREATE OR REPLACE FUNCTION sanguine.commit(
   in_canvas text, in_log text, in_history text, in_fence bigint, in_head bigint, in_batch text,
   in_entries bytea[], in_made_at bigint[], in_random bytea[], in_position bigint[], in_digest bytea[],
-  OUT tag text, OUT value bigint
+  OUT tag text, OUT value bigint, OUT positions bigint[], OUT digests bytea[]
 ) LANGUAGE plpgsql AS $$
 DECLARE
   owner sanguine.canvas;
@@ -127,6 +173,17 @@ BEGIN
 
   IF value <> in_head THEN
     tag := 'conflict';
+    RETURN;
+  END IF;
+
+  SELECT * INTO positions, digests
+  FROM sanguine.places_of(in_canvas, in_log, in_made_at, in_random);
+
+  IF cardinality(array_remove(positions, NULL)) > 0 OR cardinality(in_random) > (
+    SELECT count(DISTINCT (given.made_at, given.random))
+    FROM unnest(in_made_at, in_random) AS given (made_at, random)
+  ) THEN
+    tag := 'known';
     RETURN;
   END IF;
 
@@ -194,7 +251,7 @@ END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.find(
   in_canvas text, in_log text, in_made_at bigint[], in_random bytea[],
-  OUT history text, OUT fence bigint, OUT earlier text[], OUT start bigint,
+  OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
   OUT positions bigint[], OUT digests bytea[]
 ) LANGUAGE plpgsql STABLE AS $$
 BEGIN
@@ -203,14 +260,11 @@ BEGIN
   SELECT c.history, c.fence, c.earlier INTO find.history, find.fence, find.earlier
   FROM sanguine.canvas c WHERE c.id = in_canvas;
 
-  find.start := sanguine.start_of(in_canvas, in_log, sanguine.head_of(in_canvas, in_log));
+  find.head := sanguine.head_of(in_canvas, in_log);
+  find.start := sanguine.start_of(in_canvas, in_log, find.head);
 
-  SELECT coalesce(array_agg(e.position ORDER BY asked.place), '{}'),
-         coalesce(array_agg(e.digest ORDER BY asked.place), '{}')
-  INTO find.positions, find.digests
-  FROM unnest(in_made_at, in_random) WITH ORDINALITY AS asked (made_at, random, place)
-  LEFT JOIN sanguine.edit e ON e.canvas = in_canvas AND e.log = in_log
-    AND e.made_at = asked.made_at AND e.random = asked.random;
+  SELECT * INTO find.positions, find.digests
+  FROM sanguine.places_of(in_canvas, in_log, in_made_at, in_random);
 END $$;
 
 SELECT sanguine.require_safe();
