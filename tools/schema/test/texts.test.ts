@@ -17,8 +17,10 @@ const editOf = (texts: ReadonlyArray<string>): EditContent => ({
       case: "setField",
       value: { objectId: "o", field: { name: "n", value: { kind: { case: "text", value } } } },
     },
+    seenUpTo: 0,
   })),
   run: 0,
+  seenIn: "",
 });
 
 const inOther = (texts: ReadonlyArray<string>): Buffer => {
@@ -131,7 +133,9 @@ const written = (sets: ReadonlyArray<SetText>) =>
         case: "setField",
         value: { objectId, field: { name, value: { kind: { case: "text", value: text } } } },
       },
+      seenUpTo: 0,
     })),
+    seenIn: "",
   });
 
 const filler = (length: number): SetText => ({

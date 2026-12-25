@@ -12,7 +12,7 @@ import { isWide, range } from "./seeds.ts";
 
 type Wrong = WrongAnswer | WrongChange | WrongFrame | WrongRun;
 
-type Broken = Exclude<keyof typeof invariants, "floors">;
+type Broken = Exclude<keyof typeof invariants, "floors" | "seen" | "missed">;
 
 const breaks: Readonly<Record<Broken, Wrong>> = {
   equalCopies: "forget_keeps_decided",

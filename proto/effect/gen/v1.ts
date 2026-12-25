@@ -114,6 +114,8 @@ export type ChangeKindJson =
 
 export interface ChangeJson {
   readonly kind: ChangeKindJson;
+  /** Only for an agent, and not for a create: the head of the confirmed state in which the agent saw the object (E15). 0 when it has seen nothing. */
+  readonly seenUpTo: number;
   readonly unknown?: string;
 }
 
@@ -128,7 +130,7 @@ export interface StartRunJson {
 
 export interface EndRunJson {
   readonly run: number;
-  /** 1 finished, 2 stopped. */
+  /** 1 finished, 2 stopped, 3 failed. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -162,6 +164,8 @@ export interface EditJson {
   readonly run: number;
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
+  /** The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. */
+  readonly seenIn: string;
   readonly unknown?: string;
 }
 
@@ -172,6 +176,8 @@ export interface EditContentJson {
   readonly run: number;
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
+  /** As in Edit. It is not the history in which the edit was made. */
+  readonly seenIn: string;
   readonly unknown?: string;
 }
 
@@ -248,7 +254,7 @@ export interface RunEndedJson {
   readonly digest: string;
   readonly run: number;
   readonly oldestOpenEdit: number;
-  /** 1 finished, 2 stopped. */
+  /** 1 finished, 2 stopped, 3 failed. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -312,7 +318,7 @@ export interface ForgottenJson {
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -532,6 +538,7 @@ export const Change: Schema.Codec<v1.Change, ChangeJson> = message("Change", {
     option("delete", Delete),
     noOption,
   ]),
+  seenUpTo: whole(0, 9007199254740991),
 });
 
 /** It begins a piece of work of an agent. The position of its entry is the number of the run. */
@@ -578,6 +585,7 @@ export const Edit: Schema.Codec<v1.Edit, EditJson> = message("Edit", {
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
+  seenIn: text(0, 64),
 }).check(fits(v1.encodeEdit));
 
 /** What the client hashes for the digest of an edit. It is never sent. */
@@ -588,6 +596,7 @@ export const EditContent: Schema.Codec<v1.EditContent, EditContentJson> = messag
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
+  seenIn: text(0, 64),
 }).check(fits(v1.encodeEditContent));
 
 export type FieldSet = v1.FieldSet;

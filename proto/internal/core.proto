@@ -13,6 +13,9 @@ message Proposal {
   sanguine.v1.Sender sender = 1 [(sanguine.limits.field) = {required: true}];
   uint64 oldest_open_edit = 2 [(sanguine.limits.field) = {min: 1}];
   sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
+  // The highest seen_up_to of the edit that counts, because of a restore. A higher one counts as 0.
+  // 0 means that none counts, so a host that forgets it refuses an agent and never lets it through.
+  uint64 seen_counts_to = 4;
 }
 
 message Decide {
@@ -82,10 +85,10 @@ message ReadChanges {
 // load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
 // this.
 //
-// Reading an input takes at most three times its bytes and 1.75 KiB for each item, so any input
-// takes less than 269 MiB. That does not count what the core reads from the entries of a load.
+// Reading an input takes at most three times its bytes and 1.9 KiB for each item, so any input
+// takes less than 284 MiB. That does not count what the core reads from the entries of a load.
 //
-// A whole load takes less than 135 MiB, but only if the core frees each entry before it reads the
+// A whole load takes less than 137 MiB, but only if the core frees each entry before it reads the
 // next one. All entries at once can need more than 4 GiB.
 message CoreInput {
   option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10, max_items: 100000};

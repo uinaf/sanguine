@@ -11,6 +11,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"sender","wire":2,"message":"Sender"}],
       [2, {"name":"oldestOpenEdit","wire":0}],
       [3, {"name":"edit","wire":2,"message":"Edit"}],
+      [4, {"name":"seenCountsTo","wire":0}],
     ]),
   }],
   ["Decide", {

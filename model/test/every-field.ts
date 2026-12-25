@@ -14,16 +14,20 @@ const invisible: ReadonlyArray<readonly [RegExp, string]> = [
     "a core writes format 4, and this does not change it",
   ],
   [
-    /^(?:CoreInput\.dropped|Core\w+\..*\.(?:end_run|run_ended|kept_parts))\.reason, at most 3$/u,
+    /^(?:CoreInput\.dropped|Core\w+\..*\.kept_parts)\.reason, at most 3$/u,
     "a core refuses 3 and every later reason",
   ],
   [
-    /^CoreOutput\b.*\.(?:run_ended|kept_parts)\.reason, without its lowest bit$/u,
+    /^CoreOutput\b.*\.kept_parts\.reason, without its lowest bit$/u,
     "a core writes only 1 and 2, and this does not change them",
   ],
   [
     /^CoreInput\.load\.entries\.run_started\.(?:name|planned_objects), /u,
     "a core does nothing with the name and the plan of a run that it loads",
+  ],
+  [
+    /^CoreInput\.(?:decide|preview)\.proposals\.edit\.seen_in, /u,
+    "only the host looks at the history in which an agent read",
   ],
   [
     /^CoreInput\.preview\.proposals\.edit\.request[.:]/u,

@@ -22,7 +22,8 @@ const editOf = (
 ): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit,
-  edit: { clientId, number, digest: new Uint8Array(32).fill(1), changes, run: 0 },
+  seenCountsTo: 0,
+  edit: { clientId, number, digest: new Uint8Array(32).fill(1), changes, run: 0, seenIn: "" },
 });
 
 const decide = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });
@@ -49,7 +50,7 @@ const fullObject = (objectId: string): Change => {
     return { name, value: valueOf({ case: "text", value }) };
   });
 
-  return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+  return { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 };
 };
 
 const clientsBehindObjects: ReadonlyArray<Op> = [
@@ -85,8 +86,8 @@ const deletedIds = (edits: number): ReadonlyArray<Op> => {
         const objectId = longId(`${number * 1000 + at}`);
 
         return [
-          { kind: { case: "create", value: { objectId, type: "t", fields: [] } } },
-          { kind: { case: "delete", value: { objectId } } },
+          { kind: { case: "create", value: { objectId, type: "t", fields: [] } }, seenUpTo: 0 },
+          { kind: { case: "delete", value: { objectId } }, seenUpTo: 0 },
         ];
       }),
     ),
