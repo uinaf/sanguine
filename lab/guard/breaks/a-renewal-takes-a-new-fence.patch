@@ -3,7 +3,7 @@ Promise: every-edit-ends
 Rule: J8
 Test: packages/journal/test/sqlite.test.ts > a question about a claim stores nothing
 Expected: assertion 1, "head": 2, "tag": "stored",
-Got: "fence": 2, "tag": "fenced",
+Got: "fence": 3, "tag": "fenced",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
