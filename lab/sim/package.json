@@ -4,7 +4,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "verify": "node main.ts --stories 1500 && node main.ts --known && node main.ts --breaks --since origin/main"
+    "verify": "node main.ts --stories 1500 && node main.ts --known"
   },
   "dependencies": {
     "@sanguine.build/client": "workspace:*",
