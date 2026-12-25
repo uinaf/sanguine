@@ -5,6 +5,8 @@ Test: lab/test/browser.test.ts > a card that could not be created can be tried a
 Expected: assertion 2, "question": "The server refused the card", "status": "Needs your answer",
 Got: "question": "", "status": "Nothing to save",
 
+diff --git a/lab/page/page.ts b/lab/page/page.ts
+index ff92755..90128b7 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
 @@ -105,7 +105,7 @@ function say(item: Item, what: string): string {
@@ -14,5 +16,5 @@ Got: "question": "", "status": "Nothing to save",
 -  list.find((item) => isQuestion(item) && !(isCreation(item) && place));
 +  list.find((item) => isQuestion(item) && !(isCreation(item) || place === null));
  
- function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): string {
-   const { isStuck, list, hasMore } = picture;
+ const loading = "Loading the canvas";
+ 

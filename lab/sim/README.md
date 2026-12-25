@@ -28,6 +28,8 @@ Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
 ## The parts of the judge
 
+A story has one canvas or two, and all its pages share the servers. Each canvas has a judge of its own, and both use the same names for their cards, so that a mix shows. A server reports a problem as an error alone, which can name its canvas only in its text. So the judge of the first canvas takes them all. Any report that no fault explains is a failure of the story.
+
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
 | File                         | Compares                                                                                  |
@@ -69,6 +71,8 @@ These are limits of the method. Another check must cover them.
 - A disk that loses what it confirmed, and SQLite under a real power cut. The stories trust the answer of the disk.
 - A person or a server that lies. Everybody here runs our code. The tests of the room send wrong messages.
 - Two versions of the code that talk to each other.
+- More than two canvases, and a page that goes from one canvas to another.
+- On which canvas a core stopped, because a core does not know that. The judges of both hear it. It excuses a wrong "trapped" on the other canvas only for an edit with the same content, and only an edit that changes nothing has that.
 - Two open tabs of one person that share a device. Here each person has one page at a time, and it takes over what the closed tabs left. The browser tests open several.
 - A connection that loses its first message, or lets another one pass it. A WebSocket keeps the order, and the page cannot show its own edits before the welcome. The first message may arrive twice or late.
 - Two edits of one client with the same number and content, after a device went back. When a server forgot one of them, the page may call the other one "unknown" too, and the judge accepts it.
@@ -86,7 +90,7 @@ These promises have another check:
 
 `--known` plays the stories that still fail. Each names the issue that it waits for in [`src/fixed.ts`](src/fixed.ts). It complains when one fails in another way, and also when one passes. Then move it to the fixed stories, and let the generated ones do the same thing: `isBuilt` in [`src/generate.ts`](src/generate.ts) holds back what is known to fail.
 
-It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 15 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
+It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 12 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
 
 So a new mistake can hide there when it needs two servers, looks like a known kind and breaks only a few stories: a page that is never live, an edit that never ends or is refused wrongly, or a canvas that differs. With one server nothing is excused. #38 closes only when `knownKinds` is empty.
 

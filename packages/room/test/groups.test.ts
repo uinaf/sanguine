@@ -50,7 +50,7 @@ const about = (entries: Array<Uint8Array>) =>
   [...inPieces(5, entries)].map((piece) => [piece.after, piece.entries.length]);
 
 test("entries are cut into messages without a gap", () => {
-  const large = Array.from({ length: 9 }, () => new Uint8Array(1024 * 1024));
+  const large = Array.from({ length: 9 }, () => new Uint8Array(16 * 1024));
   const many = Array.from({ length: 10_001 }, () => new Uint8Array(1));
 
   expect(about(large)).toEqual([

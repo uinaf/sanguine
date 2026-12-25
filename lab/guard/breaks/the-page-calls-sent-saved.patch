@@ -7,7 +7,7 @@ Got: "edit": "not in the file", "file": "80 80", "server": "said nothing",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -126,7 +126,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+@@ -130,7 +130,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
    }
  
    if (has("sent")) {
