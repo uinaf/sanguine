@@ -349,7 +349,7 @@ test("a process that waits only after the close still sees why", async () => {
 });
 
 const keptEdit = (clientId: string, state: "open" | "sent"): Kept => ({
-  ...{ clientId, historyId: "history", nextNumber: 2, unseen: [] },
+  ...{ person: "ann", clientId, historyId: "history", nextNumber: 2, unseen: [] },
   edits: [
     {
       edit: {

@@ -43,6 +43,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no input",
     "each page of a story is new, and the browser says that it was loaded again",
   ],
+  "a-tab-sends-the-work-of-somebody-else": [
+    "not seen",
+    "no input",
+    "each person of a story has a computer of their own",
+  ],
   "a-page-that-cannot-open-keeps-its-lock": [
     "not seen",
     "no input",

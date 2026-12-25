@@ -5,6 +5,7 @@ import {
   type Item,
   openClient,
   type Picture,
+  personOf,
   type Tab,
 } from "./client.ts";
 import { lookMs } from "./budget.ts";
@@ -14,10 +15,10 @@ import { withOwnSignals } from "./clock.ts";
 export type ClosedTab = { name: string; device: Device };
 
 export interface ClosedTabs {
-  /** Whether a closed tab left something. */
-  readonly areWaiting: () => Promise<boolean>;
-  /** Takes the lock of the next closed tab, and gives it only to this page. */
-  readonly take: () => Promise<ClosedTab | undefined>;
+  /** Whether a closed tab of this person left something. */
+  readonly areWaiting: (person: string) => Promise<boolean>;
+  /** Takes the lock of the next closed tab of this person, and gives it only to this page. */
+  readonly take: (person: string) => Promise<ClosedTab | undefined>;
   /**
    * Gives back the record of this page and all that it took, once nothing writes any more. Call it as
    * soon as the page closes, so that whoever opens the canvas next knows to wait.
@@ -50,19 +51,41 @@ const itemOfHelper = (item: Item): Item =>
     : { key: item.key, work: item.work, state: "waiting", step: "sent" };
 
 /**
- * The client of one page, with everything that closed tabs left. An edit that was never sent waits
- * for the person, because it could undo newer work.
+ * The client of one page, with everything that closed tabs of the same person left. An edit that was
+ * never sent waits for the person, because it could undo newer work. What somebody else left stays on
+ * the device, so nothing is taken over before the server has said who this is.
  */
 export async function openPage(
   tab: Tab & { closedTabs: ClosedTabs },
   onChange: (difference: Difference) => void,
 ): Promise<Page> {
-  const { closedTabs, report } = tab;
+  const { closedTabs, device, report } = tab;
+  const { startAnew } = device;
+  let changed = Promise.withResolvers<void>();
 
-  const own = await openClient(tab, onChange).catch(async (error: unknown) => {
-    await closedTabs.free(Promise.resolve());
-    throw error;
-  });
+  const ownDevice: Device = {
+    ...device,
+    ...(startAnew === undefined
+      ? null
+      : {
+          startAnew: async () => {
+            await startAnew();
+            forgetAll();
+          },
+        }),
+  };
+
+  const hear = (difference: Difference) => {
+    changed.resolve();
+    onChange(difference);
+  };
+
+  const own = await openClient({ ...tab, device: ownDevice }, hear).catch(
+    async (error: unknown) => {
+      await closedTabs.free(Promise.resolve());
+      throw error;
+    },
+  );
 
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
   const untouched: Array<ClosedTab> = [];
@@ -70,6 +93,20 @@ export async function openPage(
   let saved: ReadonlyArray<Item> = [];
   let hasMore = false;
   let ending = Promise.resolve();
+
+  function forgetAll(): void {
+    const closing = helpers.map(({ client }) => client.close());
+
+    ending = Promise.allSettled([ending, ...closing]).then(() => {});
+    [helpers, saved, hasMore] = [[], [], false];
+    untouched.length = 0;
+  }
+
+  function personNow(): string | undefined {
+    const { you } = own.picture();
+
+    return you && personOf(you);
+  }
 
   async function finish(helper: Helper): Promise<void> {
     const { client, closed } = helper;
@@ -86,7 +123,7 @@ export async function openPage(
 
       const { unseen } = (await closed.device.load()) ?? kept;
 
-      await own.adopt(unseen, { name: closed.name, kept: undefined });
+      await own.adopt(unseen, { name: closed.name, kept: undefined }, kept.person);
       saved = [...saved, ...client.picture().list.filter(({ state }) => state === "saved")];
       helpers = helpers.filter((other) => other !== helper);
       own.announce();
@@ -112,17 +149,23 @@ export async function openPage(
     return all;
   }
 
-  async function goOn(closed: ClosedTab): Promise<void> {
+  async function goOn(closed: ClosedTab, person: string): Promise<void> {
     const client = await openClient({ ...tab, device: closed.device }, () => {
       own.announce();
       finishAll().catch(report);
     });
 
+    if (personNow() !== person) {
+      await client.close();
+
+      return;
+    }
+
     helpers = [...helpers, { closed, client, isEnding: false }];
     await finishAll();
   }
 
-  async function takeOver(closed: ClosedTab): Promise<void> {
+  async function takeOver(closed: ClosedTab, person: string): Promise<void> {
     const kept = await closed.device.load();
 
     if (kept === undefined) {
@@ -136,19 +179,18 @@ export async function openPage(
       .filter(({ state }) => state === "open")
       .map(({ edit }) => ({ edit, how: { state: "left" }, historyId: kept.historyId }) as const);
 
-    await own.adopt([...unseen, ...left], {
-      name: closed.name,
-      kept: sent.length === 0 ? undefined : { ...rest, edits: sent, unseen: [] },
-    });
+    const remaining = sent.length === 0 ? undefined : { ...rest, edits: sent, unseen: [] };
+
+    await own.adopt([...unseen, ...left], { name: closed.name, kept: remaining }, person);
 
     if (sent.length > 0) {
-      await goOn(closed);
+      await goOn(closed, person);
     }
   }
 
-  async function takeAll(): Promise<void> {
+  async function takeAll(person: string): Promise<void> {
     for (;;) {
-      const closed = await closedTabs.take();
+      const closed = await closedTabs.take(person);
 
       if (closed === undefined) {
         break;
@@ -158,20 +200,24 @@ export async function openPage(
     }
 
     for (const closed of [...untouched]) {
-      await takeOver(closed);
+      await takeOver(closed, person);
       untouched.shift();
     }
   }
 
   async function look(isSecond: boolean): Promise<void> {
-    const before = hasMore;
+    const [before, person] = [hasMore, personNow()];
+
+    if (person === undefined) {
+      return;
+    }
 
     try {
-      hasMore = untouched.length > 0 || (await closedTabs.areWaiting());
+      hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
 
       if (hasMore && isSecond) {
-        await takeAll();
-        hasMore = await closedTabs.areWaiting();
+        await takeAll(person);
+        hasMore = await closedTabs.areWaiting(person);
       }
 
       await finishAll();
@@ -184,7 +230,20 @@ export async function openPage(
     }
   }
 
+  async function untilWelcome(): Promise<void> {
+    while (personNow() === undefined && !stopped.signal.aborted) {
+      changed = Promise.withResolvers();
+      await changed.promise;
+    }
+  }
+
   async function keepLooking(): Promise<void> {
+    await untilWelcome();
+
+    if (!stopped.signal.aborted) {
+      await look(true);
+    }
+
     while (!stopped.signal.aborted) {
       await clock.sleep(lookMs, stopped.signal);
 
@@ -194,12 +253,11 @@ export async function openPage(
     }
   }
 
-  await look(true);
-
   const looking = keepLooking();
 
   async function closeAll(): Promise<void> {
     stopped.abort();
+    changed.resolve();
     await looking;
     await ending;
     await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ close }) => close()));

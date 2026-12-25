@@ -39,6 +39,8 @@ export type UnseenEdit = { edit: Edit; how: Problem; historyId: string };
 
 /** What the device keeps, so that no edit is lost when the page closes. */
 export type Kept = {
+  /** Whose work this is. Empty in a record from before we kept it. */
+  person: string;
   clientId: string;
   historyId: string;
   nextNumber: number;
@@ -54,6 +56,8 @@ export interface Device {
    * in the same write, or goes away when it has no `kept`.
    */
   readonly keep: (kept: Kept, closed?: ClosedRecord) => Promise<void>;
+  /** Leaves the record as it is for its person, and goes on with a new one. */
+  readonly startAnew?: () => Promise<void>;
 }
 
 export type ClosedRecord = { name: string; kept: Kept | undefined };
@@ -135,8 +139,12 @@ export interface Client {
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
   readonly announce: () => void;
-  /** Takes over what a closed tab left, in one write with the record of that tab. */
-  readonly adopt: (unseen: ReadonlyArray<UnseenEdit>, closed: ClosedRecord) => Promise<void>;
+  /** Takes over what a closed tab of this person left, in one write with the record of that tab. */
+  readonly adopt: (
+    unseen: ReadonlyArray<UnseenEdit>,
+    closed: ClosedRecord,
+    person: string,
+  ) => Promise<void>;
   /**
    * Takes nothing more, and resolves once the device has all that `add` took before. It reports what
    * the device did not keep, because that is lost now.
@@ -162,6 +170,9 @@ type Connection = {
 type Copy = { core: Core; position: number };
 
 type NextCopy = { core: Core | undefined; position: number; goal: number };
+
+/** The person who is responsible for what this author does. */
+export const personOf = ({ id, agent }: Author): string => agent?.personId ?? id;
 
 export const keyOf = ({ clientId, number }: Edit): string => `${clientId}/${number}`;
 
@@ -202,6 +213,7 @@ export async function openClient(
   let shown: Copy = { core: await openCore(), position: 0 };
   let next: NextCopy | undefined;
   let you: Author | undefined;
+  let person = kept?.person;
   let clientId = kept?.clientId ?? "";
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
@@ -264,7 +276,10 @@ export async function openClient(
   }
 
   async function keep(closed?: ClosedRecord): Promise<void> {
-    await device.keep({ clientId, historyId, nextNumber, edits, unseen }, closed);
+    await device.keep(
+      { person: person ?? "", clientId, historyId, nextNumber, edits, unseen },
+      closed,
+    );
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
   }
@@ -506,7 +521,35 @@ export async function openClient(
     }
   }
 
+  async function leaveTo(now: Connection, newcomer: Author): Promise<void> {
+    if (device.startAnew === undefined) {
+      now.socket?.close();
+      hangUp(now);
+
+      return;
+    }
+
+    await device.startAnew();
+    [person, clientId, nextNumber] = [undefined, "", 1];
+    [edits, unseen, saved, landed, notKept] = [[], [], [], [], []];
+    onDevice = { clientId, historyId, nextNumber, edits, unseen };
+    recorded = { edits, unseen, saved };
+    you = newcomer;
+    show();
+    you = undefined;
+    now.socket?.close();
+    dialAgain(now);
+  }
+
   async function welcome(now: Connection, value: Welcome): Promise<void> {
+    if (person !== undefined && person !== personOf(value.you)) {
+      await leaveTo(now, value.you);
+
+      return;
+    }
+
+    person = personOf(value.you);
+
     const isOtherClient = clientId !== "" && clientId !== value.clientId;
     const isOtherHistory = historyId !== "" && historyId !== value.historyId;
 
@@ -725,18 +768,25 @@ export async function openClient(
 
   function startOver(cause: unknown): void {
     report(new Broken("the tab starts again from the first entry", { cause }));
-    readAgain();
+    readAgain(hangUp);
   }
 
-  function readAgain(): void {
+  function readAgain(goOn: (last: Connection) => void): void {
     const last = connection;
 
     next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };
 
     if (last !== undefined) {
       last.socket?.close();
-      hangUp(last);
+      goOn(last);
     }
+  }
+
+  function dialAgain(last: Connection): void {
+    connection = undefined;
+    last.over.abort();
+    announce();
+    void inTurn(dial);
   }
 
   function hangUp(now: Connection): void {
@@ -962,10 +1012,14 @@ export async function openClient(
           await putAside(unseen.filter(isOther));
         }
       }),
-    adopt: (more, closed) =>
-      inOpenTurn(() => {
+    adopt: (more, closed, theirs) =>
+      inOpenTurn(async () => {
+        if (theirs !== person) {
+          throw new Broken("somebody else uses this tab now");
+        }
+
         if (more.length > 0 && (next ?? shown).position > 0) {
-          readAgain();
+          readAgain(dialAgain);
         }
 
         return putAside([...unseen, ...more], closed);

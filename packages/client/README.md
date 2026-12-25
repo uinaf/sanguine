@@ -27,6 +27,7 @@ const page = await openPage(tab, () => draw());
 ```
 
 - **`id` keeps the unsent work of two canvases apart.** Give each canvas its own.
+- **Unsent work belongs to the person who made it.** When somebody else signs in on the same computer, it stays on the device, and nobody sees it until its person is back. So what closed tabs left comes onto the list only after the server has said who `you` are.
 - **`core.wasm` is found without a setting** in Vite 8 and on a page without a bundler. The dev server of Vite 7 does not find it. Then give its address: `import coreUrl from "@sanguine.build/core/core.wasm?url"`. The server must send it as `application/wasm`.
 - **Close the page when a person leaves the canvas.** `page.close()` waits until the device has every change, and then gives the record back. If the same page opens the canvas again, it waits for that and goes on with the same unsent work. A part that opens a canvas that is still open gets an error.
 - **An error with the name `DeviceUnavailable`** says that this browser keeps nothing for the page, for example in a private window.

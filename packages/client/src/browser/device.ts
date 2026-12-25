@@ -21,6 +21,7 @@ import { answerMs, reloadMs } from "./budget.ts";
 import { type Leave, newDoor } from "./door.ts";
 
 const Stored = object({
+  person: optional(string(), ""),
   clientId: string(),
   historyId: string(),
   nextNumber: number(),
@@ -170,6 +171,10 @@ async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
     }
   }
 
+  return claimNew(key);
+}
+
+async function claimNew(key: string): Promise<Own> {
   const name = crypto.randomUUID();
 
   sessionStorage.setItem(key, name);
@@ -183,6 +188,8 @@ async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
   return { name, free };
 }
 
+const hasWork = ({ edits, unseen }: Kept): boolean => edits.length + unseen.length > 0;
+
 class DeviceUnavailable extends Error {
   override readonly name = "DeviceUnavailable";
 }
@@ -193,15 +200,19 @@ export type Opened = { readonly device: Device; readonly closedTabs: ClosedTabs 
  * Opens the records of one page. A record does not name its canvas, so each canvas has a database of
  * its own.
  */
-export function newOpener(): (id: string) => Promise<Opened> {
+export function newOpener(): (id: string, report: (problem: Error) => void) => Promise<Opened> {
   const enter = newDoor();
   const wereOpen = new Set<string>();
 
-  async function openRecords(id: string, leave: Leave): Promise<Opened> {
+  async function openRecords(
+    id: string,
+    leave: Leave,
+    report: (problem: Error) => void,
+  ): Promise<Opened> {
     const place = `sanguine ${id}`;
     const store = await openStore(place);
 
-    const own = await claimOwn(place, wereOpen.has(id)).catch((error: unknown) => {
+    let own = await claimOwn(place, wereOpen.has(id)).catch((error: unknown) => {
       store.close();
       throw error;
     });
@@ -209,8 +220,28 @@ export function newOpener(): (id: string) => Promise<Opened> {
     let isOver = false;
     const held = [own.free];
     const writes = new Set<Promise<void>>();
+    const withoutPerson = new Set<string>();
 
     wereOpen.add(id);
+
+    function reportUnknown(name: string): void {
+      if (!withoutPerson.has(name)) {
+        withoutPerson.add(name);
+        report(
+          new Error(
+            `the record "${name}" does not say whose work it is, so it stays on the device`,
+          ),
+        );
+      }
+    }
+
+    async function startAnew(): Promise<void> {
+      const last = own;
+
+      own = await claimNew(place);
+      held.push(own.free);
+      await last.free();
+    }
 
     const guarded = ({ load, keep }: Device): Device => ({
       load,
@@ -240,27 +271,52 @@ export function newOpener(): (id: string) => Promise<Opened> {
     }
 
     return {
-      device: guarded(deviceOf(store, own.name)),
+      device: {
+        ...guarded({
+          load: () => deviceOf(store, own.name).load(),
+          keep: (...record) => deviceOf(store, own.name).keep(...record),
+        }),
+        startAnew,
+      },
       closedTabs: {
-        areWaiting: async () => {
+        areWaiting: async (person) => {
           const { held: locks = [] } = await navigator.locks.query();
           const taken = new Set(locks.map(({ name }) => name));
 
           const closed = (await namesIn(store)).filter((name) => !taken.has(lockOf(name)));
-          const records = await Promise.all(closed.map((name) => deviceOf(store, name).load()));
+          let areOurs = false;
 
-          return records.some(
-            (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 0,
-          );
+          for (const name of closed) {
+            const kept = await deviceOf(store, name).load();
+
+            if (kept !== undefined && hasWork(kept)) {
+              areOurs ||= kept.person === person;
+
+              if (kept.person === "") {
+                reportUnknown(name);
+              }
+            }
+          }
+
+          return areOurs;
         },
-        take: async () => {
+        take: async (person) => {
           for (const name of await namesIn(store)) {
             const free = await hold(name, { ifAvailable: true });
 
-            if (free !== undefined) {
+            if (free === undefined) {
+              continue;
+            }
+
+            const device = deviceOf(store, name);
+            const kept = await device.load();
+
+            if (kept === undefined || (kept.person !== person && hasWork(kept))) {
+              await free();
+            } else {
               held.push(free);
 
-              return { name, device: guarded(deviceOf(store, name)) };
+              return { name, device: guarded(device) };
             }
           }
 
@@ -271,11 +327,11 @@ export function newOpener(): (id: string) => Promise<Opened> {
     };
   }
 
-  return async (id) => {
+  return async (id, report) => {
     const leave = await enter(id);
 
     try {
-      return await openRecords(id, leave);
+      return await openRecords(id, leave, report);
     } catch (cause) {
       await leave(Promise.resolve());
       throw new DeviceUnavailable("the browser does not let this page keep its work", { cause });

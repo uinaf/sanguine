@@ -76,23 +76,24 @@ export function newDevice(
 ): TestDevice {
   const { records, locks } = store;
   const events: Array<string> = [];
+  let current = name;
 
-  locks.add(name);
+  locks.add(current);
 
   if (kept !== undefined) {
-    records.set(name, kept);
+    records.set(current, kept);
   }
 
   const device: TestDevice = {
     get kept() {
-      return records.get(name);
+      return records.get(current);
     },
     isFull: false,
     slow: undefined,
     asked: 0,
     events,
     load: async () => {
-      await store.before?.(name, "load");
+      await store.before?.(current, "load");
 
       return device.kept;
     },
@@ -104,8 +105,8 @@ export function newDevice(
       }
 
       await device.slow;
-      await store.before?.(name, "keep");
-      records.set(name, next);
+      await store.before?.(current, "keep");
+      records.set(current, next);
 
       if (closed?.kept !== undefined) {
         records.set(closed.name, closed.kept);
@@ -120,21 +121,28 @@ export function newDevice(
 
       events.push(`kept ${open} and ${ended} unseen`);
     },
+    startAnew: async () => {
+      locks.delete(current);
+      current = `${current} again`;
+      locks.add(current);
+    },
   };
 
   return device;
 }
 
-const closedIn = ({ records, locks }: Store): Array<string> =>
-  [...records.keys()].filter((name) => !locks.has(name));
+const closedIn = ({ records, locks }: Store, person: string): Array<string> =>
+  [...records].flatMap(([name, kept]) =>
+    !locks.has(name) && kept.person === person ? [name] : [],
+  );
 
 export function closedTabsOf(store: Store): ClosedTabs {
   const taken: Array<string> = [];
 
   return {
-    areWaiting: async () => closedIn(store).length > 0,
-    take: async () => {
-      const [name] = closedIn(store);
+    areWaiting: async (person) => closedIn(store, person).length > 0,
+    take: async (person) => {
+      const [name] = closedIn(store, person);
 
       if (name === undefined) {
         return undefined;
@@ -289,9 +297,10 @@ export const welcome = (
   position = 0,
   clientId = "A",
   historyId = "history",
+  person = "ann",
 ): ServerMessageKind => ({
   case: "welcome",
-  value: { you: { id: "ann" }, clientId, historyId, position },
+  value: { you: { id: person }, clientId, historyId, position },
 });
 
 export const answer = (editNumber: number, outcome: Answer["outcome"]): ServerMessageKind => ({
