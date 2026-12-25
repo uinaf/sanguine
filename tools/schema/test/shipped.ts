@@ -1,4 +1,4 @@
-import { globSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { globSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import {
@@ -170,6 +170,11 @@ const importsOf = (path: string, source: string): Imports => {
 
 const packageIn = (specifier: string): string => /^(?:@[^/]+\/)?[^/]+/u.exec(specifier)?.[0] ?? "";
 
+const linkedFrom = (path: string): string | undefined =>
+  lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true
+    ? resolve(dirname(path), readlinkSync(path))
+    : undefined;
+
 const isFile = (path: string): boolean =>
   statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 
@@ -221,6 +226,12 @@ export const followShipped = (folder: string): Shipped => {
     const steps = [...trail, relative(root, path)];
     const refuse = (why: string): void => void problems.push(`${steps.join(" > ")}: ${why}`);
 
+    if (linkedFrom(path) === join(root, CORE.file) && from?.folder === CORE.folder) {
+      reached.add(CORE.file);
+
+      return;
+    }
+
     if (!isFile(path)) {
       refuse("is not there");
 
@@ -232,12 +243,6 @@ export const followShipped = (folder: string): Shipped => {
 
     if (NEVER_SHIPS.test(at) || at.startsWith("..")) {
       refuse("never ships");
-
-      return;
-    }
-
-    if (at === CORE.file && from?.folder === CORE.folder) {
-      reached.add(at);
 
       return;
     }

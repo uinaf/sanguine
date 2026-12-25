@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { test } from "vite-plus/test";
 import { followShipped, type Shipped } from "./shipped.ts";
 
@@ -52,7 +52,7 @@ const follow = async (
     }
 
     if (link !== undefined) {
-      await symlink(join(root, link[1]), join(root, link[0]));
+      await symlink(relative(dirname(link[0]), link[1]), join(root, link[0]));
     }
 
     return followShipped(root);
@@ -265,6 +265,30 @@ test("a file that a page loads may not find the core, also in another package", 
   assert.deepEqual((await follow(inCore)).problems, [
     `${page} > packages/core/src/index.ts: ${why}`,
   ]);
+});
+
+test("the core may link to its built file, also before it is built", async () => {
+  const link = "packages/core/core.wasm";
+  const core = manifestOf("@sanguine.build/core", { exports: { "./core.wasm": "./core.wasm" } });
+  const files = { ...workspace, "packages/core/package.json": core, "blood/dist/other.wasm": "" };
+
+  assert.deepEqual((await follow(files, [link, "blood/dist/core.wasm"])).problems, []);
+  assert.deepEqual((await follow(files, [link, "blood/dist/other.wasm"])).problems, [
+    `packages/core/package.json > ${link}: is a file of another package`,
+  ]);
+});
+
+test("no other package may link to the built core", async () => {
+  const files = {
+    ...workspace,
+    [A]: manifestOf("a", { exports: "./core.wasm" }),
+    "blood/dist/core.wasm": "",
+  };
+
+  assert.deepEqual(
+    (await follow(files, ["packages/a/core.wasm", "blood/dist/core.wasm"])).problems,
+    [`${A} > packages/a/core.wasm: ${OUTSIDE}`],
+  );
 });
 
 test("a link to the reader is refused", async () => {
