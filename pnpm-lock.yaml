@@ -588,6 +588,9 @@ importers:
       '@sanguine.build/core':
         specifier: workspace:*
         version: link:../core
+      '@sanguine.build/server':
+        specifier: workspace:*
+        version: link:../server
     devDependencies:
       effect:
         specifier: 'catalog:'
