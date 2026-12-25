@@ -98,7 +98,6 @@ async function ask(pool: Pool, sql: string, values: Array<unknown> = []): Promis
 
     return warnings.length === 0 ? { tag: "row", row } : { tag: "unheard", error: warnings[0] };
   } catch (error) {
-    // An error that ends the connection does not say if the transaction was stored.
     const isRefused = is(FromServer, error) && (await stillAnswers(client));
 
     giveBack(!isRefused);

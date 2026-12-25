@@ -61,7 +61,8 @@ const openedWith = async (setting: string): Promise<string> => {
 
   return openPostgresJournal(pool, () => "history").then(
     () => "opened",
-    (error: unknown) => parse(object({ cause: object({ message: string() }) }), error).cause.message,
+    (error: unknown) =>
+      parse(object({ cause: object({ message: string() }) }), error).cause.message,
   );
 };
 
@@ -168,10 +169,9 @@ test("a server that is not there makes a commit fail, and it can be sent again",
   await outside.connect();
   onTestFinished(() => outside.end());
   await outside.query(`ALTER DATABASE ${store.database} ALLOW_CONNECTIONS false`);
-  await outside.query(
-    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1",
-    [store.database],
-  );
+  await outside.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", [
+    store.database,
+  ]);
   await expect.poll(() => store.pool.totalCount).toBe(0);
   expect(await journal.commit(batch)).toEqual({ tag: "failed", reason: "unavailable" });
   expect(await journal.renew(batch).catch(() => "no answer")).toBe("no answer");

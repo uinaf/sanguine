@@ -60,7 +60,6 @@ export async function claimed(journal: Journal, canvas = "canvas"): Promise<Clai
   };
 }
 
-/** One batch of a side in a fight for the canvas. Its entry names the round, the side and its turn. */
 const ownBatch = (claim: Claim, round: number, side: number, index: number): Batch => ({
   ...{ canvas: "canvas", log: "", history: claim.history, fence: claim.fence },
   ...{ expectedHead: claim.head + index, batchId: newDecision() },
