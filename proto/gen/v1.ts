@@ -87,6 +87,7 @@ export {
   type PeerDrag,
   type Reconnect,
   type Pong,
+  type Later,
   type Compressed,
   type ServerMessageKind,
   type ServerMessage,
