@@ -8,7 +8,7 @@ Got: [ "welcome ann as A at 0", ]
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -76,12 +76,8 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+@@ -80,12 +80,8 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
    const claim = await host.journal.claim(canvas);
    const reading = await host.journal.read(canvas, claim.history, 0);
  

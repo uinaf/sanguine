@@ -2,7 +2,7 @@ Break: The clock of the host gets the signal that lives as long as the room
 Promise: what-is-gone-is-forgotten
 Rule: #37
 Test: packages/room/test/memory.test.ts > an open room keeps nothing of a wait between two attempts
-Expected: assertion 3, 2
+Expected: assertion 2, 2
 Got: 6
 
 diff --git a/packages/room/src/clock.ts b/packages/room/src/clock.ts

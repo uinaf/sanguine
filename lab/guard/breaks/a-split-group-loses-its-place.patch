@@ -8,7 +8,7 @@ Got: welcome ann as A at 0, entry 1 is A1, A1 saved, A4 refused objectMissing, e
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -266,7 +266,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -275,7 +275,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        case "not stored":
          if (outcome.tooLarge && group.length > 1) {
            ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });

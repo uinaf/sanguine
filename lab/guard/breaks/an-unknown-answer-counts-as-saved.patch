@@ -8,7 +8,7 @@ Got: left before it was stored: Ann is sent entry 1, and the server knows of 0 s
 diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -60,9 +60,7 @@ export async function store(
+@@ -56,9 +56,7 @@ export async function store(
        case "conflict":
          return { tag: "stepped down" };
        case "unknown":
