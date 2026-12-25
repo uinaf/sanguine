@@ -56,12 +56,24 @@ test.each(["promise", "effect"])(
     const page = await browser.newPage();
 
     page.on("pageerror", (error) => problems.push(error.message));
+    await page.addInitScript(() => {
+      new MutationObserver((changes) => {
+        const { dataset } = document.documentElement;
+        const drawn = changes.filter(({ target }) => target.nodeName === "UL").length;
+
+        dataset["drawn"] = String(Number(dataset["drawn"] ?? 0) + drawn);
+      }).observe(document, { childList: true, subtree: true });
+    });
     await page.goto(`${server.url}/${sdk}.html`);
     await expect.poll(() => page.title()).toBe("started: 202");
     await expect.poll(() => page.textContent("#cards")).toBe("a 11, b 11");
     await expect
       .poll(() => page.textContent("#runs li"))
       .toBe("Planner for you: Move every task one week later. Undo");
+    expect(
+      Number(await page.getAttribute("html", "data-drawn")),
+      "the run, and that it can be undone",
+    ).toBeLessThanOrEqual(2);
     await page.click("#runs button");
     await expect.poll(() => page.title()).toBe("saved");
     expect(await page.textContent("#cards")).toBe("a 10, b 10");

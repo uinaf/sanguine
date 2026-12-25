@@ -24,11 +24,26 @@ import { Plan } from "./plan.ts";
 
 const plan = await openCanvas(Plan);
 
+let shown = "";
+
 const draw = () => {
-  const lines = plan.runs().map(({ number, agent, name, canUndo }) => {
+  const runs = plan.runs().map(({ number, agent, name, canUndo }) => ({
+    ...{ number, canUndo },
+    text: `Undo ${agent}: ${name}`,
+  }));
+
+  const next = JSON.stringify(runs);
+
+  if (next === shown) {
+    return;
+  }
+
+  shown = next;
+
+  const buttons = runs.map(({ number, canUndo, text }) => {
     const button = document.createElement("button");
 
-    button.textContent = `Undo ${agent}: ${name}`;
+    button.textContent = text;
     button.disabled = !canUndo;
     button.addEventListener("click", async () => {
       const answer = await plan.undo(number);
@@ -41,7 +56,7 @@ const draw = () => {
     return button;
   });
 
-  document.body.replaceChildren(...lines);
+  document.body.replaceChildren(...buttons);
 };
 
 await plan.loaded;
@@ -51,6 +66,7 @@ draw();
 
 - **Without options, it opens the canvas of `startLocalServer`** on the server that the page came from. Otherwise give `url`, `id`, `coreUrl` and `report`.
 - **`runs()` has every run of an agent, newest first.** `stop(number)` ends one for good, and `undo(number)` puts back what nobody changed later. `state.kept` says what stayed. An undo is final, so tell people before they click.
+- **Draw only when what you show has changed.** `subscribe` calls you after every edit of everybody, many times a second while an agent works. A new button in place of the old one loses the focus, and a click on it. `runs()` stays the same value while no run changes, but a run changes with each node that its agent changes.
 - **`canStop` and `canUndo` say what works now.** That can change before the click. Then the answer is `refused` with a `message` and what to do `next`, so show both.
 - **`you()` is who this page is,** or `null` before the server has said it. Compare its `id` with `person` and `by.id` of a run.
 - **Show `unsaved()` too.** It has what was refused, and what a closed tab could not send.

@@ -13,23 +13,38 @@ function find(id: string): HTMLElement {
   return element;
 }
 
+let shown = "";
+
 export function showRuns(
   runs: ReadonlyArray<Run<typeof Plan>>,
   you: string | undefined,
   undo: (run: number) => void,
 ): void {
+  const next = runs.map(({ number, agent, person, name, state, canUndo }) => {
+    const stays = state.case === "undone" ? ` Undone, ${state.kept.length} stay` : "";
+
+    return {
+      ...{ number, canUndo },
+      text: `${agent} for ${person === you ? "you" : person}: ${name}.${stays} `,
+    };
+  });
+
+  if (JSON.stringify(next) === shown) {
+    return;
+  }
+
+  shown = JSON.stringify(next);
   find("runs").replaceChildren(
-    ...runs.map(({ number, agent, person, name, state, canUndo }) => {
+    ...next.map(({ number, canUndo, text }) => {
       const line = document.createElement("li");
       const button = document.createElement("button");
-      const stays = state.case === "undone" ? ` Undone, ${state.kept.length} stay` : "";
 
       button.textContent = "Undo";
       button.disabled = !canUndo;
       button.addEventListener("click", () => {
         undo(number);
       });
-      line.append(`${agent} for ${person === you ? "you" : person}: ${name}.${stays} `, button);
+      line.append(text, button);
 
       return line;
     }),

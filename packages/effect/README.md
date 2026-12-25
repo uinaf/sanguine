@@ -104,7 +104,7 @@ const undoNewest = Effect.gen(function* () {
 }).pipe(Effect.scoped);
 ```
 
-- **`watch((now) => now.runs())` has every run of an agent, newest first,** and gives the list again when one of them changes. `now.you()` is who this page is.
+- **`watch((now) => now.runs())` has every run of an agent, newest first,** and gives the list again when one of them changes. That is after each node that an agent changes. So before you replace a button, compare what you show, or it loses the focus and a click on it. `now.you()` is who this page is.
 - **`stop(number)` ends a run for good,** and `undo(number)` puts back what nobody changed later. `state.kept` of the run says what stayed. An undo is final, so tell people before they click.
 - **`canStop` and `canUndo` say what works now.** That can change before the click. Then the answer is `refused` with a `message` and what to do `next`.
 - **Running the same `undo` twice undoes once,** unlike `edit`. Interrupting it ends only the wait.
