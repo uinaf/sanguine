@@ -120,7 +120,10 @@ const isObject = (item: Item): item is OwnObject => !isId(item);
 export const idsOf = (changes: ReadonlyArray<Change>): ReadonlyArray<string> =>
   changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind.value.objectId]));
 
-export const idsOfEntries = (entries: ReadonlyArray<Uint8Array>): ReadonlyArray<string> => {
+export const idsOfEntries = (
+  entries: ReadonlyArray<Uint8Array>,
+  wrong?: string,
+): ReadonlyArray<string> => {
   const ids: Array<string> = [];
 
   for (const bytes of entries) {
@@ -128,6 +131,17 @@ export const idsOfEntries = (entries: ReadonlyArray<Uint8Array>): ReadonlyArray<
 
     const changes =
       entry.ok && entry.value.kind.case === "edit" ? entry.value.kind.value.changes : [];
+
+    const lines =
+      entry.ok && entry.value.kind.case === "undo" ? entry.value.kind.value.objects : [];
+
+    for (const { objectId, back, keptParts } of lines) {
+      const isListed = back.length > 0 && wrong !== "back_object_not_listed";
+
+      if (isListed || (keptParts.length > 0 && wrong === "kept_object_listed")) {
+        ids.push(objectId);
+      }
+    }
 
     for (const { kind } of changes) {
       if (kind.case === "deleted") {

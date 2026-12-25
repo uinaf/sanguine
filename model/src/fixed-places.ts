@@ -2,7 +2,7 @@ import { damages, frameDamages, lateDamages, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { lastNumber, valueLimit } from "./messages.ts";
 import type { Change, Field, Proposal } from "./messages.ts";
-import { isBadFrame } from "./raw.ts";
+import { isBadInput } from "./raw.ts";
 import { badTurns, strangeInputs } from "./run.ts";
 import type { InputOp, Op, StrangeInput, Target } from "./run.ts";
 import { nothing, valueOf } from "./values.ts";
@@ -16,9 +16,16 @@ const proposal = (
   name = "A",
   edit: Partial<Proposal["edit"]> = {},
 ): Proposal => ({
-  author: { id: name },
+  sender: { id: name },
   oldestOpenEdit: 1,
-  edit: { clientId: name, number, digest: new Uint8Array(32).with(31, number), changes, ...edit },
+  edit: {
+    clientId: name,
+    number,
+    digest: new Uint8Array(32).with(31, number),
+    changes,
+    run: 0,
+    ...edit,
+  },
 });
 
 const create = (objectId: string, type: string, fields: ReadonlyArray<Field>): Change => ({
@@ -44,16 +51,46 @@ const decide = (proposals: ReadonlyArray<Proposal>): InputOp => ({ tag: "decide"
 
 const preview = (proposals: ReadonlyArray<Proposal>): InputOp => ({ tag: "preview", proposals });
 
-const kept: ReadonlyArray<Op> = [stored, { tag: "restart", landed: false, chunk: 0 }];
-
-const byText = (number: number, changes: ReadonlyArray<Change>): Proposal => ({
-  ...proposal(number, changes, text),
-  author: { id: text, agent: { run: 1, personId: text } },
-});
-
 const ask: Op = { tag: "changes", after: "own", isLost: false };
 
+const kept: ReadonlyArray<Op> = [stored, { tag: "restart", landed: false, chunk: 0 }];
+
+const byText = (
+  number: number,
+  changes: ReadonlyArray<Change>,
+  edit: Partial<Proposal["edit"]> = { run: 1 },
+): Proposal => ({
+  ...proposal(number, changes, text, edit),
+  sender: { id: text, agent: { personId: text } },
+});
+
+const start = byText(9, [], {
+  request: { kind: { case: "startRun", value: { name: text, plannedObjects: 0 } } },
+});
+
+const undo = byText(10, [], {
+  run: 1,
+  request: { kind: { case: "undoRun", value: { run: 1 } } },
+});
+
+const textInUndo: ReadonlyArray<Op> = [
+  decide([start]),
+  ...kept,
+  decide([proposal(1, [create(text, "t", [textField(text, text)])])]),
+  ...kept,
+  decide([byText(1, [set(text, textField(text, other)), set(text, textField(other, text))])]),
+  ...kept,
+  decide([proposal(2, [set(text, textField(other, other))])]),
+  ...kept,
+  ask,
+  decide([undo]),
+  ...kept,
+  ask,
+];
+
 const texts: ReadonlyArray<Op> = [
+  decide([start]),
+  ...kept,
   ask,
   preview([byText(1, [create(text, text, [textField(text, text)])])]),
   ask,
@@ -106,7 +143,7 @@ const unknownParts: ReadonlyArray<Op> = [
   ...strangeProposals().flatMap((one) => [preview([one]), decide([one])]),
 ];
 
-const isSmall = (what: StrangeInput): boolean => what.startsWith("unknown_in") || isBadFrame(what);
+const isSmall = (what: StrangeInput): boolean => what.startsWith("unknown_in") || isBadInput(what);
 
 const strangeParts: ReadonlyArray<Op> = [
   decide([proposal(1, [create("o", "t", [])])]),
@@ -237,6 +274,7 @@ const isOfFrame = (kind: Damage): boolean => frameDamages.some((name) => name ==
 
 export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "a text that other rules would change, in every place": texts,
+  "a text that other rules would change, in each place of an undo": textInUndo,
   "an unknown part in each place of an edit": unknownParts,
   "an unknown part and a wrong author or time in an input": strangeParts,
   "each damage of an entry, loaded into a new core": [

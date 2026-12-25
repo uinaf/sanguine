@@ -20,9 +20,9 @@ const editOf = (
   changes: ReadonlyArray<Change>,
   oldestOpenEdit = 1,
 ): Proposal => ({
-  author: { id: "ann" },
+  sender: { id: "ann" },
   oldestOpenEdit,
-  edit: { clientId, number, digest: new Uint8Array(32).fill(1), changes },
+  edit: { clientId, number, digest: new Uint8Array(32).fill(1), changes, run: 0 },
 });
 
 const decide = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });

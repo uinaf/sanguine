@@ -10,9 +10,9 @@ const edit = (
   changes: ReadonlyArray<Change>,
   { digest = number, oldest = 1 } = {},
 ): Proposal => ({
-  author: { id: "ann" },
+  sender: { id: "ann" },
   oldestOpenEdit: oldest,
-  edit: { clientId, number, digest: new Uint8Array(32).fill(digest), changes },
+  edit: { clientId, number, digest: new Uint8Array(32).fill(digest), changes, run: 0 },
 });
 
 const make = (objectId: string): Change => ({

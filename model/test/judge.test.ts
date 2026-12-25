@@ -65,10 +65,11 @@ const decide = (text: string, digest = 1): Op => ({
   tag: "decide",
   proposals: [
     {
-      author: { id: "ann" },
+      sender: { id: "ann" },
       oldestOpenEdit: 1,
       edit: {
         clientId: "A",
+        run: 0,
         number: digest,
         digest: new Uint8Array(32).with(0, digest),
         changes: [
@@ -251,7 +252,7 @@ test("shrinking does not change one failure into another", () => {
 
   const places = new Set<string>();
 
-  for (const seed of range(66, 77)) {
+  for (const seed of range(1, 6)) {
     const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found) {
@@ -282,7 +283,7 @@ test("the first values stay, and other values at the same place are named as suc
     return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
   });
 
-  for (const seed of isWide ? range(1, 200) : [13]) {
+  for (const seed of isWide ? range(1, 200) : [2]) {
     const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found?.first.expected !== 128 || found.first.got !== 129) {

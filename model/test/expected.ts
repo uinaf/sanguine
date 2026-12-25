@@ -2,7 +2,7 @@ import { array, is, number, object, string } from "valibot";
 
 import { changesIn } from "../src/damage.ts";
 import type { Damage } from "../src/damage.ts";
-import { entrySize, objectSize, viewObjects } from "../src/document.ts";
+import { changesSize, entrySize, objectSize, viewObjects } from "../src/document.ts";
 import type { Failure } from "../src/failure.ts";
 import { Fault, maxSize, RefusalReason } from "../src/messages.ts";
 import type { Answer, Proposal, StoredChange } from "../src/messages.ts";
@@ -370,7 +370,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     got: null,
     fixed: atLimits,
-    when: someEntry("expected", (edit) => entrySize(storedOf(edit)) === maxSize.entry),
+    when: someEntry("expected", (edit) => changesSize(storedOf(edit)) === maxSize.entry),
   },
   thousand_changes_refused: {
     op: "decide",
@@ -405,8 +405,8 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
 
       return (
         all !== null &&
-        entrySize(all) > maxSize.entry &&
-        entrySize(all) - namesIn(all) <= maxSize.entry
+        changesSize(all) > maxSize.entry &&
+        changesSize(all) - namesIn(all) <= maxSize.entry
       );
     }),
   },
@@ -416,8 +416,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     expected: null,
     got: badEntry,
     fixed: atLimits,
-    when: (moment) =>
-      loadedEntries(moment).some((entry) => entrySize(changesIn(entry)) === maxSize.entry),
+    when: (moment) => loadedEntries(moment).some((entry) => entrySize(entry) === maxSize.entry),
   },
   limits_not_loaded: {
     op: "load",
@@ -683,11 +682,11 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     fixed: "a new field that fills an object, and one that is 1 above",
     when: someEntry("got", fitsOnlyWithout("the new name")),
   },
-  unknown_before_no_changes: {
+  no_changes_before_unknown: {
     op: "decide",
     where: `${outcome}.value.reason`,
-    expected: noChanges,
-    got: unknownKind,
+    expected: unknownKind,
+    got: noChanges,
     fixed: "an unknown part in each place of an edit",
     when: someEdit((edit) => changesOf(edit).length === 0 && hasUnknownPart(edit.proposal.edit)),
   },

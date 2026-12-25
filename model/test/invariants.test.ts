@@ -7,9 +7,10 @@ import { openCore } from "./fixture-core.ts";
 import type { WrongChange } from "./fixture-changes.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 import type { WrongFrame } from "./fixture-frame.ts";
+import type { WrongRun } from "./fixture-runs.ts";
 import { isWide, range } from "./seeds.ts";
 
-type Wrong = WrongAnswer | WrongChange | WrongFrame;
+type Wrong = WrongAnswer | WrongChange | WrongFrame | WrongRun;
 
 const breaks: Readonly<Record<keyof typeof invariants, Wrong>> = {
   equalCopies: "forget_keeps_decided",
@@ -26,27 +27,45 @@ const breaks: Readonly<Record<keyof typeof invariants, Wrong>> = {
   createdOnce: "deleted_id_returns",
   pageOrder: "interrupted_read_goes_on",
   deletable: "full_object_stays",
-  writers: "same_value_skipped",
+  fields: "same_value_skipped",
+  sameRuns: "end_not_loaded",
+  order: "ended_run_goes_on",
+  parts: "deleted_not_listed",
+  keptWriter: "kept_without_writer",
+  keptIsOther: "kept_by_who_asks",
+  backIsOwn: "kept_is_overwritten",
+  earlier: "first_value_back",
+  gone: "own_value_back",
+  asBefore: "undo_is_the_writer",
   lightTime: "older_time_refuses",
 };
 
 const seeds: Readonly<Record<keyof typeof invariants, number>> = {
-  equalCopies: 2,
-  stillConfirmed: 35,
-  repeatable: 1,
-  reload: 26,
-  lightPreview: 2,
+  equalCopies: 1,
+  stillConfirmed: 25,
+  repeatable: 2,
+  reload: 18,
+  lightPreview: 1,
   lightRead: 1,
   lightChanges: 1,
   oldAndChanges: 1,
-  shownResets: 1,
-  lastPreview: 4,
-  savedOnce: 4,
-  createdOnce: 4,
-  pageOrder: 5,
+  shownResets: 23,
+  lastPreview: 44,
+  savedOnce: 18,
+  createdOnce: 3,
+  pageOrder: 10,
   deletable: 40,
-  writers: 1,
-  lightTime: 1,
+  fields: 3,
+  sameRuns: 5,
+  order: 7,
+  parts: 7,
+  keptWriter: 4,
+  keptIsOther: 4,
+  backIsOwn: 4,
+  earlier: 7,
+  gone: 8,
+  asBefore: 6,
+  lightTime: 2,
 };
 
 const names = Object.keys(invariants).filter((name): name is keyof typeof invariants =>

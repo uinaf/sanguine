@@ -15,6 +15,9 @@ import { isWide, range } from "./seeds.ts";
 const slow: ReadonlySet<string> = new Set([
   "frame: a list of writers for each page",
   "frame: as many writers as an entry can have",
+  "run: an undo of 2,034 objects",
+  "run: an undo of 2,035 objects",
+  "run: an undo of as many parts as fit",
   "changes: each page of a long answer out of turn",
   "one client with more settled numbers than a group has edits",
   "as many items as an input can have",

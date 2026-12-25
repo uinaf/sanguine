@@ -1,24 +1,44 @@
 import type { Watcher } from "./compare.ts";
-import { changesIn, damages } from "./damage.ts";
-import { applyChanges, entrySize, objectSize } from "./document.ts";
+import { damages, runsAsStored } from "./damage.ts";
+import {
+  applyChanges,
+  changesSize,
+  entrySize,
+  objectSize,
+  plainValue,
+  undoSize,
+} from "./document.ts";
 import {
   decodeCoreInput,
   decodeEntry,
   DropReason,
   Fault,
+  KeptReason,
   lastNumber,
   maxCount,
   maxSize,
   RefusalReason,
+  RunEnd,
   valueLimit,
 } from "./messages.ts";
-import type { Author, Change, CoreInputKind, Proposal, StoredChange, Value } from "./messages.ts";
+import type {
+  Author,
+  Change,
+  CoreInputKind,
+  Edit,
+  Proposal,
+  StoredChange,
+  Undo,
+  Value,
+} from "./messages.ts";
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
 import type { Copy, NewEntry, State } from "./model.ts";
 import { badTurns, changesTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
+import { authorOf, undoRun } from "./runs.ts";
+import { sameAuthor } from "./writers.ts";
 import type { NamedObject } from "./writers.ts";
-import { hasUnknownKind } from "./unknown.ts";
+import { hasUnknownKind, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same, textSize } from "./values.ts";
 
 type Name<T> = Exclude<Extract<keyof T, string>, "unspecified">;
@@ -58,6 +78,7 @@ const longCopies = ["confirmed", "decided", "shown", "changes"] as const;
 const cases = [
   "answer saved",
   "answer forgotten",
+  "answer undone",
   ...reasonNames.map((reason) => `refused ${reason}` as const),
   ...faultNames.map((fault) => `fault ${fault}` as const),
   "fault batchOpen on load",
@@ -114,6 +135,69 @@ const cases = [
   "unknown kind of change",
   "unknown kind of value",
   "unknown field only",
+  "unknown kind of request",
+  "unknown field in a request",
+  "unknown reason for an end",
+  "changes and a request",
+  "start by hand",
+  "start that names a run",
+  "no changes, only an unknown field",
+
+  "run started",
+  "run started that knows how many objects it plans",
+  "run ended: finished",
+  "run ended: stopped",
+  "end of a run that is not there",
+  "end of a run that has ended",
+  "end of a run that is undone",
+  "end of a run of somebody else",
+  "acting: by hand with a run",
+  "acting: an agent without a run",
+  "acting: a run that is not there",
+  "acting: a run that has ended",
+  "acting: a run that is undone",
+  "acting: a run of another agent",
+  "acting: a run for another person",
+  "acting: a run that started in the same group",
+
+  "undo",
+  "undo of an open run",
+  "undo of a run that has ended",
+  "undo by hand",
+  "undo by an agent in another run",
+  "undo by an agent in the run itself",
+  "undo with nothing in it",
+  "undo with only kept parts",
+  "undo with 2 objects or more",
+  "undo with 2,034 objects",
+  "undo with 8,122 items",
+  "undo at the entry limit",
+  "undo 1 above the entry limit",
+  "undo of a run that started in the same group",
+  "undo: a field that goes away",
+  "undo: a value by somebody who works by hand",
+  "undo: a value by another run",
+  "undo: a value by a run that is undone",
+  "undo: a value by the one who asks",
+  "undo: an earlier value that is nothing",
+  "undo: a field that the run wrote more than once",
+  "undo: a field that somebody else changed",
+  "undo: a field that another run changed",
+  "undo: a field that the same agent changed in another run",
+  "undo: the same value again by somebody else",
+  "undo: an object that was deleted",
+  "undo: an object with both parts",
+  "undone: asked again in the same group",
+  "undone: the acting run is not open",
+  "undone: known",
+  "undo refused after a create",
+  "undo refused after a delete",
+
+  "preview with a start",
+  "preview with an end",
+  "preview with an undo",
+  "preview with an edit in a run that only it starts",
+  "preview with an edit after a request",
 
   "group of 0",
   "group of 1",
@@ -122,7 +206,6 @@ const cases = [
   "refusal held back with an entry",
   "stored",
   "dropped forget",
-  "dropped unavailable",
   "dropped tooLarge",
   "repeated answer in a dropped group",
 
@@ -245,6 +328,7 @@ const harmless: ReadonlySet<string> = new Set([
   "unknown_field",
   "unknown_inner_field",
   "author_other",
+  ...runsAsStored,
 ]);
 
 export interface Totals {
@@ -264,9 +348,18 @@ export class Coverage implements Watcher {
   #lastTime = 0;
   #listing = 0;
   readonly #loadedDeleted = new Set<string>();
+  #groupHead = 0;
+  readonly #creators = new Set<number>();
+  readonly #deleters = new Set<number>();
+  readonly #lastOfRuns = new Map<string, Value>();
+  readonly #twice = new Set<string>();
 
   startSequence(): void {
     this.#loadedDeleted.clear();
+    this.#creators.clear();
+    this.#deleters.clear();
+    this.#lastOfRuns.clear();
+    this.#twice.clear();
     this.#isPreviewed = false;
     this.#lastHead = 0;
     this.#lastTime = 0;
@@ -451,6 +544,7 @@ export class Coverage implements Watcher {
     for (const { outcome } of known) {
       this.#saw("known saved", outcome.case === "saved");
       this.#saw("known forgotten", outcome.case === "forgotten");
+      this.#saw("undone: known", outcome.case === "undone");
       const reason = outcome.case === "refused" ? outcome.value.reason : null;
       this.#saw("known number reused", reason === RefusalReason.numberReused);
       this.#saw("known refused", reason !== null && reason !== RefusalReason.numberReused);
@@ -483,12 +577,10 @@ export class Coverage implements Watcher {
     }
 
     for (const { outcome } of output.answers) {
-      if (outcome.case === "saved" || outcome.case === "forgotten") {
-        this.#saw(`answer ${outcome.case}`);
-      }
-
       if (outcome.case === "refused") {
         this.#saw(`refused ${nameIn(RefusalReason, reasonNames, outcome.value.reason)}`);
+      } else if (outcome.case !== "unknown") {
+        this.#saw(`answer ${outcome.case}`);
       }
     }
 
@@ -558,7 +650,7 @@ export class Coverage implements Watcher {
 
     const { kind } = entry.value;
 
-    if (kind.case !== "edit") {
+    if (kind.case === "unknown") {
       return false;
     }
 
@@ -662,12 +754,23 @@ export class Coverage implements Watcher {
 
   #sawPreview(start: Copy, proposals: ReadonlyArray<Proposal>): void {
     let copy = start;
+    let isAfterRequest = false;
+    const { head } = start;
 
-    for (const proposal of proposals) {
-      const { clientId, number, digest } = proposal.edit;
+    for (const [at, proposal] of proposals.entries()) {
+      const { clientId, number, digest, changes, run, request } = proposal.edit;
       const settled = clientOf(start, clientId).settled.get(number);
       const isSaved = settled?.outcome.case === "saved" && same(settled.digest, digest);
-      const decided = decideEdit(copy, proposal);
+      const decided = decideEdit(copy, proposal, { isGuess: true });
+      const isSettled = decided.answer.outcome.case === "saved" && !isSaved;
+      this.#saw("preview with a start", isSettled && request?.kind.case === "startRun");
+      this.#saw("preview with an end", isSettled && request?.kind.case === "endRun");
+      this.#saw("preview with an undo", isSettled && request?.kind.case === "undoRun");
+      const isInGuess = isAfterRequest && !start.runs.has(run) && run > head && run <= head + at;
+      this.#saw("preview with an edit in a run that only it starts", isInGuess && !request);
+      const isEdit = changes.length > 0 && decided.entry !== undefined;
+      this.#saw("preview with an edit after a request", isAfterRequest && isEdit);
+      isAfterRequest ||= isSettled && request !== undefined;
       this.#saw("preview with an edit that is already saved", isSaved);
       this.#saw("preview with an edit that has no effect", !isSaved && !decided.entry);
       copy = decided.copy;
@@ -686,6 +789,7 @@ export class Coverage implements Watcher {
 
   #sawEdits(start: Copy, proposals: ReadonlyArray<Proposal>, isHeld: boolean): void {
     let copy = start;
+    this.#groupHead = start.head;
     const inGroup = new Map<string, Proposal>();
 
     for (const proposal of proposals) {
@@ -744,11 +848,15 @@ export class Coverage implements Watcher {
     }
   }
 
-  #sawNew(copy: Copy, { author, edit }: Proposal, decided: ReturnType<typeof decideEdit>): void {
+  #sawNew(copy: Copy, proposal: Proposal, decided: ReturnType<typeof decideEdit>): void {
+    const { sender, edit } = proposal;
     const { outcome } = decided.answer;
+    const author = authorOf(sender, edit, copy.head + 1);
 
     if (decided.entry) {
-      for (const { kind } of decided.entry.edit.changes) {
+      this.#sawRequest(copy, author, decided.entry);
+
+      for (const { kind } of storedIn(decided.entry)) {
         if (kind.case === "fieldSet") {
           const { objectId, field } = kind.value;
           const { fields } = copy.document.objects.get(objectId) ?? {};
@@ -764,30 +872,41 @@ export class Coverage implements Watcher {
       return this.#sawEntry(decided.entry);
     }
 
+    if (outcome.case === "undone") {
+      const { run } = edit;
+      this.#saw("undone: asked again in the same group", outcome.value.position > this.#groupHead);
+      this.#saw("undone: the acting run is not open", run !== 0 && !isActing(copy, author));
+    }
+
     if (outcome.case !== "refused") {
       return;
     }
 
-    if (outcome.value.reason === RefusalReason.unknownKind) {
-      const hasChange = edit.changes.some(({ kind }) => kind.case === "unknown");
-      this.#saw("unknown kind of change", hasChange);
-      this.#saw("unknown kind of value", !hasChange && hasUnknownKind(edit));
-      this.#saw("unknown field only", !hasUnknownKind(edit));
+    const { reason } = outcome.value;
 
-      return;
+    if (reason === RefusalReason.unknownKind) {
+      return this.#sawUnknown(proposal);
+    }
+
+    if (reason === RefusalReason.runEnded) {
+      return this.#sawNotOpen(copy, author, edit);
+    }
+
+    if (edit.request) {
+      return this.#sawRefusedUndo(copy, author, edit, reason);
     }
 
     const last = edit.changes.at(-1);
 
-    if (outcome.value.reason === RefusalReason.objectTooLarge && last?.kind.case === "create") {
+    if (reason === RefusalReason.objectTooLarge && last?.kind.case === "create") {
       const size = objectSize({ ...last.kind.value, id: last.kind.value.objectId });
       this.#saw("object 1 above the limit", size === maxSize.canvasObject + 1);
     }
 
     const all = applyChanges(copy.document, edit.changes, author);
 
-    if (outcome.value.reason === RefusalReason.editTooLarge && all.tag === "changed") {
-      this.#saw("entry 1 above the limit", entrySize(all.stored) === maxSize.entry + 1);
+    if (reason === RefusalReason.editTooLarge && all.tag === "changed") {
+      this.#saw("entry 1 above the limit", changesSize(all.stored) === maxSize.entry + 1);
     }
 
     if (all.tag === "refused" && edit.changes.length > 1) {
@@ -798,18 +917,195 @@ export class Coverage implements Watcher {
       }
 
       this.#saw("refused after a good change");
-      const isLarge = entrySize(start.stored) > maxSize.entry;
+      const isLarge = changesSize(start.stored) > maxSize.entry;
       this.#saw("refusal of a change wins over the entry size", isLarge);
     }
   }
 
-  #sawEntry({ writers, edit: { changes: stored } }: NewEntry): void {
-    this.#sawWriters(writers, stored);
-    this.#saw("entry at the limit", entrySize(stored) === maxSize.entry);
+  #sawUnknown({ sender, edit }: Proposal): void {
+    const { changes, run, request } = edit;
+    const hasChange = changes.some(({ kind }) => kind.case === "unknown");
+    const isPlain = !hasUnknownPart(edit);
+    this.#saw("unknown kind of change", hasChange);
+    this.#saw("unknown kind of value", !hasChange && !request && hasUnknownKind(edit));
+    this.#saw("unknown field only", !request && !hasUnknownKind(edit));
+    const isNothing = changes.length === 0 && !request;
+    this.#saw("no changes, only an unknown field", isNothing);
+
+    if (!request) {
+      return;
+    }
+
+    const { kind } = request;
+    const isReason = kind.case === "endRun" && hasUnknownKind(request);
+    this.#saw("unknown kind of request", kind.case === "unknown");
+    this.#saw("unknown reason for an end", isReason);
+    this.#saw("unknown field in a request", !hasUnknownKind(request) && hasUnknownPart(request));
+    this.#saw("changes and a request", isPlain && changes.length > 0);
+    const isStart = isPlain && changes.length === 0 && kind.case === "startRun";
+    this.#saw("start by hand", isStart && !sender.agent);
+    this.#saw("start that names a run", isStart && sender.agent !== undefined && run !== 0);
+  }
+
+  #sawNotOpen({ runs }: Copy, author: Author, { run, request }: Edit): void {
+    const acting = runs.get(run);
+    const isMine = acting !== undefined && sameAuthor(acting.author, author);
+
+    if (author.agent ? isMine && acting.state.tag === "open" : run === 0) {
+      const target = request?.kind.case === "endRun" ? runs.get(request.kind.value.run) : undefined;
+      this.#saw("end of a run that is not there", target === undefined);
+      this.#saw("end of a run that has ended", target?.state.tag === "ended");
+      this.#saw("end of a run that is undone", target?.state.tag === "undone");
+
+      return;
+    }
+
+    this.#saw("acting: by hand with a run", !author.agent);
+
+    if (!author.agent) {
+      return;
+    }
+
+    this.#saw("acting: an agent without a run", run === 0);
+    this.#saw("acting: a run that is not there", run !== 0 && !acting);
+    this.#saw("acting: a run that has ended", isMine && acting.state.tag === "ended");
+    this.#saw("acting: a run that is undone", isMine && acting.state.tag === "undone");
+    const isOpen = acting?.state.tag === "open";
+    const isSamePerson = acting?.author.agent?.personId === author.agent.personId;
+    const isSameAgent = acting?.author.id === author.id;
+    this.#saw("acting: a run of another agent", isOpen && isSamePerson && !isSameAgent);
+    this.#saw("acting: a run for another person", isOpen && isSameAgent && !isSamePerson);
+  }
+
+  #sawRefusedUndo({ document, runs }: Copy, author: Author, edit: Edit, reason: number): void {
+    const run = edit.request?.kind.case === "undoRun" ? edit.request.kind.value.run : 0;
+
+    if (reason === RefusalReason.fieldsOnly) {
+      this.#saw("undo refused after a create", this.#creators.has(run));
+      this.#saw("undo refused after a delete", this.#deleters.has(run));
+    }
+
+    const undo = undoRun(document, runs.get(run), author);
+
+    if (reason === RefusalReason.editTooLarge && undo.tag === "changed") {
+      this.#saw("undo 1 above the entry limit", undoSize(undo.objects) === maxSize.entry + 1);
+    }
+  }
+
+  #sawRequest(copy: Copy, author: Author, { writers, kind }: NewEntry): void {
+    const { runs } = copy;
+    const acting = author.agent?.run ?? 0;
+    this.#saw(
+      "acting: a run that started in the same group",
+      acting > this.#groupHead && kind.case !== "runStarted",
+    );
+
+    switch (kind.case) {
+      case "runStarted":
+        this.#saw("run started");
+        this.#saw(
+          "run started that knows how many objects it plans",
+          kind.value.plannedObjects > 0,
+        );
+        break;
+      case "runEnded": {
+        const { run, reason } = kind.value;
+        this.#saw("run ended: finished", reason === RunEnd.finished);
+        this.#saw("run ended: stopped", reason === RunEnd.stopped);
+        this.#saw("end of a run of somebody else", acting !== run && author.agent !== undefined);
+        break;
+      }
+
+      case "undo": {
+        const { run } = kind.value;
+        const { state } = runs.get(run) ?? {};
+        this.#saw("undo");
+        this.#saw("undo of an open run", state?.tag === "open");
+        this.#saw("undo of a run that has ended", state?.tag === "ended");
+        this.#saw("undo by hand", !author.agent);
+        this.#saw("undo by an agent in another run", author.agent && acting !== run);
+        this.#saw("undo by an agent in the run itself", acting === run);
+        this.#saw("undo of a run that started in the same group", run > this.#groupHead);
+        this.#sawUndo(copy, writers, kind.value);
+        break;
+      }
+
+      case "edit":
+        for (const change of kind.value.changes) {
+          this.#creators.add(change.kind.case === "created" ? acting : -1);
+          this.#deleters.add(change.kind.case === "deleted" ? acting : -1);
+        }
+
+        break;
+      case "unknown":
+    }
+  }
+
+  #sawUndo({ document, runs }: Copy, writers: ReadonlyArray<Author>, undo: Undo): void {
+    const { run, objects } = undo;
+    const back = objects.flatMap((line) => line.back);
+    const kept = objects.flatMap((line) => line.keptParts);
+    this.#saw("undo with nothing in it", objects.length === 0);
+    this.#saw("undo with only kept parts", back.length === 0 && kept.length > 0);
+    this.#saw("undo with 2 objects or more", objects.length >= 2);
+    this.#saw("undo with 2,034 objects", objects.length === 2034);
+    const items = writers.length + objects.length + back.length + kept.length;
+    this.#saw("undo with 8,122 items", items >= 8122);
+    this.#saw("undo at the entry limit", undoSize(objects) === maxSize.entry);
+
+    for (const { writer: number, value } of back) {
+      const writer = writers[number - 1];
+      this.#saw("undo: a field that goes away", !value);
+      this.#saw("undo: an earlier value that is nothing", value?.kind.case === "nothing");
+
+      if (writer) {
+        const { agent } = writer;
+        this.#saw("undo: a value by somebody who works by hand", !agent && number !== 1);
+        this.#saw("undo: a value by the one who asks", number === 1);
+        this.#saw("undo: a value by another run", agent !== undefined);
+        const isUndone = runs.get(agent?.run ?? 0)?.state.tag === "undone";
+        this.#saw("undo: a value by a run that is undone", isUndone);
+      }
+    }
+
+    const own = runs.get(run);
+
+    for (const { objectId, back: went, keptParts } of objects) {
+      this.#saw("undo: an object with both parts", went.length > 0 && keptParts.length > 0);
+
+      for (const { field, reason, writer: number } of keptParts) {
+        const writer = writers[number - 1];
+        this.#saw("undo: an object that was deleted", reason === KeptReason.deleted);
+        this.#saw("undo: a field that somebody else changed", writer && !writer.agent);
+        this.#saw("undo: a field that another run changed", writer?.agent !== undefined);
+        const isSame = writer?.agent !== undefined && writer.id === own?.author.id;
+        this.#saw("undo: a field that the same agent changed in another run", isSame);
+        const held = document.objects.get(objectId)?.fields.get(field);
+        const last = this.#lastOfRuns.get(JSON.stringify([run, objectId, field]));
+        this.#saw("undo: the same value again by somebody else", held && same(held.value, last));
+      }
+
+      for (const { name } of went) {
+        const key = JSON.stringify([run, objectId, name]);
+        this.#saw("undo: a field that the run wrote more than once", this.#twice.has(key));
+      }
+    }
+  }
+
+  #sawEntry(entry: NewEntry): void {
+    const stored = storedIn(entry);
+
+    if (entry.kind.case !== "edit") {
+      return;
+    }
+
+    this.#sawWriters(entry.writers, stored);
+    this.#saw("entry at the limit", entrySize(entry) === maxSize.entry);
     const items = stored.map(({ kind }) => (kind.case === "created" ? kind.value.fields : []));
     this.#saw("entry with 1,000 changes or more", stored.length >= 1000);
     this.#saw("entry with 4,060 changes", stored.length === 4060);
     this.#saw("entry with 4,075 items", stored.length + items.flat().length === 4075);
+    const run = entry.writers[0]?.agent?.run;
     const written = new Set<string>();
     const created = new Set<string>();
 
@@ -840,6 +1136,16 @@ export class Coverage implements Watcher {
         this.#saw("set one field twice in an edit", written.has(key));
         this.#sawValue(field.value);
         written.add(key);
+
+        if (run !== undefined) {
+          const ofRun = JSON.stringify([run, objectId, field.name]);
+
+          if (this.#lastOfRuns.has(ofRun)) {
+            this.#twice.add(ofRun);
+          }
+
+          this.#lastOfRuns.set(ofRun, plainValue(field.value));
+        }
       }
 
       if (kind.case === "deleted") {
@@ -887,7 +1193,16 @@ const isFullEntry = (bytes: Uint8Array): boolean => {
 
   const entry = decodeEntry(bytes);
 
-  return entry.ok && entrySize(changesIn(entry.value)) === maxSize.entry;
+  return entry.ok && entrySize(entry.value) === maxSize.entry;
+};
+
+const storedIn = ({ kind }: NewEntry): ReadonlyArray<StoredChange> =>
+  kind.case === "edit" ? kind.value.changes : [];
+
+const isActing = ({ runs }: Copy, author: Author): boolean => {
+  const run = runs.get(author.agent?.run ?? 0);
+
+  return run?.state.tag === "open" && sameAuthor(run.author, author);
 };
 
 const objectIdsOf = (proposals: ReadonlyArray<Proposal>): ReadonlyArray<string> =>
