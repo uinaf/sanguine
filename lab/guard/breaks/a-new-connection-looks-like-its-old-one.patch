@@ -7,15 +7,15 @@ Got: closed
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -17,6 +17,7 @@ export function openRooms(host: Host): Rooms {
+@@ -16,6 +16,7 @@
    const opening = new Map<string, Promise<Room>>();
    const open = new Map<string, Room>();
    const traps = new Map<string, Traps>();
 +  const early = new Set<string>();
    const clock = withOwnSignals(host.clock);
    const closed = new AbortController();
-   const minute = () => clock.sleep(blockedMs, closed.signal);
-@@ -68,7 +69,7 @@ export function openRooms(host: Host): Rooms {
+ 
+@@ -72,7 +73,7 @@
        }
      },
      join: (canvas, peer) => {
@@ -24,7 +24,7 @@ Got: closed
        let seat: Seat | "left" | undefined;
  
        const enter = async () => {
-@@ -83,7 +84,7 @@ export function openRooms(host: Host): Rooms {
+@@ -87,7 +88,7 @@
          if (seat !== "left") {
            seat = room.join(peer);
  
@@ -33,7 +33,7 @@ Got: closed
              seat.receive(message);
            }
          }
-@@ -99,8 +100,11 @@ export function openRooms(host: Host): Rooms {
+@@ -103,8 +104,11 @@
  
        return {
          receive: (message) => {
