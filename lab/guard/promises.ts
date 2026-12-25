@@ -55,6 +55,10 @@ export const promises: Array<Promised> = [
     promise: "After Stop, nothing more from the run is saved",
   },
   {
+    id: "a-stop-reaches-the-agent",
+    promise: "After Stop or undo, the agent stops its work",
+  },
+  {
     id: "undo-keeps-later-work",
     promise: "Undo keeps later work and lists it",
   },

@@ -26,7 +26,11 @@ export interface Runs extends AsyncDisposable {
   /** False while that agent still works. */
   readonly start: (agent: AnyAgent) => boolean;
   readonly isWorking: (agent: AnyAgent) => boolean;
+  /** The number of the run while it works. Before its start is saved, there is none yet. */
+  readonly runOf: (agent: AnyAgent) => number | null;
 }
+
+type Work = { run: number | null; readonly done: Promise<void> };
 
 type Tally = {
   saved: number;
@@ -129,15 +133,16 @@ function describe(name: string, how: string, { saved, others, open, run }: Tally
 export function openRuns(parts: Parts): Runs {
   const { openTab, note, personId } = parts;
   const stopped = new AbortController();
-  const working = new Map<AnyAgent, Promise<void>>();
+  const working = new Map<AnyAgent, Work>();
 
   check(parts);
 
-  async function work(agent: AnyAgent): Promise<string> {
+  async function work(agent: AnyAgent, began: (run: number) => void): Promise<string> {
     const { name, canvas: definition } = agent;
     const tally: Tally = { saved: 0, others: new Map(), open: new Set(), run: "none" };
     const over = new AbortController();
     const cut = Promise.withResolvers<void>();
+    let endedBy = "";
 
     const cutLater = () => {
       sleep(stopMs, undefined, { signal: over.signal }).then(cut.resolve, () => {});
@@ -175,10 +180,25 @@ export function openRuns(parts: Parts): Runs {
         void end("stopped");
       };
 
+      const endedOnPage = () => {
+        endedBy = run.stopped.reason === "undone" ? "was undone" : "was stopped on the page";
+        tally.run = "ended";
+        cutLater();
+      };
+
       tally.run = "started";
+      began(run.number);
+      run.stopped.addEventListener("abort", endedOnPage, { once: true });
+
+      if (run.stopped.aborted) {
+        endedOnPage();
+      }
+
       note(`${name} started on "${definition.name}".`);
 
-      if (stopped.signal.aborted) {
+      const either = AbortSignal.any([stopped.signal, run.stopped]);
+
+      if (either.aborted) {
         await end("stopped");
 
         return "was stopped";
@@ -189,7 +209,7 @@ export function openRuns(parts: Parts): Runs {
       let reason: "finished" | "stopped" = "stopped";
 
       try {
-        const value = await agent.run(counted(run.canvas, stopped.signal, tally), stopped.signal);
+        const value = await agent.run(counted(run.canvas, either, tally), either);
 
         reason = "finished";
 
@@ -215,7 +235,11 @@ export function openRuns(parts: Parts): Runs {
     try {
       const how = await Promise.race([finish(), cut.promise]);
 
-      return describe(name, stopped.signal.aborted ? "was stopped" : (how ?? "ended"), tally);
+      return describe(
+        name,
+        endedBy || (stopped.signal.aborted ? "was stopped" : (how ?? "ended")),
+        tally,
+      );
     } finally {
       over.abort();
       stopped.signal.removeEventListener("abort", cutLater);
@@ -229,9 +253,11 @@ export function openRuns(parts: Parts): Runs {
         return false;
       }
 
-      working.set(
-        agent,
-        work(agent)
+      const now: Work = {
+        run: null,
+        done: work(agent, (run) => {
+          now.run = run;
+        })
           .catch(
             (error: unknown) =>
               `${agent.name} could not work: ${Error.isError(error) ? error.message : inspect(error)}`,
@@ -240,14 +266,17 @@ export function openRuns(parts: Parts): Runs {
             working.delete(agent);
             note(line);
           }),
-      );
+      };
+
+      working.set(agent, now);
 
       return true;
     },
     isWorking: (agent) => working.has(agent),
+    runOf: (agent) => working.get(agent)?.run ?? null,
     [Symbol.asyncDispose]: async () => {
       stopped.abort();
-      await Promise.all(working.values());
+      await Promise.all([...working.values()].map(({ done }) => done));
     },
   };
 }
