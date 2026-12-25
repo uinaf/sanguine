@@ -8,7 +8,7 @@ Got: shown.length 4
 diff --git a/blood/core/core.blood b/blood/core/core.blood
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -125,7 +125,7 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
+@@ -141,7 +141,7 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
              answers.push(answer_to(proposal, decided.outcome))
          }
      }

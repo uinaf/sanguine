@@ -98,6 +98,16 @@ test("reading only what changed, as in the specification", async () => {
   expect(changedAfter(other, 6)).toEqual(whole(7, { card: { x: 5 } }));
 });
 
+test("the number goes from the largest one to 1, and 0 always asks for everything", async () => {
+  const core = await newCore();
+
+  tell(core, load(0, ...log));
+  expect(changedAfter(core, Number.MAX_SAFE_INTEGER)).toEqual(whole(1, { card: { x: 5 } }));
+  expect(changedAfter(core, 1)).toEqual(part(2));
+  expect(changedAfter(core, 0)).toEqual(whole(1, { card: { x: 5 } }));
+  expect(changedAfter(core, 1)).toEqual(part(2));
+});
+
 test("a group is listed when it is stored, and the preview that it ends at once", async () => {
   const core = await newCore();
   const group = decide(edit("B1/x", "bot", [create("card"), create("gone"), remove("gone")]));
@@ -121,6 +131,10 @@ test("a preview is listed again when it ends, also when the core had no number b
   expect(changedAfter(core, 0)).toEqual(whole(1, { pin: {} }));
   tell(core, decide(edit("B1/x", "bot", [])));
   expect(changedAfter(core, 1)).toEqual(part(2, {}, ["pin"]));
+  tell(core, preview(edit("A1/x", "ann", [create("dot")])));
+  expect(changedAfter(core, 2)).toEqual(part(3, { dot: {} }));
+  tell(core, load(0));
+  expect(changedAfter(core, 3)).toEqual(part(4, {}, ["dot"]));
 });
 
 test("a preview says what the confirmed copy already knows, for each edit alone", async () => {

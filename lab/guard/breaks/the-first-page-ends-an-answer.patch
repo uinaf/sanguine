@@ -1,0 +1,17 @@
+Break: An answer counts as complete with its first page
+Promise: same-canvas
+Rule: SPEC 3, #132
+Test: packages/core/test/changes.test.ts > a reading goes on only with its own next page
+Expected: assertion 15, "whole": false,
+Got: "whole": true,
+
+--- a/blood/core/changes.blood
++++ b/blood/core/changes.blood
+@@ -58,6 +58,6 @@ pub fn Answer.next(mut a: Answer, mut listed: Listed, base: core.state.State, to
+     a.page += 1
+     let number = number_behind(a.after)
+     let more = a.next_object < a.objects.len() || a.next_removed < a.removed.len()
+-    if !more { listed = Listed { number, ids: std.BTreeSet.new() } }
++    if !more || a.page == 1 { listed = Listed { number, ids: std.BTreeSet.new() } }
+     schema.v1.Changes { number, whole: a.whole, objects: move objects, removed_ids: move removed_ids, more }
+ }
