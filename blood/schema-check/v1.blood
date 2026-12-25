@@ -1002,6 +1002,10 @@ priv fn describe_drag_preview(m: schema.v1.DragPreview, mut out: std.bytes.Bytes
     }
     out.push_str("]")
     out.push_str(";")
+    out.push_str("next_edit=")
+    out.push_str("n")
+    out.push_u64(m.next_edit)
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -2340,8 +2344,9 @@ priv fn take_drag_preview(data: [u8], mut at: u64) -> schema.v1.DragPreview {
         let value = take_field(data, mut at)
         fields_.push(move value)
     }
+    let next_edit_ = schemacheck.take_u64(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.DragPreview { object_id: move object_id_, fields: move fields_, unknown: move unknown_ }
+    schema.v1.DragPreview { object_id: move object_id_, fields: move fields_, next_edit: move next_edit_, unknown: move unknown_ }
 }
 
 priv fn take_mark(data: [u8], mut at: u64) -> schema.v1.Mark {

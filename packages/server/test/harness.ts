@@ -106,10 +106,20 @@ export function startApp(folder: string, ...args: ReadonlyArray<string>) {
   return start("app.ts", folder, args);
 }
 
+/** The same on a host whose Node has more options, for example fewer permissions. */
+export function startAppWith(options: string, folder: string, ...args: ReadonlyArray<string>) {
+  return start("app.ts", folder, args, { NODE_OPTIONS: options });
+}
+
 /** Starts one of the programs beside this file as a real process. */
-export function start(program: string, folder: string, args: ReadonlyArray<string>) {
+export function start(
+  program: string,
+  folder: string,
+  args: ReadonlyArray<string>,
+  env: Readonly<Record<string, string>> = {},
+) {
   const running = startProcess(join(import.meta.dirname, program), {
-    ...{ cwd: folder, args, env: { NODE_NO_WARNINGS: "1" } },
+    ...{ cwd: folder, args, env: { NODE_NO_WARNINGS: "1", ...env } },
   });
 
   onTestFinished(() => {

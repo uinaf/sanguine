@@ -839,7 +839,7 @@ test("a drag keeps its connection open", async () => {
   const here = world();
   const ann = await joined(here, "A");
 
-  ann.say({ case: "drag", value: { objectId: "card", fields: [] } });
+  ann.say({ case: "drag", value: { objectId: "card", fields: [], nextEdit: 1 } });
   ann.edit(card);
   await hears(ann, "A1 saved");
   expect(ann.connection()).toBe("open");

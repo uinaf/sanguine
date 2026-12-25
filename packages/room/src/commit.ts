@@ -34,7 +34,7 @@ export async function answerTo<Answer>(
   }
 }
 
-const pauseAfter = (attempt: number, clock: Clock, stopped: AbortSignal): Promise<void> =>
+export const pauseAfter = (attempt: number, clock: Clock, stopped: AbortSignal): Promise<void> =>
   clock.sleep(
     Math.min(patience.betweenMs * 2 ** Math.min(attempt - 1, 16), patience.longestBetweenMs),
     stopped,

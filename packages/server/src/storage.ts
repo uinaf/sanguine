@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import type { ClaimingJournal } from "@sanguine.build/journal";
+import type { ClaimingJournal, Snapshots } from "@sanguine.build/journal";
 import {
   openPostgresClients,
   openPostgresJournal,
@@ -30,7 +30,7 @@ const NoAddress = object({
 export type Place = { readonly file: string } | { readonly postgres: PostgresPool };
 
 export type Storage = Disposable & {
-  readonly journal: ClaimingJournal;
+  readonly journal: ClaimingJournal & Snapshots;
   readonly clients: Clients;
   /** Whether no other server can have a canvas, because this one has locked the file. */
   readonly isAlone: boolean;

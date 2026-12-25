@@ -3,6 +3,7 @@ import { decodeClientMessage, ReconnectReason } from "@sanguine.build/proto/v1";
 import { helloBytes, maxConnections, silenceMs } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
+import { newPlace } from "./place.ts";
 import {
   type Door,
   type Host,
@@ -17,9 +18,11 @@ import { mustStay, newTraps, type Traps } from "./traps.ts";
 import { windowsOf } from "./window.ts";
 
 export type {
+  CheckSnapshot,
   Clients,
   Clock,
   Door,
+  Finding,
   Host,
   Peer,
   Problem,
@@ -27,6 +30,7 @@ export type {
   RoomState,
   Seat,
   Sending,
+  SnapshotHost,
 } from "./room.ts";
 
 export type { Windows } from "./budget.ts";
@@ -61,6 +65,7 @@ export function openRooms(host: Host): Rooms {
   const waiting = new Map<string, Set<Peer>>();
   const clock = withOwnSignals(host.clock);
   const closed = new AbortController();
+  const place = newPlace();
 
   windowsOf(host.windows);
 
@@ -110,7 +115,9 @@ export function openRooms(host: Host): Rooms {
       }
     };
 
-    const next = openRoom(canvas, host, remembered, closed.signal).then((room) => {
+    const shared = { traps: remembered, place };
+
+    const next = openRoom(canvas, host, shared, closed.signal).then((room) => {
       open.set(canvas, room);
       void room.ended.then(forget);
 

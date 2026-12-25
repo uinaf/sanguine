@@ -4,9 +4,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { join } from "node:path";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
+import { checkSnapshot } from "@sanguine.build/checker";
+import { openThread } from "@sanguine.build/checker/thread";
 import { openCore } from "@sanguine.build/core";
 import { maxBytes } from "@sanguine.build/proto/v1";
-import { type Clock, keepWithTimer, openRooms } from "@sanguine.build/room";
+import { type Clock, keepWithTimer, openRooms, type SnapshotHost } from "@sanguine.build/room";
 import pg from "pg";
 import { instance, parse } from "valibot";
 import { WebSocketServer } from "ws";
@@ -68,6 +70,15 @@ const clock: Clock = {
 
 const address = `http://${host}:${port}`;
 
+const snapshots: SnapshotHost = {
+  journal: storage.journal,
+  check: (from, name, stopped) =>
+    checkSnapshot({
+      ...{ journal: storage.journal, place: from, name, stopped, sleep: clock.sleep },
+      openCore: () => openThread(module),
+    }),
+};
+
 const rooms = openRooms({
   claims: keepWithTimer({
     ...{ journal: storage.journal, clock, steady: () => performance.now(), newId, address },
@@ -76,6 +87,7 @@ const rooms = openRooms({
   ...{ journal: storage.journal, clients: storage.clients, newId, nextTurn },
   newMark: () => new Uint8Array(randomBytes(8)),
   openCore: () => openCore(module),
+  ...(process.env["SANGUINE_SNAPSHOTS"] !== "off" && { snapshots }),
   clock,
   report: (problem) => {
     console.error(problem);
