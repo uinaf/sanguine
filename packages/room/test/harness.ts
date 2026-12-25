@@ -15,7 +15,7 @@ import {
   settledIn,
 } from "@sanguine.build/core";
 import {
-  type Author,
+  type Sender,
   type Change,
   type ClientMessageKind,
   decodeServerMessage,
@@ -255,9 +255,6 @@ export type World = {
   close: () => void;
 };
 
-const ownerIn = ({ id, agent }: Author): string =>
-  agent === undefined ? id : `${id} of ${agent.personId}`;
-
 const honest: Commit = (batch, really) => really(batch);
 const reachable: Renew = (really) => really();
 const honestRead: Read = (from, after, really) => really(from, after);
@@ -301,9 +298,9 @@ export function newWorld(changed: Partial<Host> = {}): World {
       read: (from, after) => read(from, after, journal.read),
     },
     clients: {
-      knows: async (_, client, author) => clients.get(client) === ownerIn(author),
-      remember: async (_, client, author) => {
-        clients.set(client, ownerIn(author));
+      knows: async (_, client, sender) => clients.get(client) === nameOfSender(sender),
+      remember: async (_, client, sender) => {
+        clients.set(client, nameOfSender(sender));
       },
     },
     openCore: newCore,
@@ -499,7 +496,7 @@ async function arrives(
 ): Promise<{ tab: Tab; requireWelcome: () => void }> {
   const tab = newTab(world, author, canvas);
 
-  world.clients.set(clientId, ownerIn(authorOf(author)));
+  world.clients.set(clientId, nameOfSender(senderOf(author).sender));
   tab.say({
     case: "hello",
     value: { protocol: 3, clientId, historyId: position === 0 ? "" : "history", position },

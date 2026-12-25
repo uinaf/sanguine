@@ -79,16 +79,16 @@ test("nobody takes the connection of another person with the id of its client", 
 
   expect(await says("bob", "A"), "another person").toBe("welcome bob as id-1 at 0");
   expect(await says("ann 7/bob", "A"), "an agent with the name of the person").toBe(
-    "welcome ann 7/bob as id-2 at 0",
+    "welcome ann for bob as id-2 at 0",
   );
   expect(ann.connection()).toBe("open");
   ann.edit(card);
   await until(ann.heard, "A1 saved");
   expect(await says("ann 8/bob", "id-2"), "the same agent in its next run").toBe(
-    "welcome ann 8/bob as id-2 at 1",
+    "welcome ann for bob as id-2 at 1",
   );
   expect(await says("ann 8/carol", "id-2"), "the agent of another person").toBe(
-    "welcome ann 8/carol as id-4 at 1",
+    "welcome ann for carol as id-4 at 1",
   );
 });
 
