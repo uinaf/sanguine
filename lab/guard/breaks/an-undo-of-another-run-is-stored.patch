@@ -2,8 +2,8 @@ Break: The room stores an undo of another run than the page asked for
 Promise: only-the-sent-edit-is-stored
 Rule: R2
 Test: packages/room/test/held.test.ts > a request that reaches the core damaged is not stored: the run of an undo
-Expected: a
-Got: b
+Expected: assertion 4, 1
+Got: 0
 
 --- a/packages/room/src/match.ts
 +++ b/packages/room/src/match.ts

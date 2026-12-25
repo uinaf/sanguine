@@ -2,8 +2,8 @@ Break: Two runs of the same agent count as one writer
 Promise: same-canvas
 Rule: #180, SPEC 1
 Test: packages/core/test/writers.test.ts > an author is another one when the id, the run or the person differs
-Expected: assertion 1, objects[0]: "a = 0 by 1, b = 1 by 2, c = 2 by 3, d = 3 by 4, e = 4 by 5", ], "writers": [ "bot", "bot 7/ann", "bot 8/ann",
-Got: "a = 0 by 1, b = 1 by 2, c = 2 by 2, d = 3 by 3, e = 4 by 4", ], "writers": [ "bot", "bot 7/ann",
+Expected: assertion 1, objects[0]: "a = 0 by 1, b = 1 by 2, c = 2 by 3, d = 3 by 4, e = 4 by 5", ], "writers": [ "bot", "bot 2/ann", "bot 3/ann", "bot 4/ben",
+Got: "a = 0 by 1, b = 1 by 1, c = 2 by 1, d = 3 by 1, e = 4 by 2", ], "writers": [ "bot",
 
 --- a/blood/core/writers.blood
 +++ b/blood/core/writers.blood

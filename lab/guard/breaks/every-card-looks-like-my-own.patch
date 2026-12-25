@@ -23,7 +23,7 @@ Got: shows a wrong canvas: Bo sees that place of card 1 is changed, with edit 1.
    readonly all: ReadonlyMap<string, WrittenObject>;
    /** Takes over what changed in the core. When this throws, everything is as before. */
 -  readonly follow: (core: Core) => void;
-+  readonly follow: (core: Core, author: Author | undefined) => void;
++  readonly follow: (core: Core, author?: Author) => void;
    readonly takeDifference: () => Difference;
  };
  
