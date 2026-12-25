@@ -8,12 +8,12 @@ Got: sends
 diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -193,7 +193,7 @@ export async function openPage(
-             .filter(({ key }) => !known.has(key)),
-         ],
+@@ -216,7 +216,7 @@
+         ...own.picture(),
+         list: listAll(),
          hasMore,
 -        isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
 +        isClosedTabPaused: false,
+         isClosedTabTooLarge: isTooLarge,
        };
      },
-     add: own.add,
