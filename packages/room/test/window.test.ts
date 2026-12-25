@@ -1,7 +1,16 @@
 import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, remove, set } from "../../core/test/words.ts";
+import {
+  asks,
+  create,
+  edit,
+  endRun,
+  remove,
+  set,
+  startRun,
+  undoRun,
+} from "../../core/test/words.ts";
 import {
   dragsMs,
   leastMessageBytes,
@@ -132,6 +141,36 @@ test("the room decides 64 edits ahead of a page that confirms no answer", async 
   expect(ann.savedAt, "each edit once, and in order").toEqual(
     Array.from({ length: 1000 }, (_, index) => `A${index + 1} at ${index + 1}`),
   );
+});
+
+test("a stop ends the run at once, while 64 edits have no confirmation and more wait", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const agent = await joined(here, "B", { author: "planner for ann" });
+
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await hears(ann, "A1 saved");
+  agent.edit(asks("B1/x", "planner 0/ann", startRun()));
+  await hears(ann, "entry 2 is B1");
+  await settle();
+  ann.isDeaf(true);
+
+  const confirmed = ann.marks.length;
+
+  for (let number = 2; number <= 100; number += 1) {
+    ann.edit(move(number));
+  }
+
+  await becomes(() => ann.savedAt.length, openEdits);
+  ann.edit(asks("A101/x", "ann", undoRun(2)));
+  ann.edit(asks("A102/x", "ann", endRun(2, "stopped")));
+  await hears(ann, "A102 saved");
+  expect(ann.savedAt.length, "nothing else passes").toBe(openEdits + 1);
+  readsOn(ann, confirmed);
+  await hears(ann, "A101 saved");
+  expect(
+    ann.savedAt.filter((line) => !line.startsWith("A102")).map((line) => line.split(" ")[0]),
+  ).toEqual(Array.from({ length: 101 }, (_, index) => `A${index + 1}`));
 });
 
 test("large edits that wait for the page, or for their turn and then for their author, take their place once", async () => {
