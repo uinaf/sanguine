@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import "../../core/test/whole.ts";
-import type { ClaimingJournal, Elsewhere, Owner, Place } from "../src/journal.ts";
-import { openSqliteJournal } from "../src/sqlite.ts";
+import type { ClaimingJournal, ClientIds, Elsewhere, Owner, Place } from "../src/journal.ts";
+import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { settings } from "./sqlite-file.ts";
-import { type Adapter, type LeftOut, type Store, testJournal } from "./suite.ts";
+import { type Adapter, type Store, testJournal } from "../../testing/src/suite.ts";
 
 const outside = (fence: number): number => fence * 10 + 7;
 const inside = (fence: number): number => (fence - 7) / 10;
@@ -87,18 +87,12 @@ function openStrange(database: DatabaseSync): ClaimingJournal {
   };
 }
 
-const alone: LeftOut = {
-  leftOut: "only one process can reach this store",
-  tell: (line) => {
-    process.stdout.write(line);
-  },
-};
-
 const strange: Adapter<Store> = {
   newStore: async () => {
     const folder = mkdtempSync(join(tmpdir(), "sanguine-strange-"));
     const databases: Array<DatabaseSync> = [];
     const journals = new Map<string, ClaimingJournal>();
+    const clients = new Map<string, ClientIds>();
 
     return {
       open: async (canvas) => {
@@ -116,8 +110,18 @@ const strange: Adapter<Store> = {
         const journal = openStrange(database);
 
         journals.set(canvas, journal);
+        clients.set(canvas, openSqliteClients(database));
 
         return journal;
+      },
+      clients: async (canvas) => {
+        const known = clients.get(canvas);
+
+        if (known === undefined) {
+          throw new Error(`nobody has opened the journal of "${canvas}"`);
+        }
+
+        return known;
       },
       close: async () => {
         for (const database of databases) {
@@ -128,10 +132,6 @@ const strange: Adapter<Store> = {
       },
     };
   },
-  secondProcess: alone,
-  damage: alone,
-  time: alone,
-  restore: alone,
 };
 
 testJournal(strange);

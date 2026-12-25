@@ -63,7 +63,7 @@ const moves = (count: number): Array<Uint8Array> =>
 function arrives(here: World, position: number, clientId = "A"): Tab {
   const tab = newTab(here);
 
-  here.clients.add(clientId);
+  here.clients.set(clientId, "ann");
   tab.say({ case: "hello", value: { protocol: 4, clientId, historyId: "history", position } });
 
   return tab;
@@ -99,6 +99,21 @@ test("a log that needs two messages opens whole and takes the next edit", async 
     cores.map((core) => view(core, "confirmed").whole.head),
     "the core has the whole log and the edit",
   ).toEqual([10_002]);
+});
+
+test("a room with a core of another version does not open, also when the canvas is empty", async () => {
+  const here = openWorld({
+    openCore: async () => ({ ...(await newCore()), version: "0.0.1" }),
+  });
+
+  const ann = arrives(here, 0);
+
+  await reacts(ann);
+  expect(ann.heard).toEqual([]);
+  expect(ann.connection()).toBe("closed");
+  expect(here.problems.map(({ error }) => String(error.cause ?? error))).toEqual([
+    expect.stringContaining("Install the same version of all @sanguine.build packages."),
+  ]);
 });
 
 test("a room reads on until the head when the journal gives its log in parts", async () => {

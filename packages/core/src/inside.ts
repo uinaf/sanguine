@@ -9,4 +9,4 @@ export { version } from "./version.ts";
 export const askAway = async (
   core: { readonly version: string; readonly step: (input: Uint8Array) => Promise<Uint8Array> },
   kind: CoreInputKind,
-): Promise<CoreOutputKind> => decoded(await core.step(encoded(kind, core.version)));
+): Promise<CoreOutputKind> => decoded(await core.step(encoded(core, kind)));

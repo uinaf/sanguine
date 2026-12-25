@@ -7,7 +7,7 @@ export type Promised = {
 
 const shipped = [
   /^blood\/(?!schema-check\/)(?:.+\/)?(?!(?:package|workspace)\.blood$)[^/]+\.blood$/u,
-  /^packages\/[^/]+\/(?:gen|src)\//u,
+  /^packages\/(?!testing\/src\/suite\.ts$)[^/]+\/(?:gen|src)\//u,
   /^proto\/(?:gen|ts)\//u,
 ];
 
@@ -51,12 +51,20 @@ export const promises: Array<Promised> = [
     promise: "A late write from an old server is refused",
   },
   {
+    id: "a-client-id-has-one-owner",
+    promise: "Nobody takes the connection of another person",
+  },
+  {
     id: "no-claim-no-sending",
     promise: "A server whose claim ran out sends no more changes",
   },
   {
     id: "stop-is-final",
     promise: "After Stop, nothing more from the run is saved",
+  },
+  {
+    id: "a-stop-reaches-the-agent",
+    promise: "After Stop or undo, the agent stops its work",
   },
   {
     id: "undo-keeps-later-work",
@@ -66,6 +74,14 @@ export const promises: Array<Promised> = [
     id: "removed-means-out",
     promise: "After a removal, the person receives and saves nothing",
     alsoIn: ["lab/server.ts"],
+  },
+  {
+    id: "everybody-gets-a-turn",
+    promise: "Many edits of one person do not hold up the edits of the others",
+  },
+  {
+    id: "nobody-floods-the-canvas",
+    promise: "One author saves only as much as everybody else can follow, and loses nothing",
   },
   {
     id: "same-canvas",

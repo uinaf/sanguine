@@ -15,10 +15,10 @@ export interface Shrunk {
   readonly trouble: Error | null;
 }
 
-export type Check = (ops: ReadonlyArray<Op>) => Failure | null;
+export type Check = (ops: ReadonlyArray<Op>) => Promise<Failure | null>;
 
 /** Removes and simplifies as long as the failure keeps its signature. */
-export const shrink = (
+export const shrink = async (
   ops: ReadonlyArray<Op>,
   first: Failure,
   check: Check,
@@ -31,13 +31,13 @@ export const shrink = (
     passes?: ReadonlyArray<Pass>;
     signature?: (failure: Failure) => string;
   } = {},
-): Shrunk => {
+): Promise<Shrunk> => {
   const wanted = signature(first);
   let best = { ops: ops.slice(0, first.step + 1), failure: first };
   let trouble: Error | null = null;
   let left = work;
 
-  const next = (pass: Pass, at: number): "end" | "same" | "shorter" => {
+  const next = async (pass: Pass, at: number): Promise<"end" | "same" | "shorter"> => {
     try {
       const wantedOps = pass(best.ops, at);
 
@@ -47,7 +47,7 @@ export const shrink = (
 
       const candidate = withSameRuns(best.ops, wantedOps);
       left -= workOf(candidate);
-      const failure = check(candidate);
+      const failure = await check(candidate);
 
       if (!failure || signature(failure) !== wanted) {
         return "same";
@@ -73,7 +73,7 @@ export const shrink = (
       let at = 0;
 
       while (left > 0) {
-        const result = next(pass, at);
+        const result = await next(pass, at);
 
         if (result === "end") {
           break;
@@ -201,12 +201,17 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
         ...(op.isLost ? [{ ...op, isLost: false }] : []),
         ...(op.after === "own" ? [] : [{ ...op, after: "own" as const }]),
       ];
-    case "open":
+    case "open": {
+      const { cut, ...whole } = op;
+
       return [
+        ...(cut ? [whole] : []),
         ...(op.misfit === "none" ? [] : [{ ...op, misfit: "none" as const }]),
         ...(op.after === 0 ? [] : [{ ...op, after: 0 }]),
         ...(op.landed ? [{ ...op, landed: false }] : []),
       ];
+    }
+
     case "check":
       return [
         ...(op.wrong.tag === "nothing" ? [] : [{ ...op, wrong: { tag: "nothing" as const } }]),
@@ -415,14 +420,14 @@ const runsIn = ({ run, request }: Edit): ReadonlyArray<number> => {
 };
 
 const startsIn = (ops: ReadonlyArray<Op>): ReadonlyMap<number, string> => {
-  const run = new Run(openModel);
+  const run = new Run(openModel());
   const starts = new Map<number, string>();
 
   for (const op of ops) {
-    const { fresh, inputs } = run.plan(op);
+    const { fresh, inputs } = run.plan(op, openModel());
 
     if (fresh) {
-      run.restart();
+      run.restart(openModel());
     }
 
     for (const sent of inputs) {

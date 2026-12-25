@@ -28,7 +28,10 @@ beforeAll(async () => {
   packed = await packAll(join(folder, "tarballs"));
   registry = await openRegistry(
     [...packed, await packNextCore()],
-    [{ folder: "packages/effect", name: "effect-oldest" }],
+    [
+      { folder: "packages/effect", name: "effect-oldest" },
+      { folder: "packages/testing", name: "vite", servedAs: "vite" },
+    ],
   );
 });
 
@@ -207,13 +210,14 @@ const lists = [
     exports: {
       ".": { types: "./src/effect.d.ts", default: "./src/effect.js" },
       "./browser": { types: "./src/browser.d.ts", default: "./src/browser.js" },
+      "./server": { types: "./src/server.d.ts", default: "./src/server.js" },
     },
     files: [
       "LICENSE",
       "README.md",
       "package.json",
-      ...["agent", "browser", "canvas", "define", "effect", "errors", "open"].flatMap((name) =>
-        module(`src/${name}`),
+      ...["agent", "browser", "canvas", "define", "effect", "errors", "open", "server"].flatMap(
+        (name) => module(`src/${name}`),
       ),
     ],
   },
@@ -255,6 +259,7 @@ test("the package of the core gives out no codec of its messages", async () => {
     "maxBytes",
     "maxItems",
     "openCore",
+    "requireSameVersion",
     "savedEditIn",
     "settledIn",
     "withWriters",
@@ -382,7 +387,7 @@ async function loadAlone(each: Packed): Promise<Array<string>> {
   const { name } = each.manifest;
   const project = await newProject(`alone-${basename(name)}`);
 
-  await installStrictly(project, [name]);
+  await installStrictly(project, [name, ...Object.keys(each.manifest.peerDependenciesMeta)]);
 
   const { output, problems } = await run(
     process.execPath,
@@ -543,7 +548,7 @@ async function findLoaded(name: string, wanted: RegExp): Promise<Record<string, 
   return Object.fromEntries(loads.filter(([, found]) => found.length > 0));
 }
 
-test("only the browser entry of a package loads what only a browser has", async () => {
+test("only its own entry loads what only a browser or only a server has", async () => {
   const ofClient = /(?:browser\/|core\/url$|^(?:react|effect)\b)/u;
 
   expect(await findLoaded("@sanguine.build/client", ofClient)).toEqual({
@@ -555,9 +560,12 @@ test("only the browser entry of a package loads what only a browser has", async 
       "src/browser/door.js",
     ],
   });
-  expect(await findLoaded("@sanguine.build/effect", /browser|core\/url$|^react\b/u)).toEqual({
-    "./browser": ["@sanguine.build/client/browser", "src/browser.js"],
-  });
+  expect(await findLoaded("@sanguine.build/effect", /browser|core\/url$|^react\b|server/u)).toEqual(
+    {
+      "./browser": ["@sanguine.build/client/browser", "src/browser.js"],
+      "./server": ["@sanguine.build/server/inside", "src/server.js"],
+    },
+  );
 });
 
 const compile = (project: string) => run(join(root, "node_modules/.bin/tsc"), ["-p", "."], project);
@@ -628,37 +636,61 @@ test.each(["effect-oldest", "effect"])(
 
 const nodeTypes = Array.from({ length: 50 }, (_, at) => `N${at}`);
 
-const fiftyTypes = [
-  'import { defineCanvas, defineNode, field, type AnyNodeOf } from "@sanguine.build/core/define";',
-  ...nodeTypes.map(
-    (name) =>
-      `const ${name} = defineNode("${name}", { fields: { title: field.string(), week${name}: field.whole(), color: field.oneOf("red", "blue") }, defaults: { color: "red" }, label: "title", size: { width: 1, height: 1 } });`,
-  ),
-  `export const Plan = defineCanvas("plan", { nodes: [${nodeTypes.join(", ")}] });`,
-  'export const next = (node: AnyNodeOf<typeof Plan>) => node.type === "N7" ? N7.update(node, { weekN7: node.weekN7 + 1 }) : undefined;',
-].join("\n");
+const typesOf = (imports: string, [text, whole, color]: ReadonlyArray<string>): string =>
+  [
+    imports,
+    ...nodeTypes.map(
+      (name) =>
+        `const ${name} = defineNode("${name}", { fields: { title: ${text}, week${name}: ${whole}, color: ${color} }, defaults: { color: "red" }, label: "title", size: { width: 1, height: 1 } });`,
+    ),
+    `export const Plan = defineCanvas("plan", { nodes: [${nodeTypes.join(", ")}] });`,
+    'export const next = (node: AnyNodeOf<typeof Plan>) => node.type === "N7" ? N7.update(node, { weekN7: node.weekN7 + 1 }) : undefined;',
+  ].join("\n");
 
-test("a canvas with 50 types of node stays cheap to compile", async () => {
-  const project = await newProject("fifty");
+const fifties = [
+  {
+    ...{ name: "core", limit: 200_000 },
+    code: typesOf(
+      'import { defineCanvas, defineNode, field, type AnyNodeOf } from "@sanguine.build/core/define";',
+      ["field.string()", "field.whole()", 'field.oneOf("red", "blue")'],
+    ),
+  },
+  {
+    ...{ name: "effect", limit: 400_000 },
+    code: typesOf(
+      'import { defineCanvas, defineNode, type AnyNodeOf } from "@sanguine.build/effect";\nimport { Schema } from "effect";',
+      ["Schema.String", "Schema.Int", 'Schema.Literals(["red", "blue"])'],
+    ),
+  },
+];
 
-  await installStrictly(project, ["@sanguine.build/core"]);
-  await writeFile(join(project, "fifty.ts"), fiftyTypes);
+test.each(fifties)(
+  "50 types of node with $name stay cheap to compile",
+  async ({ name, limit, code: types }) => {
+    const project = await newProject(`fifty-${name}`);
 
-  const { code, output } = await run(
-    join(root, "node_modules/.bin/tsc"),
-    [
-      ...["--strict", "--noEmit", "--module", "nodenext", "--target", "es2025", "--types", ""],
-      ...["--singleThreaded", "--extendedDiagnostics", "fifty.ts"],
-    ],
-    project,
-  );
+    await installStrictly(project, [
+      `@sanguine.build/${name}`,
+      ...(name === "effect" ? [`effect@${await versionOf("effect")}`] : []),
+    ]);
+    await writeFile(join(project, "fifty.ts"), types);
 
-  const work = Number(/^Instantiations:\s+(?<count>\d+)$/mu.exec(output)?.groups?.["count"]);
+    const { code, output } = await run(
+      join(root, "node_modules/.bin/tsc"),
+      [
+        ...["--strict", "--noEmit", "--module", "nodenext", "--target", "es2025", "--types", ""],
+        ...["--singleThreaded", "--extendedDiagnostics", "fifty.ts"],
+      ],
+      project,
+    );
 
-  expect(code, output).toBe(0);
-  expect(work).toBeGreaterThan(0);
-  expect(work, "The types of `define` became much more work").toBeLessThan(200_000);
-});
+    const work = Number(/^Instantiations:\s+(?<count>\d+)$/mu.exec(output)?.groups?.["count"]);
+
+    expect(code, output).toBe(0);
+    expect(work).toBeGreaterThan(0);
+    expect(work, "The types of `define` became much more work").toBeLessThan(limit);
+  },
+);
 
 test("an older Node hears which version the packages need", async () => {
   const project = await newProject("older");

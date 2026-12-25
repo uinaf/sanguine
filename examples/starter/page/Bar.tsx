@@ -11,17 +11,19 @@ const states = {
 };
 
 const reasons = {
+  loading: "Loading the newest changes",
   offline: "No connection",
   page_too_old: "This page is too old. Reload it",
   paused: "Some changes wait for a minute",
   too_many_unsaved: "Too many changes are not saved yet",
+  too_fast: "You write faster than this canvas can save. Your changes wait",
 };
 
 export function Bar() {
   const plan = useCanvas(Plan);
   const hasTasks = useNodes(Task).length > 0;
   const leftOut = useLeftOut();
-  const { state, why } = useSaveState();
+  const { state, why, hasUnreadable } = useSaveState();
   const agents = useAgents();
   const [answer, setAnswer] = useState<string | null>(null);
 
@@ -55,6 +57,11 @@ export function Bar() {
           ))}
       </div>
       {answer !== null && <p role="alert">{answer}</p>}
+      {hasUnreadable && (
+        <p role="alert">
+          A closed tab has changes that this page cannot read. They stay on this device.
+        </p>
+      )}
       {leftOut > 0 && <p>Saved cards that do not fit plan.ts, so they are not shown: {leftOut}</p>}
       {!hasTasks && leftOut === 0 && (
         <div className="empty">

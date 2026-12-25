@@ -846,10 +846,18 @@ test("a snapshot while edits go on", () => {
 
   const upToTwo = openModel();
   load(upToTwo, 0, logged.slice(0, 2));
-  expect(parts.map((part) => comparePart(upToTwo, part))).toEqual([true, true, true]);
+  expect(parts.map((part) => comparePart(upToTwo, part))).toEqual([
+    { equal: true, more: true, fault: null },
+    { equal: true, more: true, fault: null },
+    { equal: true, more: false, fault: null },
+  ]);
   const upToThree = openModel();
   load(upToThree, 0, logged);
-  expect(comparePart(upToThree, parts[0] ?? new Uint8Array())).toBe(false);
+  expect(comparePart(upToThree, parts[0] ?? new Uint8Array())).toEqual({
+    equal: false,
+    more: true,
+    fault: null,
+  });
 });
 
 test("an input between two pages ends the reading", () => {

@@ -1,4 +1,4 @@
-import { misfitNames } from "./damage-parts.ts";
+import { cutNames, misfitNames } from "./damage-parts.ts";
 import { idLimit } from "./messages.ts";
 import type { Change, Proposal } from "./messages.ts";
 import { checkTurns } from "./run.ts";
@@ -310,6 +310,7 @@ const fourLarge = (story: Story): ReadonlyArray<Op> => [
 
 const wrongOnes = told((story) => [
   fourLarge(story),
+  each(story.start(bot(1))),
   misfitNames.map((misfit): Op => ({ tag: "open", misfit, after: 0, landed: false })),
   misfitNames.map((misfit) => check({ tag: "misfit", misfit })),
   check({ tag: "behind" }),
@@ -318,6 +319,29 @@ const wrongOnes = told((story) => [
   itself(),
   checkTurns.map((turn) => itself({ tag: "turn", turn })),
   stored,
+]);
+
+const otherCuts = told((story) => {
+  const { edit } = story;
+
+  return [
+    everything(story),
+    cutNames.map((cut) => check({ tag: "cut", cut })),
+    cutNames.map((cut): Op => ({ tag: "open", misfit: "none", cut, after: 0, landed: false })),
+    ask,
+    start,
+    rest,
+    each(story.undo(ann, 3), edit(ann, set("card", "week"))),
+    cutNames.map((cut) => itself({ tag: "cut", cut })),
+  ];
+});
+
+const wrongOnesOfNothing = told(({ edit }) => [
+  misfitNames.map((misfit) => check({ tag: "misfit", misfit })),
+  each(edit(ann, make("card", ["x"]))),
+  [0, 1].flatMap((after) =>
+    misfitNames.map((misfit): Op => ({ tag: "open", misfit, after, landed: false })),
+  ),
 ]);
 
 const thingsInAll = 420;
@@ -337,6 +361,8 @@ export const partCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "snapshot: a run on two parts": runInTwo,
   "snapshot: of nothing": beginnings,
   "snapshot: a core from it goes on": goesOn,
+  "snapshot: other cuts": otherCuts,
   "snapshot: wrong ones": wrongOnes,
+  "snapshot: wrong ones of nothing": wrongOnesOfNothing,
   "snapshot: each thing is another one": eachThing,
 };

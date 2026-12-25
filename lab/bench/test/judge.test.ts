@@ -6,6 +6,7 @@ import {
   judge,
   type Judged,
   mostBlocks,
+  sameWorkloads,
   usualBlocks,
   wholeWorkload,
 } from "../time/judge.ts";
@@ -302,4 +303,17 @@ const withMiddle = (middle: number) =>
 test("the middle blocks decide exactly at the margin too", () => {
   expect(withMiddle(110)).toBe("worse");
   expect(withMiddle(110 - nanosecond)).toBe("cannot tell");
+});
+
+const stepsOf = (workloads: Record<string, Array<string>>): Expected["steps"] =>
+  new Map(Object.entries(workloads).map(([name, all]) => [name, new Set(all)]));
+
+test("only a workload with the same steps in both revisions is compared", () => {
+  const old = stepsOf({ edit: ["create", "move"], open: ["start"], gone: ["stop"] });
+  const now = stepsOf({ edit: ["create", "delete"], open: ["start"], batch: ["send"] });
+
+  expect(sameWorkloads(old, now)).toEqual({
+    steps: stepsOf({ open: ["start"] }),
+    leftOut: ["edit", "gone", "batch"],
+  });
 });

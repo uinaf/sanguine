@@ -844,7 +844,7 @@ const comparePart = (state: State, bytes: Uint8Array): Step => {
 
   return {
     state: { ...state, nextPage: next && part.more ? { of: "parts", ...next } : null },
-    output: { case: "compared", value: { equal: next !== null } },
+    output: { case: "compared", value: { equal: next !== null, more: part.more } },
   };
 };
 

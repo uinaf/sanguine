@@ -5,10 +5,10 @@ import { complain, describe, say, tell, tellTime } from "./words.ts";
 
 export type { AnyAgent } from "./runs.ts";
 
-export type { LocalServer, Page } from "./server.ts";
+export type { LocalServer, Page, Person } from "./server.ts";
 
-export type LocalServerOptions = Pick<Options, "canvases" | "agents" | "page"> & {
-  /** 4000 when it is missing. */
+export type LocalServerOptions = Pick<Options, "canvases" | "agents" | "page" | "people"> & {
+  /** 4000 when it is missing. With several `people`, the others get the ports after it. */
   readonly port?: number;
   /** `.sanguine/canvas.db` in the folder where the command runs, when it is missing. */
   readonly file?: string;
@@ -17,7 +17,7 @@ export type LocalServerOptions = Pick<Options, "canvases" | "agents" | "page"> &
 const signals = ["SIGINT", "SIGTERM"] as const;
 
 /**
- * Runs canvases on this computer, for one person and without a login. It prints where they are, and
+ * Runs canvases on this computer, for one person or a few, and without a login. It prints where they are, and
  * ends with Ctrl+C. What a person can put right is printed as one sentence, and ends the process with
  * the code 1.
  */
@@ -26,6 +26,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     canvases,
     agents = [],
     page,
+    people,
     port = 4000,
     file = join(".sanguine", "canvas.db"),
   } = options;
@@ -34,6 +35,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const server = await openLocalServer({
       ...{ canvases, agents, port, file, report: tell, note: tellTime },
       ...(page === undefined ? null : { page }),
+      ...(people === undefined ? null : { people }),
     });
 
     let ended: Promise<void> | undefined;
@@ -60,9 +62,14 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       process.once(signal, stop);
     }
 
-    say(describe({ canvases: canvases.map(({ name }) => name), url: server.url, file, agents }));
+    say(
+      describe({
+        ...{ canvases: canvases.map(({ name }) => name), people: server.people },
+        ...{ file, agents },
+      }),
+    );
 
-    return { url: server.url, [Symbol.asyncDispose]: end };
+    return { url: server.url, people: server.people, [Symbol.asyncDispose]: end };
   } catch (error) {
     if (Error.isError(error) && error.name === "Refusal") {
       complain(error.message);

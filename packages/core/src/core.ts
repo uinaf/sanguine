@@ -3,6 +3,8 @@ import { bigint, function_ as callable, instance, object, parse } from "valibot"
 import { decoded, encoded } from "./messages.ts";
 import { version } from "./version.ts";
 
+export { requireSameVersion } from "./messages.ts";
+
 export {
   type Numbered,
   savedEditIn,
@@ -118,4 +120,4 @@ export async function openCore(
 
 /** One step with messages in place of bytes. */
 export const ask = (core: Core, kind: CoreInputKind): CoreOutputKind =>
-  decoded(core.step(encoded(kind, core.version)));
+  decoded(core.step(encoded(core, kind)));

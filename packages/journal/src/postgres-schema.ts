@@ -6,7 +6,7 @@ const requirePrimary = `
   END IF;
 `;
 
-const version = 2;
+const version = 4;
 
 /**
  * One transaction, so a database that is refused stays as it was. Several openings at once take
@@ -25,7 +25,7 @@ BEGIN
     SELECT j.version INTO present FROM sanguine.journal j;
   ELSIF NOT EXISTS (
     SELECT FROM pg_class c WHERE c.relnamespace = to_regnamespace('sanguine')
-      AND c.relname IN ('canvas', 'log', 'entry', 'edit')
+      AND c.relname IN ('canvas', 'log', 'entry', 'edit', 'client')
   ) THEN
     CREATE SCHEMA IF NOT EXISTS sanguine;
     CREATE TABLE sanguine.journal (version integer NOT NULL);
@@ -76,6 +76,14 @@ CREATE TABLE IF NOT EXISTS sanguine.edit (
   position bigint NOT NULL,
   digest bytea NOT NULL,
   PRIMARY KEY (canvas, log, made_at, random)
+);
+
+CREATE TABLE IF NOT EXISTS sanguine.client (
+  canvas text COLLATE "C" NOT NULL,
+  id text COLLATE "C" NOT NULL,
+  author text COLLATE "C" NOT NULL,
+  person text COLLATE "C" NOT NULL,
+  PRIMARY KEY (canvas, id)
 );
 
 CREATE OR REPLACE FUNCTION sanguine.require_primary() RETURNS void LANGUAGE plpgsql STABLE AS $$
@@ -329,6 +337,34 @@ BEGIN
   RETURN FOUND;
 END $$;
 
+CREATE OR REPLACE FUNCTION sanguine.remember_client(
+  in_canvas text, in_id text, in_author text, in_person text
+) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM sanguine.require_safe();
+
+  INSERT INTO sanguine.client (canvas, id, author, person)
+  VALUES (in_canvas, in_id, in_author, in_person);
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.knows_client(
+  in_canvas text, in_id text, in_author text, in_person text
+) RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  PERFORM sanguine.require_primary();
+
+  RETURN EXISTS (
+    SELECT FROM sanguine.client c WHERE c.canvas = in_canvas AND c.id = in_id
+      AND c.author = in_author AND c.person = in_person
+  );
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.wait_for_copies() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM sanguine.require_safe();
+  PERFORM pg_logical_emit_message(true, 'sanguine', '');
+END $$;
+
 CREATE OR REPLACE FUNCTION sanguine.read(
   in_canvas text, in_log text, in_history text, in_fence bigint, in_after bigint, in_size bigint,
   OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
@@ -344,6 +380,10 @@ BEGIN
   FROM sanguine.canvas c WHERE c.id = in_canvas;
 
   IF read.history IS DISTINCT FROM in_history OR read.fence <> in_fence THEN
+    IF in_fence IS NULL AND read.history IS NOT NULL THEN
+      PERFORM sanguine.wait_for_copies();
+    END IF;
+
     RETURN;
   END IF;
 
@@ -362,10 +402,14 @@ BEGIN
     size := size + octet_length(next.entry);
     EXIT WHEN size >= in_size;
   END LOOP;
+
+  IF in_fence IS NULL AND cardinality(positions) > 0 THEN
+    PERFORM sanguine.wait_for_copies();
+  END IF;
 END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.find(
-  in_canvas text, in_log text, in_made_at bigint[], in_random bytea[],
+  in_canvas text, in_log text, in_fence bigint, in_made_at bigint[], in_random bytea[],
   OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
   OUT positions bigint[], OUT digests bytea[]
 ) LANGUAGE plpgsql STABLE AS $$
@@ -380,6 +424,10 @@ BEGIN
 
   SELECT * INTO find.positions, find.digests
   FROM sanguine.places_of(in_canvas, in_log, in_made_at, in_random);
+
+  IF in_fence IS NULL AND find.history IS NOT NULL THEN
+    PERFORM sanguine.wait_for_copies();
+  END IF;
 END $$;
 
 SELECT sanguine.require_safe();

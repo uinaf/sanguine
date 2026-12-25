@@ -12,7 +12,14 @@ import { openSqliteJournal } from "../src/sqlite.ts";
 import { sqliteFile } from "./sqlite-file.ts";
 import { digestOf } from "./digest.ts";
 import { testSnapshots } from "./snapshot-suite.ts";
-import { bytes, type Claimed, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
+import {
+  bytes,
+  type Claimed,
+  claimed,
+  isTaken,
+  testJournal,
+  whatItReads,
+} from "../../testing/src/suite.ts";
 
 const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
 
@@ -323,8 +330,8 @@ test("a file with tables of another version is refused, and stays as it was", as
   for (const [change, why] of [
     ["UPDATE journal SET version = 0", "this file is from an older version"],
     [
-      "UPDATE journal SET version = 4; ALTER TABLE canvas RENAME COLUMN earlier TO past",
-      "have the version 4, and this server needs 3",
+      "UPDATE journal SET version = 5; ALTER TABLE canvas RENAME COLUMN earlier TO past",
+      "have the version 5, and this server needs 4",
     ],
     ["DELETE FROM journal", "this file is from an older version"],
   ] as const) {
@@ -347,7 +354,7 @@ test("a change of the tables gives them a new version", () => {
     database.prepare("SELECT * FROM journal").get(),
   );
 
-  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("3: 5fd81d94f7e34db4");
+  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("4: d0e4d52936321c41");
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {

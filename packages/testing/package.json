@@ -1,0 +1,37 @@
+{
+  "name": "@sanguine.build/testing",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "files": [
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/testing.ts",
+    "./journal": "./src/journal.ts"
+  },
+  "dependencies": {
+    "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/journal": "workspace:*",
+    "@sanguine.build/proto": "workspace:*",
+    "valibot": "catalog:",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@sanguine.build/server": "workspace:*",
+    "@types/ws": "8.18.2",
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "vitest": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  }
+}

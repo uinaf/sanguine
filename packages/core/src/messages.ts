@@ -6,13 +6,19 @@ import {
 } from "../gen/core.ts";
 import { version } from "./version.ts";
 
-/** `opened` is the version of the package that opened the core. */
-export function encoded(kind: CoreInputKind, opened: string): Uint8Array {
-  if (opened !== version) {
+type Opened = { readonly version: string };
+
+/** Refuses a core that another version of this package opened. */
+export function requireSameVersion(core: Opened): void {
+  if (core.version !== version) {
     throw new Error(
-      `@sanguine.build/core ${opened} opened this canvas, but the client or the room needs ${version}. Install the same version of all @sanguine.build packages. If a lock file holds an old one, run "npm install" or "pnpm add" with NAME@VERSION for each.`,
+      `@sanguine.build/core ${core.version} opened this canvas, but the client or the room needs ${version}. Install the same version of all @sanguine.build packages. If a lock file holds an old one, run "npm install" or "pnpm add" with NAME@VERSION for each.`,
     );
   }
+}
+
+export function encoded(core: Opened, kind: CoreInputKind): Uint8Array {
+  requireSameVersion(core);
 
   const input = encodeCoreInput({ kind });
 

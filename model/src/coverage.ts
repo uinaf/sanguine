@@ -36,7 +36,7 @@ import type {
 } from "./messages.ts";
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
 import type { Client, Copy, NewEntry, State } from "./model.ts";
-import { misfitNames } from "./damage-parts.ts";
+import { cutNames, misfitNames } from "./damage-parts.ts";
 import { badTurns, changesTurns, checkTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { authorOf, undoRun } from "./runs.ts";
@@ -370,6 +370,8 @@ const cases = [
   "opened: with entries after it",
   "opened: with the last group",
   ...misfitNames.map((name) => `opened after a wrong one: ${name}` as const),
+  ...cutNames.map((name) => `opened, cut: ${name}` as const),
+  ...cutNames.map((name) => `compared, cut: ${name}` as const),
   "opened: fault opening",
   "opened: fault unreadable",
   "opened: fault wrongPosition",
@@ -600,6 +602,10 @@ export class Coverage implements Watcher {
     this.#saw("compared: by a core that is behind", isWrong && wrong.tag === "behind");
     this.#saw("compared: while a group is open", by === "itself" && this.#isOpen);
 
+    if (wrong.tag === "cut") {
+      this.#saw(`compared, cut: ${wrong.cut}`, parts.length > 1);
+    }
+
     if (wrong.tag === "turn") {
       this.#saw(
         `compared out of turn: ${wrong.turn}`,
@@ -730,6 +736,12 @@ export class Coverage implements Watcher {
       );
       const isBad = output.fault === Fault.opening && sent.kind?.case === "decide";
       this.#saw("opened: with the last group", op.landed && sent.opens !== undefined);
+
+      if (op.cut) {
+        const isLast = sent.opens !== undefined && sent.kind?.case === "loadPart";
+        const last = isLast && sent.kind.value;
+        this.#saw(`opened, cut: ${op.cut}`, last && (readPart(last.part)?.number ?? 0) > 0);
+      }
 
       if (op.misfit !== "none") {
         this.#saw(`opened after a wrong one: ${op.misfit}`, isBad);

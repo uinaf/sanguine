@@ -1,7 +1,14 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import type { ClaimingJournal, Owner, Snapshots } from "../src/journal.ts";
-import { bytes, claimed, type Damage, isTaken, type Restoring, type Store } from "./suite.ts";
+import {
+  bytes,
+  claimed,
+  type Damage,
+  isTaken,
+  type Restoring,
+  type Store,
+} from "../../testing/src/suite.ts";
 
 export type SnapshotJournal = ClaimingJournal & Snapshots;
 
