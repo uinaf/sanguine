@@ -136,8 +136,8 @@ export async function openPage(
 
     const asked = [...unseen, ...left];
 
-    const sizes = [...asked, ...sent.filter(({ state }) => state === "sent")].map(
-      ({ edit: { changes } }) => weigh({ kind: "changes", changes }),
+    const sizes = [...asked, ...sent].map(({ edit: { changes } }) =>
+      weigh({ kind: "changes", changes }),
     );
 
     if (sizes.length > 0 && !hasRoomFor(sizesIn(listAll()), sizes)) {

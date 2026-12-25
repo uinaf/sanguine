@@ -28,7 +28,7 @@ if (answer.status !== "saved") {
 - **Do not wait for the answer in a click.** The change shows at once. Without a network, the answer can take hours.
 - **Nothing that was refused goes away by itself.** `unsaved()` has it until the person calls `drop(id)` or `sendAgain(id)`, also after the page was closed. Only with `isOnDevice: false` is it lost with the page.
 - **Show `next` before `sendAgain`.** An edit with the status `undecided` was never sent, or it may already be saved, and then sending it again saves it twice.
-- **A page holds at most 500 unsaved edits and 512 KiB of them.** Only one edit alone can be larger. When the list is full, `edit` refuses with `too_many_unsaved`, and `saveState().why` says so, or `offline` without a network. What a closed tab left waits on the device until it fits. Such an edit is not on the list, so keep what you asked for. `drop` and `sendAgain` still work. [`src/budget.ts`](src/budget.ts) has the reason for the numbers.
+- **A page takes new edits until 500 are unsaved, or 512 KiB of them.** Only one edit alone can be larger. After that, `edit` refuses with `too_many_unsaved`, and `saveState().why` says so, or `offline` without a network. Such an edit is not on the list, so keep what you asked for. `drop` and `sendAgain` still work. What a closed tab left waits on the device until it fits. [`src/budget.ts`](src/budget.ts) has the reason for the numbers.
 
 ## One list for all work
 
