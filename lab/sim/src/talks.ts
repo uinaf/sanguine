@@ -20,7 +20,7 @@ import { nameOf } from "./story.ts";
 
 type From = Pick<Caller, "tab" | "client">;
 
-const pause = { fromMs: 5000, toMs: 59_000 };
+const pause = { fromMs: 5000, toMs: 60_000 };
 
 type Speaker = {
   readonly reached: Set<number>;

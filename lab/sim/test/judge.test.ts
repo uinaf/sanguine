@@ -584,7 +584,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   },
   "sent too soon after a trap": (now) => {
     trapsOne(now);
-    now.passes(58_999);
+    now.passes(59_999);
     now.sends(2);
   },
   "one number for two edits": (now) => {
