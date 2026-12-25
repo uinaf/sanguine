@@ -136,6 +136,7 @@ interface Settled {
 interface FixtureObject {
   type: string;
   fields: ReadonlyArray<OwnField>;
+  came?: ReadonlyArray<string>;
 }
 
 interface FixtureClient {
@@ -649,6 +650,11 @@ class FixtureCore implements Core {
 
     const raise = (): void => {
       sheet.clients.set(clientId, client);
+
+      if (written.isGuess && this.#wrong === "guess_raises_no_floor") {
+        return;
+      }
+
       client.floor = Math.max(client.floor, capped);
 
       for (const old of client.settled.keys()) {
@@ -1179,7 +1185,11 @@ class FixtureCore implements Core {
         return { refusal: RefusalReason.objectTooLarge };
       }
 
-      sheet.objects.set(objectId, { type, fields: sorted(fields) });
+      const isLeftOut = this.#wrong === "created_nothing_left_out";
+      const held = fields.filter(({ value }) => !(isLeftOut && value.kind.case === "nothing"));
+      const came = fields.map(({ name }) => name);
+
+      sheet.objects.set(objectId, { type, fields: sorted(held), came });
       const plain = fields.map(({ name, value }) => ({ name, value }));
 
       return { kind: { case: "created", value: { objectId, type, fields: plain } } };
@@ -1197,6 +1207,11 @@ class FixtureCore implements Core {
 
       if (isStuck && this.#wrong === "full_object_stays") {
         return { refusal: RefusalReason.editTooLarge };
+      }
+
+      if (this.#wrong === "written_order") {
+        const { came = [] } = object;
+        names.fields(fields.toSorted((a, b) => came.indexOf(a.name) - came.indexOf(b.name)));
       }
 
       return {
@@ -1230,7 +1245,8 @@ class FixtureCore implements Core {
       return { refusal: RefusalReason.objectTooLarge };
     }
 
-    sheet.objects.set(objectId, { type: object.type, fields });
+    const came = [...new Set([...(object.came ?? []), name])];
+    sheet.objects.set(objectId, { type: object.type, fields, came });
 
     const before =
       this.#wrong === "replaced_from_start"

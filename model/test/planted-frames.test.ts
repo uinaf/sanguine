@@ -15,6 +15,8 @@ type Row = readonly [name: string, step: number, where: string, expected: Part, 
 const inOrder = "writers in the order of the first use";
 const sameId = "the same id by hand, in two runs and for two people";
 const nobody = "nobody, and somebody who wrote nothing";
+const newObject = "a new object has a field as nothing";
+const otherOrder = "a deleted object whose fields came in another order";
 const times = "the time of a group";
 const eachDamage = "each damage, loaded after good entries";
 const pages = "a list of writers for each page";
@@ -52,6 +54,8 @@ const rows: Readonly<Record<WrongFrame, Row>> = {
   author_twice: [sameId, 11, `${writers}.length`, 1, 2],
   writer_twice: [pages, 15, `${writers}.length`, 3, 7],
   last_field_first: [inOrder, 11, `${writers}[].id`, "bot", "ann"],
+  written_order: [otherOrder, 9, `${writers}[].id`, "bot", "ben"],
+  created_nothing_left_out: [newObject, 1, "decided.objects[].fields.length", 1, 0],
   unused_writer: [inOrder, 7, `${writers}.length`, 2, 3],
   nobody_is_the_author: [nobody, 5, replacedWriter, 0, 1],
   nothing_has_no_writer: [nobody, 7, `${writers}.length`, 2, 1],

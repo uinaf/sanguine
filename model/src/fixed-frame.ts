@@ -174,6 +174,18 @@ export const frameCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     ),
     reloaded,
   ]),
+  "frame: a new object has a field as nothing": told(({ save }) => [
+    save([ann, make("o", ["a"], nothing), make("p", ["a"], nothing)], [ben, set("o", "a")]),
+    ask,
+    save([ben, remove("p")]),
+    reloaded,
+  ]),
+  "frame: a deleted object whose fields came in another order": told(({ save }) => [
+    runsOf(bot(1)),
+    save([ann, make("o", ["c", "b"])], [ben, set("o", "b")], [bot(1), set("o", "a")]),
+    save([ann, set("o", "d"), remove("o")]),
+    reloaded,
+  ]),
   "frame: the time of a group": told(({ edit }) => [
     at(105, [edit(ann, make("o", ["a"])), edit(ben, make("p"))]),
     stored,

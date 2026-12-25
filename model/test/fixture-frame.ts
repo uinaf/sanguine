@@ -12,6 +12,8 @@ export const wrongFrames = {
   author_twice: "lists the author again as a replaced writer",
   writer_twice: "lists a replaced writer for each use",
   last_field_first: "numbers the writers of a deleted object from its last field on",
+  written_order: "numbers the writers of a deleted object in the order in which its fields came",
+  created_nothing_left_out: "does not keep a field that a new object has as nothing",
   unused_writer: "lists every writer of an object that is changed",
   nobody_is_the_author: "gives 1 for a field that nobody wrote",
   nothing_has_no_writer: "gives 0 for a field that was set to nothing",

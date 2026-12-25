@@ -88,6 +88,7 @@ export const wrongChanges = {
   known_forgotten_as_nothing: "does not say that a number is forgotten",
   known_position_is_head: "gives the head as the position of a saved edit",
   known_raises_floor: "raises the floor for a known edit",
+  guess_raises_no_floor: "raises no floor in the shown copy",
 } as const;
 
 export type WrongChange = keyof typeof wrongChanges;

@@ -204,7 +204,7 @@ A client uses this to show its open edits before the server has answered. **Chos
 1. If a group is open, the fault is `batch_open`.
 2. The shown copy becomes equal to the confirmed one. The preview before this one is gone.
 3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 2 of section 4. A request changes no object, no record of a run and not the head in the shown copy, and the next edit continues. Its number is settled and its floor is raised, as for every edit. So an edit in a run that only this preview starts is refused in the guess, with `run_ended`.
-4. The decided and the confirmed copy do not change, also no floor. No group opens.
+4. The decided and the confirmed copy do not change, and neither does any floor in them. No group opens. The shown copy has floors of its own: they begin equal to the confirmed ones, and each edit of the preview raises them as section 4 says. So an edit whose number is below the floor that an earlier edit of the same preview raised is `forgotten` in the guess and changes no object. The next preview begins with the confirmed floors again.
 5. The output has, under **known**, the answers that the confirmed copy already has. Look at each edit alone, in order: if step 1 or 2 of section 4 gives an answer on the confirmed copy, this answer is known. It raises no floor, so an edit that occurs twice is answered twice, each time from the same copy. A client's core can only give saved at a position, or `number_reused`. A core that has decided edits can also give `forgotten`, `undone` and other refusals. What only this preview saved or refused is not known, because a guess is never an answer.
 
 Every other input that gives no fault ends the preview, except `read` and `changes`. After a `load`, the client sends `preview` again with the edits that are still open.
@@ -308,7 +308,7 @@ Each change sees the result of the changes before it in the same edit.
 | Delete | Object id                                       | `object_deleted`            | The id is among the deleted ids                              |
 |        |                                                 | `object_missing`            | No object has this id                                        |
 
-- **Create** makes the object with exactly these fields. The writer of each is the author of the edit. A field that is given as nothing is stored as nothing.
+- **Create** makes the object with exactly these fields. The writer of each is the author of the edit. A field that is given as nothing is stored too, with the value nothing and the author as its writer. So somebody wrote it, exactly as if it had been set to nothing later.
 - **Set** writes the value and makes the author of the edit the writer. Setting the value that is already there is a normal change: it is saved, and the writer changes. The last change wins.
 - **Delete** removes the object and adds its id to the deleted ids. The id never comes back, whatever its type was. This also holds inside one edit: create, delete and create again is refused.
 
@@ -356,7 +356,7 @@ An entry stores results, never commands. It has:
 | Run ended   | The run and the reason                                                                                                                                    |
 | Undo        | The run, and one line for each object of step 3, in that order. A line has the object id, the fields that went **back** and the fields that were **kept** |
 
-**The first writer of every entry is its author,** also when nothing else in it names it. In an edit, after it come the replaced writers and the writers in deleted objects, in the order of the changes, and in one object in the order of its fields.
+**The first writer of every entry is its author,** also when nothing else in it names it. In an edit, after it come the replaced writers and the writers in deleted objects, in the order of the changes. The writers in one deleted object come in byte order of the names of its fields. The order in which the fields were created or set never counts.
 
 The list of an undo has exactly the author and the writers that a line names, in the order of the lines, and in one line first those of back, then those of kept. The replaced values do not name the target run, so for them it is not on the list.
 
