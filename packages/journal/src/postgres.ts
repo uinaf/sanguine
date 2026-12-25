@@ -22,6 +22,7 @@ import { partBytes, patience } from "./budget.ts";
 import type {
   Answer,
   Batch,
+  ClaimingJournal,
   Elsewhere,
   Finding,
   Journal,
@@ -48,6 +49,16 @@ const Claimed = pipe(
     earlier: earlier.map((history, index) => ({ history, backTo: positions[index] ?? 0 })),
   })),
 );
+
+const Asked = union([
+  pipe(
+    object({ tag: literal("held"), address: string(), attempt: string(), left_ms: Whole }),
+    transform(({ left_ms: leftMs, ...held }) => ({ ...held, leftMs })),
+  ),
+  Claimed,
+]);
+
+const Extended = object({ answers: array(picklist(["held", "lost", "busy"])) });
 
 const Places = object({
   positions: array(nullable(Whole)),
@@ -329,7 +340,7 @@ export async function openPostgresJournal(
   pool: PostgresPool,
   newHistory: () => string,
   report: (problem: Error) => void,
-): Promise<Journal> {
+): Promise<ClaimingJournal> {
   pool.on("error", ignore);
 
   const settings = await rowOf(pool, Settings, settingsQuestion);
@@ -356,6 +367,40 @@ export async function openPostgresJournal(
       ]);
 
       return held ? "held" : "lost";
+    },
+    claimFor: async (canvas, address, attempt, why) => {
+      const own = why?.tag === "again" ? why.owner : undefined;
+
+      const asked = await rowOf(
+        pool,
+        Asked,
+        "SELECT * FROM sanguine.claim_for($1, $2, $3, $4, $5, $6, $7)",
+        [
+          ...[canvas, named(), address, attempt, why?.tag ?? null],
+          ...[own?.history ?? null, own?.fence ?? null],
+        ],
+      );
+
+      return "leftMs" in asked ? asked : { tag: "claimed", ...asked };
+    },
+    extend: async (owners) => {
+      const { answers } = await rowOf(
+        pool,
+        Extended,
+        "SELECT sanguine.extend($1, $2, $3) AS answers",
+        [
+          owners.map(({ canvas }) => canvas),
+          owners.map(({ history }) => history),
+          owners.map(({ fence }) => fence),
+        ],
+      );
+
+      return answers;
+    },
+    giveBack: async ({ canvas, history, fence }) => {
+      await rowOf(pool, unknown(), "SELECT sanguine.give_back($1, $2, $3)", [
+        ...[canvas, history, fence],
+      ]);
     },
   }));
 }

@@ -156,12 +156,20 @@ export const postgresIn = (cluster: () => Cluster): Adapter<PostgresStore> => ({
       );
     },
   }),
+  time:
+    ({ pool }) =>
+    async (canvas, ms) => {
+      await pool.query(
+        "UPDATE sanguine.canvas SET extended = extended - $2 * interval '1 ms' WHERE id = $1",
+        [canvas, ms],
+      );
+    },
   restore:
     ({ pool }) =>
     async (canvas, history, backTo) => {
       await pool.query(
         `UPDATE sanguine.canvas
-        SET history = $2, earlier = earlier || history, back_to = back_to || $3::bigint
+        SET history = $2, extended = NULL, for_stop = false, earlier = earlier || history, back_to = back_to || $3::bigint
         WHERE id = $1`,
         [canvas, history, backTo],
       );

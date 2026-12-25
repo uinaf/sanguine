@@ -435,7 +435,7 @@ test("a database with tables of another version is refused, and stays as it was"
 
   for (const [change, version] of [
     ["UPDATE sanguine.journal SET version = 0; DROP TABLE sanguine.edit", "0"],
-    ["UPDATE sanguine.journal SET version = 2", "2"],
+    ["UPDATE sanguine.journal SET version = 3", "3"],
     ["DELETE FROM sanguine.journal", "none"],
     ["DROP TABLE sanguine.journal", "none"],
   ] as const) {
@@ -444,7 +444,7 @@ test("a database with tables of another version is refused, and stays as it was"
     const before = await whatIsThere();
 
     expect(await start()).toBe(
-      `the tables of the journal in this database have the version ${version}, and this server needs 1. Nothing was changed`,
+      `the tables of the journal in this database have the version ${version}, and this server needs 2. Nothing was changed`,
     );
     expect(await whatIsThere(), change).toEqual(before);
   }
@@ -470,7 +470,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("1: 5012560024c5a861");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("2: eb685ca87e451e50");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
@@ -610,6 +610,37 @@ for (const [what, ask, before, after] of [
     expect(await ask(reader, batch), "an answer after it").toBe(after);
   });
 }
+
+test("one canvas that hangs costs no other canvas its claim", async () => {
+  const { journal, batch, client } = await opened();
+
+  const others = await Promise.all(
+    Array.from({ length: 50 }, async (_, index) => {
+      const canvas = `another canvas ${index}`;
+
+      return { ...batch, canvas, fence: (await journal.claim(canvas)).fence };
+    }),
+  );
+
+  await holdAt(client, "with the lock");
+
+  const hanging = journal.commit(batch);
+
+  await expect
+    .poll(async () => {
+      const { rowCount } = await client.query(
+        "SELECT FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+      );
+
+      return rowCount;
+    })
+    .toBe(1);
+  expect(await journal.extend([batch, ...others])).toEqual(["busy", ...others.map(() => "held")]);
+  expect(await journal.extend([{ ...batch, fence: 0 }]), "an old fence").toEqual(["lost"]);
+  await client.query("SELECT pg_advisory_unlock_all()");
+  expect(await hanging).toEqual({ tag: "stored", head: 2 });
+  expect(await journal.extend([batch]), "when it is stored").toEqual(["held"]);
+});
 
 test("a claim that waits for a batch names the head after it", async () => {
   const { store, journal, batch, client } = await opened();
@@ -790,12 +821,20 @@ test("after a restart a save is there without a standby, and no call that writes
     again: await without(() => journal.commit(batch)),
     known: await without(() => journal.commit(next)),
     renewal: await without(() => journal.renew(batch)),
+    extension: await without(() => journal.extend([batch]).then(String)),
+    question: await without(() =>
+      journal.claimFor("canvas", "a", "1", { tag: "stop" }).then(({ tag }) => tag),
+    ),
     claim: await without(() => journal.claim("canvas").then(() => "claimed")),
+    return: await without(() =>
+      journal.giveBack({ ...batch, fence: batch.fence + 2 }).then(() => "given back"),
+    ),
   };
 
   expect(said, "without a standby").toEqual({
     ...{ again: { tag: "unknown" }, known: { tag: "unknown" } },
-    ...{ renewal: "no answer", claim: "no answer" },
+    ...{ renewal: "no answer", extension: "no answer", question: "no answer" },
+    ...{ claim: "no answer", return: "no answer" },
   });
 });
 
