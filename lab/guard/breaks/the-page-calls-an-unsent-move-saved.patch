@@ -9,7 +9,7 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
 index f31e5a2..400c5df 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -122,7 +122,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+@@ -126,7 +126,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
    }
  
    if (has("kept")) {
