@@ -7,7 +7,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, type Page } from "playwright";
 import { onTestFinished } from "vite-plus/test";
 
-import type { Weeks } from "./file.ts";
+import type { Log, Weeks } from "./log.ts";
+import type { Place } from "./places.ts";
 
 const deadlineMs = 15_000;
 
@@ -22,7 +23,7 @@ export type Tab = {
 };
 
 export type Stage = {
-  readonly file: string;
+  readonly log: () => Promise<Log>;
   readonly ann: Tab;
   readonly other: Tab;
   readonly kill: () => Promise<void>;
@@ -72,9 +73,9 @@ function tabOf(page: Page): Tab {
   };
 }
 
-async function startServer(folder: string, port: string) {
-  const child = spawn(process.execPath, [join(import.meta.dirname, "../server.ts")], {
-    ...{ cwd: folder, env: { ...process.env, PORT: port } },
+async function startServer(folder: string, { program, settings }: Place, port: string) {
+  const child = spawn(process.execPath, [join(import.meta.dirname, "..", program)], {
+    ...{ cwd: folder, env: { ...process.env, ...settings, PORT: port } },
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -109,13 +110,14 @@ async function startServer(folder: string, port: string) {
   return { url: await ready.promise, kill };
 }
 
-/** The demo in two real tabs of one browser, with a real server and a real file. */
-export async function setStage(): Promise<Stage> {
+/** The demo in two real tabs of one browser, with a real server and a real database. */
+export async function setStage(openPlace: (folder: string) => Promise<Place>): Promise<Stage> {
   const folder = await mkdtemp(join(tmpdir(), "sanguine-demo-"));
 
   onTestFinished(() => rm(folder, { recursive: true, force: true }));
 
-  let server = await startServer(folder, "0");
+  const place = await openPlace(folder);
+  let server = await startServer(folder, place, "0");
   const { url } = server;
   const browser = await chromium.launch();
 
@@ -134,12 +136,12 @@ export async function setStage(): Promise<Stage> {
   };
 
   return {
-    file: join(folder, ".sanguine/canvas.db"),
+    log: place.log,
     ann: await open(),
     other: await open(),
     kill: () => server.kill(),
     start: async () => {
-      server = await startServer(folder, new URL(url).port);
+      server = await startServer(folder, place, new URL(url).port);
     },
   };
 }

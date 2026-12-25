@@ -4,6 +4,11 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import type { Journal } from "@sanguine.build/journal";
+import {
+  openPostgresClients,
+  openPostgresJournal,
+  type PostgresPool,
+} from "@sanguine.build/journal/postgres";
 import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import type { Clients } from "@sanguine.build/room";
 import { is, object, picklist } from "valibot";
@@ -12,6 +17,13 @@ import { busyMs } from "./budget.ts";
 import { Refusal } from "./refusal.ts";
 
 const Busy = object({ errcode: picklist([5, 261, 517]) });
+
+/**
+ * Where canvases are saved. A file belongs to one process alone. On Postgres, run only one server: a
+ * second one takes each canvas away from the first (#38). Whoever gives a pool also ends it, after
+ * the server.
+ */
+export type Place = { readonly file: string } | { readonly postgres: PostgresPool };
 
 export type Storage = Disposable & { readonly journal: Journal; readonly clients: Clients };
 
@@ -31,11 +43,7 @@ function prepare(database: DatabaseSync): Pick<Storage, "journal" | "clients"> {
   return { journal, clients: openSqliteClients(database) };
 }
 
-/**
- * Opens the file for this process alone, until the process ends. Nothing gives a canvas to one of two
- * servers yet (#38), so a second one would take it away from the first.
- */
-export function openStorage(file: string): Storage {
+function openFile(file: string): Storage {
   const opened = new DisposableStack();
 
   try {
@@ -67,3 +75,27 @@ export function openStorage(file: string): Storage {
     );
   }
 }
+
+async function openPostgres(
+  pool: PostgresPool,
+  report: (problem: Error) => void,
+): Promise<Storage> {
+  try {
+    return {
+      journal: await openPostgresJournal(pool, randomUUID, report),
+      clients: openPostgresClients(pool),
+      [Symbol.dispose]: () => {},
+    };
+  } catch (error) {
+    throw new Refusal(
+      `Postgres does not open: ${Error.isError(error) ? error.message : String(error)}.`,
+      { cause: error },
+    );
+  }
+}
+
+export const openStorage = async (
+  place: Place,
+  report: (problem: Error) => void,
+): Promise<Storage> =>
+  "file" in place ? openFile(place.file) : openPostgres(place.postgres, report);

@@ -22,7 +22,7 @@ import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
 import { Refusal } from "./refusal.ts";
 import { type AnyAgent, openRuns } from "./runs.ts";
-import { openStorage } from "./storage.ts";
+import { openStorage, type Place } from "./storage.ts";
 import { openInnerTab } from "./tab.ts";
 
 /** The name is the author of everything that this person changes. It protects nothing. */
@@ -48,7 +48,7 @@ export type Options = {
   readonly people?: readonly [Person, ...ReadonlyArray<Person>];
   /** Of the first person. The others get the ports after it, or any free ones when it is 0. */
   readonly port: number;
-  readonly file: string;
+  readonly place: Place;
   /** Hears what fails while the server runs. An `Error` alone belongs to no canvas. */
   readonly report: (problem: Problem | Error) => void;
   /** Hears what the agents do, in lines for the person. */
@@ -172,7 +172,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     }
   });
 
-  const { journal, clients } = parts.use(openStorage(options.file));
+  const { journal, clients } = parts.use(await openStorage(options.place, options.report));
   const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
   const module = await WebAssembly.compile(await readFile(wasm));
   const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });

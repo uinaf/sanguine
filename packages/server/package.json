@@ -21,7 +21,9 @@
     "ws": "8.23.4"
   },
   "devDependencies": {
+    "@types/pg": "catalog:",
     "@types/ws": "8.18.2",
+    "pg": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }

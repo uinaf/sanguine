@@ -1,4 +1,4 @@
-import { type Change, changesIn, type Weeks, weeksIn } from "./file.ts";
+import { type Change, changesIn, type Weeks, weeksIn } from "./log.ts";
 import { lookFor, type Stage, type Tab } from "./stage.ts";
 
 export type Fact = { readonly what: string; readonly wanted: string; readonly got: string };
@@ -52,7 +52,7 @@ const missing = (what: string, wanted: string): Fact => ({
   got: "a test that does not look yet",
 });
 
-async function* sameAsFile({ ann, other }: Stage, weeks: Weeks): AsyncGenerator<Fact> {
+async function* sameAsLog({ ann, other }: Stage, weeks: Weeks): AsyncGenerator<Fact> {
   const wanted = inWords(weeks);
 
   yield { what: "the canvas that Ann sees", wanted, got: inWords(await ann.weeks()) };
@@ -95,24 +95,25 @@ export const steps: ReadonlyArray<Step<Stage>> = [
   {
     name: "the server is killed and comes back",
     async *play(stage) {
-      const { file, ann, other, kill, start } = stage;
+      const { ann, other, kill, start } = stage;
 
       await kill();
       yield await hasStatus("what her page says without a server", ann, "No connection");
       yield await hasStatus("what her second tab says without a server", other, "No connection");
 
-      const weeks = weeksIn(file);
+      const log = await stage.log();
+      const weeks = weeksIn(log);
 
-      yield { what: "the weeks in the file", wanted: movedLater, got: countWeeks(weeks) };
+      yield { what: "the weeks in the log", wanted: movedLater, got: countWeeks(weeks) };
       yield {
-        what: "who made the changes in the file",
+        what: "who made the changes in the log",
         wanted: "40 by Planner in one run for you, 5 by you",
-        got: countWriters(changesIn(file)),
+        got: countWriters(changesIn(log)),
       };
       await start();
       yield await hasStatus("what her page says", ann, "Saved");
       yield await hasStatus("what her second tab says", other, "Saved");
-      yield* sameAsFile(stage, weeks);
+      yield* sameAsLog(stage, weeks);
       yield {
         what: "how often each page was loaded",
         wanted: "1 and 1",
@@ -149,7 +150,7 @@ export const steps: ReadonlyArray<Step<Stage>> = [
     name: "the model reads the log alone",
     async *play(stage) {
       await stage.kill();
-      yield* sameAsFile(stage, weeksIn(stage.file));
+      yield* sameAsLog(stage, weeksIn(await stage.log()));
     },
   },
 ];

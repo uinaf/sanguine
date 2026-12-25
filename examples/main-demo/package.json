@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.ts",
+    "postgres": "node postgres.ts",
     "check": "tsc"
   },
   "dependencies": {
@@ -13,12 +14,14 @@
     "@sanguine.build/core": "0.0.0",
     "@sanguine.build/react": "0.0.0",
     "@sanguine.build/server": "0.0.0",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@sanguine.build/proto": "0.0.0",
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "playwright": "catalog:",

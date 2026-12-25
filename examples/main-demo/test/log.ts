@@ -1,7 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
-
 import type { Entry, Value } from "@sanguine.build/proto/v1";
-import { array, instance, object, parse } from "valibot";
 
 import { viewObjects } from "../../../model/src/document.ts";
 import { newState, step } from "../../../model/src/model.ts";
@@ -12,19 +9,8 @@ export type Weeks = Readonly<Record<string, number>>;
 
 export type Change = { readonly writer: string; readonly week: number };
 
-const Rows = array(object({ entry: instance(Uint8Array) }));
-
-function bytesIn(file: string): Array<Uint8Array> {
-  const database = new DatabaseSync(file, { readOnly: true });
-
-  try {
-    const rows = database.prepare("SELECT entry FROM entry ORDER BY position").all();
-
-    return parse(Rows, rows).map(({ entry }) => entry);
-  } finally {
-    database.close();
-  }
-}
+/** The entries of the log in their order, read without the server. */
+export type Log = ReadonlyArray<Uint8Array>;
 
 type Fields = ReadonlyArray<{ readonly name: string; readonly value: Value }>;
 
@@ -35,9 +21,9 @@ function valueOf(fields: Fields, wanted: string): string | number {
 }
 
 /** What the model makes of the log alone. No code of the core, the server or the page has a part in it. */
-export function weeksIn(file: string): Weeks {
+export function weeksIn(log: Log): Weeks {
   const { state, output } = step(newState, {
-    kind: { case: "load", value: { after: 0, entries: bytesIn(file) } },
+    kind: { case: "load", value: { after: 0, entries: [...log] } },
   });
 
   if (output.case !== "done") {
@@ -58,8 +44,8 @@ const writerOf = ({ writers: [author] }: Entry): string =>
     : `${author.id} in run ${author.agent.run} for ${author.agent.personId}`;
 
 /** Each change of a week that the log holds, in order. */
-export const changesIn = (file: string): Array<Change> =>
-  readEntries(bytesIn(file)).flatMap((entry) =>
+export const changesIn = (log: Log): Array<Change> =>
+  readEntries([...log]).flatMap((entry) =>
     entry.kind.case === "edit"
       ? entry.kind.value.changes.flatMap(({ kind }) =>
           kind.case === "fieldSet" && kind.value.field.value.kind.case === "whole"

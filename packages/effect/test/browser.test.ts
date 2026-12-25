@@ -19,7 +19,7 @@ test("a page of a real browser opens a canvas, saves, and finds it again", async
   const server = await openLocalServer({
     canvases: [Plan],
     port: await freePort(),
-    file: join(folder, "canvas.db"),
+    place: { file: join(folder, "canvas.db") },
     report: (problem) => problems.push(problem),
     note: () => {},
     page: (upgrades) =>

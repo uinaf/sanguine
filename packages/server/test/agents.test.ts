@@ -242,7 +242,7 @@ test("when the server ends, an agent cannot edit any more", async () => {
 });
 
 test("an edit without an answer at the end is not called saved, and not left out", async () => {
-  const { openTab: openAgentTab, silence } = newAgentTabs();
+  const { openTab: openAgentTab, silence } = await newAgentTabs();
   const agent = newLate([]);
   const notes: Array<string> = [];
   const begun = Promise.withResolvers<void>();

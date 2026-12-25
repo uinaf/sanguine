@@ -33,7 +33,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
 
   try {
     const server = await openLocalServer({
-      ...{ canvases, agents, port, file, report: tell, note: tellTime },
+      ...{ canvases, agents, port, place: { file }, report: tell, note: tellTime },
       ...(page === undefined ? null : { page }),
       ...(people === undefined ? null : { people }),
     });
