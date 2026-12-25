@@ -67,6 +67,17 @@ const oldCopy: Input = {
   budget: { crash: 1, takeover: 1, lostAnswer: 1, oldCopy: 1 },
 };
 
+const longArtifact: Input = {
+  hasRemoval: true,
+  oldReads: "owners",
+  budget: { takeover: 1, lostAnswer: 1, oldCopy: 1 },
+};
+
+const restoreAndClaim: Input = {
+  saves: ["Ann"],
+  budget: { crash: 1, oldCopy: 1, restore: 1 },
+};
+
 const follower: Input = {
   hasFollower: true,
   oldReads: "follower",
@@ -82,6 +93,17 @@ const allGuards: ReadonlyArray<Case> = [
   ),
   holds("a restore", restore, [11_467, 30_160]),
   holds("an owner reads an older copy", oldCopy, [21_931, 64_602]),
+  holds("an owner reads a long artifact in parts", longArtifact, [43_572, 175_325]),
+  holds(
+    "an owner reads an older copy with an older history",
+    {
+      saves: ["Ann"],
+      hasRemoval: true,
+      oldReads: "owners",
+      budget: { crash: 1, takeover: 1, giveUp: 1, oldCopy: 1, restore: 1 },
+    },
+    [66_761, 181_597],
+  ),
   holds("a follower, an older copy and a restore", follower, [408, 769]),
   holds(
     "a removal, a restore and an older copy",
@@ -146,6 +168,18 @@ const withoutGuards: ReadonlyArray<Case> = [
     "an owner steps down when a read has a higher fence",
   ]),
   breaks("a read does not check the history", follower, ["a read checks the history"]),
+  breaks("a read checks the fence before the history", restoreAndClaim, [
+    "a read checks the history before the fence",
+  ]),
+  breaks("an owner checks only the first part of a read", longArtifact, [
+    "every part of a read is checked",
+  ]),
+  breaks("a follower checks only the first part of a read", follower, [
+    "every part of a read is checked",
+  ]),
+  breaks("a server takes the first part for the whole", longArtifact, [
+    "a server reads on until the head",
+  ]),
   breaks("a read is two snapshots", follower, ["a read is one snapshot"]),
   breaks("a follower goes back to a lower head", follower, [
     "a follower keeps its position when a head is lower",

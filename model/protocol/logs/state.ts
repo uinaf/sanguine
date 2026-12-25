@@ -27,7 +27,10 @@ export const guards = [
   "a server looks for a save before it decides",
   "a save from before a restore is not decided again",
   "a read checks the history",
+  "a read checks the history before the fence",
   "a read is one snapshot",
+  "every part of a read is checked",
+  "a server reads on until the head",
   "an owner reads again when a read has a lower head",
   "an owner reads again when a read has a lower fence",
   "an owner steps down when a read has a higher fence",
@@ -44,7 +47,7 @@ export interface Budget {
   readonly lostAnswer: number;
   /** The same batch is sent again while the first one is still on its way. */
   readonly copy: number;
-  /** A server gives up a removal that waits too long. */
+  /** A server steps down when a removal waits too long, or when an older copy tells of a restore. */
   readonly giveUp: number;
   /** A copy of the database stops to follow. It is also the backup. */
   readonly oldCopy: number;
