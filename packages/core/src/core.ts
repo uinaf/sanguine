@@ -7,6 +7,9 @@ import {
 import { bigint, function_ as callable, instance, object, parse } from "valibot";
 import { version } from "./version.ts";
 
+export { formatIn } from "./format.ts";
+export { version } from "./version.ts";
+
 export {
   type Numbered,
   savedEditIn,
@@ -43,8 +46,19 @@ export class CoreTrapped extends Error {
   override readonly name = "CoreTrapped";
 }
 
-/** One instance holds one canvas. `module` is `blood/dist/core.wasm`, compiled by the host. */
-export async function openCore(module: WebAssembly.Module): Promise<Core> {
+/** The core took more memory than its host allows. It gets no more inputs. */
+export class CoreTooLarge extends Error {
+  override readonly name = "CoreTooLarge";
+}
+
+/**
+ * One instance holds one canvas. `module` is `blood/dist/core.wasm`, compiled by the host. The memory
+ * is measured after each input, so one input can still go above `mostBytes`.
+ */
+export async function openCore(
+  module: WebAssembly.Module,
+  mostBytes = Number.POSITIVE_INFINITY,
+): Promise<Core> {
   const core = parse(Exports, { ...(await WebAssembly.instantiate(module, {})).exports });
 
   core.__wasm_call_ctors();
@@ -66,7 +80,7 @@ export async function openCore(module: WebAssembly.Module): Promise<Core> {
     return result;
   };
 
-  let trapped: CoreTrapped | undefined;
+  let trapped: CoreTrapped | CoreTooLarge | undefined;
 
   const step = (input: Uint8Array): Uint8Array => {
     const size = withBuffer(input.length, (at) => {
@@ -89,21 +103,31 @@ export async function openCore(module: WebAssembly.Module): Promise<Core> {
         throw trapped;
       }
 
+      let output: Uint8Array;
+
       try {
-        return step(input);
+        output = step(input);
       } catch (error) {
         trapped = new CoreTrapped("the core stopped and gets no more inputs", { cause: error });
         throw trapped;
       }
+
+      const { byteLength } = core.memory.buffer;
+
+      if (byteLength > mostBytes) {
+        trapped = new CoreTooLarge(`the core has ${byteLength} bytes and may have ${mostBytes}`);
+        throw trapped;
+      }
+
+      return output;
     },
   };
 }
 
-/** One step with messages in place of bytes. */
-export function ask(core: Core, kind: CoreInputKind): CoreOutputKind {
-  if (core.version !== version) {
+function encoded(kind: CoreInputKind, opened: string): Uint8Array {
+  if (opened !== version) {
     throw new Error(
-      `@sanguine.build/core ${core.version} opened this canvas, but the client or the room needs ${version}. Install the same version of all @sanguine.build packages. If a lock file holds an old one, run "npm install" or "pnpm add" with NAME@VERSION for each.`,
+      `@sanguine.build/core ${opened} opened this canvas, but the client or the room needs ${version}. Install the same version of all @sanguine.build packages. If a lock file holds an old one, run "npm install" or "pnpm add" with NAME@VERSION for each.`,
     );
   }
 
@@ -115,7 +139,11 @@ export function ask(core: Core, kind: CoreInputKind): CoreOutputKind {
     throw new RangeError(`the schema refuses this input: ${reason} in ${field}`);
   }
 
-  const output = decodeCoreOutput(core.step(input.bytes));
+  return input.bytes;
+}
+
+function decoded(bytes: Uint8Array): CoreOutputKind {
+  const output = decodeCoreOutput(bytes);
 
   if (!output.ok) {
     const { reason, at } = output.refusal;
@@ -125,3 +153,13 @@ export function ask(core: Core, kind: CoreInputKind): CoreOutputKind {
 
   return output.value.kind;
 }
+
+/** One step with messages in place of bytes. */
+export const ask = (core: Core, kind: CoreInputKind): CoreOutputKind =>
+  decoded(core.step(encoded(kind, core.version)));
+
+/** The same for a core that is not in this thread. */
+export const askAway = async (
+  core: { readonly version: string; readonly step: (input: Uint8Array) => Promise<Uint8Array> },
+  kind: CoreInputKind,
+): Promise<CoreOutputKind> => decoded(await core.step(encoded(kind, core.version)));

@@ -1,0 +1,24 @@
+{
+  "name": "@sanguine.build/checker",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "files": [
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/check.ts",
+    "./thread": "./src/thread.ts",
+    "./worker": "./src/worker.ts"
+  },
+  "dependencies": {
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/journal": "workspace:*",
+    "@sanguine.build/proto": "workspace:*",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}
