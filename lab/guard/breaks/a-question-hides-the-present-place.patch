@@ -6,12 +6,11 @@ Expected: assertion 4, "question": "Nobody sent a move to 280 180. The card is a
 Got: "question": "Nobody sent a move to 280 180",
 
 diff --git a/lab/page/page.ts b/lab/page/page.ts
-index ff92755..9589757 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -299,7 +299,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -285,7 +285,7 @@
      status.textContent = withConnection(text, picture, wasLive);
-     restart.hidden = !picture.isStuck;
+     restart.hidden = !picture.isStuck && !canReload(picture);
      question.hidden = asked === undefined;
 -    questionText.textContent = asked === undefined ? "" : ask(asked, place);
 +    questionText.textContent = asked === undefined ? "" : ask(asked, placeIn(asked.work.changes));

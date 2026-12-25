@@ -6,13 +6,12 @@ Expected: assertion 1, "status": "The browser does not let this page keep your w
 Got: "status": "Loading",
 
 diff --git a/lab/page/page.ts b/lab/page/page.ts
-index f31e5a2..94d5619 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -387,6 +387,5 @@ try {
+@@ -377,6 +377,5 @@
    draw();
  } catch (error) {
    console.error(error);
--  status.textContent = problem;
+-  status.textContent = is(instance(KeptUnreadable), error) ? unreadable : problem;
    restart.hidden = false;
  }

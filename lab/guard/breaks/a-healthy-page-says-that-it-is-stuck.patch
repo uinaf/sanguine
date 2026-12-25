@@ -8,12 +8,12 @@ Got: wrong about its core: Ann's page says that it gets no core, and a new one f
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -898,7 +898,7 @@ export async function openClient(
+@@ -927,7 +927,7 @@
      announce,
      picture: () => ({
        connection: connectionState(),
 -      isStuck: failedCores >= patience.coreTries,
 +      isStuck: true,
+       tooOld,
        isPaused: pause !== undefined,
        you,
-       objects: objects.all,

@@ -6,15 +6,14 @@ Expected: assertion 5, waits
 Got: can answer
 
 diff --git a/lab/page/page.ts b/lab/page/page.ts
-index ff92755..d4d9ac0 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -295,7 +295,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -281,7 +281,7 @@
        wasLive,
      });
  
 -    answers.inert = !wasLive;
 +    answers.inert = false;
      status.textContent = withConnection(text, picture, wasLive);
-     restart.hidden = !picture.isStuck;
+     restart.hidden = !picture.isStuck && !canReload(picture);
      question.hidden = asked === undefined;

@@ -6,14 +6,13 @@ Expected: assertion 2, "edit": "in the file", "file": "280 180", "server": "said
 Got: "edit": "not in the file", "file": "80 80", "server": "said nothing",
 
 diff --git a/lab/page/page.ts b/lab/page/page.ts
-index 8b41d91..8b855f3 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -138,7 +138,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen):
+@@ -156,7 +156,7 @@
    }
  
    if (has("sent")) {
--    return pauseIn(picture) === "" ? "Saving" : "Not saved yet";
+-    return pauseIn(picture) === "" && picture.tooOld === undefined ? "Saving" : "Not saved yet";
 +    return list.some(isCreation) ? "Saving" : "Saved";
    }
  

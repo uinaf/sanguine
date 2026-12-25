@@ -5,13 +5,14 @@ Test: packages/room/test/opening.test.ts > nobody waits when the server cannot l
 Expected: assertion 1, a line or the end of the connection
 Got: nothing happened
 
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -505,7 +505,6 @@
+@@ -625,7 +625,6 @@
        connection.state = "joining";
        admit(connection, kind.value).catch((error: unknown) => {
          report(new Broken("a client could not join", { cause: error }));
 -        drop(connection);
        });
-     } else if (kind.case === "drag" && connection.state === "live") {
-       const [author, clientId] = [connection.peer.author, connection.client];
+     } else if (kind.case === "hello" && connection.state === "hello") {
+       const isOlder = kind.value.protocol < protocol;

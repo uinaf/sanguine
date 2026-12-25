@@ -8,8 +8,8 @@ Got: "card": "330 180", "question": "", "status": "Not saved yet. Do not close t
 diff --git a/lab/page/device.ts b/lab/page/device.ts
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
-@@ -118,16 +118,13 @@ const deviceOf = (store: IDBDatabase, name: string): Device => ({
-     return record && read(record);
+@@ -130,16 +130,13 @@
+     return record.output && read(record.output);
    },
    keep: (kept, closed) =>
 -    new Promise((resolve, reject) => {

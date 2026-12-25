@@ -8,9 +8,9 @@ Got: undefined
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -900,7 +900,7 @@ export async function openClient(
-       connection: connectionState(),
+@@ -930,7 +930,7 @@
        isStuck: failedCores >= patience.coreTries,
+       tooOld,
        isPaused: pause !== undefined,
 -      you,
 +      you: undefined,
