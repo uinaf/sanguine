@@ -1,0 +1,18 @@
+Break: A canvas that a broken server closed opens again there
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > three people with a held edit close the canvas until the server starts again
+Expected: assertion 9, 1
+Got: 0
+
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -23,7 +23,7 @@
+     clock.sleep(ms, AbortSignal.any([closed.signal, stopped]));
+ 
+   const isShut = (canvas: string): boolean =>
+-    closed.signal.aborted || traps.get(canvas)?.closed.signal.aborted === true;
++    closed.signal.aborted;
+ 
+   function roomOf(canvas: string): Promise<Room> {
+     const known = opening.get(canvas);
