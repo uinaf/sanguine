@@ -18,7 +18,7 @@ import { openPanel, type Panel } from "../src/panel.ts";
 const run = promisify(execFile);
 const deadlineMs = 25_000;
 
-export const main = join(import.meta.dirname, "../main.ts");
+const main = join(import.meta.dirname, "../main.ts");
 
 type Heard = { readonly at: number; readonly what: string; readonly edit?: number | undefined };
 
@@ -40,31 +40,14 @@ export type Scene = {
   readonly page: Page;
   readonly opensApp: () => Promise<App>;
   readonly presses: (name: string) => Promise<void>;
-  readonly types: (...words: ReadonlyArray<string>) => Promise<string>;
+  readonly types: (name: string) => Promise<void>;
   readonly entries: () => number;
   readonly isServerUp: () => Promise<boolean>;
 };
 
 /** Does not need the running test, so several can wait at the same time. */
-export const eventually = (
-  check: () => Promise<void> | void,
-  timeout = deadlineMs,
-): Promise<void> => vi.waitFor(check, { timeout, interval: 50 });
-
-/** Waits as long as the replay goes on, so a slow computer only takes longer. */
-export async function playsToTheEnd(page: Page, stillMs = deadlineMs): Promise<void> {
-  const clock = page.locator("#clock");
-  let now = await clock.textContent();
-
-  while (!/moment (?<last>\d+) of \k<last>\./u.test(now ?? "")) {
-    const before = now;
-
-    await eventually(async () => {
-      now = await clock.textContent();
-      expect(now, "the replay stands still").not.toBe(before);
-    }, stillMs);
-  }
-}
+export const eventually = (check: () => Promise<void> | void): Promise<void> =>
+  vi.waitFor(check, { timeout: deadlineMs, interval: 50 });
 
 const bytesOf = (payload: string | Buffer): Uint8Array => new Uint8Array(Buffer.from(payload));
 
@@ -148,12 +131,10 @@ export async function withPanel(
         await button.click();
         expect((await answered).status()).toBe(200);
       },
-      types: async (...words) => {
-        const { stdout } = await run(process.execPath, [main, ...words], {
+      types: async (name) => {
+        await run(process.execPath, [main, name], {
           env: { ...process.env, SANGUINE_PORT: String(port) },
         });
-
-        return stdout;
       },
       entries: () => {
         const database = new DatabaseSync(file, { readOnly: true, timeout: 5000 });

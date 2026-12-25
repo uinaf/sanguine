@@ -1,11 +1,13 @@
 import type { Item } from "@sanguine.build/client";
 import { openTab } from "@sanguine.build/client/browser";
-import { openPage, type Page, type PagePicture } from "@sanguine.build/client/page";
+import type { PagePicture } from "@sanguine.build/client/page";
 import type { Change } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { type Card, cardsIn, firstWeek, lastWeek, newCards, setWeek, weeksIn } from "../cards.ts";
 import { pauseIn } from "./pause.ts";
+import { openDrawn, type Opened } from "./silence.ts";
+import { canReload, sayProblem, versionIn } from "./versions.ts";
 
 const find = (id: string): HTMLElement =>
   parse(instance(HTMLElement), document.querySelector(`#${id}`));
@@ -66,7 +68,7 @@ function describe(picture: PagePicture, wasLive: boolean): string {
   }
 
   if (has("sent")) {
-    return pauseIn(picture) === "" ? "Saving" : "Not saved yet";
+    return pauseIn(picture) === "" && picture.tooOld === undefined ? "Saving" : "Not saved yet";
   }
 
   if (hasMore) {
@@ -134,7 +136,7 @@ function openWork({ list, hasMore }: PagePicture): string {
     : "";
 }
 
-function run(client: Page): () => void {
+function run({ client, isSilent }: Opened): () => void {
   const rows = new Map<string, ReturnType<typeof newRow>>();
   let wasLive = false;
   let asked: keyof typeof askNotes = "no";
@@ -252,13 +254,15 @@ function run(client: Page): () => void {
 
     wasLive ||= isLive;
     fill.hidden = !isLive || cards.length > 0 || list.some(isCreation);
-    restart.hidden = !isStuck;
+    restart.hidden = !isStuck && !canReload(picture);
     drawCards(cards, list);
     drawPlanner(cards, isLive, openWork(picture));
     drawQuestion(list.find(isQuestion), cards);
-    status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${
-      isLive || isStuck || (connection === "hello" && !wasLive) ? "" : ". No connection"
-    }`;
+
+    const isQuiet = isLive || isStuck || (connection === "hello" && !wasLive && !isSilent());
+    const why = picture.tooOld === undefined ? ". No connection" : versionIn(picture);
+
+    status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${isQuiet ? "" : why}`;
   }
 
   fill.addEventListener("click", () => {
@@ -290,18 +294,13 @@ try {
   const tab = await openTab({ url: "/board/canvas", id: "board", report });
 
   draw = run(
-    await openPage(tab, () => {
-      requestAnimationFrame(() => {
-        draw();
-      });
+    await openDrawn(tab, () => {
+      draw();
     }),
   );
   draw();
 } catch (error) {
-  const problem =
-    Error.isError(error) && error.name === "DeviceUnavailable"
-      ? "The browser does not let this page keep your work"
-      : "This page cannot start";
+  const problem = sayProblem(Error.isError(error) ? error.name : "");
 
   report(new Error(problem, { cause: error }));
   status.textContent = problem;
