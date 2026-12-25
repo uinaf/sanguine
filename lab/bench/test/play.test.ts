@@ -15,6 +15,9 @@ const create = (objectId: string): Change => ({
   kind: { case: "create", value: { objectId, type: "card", fields: [] } },
 });
 
+/** So long do the timers of one edit run on after it, and each second the server extends its claim. */
+const seconds = 10;
+
 const openTwo = async (world: World) => {
   await world.startServer();
 
@@ -40,8 +43,8 @@ test("counts what one edit must cost with two tabs", { timeout: 60_000 }, async 
         "add a card": {
           "messages to the server": 1,
           "messages to the tabs": 3,
-          "disk syncs": 1,
-          "database rows written": 3,
+          "disk syncs": 1 + seconds,
+          "database rows written": 3 + seconds,
         },
       },
     },
@@ -80,8 +83,8 @@ test("counts what edits that share a batch must cost", { timeout: 60_000 }, asyn
         "add 1 card, and 5 in the batch after it": {
           "messages to the server": edits,
           "messages to the tabs": batches * tabs + edits,
-          "disk syncs": batches,
-          "database rows written": 2 * batches + edits,
+          "disk syncs": batches + seconds,
+          "database rows written": 2 * batches + edits + seconds,
         },
       },
     },
