@@ -101,7 +101,7 @@ export async function openPage(
     onChange(difference);
   };
 
-  const own = await openClient({ ...tab, device: ownDevice }, hear).catch(
+  const own = await openClient({ ...tab, device: ownDevice }, hear, checkUndo).catch(
     async (error: unknown) => {
       await closedTabs.free(Promise.resolve());
       throw error;
@@ -319,7 +319,7 @@ export async function openPage(
 
   function mayUndo(): PagePicture["mayUndo"] {
     const hasLooked =
-      looked !== undefined && (looked.person === undefined || looked.person === personNow());
+      looked !== undefined && looked.person !== undefined && looked.person === personNow();
 
     if (
       hasLooked &&
@@ -330,6 +330,21 @@ export async function openPage(
     }
 
     return own.picture().isWelcome ? "saving first" : "no connection";
+  }
+
+  async function checkUndo(): Promise<void> {
+    if (await lookForMore(personNow())) {
+      hasMore = true;
+      own.announce();
+    }
+
+    requireUndo();
+  }
+
+  function requireUndo(): void {
+    if (mayUndo() !== "yes") {
+      throw new Error("the edits of a closed tab are saved first, and then this can be undone");
+    }
   }
 
   await look(false);
@@ -357,8 +372,8 @@ export async function openPage(
       };
     },
     add: async (work, ...rest) => {
-      if (work.kind === "undo" && mayUndo() !== "yes") {
-        throw new Error("the edits of a closed tab are saved first, and then this can be undone");
+      if (work.kind === "undo") {
+        requireUndo();
       }
 
       return own.add(work, ...rest);

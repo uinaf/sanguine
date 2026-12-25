@@ -286,19 +286,29 @@ const isDoneBy = (work: Work, { number, state }: Run): boolean =>
   work.target === number &&
   (work.kind === "undo" ? state.case === "undone" : state.case !== "open");
 
-function isDone(edit: Edit, outcome: Answer["outcome"]): boolean {
-  const work = workOf(edit);
-
+function isDone(
+  work: Work,
+  outcome: Answer["outcome"],
+  by: Sender | undefined,
+  run: Run | undefined,
+): boolean {
   if (work.kind === "undo") {
     return outcome.case === "undone";
   }
 
-  return (
-    work.kind === "end" &&
-    (work.run === undefined || work.run === work.target) &&
-    outcome.case === "refused" &&
-    outcome.value.reason === RefusalReason.runEnded
-  );
+  const isRunOver = outcome.case === "refused" && outcome.value.reason === RefusalReason.runEnded;
+
+  if (work.kind !== "end" || !isRunOver) {
+    return false;
+  }
+
+  if (by?.agent === undefined) {
+    return work.run === undefined;
+  }
+
+  const isOwn = run === undefined || (run.agent === by.id && run.person === by.agent.personId);
+
+  return work.run === work.target && isOwn;
 }
 
 const named = (edit: Edit): Pick<Item, "key" | "work"> => ({
@@ -316,11 +326,13 @@ const itemOf = ({ edit, state }: OpenEdit): Item => ({
 /**
  * `onChange` hears which objects differ since its last call, and `picture` has exactly them then. All
  * three sets are empty when only the rest of the picture changed. A mistake in it stays outside: it
- * never ends the connection.
+ * never ends the connection. `checkUndo` rejects when an undo has to wait. It runs in the turn of the
+ * undo, so whatever was clicked later stays behind it.
  */
 export async function openClient(
   tab: Tab,
   onChange: (difference: Difference) => void,
+  checkUndo: () => Promise<void> = async () => {},
 ): Promise<Client> {
   const { openCore, device, connect, digest, random, report } = tab;
   const kept = await device.load();
@@ -350,6 +362,7 @@ export async function openClient(
   const lost = new WeakSet<Item>();
   let failedCores = 0;
   let lastKey = 0;
+  let peopleBefore = 0;
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let connection: Connection | undefined;
   let pause: symbol | undefined;
@@ -691,6 +704,8 @@ export async function openClient(
     }
 
     await device.startAnew();
+    peopleBefore += 1;
+    keeping = [];
     [person, clientId, nextNumber] = [undefined, "", 1];
     [edits, unseen, saved, landed, notKept] = [[], [], [], [], []];
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
@@ -829,7 +844,10 @@ export async function openClient(
       return;
     }
 
-    if (outcome.case === "saved" || isDone(mine.edit, outcome)) {
+    const work = workOf(mine.edit);
+    const run = isRequest(work) ? (next ?? shown).runs.get(work.target) : undefined;
+
+    if (outcome.case === "saved" || isDone(work, outcome, sender, run)) {
       edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
     } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
       end(mine, { state: "refused", reason: outcome.value.reason });
@@ -1185,6 +1203,10 @@ export async function openClient(
       if (done !== undefined) {
         return done;
       }
+
+      if (work.kind === "undo") {
+        await checkUndo();
+      }
     }
 
     const asked = contentOf(work);
@@ -1249,13 +1271,24 @@ export async function openClient(
       const key = `new/${(lastKey += 1)}`;
       const item = { key, work, state: "waiting", step: "keeping", replaces } as const;
       const clickedIn = isRequest(work) ? visible.historyId : historyId;
+      const clickedAfter = peopleBefore;
 
       keeping = [...keeping, item];
       announce();
 
       try {
-        return await inTurn(() => take(item, replaces, clickedIn));
+        return await inTurn(async () => {
+          if (clickedAfter !== peopleBefore) {
+            throw new Broken("somebody else uses this tab now");
+          }
+
+          return take(item, replaces, clickedIn);
+        });
       } catch (error) {
+        if (clickedAfter !== peopleBefore) {
+          throw error;
+        }
+
         const failed = replaces ?? key;
 
         keeping = keeping.filter((other) => other !== item);
