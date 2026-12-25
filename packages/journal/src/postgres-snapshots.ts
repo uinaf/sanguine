@@ -55,8 +55,9 @@ const ownerStep = `
 `;
 
 /**
- * Every step locks the row of its canvas first. `done` waits for a standby also when it changes
- * nothing, because the step before it may have had no answer.
+ * Every step of the owner locks the row of its canvas first. Postgres writes such a lock down, so
+ * the step waits for a standby also when it changes nothing. It has to, because the same step may
+ * have had no answer before.
  */
 export const snapshotFunctions = `
 CREATE OR REPLACE FUNCTION sanguine.begin_snapshot(
@@ -73,7 +74,6 @@ BEGIN
   IF present.name IS NOT NULL THEN
     IF present.state = 'writing' AND present.position = in_position THEN
       tag := 'done';
-      PERFORM sanguine.wait_for_copies();
     END IF;
 
     RETURN;
@@ -139,7 +139,6 @@ BEGIN
   IF present.state <> 'writing' THEN
     IF present.parts = in_parts THEN
       tag := 'done';
-      PERFORM sanguine.wait_for_copies();
     END IF;
 
     RETURN;
@@ -168,7 +167,6 @@ BEGIN
 
   IF present.state = in_state THEN
     tag := 'done';
-    PERFORM sanguine.wait_for_copies();
   ELSIF present.state = 'stored' THEN
     UPDATE sanguine.snapshot s SET state = in_state
     WHERE s.canvas = in_canvas AND s.name = in_name;
@@ -195,7 +193,6 @@ BEGIN
 
   IF present.name IS NULL THEN
     tag := 'done';
-    PERFORM sanguine.wait_for_copies();
 
     RETURN;
   END IF;

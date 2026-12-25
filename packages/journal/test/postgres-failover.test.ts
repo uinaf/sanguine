@@ -171,9 +171,10 @@ test("no step of a snapshot counts without a standby, also when it is sent again
 
   for (const [name, step] of steps) {
     for (const time of ["first", "second"]) {
-      const { tag } = await unconfirmed(client, "the old server", step);
-
-      expect(tag, `${name}, the ${time} time`).toBe("unknown");
+      expect(
+        await unconfirmed(client, "the old server", step),
+        `${name}, the ${time} time`,
+      ).toEqual({ tag: "unknown" });
     }
 
     const list = await old.listSnapshots(batch);

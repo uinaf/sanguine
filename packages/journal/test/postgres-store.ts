@@ -124,11 +124,11 @@ async function startWriter(store: PostgresStore): Promise<Writer> {
 }
 
 /** Asks something that waits for a standby, and cancels this wait, as an operator could. */
-export async function unconfirmed(
+export async function unconfirmed<Said>(
   client: pg.Client,
   waiting: string,
-  ask: () => Promise<Answer | string>,
-): Promise<Answer | string> {
+  ask: () => Promise<Said>,
+): Promise<Said | string> {
   let isAnswered = false;
   let hasWaited = false;
 
