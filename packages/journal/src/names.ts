@@ -1,4 +1,4 @@
-import { mostOwners, nameBytes } from "./budget.ts";
+import { mostOwners, nameBytes, packedPartBytes } from "./budget.ts";
 import type { ClaimingJournal, ClientIds, ClientOwner, Snapshots } from "./journal.ts";
 
 const encoder = new TextEncoder();
@@ -137,6 +137,12 @@ export function checkSnapshotNames(snapshots: Snapshots): Snapshots {
       requireName(part.canvas);
       requireName(part.name);
       requireNumber(part.number);
+
+      if (part.bytes.length > packedPartBytes) {
+        throw new Error(
+          `a packed part of a snapshot has at most ${packedPartBytes} bytes, and not ${part.bytes.length}`,
+        );
+      }
 
       return snapshots.writePart(part);
     },
