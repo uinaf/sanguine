@@ -18,6 +18,8 @@ export type ClosedTab = { name: string; device: Device };
 export interface ClosedTabs {
   /** Whether a closed tab of this person left something. Without a person: of anybody. */
   readonly areWaiting: (person?: string) => Promise<boolean>;
+  /** Whether the last look found work of this person that this version cannot read. */
+  readonly areUnreadable?: (person: string) => boolean;
   /** Takes the lock of the next closed tab of this person, and gives it only to this page. */
   readonly take: (person: string) => Promise<ClosedTab | undefined>;
   /**
@@ -37,6 +39,8 @@ export type PagePicture = Picture & {
   isClosedTabPaused: boolean;
   /** What a closed tab left does not fit into the list. It waits on the device until there is room. */
   isClosedTabTooLarge: boolean;
+  /** A closed tab left work that this version cannot read. It stays on the device as it is. */
+  isClosedTabUnreadable: boolean;
 };
 
 export interface Page {
@@ -99,13 +103,14 @@ export async function openPage(
   let saved: ReadonlyArray<Item> = [];
   let hasMore = false;
   let isTooLarge = false;
+  let isUnreadable = false;
   let ending = Promise.resolve();
 
   function forgetAll(): void {
     const closing = helpers.map(({ client }) => client.close());
 
     ending = Promise.allSettled([ending, ...closing]).then(() => {});
-    [helpers, saved, hasMore, isTooLarge] = [[], [], false, false];
+    [helpers, saved, hasMore, isTooLarge, isUnreadable] = [[], [], false, false, false];
     untouched.length = 0;
   }
 
@@ -244,16 +249,25 @@ export async function openPage(
     isTooLarge = untouched.length > 0;
   }
 
+  async function lookForMore(person: string | undefined): Promise<boolean> {
+    const areWaiting = await closedTabs.areWaiting(person);
+    const now = personNow();
+
+    isUnreadable = now !== undefined && closedTabs.areUnreadable?.(now) === true;
+
+    return areWaiting || untouched.length > 0;
+  }
+
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
-    const before = [hasMore, isTooLarge].join();
+    const before = [hasMore, isTooLarge, isUnreadable].join();
 
     try {
-      hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
+      hasMore = await lookForMore(person);
 
       if (hasMore && isSecond && person !== undefined) {
         await takeAll(person);
-        hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
+        hasMore = await lookForMore(person);
       }
 
       await finishAll();
@@ -261,7 +275,7 @@ export async function openPage(
       report(new Error("the work of a closed tab is not on the list", { cause: error }));
     }
 
-    if ([hasMore, isTooLarge].join() !== before) {
+    if ([hasMore, isTooLarge, isUnreadable].join() !== before) {
       own.announce();
     }
   }
@@ -309,6 +323,7 @@ export async function openPage(
         hasMore,
         isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
         isClosedTabTooLarge: isTooLarge,
+        isClosedTabUnreadable: isUnreadable,
       };
     },
     add: own.add,
