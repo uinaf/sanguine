@@ -1,7 +1,4 @@
-import { join } from "node:path";
-
 import { CouldNotRun } from "../../../tools/exit.ts";
-import { tryBreaks, tryNewBreaks } from "./breaks.ts";
 import { findGaps } from "./cases.ts";
 import { known, knownKinds, mostKnown } from "./fixed.ts";
 import { openModule } from "./module.ts";
@@ -11,8 +8,6 @@ import { fromToken, type Story, tell, toToken } from "./story.ts";
 import { reportVerdict } from "./report.ts";
 import { codeOf, exitCodes, kindOf, promiseOf, tellTrouble, type Trouble } from "./verdict.ts";
 import { type Options, runStory } from "./world.ts";
-
-const root = join(import.meta.dirname, "../../..");
 
 export type Values = {
   readonly stories: string;
@@ -29,9 +24,6 @@ export type Values = {
   readonly counts: boolean;
   readonly json: boolean;
   readonly known: boolean;
-  readonly breaks: boolean;
-  readonly part: string;
-  readonly since?: string | undefined;
   readonly core?: string | undefined;
   readonly planted?: string | undefined;
   /** The command that plays the story of a token again. */
@@ -261,26 +253,6 @@ async function playStories(options: Options, values: Values): Promise<number> {
 }
 
 export async function runCommand(values: Values, onStart: (story: Story) => void): Promise<number> {
-  if (values.since !== undefined) {
-    if (!values.breaks) {
-      throw new CouldNotRun("--since works only with --breaks");
-    }
-
-    return tryNewBreaks(root, values.since);
-  }
-
-  if (values.breaks) {
-    const [part = 0, parts = 0] = /^\d+\/\d+$/u.test(values.part)
-      ? values.part.split("/").map(Number)
-      : [];
-
-    if (part >= parts) {
-      throw new CouldNotRun(`--part needs an index from 0 and a total, such as 0/3`);
-    }
-
-    return tryBreaks(root, { part, parts });
-  }
-
   const options = {
     module: await openModule({ given: values.core, planted: values.planted }),
     real: values.real,

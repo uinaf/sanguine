@@ -36,7 +36,7 @@ test.each([
   {
     name: "a promise is broken",
     code: 20,
-    args: planted(join(breaks, "an-unknown-answer-counts-as-saved.patch")),
+    args: planted(join(breaks, "confirm-before-storing.patch")),
     says: "Broken promise saved-stays-saved: left before it was stored",
   },
   {
@@ -59,12 +59,6 @@ test.each([
     code: 0,
     args: ["--core", "blood/dist/core.wasm", "--stories", "1", "--partial"],
     says: "--core: the stories run on blood/dist/core.wasm, not on the core of the code",
-  },
-  {
-    name: "a part has no break to play",
-    code: 2,
-    args: ["--breaks", "--part", "900/901"],
-    says: "could not run: part 900/901 has no break to play",
   },
   {
     name: "a file is not a core",
@@ -196,14 +190,14 @@ const Found = object({
 });
 
 test("a planted lost edit is caught, made small and played again from its token", () => {
-  const plant = ["--break", join(breaks, "an-unknown-answer-counts-as-saved.patch")];
+  const plant = ["--break", join(breaks, "confirm-before-storing.patch")];
   const { code, output } = sim(...plant, "--stories", "500", "--json");
   const { token, trouble, replay } = parse(Found, JSON.parse(output.split("\n")[0] ?? ""));
 
   expect(code).toBe(20);
   expect(trouble).toMatchObject({ tag: "broken", promise: "saved-stays-saved" });
   expect(replay).toBe(
-    `node lab/sim/main.ts --break lab/guard/breaks/an-unknown-answer-counts-as-saved.patch --replay ${token}`,
+    `node lab/sim/main.ts --break lab/guard/breaks/confirm-before-storing.patch --replay ${token}`,
   );
 
   const again = sim(...plant, "--replay", token);
@@ -221,7 +215,7 @@ test("the printed command works in the folder of the run, also with a space in a
   const folder = await mkdtemp(join(tmpdir(), "sanguine sim's "));
   const patch = join(folder, "a patch.patch");
 
-  await copyFile(join(breaks, "an-unknown-answer-counts-as-saved.patch"), patch);
+  await copyFile(join(breaks, "confirm-before-storing.patch"), patch);
 
   try {
     for (const from of [folder, join(import.meta.dirname, "..")]) {
@@ -246,7 +240,7 @@ test.each([
     name: "the judge names the promise",
     ...{
       code: 20,
-      args: [...patchOf(breaks, "an-unknown-answer-counts-as-saved"), ...stories(300)],
+      args: [...patchOf(breaks, "confirm-before-storing"), ...stories(300)],
     },
     result: {
       ...{ passed: false, promise: "saved-stays-saved" },

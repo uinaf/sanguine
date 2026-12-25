@@ -29,8 +29,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # the simulator looks for the breaks that main does not have
-          fetch-depth: ${{ matrix.part != 'programs' && 1 || 0 }}
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -65,10 +63,6 @@ jobs:
           if-no-files-found: ignore
 
   breaks:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -92,9 +86,7 @@ jobs:
           package-manager-cache: false
 
       - name: Plant every deliberate break
-        env:
-          PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
-        run: pnpm guard --part "$PART" --jobs 3
+        run: pnpm guard --jobs 3
 
   verify:
     needs: [checks, breaks]
