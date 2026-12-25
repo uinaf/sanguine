@@ -1,0 +1,156 @@
+import type { Proposal } from "@sanguine.build/core";
+import { encodeClientMessage } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import { create, edit, readEdits, set } from "../../core/test/words.ts";
+import { becomes, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
+
+const turnBytes = 16 * 1024;
+const many = Array.from({ length: 1000 }, (_, index) => index + 1);
+const annsCard = edit("A1/x", "ann", [create("card", { x: 0 })]);
+const bobsCard = edit("B1/x", "bob", [create("other")]);
+
+const moveOf = (number: number): Proposal =>
+  edit(`A${number}/x`, "ann", [set("card", "x", number)]);
+
+const refusedOf = (number: number): Proposal =>
+  edit(`A${number}/x`, "ann", [set("nothing", "x", number)]);
+
+const savedOf = (number: number): Proposal => (number === 1 ? annsCard : moveOf(number));
+
+function sizeOf({ edit: value, oldestOpenEdit }: Proposal): number {
+  const message = encodeClientMessage({ oldestOpenEdit, kind: { case: "edit", value } });
+
+  return message.ok ? message.bytes.length : Infinity;
+}
+
+function heldTurns(): { here: World; goOn: () => void } {
+  const gate = Promise.withResolvers<void>();
+
+  const here = openWorld({
+    nextTurn: async () => {
+      await gate.promise;
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+    },
+  });
+
+  return { here, goOn: gate.resolve };
+}
+
+const answersIn = ({ heard }: Tab): Array<string> =>
+  heard
+    .filter((line) => /^A\d+ (?:saved|refused)/u.test(line))
+    .map((line) => line.split(" ")[0] ?? "");
+
+const names = many.map((number) => `A${number}`);
+
+async function savedIn({ journal }: World): Promise<Array<string>> {
+  const place = { canvas: "canvas", log: "", history: "history" };
+  const log: Array<Uint8Array> = [];
+
+  for (;;) {
+    const reading = await journal.read(place, log.length);
+
+    if (reading.tag !== "entries") {
+      throw new Error(`the journal said ${reading.tag}`);
+    }
+
+    log.push(...reading.entries.map(({ entry }) => entry));
+
+    if (log.length >= reading.head) {
+      return readEdits(log).map(({ clientId, number }) => `${clientId}${number}`);
+    }
+  }
+}
+
+test.each([
+  ["saved", savedOf],
+  ["refused", refusedOf],
+] as const)(
+  "one edit does not wait for 1,000 others that are %s",
+  { timeout: 30_000 },
+  async (_, editOf) => {
+    const { here, goOn } = heldTurns();
+    const ann = await joined(here, "A");
+    const bob = await joined(here, "B", { author: "bob" });
+
+    for (const number of many) {
+      ann.edit(editOf(number));
+    }
+
+    bob.edit(bobsCard);
+    await becomes(() => bob.heard.includes("B1 saved"), true);
+    await settle();
+
+    const first = answersIn(ann);
+    const bytes = first.reduce((sum, _name, index) => sum + sizeOf(editOf(index + 1)), 0);
+
+    expect(first, "in order").toEqual(names.slice(0, first.length));
+    expect(first.length, "the answers in the first turn").toBeGreaterThan(0);
+    expect(bytes, "the bytes that Bob waited for").toBeLessThan(turnBytes + sizeOf(editOf(1000)));
+
+    goOn();
+    await becomes(() => answersIn(ann).length, many.length);
+    expect(answersIn(ann)).toEqual(names);
+  },
+);
+
+test(
+  "a connection that ends in the middle of its edits, and comes back, saves each one once and in order",
+  { timeout: 30_000 },
+  async () => {
+    const { here, goOn } = heldTurns();
+    const first = await joined(here, "A");
+
+    for (const number of many) {
+      first.edit(savedOf(number));
+    }
+
+    await becomes(async () => (await savedIn(here)).length > 0, true);
+    first.leaves();
+
+    const again = await joined(here, "A");
+
+    for (const number of many) {
+      again.edit(savedOf(number));
+    }
+
+    goOn();
+    await becomes(() => new Set(answersIn(again)).size, many.length);
+    expect(await savedIn(here)).toEqual(names);
+  },
+);
+
+test(
+  "what does not fit any more gets no answer, and nothing after it is saved",
+  { timeout: 30_000 },
+  async () => {
+    const { here, goOn } = heldTurns();
+    const ann = await joined(here, "A");
+    const text = "t".repeat(65_536);
+
+    const large = Array.from({ length: 20 }, (_, index) =>
+      edit(
+        `A${index + 1}/x`,
+        "ann",
+        Array.from({ length: 15 }, (_each, card) => create(`a${index}-${card}`, { text })),
+      ),
+    );
+
+    for (const each of large) {
+      ann.edit(each);
+    }
+
+    ann.edit(edit("A21/x", "ann", [create("small")]));
+    goOn();
+    await becomes(() => answersIn(ann).length >= 17, true);
+    await settle();
+
+    const saved = await savedIn(here);
+
+    expect(saved).toEqual(names.slice(0, saved.length));
+    expect(saved.length).toBeLessThan(20);
+  },
+);
