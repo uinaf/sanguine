@@ -201,10 +201,7 @@ export function keepWithTimer(host: TimerHost): Claims {
     };
   }
 
-  async function open(
-    canvas: string,
-    stopped: AbortSignal,
-  ): Promise<{ claim: Claim; kept: Kept }> {
+  async function open(canvas: string, stopped: AbortSignal): Promise<{ claim: Claim; kept: Kept }> {
     const began = now();
     const before = left.get(canvas)?.owner;
     const mine = new Set<string>();

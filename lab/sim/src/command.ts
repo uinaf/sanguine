@@ -1,6 +1,6 @@
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { findGaps } from "./cases.ts";
-import { known, } from "./fixed.ts";
+import { known } from "./fixed.ts";
 import { openModule } from "./module.ts";
 import { type Found, play } from "./play.ts";
 import { shrink } from "./shrink.ts";

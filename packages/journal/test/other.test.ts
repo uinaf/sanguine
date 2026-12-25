@@ -26,9 +26,8 @@ const ownerInside = ({ canvas, history, fence }: Owner): Owner => ({
 });
 
 function openStrange(database: DatabaseSync): ClaimingJournal {
-  const { claim, commit, extend, find, giveBack, read, renew } = openSqliteJournal(
-    database,
-    () => crypto.randomUUID(),
+  const { claim, commit, extend, find, giveBack, read, renew } = openSqliteJournal(database, () =>
+    crypto.randomUUID(),
   );
 
   return {

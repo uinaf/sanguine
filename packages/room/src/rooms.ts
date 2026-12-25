@@ -26,6 +26,7 @@ export type {
 } from "./room.ts";
 
 export type { Windows } from "./budget.ts";
+
 export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
 export interface Rooms {

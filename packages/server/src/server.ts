@@ -13,7 +13,13 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 import { openCore } from "@sanguine.build/core";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { maxBytes } from "@sanguine.build/proto/v1";
-import { type Clock, keepWithTimer, openRooms, type Problem, type Rooms } from "@sanguine.build/room";
+import {
+  type Clock,
+  keepWithTimer,
+  openRooms,
+  type Problem,
+  type Rooms,
+} from "@sanguine.build/room";
 import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
 

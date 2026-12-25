@@ -37,7 +37,10 @@ const Order = object({
 });
 
 /** Does what the process that started this one asks. `dieAt` hears each step where it must die. */
-export function serve(journal: ClaimingJournal, dieAt: (step: Step | undefined) => void = () => {}): void {
+export function serve(
+  journal: ClaimingJournal,
+  dieAt: (step: Step | undefined) => void = () => {},
+): void {
   async function obey({ batches, step }: InferOutput<typeof Order>): Promise<void> {
     const answers: Array<Answer> = [];
 

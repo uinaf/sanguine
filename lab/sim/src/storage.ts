@@ -22,7 +22,6 @@ import { openStorage } from "../../storage.ts";
 
 const history = "history";
 
-/** O2 and O9. */
 const lastsMs = 5000;
 const goneMs = 2000;
 
@@ -39,7 +38,6 @@ type Canvas = {
   address: string;
   attempt: string;
   isForStop: boolean;
-  /** Nothing after it was given back. */
   extendedAt: number | undefined;
   batch: string | undefined;
   log: Array<Uint8Array>;

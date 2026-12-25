@@ -35,6 +35,7 @@ test("the time of an entry comes from the clock, and stays when the clock jumps 
 
 test("a new owner with a slower clock goes on after the time of the last entry", async () => {
   const here = openWorld();
+
   const older = [created("card"), created("other")].map((change, index) => ({
     ...entry(`S${index + 1}/s`, "bot", [change]),
     savedAt: 7000 + index,

@@ -887,7 +887,9 @@ test("writes that wait for a standby stop the others and no read, until it confi
       ...{ tag: "failed", reason: "unavailable" },
     });
     expect(await whyNot(journal.renew(batch)), "a renewal").toContain("no other write begins");
-    expect(await whyNot(journal.claim("canvas", "a", "1")), "a claim").toContain("no other write begins");
+    expect(await whyNot(journal.claim("canvas", "a", "1")), "a claim").toContain(
+      "no other write begins",
+    );
     expect(await whatItReads(journal, batch), "a read").toBe("");
     expect(await alone.journal.commit(alone.batch), "a save that waits for nobody").toEqual({
       ...{ tag: "stored", head: 2 },

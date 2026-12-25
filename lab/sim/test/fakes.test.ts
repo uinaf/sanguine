@@ -118,7 +118,9 @@ describe.each([
 test("the fake journal refuses a canvas that nobody told it about", async () => {
   const { journal } = openMemory(["canvas"], () => 0).open();
 
-  await expect(journal.claim("another", "a", "1")).rejects.toThrow('the case has no canvas "another"');
+  await expect(journal.claim("another", "a", "1")).rejects.toThrow(
+    'the case has no canvas "another"',
+  );
   await expect(journal.read({ canvas: "canvas", log: "", history: "history" }, 0)).rejects.toThrow(
     "nobody has claimed",
   );
