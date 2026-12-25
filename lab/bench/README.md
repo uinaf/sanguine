@@ -72,7 +72,7 @@ Not counted, because the numbers differ from run to run or from machine to machi
 
 ## Time two builds against each other
 
-Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 12 minutes, and it does not run on shared CI, because there it would measure the runner.
+Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 12 minutes. [The daily run](../../.github/workflows/daily.yml) compares `main` with the day before.
 
 ```sh
 node lab/bench/time/main.ts main                                          # main against HEAD
@@ -120,8 +120,6 @@ We once put known slowdowns into the real noise of five rented machines, 4,000 t
 
 `.cache/time` keeps every attempt with its revisions, the SHA-256 of a planted patch, and all readings. The report says which attempt it is and how the ones before it ended. It counts only this checkout, so when you run on more than one machine, link all of the reports. A later "not worse" does not take back a "worse": say in the pull request why they differ.
 
-Post the report as a comment of the pull request, link the file with the readings, and [name the comment in the text](../../AGENTS.md#which-change-needs-a-timed-run). The report names the machine by its kind.
-
 ### What it does not see
 
 - A slowdown below the margin. The report shows it under "Change", but nothing fails.
@@ -130,10 +128,6 @@ Post the report as a comment of the pull request, link the file with the reading
 - A leak below 1% of the kept memory, about 330 KiB in the server. Kept memory is what is left after a forced garbage collection.
 - The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
 - A change of the bench itself, because both builds use the same one. A revision from before the bench cannot run.
-
-### When a change needs a run
-
-[`AGENTS.md`](../../AGENTS.md#which-change-needs-a-timed-run) has the only list.
 
 ## Time the messages of one edit
 

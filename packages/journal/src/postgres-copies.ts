@@ -4,10 +4,11 @@ import { number, object, string } from "valibot";
  * A copy counts while it follows this server. A user without the right to see its state gets NULL
  * there. A subscriber of single tables follows too, but it can never become the primary.
  */
-export const copiesQuestion = `
+export const settingsQuestion = `
 SELECT
   current_setting('synchronous_commit') AS confirms,
   current_setting('synchronous_standby_names') AS names,
+  (SELECT s.setting::int FROM pg_settings s WHERE s.name = 'statement_timeout') AS statement_ms,
   (
     SELECT count(*)::int FROM pg_stat_replication r
     WHERE coalesce(r.state IN ('catchup', 'streaming'), true)
@@ -18,7 +19,10 @@ SELECT
   ) AS copies
 `;
 
-export const Copies = object({ confirms: string(), names: string(), copies: number() });
+export const Settings = object({
+  ...{ confirms: string(), names: string() },
+  ...{ statement_ms: number(), copies: number() },
+});
 
 const counted = /^\s*(?:(?:first|any)\s+)?(\d+)\s*\((.*)\)\s*$/is;
 const oneName = /"(?:[^"]|"")*"|[^\s,]+/g;

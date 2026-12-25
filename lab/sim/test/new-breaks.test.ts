@@ -62,7 +62,7 @@ test("a new break that is caught, listed or not for a story needs no word", asyn
   await copy(quick, "a-new-one");
   await copy(quick, "constructor");
   await copy("no-head-check");
-  await copy("one-signed-commit-is-enough");
+  await copy("an-exception-covers-what-we-ship");
   commit();
 
   expect(await tryNewBreaks(root, "main")).toBe(0);
