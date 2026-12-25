@@ -8,6 +8,7 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
+    "@sanguine.build/access": "workspace:*",
     "@sanguine.build/client": "workspace:*",
     "@sanguine.build/core": "workspace:*",
     "@sanguine.build/effect": "workspace:*",

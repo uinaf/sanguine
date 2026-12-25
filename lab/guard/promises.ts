@@ -282,6 +282,11 @@ export const promises: Array<Promised> = [
     ],
   },
   {
+    id: "an-agent-stays-below-its-person",
+    promise: "An agent never has more permissions than its person",
+    planned: [],
+  },
+  {
     id: "access-is-one-table",
     promise: "The button and the server agree about access, and both are right",
     isPlanned: true,

@@ -740,6 +740,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no effect", "no room loads the package of artifacts yet (#80)"],
   ),
+  "an-agent-gets-what-it-asks-for": ["not seen", "no effect", "no room asks for a pass yet (#47)"],
   "a-reading-changes-its-copy": [
     "not seen",
     "no effect",
