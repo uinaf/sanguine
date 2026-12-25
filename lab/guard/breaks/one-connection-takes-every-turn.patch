@@ -2,8 +2,6 @@ Break: The room reads everything that one connection sent before it reads the ne
 Promise: everybody-gets-a-turn
 Rule: E3
 Test: packages/room/test/turns.test.ts > one edit does not wait for 1,000 others that are saved
-Expected: "< 16448"
-Got: "63816"
 
 --- a/packages/room/src/turns.ts
 +++ b/packages/room/src/turns.ts

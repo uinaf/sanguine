@@ -58,7 +58,6 @@ export const promises: Array<Promised> = [
   {
     id: "everybody-gets-a-turn",
     promise: "Many edits of one person do not hold up the edits of the others",
-    planned: [],
   },
   {
     id: "same-canvas",
