@@ -1,13 +1,13 @@
-Break: After a failed group, the room refuses each later edit without trying
+Break: After an edit that was too large, the room refuses each later edit without trying
 Promise: every-edit-ends
 Rule: rules 1
-Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_dVDLbsMgEPyVaM8cbDdIkX-l6mEDm5gGQwXYPlj59-ySxKmq5gTsPHaGFTKRhf5DgUE_Ql_SRAoKHjP0nWI0zZT43irwmMt2kZFumoYphX749bmCjdDDxXkPCpCphwpXh6pbBgrMsFNy4bwrA-1MHEdXmG7jwlArghmDywOx5Ql9pqt6GJOtTDFu62IOWW2drQcaRsAkwkIgdZLMN7nxMdNT3_7WP-octAxNwvty-YhN_B2nFPDZa6__FBviwqQp4IzO49HLnuJGsdH_5dev_N09f_c2_9f1Bg
-Expected: a refusal is true
-Got: refused a good edit: Ann is told "unavailable" for edit 1 of Ann, and it was in no batch
+Test: packages/room/test/trouble.test.ts > an edit that is too large does not turn away the next one
+Expected: assertion 2, A2 saved
+Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -13,6 +13,7 @@ import {
+@@ -16,6 +16,7 @@ import {
    encodeServerMessage,
    type Hello,
    ReconnectReason,
@@ -15,7 +15,7 @@ Got: refused a good edit: Ann is told "unavailable" for edit 1 of Ann, and it wa
    type Sender,
    type ServerMessageKind,
  } from "@sanguine.build/proto/v1";
-@@ -168,6 +169,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -191,6 +192,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
    let state: RoomState = "serving";
    let isDeciding = false;
@@ -23,24 +23,25 @@ Got: refused a good edit: Ann is told "unavailable" for edit 1 of Ann, and it wa
  
    const report = (error: Error) => {
      host.report({ canvas, error });
-@@ -332,6 +334,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-             outcome.reason === "too_large" ? DropReason.tooLarge : DropReason.unavailable;
+@@ -425,6 +427,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       return nothing;
+     }
  
-           releaseFrom(ask(core, { case: "dropped", value: { head, reason } }), group);
-+          hasFailed = true;
-         }
++    hasFailed = true;
++
+     const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
  
-         state = "serving";
-@@ -414,7 +417,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       const { clientId, number } = kind.value;
+     return { released: releasedFrom(dropped), isOwner: false };
+@@ -548,7 +552,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       const { clientId } = kind.value;
        const proposal = { sender: connection.peer.sender, oldestOpenEdit, edit: kind.value };
  
 -      const outcome = answerFromLog(traps, kind.value, log);
 +      const outcome =
 +        answerFromLog(traps, kind.value, log) ??
 +        (hasFailed
-+          ? ({ case: "refused", value: { reason: RefusalReason.unavailable } } as const)
++          ? ({ case: "refused", value: { reason: RefusalReason.tooLarge } } as const)
 +          : undefined);
  
        if (outcome !== undefined) {
-         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+         answer(connection, kind.value, outcome);

@@ -2,8 +2,8 @@ Break: A second undo of a run gets an entry of its own
 Promise: no-edit-twice
 Rule: U3
 Test: packages/core/test/runs.test.ts > a run that wrote nothing is undone without an object
-Expected: assertion 3, "B2 undone at 3"
-Got: { "format": 3, "kind": { "case": "undo", "value": { "clientId": "B", "digest": Uint8Array [ 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, … sha256:81318d1c638f422c
+Expected: assertion 3, B2 undone at 3
+Got: saved
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood

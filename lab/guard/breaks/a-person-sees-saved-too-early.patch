@@ -7,20 +7,23 @@ Got: "edit": "not in the file", "file": "80 80",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -247,6 +247,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-     const { expectedHead, entries } = output.value;
-     const head = expectedHead + entries.length;
+@@ -370,6 +370,8 @@
  
-+    releaseFrom(ask(core, { case: "stored", value: { head } }), group);
+       return setAside(group, "the core made an entry with other content");
+     }
 +
++    release(releasedFrom(ask(core, { case: "stored", value: { head } })), group);
+ 
      const outcome = await store(
        journal,
-       {
-@@ -266,7 +268,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -390,9 +392,7 @@
+     state = "serving";
  
-     switch (outcome.tag) {
-       case "stored":
--        releaseFrom(ask(core, { case: "stored", value: { head: outcome.head } }), group);
-         state = "serving";
-         break;
-       case "stepped down":
+     if (outcome.tag === "stored") {
+-      const output = ask(core, { case: "stored", value: { head: outcome.head } });
+-
+-      return { released: releasedFrom(output), isOwner: true };
++      return nothing;
+     }
+ 
+     if (group.length > 1) {

@@ -2,21 +2,21 @@ Break: The room refuses the other edits of a sender for a minute
 Promise: every-edit-ends
 Rule: R3
 Test: packages/room/test/together.test.ts > a page that forgot the minute in a reload does not get its edit saved sooner, and does not lose it
-Expected: assertion 2, [1]: "3 waiting",
-Got: "3 refused",
+Expected: assertion 2, [0]: "2 refused", "3 waiting",
+Got: "3 refused", "2 refused",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -374,7 +374,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       if (outcome !== undefined) {
-         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+@@ -532,7 +532,12 @@
+       } else if (connection.isHeld) {
+         return;
        } else if (traps.blocked.has(clientId)) {
 -        connection.hasDropped = true;
 +        const refused = { case: "refused", value: { reason: 10 } } as const;
 +
 +        send(connection, {
 +          case: "answer",
-+          value: { clientId, editNumber: number, outcome: refused },
++          value: { clientId, editNumber: kind.value.number, outcome: refused },
 +        });
        } else if (connection.hasDropped) {
          drop(connection);

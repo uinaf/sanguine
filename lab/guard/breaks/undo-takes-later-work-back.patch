@@ -2,8 +2,8 @@ Break: An undo also takes back what somebody else wrote after the run
 Promise: undo-keeps-later-work
 Rule: U1
 Test: packages/core/test/runs.test.ts > one click puts a run back, as in the specification
-Expected: assertion 1, a
-Got: b
+Expected: assertion 5, kind.value.objects[0].back[0].replaced: }, "value": { "kind": { "case": "whole", "value": 10, }, }, "writer": 2, }, ], "keptParts": [], "objectId": "card 1", }, { "back": [ { "name": "week", "replaced": { "kind": { "case": "whole", "value": … sha256:1ea0b6700f4f3913
+Got: "unknown": undefined, }, "unknown": undefined, "value": { "kind": { "case": "whole", "value": 10, }, "unknown": undefined, }, "writer": 2, }, ], "keptParts": [], "objectId": "card 1", "unknown": undef … sha256:c698ef1522e06058
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood

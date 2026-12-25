@@ -411,8 +411,8 @@ test("a group that is dropped takes its starts, ends and undos with it", async (
   ];
 
   expect(brief(core, decide(...lost))).toBe("5 to store after 2");
-  expect(brief(core, dropped(7, "unavailable"))).toBe(
-    ["C1", "C2", "A2", "B1", "B2"].map((who) => `${who} refused unavailable`).join(", "),
+  expect(brief(core, dropped(7, "tooLarge"))).toBe(
+    ["C1", "C2", "A2", "B1", "B2"].map((who) => `${who} refused tooLarge`).join(", "),
   );
   expect(save(edit("A3/c", "bot 2/ann", [set("card", "x", 5)]))).toEqual(
     entry("A3/c", "bot 2/ann", [fieldSet("card", "x", 5, 1, "ann")]),

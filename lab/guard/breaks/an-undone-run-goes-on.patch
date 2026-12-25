@@ -2,8 +2,8 @@ Break: An undo leaves the run open
 Promise: stop-is-final
 Rule: U1, S8
 Test: packages/core/test/runs.test.ts > one click puts a run back, as in the specification
-Expected: assertion 1, a
-Got: b
+Expected: assertion 7, A3 refused runEnded
+Got: saved
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood

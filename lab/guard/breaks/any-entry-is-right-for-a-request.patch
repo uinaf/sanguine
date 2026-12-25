@@ -1,0 +1,18 @@
+Break: The room stores an end in place of an undo
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/match.test.ts > an entry with an end in place of an undo is not the one of the edit
+Expected: assertion 2, false
+Got: true
+
+--- a/packages/room/src/match.ts
++++ b/packages/room/src/match.ts
+@@ -97,7 +97,7 @@ function isContentOf(stored: EntryKind, { changes, request }: Edit): boolean {
+     return stored.value.run === asked.value.run && stored.value.reason === asked.value.reason;
+   }
+ 
+-  return stored.case === "undo" && asked.case === "undoRun" && stored.value.run === asked.value.run;
++  return stored.case !== "edit" && asked.case === "undoRun";
+ }
+ 
+ function isEntryOf(entry: Entry, asked: Proposal, savedAt: number, position: number): boolean {

@@ -1,0 +1,18 @@
+Break: The room stores a start whose run is not the position of its entry
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/match.test.ts > an entry with another number than its position for a new run is not the one of an agent
+Expected: assertion 2, false
+Got: true
+
+--- a/packages/room/src/match.ts
++++ b/packages/room/src/match.ts
+@@ -63,7 +63,7 @@ type Given = { readonly savedAt: number; readonly head: number };
+ 
+ function isAuthor(author: Author, { sender, edit }: Proposal, position: number): boolean {
+   const { id, agent } = sender;
+-  const run = edit.request?.kind.case === "startRun" ? position : edit.run;
++  const run = edit.request?.kind.case === "startRun" ? (author.agent?.run ?? position) : edit.run;
+ 
+   return (
+     author.id === id &&

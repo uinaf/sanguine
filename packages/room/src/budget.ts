@@ -1,4 +1,4 @@
-export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
+export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**
  * One group for the core. Each edit fits alone. To read a group, the core needs less than 56 MiB: the
@@ -23,9 +23,18 @@ export const proposalBytes = 256;
 /** How long the room answers no new edit of a client whose edit stopped a core (R3). */
 export const blockedMs = 60_000;
 
+/** An edit that the core gives back wrongly counts for this long. */
+export const heldMs = 60_000;
+
 /**
- * How many edits that trapped, clients that wait and edits to decide alone a canvas remembers. All
- * three together take less than 1 MB. An edit that is forgotten can stop the room again, and a client
+ * So many people with such an edit mean that the server is broken. Not so many clients, because one
+ * person can open many tabs, and would then close the canvas for everybody.
+ */
+export const heldPeople = 3;
+
+/**
+ * How many edits that trapped, clients that wait, edits to decide alone and edits that are held a canvas remembers. All
+ * together take less than 1 MB. An edit that is forgotten can stop the room again, and a client
  * that is forgotten waits no longer.
  */
 export const maxTraps = 1000;

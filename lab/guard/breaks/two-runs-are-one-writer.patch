@@ -7,11 +7,14 @@ Got: "a = 0 by 1, b = 1 by 2, c = 2 by 2, d = 3 by 3, e = 4 by 4", ], "writers":
 
 --- a/blood/core/writers.blood
 +++ b/blood/core/writers.blood
-@@ -32,7 +32,6 @@ priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
-     let by_id = writer.id.cmp(other.id)
-     if by_id != .Equal { return by_id }
-     let by_run = writer.run.cmp(other.run)
--    if by_run != .Equal { return by_run }
-     writer.person.cmp(other.person)
+@@ -32,9 +32,7 @@ priv fn Writer.to_schema(writer: Writer) -> schema.v1.Author {
+ 
+ /// A run has one agent and one person, so its number is enough.
+ priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
+-    let by_id = writer.id.cmp(other.id)
+-    if by_id != .Equal { return by_id }
+-    writer.run.cmp(other.run)
++    writer.id.cmp(other.id)
  }
  
+ /// The core makes the author of an edit from its sender. A person has no run.

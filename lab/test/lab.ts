@@ -161,3 +161,17 @@ export function lockFile(lab: Lab): () => void {
     database.close();
   };
 }
+
+/** The journal says that each new edit is too large, until the answer is called. */
+export function refuseEdits(lab: Lab): () => void {
+  const database = new DatabaseSync(fileOf(lab), { timeout: 5000 });
+
+  database.exec(
+    "CREATE TRIGGER refuse BEFORE INSERT ON entry BEGIN SELECT zeroblob(2147483647); END",
+  );
+
+  return () => {
+    database.exec("DROP TRIGGER refuse");
+    database.close();
+  };
+}

@@ -1,0 +1,18 @@
+Break: The room stores an entry that names another person behind the agent
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/match.test.ts > an entry with another person is not the one of an agent
+Expected: assertion 2, false
+Got: true
+
+--- a/packages/room/src/match.ts
++++ b/packages/room/src/match.ts
+@@ -67,7 +67,7 @@ function isAuthor(author: Author, { sender, edit }: Proposal, position: number):
+ 
+   return (
+     author.id === id &&
+-    author.agent?.personId === agent?.personId &&
++    (author.agent === undefined) === (agent === undefined) &&
+     (author.agent?.run ?? 0) === run
+   );
+ }

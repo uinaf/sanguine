@@ -1,0 +1,18 @@
+Break: The room stores an undo of another run than the page asked for
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/held.test.ts > a request that reaches the core damaged is not stored: the run of an undo
+Expected: a
+Got: b
+
+--- a/packages/room/src/match.ts
++++ b/packages/room/src/match.ts
+@@ -97,7 +97,7 @@ function isContentOf(stored: EntryKind, { changes, request }: Edit): boolean {
+     return stored.value.run === asked.value.run && stored.value.reason === asked.value.reason;
+   }
+ 
+-  return stored.case === "undo" && asked.case === "undoRun" && stored.value.run === asked.value.run;
++  return stored.case === "undo" && asked.case === "undoRun";
+ }
+ 
+ function isEntryOf(entry: Entry, asked: Proposal, savedAt: number, position: number): boolean {

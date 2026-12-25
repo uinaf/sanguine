@@ -236,7 +236,6 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
         .Dropped(asked) => {
             let always: Option<schema.v1.RefusalReason> = match asked.reason {
                 .Forget => .None
-                .Unavailable => .Some(.Unavailable)
                 .TooLarge => .Some(.TooLarge)
                 _ => fail Failed { fault: .Unreadable }
             }

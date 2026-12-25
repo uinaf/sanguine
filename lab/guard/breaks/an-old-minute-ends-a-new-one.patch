@@ -7,9 +7,9 @@ Got: (nothing)
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -44,9 +44,7 @@ async function block({ blocked, minute }: Traps, clientId: string): Promise<void
+@@ -54,9 +54,7 @@
    forgetOldest(blocked);
-   await minute();
+   await sleep(blockedMs);
  
 -  if (blocked.get(clientId) === pause) {
 -    blocked.delete(clientId);
@@ -17,4 +17,4 @@ Got: (nothing)
 +  blocked.delete(clientId);
  }
  
- export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
+ /** Says whether the operator hears of this edit for the first time. */

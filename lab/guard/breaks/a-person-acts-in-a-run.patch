@@ -2,8 +2,8 @@ Break: A person can name a run and is not refused
 Promise: wrong-edits-change-nothing
 Rule: SPEC 4
 Test: packages/core/test/runs.test.ts > a person who acts in a run is refused, and the run goes on
-Expected: assertion 1, a
-Got: b
+Expected: assertion 2, B1 refused runEnded
+Got: saved
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood

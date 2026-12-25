@@ -2,8 +2,8 @@ Break: An undo leaves an empty field where the run made one
 Promise: undo-keeps-later-work
 Rule: U4, SPEC 2
 Test: packages/core/test/runs.test.ts > an undo gives back what was there, also nothing, and takes a new field away
-Expected: assertion 1, a
-Got: b
+Expected: assertion 3, [0].fields[1]: (nothing)
+Got: "name": "b", "unknown": undefined, "value": { "kind": { "case": "nothing", "value": { "unknown": undefined, }, }, "unknown": undefined, }, "writer": "ben", }, {
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood

@@ -2,8 +2,8 @@ Break: An agent can act in the run of another agent
 Promise: wrong-edits-change-nothing
 Rule: SPEC 4
 Test: packages/core/test/runs.test.ts > another agent in this run is refused, and the run goes on
-Expected: assertion 1, a
-Got: b
+Expected: assertion 2, B1 refused runEnded
+Got: saved
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood

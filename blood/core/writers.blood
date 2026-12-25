@@ -30,12 +30,11 @@ priv fn Writer.to_schema(writer: Writer) -> schema.v1.Author {
     schema.v1.Author { id: writer.id.clone(), agent: move agent }
 }
 
+/// A run has one agent and one person, so its number is enough.
 priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
     let by_id = writer.id.cmp(other.id)
     if by_id != .Equal { return by_id }
-    let by_run = writer.run.cmp(other.run)
-    if by_run != .Equal { return by_run }
-    writer.person.cmp(other.person)
+    writer.run.cmp(other.run)
 }
 
 /// The core makes the author of an edit from its sender. A person has no run.

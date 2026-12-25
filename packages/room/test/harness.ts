@@ -15,15 +15,18 @@ import {
   settledIn,
 } from "@sanguine.build/core";
 import {
+  type Change,
   type ClientMessageKind,
   decodeServerMessage,
+  type Edit,
   encodeClientMessage,
   RefusalReason,
+  type RunRequestKind,
   type ServerMessage,
 } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished } from "vite-plus/test";
 
-import { decodeCoreInput } from "../../core/gen/core.ts";
+import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
@@ -101,6 +104,88 @@ export async function trappingCore(isPoison: (input: CoreInputKind) => boolean):
   };
 }
 
+export type Damage = "another text" | "unreadable" | undefined;
+
+/** A real core that gets some edits damaged, as a broken encoder of the server would send them. */
+export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Promise<Core> {
+  const core = await newCore();
+
+  return {
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (!input.ok || input.value.kind.case !== "decide") {
+        return core.step(bytes);
+      }
+
+      const { proposals, savedAt } = input.value.kind.value;
+
+      if (proposals.some((each) => damageOf(each) === "unreadable")) {
+        return core.step(new Uint8Array([255]));
+      }
+
+      const damaged = encodeCoreInput({
+        kind: {
+          case: "decide",
+          value: {
+            savedAt,
+            proposals: proposals.map((each) =>
+              damageOf(each) === undefined ? each : { ...each, edit: damagedEdit(each.edit) },
+            ),
+          },
+        },
+      });
+
+      if (!damaged.ok) {
+        throw new Error(`the test made a wrong input: ${damaged.refusal.field}`);
+      }
+
+      return core.step(damaged.bytes);
+    },
+  };
+}
+
+function damagedEdit({ request, ...edit }: Edit): Edit {
+  const changes = edit.changes.map(withoutEnd);
+
+  return request === undefined
+    ? { ...edit, changes }
+    : { ...edit, changes, request: { kind: damagedRequest(request.kind) } };
+}
+
+function damagedRequest(kind: RunRequestKind): RunRequestKind {
+  switch (kind.case) {
+    case "startRun":
+      return { ...kind, value: { ...kind.value, name: `${kind.value.name}!` } };
+    case "endRun":
+      return { ...kind, value: { ...kind.value, run: kind.value.run + 1 } };
+    case "undoRun":
+      return { ...kind, value: { run: kind.value.run + 1 } };
+    default:
+      return kind;
+  }
+}
+
+function withoutEnd({ kind }: Change): Change {
+  if (kind.case !== "setField" || kind.value.field.value.kind.case !== "text") {
+    return { kind };
+  }
+
+  const { objectId, field } = kind.value;
+  const text = `${field.value.kind.case === "text" ? field.value.kind.value.slice(0, -1) : ""}\u0000`;
+
+  return {
+    kind: {
+      case: "setField",
+      value: { objectId, field: { ...field, value: { kind: { case: "text", value: text } } } },
+    },
+  };
+}
+
+type Renewal = "held" | "lost";
+
+type Renew = (really: () => Promise<Renewal>) => Promise<Renewal>;
+
 type Commit = (batch: Batch, really: (batch: Batch) => Promise<Stored>) => Promise<Stored>;
 
 type Read = (from: Place, after: number, really: Journal["read"]) => Promise<Reading>;
@@ -116,6 +201,10 @@ export type World = {
   problems: Array<Problem>;
   /** What the journal does with the next batches. */
   answer: (commit: Commit) => void;
+  /** How often the room asked if its claim holds. */
+  questions: () => number;
+  /** What the journal does with the next of these questions. */
+  confirm: (renew: Renew) => void;
   /** What the journal says to the next reads. */
   reads: (read: Read) => void;
   clients: Set<string>;
@@ -125,6 +214,7 @@ export type World = {
 };
 
 const honest: Commit = (batch, really) => really(batch);
+const reachable: Renew = (really) => really();
 const honestRead: Read = (from, after, really) => really(from, after);
 
 export function newWorld(changed: Partial<Host> = {}): World {
@@ -136,6 +226,8 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const clients = new Set<string>();
   let ids = 0;
   let commit = honest;
+  let renew = reachable;
+  let questions = 0;
   let read = honestRead;
   let claiming: (() => Promise<void>) | undefined;
 
@@ -155,6 +247,11 @@ export function newWorld(changed: Partial<Host> = {}): World {
         batches.push(batch);
 
         return commit(batch, journal.commit);
+      },
+      renew: (owner) => {
+        questions += 1;
+
+        return renew(() => journal.renew(owner));
       },
       read: (from, after) => read(from, after, journal.read),
     },
@@ -177,6 +274,10 @@ export function newWorld(changed: Partial<Host> = {}): World {
     ...{ rooms, clock, journal, database, batches, problems, clients },
     answer: (next) => {
       commit = next;
+    },
+    questions: () => questions,
+    confirm: (next) => {
+      renew = next;
     },
     reads: (next) => {
       read = next;
@@ -432,13 +533,15 @@ async function hearsWhile(
     return false;
   }, limitMs);
 
-  if (!isOver) {
-    expect(tab.heard.join(", "), `waited for: ${line}`).toContain(line);
+  if (!isOver || !tab.heard.includes(line)) {
+    const end = isOver ? "the connection ended before" : "waited for";
+
+    expect(tab.heard.join(", "), `${end}: ${line}`).toContain(line);
     throw new Error(`nobody heard exactly "${line}"`);
   }
 }
 
-/** Waits for a line, or for the end of the connection. The test must check which one it was. */
+/** Waits for a line, and fails at once when the connection ends without it. */
 export const hears = (tab: Tab, line: string, limitMs?: number): Promise<void> =>
   hearsWhile(tab, line, () => {}, limitMs);
 

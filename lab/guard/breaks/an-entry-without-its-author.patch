@@ -7,11 +7,12 @@ Got: "writers": [], }, { "at": 100, "changes": [ "replaced 1 by 1", ], "writers"
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -112,7 +112,6 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
+@@ -112,7 +112,7 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
      if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
      let d = core.document.Draft.new()
      let writers = core.writers.Listing.new()
 -    let _ = writers.place_of(author)
++    if edit.request is .Some(_) { let _ = writers.place_of(author) }
      let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, top, edit, request, mut writers)? } else {
          let changes = try { change_all(mut d, base, top, author, edit.changes, mut writers)? } catch {
              core.document.Refusal { reason } => {

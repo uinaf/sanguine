@@ -14,7 +14,7 @@ export {
   withWriters,
 } from "./entries.ts";
 
-export { DropReason, maxBytes, maxItems, StateCopy } from "../gen/core.ts";
+export { DropReason, Fault, maxBytes, maxItems, StateCopy } from "../gen/core.ts";
 
 export type { CoreInputKind, CoreOutputKind, Proposal, Released } from "../gen/core.ts";
 

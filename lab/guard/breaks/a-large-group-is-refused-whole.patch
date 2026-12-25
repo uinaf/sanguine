@@ -7,12 +7,12 @@ Got: welcome ann as A at 0, entry 1 is A1, A1 saved, A2 refused tooLarge, A3 ref
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -273,7 +273,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-         stepDown();
-         break;
-       case "not stored":
--        if (outcome.tooLarge && group.length > 1) {
-+        if (outcome.tooLarge && group.length < 1) {
-           ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
-           waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
-         } else {
+@@ -395,7 +395,7 @@
+       return { released: releasedFrom(output), isOwner: true };
+     }
+ 
+-    if (group.length > 1) {
++    if (group.length < 1) {
+       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
+       decideAlone(group);
+ 

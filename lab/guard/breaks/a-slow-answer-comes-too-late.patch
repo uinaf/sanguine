@@ -8,8 +8,8 @@ Got: welcome ann as A at 0
 --- a/packages/room/src/budget.ts
 +++ b/packages/room/src/budget.ts
 @@ -1,4 +1,4 @@
--export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
-+export const patience = { answerMs: 50, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
+-export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
++export const patience = { answerMs: 50, betweenMs: 100, longestBetweenMs: 5000 };
  
  /**
   * One group for the core. Each edit fits alone. To read a group, the core needs less than 56 MiB: the

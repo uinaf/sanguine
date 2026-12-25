@@ -7,8 +7,8 @@ Got: welcome ann as A at 2, A1 refused trapped
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -78,6 +78,10 @@ export function answerFromLog(
-   const reused = { case: "refused", value: { reason: RefusalReason.numberReused } } as const;
+@@ -95,6 +95,10 @@ export function findInLog(edit: Edit, log: ReadonlyArray<Uint8Array>): AnswerOut
+   const digest = edit.digest.join();
  
    for (const [index, bytes] of log.entries()) {
 +    if (index < log.length - 1) {
