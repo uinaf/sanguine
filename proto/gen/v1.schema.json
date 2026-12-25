@@ -2360,6 +2360,27 @@
       "required": [],
       "additionalProperties": false
     },
+    "Later": {
+      "description": "The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again.",
+      "type": "object",
+      "properties": {
+        "editNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "editNumber"
+      ],
+      "additionalProperties": false
+    },
     "Compressed": {
       "description": "Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here.",
       "type": "object",
@@ -2511,6 +2532,22 @@
                 },
                 "value": {
                   "$ref": "#/$defs/Pong"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "later"
+                },
+                "value": {
+                  "$ref": "#/$defs/Later"
                 }
               },
               "required": [

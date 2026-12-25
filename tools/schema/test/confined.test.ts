@@ -288,6 +288,21 @@ test("a page may load the file of the core that names the one beside it", async 
   assert.ok(reached.has(built));
 });
 
+test("only one file, which starts the app of a user, may start a program", async () => {
+  const spawns = 'import "node:child_process";';
+  const name = "@sanguine.build/testing";
+  const manifest = { "packages/testing/package.json": manifestOf(name) };
+  const index = "packages/testing/src/index.ts";
+  const process = "packages/testing/src/process.ts";
+
+  const good = { ...workspace, ...manifest, [index]: 'import "./process.ts";', [process]: spawns };
+
+  assert.deepEqual((await follow(good)).problems, []);
+  assert.deepEqual((await follow({ ...good, [index]: spawns })).problems, [
+    `packages/testing/package.json > ${index}: cannot be followed, node:child_process loads code by name`,
+  ]);
+});
+
 describe("the core links to its built file", () => {
   const link = "packages/core/core.wasm";
   const built = "blood/dist/core.wasm";

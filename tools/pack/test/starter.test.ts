@@ -147,6 +147,25 @@ const cardsOf = (page: Page): Promise<Array<string>> =>
 const sumWeeks = (cards: Array<string>): number =>
   cards.reduce((sum, card) => sum + Number(/\d+$/u.exec(card)?.[0]), 0);
 
+const leaveUnreadable = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    for (const { name = "" } of await indexedDB.databases()) {
+      const opening = indexedDB.open(name);
+
+      await new Promise((resolve) => {
+        opening.addEventListener("success", resolve);
+      });
+
+      const writing = opening.result.transaction("tabs", "readwrite");
+
+      writing.objectStore("tabs").put({ person: "you", from: "a newer version" }, "a closed tab");
+      await new Promise((resolve) => {
+        writing.addEventListener("complete", resolve);
+      });
+      opening.result.close();
+    }
+  });
+
 test("a copy of the starter runs with one command, and a person and the agent change the same cards", async () => {
   const installed = await run(
     join(node, "bin/node"),
@@ -201,6 +220,16 @@ test("a copy of the starter runs with one command, and a person and the agent ch
     .toHaveLength(1);
   await expect.poll(() => cat.getByRole("status").textContent()).toBe("Saved");
   expect(await cat.getByRole("alert").count()).toBe(0);
+
+  const unreadable = cat
+    .getByRole("alert")
+    .filter({ hasText: "A closed tab has changes that this page cannot read." });
+
+  expect(await unreadable.count()).toBe(0);
+  await leaveUnreadable(cat);
+  await cat.reload();
+  await unreadable.waitFor();
+  await expect.poll(() => cat.getByRole("status").textContent()).toBe("Saved");
   await second.pressCtrlC();
 });
 
