@@ -210,11 +210,21 @@ export const compare = async (
 
     if (op.tag === "read") {
       const before = model.core.state();
-      const { fault, seen } = model.readOutOfTurn(op, openModel());
+      const { fault, between, seen } = model.readOutOfTurn(op, openModel());
 
       const failure = await check({ ...seen, output: { ...quiet, fault } }, async (run) => {
         const { isUnsure } = run.host;
         const got = run.readOutOfTurn(op, needsAnother(op) ? await open() : undefined);
+        const found = findDifference(between, got.between);
+
+        if (found) {
+          throw new RuleBroken(
+            `snapshot between two pages: ${found.path}`,
+            found.model,
+            found.core,
+          );
+        }
+
         watcher?.readOutOfTurn(op.copy, op.turn, got.more);
         checkBegun(run.begun, before, isUnsure);
 

@@ -14,7 +14,16 @@ import {
   readView,
   send,
 } from "./core.ts";
-import type { Changed, Core, CopyName, CopyView, Output, Page } from "./core.ts";
+import type {
+  Changed,
+  Core,
+  CopyName,
+  CopyView,
+  Output,
+  Page,
+  PartReply,
+  PartVerdict,
+} from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { misfit, oneThingOther, recut } from "./damage-parts.ts";
@@ -243,6 +252,8 @@ export interface OutOfTurn {
   readonly fault: Fault | null;
   /** True when the page before said that more follows. */
   readonly more: boolean;
+  /** What the core said about the part of a snapshot that came between two pages. */
+  readonly between: PartReply | PartVerdict | null;
   readonly seen: Seen;
 }
 
@@ -599,13 +610,15 @@ export class Run<C extends Core> {
       this.#interrupt();
     }
 
+    let between: OutOfTurn["between"] = null;
+
     if (turn === "part_between") {
-      askPart(this.core, 0);
+      between = askPart(this.core, 0);
     }
 
     if (turn === "compared_between") {
       const [part = new Uint8Array()] = askAllParts(replayed(this.log, another));
-      comparePart(this.core, part);
+      between = comparePart(this.core, part);
     }
 
     if (turn === "stopped_between") {
@@ -659,7 +672,7 @@ export class Run<C extends Core> {
 
     const more = turn === "last_page_again" ? pages > 1 : (first?.more ?? false);
 
-    return { fault, more, seen };
+    return { fault, more, between, seen };
   }
 
   #page(target: Target, page: number, after = this.host.after()) {

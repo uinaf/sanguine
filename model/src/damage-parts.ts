@@ -5,7 +5,7 @@ import { encodeSnapshotPart, maxCount, RunStage } from "./messages.ts";
 import type { Author, SnapshotPart, Value } from "./messages.ts";
 import { readPart, repack } from "./snapshot.ts";
 import type { Item } from "./snapshot.ts";
-import { byBytes, isBytes, isList, isRecord, nothing, partsOf, valueOf } from "./values.ts";
+import { byBytes, isBytes, isList, isRecord, nothing, partsOf, same, valueOf } from "./values.ts";
 import type { Part } from "./values.ts";
 import { Writers } from "./writers.ts";
 
@@ -145,12 +145,19 @@ const renumbered = (bytes: Uint8Array, by: number): Uint8Array | null => {
   return encoded({ ...part, number: part.number + by });
 };
 
+const isCutBefore = (before: Uint8Array | undefined, [first]: Items): boolean => {
+  const items = (before && readPart(before)?.items) ?? [];
+  const head = items.findLast(({ tag }) => tag === "client" || tag === "run");
+
+  return first !== undefined && head !== undefined && same(head, first);
+};
+
 const inPieces =
-  (cut: (items: Items) => ReadonlyArray<Items> | null) =>
+  (cut: (items: Items, goesOn: boolean) => ReadonlyArray<Items> | null) =>
   (parts: Parts): Parts | null => {
     for (const [at, bytes] of parts.entries()) {
       const part = readPart(bytes);
-      const pieces = part && cut(part.items);
+      const pieces = part && cut(part.items, isCutBefore(parts[at - 1], part.items));
 
       if (!part || !pieces) {
         continue;
@@ -214,9 +221,13 @@ const comesBack = (tag: Tag) =>
   });
 
 const beforeItsFirst = (tag: Inner) =>
-  inPieces((items) => {
+  inPieces((items, goesOn) => {
     const groups = groupsOf(items);
-    const at = groups.findIndex((group) => group[0]?.tag === tag && group.length > 1);
+
+    const at = groups.findIndex(
+      (group, place) => group[0]?.tag === tag && group.length > 1 && !(goesOn && place === 0),
+    );
+
     const group = groups[at];
     const [head] = group ?? [];
 
@@ -249,14 +260,15 @@ const cuts = {
   run_before_its_first_value: beforeItsFirst("run"),
   run_between_two_values: goesOn("run", (head, last) => [head, last]),
   client_between_two_numbers: goesOn("client", (head, last) => [head, last]),
-  at_every_place: inPieces((items) => {
+  at_every_place: inPieces((items, goesOn) => {
     const pieces: Array<Items> = [];
     let head: ReadonlyArray<Item> = [];
 
     for (const [at, item] of items.entries()) {
       const isInner = item.tag === "saved" || item.tag === "earlier";
       const last = pieces.at(-1) ?? [];
-      const mustStay = item.tag === "saved" && items[at - 1]?.tag === "client";
+      const isFirst = items[at - 1]?.tag === "client" || (goesOn && at === 1);
+      const mustStay = isInner && isFirst;
       head = isInner ? head : [item];
 
       if (mustStay || pieces.length === mostPieces) {
