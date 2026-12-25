@@ -1,7 +1,7 @@
 import { type Host, openRoom, type Peer, type Room, type RoomState, type Seat } from "./room.ts";
 import { newTraps, type Traps } from "./traps.ts";
 
-export type { Clients, Clock, Host, Peer, Room, RoomState, Seat } from "./room.ts";
+export type { Clients, Clock, Host, Peer, Problem, Room, RoomState, Seat } from "./room.ts";
 
 export interface Rooms {
   /** Messages that arrive while the room opens wait for it. */
@@ -86,7 +86,10 @@ export function openRooms(host: Host): Rooms {
       };
 
       enter().catch((error: unknown) => {
-        host.report(new Error(`the room "${canvas}" does not open`, { cause: error }));
+        host.report({
+          canvas,
+          error: new Error(`the room "${canvas}" does not open`, { cause: error }),
+        });
         peer.close();
       });
 

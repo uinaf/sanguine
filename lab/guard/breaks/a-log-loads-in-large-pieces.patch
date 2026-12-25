@@ -1,0 +1,19 @@
+Break: A room loads its log in pieces of 4 MiB
+Promise: loading-leaves-little
+Rule: #37
+Test: packages/room/test/opening.test.ts > a core that loaded 10,000 objects and 10,000 entries has at most 18 MiB
+Expected: assertion 42, at most 18 MiB
+Got: more than 18 MiB
+
+diff --git a/packages/room/src/budget.ts b/packages/room/src/budget.ts
+--- a/packages/room/src/budget.ts
++++ b/packages/room/src/budget.ts
+@@ -12,7 +12,7 @@ export const maxEntries = 10_000;
+  * 0.5 s on a link of 1 Mbit/s, where a client leaves after 10 s without a whole message. The core
+  * also loads pieces of this size, and never gives the memory of its largest message back.
+  */
+-export const maxEntriesBytes = 64 * 1024;
++export const maxEntriesBytes = 4 * 1024 * 1024;
+ 
+ /** More than the core gets with each edit: the longest name of an author and what is around it. */
+ export const proposalBytes = 256;

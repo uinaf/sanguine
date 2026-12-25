@@ -1,0 +1,19 @@
+Break: A problem names the history of its canvas in place of the canvas
+Promise: a-problem-names-its-canvas
+Rule: #37
+Test: packages/room/test/trouble.test.ts > a problem names its canvas, also when no room is open there
+Expected: assertion 4, [0]: "one",
+Got: "history",
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -119,7 +119,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+   let isDeciding = false;
+ 
+   const report = (error: Error) => {
+-    host.report({ canvas, error });
++    host.report({ canvas: claim.history, error });
+   };
+ 
+   function drop(connection: Connection): void {

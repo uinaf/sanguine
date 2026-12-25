@@ -352,9 +352,9 @@ export function newServer(number: number, setting: Setting): Server {
           watchCore(await openCore(module)),
         );
       },
-      report: (problem) => {
+      report: ({ error }) => {
         if (me.isAlive) {
-          judge.reported(me.name, problem);
+          judge.reported(me.name, error);
         }
       },
     });

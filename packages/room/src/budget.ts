@@ -1,8 +1,11 @@
-import { maxBytes, maxItems } from "@sanguine.build/core";
-
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
 
-export const limits = { proposals: 256, items: maxItems.coreInput, bytes: maxBytes.coreInput };
+/**
+ * One group for the core. Each edit fits alone. To read a group, the core needs up to three times
+ * its bytes and 1 KiB for each item, so less than 56 MiB.
+ */
+export const limits = { proposals: 256, items: 32_000, bytes: 8 * 1024 * 1024 };
+
 export const maxEntries = 10_000;
 
 /**
@@ -11,4 +14,5 @@ export const maxEntries = 10_000;
  */
 export const maxEntriesBytes = 64 * 1024;
 
+/** More than the core gets with each edit: the longest name of an author and what is around it. */
 export const proposalBytes = 256;

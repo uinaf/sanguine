@@ -1,5 +1,6 @@
 import type { Core } from "@sanguine.build/core";
-import { expect, test } from "vite-plus/test";
+import { instance, object, parse } from "valibot";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import {
   bytesOf,
@@ -80,6 +81,48 @@ test("a log that needs two messages opens whole and takes the next edit", async 
     cores.map((core) => view(core, "confirmed").whole.head),
     "the core has the whole log and the edit",
   ).toEqual([10_002]);
+});
+
+const idOf = (index: number): string => `card ${index}`.padEnd(36, "-");
+
+test("a core that loaded 10,000 objects and 10,000 entries has at most 18 MiB", async () => {
+  const [edits, size, count] = [25, 400, 10_000];
+  const here = openWorld();
+
+  const card = {
+    ...{ x: 0, y: 0, width: 200, height: 100, color: "yellow" },
+    text: "What the person wrote on this card",
+  };
+
+  const creating = (edit: number) =>
+    Array.from({ length: size }, (_, at) => created(idOf(edit * size + at), card));
+
+  const moving = (index: number) =>
+    ["x", "y"].map((name) => fieldSet(idOf(index), name, index, 0, "ann"));
+
+  await store(
+    here,
+    Array.from({ length: count }, (_, index) =>
+      bytesOf(entry(`S${index + 1}/s`, "ann", index < edits ? creating(index) : moving(index))),
+    ),
+  );
+
+  const opening = vi.spyOn(WebAssembly, "instantiate");
+
+  onTestFinished(() => {
+    opening.mockRestore();
+  });
+
+  const ann = arrives(here, count);
+
+  await hears(ann, `welcome ann as A at ${count}`);
+  expect(opening).toHaveBeenCalledTimes(1);
+
+  const { exports } = parse(instance(WebAssembly.Instance), await opening.mock.results[0]?.value);
+  const { memory } = parse(object({ memory: instance(WebAssembly.Memory) }), { ...exports });
+  const mib = memory.buffer.byteLength / 2 ** 20;
+
+  expect(mib > 18 ? "more than 18 MiB" : "at most 18 MiB", `${mib} MiB`).toBe("at most 18 MiB");
 });
 
 test("a log without its beginning does not open as an empty canvas", async () => {

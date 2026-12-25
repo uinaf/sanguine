@@ -276,6 +276,16 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "loading-leaves-little",
+    promise: "A canvas that was loaded takes the memory of its objects, and not of its long log",
+    planned: [],
+  },
+  {
+    id: "a-problem-names-its-canvas",
+    promise: "A problem that the operator hears of names the canvas that has it",
+    planned: [],
+  },
+  {
     id: "the-comparison-is-whole",
     promise: "A comparison is clean only when each thread answers everything and ends well",
     alsoIn: ["model/src/check-parallel.ts", "model/src/check-thread.ts"],
