@@ -212,7 +212,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["the-longest-bytes-count-one-less", "a-group-has-1-item-too-many"],
       ...["an-edit-is-not-counted-as-an-item", "a-long-name-makes-a-group-too-large"],
       ...["the-room-does-not-count-bytes", "only-the-first-part-of-a-log-is-loaded"],
-      "a-group-is-as-large-as-one-message",
+      ...["a-group-is-as-large-as-one-message", "the-fields-of-a-new-object-do-not-count"],
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
       "a-page-repeats-the-last-deleted-id",
     ],

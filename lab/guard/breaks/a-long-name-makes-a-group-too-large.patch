@@ -9,7 +9,7 @@ diff --git a/packages/room/src/budget.ts b/packages/room/src/budget.ts
 --- a/packages/room/src/budget.ts
 +++ b/packages/room/src/budget.ts
 @@ -18,4 +18,4 @@ export const maxEntriesBytes = 64 * 1024;
- export const loadedCoreBytes = 18 * 1024 * 1024;
+ export const loadedCoreBytes = 16 * 1024 * 1024;
  
  /** More than the core gets with each edit: the longest name of an author and what is around it. */
 -export const proposalBytes = 256;
