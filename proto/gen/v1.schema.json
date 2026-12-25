@@ -932,7 +932,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 3."
+          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 4."
         },
         "writers": {
           "type": "array",
@@ -1046,7 +1046,7 @@
       "additionalProperties": false
     },
     "SavedEdit": {
-      "description": "In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39).",
+      "description": "In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39).",
       "type": "object",
       "properties": {
         "clientId": {
@@ -1073,6 +1073,11 @@
           },
           "maxItems": 4060
         },
+        "oldestOpenEdit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -1084,7 +1089,8 @@
         "clientId",
         "number",
         "digest",
-        "changes"
+        "changes",
+        "oldestOpenEdit"
       ],
       "additionalProperties": false
     },
@@ -1115,6 +1121,11 @@
           "maxLength": 128,
           "description": "1 to 128 bytes in UTF-8."
         },
+        "oldestOpenEdit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
         "plannedObjects": {
           "type": "integer",
           "minimum": 0,
@@ -1132,6 +1143,7 @@
         "number",
         "digest",
         "name",
+        "oldestOpenEdit",
         "plannedObjects"
       ],
       "additionalProperties": false
@@ -1157,6 +1169,11 @@
           "description": "32 bytes."
         },
         "run": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "oldestOpenEdit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
@@ -1196,6 +1213,7 @@
         "number",
         "digest",
         "run",
+        "oldestOpenEdit",
         "reason"
       ],
       "additionalProperties": false
@@ -1348,6 +1366,11 @@
           "minimum": 1,
           "maximum": 9007199254740991
         },
+        "oldestOpenEdit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
         "objects": {
           "type": "array",
           "items": {
@@ -1368,6 +1391,7 @@
         "number",
         "digest",
         "run",
+        "oldestOpenEdit",
         "objects"
       ],
       "additionalProperties": false

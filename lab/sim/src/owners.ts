@@ -1,4 +1,4 @@
-import { savedEditIn } from "@sanguine.build/core";
+import { settledIn } from "@sanguine.build/core";
 import type { Answer, Batch, Claim } from "@sanguine.build/journal";
 import { decodeClientMessage, decodeServerMessage, RefusalReason } from "@sanguine.build/proto/v1";
 
@@ -75,10 +75,11 @@ const passedOver = "an edit that came to this server earlier was not tried first
 
 const canvasReasons: ReadonlySet<string> = new Set<Reason>([
   ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
+  ...(["runEnded", "changed"] as const),
 ]);
 
 const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
-  const decision = decide(now, edit.author, edit.changes);
+  const decision = decide(now, edit);
 
   return (
     !decision.ok &&
@@ -88,7 +89,7 @@ const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
 
 export function watchOwners(
   { fail, object, saw, now: time }: Stage,
-  { entries, canvases, readNew, who, placeOf }: Books,
+  { entries, canvases, readNew, who, placeOf, floorOf }: Books,
   people: People,
   canvas: string,
 ): Owners {
@@ -110,7 +111,6 @@ export function watchOwners(
   const digestsOf = new Map<string, Set<string>>();
   const triesOf = new Map<string, Open>();
   const trapped = new Set<string>();
-  const floors = new Map<string, number>();
   const refusedBy = new Map<string, Map<string, { digest: string; hasTrapped: boolean }>>();
   let newest: Claim | undefined;
   let steps = 0;
@@ -147,7 +147,7 @@ export function watchOwners(
 
   const holds = ({ batch }: Open, edit: Edit): boolean =>
     batch.entries.some((bytes) => {
-      const saved = savedEditIn(bytes);
+      const saved = settledIn(bytes);
 
       return saved !== undefined && hex(saved.digest) === edit.digest;
     });
@@ -227,7 +227,7 @@ export function watchOwners(
 
       const isTrue = on.some((each) => {
         const now = waited.reduce((canvasNow, next) => {
-          const decision = decide(canvasNow, next.author, next.changes);
+          const decision = decide(canvasNow, next);
 
           return decision.ok ? decision.canvas : canvasNow;
         }, each);
@@ -305,7 +305,7 @@ export function watchOwners(
         since(older) < since(edit) &&
         placeOf(older) === undefined
       ) {
-        const decision = decide(now, older.author, older.changes);
+        const decision = decide(now, older);
 
         now = decision.ok ? decision.canvas : now;
       }
@@ -526,7 +526,7 @@ export function watchOwners(
         } else if (outcome.case === "refused" && edit?.digest === digest && edit !== undefined) {
           refuse(mail, edit, outcome.value.reason);
         } else if (outcome.case === "forgotten" && edit?.digest === digest && edit !== undefined) {
-          const floor = floors.get(clientId) ?? 1;
+          const floor = floorOf(clientId, knows);
 
           saw("answer forgotten");
           edit.isForgotten = editNumber < floor;
@@ -649,7 +649,7 @@ export function watchOwners(
       const now = owner.open;
 
       for (const bytes of batch.entries) {
-        const saved = savedEditIn(bytes);
+        const saved = settledIn(bytes);
 
         if (saved !== undefined) {
           const { clientId, number, digest } = saved;
@@ -755,9 +755,7 @@ export function watchOwners(
       const message = decodeClientMessage(bytes);
 
       if (message.ok && message.value.kind.case === "hello") {
-        const { clientId, historyId, position } = message.value.kind.value;
-
-        floors.set(clientId, Math.max(message.value.oldestOpenEdit, floors.get(clientId) ?? 1));
+        const { historyId, position } = message.value.kind.value;
 
         reachOf.set(line, historyId === newest?.history ? position : 0);
         partOf.delete(line);
@@ -772,8 +770,6 @@ export function watchOwners(
 
       if (message.ok && message.value.kind.case === "edit") {
         const { clientId, number, digest } = message.value.kind.value;
-
-        floors.set(clientId, Math.max(message.value.oldestOpenEdit, floors.get(clientId) ?? 1));
 
         const key = `${server} ${keyOf(clientId, number)}`;
         const owner = owners.get(server);

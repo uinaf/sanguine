@@ -132,10 +132,13 @@ const entryOf = (
   changes: ReadonlyArray<StoredChange>,
   writers: ReadonlyArray<Author> = [{ id: "a" }],
 ): Entry => ({
-  format: 3,
+  format: 4,
   writers,
   savedAt: 1,
-  kind: { case: "edit", value: { clientId: "c", number: 1, digest: new Uint8Array(32), changes } },
+  kind: {
+    case: "edit",
+    value: { clientId: "c", number: 1, digest: new Uint8Array(32), oldestOpenEdit: 1, changes },
+  },
 });
 
 const newer = Uint8Array.of(0xf0, 0x01, 1);

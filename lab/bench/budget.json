@@ -6,7 +6,7 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 84,
@@ -15,7 +15,7 @@
           "writes to the devices": 1,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 2053,
+          "allocations in the server's core": 2056,
           "allocations in the tabs' cores": 5
         }
       },
@@ -25,12 +25,12 @@
           "messages to the server": 3,
           "bytes to the server": 34,
           "messages to the tabs": 7,
-          "bytes to the tabs": 29014,
+          "bytes to the tabs": 29018,
           "writes to the devices": 2,
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 3237
+          "allocations in the tabs' cores": 3238
         }
       },
       "the server stops at the end": {
@@ -62,12 +62,12 @@
           "messages to the server": 53,
           "bytes to the server": 11146,
           "messages to the tabs": 153,
-          "bytes to the tabs": 27144,
+          "bytes to the tabs": 27344,
           "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 150,
-          "allocations in the server's core": 2506,
-          "allocations in the tabs' cores": 10167
+          "allocations in the server's core": 2507,
+          "allocations in the tabs' cores": 10271
         }
       },
       "move 100 objects, one by one": {
@@ -76,12 +76,12 @@
           "messages to the server": 106,
           "bytes to the server": 13465,
           "messages to the tabs": 306,
-          "bytes to the tabs": 39940,
+          "bytes to the tabs": 40388,
           "writes to the devices": 400,
           "disk syncs": 100,
           "database rows written": 300,
           "allocations in the server's core": 4500,
-          "allocations in the tabs' cores": 19010
+          "allocations in the tabs' cores": 19200
         }
       },
       "write 50 texts, one by one": {
@@ -90,12 +90,12 @@
           "messages to the server": 53,
           "bytes to the server": 16844,
           "messages to the tabs": 153,
-          "bytes to the tabs": 42584,
+          "bytes to the tabs": 42784,
           "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 150,
           "allocations in the server's core": 2451,
-          "allocations in the tabs' cores": 10223
+          "allocations in the tabs' cores": 10304
         }
       },
       "delete 20 objects, one by one": {
@@ -104,12 +104,12 @@
           "messages to the server": 22,
           "bytes to the server": 1909,
           "messages to the tabs": 62,
-          "bytes to the tabs": 19280,
+          "bytes to the tabs": 19360,
           "writes to the devices": 80,
           "disk syncs": 20,
           "database rows written": 60,
-          "allocations in the server's core": 892,
-          "allocations in the tabs' cores": 3400
+          "allocations in the server's core": 891,
+          "allocations in the tabs' cores": 3432
         }
       },
       "change 40 objects in one edit": {
@@ -118,12 +118,12 @@
           "messages to the server": 2,
           "bytes to the server": 1185,
           "messages to the tabs": 4,
-          "bytes to the tabs": 3114,
+          "bytes to the tabs": 3120,
           "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 3,
-          "allocations in the server's core": 351,
-          "allocations in the tabs' cores": 1746
+          "allocations in the server's core": 350,
+          "allocations in the tabs' cores": 1744
         }
       },
       "the server stops at the end": {
@@ -141,9 +141,9 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
         "counts": {
-          "peak KiB of the server's core": 1536,
+          "peak KiB of the server's core": 1600,
           "peak KiB of the largest tab's core": 1664
         }
       }
@@ -155,12 +155,12 @@
           "messages to the server": 9,
           "bytes to the server": 1199,
           "messages to the tabs": 17,
-          "bytes to the tabs": 6582,
+          "bytes to the tabs": 6654,
           "writes to the devices": 26,
           "disk syncs": 2,
           "database rows written": 13,
           "allocations in the server's core": 282,
-          "allocations in the tabs' cores": 2392
+          "allocations in the tabs' cores": 2428
         }
       },
       "move 1 object, and 64 in the batch after it": {
@@ -169,12 +169,12 @@
           "messages to the server": 69,
           "bytes to the server": 8720,
           "messages to the tabs": 81,
-          "bytes to the tabs": 47474,
+          "bytes to the tabs": 47994,
           "writes to the devices": 142,
           "disk syncs": 2,
           "database rows written": 69,
-          "allocations in the server's core": 1679,
-          "allocations in the tabs' cores": 34034
+          "allocations in the server's core": 1678,
+          "allocations in the tabs' cores": 34295
         }
       },
       "refuse 10 edits on 400 objects": {
@@ -187,8 +187,8 @@
           "writes to the devices": 40,
           "disk syncs": 0,
           "database rows written": 0,
-          "allocations in the server's core": 216,
-          "allocations in the tabs' cores": 450
+          "allocations in the server's core": 207,
+          "allocations in the tabs' cores": 410
         }
       },
       "move 1 object, and 2 in the batch after it": {
@@ -197,12 +197,12 @@
           "messages to the server": 3,
           "bytes to the server": 403,
           "messages to the tabs": 11,
-          "bytes to the tabs": 2238,
+          "bytes to the tabs": 2262,
           "writes to the devices": 14,
           "disk syncs": 2,
           "database rows written": 7,
           "allocations in the server's core": 119,
-          "allocations in the tabs' cores": 897
+          "allocations in the tabs' cores": 909
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
@@ -211,11 +211,11 @@
           "messages to the server": 11,
           "bytes to the server": 1348,
           "messages to the tabs": 19,
-          "bytes to the tabs": 5300,
+          "bytes to the tabs": 5356,
           "writes to the devices": 34,
           "disk syncs": 2,
           "database rows written": 11,
-          "allocations in the server's core": 258,
+          "allocations in the server's core": 255,
           "allocations in the tabs' cores": 2282
         }
       },
@@ -248,12 +248,12 @@
           "messages to the server": 39,
           "bytes to the server": 230113,
           "messages to the tabs": 113,
-          "bytes to the tabs": 585415,
+          "bytes to the tabs": 585427,
           "writes to the devices": 14,
           "disk syncs": 3,
           "database rows written": 9,
-          "allocations in the server's core": 204,
-          "allocations in the tabs' cores": 1362
+          "allocations in the server's core": 209,
+          "allocations in the tabs' cores": 1385
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
@@ -262,12 +262,12 @@
           "messages to the server": 9,
           "bytes to the server": 202956,
           "messages to the tabs": 11,
-          "bytes to the tabs": 697,
+          "bytes to the tabs": 701,
           "writes to the devices": 36,
           "disk syncs": 1,
           "database rows written": 3,
-          "allocations in the server's core": 547,
-          "allocations in the tabs' cores": 5134
+          "allocations in the server's core": 550,
+          "allocations in the tabs' cores": 5104
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
@@ -276,12 +276,12 @@
           "messages to the server": 40,
           "bytes to the server": 41366,
           "messages to the tabs": 58,
-          "bytes to the tabs": 106495,
+          "bytes to the tabs": 106627,
           "writes to the devices": 102,
           "disk syncs": 6,
           "database rows written": 45,
-          "allocations in the server's core": 2340,
-          "allocations in the tabs' cores": 67691
+          "allocations in the server's core": 2365,
+          "allocations in the tabs' cores": 67655
         }
       },
       "the server stops at the end": {
@@ -301,8 +301,8 @@
       "the whole workload": {
         "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
         "counts": {
-          "peak KiB of the server's core": 9408,
-          "peak KiB of the largest tab's core": 13184
+          "peak KiB of the server's core": 8768,
+          "peak KiB of the largest tab's core": 13504
         }
       }
     },
@@ -336,9 +336,9 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
         "counts": {
-          "peak KiB of the server's core": 1536,
+          "peak KiB of the server's core": 1600,
           "peak KiB of the largest tab's core": 1664
         }
       }
@@ -359,7 +359,7 @@
         }
       },
       "it starts again, and two people come back": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 168,
@@ -368,22 +368,22 @@
           "writes to the devices": 2,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 2074,
+          "allocations in the server's core": 2257,
           "allocations in the tabs' cores": 8
         }
       },
       "move one object": {
-        "why": "Runs and undo add to each edit and entry (#44), and open objects are changed in place. Each saved batch also extends the claim of its canvas, which is one more row.",
+        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 133,
           "messages to the tabs": 3,
-          "bytes to the tabs": 396,
+          "bytes to the tabs": 400,
           "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 3,
           "allocations in the server's core": 46,
-          "allocations in the tabs' cores": 190
+          "allocations in the tabs' cores": 192
         }
       },
       "the server stops at the end": {
@@ -401,9 +401,9 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
         "counts": {
-          "peak KiB of the server's core": 1536,
+          "peak KiB of the server's core": 1600,
           "peak KiB of the largest tab's core": 1664
         }
       }
@@ -415,12 +415,12 @@
           "messages to the server": 7,
           "bytes to the server": 57368,
           "messages to the tabs": 21,
-          "bytes to the tabs": 114936,
+          "bytes to the tabs": 114940,
           "writes to the devices": 5,
           "disk syncs": 1,
           "database rows written": 3,
           "allocations in the server's core": 4981,
-          "allocations in the tabs' cores": 27228
+          "allocations in the tabs' cores": 27255
         }
       },
       "move 10 objects, one by one": {
@@ -429,12 +429,12 @@
           "messages to the server": 11,
           "bytes to the server": 1346,
           "messages to the tabs": 31,
-          "bytes to the tabs": 3980,
+          "bytes to the tabs": 4020,
           "writes to the devices": 40,
           "disk syncs": 10,
           "database rows written": 30,
           "allocations in the server's core": 452,
-          "allocations in the tabs' cores": 1915
+          "allocations in the tabs' cores": 1923
         }
       },
       "the server stops at the end": {
@@ -452,10 +452,10 @@
         }
       },
       "the whole workload": {
-        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
+        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
         "counts": {
           "peak KiB of the server's core": 2880,
-          "peak KiB of the largest tab's core": 3392
+          "peak KiB of the largest tab's core": 3328
         }
       }
     },
@@ -466,12 +466,12 @@
           "messages to the server": 199,
           "bytes to the server": 1433836,
           "messages to the tabs": 555,
-          "bytes to the tabs": 2872372,
+          "bytes to the tabs": 2872472,
           "writes to the devices": 125,
           "disk syncs": 25,
           "database rows written": 75,
-          "allocations in the server's core": 132624,
-          "allocations in the tabs' cores": 700702
+          "allocations in the server's core": 132632,
+          "allocations in the tabs' cores": 700550
         }
       },
       "move 10 objects, one by one": {
@@ -480,12 +480,12 @@
           "messages to the server": 11,
           "bytes to the server": 1350,
           "messages to the tabs": 31,
-          "bytes to the tabs": 3988,
+          "bytes to the tabs": 4028,
           "writes to the devices": 40,
           "disk syncs": 10,
           "database rows written": 30,
           "allocations in the server's core": 452,
-          "allocations in the tabs' cores": 1916
+          "allocations in the tabs' cores": 1924
         }
       },
       "a new person opens 10,000 objects": {
@@ -494,16 +494,16 @@
           "messages to the server": 88,
           "bytes to the server": 1224,
           "messages to the tabs": 267,
-          "bytes to the tabs": 1437415,
+          "bytes to the tabs": 1437485,
           "writes to the devices": 2,
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 157242
+          "allocations in the tabs' cores": 157151
         }
       },
       "restart the server, and three people come back": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 252,
@@ -512,12 +512,12 @@
           "writes to the devices": 3,
           "disk syncs": 5,
           "database rows written": 1,
-          "allocations in the server's core": 106820,
+          "allocations in the server's core": 107121,
           "allocations in the tabs' cores": 13
         }
       },
       "refuse 10 edits on 10,000 objects": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1779,
@@ -526,8 +526,8 @@
           "writes to the devices": 40,
           "disk syncs": 0,
           "database rows written": 0,
-          "allocations in the server's core": 215,
-          "allocations in the tabs' cores": 450
+          "allocations in the server's core": 211,
+          "allocations in the tabs' cores": 410
         }
       },
       "the server stops at the end": {
@@ -545,9 +545,9 @@
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
         "counts": {
-          "peak KiB of the server's core": 5696,
+          "peak KiB of the server's core": 5760,
           "peak KiB of the largest tab's core": 8256
         }
       }

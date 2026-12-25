@@ -172,7 +172,7 @@ const store = (bytes: Uint8Array): Uint8Array => {
 
 test("a field that a core adds to a new entry is seen, though decodeEntry drops it", () => {
   const entry = encodeEntry({
-    format: 3,
+    format: 4,
     writers: [{ id: "a" }],
     savedAt: 1,
     kind: {
@@ -181,6 +181,7 @@ test("a field that a core adds to a new entry is seen, though decodeEntry drops 
         clientId: "c",
         number: 1,
         digest: new Uint8Array(32),
+        oldestOpenEdit: 1,
         changes: [{ kind: { case: "created", value: { objectId: "o", type: "t", fields: [] } } }],
       },
     },

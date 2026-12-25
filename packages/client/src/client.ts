@@ -1,4 +1,4 @@
-import { ask, type Core, type WrittenObject } from "@sanguine.build/core";
+import { ask, type Core, requireSameVersion, type WrittenObject } from "@sanguine.build/core";
 import {
   type Answer,
   type Change,
@@ -370,11 +370,14 @@ export async function openClient(
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
 
   const objects = newObjects();
+  const first = await openCore();
+
+  requireSameVersion(first);
 
   let confirmed: Confirmed = { historyId: "", position: 0 };
 
   let shown: Copy = {
-    ...{ core: await openCore(), position: 0 },
+    ...{ core: first, position: 0 },
     ...{ runs: newRuns(), historyId: kept?.historyId ?? "" },
   };
 

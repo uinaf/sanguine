@@ -5,7 +5,7 @@ Test: lab/test/board.test.ts > the main demo gets exactly as far as its mark
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1035,7 +1035,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -1039,7 +1039,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        kind.value.clientId === connection.client
      ) {
        const proposal = {

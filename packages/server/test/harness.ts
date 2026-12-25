@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
@@ -8,15 +7,17 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
-import { type Kept, openClient, type Tab } from "@sanguine.build/client";
+import { type Kept, openClient } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
 import { decodeEntry, RunEnd, type Sender } from "@sanguine.build/proto/v1";
 import { openRooms } from "@sanguine.build/room";
-import { is, instance, number, object, parse } from "valibot";
+import { instance, number, object, parse } from "valibot";
 import { expect, onTestFinished } from "vite-plus/test";
 import { WebSocket } from "ws";
 
 import { readBuilt } from "../../../tools/built.ts";
+import { startProcess } from "../../testing/src/process.ts";
+import { newTab } from "../../testing/src/tab.ts";
 import { openLocalServer, type Options } from "../src/server.ts";
 import { openStorage } from "../src/storage.ts";
 import { openInnerTab } from "../src/tab.ts";
@@ -57,7 +58,7 @@ export async function freePort(): Promise<number> {
 export const deadlineMs = 10_000;
 
 /** A server in this process, on a free port and a new file. */
-export async function open(options: Partial<Options> = {}) {
+export async function open(options: Partial<Options> & { readonly file?: string } = {}) {
   const port = options.port ?? (await freePort());
   const file = options.file ?? join(newFolder(), "canvas.db");
   const problems: Array<string> = [];
@@ -83,7 +84,7 @@ export async function sees<T>(look: () => T, wanted: T): Promise<void> {
   await expect.poll(look, { timeout: deadlineMs, interval: 20 }).toEqual(wanted);
 }
 
-export type Ended = { code: number | null; signal: string | null };
+export type { Ended } from "../../testing/src/process.ts";
 
 export function startApp(folder: string, ...args: ReadonlyArray<string>) {
   return start("app.ts", folder, args);
@@ -91,41 +92,15 @@ export function startApp(folder: string, ...args: ReadonlyArray<string>) {
 
 /** Starts one of the programs beside this file as a real process. */
 export function start(program: string, folder: string, args: ReadonlyArray<string>) {
-  const child = spawn(
-    process.execPath,
-    ["--no-warnings", join(import.meta.dirname, program), ...args],
-    { cwd: folder, stdio: ["ignore", "pipe", "pipe"] },
-  );
-
-  const texts = { output: "", problems: "" };
-  const ended = Promise.withResolvers<Ended>();
-  const ready = Promise.withResolvers<void>();
-
-  child.stdout.setEncoding("utf8").on("data", (text: string) => {
-    texts.output += text;
-
-    if (texts.output.includes("Ctrl+C")) {
-      ready.resolve();
-    }
+  const running = startProcess(join(import.meta.dirname, program), {
+    ...{ cwd: folder, args, env: { NODE_NO_WARNINGS: "1" } },
   });
-  child.stderr.setEncoding("utf8").on("data", (text: string) => {
-    texts.problems += text;
-  });
-  child.once("close", (code, signal) => {
-    ended.resolve({ code, signal });
-    ready.reject(new Error(`the server ended: ${texts.problems}`));
-  });
-  ready.promise.catch(() => {});
+
   onTestFinished(() => {
-    child.kill("SIGKILL");
+    running.kill("SIGKILL");
   });
 
-  return {
-    ...{ texts, ended: ended.promise, ready: ready.promise },
-    kill: (signal: NodeJS.Signals) => {
-      child.kill(signal);
-    },
-  };
+  return running;
 }
 
 export type Asking = {
@@ -225,51 +200,11 @@ export function newDevice() {
   };
 }
 
-function newTab(port: number, canvas: string, device: ReturnType<typeof newDevice>): Tab {
-  return {
-    openCore: () => openCore(module),
-    device,
-    clock: {
-      sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
-    },
-    connect: ({ opened, received, closed }) => {
-      const socket = knock({
-        ...{ port, origin: `http://localhost:${port}` },
-        path: `/sanguine/canvas/${canvas}`,
-      });
-
-      socket.binaryType = "arraybuffer";
-      socket.on("open", opened);
-      socket.on("message", (data) => {
-        if (is(instance(ArrayBuffer), data)) {
-          received(new Uint8Array(data));
-        }
-      });
-      socket.on("error", () => {});
-      socket.on("close", closed);
-
-      return {
-        send: (message) => {
-          socket.send(message);
-        },
-        close: () => {
-          socket.close();
-        },
-      };
-    },
-    digest: async (content) =>
-      new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
-    random: Math.random,
-    report: (problem) => {
-      throw problem;
-    },
-  };
-}
-
 type Page = Awaited<ReturnType<typeof openClient>>;
 
 export async function openTab(port: number, canvas = "plan", device = newDevice()) {
-  const client = await openClient(newTab(port, canvas, device), () => {});
+  const tab = newTab(() => `http://localhost:${port}`, canvas);
+  const client = await openClient({ ...tab, device }, () => {});
 
   onTestFinished(() => client.close());
 
@@ -304,9 +239,13 @@ export const isSaved = (tab: Page): boolean =>
   tab.picture().list.every(({ state }) => state === "saved");
 
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
-export function newAgentTabs() {
+export async function newAgentTabs() {
   const parts = new AsyncDisposableStack();
-  const { journal, clients } = parts.use(openStorage(join(newFolder(), "canvas.db")));
+
+  const { journal, clients } = parts.use(
+    await openStorage({ file: join(newFolder(), "canvas.db") }, () => {}),
+  );
+
   let isSilent = false;
 
   onTestFinished(() => parts.disposeAsync());

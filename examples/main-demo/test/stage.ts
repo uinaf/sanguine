@@ -1,13 +1,11 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { startApp } from "@sanguine.build/testing";
 import { chromium, type Page, type WebSocketRoute } from "playwright";
 import { onTestFinished } from "vite-plus/test";
 
-import type { Weeks } from "./file.ts";
+import type { Log, Weeks } from "./log.ts";
+import type { Way } from "./places.ts";
 
 const deadlineMs = 15_000;
 
@@ -31,7 +29,9 @@ export type Tab = {
 };
 
 export type Stage = {
-  readonly file: string;
+  readonly log: () => Promise<Log>;
+  /** What the agent prints when its run was undone under its hands. */
+  readonly cutOff: string;
   /** What the server has printed since its last start. */
   readonly printed: () => string;
   readonly ann: Tab;
@@ -121,51 +121,16 @@ async function tabOf(page: Page): Promise<Tab> {
   };
 }
 
-async function startServer(folder: string, port: string) {
-  const child = spawn(process.execPath, [join(import.meta.dirname, "../server.ts")], {
-    ...{ cwd: folder, env: { ...process.env, PORT: port } },
-    stdio: ["ignore", "pipe", "pipe"],
+/** The demo in two real tabs of one browser, with a real server and a real database. */
+export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
+  const { program, settings, readLog } = await openPlace();
+
+  const app = await startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), {
+    env: settings,
   });
 
-  const ready = Promise.withResolvers<string>();
-  const ended = Promise.withResolvers<void>();
-  let printed = "";
+  onTestFinished(() => app[Symbol.asyncDispose]());
 
-  const read = (text: string) => {
-    printed += text;
-
-    const url = /http:\/\/localhost:\d+/u.exec(printed)?.[0];
-
-    if (url !== undefined) {
-      ready.resolve(url);
-    }
-  };
-
-  child.stdout.setEncoding("utf8").on("data", read);
-  child.stderr.setEncoding("utf8").on("data", read);
-  child.once("close", () => {
-    ready.reject(new Error(`the server ended: ${printed}`));
-    ended.resolve();
-  });
-
-  const kill = async () => {
-    child.kill("SIGKILL");
-    await ended.promise;
-  };
-
-  onTestFinished(kill);
-
-  return { url: await ready.promise, kill, printed: () => printed };
-}
-
-/** The demo in two real tabs of one browser, with a real server and a real file. */
-export async function setStage(): Promise<Stage> {
-  const folder = await mkdtemp(join(tmpdir(), "sanguine-demo-"));
-
-  onTestFinished(() => rm(folder, { recursive: true, force: true }));
-
-  let server = await startServer(folder, "0");
-  const { url } = server;
   const browser = await chromium.launch();
 
   onTestFinished(() => browser.close());
@@ -176,20 +141,18 @@ export async function setStage(): Promise<Stage> {
     const page = await context.newPage();
     const tab = await tabOf(page);
 
-    await page.goto(url);
+    await page.goto(app.url);
     await page.locator("header").waitFor();
 
     return tab;
   };
 
   return {
-    file: join(folder, ".sanguine/canvas.db"),
-    printed: () => server.printed(),
+    log: () => readLog(app.folder),
+    cutOff: sdk.cutOff,
+    printed: app.output,
     ann: await open(),
     other: await open(),
-    kill: () => server.kill(),
-    start: async () => {
-      server = await startServer(folder, new URL(url).port);
-    },
+    ...{ kill: app.kill, start: app.start },
   };
 }

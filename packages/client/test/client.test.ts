@@ -20,8 +20,9 @@ import {
   set,
   withEdit,
 } from "../../core/test/words.ts";
-import { settle } from "../../room/test/harness.ts";
+import { newClock, settle } from "../../room/test/harness.ts";
 import { patience } from "../src/budget.ts";
+import { openClient } from "../src/client.ts";
 import {
   answer,
   card,
@@ -1019,6 +1020,32 @@ test("a tab names no number as done that its device would give out again", async
 
   expect(again.said[0]?.oldestOpenEdit).toBe(1);
   expect(device.kept).toMatchObject({ nextNumber: 1, edits: [] });
+});
+
+test("a tab with a core of another version does not open, and connects to nobody", async () => {
+  const lines: Array<string> = [];
+
+  const opening = openClient(
+    {
+      ...{
+        openCore: async () => ({ ...(await newCore()), version: "0.0.1" }),
+        device: newDevice(),
+      },
+      ...{ clock: newClock(), random: Math.random, report: () => {} },
+      digest: async () => new Uint8Array(32),
+      connect: () => {
+        lines.push("a connection");
+
+        return { send: () => {}, close: () => {} };
+      },
+    },
+    () => {},
+  );
+
+  await expect(opening).rejects.toThrow(
+    "Install the same version of all @sanguine.build packages.",
+  );
+  expect(lines).toEqual([]);
 });
 
 test("a tab that cannot open a new core or a connection tries again", async () => {
