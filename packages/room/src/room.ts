@@ -26,7 +26,7 @@ import { relayDrags } from "./drags.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { areOf } from "./match.ts";
-import { forgetOldRuns } from "./restored.ts";
+import { countsTo, forgetOldRuns } from "./restored.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { newShares } from "./shares.ts";
 import { newTimes } from "./times.ts";
@@ -740,7 +740,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       kind.value.clientId === connection.client
     ) {
       const { clientId, number } = kind.value;
-      const proposal = { sender: connection.peer.sender, oldestOpenEdit, edit: kind.value };
+
+      const proposal = {
+        ...{ sender: connection.peer.sender, oldestOpenEdit, edit: kind.value },
+        seenCountsTo: countsTo(claim, kind.value.seenIn),
+      };
 
       const name = nameOf(kind.value);
       const outcome = answerFromLog(traps, kind.value, log);

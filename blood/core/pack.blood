@@ -1,9 +1,10 @@
 /// How the confirmed copy keeps an object: as one block of bytes. Only this file knows the layout.
 ///
-/// A number is a varint. A text is its length and its bytes. An object is its type, the number of its
-/// writers, each writer once, the number of its fields, and then the fields in order. A writer is its
-/// id, its run, and the person if the run is not 0. A field is its name, the place of its writer among
-/// the writers, the kind of its value, and the value.
+/// A number is a varint. A text is its length and its bytes. An object is its type, the position of the
+/// last undo that took a field away, the number of its writers, each writer once, the number of its
+/// fields, and then the fields in order. A writer is its id, its run, and the person if the run is not 0.
+/// A field is its name, the place of its writer among the writers, its position, the kind of its value,
+/// and the value.
 namespace core.pack
 
 const NOTHING: u8 = 0
@@ -15,7 +16,7 @@ const TEXT: u8 = 5
 const DATA: u8 = 6
 
 /// More than all numbers of one field or one writer take.
-const NUMBERS: u64 = 16
+const NUMBERS: u64 = 24
 
 /// An object without its id, which is the key of the map that has it.
 pub struct Packed { priv bytes: Vec<u8>, priv size: u64 }
@@ -91,6 +92,7 @@ pub fn pack(object: core.document.Object) -> Packed {
 
     let out: Vec<u8> = Vec.with_capacity<u8>(room)
     put_bytes(mut out, object.type)
+    put_number(mut out, object.gone)
     put_number(mut out, writers)
     for at in 0..places.len() { if places[at] is .Some(_) { put_writer(mut out, object.writers[at]) } }
     put_number(mut out, object.fields.len())
@@ -101,6 +103,7 @@ pub fn pack(object: core.document.Object) -> Packed {
         }
         put_bytes(mut out, field.name)
         put_number(mut out, place)
+        put_number(mut out, field.position)
         put_value(mut out, field.value)
     }
 
@@ -174,6 +177,7 @@ pub fn Packed.open(packed: Packed, id: str) -> core.document.Object {
     let bytes = packed.bytes[0..length]
     let at: u64 = 0
     let type = take_text(bytes, mut at)
+    let gone = take_number(bytes, mut at)
     let writer_count = take_number(bytes, mut at)
     let writers: Vec<core.writers.Writer> = Vec.with_capacity<core.writers.Writer>(writer_count)
     for _ in 0..writer_count { writers.push(take_writer(bytes, mut at)) }
@@ -182,9 +186,10 @@ pub fn Packed.open(packed: Packed, id: str) -> core.document.Object {
     for _ in 0..count {
         let name = take_text(bytes, mut at)
         let writer = take_number(bytes, mut at)
+        let position = take_number(bytes, mut at)
         let value = take_value(bytes, mut at)
-        fields.push(core.document.WrittenField { name: move name, value: move value, writer })
+        fields.push(core.document.WrittenField { name: move name, value: move value, writer, position })
     }
     assert at == length
-    core.document.Object { id: id.clone(), type: move type, writers: move writers, fields: move fields, newest: 0, has_spare: false, size: packed.size }
+    core.document.Object { id: id.clone(), type: move type, writers: move writers, fields: move fields, newest: 0, has_spare: false, gone, size: packed.size }
 }

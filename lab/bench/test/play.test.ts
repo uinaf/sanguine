@@ -10,6 +10,7 @@ import { define, pack } from "../workloads.ts";
 import type { World } from "../world.ts";
 
 const create = (objectId: string): Change => ({
+  seenUpTo: 0,
   kind: { case: "create", value: { objectId, type: "card", fields: [] } },
 });
 

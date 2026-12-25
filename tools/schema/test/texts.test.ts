@@ -127,7 +127,6 @@ const bytesOf = (sets: ReadonlyArray<SetText>): Buffer => {
 
 const written = (sets: ReadonlyArray<SetText>) =>
   encodeEditContent({
-    run: 0,
     changes: sets.map(({ objectId, name, text }) => ({
       kind: {
         case: "setField",

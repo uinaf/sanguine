@@ -61,6 +61,7 @@ const field = (name: string, value: string) => ({
 });
 
 const set = (objectId: string, name: string, value: string): Change => ({
+  seenUpTo: 0,
   kind: { case: "setField", value: { objectId, field: field(name, value) } },
 });
 
@@ -70,13 +71,14 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
   const mark = textOf(id);
 
   const create: Change = {
+    seenUpTo: 0,
     kind: {
       case: "create",
       value: { objectId, type: "card", fields: [field("place", mark), field("mark", mark)] },
     },
   };
 
-  const remove: Change = { kind: { case: "delete", value: { objectId } } };
+  const remove: Change = { seenUpTo: 0, kind: { case: "delete", value: { objectId } } };
 
   switch (act) {
     case "create":
@@ -90,6 +92,7 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
     case "set a field twice":
       return [
         {
+          seenUpTo: 0,
           kind: {
             case: "create",
             value: { objectId, type: "card", fields: [field("mark", mark), field("mark", mark)] },
@@ -105,6 +108,7 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
 
       return [
         {
+          seenUpTo: 0,
           kind: {
             case: "create",
             value: { objectId: other, type: "card", fields: [field("mark", mark)] },
@@ -118,10 +122,13 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
 }
 
 const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change> =>
-  structuredClone(changes).map(({ kind }) => {
+  structuredClone(changes).map((change) => {
+    const { kind, seenUpTo } = change;
+
     switch (kind.case) {
       case "create":
         return {
+          seenUpTo,
           kind: {
             ...kind,
             value: {
@@ -132,13 +139,14 @@ const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change
         };
       case "setField":
         return {
+          seenUpTo,
           kind: {
             ...kind,
             value: { ...kind.value, field: field(kind.value.field.name, textOf(id)) },
           },
         };
       default:
-        return { kind };
+        return change;
     }
   });
 

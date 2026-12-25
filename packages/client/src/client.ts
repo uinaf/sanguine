@@ -16,6 +16,7 @@ import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto
 import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import { type Difference, isSame, newObjects } from "./objects.ts";
+import type { Confirmed } from "./seen.ts";
 
 export type { Difference } from "./objects.ts";
 
@@ -89,13 +90,19 @@ export type Tab = {
 
 /**
  * What a person or an agent asks for. Only an agent acts in a `run`, and it names the run in each work
- * but a start. The position at which a start is saved is the number of its run. An undo comes with the
- * list of runs, so look at `kind`.
+ * but a start. The position at which a start is saved is the number of its run. `seenIn` is the history
+ * in which the agent read, for every `seenUpTo` of its changes (E15). An undo comes with the list of
+ * runs, so look at `kind`.
  */
 export type Work =
-  | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number }
+  | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number; seenIn?: string }
   | { kind: "start"; name: string; plannedObjects: number }
-  | { kind: "end"; target: number; reason: "finished" | "stopped"; run?: number };
+  | {
+      kind: "end";
+      target: number;
+      reason: Exclude<keyof typeof RunEnd, "unspecified">;
+      run?: number;
+    };
 
 /**
  * One piece of work that is not settled, or whose end the person has not seen yet. `waiting` work is
@@ -134,6 +141,8 @@ export type Picture = {
 
 export interface Client {
   readonly picture: () => Picture;
+  /** Up to where the picture has the saved work, without the guesses of this client. */
+  readonly confirmed: () => Confirmed;
   /**
    * Gives the key that the work has in the list from now on, once it shows and the device has it. It
    * can take the place of an item of the list, in the same write.
@@ -167,9 +176,9 @@ type Connection = {
   over: AbortController;
 };
 
-type Copy = { core: Core; position: number };
+type Copy = { core: Core; historyId: string; position: number };
 
-type NextCopy = { core: Core | undefined; position: number; goal: number };
+type NextCopy = Omit<Copy, "core"> & { core: Core | undefined; goal: number };
 
 export const keyOf = ({ clientId, number }: Edit): string => `${clientId}/${number}`;
 
@@ -178,33 +187,36 @@ const isNot =
   ({ edit }: { edit: Edit }): boolean =>
     keyOf(edit) !== key;
 
-type Content = Pick<Edit, "changes" | "run" | "request">;
+type Content = Pick<Edit, "changes" | "run" | "request" | "seenIn">;
 
 function contentOf(work: Work): Content {
   switch (work.kind) {
     case "changes":
-      return { changes: work.changes, run: work.run ?? 0 };
+      return { changes: work.changes, run: work.run ?? 0, seenIn: work.seenIn ?? "" };
     case "start": {
       const { name, plannedObjects } = work;
 
       return {
-        ...{ changes: [], run: 0 },
+        ...{ changes: [], run: 0, seenIn: "" },
         request: { kind: { case: "startRun", value: { name, plannedObjects } } },
       };
     }
 
     case "end": {
-      const reason = work.reason === "finished" ? RunEnd.finished : RunEnd.stopped;
+      const { target, reason, run = 0 } = work;
 
       return {
-        ...{ changes: [], run: work.run ?? 0 },
-        request: { kind: { case: "endRun", value: { run: work.target, reason } } },
+        ...{ changes: [], run, seenIn: "" },
+        request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
   }
 }
 
-function workOf({ changes, run, request }: Edit): Work {
+const reasonOf = (reason: RunEnd): Extract<Work, { kind: "end" }>["reason"] =>
+  reason === RunEnd.finished ? "finished" : reason === RunEnd.failed ? "failed" : "stopped";
+
+function workOf({ changes, run, request, seenIn }: Edit): Work {
   const acting = run === 0 ? {} : { run };
 
   if (request?.kind.case === "startRun") {
@@ -217,12 +229,12 @@ function workOf({ changes, run, request }: Edit): Work {
     const { run: target, reason } = request.kind.value;
 
     return {
-      ...{ kind: "end", target, reason: reason === RunEnd.finished ? "finished" : "stopped" },
+      ...{ kind: "end", target, reason: reasonOf(reason) },
       ...acting,
     };
   }
 
-  return { kind: "changes", changes, ...acting };
+  return { kind: "changes", changes, ...acting, ...(seenIn !== "" && { seenIn }) };
 }
 
 const named = (edit: Edit): Pick<Item, "key" | "work"> => ({
@@ -252,7 +264,8 @@ export async function openClient(
 
   const objects = newObjects();
 
-  let shown: Copy = { core: await openCore(), position: 0 };
+  let shown: Copy = { core: await openCore(), historyId: "", position: 0 };
+  let confirmed: Confirmed = { historyId: "", position: 0 };
   let next: NextCopy | undefined;
   let sender: Sender | undefined;
   let clientId = kept?.clientId ?? "";
@@ -383,9 +396,8 @@ export async function openClient(
     const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
 
     const proposals = inOrder.map((edit) => ({
-      sender: by,
-      oldestOpenEdit: 1,
-      edit,
+      ...{ sender: by, oldestOpenEdit: 1, edit },
+      seenCountsTo: edit.seenIn === shown.historyId ? Number.MAX_SAFE_INTEGER : 0,
     }));
 
     const output = ask(core, { case: "preview", value: { proposals } });
@@ -397,7 +409,7 @@ export async function openClient(
 
   function show(): void {
     if (next?.core !== undefined && next.position >= next.goal) {
-      shown = { core: next.core, position: next.position };
+      shown = { core: next.core, historyId: next.historyId, position: next.position };
       next = undefined;
     }
 
@@ -409,6 +421,7 @@ export async function openClient(
       }
 
       objects.follow(shown.core);
+      confirmed = { historyId: shown.historyId, position: shown.position };
     } catch (error) {
       showStates();
 
@@ -564,7 +577,10 @@ export async function openClient(
     const isOtherHistory = historyId !== "" && historyId !== value.historyId;
 
     if (isOtherHistory) {
-      next = { core: await openNextCore(), position: 0, goal: value.position };
+      next = {
+        ...{ core: await openNextCore(), historyId: value.historyId },
+        ...{ position: 0, goal: value.position },
+      };
       saved = [];
       landed = [];
     }
@@ -574,6 +590,11 @@ export async function openClient(
     }
 
     ({ clientId, historyId } = value);
+
+    if (shown.position === 0) {
+      shown = { ...shown, historyId };
+    }
+
     sender = value.you;
     now.state = "live";
     now.newest = value.position;
@@ -784,7 +805,7 @@ export async function openClient(
   function readAgain(): void {
     const last = connection;
 
-    next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };
+    next = { core: undefined, historyId, position: 0, goal: next?.goal ?? shown.position };
 
     if (last !== undefined) {
       last.socket?.close();
@@ -973,6 +994,7 @@ export async function openClient(
       objects: objects.all,
       list: listAll(),
     }),
+    confirmed: () => confirmed,
     add: async (work, replaces) => {
       requireOpen();
 
