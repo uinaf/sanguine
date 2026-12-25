@@ -14,8 +14,8 @@ Got: closed
 +  const early = new Set<string>();
    const clock = withOwnSignals(host.clock);
    const closed = new AbortController();
-   const sleep = (ms: number) => clock.sleep(ms, closed.signal);
-@@ -67,7 +68,7 @@
+ 
+@@ -72,7 +73,7 @@
        }
      },
      join: (canvas, peer) => {
@@ -24,7 +24,7 @@ Got: closed
        let seat: Seat | "left" | undefined;
  
        const enter = async () => {
-@@ -82,7 +83,7 @@
+@@ -87,7 +88,7 @@
          if (seat !== "left") {
            seat = room.join(peer);
  
@@ -33,7 +33,7 @@ Got: closed
              seat.receive(message);
            }
          }
-@@ -98,8 +99,11 @@
+@@ -103,8 +104,11 @@
  
        return {
          receive: (message) => {
