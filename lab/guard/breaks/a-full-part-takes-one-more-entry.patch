@@ -1,0 +1,18 @@
+Break: A part of a log that is full with its first entry takes one more
+Promise: every-edit-ends
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > a part of a log ends at 1 MiB
+Expected: assertion 2, 1,
+Got: 2,
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -304,7 +304,7 @@
+         last = position;
+         size += entry.length;
+ 
+-        if (size >= partBytes) {
++        if (size >= partBytes && entries.length > 1) {
+           break;
+         }
+       }
