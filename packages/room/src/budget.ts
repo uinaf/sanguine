@@ -4,7 +4,14 @@
  * `askMs`, and gives up after `openMs`, because an owner that is gone has lost its claim by then.
  * `flying`: when so many extensions have no answer, the timer waits with the next one.
  */
-export const claims = { lastsMs: 5000, everyMs: 1000, askMs: 200, openMs: 6000, flying: 3, most: 1000 };
+export const claims = {
+  lastsMs: 5000,
+  everyMs: 1000,
+  askMs: 200,
+  openMs: 6000,
+  flying: 3,
+  most: 1000,
+};
 
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 

@@ -54,8 +54,7 @@ export function keepWithTimer(host: TimerHost): Claims {
 
   const now = (): Moment => ({ wall: clock.now(), steady: steady() });
 
-  const since = (then: Moment): number =>
-    Math.max(clock.now() - then.wall, steady() - then.steady);
+  const since = (then: Moment): number => Math.max(clock.now() - then.wall, steady() - then.steady);
 
   async function extend(each: ReadonlyArray<Keeping>): Promise<void> {
     const asked = now();
@@ -179,10 +178,6 @@ export function keepWithTimer(host: TimerHost): Claims {
     };
   }
 
-  /**
-   * A claim can succeed while its answer is lost or late (O11). So every answer to one of its own
-   * questions counts, and `claimed` counts more than `held`.
-   */
   async function open(canvas: string): Promise<{ claim: Claim; kept: Kept }> {
     const began = now();
     const mine = new Set<string>();
