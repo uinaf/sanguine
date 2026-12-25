@@ -101,7 +101,10 @@ export async function makeBase(source: string, folder: string): Promise<Base> {
   await Promise.all(
     listed
       .split("\0")
-      .filter((path) => path !== "" && lstatSync(join(source, path), { throwIfNoEntry: false }) !== undefined)
+      .filter(
+        (path) =>
+          path !== "" && lstatSync(join(source, path), { throwIfNoEntry: false }) !== undefined,
+      )
       .map((path) => copy(join(source, path), join(tree, path))),
   );
   await copy(join(cacheFolder(source), "toolchain"), join(shared, "toolchain"));

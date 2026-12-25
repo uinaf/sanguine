@@ -241,7 +241,11 @@ export const promises: Array<Promised> = [
   {
     id: "packages-work-alone",
     promise: "Every package works in an empty project, with only what it names",
-    alsoIn: ["packages/client/package.json", "packages/core/package.json", "tools/pack/src/pack.ts"],
+    alsoIn: [
+      "packages/client/package.json",
+      "packages/core/package.json",
+      "tools/pack/src/pack.ts",
+    ],
     planned: [],
   },
   {

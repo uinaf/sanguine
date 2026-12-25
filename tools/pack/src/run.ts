@@ -4,7 +4,6 @@ export type Ended = { code: number; output: string; problems: string };
 
 const limitMs = 120_000;
 
-/** Without what pnpm and the test runner tell their children, because a user has none of it. */
 const cleanEnvironment = (): NodeJS.ProcessEnv =>
   Object.fromEntries(
     Object.entries(process.env).filter(

@@ -12,7 +12,6 @@ const allowed = 1.25;
 
 type Sizes = Record<string, number>;
 
-/** The unpacked bytes, because the packed ones change with the version of zlib. */
 async function sizeOf(tarball: string): Promise<number> {
   const { code, output, problems } = await run("tar", ["-tvzf", tarball], ".", { LC_ALL: "C" });
 
@@ -32,9 +31,7 @@ async function sizeOf(tarball: string): Promise<number> {
 export const measure = async (packed: ReadonlyArray<Packed>): Promise<Sizes> =>
   Object.fromEntries(
     await Promise.all(
-      packed.map(
-        async ({ manifest, tarball }) => [manifest.name, await sizeOf(tarball)] as const,
-      ),
+      packed.map(async ({ manifest, tarball }) => [manifest.name, await sizeOf(tarball)] as const),
     ),
   );
 

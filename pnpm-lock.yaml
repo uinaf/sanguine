@@ -508,6 +508,34 @@ importers:
         specifier: 'catalog:'
         version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(playwright@1.66.1)(typescript@7.1.2)
 
+  tools/pack:
+    dependencies:
+      valibot:
+        specifier: 'catalog:'
+        version: 1.6.0(typescript@7.1.2)
+    devDependencies:
+      '@sanguine.build/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@sanguine.build/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@sanguine.build/journal':
+        specifier: workspace:*
+        version: link:../../packages/journal
+      '@sanguine.build/proto':
+        specifier: workspace:*
+        version: link:../../proto
+      '@sanguine.build/room':
+        specifier: workspace:*
+        version: link:../../packages/room
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(playwright@1.66.1)(typescript@7.1.2)
+
   tools/schema:
     dependencies:
       protobufjs:

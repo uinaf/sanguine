@@ -6,7 +6,7 @@ import { setTimeout } from "node:timers/promises";
 import { type Clock, type Kept, openClient } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
-import { openRooms } from "@sanguine.build/room";
+import { openRooms, type Problem } from "@sanguine.build/room";
 
 const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
 const module = await WebAssembly.compile(await readFile(wasm));
@@ -18,7 +18,7 @@ const clock: Clock = {
   sleep: (ms, stopped) => setTimeout(ms, undefined, { signal: stopped }).catch(() => {}),
 };
 
-const report = (problem: unknown): void => {
+const report = (problem: Error | Problem): void => {
   console.error(problem);
 };
 
@@ -89,6 +89,9 @@ while (client.picture().list.some(({ state }) => state === "waiting")) {
 const states = client.picture().list.map(({ state }) => state);
 
 await client.close();
+
 rooms.close();
+
 database.close();
+
 console.log(JSON.stringify({ before, states }));

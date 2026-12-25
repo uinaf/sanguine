@@ -9,7 +9,6 @@ import { readBuilt, root } from "../../built.ts";
 import { CouldNotRun } from "../../exit.ts";
 import { run } from "./run.ts";
 
-/** `database.limits` of `node:sqlite` came with 24.15 and 25.8. The journal needs it. */
 const supportedNode = "^24.15.0 || >=25.8.0";
 
 const Manifest = looseObject({
@@ -21,14 +20,21 @@ const Manifest = looseObject({
 
 type Manifest = InferOutput<typeof Manifest>;
 
+type Entry = string | { types: string; default: string };
+
+/** All that a user's package manager reads. */
+type Described = Pick<Manifest, "name" | "version" | "dependencies"> & {
+  license: string;
+  type: "module";
+  repository: { type: "git"; url: string; directory: string };
+  engines: { node: string };
+  exports: Record<string, Entry>;
+};
+
 export type Packed = {
   /** Where the sources are, from the root of the repository. */
   folder: string;
-  manifest: Record<string, unknown> & {
-    name: string;
-    version: string;
-    dependencies: Record<string, string>;
-  };
+  manifest: Described;
   tarball: string;
 };
 
@@ -69,13 +75,13 @@ async function compile(folder: string, sources: Array<string>, stage: string): P
   await must(join(root, "node_modules/.bin/tsc"), ["-p", config], stage);
 }
 
-function entryOf(path: string): string | { types: string; default: string } {
+function entryOf(path: string): Entry {
   const name = path.replace(/\.ts$/u, "");
 
   return isSource(path) ? { types: `${name}.d.ts`, default: `${name}.js` } : path;
 }
 
-function describe(folder: string, manifest: Manifest): Packed["manifest"] {
+function describe(folder: string, manifest: Manifest): Described {
   const { name, version, dependencies, exports } = manifest;
 
   return {
@@ -93,20 +99,12 @@ function describe(folder: string, manifest: Manifest): Packed["manifest"] {
   };
 }
 
-/**
- * pnpm says which files ship and which version each dependency has. The compiler turns the sources
- * among them into JavaScript and types, because Node loads no TypeScript from `node_modules`.
- */
 async function packOne(folder: string, to: string): Promise<Packed> {
   const stage = await mkdtemp(join(tmpdir(), "sanguine-pack-"));
   const shipped = join(stage, "package");
 
   try {
-    await must(
-      "pnpm",
-      ["pack", "--out", join(stage, "sources.tgz")],
-      join(root, folder),
-    );
+    await must("pnpm", ["pack", "--out", join(stage, "sources.tgz")], join(root, folder));
     await must("tar", ["-xzf", "sources.tgz"], stage);
 
     const sources = globSync("**/*.ts", { cwd: shipped }).filter(isSource);

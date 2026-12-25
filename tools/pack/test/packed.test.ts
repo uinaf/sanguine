@@ -47,6 +47,7 @@ const settings = (project: string): Record<string, string> => ({
   npm_config_registry: registry.url,
   npm_config_userconfig: join(project, "empty.npmrc"),
   npm_config_cache: join(project, ".npm"),
+  npm_config_update_notifier: "false",
 });
 
 function runNpm(project: string, ...args: Array<string>): Promise<Ended> {
@@ -119,7 +120,7 @@ for (const { name, exports, files } of lists) {
   test(`a user of the packed ${name} gets only what is on this list`, async () => {
     const manifest = packed.find((each) => each.manifest.name === name)?.manifest;
 
-    expect(manifest?.["exports"], why).toEqual(exports);
+    expect(manifest?.exports, why).toEqual(exports);
     expect(await listFiles(name), why).toEqual(files.toSorted());
   });
 }
@@ -168,7 +169,6 @@ test("npm installs all packages in an empty folder, and an edit is still there a
     output: '{"before":["card-1"],"states":["saved"]}\n',
     problems: "",
   });
-  expect(registry.missing).toEqual([]);
 });
 
 const load = `

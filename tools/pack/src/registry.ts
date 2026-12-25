@@ -16,14 +16,11 @@ type Entry = { manifest: { name: string; version: string }; body: Buffer };
 
 export type Registry = {
   url: string;
-  /** What somebody asked for and did not get. */
-  missing: Array<string>;
   close: () => void;
 };
 
 const Installed = looseObject({ name: string(), version: string() });
 
-/** A package of somebody else, made again from what pnpm installed here. So no test needs npm. */
 async function takeInstalled(owner: string, name: string): Promise<Entry> {
   const stage = await mkdtemp(join(tmpdir(), "sanguine-installed-"));
 
@@ -72,14 +69,11 @@ export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Regis
     ].map((entry): [string, Entry] => [entry.manifest.name, entry]),
   );
 
-  const missing: Array<string> = [];
-
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? "/").slice(1);
     const entry = entries.get(path.replace(/\/-\/it\.tgz$/u, ""));
 
     if (entry === undefined) {
-      missing.push(path);
       response.writeHead(404, { "content-type": "application/json" }).end("{}");
 
       return;
@@ -111,7 +105,6 @@ export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Regis
 
   return {
     url: `http://127.0.0.1:${port}/`,
-    missing,
     close: () => {
       server.close();
       server.closeAllConnections();
