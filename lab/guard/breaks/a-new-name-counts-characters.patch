@@ -7,7 +7,7 @@ Got: "1 to store after 0",
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -70,6 +70,12 @@ pub fn Value.to_schema(value: Value) -> schema.v1.Value {
+@@ -90,6 +90,12 @@ pub fn Value.to_schema(value: Value) -> schema.v1.Value {
      schema.v1.Value { kind: move kind }
  }
  
@@ -17,10 +17,10 @@ Got: "1 to store after 0",
 +    count
 +}
 +
- priv fn Value.size(value: Value) -> u64 {
+ pub fn Value.size(value: Value) -> u64 {
      match value {
          .Text(text) => text.len()
-@@ -80,7 +86,7 @@ priv fn Value.size(value: Value) -> u64 {
+@@ -100,7 +106,7 @@ pub fn Value.size(value: Value) -> u64 {
  
  priv fn WrittenField.size(field: WrittenField) -> u64 {
      let content = field.value.size()

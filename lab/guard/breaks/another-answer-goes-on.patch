@@ -7,7 +7,7 @@ Got: changes
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -170,7 +170,7 @@ priv fn Core.take_layer(mut c: Core, layered: bool) -> core.state.State {
+@@ -170,7 +170,7 @@ priv fn Core.take_layer(mut c: Core, layered: bool) -> core.state.Layer {
  
  priv fn Core.changes(mut c: Core, move before: Going, asked: schema.v1.ReadChanges) -> schema.v1.CoreOutputKind fails { Failed } {
      let follows = match before {

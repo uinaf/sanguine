@@ -1,0 +1,18 @@
+Break: The length of a text of 128 letters is written in one byte
+Promise: same-canvas
+Rule: SPEC 2
+Test: packages/core/test/packed.test.ts > a text may grow and shrink
+Expected: assertion 3, [ [ "a", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "ann", ], [ "b", "end", "ann", ], ]
+Got: "the core stopped"
+
+--- a/blood/core/pack.blood
++++ b/blood/core/pack.blood
+@@ -21,7 +21,7 @@ pub struct Packed { priv bytes: Vec<u8>, priv size: u64 }
+ 
+ priv fn put_number(mut out: Vec<u8>, value: u64) {
+     let left = value
+-    while left > 127 {
++    while left > 128 {
+         out.push(((left & 127) | 128).to_u8())
+         left = left >> 7
+     }
