@@ -9,6 +9,7 @@ import { openNetwork, type PageState } from "./network.ts";
 import { newServer, Planted, type Server } from "./server.ts";
 import { newRun } from "./stage.ts";
 import { openMemory, openSqlite } from "./storage.ts";
+import { newProfile, type Profile } from "./profile.ts";
 import { canvasesOf, canvasOf, nameOfCanvas, type Step, type Story } from "./story.ts";
 import { newTab, type Tab } from "./tab.ts";
 import type { Trouble } from "./verdict.ts";
@@ -78,6 +79,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   const disk = real ? openSqlite() : openMemory(canvases);
   const wires = real ? await socketWires() : memoryWires();
   const tabs = new Map<number, Tab>();
+  const profiles = new Map<number, Profile>();
   const servers = new Map<number, Server>();
   const routes = new Map<number, number>();
   let ids = 0;
@@ -134,13 +136,20 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   for (let number = 1; number <= story.tabs; number += 1) {
     const canvas = canvasOf(story, number);
 
-    const tab = newTab(number, {
-      ...{ stage, network, judge: judgeOf(canvas), module, digest: sha256 },
+    const judge = judgeOf(canvas);
+
+    const profile = newProfile(number, {
+      ...{ stage, judge },
       browser: real ? shippedBrowser() : memoryBrowser(),
+    });
+
+    const tab = newTab(number, {
+      ...{ stage, network, judge, profile, module, digest: sha256 },
       addressFor: (asked) => servers.get(routes.get(asked) ?? 1)?.address(canvas),
     });
 
     tabs.set(number, tab);
+    profiles.set(number, profile);
     homes.get(canvas)?.set(number, tab);
     stage.after(0, `${tab.name} opens the page`, tab.open);
   }
@@ -196,7 +205,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         network.silence(step.tab);
         break;
       case "device":
-        tabs.get(step.tab)?.slowDown(step.ms, stage.now() + step.lasts);
+        profiles.get(step.tab)?.slowDown(step.ms, stage.now() + step.lasts);
         break;
       case "page core":
         tabs.get(step.tab)?.stopCore();
@@ -205,7 +214,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         tabs.get(step.tab)?.arm(step);
         break;
       case "full":
-        tabs.get(step.tab)?.fill(step.times, step.stays);
+        profiles.get(step.tab)?.fill(step.times, step.stays);
         break;
     }
   }
@@ -235,6 +244,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
     for (const [number, tab] of tabs) {
       routes.set(number, story.last);
+      profiles.get(number)?.calmDown();
       tab.calmDown();
       tab.open();
     }
@@ -301,7 +311,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
           if (isLive || isLate) {
             waiting.delete(number);
-            tabs.get(number)?.makeRoom();
+            profiles.get(number)?.makeRoom();
           }
         }
 

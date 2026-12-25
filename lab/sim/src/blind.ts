@@ -190,10 +190,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
   ),
   ...all(
-    ["a-late-number-goes-to-the-end"],
-    ["not seen", "no input", "a page sends its edits in the order of their numbers"],
-  ),
-  ...all(
     ["a-failed-end-counts-as-failed"],
     ["not seen", "no input", "no disk fails while SQLite ends a transaction"],
   ),
@@ -327,10 +323,6 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["one-closed-tab-holds-back-another"],
     ["not seen", "no input", "it needs two closed tabs, and only one of them still waits"],
-  ),
-  ...all(
-    ["a-closed-tab-still-writes", "a-late-write-brings-a-record-back"],
-    ["not seen", "no check", "the page takes over a little earlier, and no late write follows"],
   ),
   ...all(
     ["a-tab-stays-with-an-ended-room"],

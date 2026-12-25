@@ -21,3 +21,5 @@ pnpm lab    # start the lab: one card that every tab shows
 ```
 
 [AGENTS.md](AGENTS.md) has the other commands and says how a change gets in.
+
+[MIT](LICENSE)
