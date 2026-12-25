@@ -703,7 +703,7 @@ export const blind: Readonly<Record<string, Blind>> = {
   ],
   ...all(
     ["a-new-page-calls-all-work-old", "an-unknown-history-proves-a-restore"],
-    ["not seen", "no check", "the judge does not read `isFromBefore`"],
+    ["not seen", "no effect", "nobody in a story reads `isFromBefore`"],
   ),
   "a-page-never-says-who-it-is": [
     "not seen",
