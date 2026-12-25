@@ -8,7 +8,7 @@ Got: welcome ann as A at 0
 diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -19,7 +19,7 @@ async function ask(journal: Journal, batch: Batch, clock: Clock): Promise<Answer
+@@ -15,7 +15,7 @@ async function ask(journal: Journal, batch: Batch, clock: Clock): Promise<Answer
    const answered = new AbortController();
  
    const late = async (): Promise<Answer> => {
