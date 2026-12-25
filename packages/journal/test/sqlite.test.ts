@@ -198,16 +198,16 @@ test("a read is answered from one moment, also when the canvas is restored", asy
   expect(await whatItReads(journal, batch)).toBe("restored to restored");
 });
 
-test("a part of a log ends at 8 MiB", async () => {
+test("a part of a log ends at 1 MiB", async () => {
   const { journal, batch } = await opened();
-  const entries = Array.from({ length: 10 }, () => new Uint8Array(1024 * 1024));
+  const entries = Array.from({ length: 10 }, () => new Uint8Array(256 * 1024));
 
   await journal.commit({ ...batch, entries });
 
   const reading = await journal.read(batch, 0);
 
   expect(reading.tag === "entries" ? [reading.head, reading.entries.length] : reading).toEqual([
-    10, 8,
+    10, 4,
   ]);
 });
 
