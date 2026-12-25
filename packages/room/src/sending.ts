@@ -51,7 +51,7 @@ function cut(log: ReadonlyArray<Uint8Array>, { position, offset }: Place): Piece
   const entries: Array<Uint8Array> = [];
   let size = 0;
 
-  for (let entry: Uint8Array | undefined = first; entry !== undefined; ) {
+  for (let entry: Uint8Array | undefined = first; entry !== undefined;) {
     size += entry.length;
 
     if (size > pieceBytes) {

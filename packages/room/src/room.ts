@@ -3,6 +3,7 @@ import {
   type Core,
   type CoreOutputKind,
   DropReason,
+  type Proposal,
   type Released,
 } from "@sanguine.build/core";
 import type { Claim, Journal } from "@sanguine.build/journal";
@@ -80,9 +81,7 @@ type Connection = {
   state: "hello" | "joining" | "live" | "offline";
   client: string;
   hasDropped: boolean;
-  /** Nothing before the welcome. */
   reader: Reader | undefined;
-  /** Edits that came before enough answers were confirmed. */
   held: Array<Held>;
   stopWaiting: () => void;
 };

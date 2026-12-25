@@ -32,9 +32,7 @@ export type Reader = {
 type Way = {
   readonly pieces: Pieces;
   readonly clock: Clock;
-  /** Throws nothing. A connection that broke calls `close`. */
   readonly write: (message: Uint8Array) => void;
-  /** No mark came back for a while. */
   readonly isSilent: () => void;
 };
 

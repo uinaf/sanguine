@@ -377,6 +377,7 @@ test("after a round that failed, the next drag moves again", async () => {
 
   const here = openWorld({
     clock: {
+      now: () => 1,
       sleep: async (ms, stopped) => {
         if (isBroken) {
           isBroken = false;

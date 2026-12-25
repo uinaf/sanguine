@@ -188,18 +188,25 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [2, {"name":"fields","wire":2,"many":true,"message":"Field"}],
     ]),
   }],
+  ["Mark", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"bytes","wire":2}],
+    ]),
+  }],
   ["Ping", {
     kinds: [],
     fields: new Map(),
   }],
   ["ClientMessage", {
-    kinds: [{"name":"kind","fields":[2,3,4,5]}],
+    kinds: [{"name":"kind","fields":[2,3,4,5,6]}],
     fields: new Map([
       [1, {"name":"oldestOpenEdit","wire":0}],
       [2, {"name":"hello","wire":2,"message":"Hello"}],
       [3, {"name":"edit","wire":2,"message":"Edit"}],
       [4, {"name":"drag","wire":2,"message":"DragPreview"}],
       [5, {"name":"ping","wire":2,"message":"Ping"}],
+      [6, {"name":"mark","wire":2,"message":"Mark"}],
     ]),
   }],
   ["Welcome", {
@@ -219,10 +226,23 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"drag","wire":2,"message":"DragPreview"}],
     ]),
   }],
+  ["DragsOver", {
+    kinds: [],
+    fields: new Map(),
+  }],
+  ["EntryPart", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"position","wire":0}],
+      [2, {"name":"offset","wire":0}],
+      [3, {"name":"size","wire":0}],
+      [4, {"name":"bytes","wire":2}],
+    ]),
+  }],
   ["Reconnect", {
     kinds: [],
     fields: new Map([
-      [1, {"name":"reason","wire":0,"values":[0,1,2]}],
+      [1, {"name":"reason","wire":0,"values":[0,1,2,3]}],
     ]),
   }],
   ["Pong", {
@@ -237,7 +257,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["ServerMessage", {
-    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7]}],
+    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7,8,9,10]}],
     fields: new Map([
       [1, {"name":"welcome","wire":2,"message":"Welcome"}],
       [2, {"name":"entries","wire":2,"message":"Entries"}],
@@ -246,6 +266,9 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [5, {"name":"drag","wire":2,"message":"PeerDrag"}],
       [6, {"name":"compressed","wire":2,"message":"Compressed"}],
       [7, {"name":"pong","wire":2,"message":"Pong"}],
+      [8, {"name":"part","wire":2,"message":"EntryPart"}],
+      [9, {"name":"dragsOver","wire":2,"message":"DragsOver"}],
+      [10, {"name":"mark","wire":2,"message":"Mark"}],
     ]),
   }],
 ]);
