@@ -7,7 +7,7 @@ Got: it reads ""
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -288,8 +288,12 @@
+@@ -284,8 +284,12 @@
        ),
      }));
  
@@ -22,7 +22,7 @@ Got: it reads ""
        const { canvas, log } = from;
        const head = logOf(from)?.head ?? 0;
        const start = startOf(from, head);
-@@ -326,6 +330,7 @@
+@@ -322,6 +326,7 @@
  
        return { tag: "entries", head, entries };
      });

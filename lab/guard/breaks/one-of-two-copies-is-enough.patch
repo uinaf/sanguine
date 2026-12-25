@@ -8,7 +8,7 @@ Got: (nothing)
 --- a/packages/journal/src/postgres-copies.ts
 +++ b/packages/journal/src/postgres-copies.ts
 @@ -38,7 +38,7 @@
-   const mayFollow = names.length === 0 || names.includes("*") ? copies : names.length;
+   const mayFollow = Math.max(copies, names.includes("*") ? 0 : names.length);
    const mustConfirm = names.length === 0 || confirms === "local" ? 0 : Number(count);
  
 -  return mustConfirm >= mayFollow

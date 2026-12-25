@@ -7,7 +7,7 @@ Got: { "edits": [ undefined, ], "start": 1, "tag": "found", }
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -331,7 +331,13 @@
+@@ -327,7 +327,13 @@
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
      commit: async (batch) => commit(batch),
      read: async (from, after) => read(from, after),

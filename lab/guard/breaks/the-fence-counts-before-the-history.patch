@@ -7,7 +7,7 @@ Got: other fence 2, and other fence 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -260,6 +260,10 @@
+@@ -256,6 +256,10 @@
  
        if (canvas === undefined) {
          throw new Error(`nobody has claimed the canvas "${id}"`);

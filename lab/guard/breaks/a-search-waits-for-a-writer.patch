@@ -7,7 +7,7 @@ Got: "no answer"
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -280,13 +280,17 @@
+@@ -276,13 +276,17 @@
      parse(First, findFirst.get(from.canvas, from.log)).position ?? head + 1;
  
    const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>

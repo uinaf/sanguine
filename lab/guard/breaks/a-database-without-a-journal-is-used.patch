@@ -7,7 +7,7 @@ Got: the journal starts
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -33,7 +33,7 @@
+@@ -34,7 +34,7 @@
  
  const full = 2;
  const tooBig = 18;

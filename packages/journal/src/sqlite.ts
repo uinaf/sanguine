@@ -30,6 +30,7 @@ import type {
   Place,
   Reading,
 } from "./journal.ts";
+import { withNames } from "./names.ts";
 
 const full = 2;
 const tooBig = 18;
@@ -112,12 +113,7 @@ const TooBig = object({ errcode: literal(tooBig) });
 const owns = (canvas: Canvas | undefined, { history, fence }: Owner): boolean =>
   canvas?.history === history && canvas.fence === fence;
 
-/** Refuses a database that may confirm before the disk has the data (J6). */
-export function openSqliteJournal(
-  database: DatabaseSync,
-  newHistory: () => string,
-  platform: string = process.platform,
-): Journal {
+function openFile(database: DatabaseSync, newHistory: () => string, platform: string): Journal {
   requireDurable(database, platform);
   requireColumns(database);
   database.exec(`
@@ -335,3 +331,10 @@ export function openSqliteJournal(
     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
   };
 }
+
+/** Refuses a database that may confirm before the disk has the data (J6). */
+export const openSqliteJournal = (
+  database: DatabaseSync,
+  newHistory: () => string,
+  platform: string = process.platform,
+): Journal => withNames(newHistory, (named) => openFile(database, named, platform));

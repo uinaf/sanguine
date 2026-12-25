@@ -7,7 +7,7 @@ Got: opened
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts
-@@ -48,7 +48,7 @@
+@@ -55,7 +55,7 @@
  BEGIN
    PERFORM sanguine.require_primary();
  

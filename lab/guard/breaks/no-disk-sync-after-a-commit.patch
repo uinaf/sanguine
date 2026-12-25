@@ -7,9 +7,9 @@ Got: edit, create 50 objects, one by one: disk syncs 0
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -119,6 +119,7 @@
-   platform: string = process.platform,
- ): Journal {
+@@ -115,6 +115,7 @@
+ 
+ function openFile(database: DatabaseSync, newHistory: () => string, platform: string): Journal {
    requireDurable(database, platform);
 +  database.exec("PRAGMA synchronous = NORMAL");
    requireColumns(database);

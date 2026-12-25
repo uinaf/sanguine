@@ -7,7 +7,7 @@ Got: opened
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts
-@@ -56,7 +56,7 @@
+@@ -63,7 +63,7 @@
      RAISE EXCEPTION 'Postgres may confirm a save before the disk has it, because fsync is off. Turn it on. A host that keeps the data safe in another way is not supported yet, because the journal cannot check that';
    END IF;
  

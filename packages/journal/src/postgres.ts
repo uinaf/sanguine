@@ -1,4 +1,3 @@
-import type { Pool, PoolClient, QueryResult } from "pg";
 import {
   array,
   boolean,
@@ -21,6 +20,7 @@ import {
 
 import { partBytes } from "./budget.ts";
 import type { Answer, Batch, Elsewhere, Finding, Journal, Place, Reading } from "./journal.ts";
+import { withNames } from "./names.ts";
 import { Copies, copiesQuestion, riskOfCopies } from "./postgres-copies.ts";
 import { schema } from "./postgres-schema.ts";
 
@@ -60,18 +60,39 @@ const FromServer = object({ code: string(), severity: string() });
 
 const TooLarge = object({ code: literal(programLimitExceeded) });
 
+type Rows = { rows: ReadonlyArray<unknown> };
+
+type Client = {
+  query: (sql: string, values?: Array<unknown>) => Promise<Rows | Array<Rows>>;
+  on: {
+    (event: "error", heard: (error: Error) => void): void;
+    (event: "notice", heard: (notice: { code?: string | undefined }) => void): void;
+  };
+  off: {
+    (event: "error", heard: (error: Error) => void): void;
+    (event: "notice", heard: (notice: { code?: string | undefined }) => void): void;
+  };
+  release: (isBroken: boolean) => void;
+};
+
+/** What the journal needs of a pool of `pg`, which the host brings. */
+export type PostgresPool = {
+  connect: () => Promise<Client>;
+  on: (event: "error", heard: (error: Error) => void) => void;
+};
+
 type Heard = { tag: "row"; row: unknown } | { tag: "refused" | "unheard"; error: unknown };
 
 const ignore = (): void => undefined;
 
-const stillAnswers = (client: PoolClient): Promise<boolean> =>
+const stillAnswers = (client: Client): Promise<boolean> =>
   client.query("SELECT 1").then(
     () => true,
     () => false,
   );
 
-async function ask(pool: Pool, sql: string, values: Array<unknown> = []): Promise<Heard> {
-  let client: PoolClient;
+async function ask(pool: PostgresPool, sql: string, values: Array<unknown> = []): Promise<Heard> {
+  let client: Client;
 
   try {
     client = await pool.connect();
@@ -97,7 +118,7 @@ async function ask(pool: Pool, sql: string, values: Array<unknown> = []): Promis
   };
 
   try {
-    const result: QueryResult | Array<QueryResult> = await client.query(sql, values);
+    const result = await client.query(sql, values);
     const row: unknown = [result].flat().at(-1)?.rows[0];
 
     giveBack(false);
@@ -113,7 +134,7 @@ async function ask(pool: Pool, sql: string, values: Array<unknown> = []): Promis
 }
 
 async function rowOf<Schema extends GenericSchema>(
-  pool: Pool,
+  pool: PostgresPool,
   schema: Schema,
   ...question: [sql: string, values?: Array<unknown>]
 ): Promise<InferOutput<Schema>> {
@@ -130,7 +151,7 @@ async function rowOf<Schema extends GenericSchema>(
   return parse(schema, heard.row);
 }
 
-async function commit(pool: Pool, batch: Batch): Promise<Answer> {
+async function commit(pool: PostgresPool, batch: Batch): Promise<Answer> {
   const edits = batch.edits ?? [];
 
   const heard = await ask(
@@ -177,7 +198,7 @@ function elsewhere(
     : { tag: "other_fence", fence };
 }
 
-async function read(pool: Pool, from: Place, after: number): Promise<Reading> {
+async function read(pool: PostgresPool, from: Place, after: number): Promise<Reading> {
   const part = await rowOf(pool, Part, "SELECT * FROM sanguine.read($1, $2, $3, $4, $5, $6)", [
     ...[from.canvas, from.log, from.history, from.fence ?? null, after, partBytes],
   ]);
@@ -219,7 +240,10 @@ async function read(pool: Pool, from: Place, after: number): Promise<Reading> {
   };
 }
 
-async function find(pool: Pool, ...[from, ids]: Parameters<Journal["find"]>): Promise<Finding> {
+async function find(
+  pool: PostgresPool,
+  ...[from, ids]: Parameters<Journal["find"]>
+): Promise<Finding> {
   const found = await rowOf(pool, Found, "SELECT * FROM sanguine.find($1, $2, $3, $4)", [
     ...[from.canvas, from.log],
     ids.map(({ madeAt }) => madeAt),
@@ -251,7 +275,7 @@ async function find(pool: Pool, ...[from, ids]: Parameters<Journal["find"]>): Pr
  * confirming saves (J11). The journal opens all the same, because the host may take care of that.
  */
 export async function openPostgresJournal(
-  pool: Pool,
+  pool: PostgresPool,
   newHistory: () => string,
   report: (problem: Error) => void,
 ): Promise<Journal> {
@@ -265,11 +289,10 @@ export async function openPostgresJournal(
   }
 
   await rowOf(pool, unknown(), schema);
-  await rowOf(pool, unknown(), "SELECT sanguine.require_safe()");
 
-  return {
+  return withNames(newHistory, (named) => ({
     claim: (canvas) =>
-      rowOf(pool, Claimed, "SELECT * FROM sanguine.claim($1, $2)", [canvas, newHistory()]),
+      rowOf(pool, Claimed, "SELECT * FROM sanguine.claim($1, $2)", [canvas, named()]),
     commit: (batch) => commit(pool, batch),
     read: (from, after) => read(pool, from, after),
     find: (from, ids) => find(pool, from, ids),
@@ -280,5 +303,5 @@ export async function openPostgresJournal(
 
       return held ? "held" : "lost";
     },
-  };
+  }));
 }

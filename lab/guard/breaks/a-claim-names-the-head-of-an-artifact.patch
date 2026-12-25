@@ -7,7 +7,7 @@ Got: 3
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -159,7 +159,7 @@
+@@ -155,7 +155,7 @@
      INSERT INTO canvas (id, history, fence) VALUES (?, ?, 1)
      ON CONFLICT (id) DO UPDATE SET fence = fence + 1
      RETURNING history, fence,

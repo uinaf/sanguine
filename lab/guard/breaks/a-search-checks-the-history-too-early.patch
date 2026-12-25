@@ -7,7 +7,7 @@ Got: 3, undefined, undefined,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -279,15 +279,28 @@
+@@ -275,15 +275,28 @@
    const startOf = (from: Place, head: number): number =>
      parse(First, findFirst.get(from.canvas, from.log)).position ?? head + 1;
  

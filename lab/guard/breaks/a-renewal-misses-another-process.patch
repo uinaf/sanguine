@@ -7,7 +7,7 @@ Got: held
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -187,6 +187,8 @@
+@@ -183,6 +183,8 @@
      "SELECT min(position) AS position FROM entry WHERE canvas = ? AND log = ?",
    );
  
@@ -16,7 +16,7 @@ Got: held
    const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
  
    const logOf = ({ canvas, log }: Pick<Place, "canvas" | "log">) =>
-@@ -332,6 +334,14 @@
+@@ -328,7 +330,15 @@
      commit: async (batch) => commit(batch),
      read: async (from, after) => read(from, after),
      find: async (from, ids) => findEdits(from, ids),
@@ -32,3 +32,4 @@ Got: held
 +    },
    };
  }
+ 

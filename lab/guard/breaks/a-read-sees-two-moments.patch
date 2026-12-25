@@ -7,7 +7,7 @@ Got: 0, 0,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -291,6 +291,8 @@
+@@ -287,6 +287,8 @@
    const read = (from: Place, after: number): Reading =>
      inPlace(from, (): Reading => {
        const { canvas, log } = from;

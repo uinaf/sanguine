@@ -7,7 +7,7 @@ Got: second after nothing, second after nothing
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -263,7 +263,7 @@
+@@ -259,7 +259,7 @@
        }
  
        if (canvas.history !== history) {

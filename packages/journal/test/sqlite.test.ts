@@ -148,6 +148,8 @@ test("a log is read in order, also when SQLite finds it with another index", asy
   expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
 });
 
+const afterTheCheck = 2;
+
 test("a question about edits is answered from one moment, also when the canvas is restored", async () => {
   const digest = new Uint8Array(32);
   const names = [new Uint8Array(16).fill(1), new Uint8Array(16).fill(2)];
@@ -169,12 +171,17 @@ test("a question about edits is answered from one moment, also when the canvas i
     };
 
     const { canvas, history, fence } = batch;
+    let named = 0;
 
     const finding = await journal.find(
       {
         ...{ canvas, history, fence },
         get log() {
-          restoreAt("the log");
+          named += 1;
+
+          if (named === afterTheCheck) {
+            restoreAt("the log");
+          }
 
           return "";
         },
@@ -209,15 +216,20 @@ test("a read is answered from one moment, also when the canvas is restored", asy
   await journal.commit(batch);
 
   const { canvas, history, fence } = batch;
+  let named = 0;
 
   const reading = await journal.read(
     {
       ...{ canvas, history, fence },
       get log() {
-        theirs.exec(`
-          BEGIN; DELETE FROM entry; DELETE FROM log;
-          UPDATE canvas SET history = 'restored', fence = 1; COMMIT
-        `);
+        named += 1;
+
+        if (named === afterTheCheck) {
+          theirs.exec(`
+            BEGIN; DELETE FROM entry; DELETE FROM log;
+            UPDATE canvas SET history = 'restored', fence = 1; COMMIT
+          `);
+        }
 
         return "";
       },

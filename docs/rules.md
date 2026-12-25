@@ -106,6 +106,12 @@ type Answer =
   | { tag: "unknown" }
 ```
 
+**A name is a canvas id, a log, a history id or a batch id.** The host gives the canvas id. The server makes history ids and batch ids. A log is empty for the canvas, or the id of an artifact. Such an id can come from outside, so the server checks it before it asks the journal.
+
+- **A name has at most 512 bytes, no half of a surrogate pair and no U+0000.** Postgres cannot store U+0000, and a database stores the same character for every half of a pair, so two canvases would become one.
+- **On any other name, every call throws an error at once.** It never answers `failed`, because a room tries that again.
+- **A name that is only strange is allowed:** spaces, slashes, every script. Names are the same only when all their bytes are the same. So two forms of one letter are two names.
+
 `commit` does this in one transaction, in this order:
 
 1. Lock the canvas row, also for the log of an artifact. SQLite has no lock for a row, so there it is the write lock of the file.

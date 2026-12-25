@@ -7,7 +7,7 @@ Got: 222 entries, and position 2: edit 00000001-0000-4000-8000-000000000002/1 by
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -237,7 +237,7 @@
+@@ -233,7 +233,7 @@
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/tes
 
 import "../../core/test/whole.ts";
 import { tools } from "../../../tools/toolchain.ts";
+import type { Answer } from "../src/journal.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
 import { fail, holdAt, pidOf, postgresIn } from "./postgres-store.ts";
@@ -75,7 +76,7 @@ test("a database that may lose a confirmed batch, or reads old rows, is refused"
   expect(await openedWith("synchronous_commit = remote_apply")).toBe("opened");
 });
 
-async function follow(client: pg.Client): Promise<void> {
+async function follow(client: pg.Client, number: number): Promise<void> {
   const copy = new pg.Client({ ...cluster.at("postgres"), ...{ replication: "true" } });
 
   const following = async () =>
@@ -90,11 +91,37 @@ async function follow(client: pg.Client): Promise<void> {
 
   onTestFinished(async () => {
     copy.end().catch(() => {});
-    await expect.poll(following).toBe(0);
+    await expect.poll(following).toBe(number - 1);
   });
   copy.query(`START_REPLICATION PHYSICAL ${xlogpos}`).catch(() => {});
-  await expect.poll(following).toBe(1);
+  await expect.poll(following).toBe(number);
 }
+
+test("a database that is refused stays as it was", async () => {
+  const database = await cluster.newDatabase();
+  const client = new pg.Client(cluster.at(database));
+
+  await client.connect();
+  await client.query(`ALTER DATABASE ${database} SET synchronous_commit = off`);
+
+  const pool = new pg.Pool(cluster.at(database));
+
+  onTestFinished(async () => {
+    await pool.end();
+    await client.end();
+  });
+  await expect(
+    openPostgresJournal(
+      pool,
+      () => "history",
+      () => {},
+    ),
+  ).rejects.toThrow("Turn it on");
+
+  const { rows } = await client.query("SELECT to_regnamespace('sanguine')::text AS found");
+
+  expect(rows).toEqual([{ found: null }]);
+});
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
   const { store, client } = await opened();
@@ -149,8 +176,11 @@ test("a journal says once when the settings alone do not stop an old primary", a
   expect(await saidWith("ANY 1 (a, b)"), "one of two").toBe("1 of 2");
   expect(await saidWith("a, b"), "the first of two").toBe("1 of 2");
   expect(await saidWith("a", "local"), "nobody waits").toBe("0 of 1");
-  await follow(client);
+  await follow(client, 1);
   expect(await saidWith(""), "a copy that need not confirm").toBe("0 of 1");
+  expect(await saidWith("a"), "the only copy, and it follows").toBe("");
+  await follow(client, 2);
+  expect(await saidWith("a"), "a second copy that is not in the list").toBe("1 of 2");
 });
 
 test("a claim that waits for a batch names the head after it", async () => {
@@ -220,37 +250,57 @@ for (const [end, call] of [
   });
 }
 
-test("a claim holds only after the copies of the database confirmed it", async () => {
+async function unconfirmed(
+  client: pg.Client,
+  waiting: string,
+  ask: () => Promise<Answer | string>,
+): Promise<Answer | string> {
+  let isAnswered = false;
+
+  const answer = ask()
+    .catch(() => "no answer")
+    .finally(() => {
+      isAnswered = true;
+    });
+
+  await expect
+    .poll(async () => {
+      const { rowCount } = await client.query(
+        "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND wait_event = 'SyncRep'",
+        [waiting],
+      );
+
+      return isAnswered || rowCount === 1;
+    })
+    .toBe(true);
+
+  return answer;
+}
+
+test("a server whose copies never confirm holds no claim and stores nothing, also when asked again", async () => {
   const { store, client } = await opened();
-  const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "renews", max: 1 });
+  const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "alone", max: 1 });
   const { journal, batch } = await claimed(await openPostgresJournal(pool, () => "history", fail));
 
   onTestFinished(() => pool.end());
   await waitForCopies(client, pool, "nobody");
 
   try {
-    let said: string | undefined;
-
-    const answer = journal
-      .renew(batch)
-      .catch(() => "no answer")
-      .then((word) => (said = word));
-
-    await expect
-      .poll(async () => {
-        const { rowCount } = await client.query(
-          "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'renews' AND wait_event = 'SyncRep'",
-        );
-
-        return said !== undefined || rowCount === 1;
-      })
-      .toBe(true);
-    expect(await answer).toBe("no answer");
+    expect(await unconfirmed(client, "alone", () => journal.renew(batch))).toBe("no answer");
+    expect(await unconfirmed(client, "alone", () => journal.commit(batch))).toEqual({
+      tag: "unknown",
+    });
+    expect(await whatItReads(journal, batch), "the batch is there").toBe("1: 1; 2: 2");
+    expect(
+      await unconfirmed(client, "alone", () => journal.commit(batch)),
+      "the same batch again",
+    ).toEqual({ tag: "unknown" });
   } finally {
     await waitForCopies(client, pool, "");
   }
 
   expect(await journal.renew(batch), "when nobody has to confirm").toBe("held");
+  expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
 });
 
 test("a connection that the server ends during a commit leaves the answer unknown", async () => {

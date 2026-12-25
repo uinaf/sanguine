@@ -7,7 +7,7 @@ Got: "head": 4, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -230,7 +230,7 @@
+@@ -226,7 +226,7 @@
          return { tag: "stored", head: log.head };
        }
  

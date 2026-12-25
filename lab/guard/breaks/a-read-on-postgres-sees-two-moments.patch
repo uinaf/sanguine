@@ -7,7 +7,7 @@ Got: an error
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts
-@@ -154,7 +154,7 @@
+@@ -161,7 +161,7 @@
    in_canvas text, in_log text, in_history text, in_fence bigint, in_after bigint, in_size bigint,
    OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
    OUT positions bigint[], OUT entries bytea[]

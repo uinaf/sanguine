@@ -7,7 +7,7 @@ Got: 1, 1, none
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -282,7 +282,7 @@
+@@ -278,7 +278,7 @@
    const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
      inPlace(from, () => ({
        tag: "found",

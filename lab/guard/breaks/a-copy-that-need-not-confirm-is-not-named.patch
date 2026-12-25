@@ -11,8 +11,8 @@ Got: (nothing)
  ): string | undefined {
    const [, count = "1", list = setting] = counted.exec(setting) ?? [];
    const names: ReadonlyArray<string> = list.match(oneName) ?? [];
--  const mayFollow = names.length === 0 || names.includes("*") ? copies : names.length;
-+  const mayFollow = names.length === 0 || names.includes("*") ? 0 : names.length;
+-  const mayFollow = Math.max(copies, names.includes("*") ? 0 : names.length);
++  const mayFollow = names.length;
    const mustConfirm = names.length === 0 || confirms === "local" ? 0 : Number(count);
  
    return mustConfirm >= mayFollow

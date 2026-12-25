@@ -34,7 +34,7 @@ After a failover, the old primary may still run. It must not be able to confirm 
 
 In the first way, every standby in the list has to confirm, and only one from the list may become the primary. The price is that no save is confirmed while one of them is away.
 
-`ANY 1` is enough when a failover tool makes two things sure: it promotes only a standby that has every confirmed save, and it stops the old primary first. Patroni 5.0 does the first with [`synchronous_mode: quorum`](https://patroni.readthedocs.io/en/latest/replication_modes.html#quorum-commit-mode). It also stops the old primary, but when Patroni itself crashes, only [a watchdog with the mode `required`](https://patroni.readthedocs.io/en/latest/watchdog.html) does. The journal sees none of this, so it reports there too. A failover by hand can skip both.
+`ANY 1` is enough when a failover tool makes two things sure: it promotes only a standby that has every confirmed save, and it stops the old primary first. Patroni 5.0 does the first with [`synchronous_mode: quorum`](https://patroni.readthedocs.io/en/latest/replication_modes.html#quorum-commit-mode). It also stops the old primary, but when Patroni itself crashes, only [a watchdog with the mode `required`](https://patroni.readthedocs.io/en/latest/watchdog.html) does. The journal sees none of this, so it reports there too. It also reports a copy that follows and is not in the list, because it cannot know that this one never becomes the primary. A failover by hand can skip both.
 
 ## Test an adapter
 

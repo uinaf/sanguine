@@ -7,7 +7,7 @@ Got: nothing after 3, below the head 4
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -318,7 +318,7 @@
+@@ -314,7 +314,7 @@
          }
        }
  

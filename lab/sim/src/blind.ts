@@ -461,13 +461,25 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-read-on-postgres-sees-two-moments", "a-restored-postgres-hides-its-past"],
       ...["a-search-on-postgres-hides-the-start", "an-ended-connection-is-a-failure"],
       ...["postgres-may-answer-from-old-rows", "postgres-may-be-late"],
-      "a-renewal-on-postgres-only-reads",
+      "a-refused-database-keeps-the-tables",
+      ...[
+        "a-renewal-on-postgres-only-reads",
+        "a-repeated-batch-on-postgres-is-stored-without-a-lock",
+      ],
     ],
     ["not seen", "no input", "every story keeps its canvas in SQLite"],
   ),
   ...all(
     ["a-search-hides-where-the-log-begins", "a-search-names-a-later-start"],
     ["not seen", "no effect", "no room asks the journal for an edit yet (#39)"],
+  ),
+  ...all(
+    [
+      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero", "a-strange-name-is-refused"],
+      ...["small-and-large-letters-are-one-canvas", "two-forms-of-a-letter-are-one-canvas"],
+      "two-odd-names-are-one-canvas",
+    ],
+    ["not seen", "no input", "a story has one canvas, and its names are short and plain"],
   ),
   "a-restored-canvas-hides-its-past": [
     "not seen",

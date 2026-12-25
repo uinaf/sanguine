@@ -1,5 +1,16 @@
-/** Several openings at once take turns, because Postgres refuses to create the same thing twice. */
+const requirePrimary = `
+  IF pg_is_in_recovery() THEN
+    RAISE EXCEPTION 'this database is a copy, and the journal needs the primary';
+  END IF;
+`;
+
+/**
+ * One transaction, so a database that is refused stays as it was. Several openings at once take
+ * turns, because Postgres refuses to create the same thing twice.
+ */
 export const schema = `
+DO $$ BEGIN ${requirePrimary} END $$;
+
 SELECT pg_advisory_xact_lock(hashtextextended('sanguine.journal', 0));
 
 CREATE SCHEMA IF NOT EXISTS sanguine;
@@ -38,11 +49,7 @@ CREATE TABLE IF NOT EXISTS sanguine.edit (
 );
 
 CREATE OR REPLACE FUNCTION sanguine.require_primary() RETURNS void LANGUAGE plpgsql STABLE AS $$
-BEGIN
-  IF pg_is_in_recovery() THEN
-    RAISE EXCEPTION 'this database is a copy, and the journal needs the primary';
-  END IF;
-END $$;
+BEGIN ${requirePrimary} END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.require_safe() RETURNS void LANGUAGE plpgsql STABLE AS $$
 BEGIN
@@ -205,4 +212,6 @@ BEGIN
   LEFT JOIN sanguine.edit e ON e.canvas = in_canvas AND e.log = in_log
     AND e.made_at = asked.made_at AND e.random = asked.random;
 END $$;
+
+SELECT sanguine.require_safe();
 `;

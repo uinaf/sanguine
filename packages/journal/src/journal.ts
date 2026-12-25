@@ -1,4 +1,11 @@
-/** The calls of section 1 of `docs/rules.md`. The rules say what each answer means. */
+/**
+ * The calls of section 1 of `docs/rules.md`. The rules say what each answer means.
+ *
+ * A canvas id, a log, a history id and a batch id are names. A name has at most 512 bytes, no half of
+ * a surrogate pair and no U+0000. Every call throws an error on another one, before it asks the
+ * database, and never answers `failed`. `withNames` does this for an adapter. Two names are the same
+ * only when all their bytes are the same.
+ */
 export interface Journal {
   readonly claim: (canvas: string) => Promise<Claim>;
   readonly commit: (batch: Batch) => Promise<Answer>;

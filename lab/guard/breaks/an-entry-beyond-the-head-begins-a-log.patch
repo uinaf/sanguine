@@ -7,7 +7,7 @@ Got: starts at 6 | starts at 6
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -294,7 +294,7 @@
+@@ -290,7 +290,7 @@
        const head = logOf(from)?.head ?? 0;
        const start = startOf(from, head);
  

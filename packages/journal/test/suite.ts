@@ -51,6 +51,12 @@ let decisions = 0;
 
 const newDecision = (): string => `decision ${(decisions += 1)}`;
 
+const isTaken = (answer: Promise<unknown>): Promise<boolean> =>
+  answer.then(
+    () => true,
+    () => false,
+  );
+
 /** A canvas that this test owns, and its first batch, which is not stored yet. */
 export async function claimed(journal: Journal, canvas = "canvas"): Promise<Claimed> {
   const { history, fence, head } = await journal.claim(canvas);
@@ -273,6 +279,110 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       "a canvas that nobody claimed",
     ).toMatchObject({ tag: "fenced" });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
+  });
+
+  test("a name that a database cannot keep is refused by every call", async () => {
+    const { store, journal, batch } = await opened();
+    const { canvas, history, fence, log } = batch;
+
+    for (const [what, name] of [
+      ["a zero", "a\0"],
+      ["half of a pair", "a\ud800"],
+      ["513 bytes", `${"é".repeat(256)}a`],
+    ] as const) {
+      const said = [await isTaken(journal.claim(name))];
+
+      for (const wrong of [{ canvas: name }, { log: name }, { history: name }]) {
+        const place = { canvas, log, history, ...wrong };
+
+        said.push(await isTaken(journal.read(place, 0)), await isTaken(journal.find(place, [])));
+        said.push(await isTaken(journal.commit({ ...batch, ...wrong })));
+      }
+
+      said.push(await isTaken(journal.commit({ ...batch, batchId: name })));
+      said.push(await isTaken(journal.renew({ canvas: name, history, fence })));
+      said.push(await isTaken(journal.renew({ canvas, history: name, fence })));
+      expect(`${said.filter(Boolean).length} of ${said.length} calls take it`, what).toBe(
+        "0 of 13 calls take it",
+      );
+    }
+
+    expect(await journal.commit(batch), "nothing was stored").toEqual({ tag: "stored", head: 2 });
+
+    const letters = Array.from({ length: 127 }, (_, index) =>
+      String.fromCodePoint(0x1_00_00 + ((index * index * 7919) % 0xf_00_00)),
+    ).join("");
+
+    const longest = [`${letters}🩸`, `${letters}🎨`];
+
+    for (const [index, name] of longest.entries()) {
+      const { batch: next } = await claimed(await store.open(name), name);
+      const here = { ...next, log: name, batchId: name, edits: [at(1, newEditId(0))] };
+      const theirs = await store.open(name);
+
+      expect(await theirs.commit(here), `the longest name ${index}`).toEqual({
+        ...{ tag: "stored", head: 2 },
+      });
+      expect(await theirs.commit(here), "the same batch again").toEqual({ tag: "stored", head: 2 });
+      expect(await whatItReads(theirs, here)).toBe("1: 1; 2: 2");
+    }
+  });
+
+  test("a strange name is a name, and each one stays its own", async () => {
+    const { store, journal, batch } = await opened();
+
+    const names = [
+      ...["a", "A", "a ", " a", "a\n", "a/b", "a/", "../a", "a%", "a_", "a'", "\ufeffa"],
+      ...[
+        "\u00e9",
+        "e\u0301",
+        "\u212b",
+        "\u00c5",
+        "ı",
+        "i",
+        "ß",
+        "ss",
+        "漢字",
+        "مرحبا",
+        "שלום",
+        "🩸",
+      ],
+    ];
+
+    const refused: Array<string> = [];
+
+    for (const name of names) {
+      if (!(await isTaken((await store.open(name)).claim(name)))) {
+        refused.push(name);
+      }
+    }
+
+    expect(JSON.stringify(refused), "the names that it refuses").toBe("[]");
+
+    const canvases = await Promise.all(
+      names.map(async (name) => claimed(await store.open(name), name)),
+    );
+
+    for (const [index, name] of names.entries()) {
+      const own = canvases[index];
+
+      expect(
+        own && (await own.journal.renew(own.batch)),
+        `after a claim of each other name, ${JSON.stringify(name)} is`,
+      ).toBe("held");
+      await own?.journal.commit({ ...own.batch, batchId: name, entries: [bytes(index)] });
+      await journal.commit({ ...inLog(batch, name), batchId: name, entries: [bytes(index)] });
+    }
+
+    for (const [index, name] of names.entries()) {
+      const own = canvases[index];
+      const what = JSON.stringify(name);
+
+      expect(own && (await whatItReads(own.journal, own.batch)), `the canvas ${what}`).toBe(
+        `1: ${index}`,
+      );
+      expect(await whatItReads(journal, inLog(batch, name)), `the log ${what}`).toBe(`1: ${index}`);
+    }
   });
 
   test("only the newest owner of the present history holds its claim", async () => {

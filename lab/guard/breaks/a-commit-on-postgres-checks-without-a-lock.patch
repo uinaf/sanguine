@@ -7,7 +7,7 @@ Got: 0
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts
-@@ -102,7 +102,7 @@
+@@ -109,7 +109,7 @@
  BEGIN
    PERFORM sanguine.require_safe();
  
