@@ -7,7 +7,7 @@ Got: welcome ann as A at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -410,7 +410,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -426,7 +426,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
        if (outcome?.case === "saved") {
          send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
@@ -15,4 +15,4 @@ Got: welcome ann as A at 0
 +      } else if (outcome !== undefined && !traps.blocked.has(clientId)) {
          refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
          void answerAll();
-       } else if (!traps.blocked.has(clientId)) {
+       } else if (traps.blocked.has(clientId) || comesTooEarly(connection, number, oldestOpenEdit)) {

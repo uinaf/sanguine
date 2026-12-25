@@ -430,6 +430,85 @@ test("for a minute after a trap, only the new edits of its sender get no answer"
   expect(here.problems, "the times that the room stopped").toHaveLength(1);
 });
 
+const later = (number: number, oldestOpenEdit = 1) =>
+  edit(`A${number}/x`, "ann", [create(`card ${number}`)], oldestOpenEdit);
+
+test("an edit waits for each older one that the room dropped, until its client calls that one done", async () => {
+  let isPoison = true;
+  const here = worldWithTraps((kind) => isPoison && kind.case === "decide");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  isPoison = false;
+
+  const again = await joined(here, "A");
+
+  for (const number of [2, 3, 4]) {
+    again.edit(later(number));
+  }
+
+  here.clock.pass(60_000);
+  await becomes(here.clock.sleeping, []);
+  again.edit(later(2));
+  again.edit(later(4));
+  await hears(again, "A2 saved");
+  again.edit(later(3));
+  await hears(again, "A3 saved");
+  again.edit(later(5, 2));
+  again.say({ case: "ping", value: {} });
+  await hears(again, "pong");
+  expect(again.savedAt, "while 4 is open").toEqual(["A2 at 1", "A3 at 2"]);
+  again.edit(later(5, 5));
+  await hears(again, "A5 saved");
+  expect(again.savedAt).toEqual(["A2 at 1", "A3 at 2", "A5 at 3"]);
+});
+
+test("a connection with more than 1,000 dropped edits ends", async () => {
+  const here = worldWithTraps((kind) => kind.case === "decide");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+
+  const again = await joined(here, "A");
+
+  for (let number = 2; number <= 1001; number += 1) {
+    again.edit(edit(`A${number}/x`, "ann", [create("later")]));
+  }
+
+  expect(again.connection(), "with 1,000").toBe("open");
+  again.edit(edit("A1002/x", "ann", [create("later")]));
+  expect(again.connection(), "with 1,001").toBe("closed");
+});
+
+test("a client that never sends a dropped edit again is heard on its next connection", async () => {
+  let isPoison = true;
+  const here = worldWithTraps((kind) => isPoison && kind.case === "decide");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  isPoison = false;
+
+  const again = await joined(here, "A");
+
+  again.edit(edit("A2/x", "ann", [create("later")]));
+  here.clock.pass(60_000);
+  await becomes(here.clock.sleeping, []);
+  again.edit(edit("A3/x", "ann", [create("other")]));
+  again.say({ case: "ping", value: {} });
+  await hears(again, "pong");
+  expect(here.batches, "what the room decided on that connection").toEqual([]);
+  again.leaves();
+
+  const next = await joined(here, "A");
+
+  next.edit(edit("A3/x", "ann", [create("other")]));
+  await hears(next, "A3 saved");
+  expect(next.savedAt).toEqual(["A3 at 1"]);
+});
+
 test("the minute after a trap ends with the server", async () => {
   const here = worldWithTraps((kind) => kind.case === "decide");
   const ann = await joined(here, "A");

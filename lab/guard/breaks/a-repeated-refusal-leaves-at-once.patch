@@ -7,7 +7,7 @@ Got: 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -408,11 +408,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -424,11 +424,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
        const outcome = answerFromLog(traps, kind.value, log);
  
@@ -17,6 +17,6 @@ Got: 0
 -      } else if (outcome !== undefined) {
 -        refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
 -        void answerAll();
-       } else if (!traps.blocked.has(clientId)) {
-         const isAlone = traps.alone.has(nameOf(kind.value));
+       } else if (traps.blocked.has(clientId) || comesTooEarly(connection, number, oldestOpenEdit)) {
+         connection.dropped.add(number);
  

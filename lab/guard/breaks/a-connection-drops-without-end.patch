@@ -1,0 +1,18 @@
+Break: The room keeps the number of each edit that it dropped, however many
+Promise: what-is-gone-is-forgotten
+Rule: R3
+Test: packages/room/test/room.test.ts > a connection with more than 1,000 dropped edits ends
+Expected: assertion 5, closed
+Got: open
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -386,7 +386,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       } else if (traps.blocked.has(clientId) || comesTooEarly(connection, number, oldestOpenEdit)) {
+         connection.dropped.add(number);
+ 
+-        if (connection.dropped.size > maxDropped) {
++        if (connection.dropped.size > maxDropped * 1000) {
+           drop(connection);
+         }
+       } else {

@@ -124,3 +124,24 @@ test("a page that forgot the minute in a reload does not get its edit saved soon
   expect(endsOf(again.client), "each edit has its end").toEqual(["2 refused", "3 saved"]);
   expect(here.problems, "the times that the room stopped").toHaveLength(1);
 });
+
+test("an edit after the minute is not decided before an older one that the room dropped in it", async () => {
+  const { here, ann } = await afterTrap();
+
+  await ann.client.close();
+  await passes(here, 5000);
+
+  const again = await arrives(here, "ann", ann.device.kept);
+
+  await passes(here, 45_000);
+  await again.client.change([create("late")]);
+
+  const dials = again.dials();
+
+  await passes(here, 6000);
+  await again.client.change([set("late", "x", 1)]);
+  expect(again.dials(), "connections while the minute ended").toBe(dials);
+  await passes(here, 20_000);
+  expect(endsOf(again.client)).toEqual(["2 refused", "3 saved", "4 saved", "5 saved"]);
+  expect(await savedBy(here, "ann")).toEqual([1, 3, 4, 5]);
+});

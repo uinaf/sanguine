@@ -151,6 +151,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["a-long-log-is-one-message", "a-log-loads-in-large-pieces"],
     ["not seen", "no input", "no story has a log of more than 64 KiB"],
   ),
+  "a-long-text-loses-its-end": [
+    "not seen",
+    "no input",
+    "every text of a story is short and in ASCII (#227)",
+  ],
   ...all(
     ["a-silent-storage-is-waited-for"],
     ["not seen", "no input", "the IndexedDB of a story always answers"],
@@ -388,6 +393,18 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["every-suspect-is-kept", "an-old-minute-ends-a-new-one"],
     ],
     ["not seen", "no input", "no story has 1,000 edits that trap"],
+  ),
+  ...all(
+    ["only-one-dropped-edit-counts"],
+    ["not seen", "no input", "a page sends all its open edits again, and leaves none of them out"],
+  ),
+  ...all(
+    ["a-done-edit-holds-back-others"],
+    ["not seen", "no check", "the page connects again after 10 s, and then its edits are saved"],
+  ),
+  ...all(
+    ["a-connection-drops-without-end"],
+    ["not seen", "no input", "no story has 1,000 dropped edits"],
   ),
   ...all(
     ["a-second-trap-does-not-count"],
