@@ -2,6 +2,8 @@
 
 A small, slow core in TypeScript, written from [SPEC.md](./SPEC.md). It never ships. `compare` sends the same inputs to it and to another core, and compares every output and all three copies after every input. It also asks both what changed, joins the pages of the answer, and keeps a view of its own from these answers alone, as a host does. That view must always be the shown copy.
 
+For snapshots, both give their parts while edits go on, and each part must hold what the confirmed copy held at the first one. New cores open from the parts of the model, also from damaged ones, and cores compare them. Where a core cuts a snapshot is free, so only the joined parts count.
+
 ```sh
 pnpm run prelab                                                # builds the Blood core
 node model/src/main.ts --core model/src/blood.ts               # 300 sequences and every fixed case

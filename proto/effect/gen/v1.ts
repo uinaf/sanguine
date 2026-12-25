@@ -47,6 +47,13 @@ import type {
   UndoneObjectJson,
   UndoJson,
   EntriesJson,
+  SnapshotFieldJson,
+  SnapshotObjectJson,
+  SavedNumberJson,
+  SnapshotClientJson,
+  EarlierFieldJson,
+  SnapshotRunJson,
+  SnapshotPartJson,
   SavedJson,
   ForgottenJson,
   RefusedJson,
@@ -54,10 +61,13 @@ import type {
   AnswerJson,
   HelloJson,
   DragPreviewJson,
+  MarkJson,
   PingJson,
   ClientMessageJson,
   WelcomeJson,
   PeerDragJson,
+  DragsOverJson,
+  EntryPartJson,
   ReconnectJson,
   PongJson,
   LaterJson,
@@ -102,6 +112,13 @@ export type {
   UndoneObjectJson,
   UndoJson,
   EntriesJson,
+  SnapshotFieldJson,
+  SnapshotObjectJson,
+  SavedNumberJson,
+  SnapshotClientJson,
+  EarlierFieldJson,
+  SnapshotRunJson,
+  SnapshotPartJson,
   SavedJson,
   ForgottenJson,
   RefusedJson,
@@ -110,11 +127,14 @@ export type {
   AnswerJson,
   HelloJson,
   DragPreviewJson,
+  MarkJson,
   PingJson,
   ClientMessageKindJson,
   ClientMessageJson,
   WelcomeJson,
   PeerDragJson,
+  DragsOverJson,
+  EntryPartJson,
   ReconnectJson,
   PongJson,
   LaterJson,
@@ -275,7 +295,7 @@ export const Edit: Schema.Codec<v1.Edit, EditJson> = message("Edit", {
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
-  seenIn: text(0, 64),
+  countsIn: text(0, 64),
 }).check(fits(v1.encodeEdit));
 
 /** What the client hashes for the digest of an edit. It is never sent. */
@@ -286,7 +306,7 @@ export const EditContent: Schema.Codec<v1.EditContent, EditContentJson> = messag
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
-  seenIn: text(0, 64),
+  countsIn: text(0, 64),
 }).check(fits(v1.encodeEditContent));
 
 export type FieldSet = v1.FieldSet;
@@ -415,6 +435,81 @@ export const Entries: Schema.Codec<v1.Entries, EntriesJson> = message("Entries",
   entries: list(bytes(1, 4194304), 10000),
 });
 
+export type SnapshotField = v1.SnapshotField;
+
+export const SnapshotField: Schema.Codec<v1.SnapshotField, SnapshotFieldJson> = message("SnapshotField", {
+  name: text(1, 64),
+  value: Value,
+  writer: whole(1, 4294967295),
+  position: whole(1, 9007199254740991),
+});
+
+export type SnapshotObject = v1.SnapshotObject;
+
+export const SnapshotObject: Schema.Codec<v1.SnapshotObject, SnapshotObjectJson> = message("SnapshotObject", {
+  id: text(1, 64),
+  type: text(1, 64),
+  fields: list(SnapshotField, 1015),
+  gonePosition: whole(0, 9007199254740991),
+});
+
+export type SavedNumber = v1.SavedNumber;
+
+export const SavedNumber: Schema.Codec<v1.SavedNumber, SavedNumberJson> = message("SavedNumber", {
+  number: whole(1, 9007199254740991),
+  digest: bytes(32, 32),
+  position: whole(1, 9007199254740991),
+});
+
+/** Only a client with a saved edit. A refusal is in no entry, so it is not here either. */
+export type SnapshotClient = v1.SnapshotClient;
+
+/** Only a client with a saved edit. A refusal is in no entry, so it is not here either. */
+export const SnapshotClient: Schema.Codec<v1.SnapshotClient, SnapshotClientJson> = message("SnapshotClient", {
+  clientId: text(1, 64),
+  floor: whole(1, 9007199254740991),
+  saved: list(SavedNumber, 1000000),
+});
+
+/** What an undo puts back. */
+export type EarlierField = v1.EarlierField;
+
+/** What an undo puts back. */
+export const EarlierField: Schema.Codec<v1.EarlierField, EarlierFieldJson> = message("EarlierField", {
+  objectId: text(1, 64),
+  name: text(1, 64),
+  value: maybe(Value),
+  writer: whole(0, 4294967295),
+});
+
+/** The number of the run is in its author. */
+export type SnapshotRun = v1.SnapshotRun;
+
+/** The number of the run is in its author. */
+export const SnapshotRun: Schema.Codec<v1.SnapshotRun, SnapshotRunJson> = message("SnapshotRun", {
+  author: whole(1, 4294967295),
+  stage: whole(1, 2147483647),
+  undoneAt: whole(0, 9007199254740991),
+  hasObjects: flag,
+  earlier: list(EarlierField, 1000000),
+});
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+export type SnapshotPart = v1.SnapshotPart;
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+export const SnapshotPart: Schema.Codec<v1.SnapshotPart, SnapshotPartJson> = message("SnapshotPart", {
+  format: whole(1, 4294967295),
+  position: whole(0, 9007199254740991),
+  number: whole(0, 4294967295),
+  more: flag,
+  writers: list(Author, 1000000),
+  objects: list(SnapshotObject, 1000000),
+  deletedIds: list(text(1, 64), 1000000),
+  clients: list(SnapshotClient, 1000000),
+  runs: list(SnapshotRun, 1000000),
+}).check(fits(v1.encodeSnapshotPart));
+
 export type Saved = v1.Saved;
 
 export const Saved: Schema.Codec<v1.Saved, SavedJson> = message("Saved", {
@@ -473,6 +568,14 @@ export const DragPreview: Schema.Codec<v1.DragPreview, DragPreviewJson> = messag
   fields: list(Field, 1015),
 });
 
+/** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
+export type Mark = v1.Mark;
+
+/** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
+export const Mark: Schema.Codec<v1.Mark, MarkJson> = message("Mark", {
+  bytes: bytes(8, 8),
+});
+
 /** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
 export type Ping = v1.Ping;
 
@@ -488,6 +591,7 @@ export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = 
     option("edit", Edit),
     option("drag", DragPreview),
     option("ping", Ping),
+    option("mark", Mark),
     noOption,
   ]),
 }).check(fits(v1.encodeClientMessage));
@@ -507,6 +611,23 @@ export const PeerDrag: Schema.Codec<v1.PeerDrag, PeerDragJson> = message("PeerDr
   sender: Sender,
   clientId: text(1, 64),
   drag: DragPreview,
+});
+
+/** Every drag that this page shows is over. The ones that go on come again with their next place. */
+export type DragsOver = v1.DragsOver;
+
+/** Every drag that this page shows is over. The ones that go on come again with their next place. */
+export const DragsOver: Schema.Codec<v1.DragsOver, DragsOverJson> = message("DragsOver", {});
+
+/** A piece of one entry that is too large for one message. The pieces come in order, and no other entry comes between them. After a new connection the entry begins again. */
+export type EntryPart = v1.EntryPart;
+
+/** A piece of one entry that is too large for one message. The pieces come in order, and no other entry comes between them. After a new connection the entry begins again. */
+export const EntryPart: Schema.Codec<v1.EntryPart, EntryPartJson> = message("EntryPart", {
+  position: whole(1, 9007199254740991),
+  offset: whole(0, 4294967295),
+  size: whole(1, 4294967295),
+  bytes: bytes(1, 8192),
 });
 
 export type Reconnect = v1.Reconnect;
@@ -550,6 +671,9 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("compressed", Compressed),
     option("pong", Pong),
     option("later", Later),
+    option("part", EntryPart),
+    option("dragsOver", DragsOver),
+    option("mark", Mark),
     noOption,
   ]),
 }).check(fits(v1.encodeServerMessage));

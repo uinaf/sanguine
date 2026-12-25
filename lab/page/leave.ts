@@ -1,6 +1,7 @@
+import type { Kept } from "@sanguine.build/client";
 import { openTab } from "@sanguine.build/client/browser";
 import { openPage, type Page } from "@sanguine.build/client/page";
-import type { Change } from "@sanguine.build/proto/v1";
+import { type Change, type Edit, encodeEdit } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 const find = (id: string): HTMLElement =>
@@ -65,6 +66,46 @@ const createLargeCard = (): Change => {
   return { seenUpTo: 0, kind: { case: "create", value } };
 };
 
+const newEdit = (number: number): Edit => ({
+  ...{ clientId: "A", number, changes: [createCard()], run: 0, countsIn: "history" },
+  digest: new Uint8Array(32),
+});
+
+const keptWith = (...edits: Kept["edits"]): Kept => ({
+  ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 3, edits, unseen: [] },
+});
+
+const saySteps = (kept: Kept | undefined): string =>
+  `kept ${kept?.edits.map(({ edit, state }) => `${edit.number} ${state}`).join(", ")}`;
+
+const writeAsBefore = (place: string, edit: Edit): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const encoded = encodeEdit(edit);
+    const opening = indexedDB.open(place);
+
+    opening.addEventListener("success", () => {
+      const store = opening.result;
+      const writing = store.transaction("tabs", "readwrite");
+      const tabs = writing.objectStore("tabs");
+      const asked = tabs.getAllKeys();
+
+      asked.addEventListener("success", () => {
+        for (const key of asked.result.filter((name) => !String(name).startsWith("steps of "))) {
+          const edits = encoded.ok ? [{ edit: new Uint8Array(encoded.bytes), state: "open" }] : [];
+
+          tabs.put({ ...keptWith(), edits }, key);
+        }
+      });
+      writing.addEventListener("complete", () => {
+        store.close();
+        resolve();
+      });
+      writing.addEventListener("abort", () => {
+        reject(new Error("the older page did not write", { cause: writing.error }));
+      });
+    });
+  });
+
 const acts: Record<string, () => Promise<void>> = {
   open: start,
   move: async () => {
@@ -90,6 +131,40 @@ const acts: Record<string, () => Promise<void>> = {
   },
   twice: async () => {
     await open();
+  },
+  older: async () => {
+    const { device, close } = await openTab({ url: "/canvas", id: "older", report: say });
+    const [one, two] = [newEdit(1), newEdit(2)];
+
+    await device.keep(keptWith({ edit: one, state: "open" }));
+    await device.keep(keptWith({ edit: one, state: "sent" }));
+
+    const noted = saySteps(await device.load());
+
+    await writeAsBefore("sanguine older", two);
+    status.textContent = `${noted}, then ${saySteps(await device.load())}`;
+    await close();
+  },
+  overlap: async () => {
+    const { device, close } = await openTab({ url: "/canvas", id: "overlap", report: say });
+    const [one, two] = [newEdit(1), newEdit(2)];
+
+    const [open, sent] = [
+      { edit: one, state: "open" } as const,
+      { edit: one, state: "sent" } as const,
+    ];
+
+    const first = device.keep(keptWith(open));
+    const second = device.keep(keptWith(open, { edit: two, state: "open" }));
+
+    await first;
+
+    const third = device.keep(keptWith(sent));
+
+    await Promise.all([second, third]);
+
+    status.textContent = saySteps(await device.load());
+    await close();
   },
 };
 

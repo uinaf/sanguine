@@ -53,12 +53,12 @@ function must(
   return encoded.bytes;
 }
 
-const byHand = (changes: ReadonlyArray<Change>) => ({ changes, run: 0, seenIn: "" });
+const byHand = (changes: ReadonlyArray<Change>) => ({ changes, run: 0, countsIn: "" });
 
 const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
   new Uint8Array(
     createHash("sha256")
-      .update(must(encodeEditContent({ changes, run: 0, seenIn: "" })))
+      .update(must(encodeEditContent({ changes, run: 0, countsIn: "" })))
       .digest(),
   );
 
@@ -291,7 +291,7 @@ function court(authors?: Array<number>) {
         digest: digestOf(changes),
         changes,
         run: 0,
-        seenIn: "",
+        countsIn: "",
       };
 
       judge.asks(1, number, byHand(changes));
@@ -637,7 +637,14 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.judge.asks(1, 1, byHand(changesOf("move", 1, 1)));
     now.keeps([
       {
-        edit: { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0, seenIn: "" },
+        edit: {
+          clientId: "id",
+          number: 1,
+          digest: digestOf(changes),
+          changes,
+          run: 0,
+          countsIn: "",
+        },
         state: "open",
       },
     ]);
@@ -829,7 +836,7 @@ function usesNumberOne(now: Court): void {
     digest: digestOf(changes),
     changes,
     run: 0,
-    seenIn: "",
+    countsIn: "",
   };
 
   const bytes = must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value } }));
@@ -1374,7 +1381,7 @@ test.for([
     digest: digestOf(changes),
     changes,
     run: 0,
-    seenIn: "",
+    countsIn: "",
   };
 
   const item = { key: "id/1", work: { kind: "changes", changes } } as const;
@@ -1841,7 +1848,7 @@ test("a page that took the answer to a trap may not send that edit again on a ne
     digest: digestOf(changes),
     changes,
     run: 0,
-    seenIn: "",
+    countsIn: "",
   };
 
   now.asks(1, "trap");
@@ -1891,7 +1898,7 @@ test("a number that trapped counts also when a new client id has the same number
     digest: digestOf(changes),
     changes,
     run: 0,
-    seenIn: "",
+    countsIn: "",
   };
 
   trapsOne(now);
@@ -1942,6 +1949,51 @@ test("a server may not send a new batch while the last one has to go again", () 
   now.judge.sends("server", batchOf(1, "other", entryOf(1, "create")));
 
   expect(whats(now)).toEqual(["server sends other while nobody knows about new (J1)"]);
+});
+
+const partsOf = (whole: Uint8Array): Array<ServerMessageKind> =>
+  [0, 10].map((offset) => ({
+    case: "part",
+    value: {
+      ...{ position: 1, offset, size: whole.length },
+      bytes: whole.slice(offset, offset === 0 ? 10 : whole.length),
+    },
+  }));
+
+function largeEntry() {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(entryOf(1, "create"));
+
+  const [first = expect.fail(), last = expect.fail()] = partsOf(now.log[0] ?? expect.fail());
+
+  return { now, first, last };
+}
+
+test("an entry that comes in parts counts from its last part on", () => {
+  const whole = largeEntry();
+
+  whole.now.hears(whole.first);
+  whole.now.hears(whole.last);
+  whole.now.answers(1, savedAt(1));
+  expect(whats(whole.now)).toEqual([]);
+
+  const half = largeEntry();
+
+  half.now.hears(half.first);
+  half.now.answers(1, savedAt(1));
+  expect(whats(half.now)).toEqual(["saved before its entry"]);
+});
+
+test("saved may come before its entry only while the reader has something to confirm", () => {
+  const { now, first } = largeEntry();
+
+  now.hears({ case: "mark", value: { bytes: new Uint8Array(8) } });
+  now.hears(first);
+  now.answers(1, savedAt(1));
+  expect(whats(now)).toEqual([]);
 });
 
 test.for([

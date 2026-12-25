@@ -20,12 +20,15 @@ import {
   encodeClientMessage,
   encodeEdit,
   encodeEntry,
+  encodeSnapshotPart,
   type Entry,
   type Field,
   itemsInEdit,
   itemsInEntry,
+  maxBytes,
   maxItems,
   maxSize,
+  type SnapshotPart,
 } from "../../../proto/gen/v1.ts";
 import { mustAppear } from "../src/layout.ts";
 import type { FieldType } from "../src/model.ts";
@@ -260,6 +263,70 @@ for (const [page, message, name, outputOf] of pages) {
 
     const again = encodeCoreOutput(read.value);
     assert.ok(again.ok && Buffer.compare(again.bytes, dense.bytes) === 0);
+  });
+}
+
+for (const [message, name] of [
+  ["SnapshotPart", "writers"],
+  ["SnapshotPart", "objects"],
+  ["SnapshotPart", "deleted_ids"],
+  ["SnapshotPart", "clients"],
+  ["SnapshotPart", "runs"],
+  ["SnapshotClient", "saved"],
+  ["SnapshotRun", "earlier"],
+] as const) {
+  test(`a full part never reaches the limit on ${message}.${name}`, () => {
+    const list = schema.messages
+      .find((found) => found.name === message)
+      ?.fields.find((field) => field.name === name);
+
+    assert.ok(list?.maxCount !== undefined);
+    assert.ok(list.maxCount >= maxBytes.snapshotPart / smallest(list.type));
+  });
+}
+
+const mostBytes = Number.MAX_SAFE_INTEGER;
+
+const partWith = (names: ReadonlyArray<string>, id: string, value: string): SnapshotPart => ({
+  format: 1,
+  position: mostBytes,
+  number: 2 ** 32 - 1,
+  more: true,
+  writers: names.map((_, at) => ({
+    id: String(at).padStart(64, "a"),
+    agent: { run: mostBytes, personId: "p".repeat(64) },
+  })),
+  objects: [
+    {
+      id,
+      type: id,
+      fields: names.map((name, at) => ({
+        name,
+        value: { kind: { case: "text", value } },
+        writer: at + 1,
+        position: mostBytes,
+      })),
+      gonePosition: mostBytes,
+    },
+  ],
+  deletedIds: [],
+  clients: [],
+  runs: [],
+});
+
+for (const [what, names, id, value] of [
+  ["the most fields", shortNames.slice(0, mostFields), "o", ""],
+  ["one field less and long ids", shortNames.slice(0, mostFields - 1), "o".repeat(64), ""],
+  ["the longest texts", ["a", "b", "c"], "o".repeat(64), "x".repeat(65_536)],
+] as const) {
+  test(`an object with ${what} fits into one part with all its writers`, () => {
+    const fields = names.map((name): Field => ({ name, value: { kind: { case: "text", value } } }));
+    const size = objectSize(id, id, fields);
+    assert.ok(size <= maxSize.canvasObject && size > 0.7 * maxSize.canvasObject);
+
+    const part = encodeSnapshotPart(partWith(names, id, value));
+    assert.ok(part.ok);
+    assert.ok(part.bytes.length <= maxBytes.snapshotPart, `${part.bytes.length} bytes`);
   });
 }
 

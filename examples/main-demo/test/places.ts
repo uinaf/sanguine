@@ -6,7 +6,7 @@ import pg from "pg";
 import { array, instance, object, parse } from "valibot";
 import { onTestFinished } from "vite-plus/test";
 
-import { startCluster } from "../../../packages/journal/test/cluster.ts";
+import { type Cluster, startCluster } from "../../../packages/journal/test/cluster.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import type { Log } from "./log.ts";
 
@@ -24,23 +24,35 @@ const promise: Sdk = {
 
 const effect: Sdk = { folder: "effect", cutOff: "Planner was interrupted" };
 
-/**
- * What starts the demo with one kind of storage, and how to read its log without the server. The folder
- * is the one in which the server runs.
- */
+/** What starts the demo with one kind of storage, and what a test does there without the server. */
 export type Place = {
   readonly program: string;
   readonly settings: Readonly<Record<string, string>>;
+  /** The database is a program of its own, so a commit can land after the server is dead. */
+  readonly canLandLate: boolean;
   readonly readLog: (folder: string) => Promise<Log>;
+  /** The insert of this entry, and of those up to `last`, takes long, inside its transaction. */
+  readonly slowDown: (folder: string, position: number, last?: number) => Promise<void>;
+  readonly speedUp: (folder: string) => Promise<void>;
+  /** The server at this address is inside that insert. */
+  readonly isInside: (url: string) => Promise<boolean>;
+  /** Ends that insert from the side of the database, so nothing of its commit is stored. */
+  readonly rollBack: () => Promise<void>;
+  /** Waits until the database has done everything that a dead server sent. */
+  readonly settle: () => Promise<void>;
+  /** The last use. Many stories share one cluster. */
+  readonly remove: () => Promise<void>;
 };
 
 const deadlineMs = 10_000;
 
-async function waitForLastWrites(client: pg.Client): Promise<void> {
+async function waitForLastWrites(
+  ask: (text: string) => Promise<{ readonly rowCount: number | null }>,
+): Promise<void> {
   const deadline = performance.now() + deadlineMs;
 
   for (;;) {
-    const { rowCount } = await client.query(
+    const { rowCount } = await ask(
       "SELECT FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()",
     );
 
@@ -58,49 +70,106 @@ async function waitForLastWrites(client: pg.Client): Promise<void> {
 
 const Rows = array(object({ entry: instance(Uint8Array) }));
 
-const onSqlite = async (): Promise<Place> => ({
-  ...{ program: "server.ts", settings: {} },
+function change(folder: string, text: string): void {
+  using database = new DatabaseSync(fileIn(folder));
+
+  database.exec(text);
+}
+
+const fileIn = (folder: string): string => join(folder, ".sanguine/canvas.db");
+
+export const onSqlite = async (): Promise<Place> => ({
+  ...{ program: "server.ts", settings: {}, canLandLate: false },
   readLog: async (folder) => {
-    const database = new DatabaseSync(join(folder, ".sanguine/canvas.db"), { readOnly: true });
+    using database = new DatabaseSync(fileIn(folder), { readOnly: true });
+    const rows = database.prepare("SELECT entry FROM entry ORDER BY position").all();
+
+    return parse(Rows, rows).map(({ entry }) => entry);
+  },
+  slowDown: async (folder, position, last = position) => {
+    change(
+      folder,
+      `CREATE TRIGGER slow AFTER INSERT ON entry WHEN NEW.position BETWEEN ${position} AND ${last} BEGIN
+        SELECT count(*) FROM (
+          WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000000000)
+          SELECT i FROM n
+        );
+      END`,
+    );
+  },
+  speedUp: async (folder) => {
+    change(folder, "DROP TRIGGER slow");
+  },
+  isInside: (url) =>
+    fetch(`${url}/sanguine/agents`, { signal: AbortSignal.timeout(1000) }).then(
+      () => false,
+      (error: unknown) => Error.isError(error) && error.name === "TimeoutError",
+    ),
+  rollBack: async () => {},
+  settle: async () => {},
+  remove: async () => {},
+});
+
+/** An empty database on this cluster. */
+export async function onCluster(cluster: Cluster): Promise<Place> {
+  const name = await cluster.newDatabase();
+  const { host, user, database } = cluster.at(name);
+
+  async function ask(text: string) {
+    const client = new pg.Client({ host, user, database });
+
+    await client.connect();
 
     try {
-      const rows = database.prepare("SELECT entry FROM entry ORDER BY position").all();
+      return await client.query(text);
+    } finally {
+      await client.end();
+    }
+  }
+
+  return {
+    ...{ program: "postgres.ts", canLandLate: true },
+    settings: {
+      DATABASE_URL: `postgres://${user}@/${database}?host=${encodeURIComponent(host)}`,
+    },
+    readLog: async () => {
+      const { rows } = await ask("SELECT entry FROM sanguine.entry ORDER BY position");
 
       return parse(Rows, rows).map(({ entry }) => entry);
-    } finally {
-      database.close();
-    }
-  },
-});
+    },
+    slowDown: async (_, position, last = position) => {
+      await ask(`
+        CREATE FUNCTION wait_long() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN PERFORM pg_sleep(1.5); RETURN NEW; END $$;
+        CREATE TRIGGER slow AFTER INSERT ON sanguine.entry FOR EACH ROW
+          WHEN (NEW.position BETWEEN ${position} AND ${last}) EXECUTE FUNCTION wait_long()`);
+    },
+    speedUp: async () => {
+      await ask("DROP FUNCTION wait_long() CASCADE");
+    },
+    isInside: async () => {
+      const { rowCount } = await ask(
+        "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'",
+      );
+
+      return rowCount === 1;
+    },
+    settle: () => waitForLastWrites(ask),
+    remove: () => cluster.drop(name).then(() => {}),
+    rollBack: async () => {
+      await ask(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'",
+      );
+    },
+  };
+}
 
 async function onPostgres(): Promise<Place> {
   const cluster = await startCluster(tools.postgres);
 
   onTestFinished(() => cluster.stop());
 
-  const { host, user, database } = cluster.at(await cluster.newDatabase());
-
-  return {
-    program: "postgres.ts",
-    settings: {
-      DATABASE_URL: `postgres://${user}@/${database}?host=${encodeURIComponent(host)}`,
-    },
-    readLog: async () => {
-      const client = new pg.Client({ host, user, database });
-
-      await client.connect();
-
-      try {
-        await waitForLastWrites(client);
-
-        const { rows } = await client.query("SELECT entry FROM sanguine.entry ORDER BY position");
-
-        return parse(Rows, rows).map(({ entry }) => entry);
-      } finally {
-        await client.end();
-      }
-    },
-  };
+  return onCluster(cluster);
 }
 
 export type Way = {
@@ -109,8 +178,14 @@ export type Way = {
   readonly openPlace: () => Promise<Place>;
 };
 
+export const promiseOnSqlite: Way = {
+  name: "the Promise SDK on SQLite",
+  sdk: promise,
+  openPlace: onSqlite,
+};
+
 export const ways: ReadonlyArray<Way> = [
-  { name: "the Promise SDK on SQLite", sdk: promise, openPlace: onSqlite },
+  promiseOnSqlite,
   { name: "the Promise SDK on Postgres", sdk: promise, openPlace: onPostgres },
   { name: "the Effect SDK on SQLite", sdk: effect, openPlace: onSqlite },
   { name: "the Effect SDK on Postgres", sdk: effect, openPlace: onPostgres },

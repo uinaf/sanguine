@@ -6,6 +6,7 @@ import type {
   EditContent,
   Entry,
   ServerMessage,
+  SnapshotPart,
   WriteRefusal,
 } from "../../../proto/gen/v1.ts";
 
@@ -28,7 +29,7 @@ export const pad = (size: number): Uint8Array => {
 
 const digest = new Uint8Array(32);
 const author = { id: "a" };
-const edit = { clientId: "c", number: 1, digest, changes: [], run: 0, seenIn: "" };
+const edit = { clientId: "c", number: 1, digest, changes: [], run: 0, countsIn: "" };
 
 const noChanges = {
   number: 1,
@@ -37,6 +38,18 @@ const noChanges = {
   removedIds: [],
   more: false,
   writers: [],
+};
+
+const noItems = {
+  format: 1,
+  position: 0,
+  number: 0,
+  more: false,
+  writers: [],
+  objects: [],
+  deletedIds: [],
+  clients: [],
+  runs: [],
 };
 
 const entry = {
@@ -56,7 +69,8 @@ export type RootMessage =
   | Edit
   | EditContent
   | Entry
-  | ServerMessage;
+  | ServerMessage
+  | SnapshotPart;
 
 export interface Limited {
   readonly message: string;
@@ -98,10 +112,11 @@ export const limited: ReadonlyArray<Limited> = [
   alone("EditContent", 1_048_576, (unknown): EditContent => ({
     changes: [],
     run: 0,
-    seenIn: "",
+    countsIn: "",
     unknown,
   })),
   alone("Entry", 4_194_304, (unknown): Entry => ({ ...entry, unknown })),
+  alone("SnapshotPart", 262_144, (unknown): SnapshotPart => ({ ...noItems, unknown })),
   alone("CoreInput", 33_555_456, (unknown): CoreInput => ({
     kind: { case: "unknown" },
     unknown,
@@ -195,6 +210,7 @@ export const limited: ReadonlyArray<Limited> = [
 const emptySizes = new Map([
   ["Edit", 39],
   ["Entry", 52],
+  ["SnapshotPart", 2],
   ["Changes", 2],
   ["ClientMessage", 2],
 ]);
@@ -247,7 +263,30 @@ export const largeItems: ReadonlyArray<LargeItem> = [
     limit: 4_194_304,
     tooLong: "too_long",
     value: (item): CoreOutput => ({
-      kind: { case: "toStore", value: { expectedHead: 0, entries: [item] } },
+      kind: { case: "toStore", value: { expectedHead: 0, entries: [item], decided: [] } },
+    }),
+  },
+  {
+    what: "a part to load",
+    root: "CoreInput",
+    limit: 262_144,
+    tooLong: "too_long",
+    value: (item): CoreInput => ({ kind: { case: "loadPart", value: { part: item } } }),
+  },
+  {
+    what: "a part to compare",
+    root: "CoreInput",
+    limit: 262_144,
+    tooLong: "too_long",
+    value: (item): CoreInput => ({ kind: { case: "comparePart", value: { part: item } } }),
+  },
+  {
+    what: "a part to store",
+    root: "CoreOutput",
+    limit: 262_144,
+    tooLong: "too_long",
+    value: (item): CoreOutput => ({
+      kind: { case: "part", value: { part: item, more: false } },
     }),
   },
   {

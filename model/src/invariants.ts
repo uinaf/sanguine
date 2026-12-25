@@ -1,8 +1,19 @@
-import { encodeInput, quiet, readChanges, readShown, readView, send } from "./core.ts";
+import {
+  askAllParts,
+  comparePart,
+  encodeInput,
+  isRightSnapshot,
+  quiet,
+  readChanges,
+  readShown,
+  readView,
+  send,
+} from "./core.ts";
 import type { Core, CopyView, Entries, OpenCore, Output } from "./core.ts";
 import { failureOf, RuleBroken } from "./failure.ts";
 import type { Failure } from "./failure.ts";
 import {
+  decodeSnapshotPart,
   DropReason,
   Fault,
   lastNumber,
@@ -12,8 +23,8 @@ import {
   usualTime,
 } from "./messages.ts";
 import type { Author, Proposal, SettledNumber } from "./messages.ts";
-import { chunks, entriesOf, loadsFromElsewhere, Run } from "./run.ts";
-import type { Op, Seen, Sent } from "./run.ts";
+import { chunks, entriesOf, needsAnother, Run } from "./run.ts";
+import type { Comparison, Op, Seen, Sent } from "./run.ts";
 import { findDifference, same } from "./values.ts";
 import type { Part } from "./values.ts";
 import { clientsIn, fieldsIn, runRules, SecondReader } from "./second-reader.ts";
@@ -32,11 +43,17 @@ export const invariants = {
   shownResets: "the shown copy is the confirmed one unless a preview is in use",
   lastPreview: "an older preview leaves no trace",
   savedOnce: "an edit is saved at most once",
+  named: "a group names each of its edits in order, with the entry that it made",
   createdOnce: "an object id is created at most once",
   pageOrder: "a page out of turn is refused",
   deletable: "deleting one object is never refused for its size",
   fields: "the entries alone say who wrote what in each field",
   sameRuns: "a new core gives the same answers about every run",
+  lightSnapshot: "reading and comparing a snapshot changes nothing",
+  sameSnapshot: "a replay finds each part of a snapshot equal",
+  sameOpened: "a core from a snapshot has the same canvas as one from the log",
+  wrongSnapshot: "a comparison finds each thing that is wrong",
+  usableSnapshot: "a core opens from each snapshot that a comparison finds right",
   ...runRules,
   lightTime: "a time changes nothing except the time of the entries",
 } as const;
@@ -104,6 +121,7 @@ const play = async (open: OpenCore, ops: ReadonlyArray<Op>): Promise<Played> => 
   const reader = new SecondReader();
   let wrongEntries: Failure | null = null;
   let isDamaged = false;
+  let begunWith = run.log;
 
   for (const [op, wanted] of ops.entries()) {
     if (wanted.tag === "changes") {
@@ -136,7 +154,11 @@ const play = async (open: OpenCore, ops: ReadonlyArray<Op>): Promise<Played> => 
     }
 
     if (wanted.tag === "read") {
-      const { fault, seen } = run.readOutOfTurn(wanted.copy, wanted.turn, wanted.isLong);
+      const { fault, seen } = run.readOutOfTurn(
+        wanted,
+        needsAnother(wanted) ? await open() : undefined,
+      );
+
       const step: Step = { op, sent: null, seen };
 
       if (fault !== Fault.readInterrupted) {
@@ -154,7 +176,40 @@ const play = async (open: OpenCore, ops: ReadonlyArray<Op>): Promise<Played> => 
       continue;
     }
 
-    const work = run.plan(wanted, loadsFromElsewhere(wanted) ? await open() : undefined);
+    if (wanted.tag === "part" || wanted.tag === "check") {
+      const before = lastOf(steps).seen;
+      const isPart = wanted.tag === "part";
+      const taken = isPart ? run.take(wanted.turn) : null;
+      const comparison = isPart ? null : run.comparison(wanted, await open());
+      const seen = taken?.seen ?? (comparison ? run.compare(comparison, await open()) : before);
+      const step: Step = { op, sent: null, seen };
+      const now = { ...seen, output: quiet };
+
+      if (!same({ ...before, output: quiet }, now)) {
+        return {
+          steps,
+          log: run.log,
+          failure: broken(step, invariants.lightSnapshot, before, now),
+        };
+      }
+
+      begunWith = taken?.isNew === true ? run.log : begunWith;
+      const isWhole = taken?.more === false;
+
+      const failure =
+        (isWhole ? await checkSnapshot(open, step, taken.parts, begunWith) : null) ??
+        (comparison
+          ? ((await checkUsable(open, step, comparison)) ?? checkVerdict(step, comparison))
+          : null);
+
+      if (failure) {
+        return { steps, log: run.log, failure };
+      }
+
+      continue;
+    }
+
+    const work = run.plan(wanted, needsAnother(wanted) ? await open() : undefined);
 
     if (work.fresh) {
       steps.push({ op, sent: null, seen: run.restart(await open()) });
@@ -174,6 +229,92 @@ const play = async (open: OpenCore, ops: ReadonlyArray<Op>): Promise<Played> => 
   }
 
   return { steps, log: run.log, failure: null, wrongEntries, core: run.core };
+};
+
+const checkVerdict = (step: Step, { isWrong }: Comparison): Failure | null => {
+  const compared = step.seen.output.compared ?? [];
+
+  if (isWrong !== isRightSnapshot(compared)) {
+    return null;
+  }
+
+  const rule = isWrong ? invariants.wrongSnapshot : invariants.sameSnapshot;
+
+  return broken(step, rule, isWrong ? "a part that is not equal" : "only equal parts", compared);
+};
+
+const checkUsable = async (
+  open: OpenCore,
+  step: Step,
+  comparison: Comparison,
+): Promise<Failure | null> => {
+  const compared = step.seen.output.compared ?? [];
+  const given = comparison.parts.flatMap((part) => (part === "a page" ? [] : [part]));
+
+  const read = given.flatMap((part) => {
+    const decoded = decodeSnapshotPart(part);
+
+    return decoded.ok ? [decoded.value] : [];
+  });
+
+  const parts = given.slice(read.findLastIndex(({ number }) => number === 0));
+
+  if (!isRightSnapshot(compared)) {
+    return null;
+  }
+
+  const core = await open();
+
+  const faults = parts.map(
+    (part) => send(core, encodeInput({ case: "loadPart", value: { part } })).output.fault,
+  );
+
+  return faults.every((fault) => fault === null)
+    ? null
+    : broken(step, invariants.usableSnapshot, "only parts that fit", faults);
+};
+
+const loadedWith = async (open: OpenCore, log: ReadonlyArray<Uint8Array>): Promise<Core> => {
+  const core = await open();
+
+  for (const { bytes } of chunks(log, maxCount.entries)) {
+    send(core, bytes);
+  }
+
+  return core;
+};
+
+const checkSnapshot = async (
+  open: OpenCore,
+  step: Step,
+  parts: ReadonlyArray<Uint8Array>,
+  log: ReadonlyArray<Uint8Array>,
+): Promise<Failure | null> => {
+  const replayed = await loadedWith(open, log);
+  const compared = parts.map((part) => comparePart(replayed, part));
+
+  if (!isRightSnapshot(compared)) {
+    return broken(step, invariants.sameSnapshot, "only equal parts", compared);
+  }
+
+  const opened = await open();
+
+  for (const part of parts) {
+    send(opened, encodeInput({ case: "loadPart", value: { part } }));
+  }
+
+  const expected = readView(replayed, "confirmed");
+  const got = readView(opened, "confirmed");
+
+  if (!same(expected, got)) {
+    return broken(step, invariants.sameOpened, expected, got);
+  }
+
+  const again = askAllParts(opened).map((part) => comparePart(replayed, part));
+
+  return isRightSnapshot(again)
+    ? null
+    : broken(step, invariants.sameOpened, "only equal parts", again);
 };
 
 const checkEntries = (
@@ -257,6 +398,12 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
       return broken(step, invariants.shownResets, expected, seen.shown);
     }
 
+    const unnamed = checkNames(step);
+
+    if (unnamed) {
+      return unnamed;
+    }
+
     const undeletable = checkDelete(decided, step);
 
     if (undeletable) {
@@ -267,6 +414,33 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
   }
 
   return null;
+};
+
+const checkNames = (step: Step): Failure | null => {
+  const { sent, seen } = step;
+  const { toStore } = seen.output;
+
+  if (sent?.kind?.case !== "decide" || !toStore) {
+    return null;
+  }
+
+  const makers = toStore.entries.map(({ kind }) =>
+    kind.case === "unknown" ? "" : JSON.stringify([kind.value.clientId, kind.value.number]),
+  );
+
+  const isNamed = new Set<string>();
+
+  const expected = sent.kind.value.proposals.map(({ edit: { clientId, number } }) => {
+    const key = JSON.stringify([clientId, number]);
+    const at = isNamed.has(key) ? -1 : makers.indexOf(key);
+    isNamed.add(key);
+
+    return { clientId, editNumber: number, position: at === -1 ? 0 : toStore.after + at + 1 };
+  });
+
+  return same(expected, toStore.decided)
+    ? null
+    : broken(step, invariants.named, expected, toStore.decided);
 };
 
 const checkDelete = (before: CopyView | null, { op, sent, seen }: Step): Failure | null => {
@@ -416,7 +590,13 @@ const probesOf = (log: ReadonlyArray<Uint8Array>): ReadonlyArray<Proposal> => {
 const mostProbed = 80;
 
 const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArray<Proposal> => {
-  const edit = { clientId: "~probe", digest: new Uint8Array(32), changes: [], run: 0, seenIn: "" };
+  const edit = {
+    clientId: "~probe",
+    digest: new Uint8Array(32),
+    changes: [],
+    run: 0,
+    countsIn: "",
+  };
 
   const nowhere = {
     kind: { case: "delete", value: { objectId: "~nowhere" } },
@@ -500,11 +680,8 @@ const asItWas: Change = { inputOf: ({ bytes }) => bytes, partOf: (output) => out
 
 const otherTime = (savedAt: number): number => (savedAt === lastNumber ? 1 : lastNumber);
 
-const withoutTimes = (entries: Entries | null): Entries | null =>
-  entries && {
-    ...entries,
-    entries: entries.entries.map((entry) => ({ ...entry, savedAt: usualTime })),
-  };
+const withoutTimes = ({ entries }: Entries): Entries["entries"] =>
+  entries.map((entry) => ({ ...entry, savedAt: usualTime }));
 
 const atAnotherTime: Change = {
   inputOf: ({ kind, bytes }) =>
@@ -516,8 +693,8 @@ const atAnotherTime: Change = {
       : bytes,
   partOf: (output) => ({
     ...output,
-    toStore: withoutTimes(output.toStore),
-    toSend: withoutTimes(output.toSend),
+    toStore: output.toStore && { ...output.toStore, entries: withoutTimes(output.toStore) },
+    toSend: output.toSend && { ...output.toSend, entries: withoutTimes(output.toSend) },
   }),
 };
 

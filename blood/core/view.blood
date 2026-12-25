@@ -27,7 +27,7 @@ pub struct Reading {
 
 /// The first ids behind the last one, and no more than fit. It walks over the rest without a copy,
 /// because Blood refuses a closure that ends the walk.
-priv fn ids_behind(ids: std.BTreeSet<str>, last: Option<str>, most: u64) -> Vec<str> {
+pub fn ids_behind(ids: std.BTreeSet<str>, last: Option<str>, most: u64) -> Vec<str> {
     let found: Vec<str> = []
     let from: std.Bound<str> = match last {
         .Some(id) => .Excluded { value: id.clone() }

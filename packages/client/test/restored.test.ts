@@ -1,8 +1,9 @@
-import type { Edit, Entry } from "@sanguine.build/proto/v1";
+import { type Edit, type Entry, RunEnd } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, ended, entryOf, started } from "../../core/test/words.ts";
+import { bytesOf, ended, entryOf, started, set } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
+import type { Kept } from "../src/client.ts";
 import { openOn, startRun } from "../src/inside.ts";
 import {
   closedTabsOf,
@@ -41,7 +42,8 @@ const startOf = ({ digest }: Edit): Entry =>
 
 async function working({ hasClosedTabs = false } = {}) {
   const store: Store = { records: new Map(), locks: new Set() };
-  const { tab, line, lines, clock } = newWires(newDevice(undefined, store));
+  const device = newDevice(undefined, store);
+  const { tab, line, lines, clock } = newWires(device);
   const closedTabs = hasClosedTabs ? { closedTabs: closedTabsOf(store) } : {};
   const canvas = await openOn(Plan, "plan-1", { ...tab, ...closedTabs });
   const server = await line(0);
@@ -58,7 +60,7 @@ async function working({ hasClosedTabs = false } = {}) {
   const run = await begun;
 
   return {
-    ...{ canvas, run, server },
+    ...{ canvas, run, server, device },
     restore: async (atOnce?: () => void) => {
       server.cut();
       clock.pass(patience.longestPauseMs);
@@ -167,4 +169,201 @@ test("the end of a run that nobody answered before a restore says that the run i
 
   await ending;
   expect(editsIn(again)).toEqual([]);
+});
+
+async function comesBack(unseen: Kept["unseen"] = []) {
+  const kept: Kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 9 },
+    ...{ edits: [], unseen },
+  };
+
+  const device = newDevice(kept);
+  const { tab, line } = newWires(device);
+  const canvas = await openOn(Plan, "plan-1", tab);
+  const server = await line(0);
+
+  return { canvas, server, device };
+}
+
+test("a run that starts as a restore arrives belongs to the new history", async () => {
+  const { canvas, server } = await comesBack();
+
+  server.tell(greeting("B", "restored"));
+  server.tell(entries(0, stored(task("one"))));
+
+  const begun = startRun(canvas, { name: "Tidy up" });
+
+  await sees(() => editsIn(server).length, 1);
+
+  const [start] = editsIn(server);
+  const made = start && startOf(start);
+
+  if (made?.kind.case !== "runStarted") {
+    throw new Error("the page sent no start");
+  }
+
+  const { number } = start ?? { number: 0 };
+
+  server.tell(
+    entries(
+      1,
+      bytesOf({
+        ...made,
+        kind: { ...made.kind, value: { ...made.kind.value, clientId: "B", number } },
+      }),
+    ),
+  );
+
+  const { canvas: agent } = await begun;
+
+  void agent.edit(Task.create({ title: "new" }));
+  await sees(
+    () => editsIn(server).map(({ run, countsIn }) => [run, countsIn]),
+    [
+      [0, ""],
+      [2, "restored"],
+    ],
+  );
+});
+
+test("work in a run that names no history does not get one when it is sent again", async () => {
+  const changes = [set("one", "week", 5)];
+
+  const edit = {
+    ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes, run: 2, countsIn: "" },
+  };
+
+  const { canvas, server, device } = await comesBack([
+    { edit, how: { state: "left" }, historyId: "restored" },
+  ]);
+
+  server.tell(greeting("B", "restored"));
+  server.tell(entries(0, stored(task("one"))));
+  await sees(() => canvas.saveState().why, null);
+
+  device.isFull = true;
+  expect(await canvas.sendAgain("Z/1"), "on a full device").toMatchObject({ status: "refused" });
+  device.isFull = false;
+  void canvas.sendAgain("Z/1");
+  await sees(() => editsIn(server).map(({ run, countsIn }) => [run, countsIn]), [[2, ""]]);
+});
+
+test("a change by hand is sent again after a restore, also when it names run 0 and a history", async () => {
+  const changes = [set("one", "week", 5)];
+
+  const edit = {
+    ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes, run: 0, countsIn: "old" },
+  };
+
+  const { canvas, server } = await comesBack([
+    { edit, how: { state: "left" }, historyId: "restored" },
+  ]);
+
+  server.tell(greeting("B", "restored"));
+  server.tell(entries(0, stored(task("one"))));
+  await sees(() => canvas.saveState().why, null);
+  void canvas.sendAgain("Z/1");
+  await sees(() => editsIn(server).map(({ run }) => run), [0]);
+});
+
+const byHand = {
+  stop: { kind: { case: "endRun", value: { run: 2, reason: RunEnd.stopped } } },
+  undo: { kind: { case: "undoRun", value: { run: 2 } } },
+} as const;
+
+function shows(server: Line, clientId: string, historyId: string): void {
+  const { case: kind, value } = greeting(clientId, historyId);
+
+  server.tell({ case: kind, value: { ...value, you: { id: "ann" }, position: 2 } });
+  server.tell(
+    entries(0, stored(task("one")), bytesOf(started(`${clientId}1/s`, "bot 2/ann", "A run"))),
+  );
+}
+
+async function comesBackWith(what: keyof typeof byHand, keptIn: string) {
+  const edit: Edit = {
+    ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes: [] },
+    ...{ run: 0, countsIn: "", request: byHand[what] },
+  };
+
+  const { tab, line, lines, clock } = newWires(
+    newDevice({
+      ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 9 },
+      ...{ edits: [], unseen: [{ edit, how: { state: "left" }, historyId: keptIn }] },
+    }),
+  );
+
+  const canvas = await openOn(Plan, "plan-1", tab);
+
+  const server = await line(0);
+
+  shows(server, "A", "history");
+  await sees(() => canvas.runs().length, 1);
+
+  return {
+    ...{ canvas, server },
+    restore: async () => {
+      server.cut();
+      clock.pass(patience.longestPauseMs);
+
+      const again = await line(lines.length);
+
+      shows(again, "B", "restored");
+      await sees(() => canvas.saveState().why, null);
+
+      return again;
+    },
+  };
+}
+
+test.each([
+  ["stop", "history"],
+  ["undo", "history"],
+  ["stop", ""],
+  ["undo", ""],
+] as const)(
+  "a %s kept in the history '%s' is not sent again after a restore, when another run has its number",
+  async (what, keptIn) => {
+    const { canvas, restore } = await comesBackWith(what, keptIn);
+    const again = await restore();
+
+    let next: string | undefined;
+
+    void canvas.sendAgain("Z/1").then((answer) => {
+      next = answer.status === "undecided" ? answer.next : answer.status;
+    });
+    await sees(
+      () => [editsIn(again).length, next],
+      [0, "The canvas was restored since then. Look at the runs that it has now."],
+    );
+  },
+);
+
+test.each(["stop", "undo"] as const)(
+  "a %s that names no history does not get one when it is sent again",
+  async (what) => {
+    const { canvas, server } = await comesBackWith(what, "history");
+
+    void canvas.sendAgain("Z/1");
+    await sees(() => editsIn(server).map(({ countsIn }) => countsIn), [""]);
+  },
+);
+
+test("an agent's edit gets an answer when the device is full, and goes out again in its run", async () => {
+  const { canvas, run, server, device } = await working();
+
+  device.isFull = true;
+
+  const answer = await run.canvas.edit(Task.create({ title: "late" }));
+
+  expect(answer).toMatchObject({ status: "refused" });
+  device.isFull = false;
+  void canvas.sendAgain(answer.status === "refused" ? (answer.id ?? "") : "");
+  await sees(
+    () => editsIn(server).map((edit) => [edit.run, edit.countsIn]),
+    [
+      [0, ""],
+      [2, "history"],
+    ],
+  );
 });

@@ -75,8 +75,13 @@ pub enum Fault {
     WrongHead
     /// The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry.
     Unreadable
-    /// The page does not follow the last one. See Read and ReadChanges.
+    /// The page or part does not follow the last one. See Read, ReadChanges, ReadSnapshot and ComparePart.
     ReadInterrupted
+    /// A part that cannot be read, has another format or something unknown, or does not fit the parts
+    /// before it.
+    BadPart
+    /// The core has got a part of a snapshot, and not yet all of them.
+    Opening
     /// A number that a newer peer sent.
     Other(u32)
 }
@@ -91,6 +96,8 @@ pub fn Fault.to_number(value: Fault) -> u32 {
         .WrongHead => 5,
         .Unreadable => 6,
         .ReadInterrupted => 7,
+        .BadPart => 8,
+        .Opening => 9,
         .Other(number) => number,
     }
 }
@@ -105,6 +112,8 @@ pub fn Fault.from_number(number: u32) -> Fault {
         5 => .WrongHead,
         6 => .Unreadable,
         7 => .ReadInterrupted,
+        8 => .BadPart,
+        9 => .Opening,
         other => .Other(other),
     }
 }
@@ -186,6 +195,41 @@ pub struct ReadChanges {
     pub unknown: Vec<u8> = []
 }
 
+/// Asks for one part of a snapshot. Part 0 begins one of the confirmed copy as it is now. Then the host
+/// asks for the next number while a part says more. Other inputs can come in between, and the snapshot
+/// does not change. Any other number is the fault READ_INTERRUPTED and ends the snapshot.
+@derive(Eq, Show)
+pub struct ReadSnapshot {
+    pub part: u32
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// The host needs no more parts. The core lets go of what it kept for them.
+@derive(Eq, Show)
+pub struct StopSnapshot {
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// Opens a new core from a snapshot, part by part. Until the last part fits, every other input is the
+/// fault OPENING.
+@derive(Eq, Show)
+pub struct LoadPart {
+    pub part: Vec<u8>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// Compares one part of a snapshot with the confirmed copy. It shares one reading with Read and
+/// ReadChanges.
+@derive(Eq, Show)
+pub struct ComparePart {
+    pub part: Vec<u8>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
 @derive(Eq, Show)
 pub enum CoreInputKind {
     Load(Entries)
@@ -195,11 +239,15 @@ pub enum CoreInputKind {
     Preview(ShowOpenEdits)
     Read(Read)
     Changes(ReadChanges)
+    Snapshot(ReadSnapshot)
+    StopSnapshot(StopSnapshot)
+    LoadPart(LoadPart)
+    ComparePart(ComparePart)
     Unknown
 }
 
 /// The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
-/// is refused alone, and the encoded entries.
+/// is refused alone, and the encoded entries and parts.
 /// 
 /// Its items are the proposals and everything that counts for the edits in them, or the entries to
 /// load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
@@ -224,12 +272,26 @@ pub struct Done {
     pub unknown: Vec<u8> = []
 }
 
+/// Whether an edit of the group has a new entry. This is no answer: the answers wait for Stored.
+@derive(Eq, Show)
+pub struct Decided {
+    pub client_id: str
+    pub edit_number: u64
+    /// The position of its new entry. 0 when it has none: it was refused, forgotten, undone or saved before.
+    pub position: u64
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
 /// Entries to store in one commit. The answers wait for Stored.
 @derive(Eq, Show)
 pub struct Batch {
     pub expected_head: u64
     /// Each item is an encoded Entry.
     pub entries: Vec<Vec<u8>>
+    /// One for each proposal of the Decide, in its order, so that the host sees a missing edit before it
+    /// stores anything.
+    pub decided: Vec<Decided>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -329,6 +391,26 @@ pub struct Changes {
 }
 
 @derive(Eq, Show)
+pub struct Part {
+    pub part: Vec<u8>
+    /// The same as in the part, so that the host never has to read it.
+    pub more: bool
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Compared {
+    /// False when anything in this part is different, or missing before it.
+    pub equal: bool
+    /// The same as in the part, also when it is not equal. Without it, a host cannot see that the last
+    /// parts are missing, because all parts before them are equal.
+    pub more: bool
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
 pub enum CoreOutputKind {
     Done(Done)
     ToStore(Batch)
@@ -338,6 +420,8 @@ pub enum CoreOutputKind {
     Fault(Fault)
     Known(Known)
     Changes(Changes)
+    Part(Part)
+    Compared(Compared)
     Unknown
 }
 
@@ -626,6 +710,110 @@ priv fn write_read_changes(m: ReadChanges, mut w: schema.wire.Writer) fails { sc
     }
 }
 
+priv fn read_read_snapshot(data: [u8], mut r: schema.wire.Reader, end: u64) -> ReadSnapshot fails { schema.wire.ReadRefused } {
+    let part_: u32 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 0, 4294967295)?.to_u32()
+                part_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    ReadSnapshot { part: move part_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_read_snapshot(m: ReadSnapshot, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "ReadSnapshot.unknown")?
+    if m.part != 0 {
+        w.unsigned(8, m.part.to_u64(), 0, 4294967295, "ReadSnapshot.part")?
+    }
+}
+
+priv fn read_stop_snapshot(data: [u8], mut r: schema.wire.Reader, end: u64) -> StopSnapshot fails { schema.wire.ReadRefused } {
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            _ => {
+                newer = newer + r.skip(data, key, 0, start, end)?
+            }
+        }
+    }
+    StopSnapshot { unknown: r.unknown(data, from, end, 0, newer) }
+}
+
+priv fn write_stop_snapshot(m: StopSnapshot, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 0, "StopSnapshot.unknown")?
+}
+
+priv fn read_load_part(data: [u8], mut r: schema.wire.Reader, end: u64) -> LoadPart fails { schema.wire.ReadRefused } {
+    let part_: Vec<u8> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.bytes(data, end, 1, 262144)?
+                part_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    LoadPart { part: move part_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_load_part(m: LoadPart, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "LoadPart.unknown")?
+    w.bytes(10, m.part, 1, 262144, "LoadPart.part")?
+}
+
+priv fn read_compare_part(data: [u8], mut r: schema.wire.Reader, end: u64) -> ComparePart fails { schema.wire.ReadRefused } {
+    let part_: Vec<u8> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.bytes(data, end, 1, 262144)?
+                part_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    ComparePart { part: move part_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_compare_part(m: ComparePart, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "ComparePart.unknown")?
+    w.bytes(10, m.part, 1, 262144, "ComparePart.part")?
+}
+
 priv fn read_core_input(data: [u8], mut r: schema.wire.Reader, end: u64) -> CoreInput fails { schema.wire.ReadRefused } {
     let kept = r.hold(100000)
     let kind_: CoreInputKind = .Unknown
@@ -637,59 +825,83 @@ priv fn read_core_input(data: [u8], mut r: schema.wire.Reader, end: u64) -> Core
         let key = r.key(data, end)?
         match key {
             10 => {
-                seen = schema.wire.once(seen, 254, 2, start)?
+                seen = schema.wire.once(seen, 4094, 2, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_entries(data, mut r, stop)?
                 kind_ = .Load(move value)
             }
             18 => {
-                seen = schema.wire.once(seen, 254, 4, start)?
+                seen = schema.wire.once(seen, 4094, 4, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_decide(data, mut r, stop)?
                 kind_ = .Decide(move value)
             }
             26 => {
-                seen = schema.wire.once(seen, 254, 8, start)?
+                seen = schema.wire.once(seen, 4094, 8, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_stored(data, mut r, stop)?
                 kind_ = .Stored(move value)
             }
             34 => {
-                seen = schema.wire.once(seen, 254, 16, start)?
+                seen = schema.wire.once(seen, 4094, 16, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_dropped(data, mut r, stop)?
                 kind_ = .Dropped(move value)
             }
             42 => {
-                seen = schema.wire.once(seen, 254, 32, start)?
+                seen = schema.wire.once(seen, 4094, 32, start)?
                 let stop = r.message(data, end, 33554432)?
                 let value = read_show_open_edits(data, mut r, stop)?
                 kind_ = .Preview(move value)
             }
             50 => {
-                seen = schema.wire.once(seen, 254, 64, start)?
+                seen = schema.wire.once(seen, 4094, 64, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_read(data, mut r, stop)?
                 kind_ = .Read(move value)
             }
             58 => {
-                seen = schema.wire.once(seen, 254, 128, start)?
+                seen = schema.wire.once(seen, 4094, 128, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_read_changes(data, mut r, stop)?
                 kind_ = .Changes(move value)
             }
+            66 => {
+                seen = schema.wire.once(seen, 4094, 256, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_read_snapshot(data, mut r, stop)?
+                kind_ = .Snapshot(move value)
+            }
+            74 => {
+                seen = schema.wire.once(seen, 4094, 512, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_stop_snapshot(data, mut r, stop)?
+                kind_ = .StopSnapshot(move value)
+            }
+            82 => {
+                seen = schema.wire.once(seen, 4094, 1024, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_load_part(data, mut r, stop)?
+                kind_ = .LoadPart(move value)
+            }
+            90 => {
+                seen = schema.wire.once(seen, 4094, 2048, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_compare_part(data, mut r, stop)?
+                kind_ = .ComparePart(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 254, start, end)?
+                newer = newer + r.skip(data, key, 4094, start, end)?
             }
         }
     }
     r.release(kept)
-    CoreInput { kind: move kind_, unknown: r.unknown(data, from, end, 254, newer) }
+    CoreInput { kind: move kind_, unknown: r.unknown(data, from, end, 4094, newer) }
 }
 
 priv fn write_core_input(m: CoreInput, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     let kept = w.hold(100000, "CoreInput")
-    w.unknown(m.unknown, 254, "CoreInput.unknown")?
+    w.unknown(m.unknown, 4094, "CoreInput.unknown")?
     match m.kind {
         .Load(value) => {
             let before = w.used()
@@ -728,6 +940,26 @@ priv fn write_core_input(m: CoreInput, mut w: schema.wire.Writer) fails { schema
             write_read_changes(value, mut w)?
             w.message(58, before)?
         }
+        .Snapshot(value) => {
+            let before = w.used()
+            write_read_snapshot(value, mut w)?
+            w.message(66, before)?
+        }
+        .StopSnapshot(value) => {
+            let before = w.used()
+            write_stop_snapshot(value, mut w)?
+            w.message(74, before)?
+        }
+        .LoadPart(value) => {
+            let before = w.used()
+            write_load_part(value, mut w)?
+            w.message(82, before)?
+        }
+        .ComparePart(value) => {
+            let before = w.used()
+            write_compare_part(value, mut w)?
+            w.message(90, before)?
+        }
         .Unknown => ()
     }
     w.release(move kept)
@@ -752,9 +984,54 @@ priv fn write_done(m: Done, mut w: schema.wire.Writer) fails { schema.wire.Write
     w.unknown(m.unknown, 0, "Done.unknown")?
 }
 
+priv fn read_decided(data: [u8], mut r: schema.wire.Reader, end: u64) -> Decided fails { schema.wire.ReadRefused } {
+    let client_id_: str = ""
+    let edit_number_: u64 = 0
+    let position_: u64 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                client_id_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                edit_number_ = move value
+            }
+            24 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let value = r.unsigned(data, end, 0, 9007199254740991)?
+                position_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 14, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    Decided { client_id: move client_id_, edit_number: move edit_number_, position: move position_, unknown: r.unknown(data, from, end, 14, newer) }
+}
+
+priv fn write_decided(m: Decided, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 14, "Decided.unknown")?
+    if m.position != 0 {
+        w.unsigned(24, m.position, 0, 9007199254740991, "Decided.position")?
+    }
+    w.unsigned(16, m.edit_number, 1, 9007199254740991, "Decided.edit_number")?
+    w.text(10, m.client_id, 1, 64, "Decided.client_id")?
+}
+
 priv fn read_batch(data: [u8], mut r: schema.wire.Reader, end: u64) -> Batch fails { schema.wire.ReadRefused } {
     let expected_head_: u64 = 0
     let entries_: Vec<Vec<u8>> = []
+    let decided_: Vec<Decided> = []
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -772,18 +1049,31 @@ priv fn read_batch(data: [u8], mut r: schema.wire.Reader, end: u64) -> Batch fai
                 let value = r.bytes(data, end, 1, 4194304)?
                 entries_.push(move value)
             }
+            26 => {
+                r.room(decided_.len(), 256, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_decided(data, mut r, stop)?
+                decided_.push(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 6, start, end)?
+                newer = newer + r.skip(data, key, 14, start, end)?
             }
         }
     }
     schema.wire.counted(expected_head_, entries_.len(), end)?
-    Batch { expected_head: move expected_head_, entries: move entries_, unknown: r.unknown(data, from, end, 6, newer) }
+    Batch { expected_head: move expected_head_, entries: move entries_, decided: move decided_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
 priv fn write_batch(m: Batch, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     schema.wire.followed(m.expected_head, m.entries.len(), "Batch.entries")?
-    w.unknown(m.unknown, 6, "Batch.unknown")?
+    w.unknown(m.unknown, 14, "Batch.unknown")?
+    let count_decided = m.decided.len()
+    w.count(count_decided, 256, "Batch.decided")?
+    for index in 0..count_decided {
+        let before = w.used()
+        write_decided(m.decided[count_decided - 1 - index], mut w)?
+        w.message(26, before)?
+    }
     let count_entries = m.entries.len()
     w.count(count_entries, 256, "Batch.entries")?
     for index in 0..count_entries {
@@ -1227,6 +1517,81 @@ priv fn write_changes(m: Changes, mut w: schema.wire.Writer) fails { schema.wire
     w.unsigned(8, m.number, 1, 9007199254740991, "Changes.number")?
 }
 
+priv fn read_part(data: [u8], mut r: schema.wire.Reader, end: u64) -> Part fails { schema.wire.ReadRefused } {
+    let part_: Vec<u8> = []
+    let more_: bool = false
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.bytes(data, end, 1, 262144)?
+                part_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 0, 1)? == 1
+                more_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Part { part: move part_, more: move more_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_part(m: Part, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "Part.unknown")?
+    if m.more {
+        w.flag(16, m.more)?
+    }
+    w.bytes(10, m.part, 1, 262144, "Part.part")?
+}
+
+priv fn read_compared(data: [u8], mut r: schema.wire.Reader, end: u64) -> Compared fails { schema.wire.ReadRefused } {
+    let equal_: bool = false
+    let more_: bool = false
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 0, 1)? == 1
+                equal_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 0, 1)? == 1
+                more_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    Compared { equal: move equal_, more: move more_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_compared(m: Compared, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "Compared.unknown")?
+    if m.more {
+        w.flag(16, m.more)?
+    }
+    if m.equal {
+        w.flag(8, m.equal)?
+    }
+}
+
 priv fn read_core_output(data: [u8], mut r: schema.wire.Reader, end: u64) -> CoreOutput fails { schema.wire.ReadRefused } {
     let kind_: CoreOutputKind = .Unknown
     let seen: u32 = 0
@@ -1237,63 +1602,75 @@ priv fn read_core_output(data: [u8], mut r: schema.wire.Reader, end: u64) -> Cor
         let key = r.key(data, end)?
         match key {
             10 => {
-                seen = schema.wire.once(seen, 510, 2, start)?
+                seen = schema.wire.once(seen, 2046, 2, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_done(data, mut r, stop)?
                 kind_ = .Done(move value)
             }
             18 => {
-                seen = schema.wire.once(seen, 510, 4, start)?
+                seen = schema.wire.once(seen, 2046, 4, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_batch(data, mut r, stop)?
                 kind_ = .ToStore(move value)
             }
             26 => {
-                seen = schema.wire.once(seen, 510, 8, start)?
+                seen = schema.wire.once(seen, 2046, 8, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_released(data, mut r, stop)?
                 kind_ = .Released(move value)
             }
             34 => {
-                seen = schema.wire.once(seen, 510, 16, start)?
+                seen = schema.wire.once(seen, 2046, 16, start)?
                 let stop = r.message(data, end, 4194304)?
                 let value = read_view(data, mut r, stop)?
                 kind_ = .View(move value)
             }
             42 => {
-                seen = schema.wire.once(seen, 510, 32, start)?
+                seen = schema.wire.once(seen, 2046, 32, start)?
                 let stop = r.message(data, end, 4194304)?
                 let value = read_shown(data, mut r, stop)?
                 kind_ = .Shown(move value)
             }
             48 => {
-                seen = schema.wire.once(seen, 510, 64, start)?
+                seen = schema.wire.once(seen, 2046, 64, start)?
                 let number = r.unsigned(data, end, 1, 2147483647)?.to_u32()
                 let value = Fault.from_number(number)
                 kind_ = .Fault(move value)
             }
             58 => {
-                seen = schema.wire.once(seen, 510, 128, start)?
+                seen = schema.wire.once(seen, 2046, 128, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_known(data, mut r, stop)?
                 kind_ = .Known(move value)
             }
             66 => {
-                seen = schema.wire.once(seen, 510, 256, start)?
+                seen = schema.wire.once(seen, 2046, 256, start)?
                 let stop = r.message(data, end, 4194304)?
                 let value = read_changes(data, mut r, stop)?
                 kind_ = .Changes(move value)
             }
+            74 => {
+                seen = schema.wire.once(seen, 2046, 512, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_part(data, mut r, stop)?
+                kind_ = .Part(move value)
+            }
+            82 => {
+                seen = schema.wire.once(seen, 2046, 1024, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_compared(data, mut r, stop)?
+                kind_ = .Compared(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 510, start, end)?
+                newer = newer + r.skip(data, key, 2046, start, end)?
             }
         }
     }
-    CoreOutput { kind: move kind_, unknown: r.unknown(data, from, end, 510, newer) }
+    CoreOutput { kind: move kind_, unknown: r.unknown(data, from, end, 2046, newer) }
 }
 
 priv fn write_core_output(m: CoreOutput, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 510, "CoreOutput.unknown")?
+    w.unknown(m.unknown, 2046, "CoreOutput.unknown")?
     match m.kind {
         .Done(value) => {
             let before = w.used()
@@ -1339,6 +1716,16 @@ priv fn write_core_output(m: CoreOutput, mut w: schema.wire.Writer) fails { sche
             write_changes(value, mut w)?
             w.widen(move outer)
             w.message(66, before)?
+        }
+        .Part(value) => {
+            let before = w.used()
+            write_part(value, mut w)?
+            w.message(74, before)?
+        }
+        .Compared(value) => {
+            let before = w.used()
+            write_compared(value, mut w)?
+            w.message(82, before)?
         }
         .Unknown => ()
     }
@@ -1411,6 +1798,30 @@ pub fn ReadChanges.has_unknown(m: ReadChanges) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn ReadSnapshot.has_unknown(m: ReadSnapshot) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn StopSnapshot.has_unknown(m: StopSnapshot) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn LoadPart.has_unknown(m: LoadPart) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn ComparePart.has_unknown(m: ComparePart) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 /// It does not look into Edit.
 pub fn CoreInput.has_unknown(m: CoreInput) -> bool {
     if m.unknown.len() > 0 { return true }
@@ -1422,6 +1833,10 @@ pub fn CoreInput.has_unknown(m: CoreInput) -> bool {
         .Preview(value) => value.has_unknown(),
         .Read(value) => value.has_unknown(),
         .Changes(value) => value.has_unknown(),
+        .Snapshot(value) => value.has_unknown(),
+        .StopSnapshot(value) => value.has_unknown(),
+        .LoadPart(value) => value.has_unknown(),
+        .ComparePart(value) => value.has_unknown(),
         .Unknown => true,
     }
     if in_kind { return true }
@@ -1439,6 +1854,10 @@ pub fn CoreInput.has_unknown_kind(m: CoreInput) -> bool {
         .Preview(_) => false,
         .Read(value) => value.has_unknown_kind(),
         .Changes(_) => false,
+        .Snapshot(_) => false,
+        .StopSnapshot(_) => false,
+        .LoadPart(_) => false,
+        .ComparePart(_) => false,
         .Unknown => true,
     }
     if in_kind { return true }
@@ -1452,8 +1871,17 @@ pub fn Done.has_unknown(m: Done) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Decided.has_unknown(m: Decided) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn Batch.has_unknown(m: Batch) -> bool {
     if m.unknown.len() > 0 { return true }
+    for item in m.decided {
+        if item.has_unknown() { return true }
+    }
     false
 }
 
@@ -1603,6 +2031,18 @@ pub fn Changes.has_unknown_kind(m: Changes) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Part.has_unknown(m: Part) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Compared.has_unknown(m: Compared) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn CoreOutput.has_unknown(m: CoreOutput) -> bool {
     if m.unknown.len() > 0 { return true }
     let in_kind = match m.kind {
@@ -1614,6 +2054,8 @@ pub fn CoreOutput.has_unknown(m: CoreOutput) -> bool {
         .Fault(value) => value is .Other(_),
         .Known(value) => value.has_unknown(),
         .Changes(value) => value.has_unknown(),
+        .Part(value) => value.has_unknown(),
+        .Compared(value) => value.has_unknown(),
         .Unknown => true,
     }
     if in_kind { return true }
@@ -1631,6 +2073,8 @@ pub fn CoreOutput.has_unknown_kind(m: CoreOutput) -> bool {
         .Fault(value) => value is .Other(_),
         .Known(value) => value.has_unknown_kind(),
         .Changes(value) => value.has_unknown_kind(),
+        .Part(_) => false,
+        .Compared(_) => false,
         .Unknown => true,
     }
     if in_kind { return true }

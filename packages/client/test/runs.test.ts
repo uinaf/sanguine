@@ -104,7 +104,14 @@ const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
 });
 
 const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), changes: [], run: 0, seenIn: "" },
+  ...{
+    clientId,
+    number,
+    digest: new Uint8Array(32).fill(number),
+    changes: [],
+    run: 0,
+    countsIn: "",
+  },
   request: {
     kind:
       work === "undo"
@@ -114,7 +121,7 @@ const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edi
 });
 
 const moveOf = (clientId: string, number: number): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, seenIn: "" },
+  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, countsIn: "" },
   changes: [set("one", "x", number)],
 });
 
@@ -600,8 +607,47 @@ test("an undo that was not kept is done when somebody else's undo is stored", as
   await expect(tab.client.add(undo)).rejects.toThrow("did not keep");
   device.isFull = false;
   expect(tab.client.picture().list).toMatchObject([{ state: "refused", reason: "not kept" }]);
+
+  const { asked } = device;
+  const { promise, resolve } = Promise.withResolvers<void>();
+
+  device.slow = promise;
   tab.server.tell(entries(log.length, bytesOf(bens)));
-  await sees(() => tab.client.picture().list.map(({ state }) => state), ["saved"]);
+  await sees(() => device.asked, asked + 1);
+  expect(tab.client.picture().list.map(({ state }) => state)).toEqual(["saved"]);
+  resolve();
+  await sees(() => stateOf(tab), "undone");
+  expect(tab.client.picture().list.map(({ state }) => state)).toEqual(["saved"]);
+});
+
+test("an undo that was clicked again and not kept is done only once", async () => {
+  const device = newDevice();
+  const tab = await liveWithRun(device);
+  const key = await tab.client.add(undo);
+
+  tab.server.tell(refused(1, "fieldsOnly"));
+  await sees(() => tab.client.picture().list.map(({ state }) => state), ["refused"]);
+  device.isFull = true;
+  await expect(tab.client.add(undo, key)).rejects.toThrow("did not keep");
+  device.isFull = false;
+  tab.server.tell(entries(log.length, bytesOf(bens)));
+  await sees(() => stateOf(tab), "undone");
+  expect(tab.client.picture().list).toEqual([{ key, work: undo, state: "saved", position: 5 }]);
+});
+
+test("an undo that nobody asked for here writes nothing while the page catches up", async () => {
+  const device = newDevice();
+  const tab = await newTab(device);
+  const server = await tab.line(0);
+
+  server.tell(welcome(log.length + 2, "A", "history"));
+  await settle();
+
+  const { asked } = device;
+
+  server.tell(entries(0, ...log.map(bytesOf), bytesOf(bens)));
+  await settle();
+  expect(device.asked).toBe(asked);
 });
 
 test("the list has each run with who made it, how much it changed and how it ended", async () => {

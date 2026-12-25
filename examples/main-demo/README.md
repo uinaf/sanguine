@@ -13,7 +13,7 @@ pnpm demo
 The first start takes longer, because it installs and builds everything. It uses only the public packages, on SQLite.
 
 1. Open <http://localhost:4000> in two tabs, and press **Add 40 cards**.
-2. Press **Move every task one week later**. While the agent works, choose another week for a few cards in the second tab.
+2. Press **Move every task one week later**. While the agent works, choose another week for a few cards in the second tab. The agent leaves out a card that somebody changes at the same moment, and names it in the terminal when it ends.
 3. Press **Undo** beside the work of the agent. Its changes go back, and your weeks stay.
 4. Ask the agent again, and stop the server with Ctrl+C while it works. Start it with `pnpm demo`: every saved card is there, and the agent does not go on by itself.
 
@@ -34,4 +34,4 @@ With Effect, the canvas, the agent and the server are in [`effect/`](effect), an
 
 ## What proves it
 
-[`test/steps.ts`](test/steps.ts) plays all nine steps in two real tabs, and [`test/kill.test.ts`](test/kill.test.ts) kills the server in the middle of the agent's work.
+[`test/steps.ts`](test/steps.ts) plays all nine steps in two real tabs, and [`test/kill.test.ts`](test/kill.test.ts) kills the server in the middle of the agent's work. [`test/commits.test.ts`](test/commits.test.ts) kills it before, during and after every single commit, without a browser. Each day, [`test/seeds.ts`](test/seeds.ts) does that in 200 random stories, with both SDKs, on SQLite and on Postgres.

@@ -1,0 +1,167 @@
+/// How a core opens from a snapshot: `load_part` in section 8a of the specification.
+namespace core.opening
+
+/// What the parts have given so far. `last` is the last id of its kind.
+pub struct Opening {
+    priv state: core.state.State
+    pub next: u32
+    priv last: Option<str>
+    priv kind: u32
+    /// The last object of the last run, and its last field.
+    priv earlier: Option<(str, str)>
+}
+
+@derive(Copy)
+pub struct BadPart {}
+
+const DELETED: u32 = 1
+const CLIENTS: u32 = 2
+const RUNS: u32 = 3
+
+pub fn Opening.new(position: u64) -> Opening {
+    Opening { state: core.state.State.new(position), next: 0, last: .None, kind: 0, earlier: .None }
+}
+
+pub fn Opening.finish(move o: Opening) -> core.state.State {
+    let Opening { state, .. } = move o
+    state
+}
+
+priv fn fits(is_right: bool) fails { BadPart } { if !is_right { fail BadPart {} } }
+
+/// Goes on to a kind of things. The kinds have an order.
+priv fn Opening.enter(mut o: Opening, kind: u32) fails { BadPart } {
+    fits(o.kind <= kind)?
+    if o.kind < kind {
+        o.kind = kind
+        o.last = .None
+    }
+}
+
+priv fn Opening.follow(mut o: Opening, id: str) fails { BadPart } {
+    if o.last is .Some(last) { fits(last.cmp(id) == .Less)? }
+    o.last = .Some(id.clone())
+}
+
+priv fn Opening.is_place(o: Opening, position: u64) -> bool { position >= 1 && position <= o.state.head }
+
+priv fn Opening.object(mut o: Opening, stored: schema.v1.SnapshotObject, authors: Vec<core.writers.Writer>) fails { BadPart } {
+    o.enter(0)?
+    o.follow(stored.id)?
+    fits(stored.gone_position <= o.state.head)?
+    let object = core.document.Object.new(stored.id, stored.type, stored.gone_position)
+    for index in 0..stored.fields.len() {
+        let field = stored.fields[index]
+        if index > 0 { fits(stored.fields[index - 1].name.cmp(field.name) == .Less)? }
+        fits(o.is_place(field.position))?
+        object.add(authors[field.writer.to_u64() - 1], field.position, field.name, core.document.value_from(field.value))
+    }
+    fits(core.document.is_within(object.size))?
+    o.state.document.objects.insert(stored.id.clone(), core.pack.pack(object))
+}
+
+priv fn Opening.deleted(mut o: Opening, id: str) fails { BadPart } {
+    o.enter(DELETED)?
+    o.follow(id)?
+    fits(!o.state.document.objects.contains(id))?
+    let _ = o.state.document.deleted.insert(id.clone())
+}
+
+/// `is_first` says that it is the first client of the part, so it can go on with the last one.
+priv fn Opening.client(mut o: Opening, stored: schema.v1.SnapshotClient, is_first: bool) fails { BadPart } {
+    o.enter(CLIENTS)?
+    let goes_on = is_first && o.last == .Some(stored.client_id.clone())
+    if !goes_on { o.follow(stored.client_id)? }
+    let settled: Vec<core.state.Numbered> = []
+    if goes_on {
+        let .Some(known) = o.state.clients.remove(stored.client_id) else { fail BadPart {} }
+        fits(known.floor == stored.floor)?
+        let core.state.Client { settled: before, .. } = move known
+        settled = move before
+    }
+    for each in stored.saved {
+        fits(each.number >= stored.floor && o.is_place(each.position))?
+        if settled.len() > 0 { fits(settled[settled.len() - 1].number < each.number)? }
+        let digest = core.state.digest_from(each.digest)
+        settled.push(core.state.Numbered { number: each.number, first: core.state.Settled { digest, outcome: .Saved(each.position) } })
+    }
+    o.state.clients.insert(stored.client_id.clone(), core.state.Client { floor: stored.floor, settled: move settled })
+}
+
+/// The new run of a record that keeps to the rules for runs.
+priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.writers.Writer) -> core.runs.Run fails { BadPart } {
+    fits(o.is_place(author.run))?
+    let stage: core.runs.Stage = match stored.stage {
+        .Open => .Open
+        .Ended => .Ended
+        .Undone => .Undone(stored.undone_at)
+        _ => fail BadPart {}
+    }
+    if stage is .Undone(at) {
+        fits(at > author.run && at <= o.state.head)?
+        fits(!stored.has_objects && stored.earlier.len() == 0)?
+    } else { fits(stored.undone_at == 0)? }
+    if stored.has_objects { fits(stored.earlier.len() == 0)? }
+    core.runs.Run { author: author.clone(), stage, is_final: stored.has_objects, before: std.BTreeMap.new() }
+}
+
+priv fn keep(mut run: core.runs.Run, done: core.document.Object) {
+    let id = done.id.clone()
+    run.before.insert(move id, core.pack.pack(done))
+}
+
+priv fn Opening.run(mut o: Opening, stored: schema.v1.SnapshotRun, authors: Vec<core.writers.Writer>, is_first: bool) fails { BadPart } {
+    o.enter(RUNS)?
+    let place = stored.author.to_u64() - 1
+    let run = o.new_run(stored, authors[place])?
+    let count = o.state.runs.len()
+    if count > 0 && o.state.runs[count - 1].author.run >= run.author.run {
+        let is_same = o.state.runs[count - 1].author == run.author && o.state.runs[count - 1].stage == run.stage
+        fits(is_first && is_same && !o.state.runs[count - 1].is_final && stored.earlier.len() > 0)?
+        let .Some(before) = o.state.runs.try_pop() else { fail BadPart {} }
+        run = move before
+    } else { o.earlier = .None }
+    let open: Option<core.document.Object> = .None
+    for each in stored.earlier {
+        let is_new = match o.earlier {
+            .Some((id, name)) => {
+                let by_id = id.cmp(each.object_id)
+                fits(by_id == .Less || (by_id == .Equal && name.cmp(each.name) == .Less))?
+                by_id == .Less
+            }
+            .None => true
+        }
+        o.earlier = .Some((each.object_id.clone(), each.name.clone()))
+        let object = if is_new {
+            if std.mem.replace(mut open, Option<core.document.Object>.None) is .Some(done) { keep(mut run, done) }
+            core.document.Object.new(each.object_id, "", 0)
+        } else {
+            match std.mem.replace(mut open, Option<core.document.Object>.None) {
+                .Some(same) => move same
+                .None => {
+                    let .Some(packed) = run.before.remove(each.object_id) else { fail BadPart {} }
+                    packed.open(each.object_id)
+                }
+            }
+        }
+        match each.value {
+            .Some(value) => object.add(authors[each.writer.to_u64() - 1], 0, each.name, core.document.value_from(value))
+            .None => object.add(core.runs.nobody(), 0, each.name, .Nothing)
+        }
+        open = .Some(move object)
+    }
+    if move open is .Some(done) { keep(mut run, done) }
+    o.state.runs.push(move run)
+}
+
+/// Takes the next part. After a fault the caller must throw everything away.
+pub fn Opening.add(mut o: Opening, part: schema.v1.SnapshotPart) fails { BadPart } {
+    fits(part.number == o.next && part.position == o.state.head)?
+    let authors: Vec<core.writers.Writer> = Vec.with_capacity<core.writers.Writer>(part.writers.len())
+    for author in part.writers { authors.push(core.writers.Writer.from_schema(author)) }
+    for object in part.objects { o.object(object, authors)? }
+    for id in part.deleted_ids { o.deleted(id)? }
+    for index in 0..part.clients.len() { o.client(part.clients[index], index == 0)? }
+    for index in 0..part.runs.len() { o.run(part.runs[index], authors, index == 0)? }
+    o.next += 1
+}

@@ -108,7 +108,7 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
 
   test("nobody finds a snapshot before it is published, and then all of it", async () => {
     const { journal, owner } = await opened();
-    const large = new Uint8Array(300 * 1024).fill(9);
+    const large = new Uint8Array(257 * 1024).fill(9);
 
     expect(await says(journal.beginSnapshot(owner, "a", 4))).toBe("done");
     expect(
@@ -485,6 +485,8 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
       "begin at a half": () => journal.beginSnapshot(owner, "b", 1.5),
       write: () => journal.writePart({ ...part, name: half }),
       "write on a canvas": () => journal.writePart({ ...part, canvas: half }),
+      "write one byte too much": () =>
+        journal.writePart({ ...part, bytes: new Uint8Array(257 * 1024 + 1) }),
       "write before the first": () => journal.writePart({ ...part, number: -1 }),
       publish: () => journal.publishSnapshot(owner, half, 1),
       "publish no number": () => journal.publishSnapshot(owner, "a", Number.NaN),

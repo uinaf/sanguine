@@ -192,7 +192,9 @@ for (const name of effects.keys()) {
       assert.deepEqual(inValue, [field], `${what}: Effect, on the value`);
       const mine = inJsonOf(name).read(json);
       assert.ok(!mine.ok);
-      assert.equal(mine.refusal.reason, reason, what);
+      const isTooLongToo = reason === "out_of_range" && isForCodec(written.refusal);
+      const reasons = isTooLongToo ? [reason, "too_many"] : [reason];
+      assert.ok(reasons.includes(mine.refusal.reason), `${what}, not ${mine.refusal.reason}`);
       assert.deepEqual(mine.refusal.path, faults[0]?.path, `${what}: the reader without Effect`);
       assert.equal(mine.refusal.field, byCodec ? field : undefined, what);
       const paths = pathsInJsonSchema(name, json);
@@ -462,7 +464,7 @@ test("Effect counts all items and all bytes, which JSON Schema cannot", SLOW, ()
 });
 
 const wholeIn = (digits: string): string =>
-  `{"changes":[{"kind":{"case":"setField","value":{"objectId":"o","field":{"name":"n","value":{"kind":{"case":"whole","value":${digits}}}}}},"seenUpTo":0}],"run":0,"seenIn":""}`;
+  `{"changes":[{"kind":{"case":"setField","value":{"objectId":"o","field":{"name":"n","value":{"kind":{"case":"whole","value":${digits}}}}}},"seenUpTo":0}],"run":0,"countsIn":""}`;
 
 const numbers: ReadonlyArray<readonly [digits: string, becomes: number | undefined]> = [
   ["9007199254740991", 9_007_199_254_740_991],
