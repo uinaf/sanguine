@@ -613,7 +613,7 @@ test("an undo that was not kept is done when somebody else's undo is stored", as
   expect(tab.client.picture().list.map(({ state }) => state)).toEqual(["saved"]);
 });
 
-test("an undo that was sent again and not kept is done only once", async () => {
+test("an undo that was clicked again and not kept is done only once", async () => {
   const device = newDevice();
   const tab = await liveWithRun(device);
   const key = await tab.client.add(undo);
