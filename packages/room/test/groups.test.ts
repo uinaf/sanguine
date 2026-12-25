@@ -3,7 +3,7 @@ import { encodeClientMessage, itemsInEdit } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { encodeCoreInput } from "../../core/gen/core.ts";
-import { decide, edit, remove, set } from "../../core/test/words.ts";
+import { create, decide, edit, remove, set } from "../../core/test/words.ts";
 import { inPieces, takeGroup, type Waiting } from "../src/groups.ts";
 
 const small = (index: number) => ({
@@ -62,17 +62,32 @@ const removing = (number: number, count: number): Proposal =>
     Array.from({ length: count }, () => remove("none")),
   );
 
+const fields = Object.fromEntries(Array.from({ length: 999 }, (_, index) => [`f${index}`, 1]));
+
+const creating = (number: number): Proposal =>
+  edit(
+    `A${number}/x`,
+    "ann",
+    ["one", "two", "three", "four"].map((id) => create(id, fields)),
+  );
+
 const itemsIn = (group: ReadonlyArray<Proposal>): number =>
-  group.reduce((sum, { edit: { changes } }) => sum + 1 + changes.length, 0);
+  group.reduce((sum, { edit: value }) => sum + 1 + itemsInEdit(value), 0);
 
 test("a group has at most 32,000 items: its edits and what is in them", () => {
-  const many = Array.from({ length: 7 }, (_, index) => removing(index + 1, 4000));
+  const many = [1, 2, 3, 4, 5, 6, 7].map((number) =>
+    number % 2 === 0 ? creating(number) : removing(number, 4000),
+  );
+
   const left = 32_000 - itemsIn(many) - 1;
 
-  expect(itemsInEdit(removing(1, 4000).edit), "one item for each removed object").toBe(4000);
-  expect([0, 1, 2].map((more) => itemsIn(firstGroup([...many, removing(8, left + more)])))).toEqual(
-    [32_000, 28_007, 28_007],
-  );
+  expect(
+    many.map(({ edit: value }) => itemsInEdit(value)),
+    "one item for each removed object, and for each new one and each of its fields",
+  ).toEqual(many.map(() => 4000));
+  expect(
+    [0, 1, 2, 20].map((more) => itemsIn(firstGroup([...many, removing(8, left + more)]))),
+  ).toEqual([32_000, 28_007, 28_007, 28_007]);
 });
 
 const mib = 1024 * 1024;
