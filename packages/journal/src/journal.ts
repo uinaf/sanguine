@@ -32,11 +32,63 @@ export interface Journal {
   readonly find: (from: Place, ids: ReadonlyArray<EditId>) => Promise<Finding>;
   /**
    * Asks if the claim still holds, and changes nothing that another call can see (J8). No answer
-   * proves nothing. An adapter whose database can answer from an old primary must write here,
-   * because only a write needs the copies of the database.
+   * proves nothing. `held` also comes for a claim that ran out, as long as nobody took it.
+   *
+   * An adapter whose database can answer from an old primary must write here, because only a write
+   * needs the copies of the database.
    */
   readonly renew: (owner: Owner) => Promise<"held" | "lost">;
 }
+
+/**
+ * The calls of a claim that another server cannot simply take. The room does not use them yet, so
+ * `claim` of `Journal` still takes the canvas at any time. #38 puts both together.
+ */
+export interface ClaimingJournal extends Journal {
+  /**
+   * Asks for the canvas (O9). `held` changes nothing.
+   *
+   * `attempt` is a random id. The caller asks again with the same one when no answer came or an
+   * error, and with a new one after an answer. When the claim of this attempt is still the newest,
+   * the answer is that claim again, and it is extended (O11).
+   */
+  readonly claimFor: (
+    canvas: string,
+    address: string,
+    attempt: string,
+    why?: Why,
+  ) => Promise<({ tag: "claimed" } & Claim) | Held>;
+  /**
+   * Extends the claim of each of these canvases, at most `mostOwners`. The answers have the order of
+   * the question. An error proves nothing.
+   *
+   * - `held`: it lasts 5 seconds from now, also when it had run out and nobody took it.
+   * - `lost`: there is a newer fence, another history or no such canvas.
+   * - `busy`: another call works on this canvas, and nothing was extended. An adapter that locks each
+   *   canvas alone answers this and does not wait, so one canvas that hangs does not cost the others
+   *   their claims. SQLite locks the whole file, and waits for it as for every write.
+   */
+  readonly extend: (owners: ReadonlyArray<Owner>) => Promise<ReadonlyArray<Extension>>;
+  /**
+   * Ends this claim, so that the next server need not wait. It raises the fence, so nothing that is
+   * still on its way counts any more. An owner that is not the newest changes nothing.
+   */
+  readonly giveBack: (owner: Owner) => Promise<void>;
+}
+
+export type Extension = "held" | "lost" | "busy";
+
+/**
+ * Why a server asks while another claim lives. `stop` is for a Stop and for a removal, and the
+ * server gives it also when no claim lives (O10).
+ */
+export type Why = { tag: "again"; owner: Owner } | { tag: "no_owner_there" } | { tag: "stop" };
+
+/**
+ * The address and the attempt of the claim that lives, and the time until it runs out. Both are
+ * empty and no time is left when nobody owns the canvas, but the attempt of the caller is over.
+ */
+export type Held = { tag: "held"; address: string; attempt: string; leftMs: number };
 
 /**
  * A history id that the canvas had before. `backTo` is the head of the canvas right after the
