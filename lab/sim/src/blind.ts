@@ -217,6 +217,8 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["load-ignores-another-writer", "load-ignores-the-deleted-object"],
       ...["load-ignores-the-entry-limit", "load-ignores-the-replaced-value"],
       ...["a-log-without-its-beginning-opens-empty", "a-refused-log-is-served"],
+      ...["load-compares-only-the-ids", "load-ignores-an-unused-writer"],
+      ...["load-ignores-the-list-of-writers", "load-ignores-the-writers-of-a-deleted-object"],
       "a-refused-entry-is-passed-over",
     ],
     ["not seen", "no input", "the log of a story is never damaged"],
@@ -239,7 +241,8 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["the-room-does-not-count-bytes", "only-the-first-part-of-a-log-is-loaded"],
       ...["a-group-is-as-large-as-one-message", "the-fields-of-a-new-object-do-not-count"],
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
-      "a-page-repeats-the-last-deleted-id",
+      ...["a-page-goes-on-with-the-last-list", "every-page-has-the-writers-of-the-first"],
+      ...["a-page-repeats-the-last-deleted-id", "writers-count-in-the-size"],
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -257,6 +260,18 @@ export const blind: Readonly<Record<string, Blind>> = {
       "a-cut-message-is-read",
     ],
     ["not seen", "no input", "the network loses messages, but never changes one"],
+  ),
+  ...all(
+    ["an-older-time-is-refused"],
+    ["not seen", "no input", "the room never stores an older time"],
+  ),
+  ...all(
+    ["an-older-log-is-not-explained"],
+    ["not seen", "no input", "every log of a story has the newest format"],
+  ),
+  ...all(
+    ["nobody-counts-as-the-author"],
+    ["not seen", "no input", "the only field that a story adds to a card stops the core"],
   ),
   ...all(
     ["the-same-value-keeps-the-old-writer"],

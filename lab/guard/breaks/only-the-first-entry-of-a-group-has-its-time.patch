@@ -1,5 +1,5 @@
 Break: Only the first entry of a group gets the time of the group
-Promise: same-canvas
+Promise: saved-stays-saved
 Rule: SPEC 3
 Test: packages/core/test/writers.test.ts > every entry of a group has its time, and no answer depends on it
 Expected: assertion 1, [1]: 500, 9007199254740991, 9007199254740991, 1, 1, 400, 400,
