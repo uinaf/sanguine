@@ -3,10 +3,17 @@ import { queryObjects } from "node:v8";
 
 const times = 200;
 
-async function countObjects(): Promise<number> {
+async function countOnce(): Promise<number> {
   await setImmediate();
 
   return queryObjects(Object, { format: "count" });
+}
+
+/** Some objects go only after the first count. What leaks is there in both. */
+async function countObjects(): Promise<number> {
+  await countOnce();
+
+  return countOnce();
 }
 
 /** How many more objects stay in memory each time that this happens. No step may use `expect`. */
