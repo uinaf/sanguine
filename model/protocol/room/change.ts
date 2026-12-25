@@ -209,7 +209,29 @@ export const forget = (state: State, rules: Rules): State => {
     }
   }
 
+  for (const name of serverNames) {
+    const server = next.servers[name];
+
+    if (server.phase !== "down" && server.refused.length > 0) {
+      const refused = keep(server.refused, (entry) => canComeAgain(next, entry));
+      next = refused === server.refused ? next : withServer(next, name, { ...server, refused });
+    }
+  }
+
   return next;
+};
+
+const canComeAgain = ({ clients }: State, entry: Entry): boolean => {
+  const person = authorOf(entry);
+
+  if (person === null) {
+    return false;
+  }
+
+  const { results, sent } = clients[person];
+  const number = numberOf(entry);
+
+  return results[number - 1] === "open" || sent.some((message) => message.endsWith(`:${number}`));
 };
 
 const forgetMessages = ({ servers, clients }: State, person: Person, rules: Rules): Client => {

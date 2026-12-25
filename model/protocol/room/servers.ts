@@ -24,6 +24,7 @@ import {
   messageOf,
   newServer,
   nextOf,
+  repeatsAtOnce,
   numberOf,
   numbersOf,
   people,
@@ -146,6 +147,11 @@ export const requestOf = (server: UpServer, entries: ReadonlyArray<Entry>) => ({
 });
 
 /** Settles nothing. The next batch on the same head is another decision. */
+export const refuseBatch = (server: UpServer, entries: ReadonlyArray<Entry>): UpServer => ({
+  ...giveUpBatch(server),
+  refused: [...server.refused, ...entries.filter((entry) => authorOf(entry))].toSorted(),
+});
+
 export const giveUpBatch = (server: UpServer): UpServer => ({
   ...server,
   open: null,
@@ -192,7 +198,11 @@ const sendsAgain = (rules: Rules, state: State, name: ServerName, server: UpServ
   if (!open.isSentAgain && !rules.has("a timeout is unknown")) {
     steps.push({
       name: `${name} takes the timeout as a refusal`,
-      next: withServer(answer(state, server, open.entries, "refused"), name, giveUpBatch(server)),
+      next: withServer(
+        answer(state, server, open.entries, "refused"),
+        name,
+        refuseBatch(server, open.entries),
+      ),
     });
   } else if (!open.isSentAgain && !rules.has("one batch is open at a time")) {
     steps.push({
@@ -291,14 +301,20 @@ const answersAgain = (rules: Rules, state: State, name: ServerName, server: UpSe
     const waiting = unanswered(rules, state, server, person);
     const stored = waiting.filter((entry) => server.known.includes(entry));
 
+    const refused = waiting.filter(
+      (entry) => repeatsAtOnce(rules) && server.refused.includes(entry),
+    );
+
     const passed = decidesAgain(rules)
       ? []
       : waiting.filter(
           (entry) =>
-            !server.known.includes(entry) && numberOf(entry) < highestOf(server.known, person),
+            !server.known.includes(entry) &&
+            !refused.includes(entry) &&
+            numberOf(entry) < highestOf(server.known, person),
         );
 
-    if (stored.length + passed.length === 0) {
+    if (stored.length + refused.length + passed.length === 0) {
       return [];
     }
 
@@ -308,7 +324,7 @@ const answersAgain = (rules: Rules, state: State, name: ServerName, server: UpSe
       {
         name: `${name} answers ${person} again`,
         next: answer(
-          answer(state, server, stored, "saved"),
+          answer(answer(state, server, stored, "saved"), server, refused, "refused"),
           server,
           passed,
           isExact ? "refused" : "saved",
@@ -323,7 +339,8 @@ const decides = (rules: Rules, state: State, name: ServerName, server: UpServer)
   }
 
   const mayDecide = (entry: Entry) =>
-    !server.refused.includes(entry) && isWaiting(rules, state, server, entry);
+    !(rules.has("the server remembers its refusals") && server.refused.includes(entry)) &&
+    isWaiting(rules, state, server, entry);
 
   const byAuthor = [
     ...people.map((person) =>
@@ -429,6 +446,10 @@ const decide = (
     next = answer(next, server, entries, "saved");
   }
 
+  if (entries.some((entry) => server.refused.includes(entry))) {
+    next = slip(next, "a server changes its answer");
+  }
+
   return !rules.has("a cutoff returns only when stored") && entries.includes(cutoffEntry)
     ? withStory(next, { cutoff: { tag: "returned", head: journal.log.length } })
     : next;
@@ -444,7 +465,9 @@ const refuses = (
   people.flatMap((person) => {
     const number = nextOf(rules, server, person);
     const entry = editOf(person, number);
-    const isRepeated = server.refused.includes(entry);
+
+    const isRepeated =
+      rules.has("the server remembers its refusals") && server.refused.includes(entry);
 
     if (
       (state.story.left.refusal === 0 && !isRepeated) ||
@@ -460,7 +483,10 @@ const refuses = (
     const step = `${name} refuses ${entry}${isRepeated ? " again" : ""}`;
 
     if (!rules.has("a refusal waits for the journal")) {
-      const next = withServer(paid, name, passOver(server, person, number));
+      const next = withServer(paid, name, {
+        ...passOver(server, person, number),
+        refused: [...server.refused, entry].toSorted(),
+      });
 
       return [{ name: step, next: answer(next, server, [entry], "refused") }];
     }

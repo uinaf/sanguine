@@ -1,4 +1,4 @@
-import { nothing } from "./state.ts";
+import { nothing, serverNames } from "./state.ts";
 import type { Ann, Card, Server, ServerName, State, Vic } from "./state.ts";
 
 export const withServer = (state: State, name: ServerName, change: Partial<Server>): State => {
@@ -45,16 +45,24 @@ export const stop = (state: State, name: ServerName): State => {
 
 /** The edit of the agent, or the undo, is stored and changes the card. */
 export const changeCard = (state: State, change: Partial<Card>): State => {
-  const { card, ann } = state;
+  const { card, ann, servers } = state;
   const { isUndo } = card;
   const held = isUndo ? "an undo overwrites a held card" : "an agent overwrites a held card";
+
+  const isGranted = serverNames.some((name) => {
+    const server = servers[name];
+
+    return server?.isOwner === true && server.hold > 0;
+  });
+
+  const granted = isGranted ? "a card changes after its owner granted a hold" : card.broken;
 
   return withCard(state, {
     ...change,
     isUndo: false,
     isUndone: card.isUndone || isUndo,
     isDeleted: card.isDeleted || isUndo,
-    broken: ann.belief.left > 0 ? held : card.broken,
+    broken: ann.belief.left > 0 ? held : granted,
   });
 };
 

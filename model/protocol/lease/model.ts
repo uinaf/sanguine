@@ -6,7 +6,10 @@ import { annSteps, cardSteps, relaySteps, serverSteps } from "./steps.ts";
 import { ticks } from "./time.ts";
 
 /** Holds, claims that run out and removals: two servers, one card, one agent and a clock. */
-export const leaseModel = (config: Config): Model<State> => {
+export const leaseModel = (
+  config: Config,
+  watched: ReadonlyArray<LeasePromise> | null = null,
+): Model<State> => {
   const has = (guard: Guard) => !config.without.has(guard);
 
   return {
@@ -18,7 +21,8 @@ export const leaseModel = (config: Config): Model<State> => {
       ...cardSteps(config, has, state),
       ...relaySteps(config, has, state),
     ],
-    broken: (state) => brokenBy(config, state),
+    broken: (state) =>
+      brokenBy(config, state).filter((promise) => watched === null || watched.includes(promise)),
     isDone: () => true,
     openBook,
   };

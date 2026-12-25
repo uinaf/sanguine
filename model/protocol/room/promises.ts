@@ -26,6 +26,7 @@ const promises = {
   "a batch lands on another state than it was decided on": ({ story }) =>
     story.slips.includes("a batch lands on another state than it was decided on"),
   "a client goes back": ({ story }) => story.slips.includes("a client goes back"),
+  "a server changes its answer": ({ story }) => story.slips.includes("a server changes its answer"),
 } satisfies Record<string, (state: State, rules: Rules) => boolean>;
 
 export type RoomPromise = keyof typeof promises;

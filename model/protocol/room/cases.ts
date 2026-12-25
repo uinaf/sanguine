@@ -97,12 +97,6 @@ const allGuards: ReadonlyArray<Case> = [
   holds("a refusal, there and back", annWith({ crash: 1, refusal: 1 }), [228_824, 801_113], {
     mustEnd: true,
   }),
-  holds(
-    "a refusal beside a stored edit",
-    { budget: { ...thereAndBack, drop: 1, refusal: 1 } },
-    [61_014, 196_406],
-    { mustEnd: true },
-  ),
   holds("the journal fails, there and back", annWith({ failure: 1 }), [14_229, 41_682], {
     mustEnd: true,
   }),
@@ -132,6 +126,12 @@ const allGuards: ReadonlyArray<Case> = [
     annWith({ crash: 1, copy: 1, tooLarge: Infinity }),
     [1_229_949, 5_214_384],
     wideToTheEnd,
+  ),
+  holds(
+    "a lost connection and a refusal",
+    { budget: { ...quiet, takeover: 1, lostAnswer: 1, drop: 1, refusal: 1 } },
+    [60_966, 196_326],
+    { mustEnd: true },
   ),
   holds(
     "the journal fails twice",
@@ -304,7 +304,16 @@ const withoutGuards: ReadonlyArray<Case> = [
     ["a new owner claims before it reads", "the journal checks the head"],
     { budget: crashAndTakeover },
   ),
-  breaks("the server hears old connections", ["the server ignores old connections"], withRefusal),
+  breaks("a server forgets its refusals", ["the server remembers its refusals"], {
+    edits: { Ann: 1, Bo: 0 },
+    budget: { ...quiet, drop: 1, refusal: 1 },
+  }),
+  breaks(
+    "the server hears old connections",
+    ["the server ignores old connections"],
+    withRefusal,
+    seenByPeople,
+  ),
   breaks("the client hears old connections", ["the client ignores old connections"], withRefusal),
   breaks(
     "any order and only the highest number",

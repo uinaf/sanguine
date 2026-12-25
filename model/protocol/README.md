@@ -11,15 +11,15 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 `pnpm verify` runs the short cases. Every case has an expected result, and another result is a failure:
 
 - **With every guard,** all promises hold, and the number of states is the expected one. A mistake that hides a part of the search changes this number.
-- **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard, and then nothing breaks.
+- **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard. Then one of its steps is not possible any more, or nothing breaks.
 
 ## The three parts
 
 | Folder           | Who is in it                                                                                                                                      | Rules                                                                                                  |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| [`room`](room)   | Two servers, two people and a journal. Messages and batches arrive as late as they like                                                           | Sections 1, 4 and 5, O1, O3 and R2                                                                     |
+| [`room`](room)   | Two servers, two people and a journal. Messages and batches arrive as late as they like                                                           | `claim`, `commit` and `read` of section 1 with J1, J2, J3, J5 and J7, O1, R2, E2 to E9, S1, S4 and S5  |
 | [`logs`](logs)   | Two servers, two people who save an artifact, a removal, a restored backup, an older copy of the database, and a follower that reads the artifact | J4, J7, E11, E12, P6, S1, S5 and [the rule for artifacts](https://github.com/uinaf/sanguine/issues/80) |
-| [`lease`](lease) | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                          | H1 to H7, O3, S3, S4, and an undo against a hold                                                       |
+| [`lease`](lease) | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                          | H1 to H6, O3, S3, S4, and an undo against a hold                                                       |
 
 `room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
 
@@ -37,6 +37,7 @@ A **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a p
 
 - A refusal leaves only after the journal has said that the claim holds. It goes only to a connection that was there when the server asked.
 - A refusal that the server remembers waits again when it is repeated.
+- The server forgets a refusal only when no message with that edit can still arrive. Hearing the answer is too early.
 - `unavailable` refuses nothing. The edit stays open, and the same batch goes out again.
 - `too_large` refuses after `renew`, but only when no attempt is without an answer. With one, the batch can be stored, so the server steps down.
 
@@ -45,12 +46,13 @@ Two designs are here that the rules do not use, because they show the reason: a 
 ## What it does not show
 
 - **Larger cases.** It is a search of small ones and no proof. The journal takes a batch only from the newest owner, on the head that it was decided on, so more servers or edits add more refused batches. That is an argument, and the model does not check it.
+- **Parts of these rules.** A group has one edit, or two of different people. There is one card, so a hold on its parents, its children or a part of a text (H7) is missing. Ann lets go of one hold at a time. Passes, an agent with its person, and a stopped run that starts again (S6 to S8) are missing too, and so is a device that was set back to an older copy (E4).
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
 - `renew` on a timer (O2), snapshots, cutting a log, forgetting a client, and a removal that the database turns down. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
 
 ## When you change it
 
-- **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no case.
+- **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no such story. Only one guard has none: when an owner does not look for its batch in the log, nothing breaks.
 - **A number of states changes** when you add a step or a field. Say in the pull request why. A smaller number can mean that the search does not reach something any more.
 - `forget` in [`room/change.ts`](room/change.ts) drops what can not matter any more, so that equal states become one. A mistake there can hide a broken promise. The numbers of most cases come from an older program in Blood. It took a gap in the stored numbers for a refusal, so the cases with a refusal, and "edits are taken in any order", have new numbers. Another one in TypeScript, which stored states in another way, agreed on every case that both had. The new numbers come only from this program.
