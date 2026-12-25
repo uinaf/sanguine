@@ -434,12 +434,14 @@ enum RefusalReason {
   // Somebody holds an object of the edit. The client waits, reads all objects of the edit again and
   // makes a new edit with a new number. Only an agent gets it.
   REFUSAL_REASON_HELD = 18;
+  // #39 takes these two.
+  reserved 19, 20;
   // The pass of the sender does not allow this. Only the core gives it, after it has looked if the edit
   // has an answer already (S12). It is final. A pass that has ended never gives it.
-  REFUSAL_REASON_NOT_ALLOWED = 19;
+  REFUSAL_REASON_NOT_ALLOWED = 21;
   // Somebody stopped this agent of this person, or undid a run of it that was open. A new start needs a
   // pass whose position is at or above that entry (S13). The time of the signature does not count.
-  REFUSAL_REASON_START_NEEDS_NEW_PASS = 20;
+  REFUSAL_REASON_START_NEEDS_NEW_PASS = 22;
 }
 
 message Refused {
@@ -475,7 +477,7 @@ message Hello {
   uint64 position = 4;
   // The signed pass (S10). A server takes an empty one only when its host says who is on the connection,
   // and never because the page left it out.
-  string pass = 5 [(sanguine.limits.field) = {max_bytes: 4096}];
+  string pass = 6 [(sanguine.limits.field) = {max_bytes: 4096}];
 }
 
 // A pass for the same person and agent, on the connection that is open (S10). It takes the place of the
@@ -529,7 +531,7 @@ message ClientMessage {
     Ping ping = 5;
     Mark mark = 6;
     Hold hold = 7;
-    NewPass new_pass = 8;
+    NewPass new_pass = 9;
   }
 }
 
@@ -672,7 +674,7 @@ message ServerMessage {
     Mark mark = 11;
     HoldGranted hold_granted = 12;
     RefusedHeld refused_held = 13;
-    PassWanted pass_wanted = 14;
-    Rights rights = 15;
+    PassWanted pass_wanted = 15;
+    Rights rights = 16;
   }
 }

@@ -164,8 +164,8 @@ pub fn RefusalReason.to_number(value: RefusalReason) -> u32 {
         .FieldsOnly => 16,
         .Changed => 17,
         .Held => 18,
-        .NotAllowed => 19,
-        .StartNeedsNewPass => 20,
+        .NotAllowed => 21,
+        .StartNeedsNewPass => 22,
         .Other(number) => number,
     }
 }
@@ -191,8 +191,8 @@ pub fn RefusalReason.from_number(number: u32) -> RefusalReason {
         16 => .FieldsOnly,
         17 => .Changed,
         18 => .Held,
-        19 => .NotAllowed,
-        20 => .StartNeedsNewPass,
+        21 => .NotAllowed,
+        22 => .StartNeedsNewPass,
         other => .Other(other),
     }
 }
@@ -3315,24 +3315,24 @@ priv fn read_hello(data: [u8], mut r: schema.wire.Reader, end: u64) -> Hello fai
                 let value = r.unsigned(data, end, 0, 9007199254740991)?
                 position_ = move value
             }
-            42 => {
-                seen = schema.wire.once(seen, 32, 32, start)?
+            50 => {
+                seen = schema.wire.once(seen, 64, 64, start)?
                 let value = r.text(data, end, 0, 4096)?
                 pass_ = move value
             }
             _ => {
-                newer = newer + r.skip(data, key, 62, start, end)?
+                newer = newer + r.skip(data, key, 94, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, pass: move pass_, unknown: r.unknown(data, from, end, 62, newer) }
+    Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, pass: move pass_, unknown: r.unknown(data, from, end, 94, newer) }
 }
 
 priv fn write_hello(m: Hello, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 62, "Hello.unknown")?
+    w.unknown(m.unknown, 94, "Hello.unknown")?
     if m.pass.len() > 0 {
-        w.text(42, m.pass, 0, 4096, "Hello.pass")?
+        w.text(50, m.pass, 0, 4096, "Hello.pass")?
     }
     if m.position != 0 {
         w.unsigned(32, m.position, 0, 9007199254740991, "Hello.position")?
@@ -3534,58 +3534,58 @@ priv fn read_client_message(data: [u8], mut r: schema.wire.Reader, end: u64) -> 
                 oldest_open_edit_ = move value
             }
             18 => {
-                seen = schema.wire.once(seen, 508, 4, start)?
+                seen = schema.wire.once(seen, 764, 4, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_hello(data, mut r, stop)?
                 kind_ = .Hello(move value)
             }
             26 => {
-                seen = schema.wire.once(seen, 508, 8, start)?
+                seen = schema.wire.once(seen, 764, 8, start)?
                 let stop = r.message(data, end, 1048576)?
                 let value = read_edit(data, mut r, stop)?
                 kind_ = .Edit(move value)
             }
             34 => {
-                seen = schema.wire.once(seen, 508, 16, start)?
+                seen = schema.wire.once(seen, 764, 16, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_drag_preview(data, mut r, stop)?
                 kind_ = .Drag(move value)
             }
             42 => {
-                seen = schema.wire.once(seen, 508, 32, start)?
+                seen = schema.wire.once(seen, 764, 32, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_ping(data, mut r, stop)?
                 kind_ = .Ping(move value)
             }
             50 => {
-                seen = schema.wire.once(seen, 508, 64, start)?
+                seen = schema.wire.once(seen, 764, 64, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_mark(data, mut r, stop)?
                 kind_ = .Mark(move value)
             }
             58 => {
-                seen = schema.wire.once(seen, 508, 128, start)?
+                seen = schema.wire.once(seen, 764, 128, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_hold(data, mut r, stop)?
                 kind_ = .Hold(move value)
             }
-            66 => {
-                seen = schema.wire.once(seen, 508, 256, start)?
+            74 => {
+                seen = schema.wire.once(seen, 764, 512, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_new_pass(data, mut r, stop)?
                 kind_ = .NewPass(move value)
             }
             _ => {
-                newer = newer + r.skip(data, key, 510, start, end)?
+                newer = newer + r.skip(data, key, 766, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: r.unknown(data, from, end, 510, newer) }
+    ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: r.unknown(data, from, end, 766, newer) }
 }
 
 priv fn write_client_message(m: ClientMessage, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 510, "ClientMessage.unknown")?
+    w.unknown(m.unknown, 766, "ClientMessage.unknown")?
     match m.kind {
         .Hello(value) => {
             let before = w.used()
@@ -3622,7 +3622,7 @@ priv fn write_client_message(m: ClientMessage, mut w: schema.wire.Writer) fails 
         .NewPass(value) => {
             let before = w.used()
             write_new_pass(value, mut w)?
-            w.message(66, before)?
+            w.message(74, before)?
         }
         .Unknown => ()
     }
@@ -4169,105 +4169,105 @@ priv fn read_server_message(data: [u8], mut r: schema.wire.Reader, end: u64) -> 
         let key = r.key(data, end)?
         match key {
             10 => {
-                seen = schema.wire.once(seen, 65534, 2, start)?
+                seen = schema.wire.once(seen, 114686, 2, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_welcome(data, mut r, stop)?
                 kind_ = .Welcome(move value)
             }
             18 => {
-                seen = schema.wire.once(seen, 65534, 4, start)?
+                seen = schema.wire.once(seen, 114686, 4, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_entries(data, mut r, stop)?
                 kind_ = .Entries(move value)
             }
             26 => {
-                seen = schema.wire.once(seen, 65534, 8, start)?
+                seen = schema.wire.once(seen, 114686, 8, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_answer(data, mut r, stop)?
                 kind_ = .Answer(move value)
             }
             34 => {
-                seen = schema.wire.once(seen, 65534, 16, start)?
+                seen = schema.wire.once(seen, 114686, 16, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_reconnect(data, mut r, stop)?
                 kind_ = .Reconnect(move value)
             }
             42 => {
-                seen = schema.wire.once(seen, 65534, 32, start)?
+                seen = schema.wire.once(seen, 114686, 32, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_peer_drag(data, mut r, stop)?
                 kind_ = .Drag(move value)
             }
             50 => {
-                seen = schema.wire.once(seen, 65534, 64, start)?
+                seen = schema.wire.once(seen, 114686, 64, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_compressed(data, mut r, stop)?
                 kind_ = .Compressed(move value)
             }
             58 => {
-                seen = schema.wire.once(seen, 65534, 128, start)?
+                seen = schema.wire.once(seen, 114686, 128, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_pong(data, mut r, stop)?
                 kind_ = .Pong(move value)
             }
             66 => {
-                seen = schema.wire.once(seen, 65534, 256, start)?
+                seen = schema.wire.once(seen, 114686, 256, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_later(data, mut r, stop)?
                 kind_ = .Later(move value)
             }
             74 => {
-                seen = schema.wire.once(seen, 65534, 512, start)?
+                seen = schema.wire.once(seen, 114686, 512, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_entry_part(data, mut r, stop)?
                 kind_ = .Part(move value)
             }
             82 => {
-                seen = schema.wire.once(seen, 65534, 1024, start)?
+                seen = schema.wire.once(seen, 114686, 1024, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_drags_over(data, mut r, stop)?
                 kind_ = .DragsOver(move value)
             }
             90 => {
-                seen = schema.wire.once(seen, 65534, 2048, start)?
+                seen = schema.wire.once(seen, 114686, 2048, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_mark(data, mut r, stop)?
                 kind_ = .Mark(move value)
             }
             98 => {
-                seen = schema.wire.once(seen, 65534, 4096, start)?
+                seen = schema.wire.once(seen, 114686, 4096, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_hold_granted(data, mut r, stop)?
                 kind_ = .HoldGranted(move value)
             }
             106 => {
-                seen = schema.wire.once(seen, 65534, 8192, start)?
+                seen = schema.wire.once(seen, 114686, 8192, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_refused_held(data, mut r, stop)?
                 kind_ = .RefusedHeld(move value)
             }
-            114 => {
-                seen = schema.wire.once(seen, 65534, 16384, start)?
+            122 => {
+                seen = schema.wire.once(seen, 114686, 32768, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_pass_wanted(data, mut r, stop)?
                 kind_ = .PassWanted(move value)
             }
-            122 => {
-                seen = schema.wire.once(seen, 65534, 32768, start)?
+            130 => {
+                seen = schema.wire.once(seen, 114686, 65536, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_rights(data, mut r, stop)?
                 kind_ = .Rights(move value)
             }
             _ => {
-                newer = newer + r.skip(data, key, 65534, start, end)?
+                newer = newer + r.skip(data, key, 114686, start, end)?
             }
         }
     }
-    ServerMessage { kind: move kind_, unknown: r.unknown(data, from, end, 65534, newer) }
+    ServerMessage { kind: move kind_, unknown: r.unknown(data, from, end, 114686, newer) }
 }
 
 priv fn write_server_message(m: ServerMessage, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 65534, "ServerMessage.unknown")?
+    w.unknown(m.unknown, 114686, "ServerMessage.unknown")?
     match m.kind {
         .Welcome(value) => {
             let before = w.used()
@@ -4337,12 +4337,12 @@ priv fn write_server_message(m: ServerMessage, mut w: schema.wire.Writer) fails 
         .PassWanted(value) => {
             let before = w.used()
             write_pass_wanted(value, mut w)?
-            w.message(114, before)?
+            w.message(122, before)?
         }
         .Rights(value) => {
             let before = w.used()
             write_rights(value, mut w)?
-            w.message(122, before)?
+            w.message(130, before)?
         }
         .Unknown => ()
     }

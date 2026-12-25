@@ -1907,18 +1907,18 @@
               "description": "Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it."
             },
             {
-              "const": 19,
+              "const": 21,
               "title": "notAllowed",
               "description": "The pass of the sender does not allow this. Only the core gives it, after it has looked if the edit has an answer already (S12). It is final. A pass that has ended never gives it."
             },
             {
-              "const": 20,
+              "const": 22,
               "title": "startNeedsNewPass",
               "description": "Somebody stopped this agent of this person, or undid a run of it that was open. A new start needs a pass whose position is at or above that entry (S13). The time of the signature does not count."
             },
             {
               "type": "integer",
-              "minimum": 21,
+              "minimum": 19,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
