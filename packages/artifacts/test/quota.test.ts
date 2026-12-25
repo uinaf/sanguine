@@ -2,6 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import type { Files, Sized } from "../src/files.ts";
+import { keptEachTime } from "../../room/test/kept.ts";
 import { type CanvasSpace, type Full, openQuota, type Space } from "../src/quota.ts";
 
 const mebibyte = 1024 * 1024;
@@ -36,7 +37,9 @@ function newFake(free: number, size: number | "unknown" = 10 * gibibyte): Fake {
       },
       get: async () => "missing",
       list: async function* list(canvas) {
-        yield fake.stored.filter(({ name }) => name.startsWith(`${canvas}/`));
+        for (const file of fake.stored) {
+          yield file.name.startsWith(`${canvas}/`) ? [file] : [];
+        }
       },
       space: async () => {
         const seen = fake.free;
@@ -214,4 +217,27 @@ test("an opening ends when the canvas is closed or opened again", async () => {
   expect(await ask(second, 10 * mebibyte)).toBe("reserved");
   second.close();
   await expect(second.reserve([1])).rejects.toThrow("this opening of the canvas is over");
+});
+
+test("a file that landed is not given back when the canvas opens again", async () => {
+  const fake = newFake(gibibyte + 40 * mebibyte);
+  const open = openQuota(fake.files);
+  const save = await reserved(await open("a"), 30 * mebibyte);
+
+  await save.put("a/1", new Uint8Array(30 * mebibyte));
+
+  const again = await open("a");
+
+  expect(await ask(again, 10 * mebibyte + 1)).toBe("the disk is full");
+  expect(await ask(again, 10 * mebibyte)).toBe("reserved");
+});
+
+test("a canvas that is closed stays in no memory", async () => {
+  const open = openQuota(newFake(9 * gibibyte).files);
+
+  const kept = await keptEachTime(async (time) => {
+    (await open(`canvas ${time}`)).close();
+  });
+
+  expect(kept).toBe(0);
 });

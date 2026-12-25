@@ -1,0 +1,23 @@
+Break: A folder that another process made counts as flushed
+Promise: saved-stays-saved
+Rule: #80
+Test: packages/artifacts/test/folder.test.ts > a folder that another process made and did not flush is flushed
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/artifacts/src/folder.ts
++++ b/packages/artifacts/src/folder.ts
+@@ -49,9 +49,11 @@ export async function openFolder(path: string, disk: Disk = node): Promise<Files
+     try {
+       await disk.mkdir(folder);
+     } catch (error) {
+-      if (!is(Exists, error)) {
+-        throw error;
++      if (is(Exists, error)) {
++        return;
+       }
++
++      throw error;
+     }
+ 
+     await flush(dirname(folder));

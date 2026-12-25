@@ -7,7 +7,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { hexOf } from "../src/files.ts";
-import { openFolder } from "../src/folder.ts";
+import { type Disk, openFolder } from "../src/folder.ts";
 import { type Event, eventOf, lostByPowerCut, watchedDisk } from "./disk.ts";
 import { allIn, bytes, nameIn, testFiles, whatItHas } from "./suite.ts";
 
@@ -154,28 +154,116 @@ test("a file that could not be flushed is an error", async () => {
   expect(await whatItHas(files, name)).toBe("1");
 });
 
+test("a place behind a link is flushed where it really is", async () => {
+  const [root, other] = [await rootOfTest(), await rootOfTest()];
+  const events: Array<Event> = [];
+  const name = await nameIn("a");
+
+  await node.symlink(root, join(other, "link"));
+  await (await openFolder(join(other, "link"), record(events))).put(name, bytes(1, 2));
+  expect(lostByPowerCut(events, join(root, name))).toEqual([]);
+});
+
 test("files that are not ours are not in a list", async () => {
   const root = await rootOfTest();
   const files = await openFolder(root);
   const name = await nameIn("a");
+  const [canvas, artifact] = [join(root, dirname(dirname(name))), join(root, dirname(name))];
 
   await files.put(name, bytes(1));
-  await node.writeFile(join(root, dirname(name), ".DS_Store"), "x");
-  await node.writeFile(join(root, dirname(dirname(name)), "notes"), "x");
+
+  for (const file of [".DS_Store", "0", "g".repeat(32), "0".repeat(64)]) {
+    await node.writeFile(join(artifact, file), "x");
+  }
+
+  for (const folder of ["notes", "0", "g".repeat(64)]) {
+    await node.mkdir(join(canvas, folder));
+    await node.writeFile(join(canvas, folder, "0".repeat(32)), "x");
+  }
+
   expect(await allIn(files, "a")).toEqual({ [name]: 1 });
 });
 
-test("the space is that of the disk", async () => {
-  const space = await (await openFolder(await rootOfTest())).space();
+test("only the folder of a canvas can be listed", async () => {
+  const files = await openFolder(await rootOfTest());
 
-  if (space === "unknown") {
-    throw new Error("a disk knows its space");
+  await expect(files.list("..")[Symbol.asyncIterator]().next()).rejects.toThrow(
+    '".." is not the folder of a canvas',
+  );
+});
+
+function countingDisk() {
+  const counts = { flushes: 0, open: 0, isFull: false };
+
+  const disk: Disk = {
+    mkdir: async () => {},
+    open: async (_, flags) => {
+      counts.open += 1;
+
+      return {
+        writeFile: async () => {
+          if (counts.isFull) {
+            throw new Error("the disk is full");
+          }
+        },
+        sync: async () => {
+          counts.flushes += flags === "r" ? 1 : 0;
+        },
+        close: async () => {
+          counts.open -= 1;
+        },
+      };
+    },
+    readdir: async () => [],
+    readFile: async () => bytes(),
+    realpath: async (path) => path,
+    stat: async () => ({ size: 0 }),
+    statfs: async () => ({ bavail: 2, blocks: 10, bsize: 4096 }),
+  };
+
+  return { counts, disk };
+}
+
+test("the space is what a normal user can still write", async () => {
+  expect(await (await openFolder("/files", countingDisk().disk)).space()).toEqual({
+    ...{ free: 8192, size: 40_960 },
+  });
+});
+
+test("every file is closed, also after an error", async () => {
+  const { counts, disk } = countingDisk();
+  const files = await openFolder("/files", disk);
+
+  await files.put(await nameIn("a"), bytes(1));
+  counts.isFull = true;
+  await expect(files.put(await nameIn("a"), bytes(1))).rejects.toThrow("the disk is full");
+  expect(counts.open).toBe(0);
+});
+
+const folder = (artifact: number): string => artifact.toString(16).padStart(64, "0");
+
+test("a known folder is flushed once, and only the last 10,000 are known", async () => {
+  const { counts, disk } = countingDisk();
+  const files = await openFolder("/files", disk);
+  const file = "0".repeat(32);
+
+  const flushesFor = async (artifact: number): Promise<number> => {
+    const before = counts.flushes;
+
+    await files.put(`${folder(0)}/${folder(artifact)}/${file}`, bytes(1));
+
+    return counts.flushes - before;
+  };
+
+  expect([await flushesFor(1), await flushesFor(1), await flushesFor(2)]).toEqual([3, 1, 2]);
+
+  for (let artifact = 3; artifact < 10_000; artifact += 1) {
+    await flushesFor(artifact);
   }
 
-  const { bavail, blocks, bsize } = await node.statfs(tmpdir());
-
-  expect(space.size).toBe(blocks * bsize);
-  expect(Math.abs(space.free - bavail * bsize)).toBeLessThan(space.size / 10);
+  expect(await flushesFor(1)).toBe(1);
+  await flushesFor(10_000);
+  expect(await flushesFor(1)).toBe(3);
 });
 
 const runUntil = (

@@ -1,0 +1,17 @@
+Break: The disk does not count what other saves have reserved
+Promise: files-leave-room
+Rule: #80
+Test: packages/artifacts/test/quota.test.ts > two canvases cannot share the last bytes of a disk
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/artifacts/src/quota.ts
++++ b/packages/artifacts/src/quota.ts
+@@ -48,7 +48,6 @@ export function openQuota(files: Files): (canvas: string) => Promise<CanvasSpace
+         ? Number.POSITIVE_INFINITY
+         : disk.free -
+           Math.max(limits.freeBytes, disk.size * limits.freeShare) -
+-          promised -
+           (settled - before);
+   }
+ 

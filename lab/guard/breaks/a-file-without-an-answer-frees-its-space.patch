@@ -1,0 +1,23 @@
+Break: A file that got no answer gives its bytes back at once
+Promise: files-leave-room
+Rule: #80
+Test: packages/artifacts/test/quota.test.ts > bytes of a put without an answer stay reserved until the canvas opens again: it landed
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/artifacts/src/quota.ts
++++ b/packages/artifacts/src/quota.ts
+@@ -79,7 +79,12 @@ export function openQuota(files: Files): (canvas: string) => Promise<CanvasSpace
+       const weight = weigh(content.length);
+ 
+       opening.unsure += weight;
+-      await files.put(name, content);
++      await files.put(name, content).catch((error: unknown) => {
++        opening.unsure -= weight;
++        settle(weight);
++
++        throw error;
++      });
+ 
+       if (opening.state !== "counted") {
+         opening.unsure -= weight;

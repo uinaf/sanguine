@@ -130,6 +130,11 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "files-leave-room",
+    promise: "The files of artifacts never take the space that the edits of a canvas need",
+    planned: [],
+  },
+  {
     id: "a-guess-stays-a-guess",
     promise: "What a screen shows before the answer never becomes a saved fact",
     planned: [],
