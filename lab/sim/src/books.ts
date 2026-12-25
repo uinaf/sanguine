@@ -86,7 +86,7 @@ export const keyOf = (client: string, number: number): string => `${client} ${nu
 export type Held = Kept["edits"][number];
 
 function digestOf(changes: ReadonlyArray<Change>): string {
-  const content = encodeEditContent({ changes });
+  const content = encodeEditContent({ changes, run: 0 });
 
   if (!content.ok) {
     throw new Error(`a story has an edit that cannot be sent: ${content.refusal.field}`);

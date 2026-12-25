@@ -29,7 +29,7 @@ import {
 } from "../../../proto/gen/v1.ts";
 import { mustAppear } from "../src/layout.ts";
 import type { FieldType } from "../src/model.ts";
-import { entrySize, objectSize } from "./entries.ts";
+import { entrySize, largestUndo, objectSize, shortTexts, undoOf } from "./entries.ts";
 import { editOf, mostItems, times } from "./shapes.ts";
 import { refusalOf } from "./values.ts";
 import { schema } from "./schema.ts";
@@ -91,7 +91,7 @@ test("the limits on counts allow all that the entry limit allows, and nothing mo
 
 test("the limits on writers allow all that the entry limit allows, and nothing more", () => {
   assert.equal(maxCount("Entry", "writers"), 1 + mostChanges);
-  assert.equal(maxItems.entry, mostChanges + 1 + mostChanges);
+  assert.ok(mostChanges + 1 + mostChanges <= maxItems.entry);
 
   for (let objects = 1; objects <= 128; objects += 1) {
     const fields = largest(
@@ -102,6 +102,66 @@ test("the limits on writers allow all that the entry limit allows, and nothing m
     assert.ok(1 + fields <= 1 + mostChanges, `${fields} writers in ${objects} objects`);
     assert.ok(objects + fields + 1 + fields <= maxItems.entry, `${objects} objects`);
   }
+});
+
+const textSizes = shortTexts.map((_, count) =>
+  Buffer.byteLength(shortTexts.slice(0, count).join("")),
+);
+
+const textsOf = (count: number): number => textSizes[count] ?? Number.POSITIVE_INFINITY;
+
+const undoWith = (objects: number, fields: number, deleted: number): number => {
+  const larger = objects === 0 ? 0 : fields % objects;
+  const each = objects === 0 ? 0 : Math.floor(fields / objects);
+
+  return (
+    1024 +
+    256 * (objects + deleted + fields) +
+    textsOf(objects + deleted) +
+    larger * textsOf(each + 1) +
+    (objects - larger) * textsOf(each)
+  );
+};
+
+test("the limits on an undo allow all that the entry limit allows, and nothing more", () => {
+  assert.equal(maxCount("UndoneObject", "back"), mostFields);
+  assert.equal(maxCount("UndoneObject", "kept_parts"), mostFields);
+
+  const mostLines = largest((count) => undoWith(0, 0, count) <= maxSize.entry);
+  assert.equal(maxCount("Undo", "objects"), mostLines);
+
+  let items = 0;
+  let writers = 0;
+
+  for (let objects = 1; objects <= 40; objects += 1) {
+    let deleted = mostLines;
+
+    for (let fields = objects; fields <= objects * mostFields; fields += 1) {
+      while (deleted >= 0 && undoWith(objects, fields, deleted) > maxSize.entry) {
+        deleted -= 1;
+      }
+
+      if (deleted < 0) {
+        break;
+      }
+
+      items = Math.max(items, 1 + fields + objects + deleted + fields + deleted);
+      writers = Math.max(writers, 1 + fields);
+    }
+  }
+
+  assert.equal(maxItems.entry, items);
+  assert.ok(writers <= (maxCount("Entry", "writers") ?? 0));
+
+  const undo = largestUndo();
+  assert.equal(itemsInEntry(undo), items);
+  assert.ok(entrySize(undo) <= maxSize.entry);
+  assert.equal(entrySize(undo), undoWith(3, 3 * 1015, 1014));
+  assert.ok(entrySize(undoOf(3, 1015, 1015)) > maxSize.entry);
+
+  const bytes = encodeEntry(undo);
+  assert.ok(bytes.ok);
+  assert.ok(decodeEntry(bytes.bytes).ok);
 });
 
 const smallest = (type: FieldType): number => {
@@ -213,7 +273,7 @@ const densest = [
 ];
 
 const entryOf = (changes: ReadonlyArray<Change>): Entry => ({
-  format: 2,
+  format: 3,
   writers: [{ id: "a" }],
   savedAt: 1,
   kind: {
@@ -247,7 +307,7 @@ test("an edit with the most items can be saved, and goes through every message",
 });
 
 const proposalOf = (changes: ReadonlyArray<Change>): Proposal => ({
-  author: { id: "a" },
+  sender: { id: "a" },
   oldestOpenEdit: 1,
   edit: editOf(changes),
 });

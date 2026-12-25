@@ -388,24 +388,27 @@ export function newServer(number: number, setting: Setting): Server {
     };
 
     const known: Clients = {
-      knows: (wanted, client, author) =>
-        ask("client id", "client id fails", () => clients.knows(wanted, client, author)),
-      remember: (wanted, client, author) => {
+      knows: (wanted, client, sender) =>
+        ask("client id", "client id fails", () => clients.knows(wanted, client, sender)),
+      remember: (wanted, client, sender) => {
         judgeOf(wanted).remembers(me.name, client);
         dieIf("at a new client id");
 
         return ask("new client id", "client id fails", () =>
-          clients.remember(wanted, client, author),
+          clients.remember(wanted, client, sender),
         );
       },
     };
 
     const clockAt = startOfTime + clocksDifferMs * stage.luck("clock");
 
+    const clock = clockOf(stage, me);
+
     process = me;
     rooms = openRooms({
       ...{ journal: guarded, clients: known, newId },
-      clock: { ...clockOf(stage, me), now: () => clockAt + stage.now() },
+      nextTurn: () => clock.sleep(0, new AbortController().signal),
+      clock: { ...clock, now: () => clockAt + stage.now() },
       openCore: () => {
         dieIf("at a new core");
 
@@ -440,7 +443,7 @@ export function newServer(number: number, setting: Setting): Server {
     },
     visit: (canvas) => {
       const seat = rooms?.join(canvas, {
-        author: { id: "stranger" },
+        sender: { id: "stranger" },
         send: () => {},
         close: () => {},
       });

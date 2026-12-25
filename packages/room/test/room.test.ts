@@ -44,7 +44,7 @@ test("a new client gets an id that is stored first, and everyone hears a saved e
   const here = world();
   const stranger = newTab(here);
 
-  stranger.say({ case: "hello", value: { protocol: 2, clientId: "", historyId: "", position: 0 } });
+  stranger.say({ case: "hello", value: { protocol: 3, clientId: "", historyId: "", position: 0 } });
   await until(stranger.heard, "welcome ann as id-1 at 0");
   expect(here.clients).toEqual(new Map([["id-1", "ann"]]));
 
@@ -60,7 +60,7 @@ test("a client id that the server never gave out is not used", async () => {
   const here = world();
   const tab = newTab(here);
 
-  tab.say({ case: "hello", value: { protocol: 2, clientId: "Z", historyId: "", position: 0 } });
+  tab.say({ case: "hello", value: { protocol: 3, clientId: "Z", historyId: "", position: 0 } });
   await until(tab.heard, "welcome ann as id-1 at 0");
 });
 
@@ -71,7 +71,7 @@ test("nobody takes the connection of another person with the id of its client", 
   const says = async (author: string, clientId: string): Promise<string | undefined> => {
     const tab = newTab(here, author);
 
-    tab.say({ case: "hello", value: { protocol: 2, clientId, historyId: "", position: 0 } });
+    tab.say({ case: "hello", value: { protocol: 3, clientId, historyId: "", position: 0 } });
     await eventually("a welcome", () => tab.heard.length > 0);
 
     return tab.heard[0];
@@ -79,16 +79,16 @@ test("nobody takes the connection of another person with the id of its client", 
 
   expect(await says("bob", "A"), "another person").toBe("welcome bob as id-1 at 0");
   expect(await says("ann 7/bob", "A"), "an agent with the name of the person").toBe(
-    "welcome ann 7/bob as id-2 at 0",
+    "welcome ann for bob as id-2 at 0",
   );
   expect(ann.connection()).toBe("open");
   ann.edit(card);
   await until(ann.heard, "A1 saved");
   expect(await says("ann 8/bob", "id-2"), "the same agent in its next run").toBe(
-    "welcome ann 8/bob as id-2 at 1",
+    "welcome ann for bob as id-2 at 1",
   );
   expect(await says("ann 8/carol", "id-2"), "the agent of another person").toBe(
-    "welcome ann 8/carol as id-4 at 1",
+    "welcome ann for carol as id-4 at 1",
   );
 });
 
@@ -807,7 +807,7 @@ test("a ping before the welcome closes its connection", async () => {
   early.say({ case: "ping", value: {} });
   joining.say({
     case: "hello",
-    value: { protocol: 2, clientId: "", historyId: "", position: 0 },
+    value: { protocol: 3, clientId: "", historyId: "", position: 0 },
   });
   joining.say({ case: "ping", value: {} });
   await becomes(
@@ -828,7 +828,7 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   });
 
   const early = newTab(here);
-  const hello = { protocol: 2, clientId: "", historyId: "", position: 0 };
+  const hello = { protocol: 3, clientId: "", historyId: "", position: 0 };
 
   early.say({ case: "hello", value: hello });
   await becomes(() => claims, 1);
@@ -873,7 +873,7 @@ test("a message that a client may not send closes its connection and changes not
   early.edit(card);
   ahead.say({
     case: "hello",
-    value: { protocol: 2, clientId: "A", historyId: "history", position: 9 },
+    value: { protocol: 3, clientId: "A", historyId: "history", position: 9 },
   });
   newer.say({ case: "hello", value: { protocol: 1, clientId: "", historyId: "", position: 0 } });
   await becomes(

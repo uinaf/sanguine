@@ -22,35 +22,11 @@ import {
   openTab,
   sees,
   startApp,
+  addTask,
+  isSaved,
+  titles,
 } from "./harness.ts";
 import { Odd, Plan } from "./plan.ts";
-
-type Tab = Awaited<ReturnType<typeof openTab>>;
-
-const titles = (tab: Tab): Array<string> =>
-  [...tab.picture().objects.values()].flatMap(({ fields }) =>
-    fields.flatMap(({ name, value: { kind } }) =>
-      name === "title" && kind.case === "text" ? [kind.value] : [],
-    ),
-  );
-
-const text = (value: string) => ({ kind: { case: "text", value } }) as const;
-
-const addTask = async (tab: Tab, id: string): Promise<void> => {
-  await tab.add({
-    kind: "changes",
-    changes: [
-      {
-        kind: {
-          case: "create",
-          value: { objectId: id, type: "task", fields: [{ name: "title", value: text(id) }] },
-        },
-      },
-    ],
-  });
-};
-
-const isSaved = (tab: Tab): boolean => tab.picture().list.every(({ state }) => state === "saved");
 
 test("an edit that is saved survives a kill, and the page goes on with the next server", async () => {
   const folder = newFolder();

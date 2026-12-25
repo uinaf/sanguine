@@ -99,6 +99,10 @@ function Loading({ open }: { readonly open: Opened }): ReactNode {
   const { why }: SaveState = useRead(open, open.saveState);
   const isLate = useIsLate(offlineAfterMs);
 
+  if (why === "page_too_old") {
+    return say("This page is too old for its server. Load it again.");
+  }
+
   return say(
     isLate && why === "offline"
       ? "No connection. The canvas opens as soon as there is one."

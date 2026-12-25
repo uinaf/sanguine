@@ -41,6 +41,7 @@ const anEdit: Edit = {
   number: 1,
   digest,
   changes: [{ kind: { case: "delete", value: { objectId: "o1" } } }],
+  run: 0,
 };
 
 test("every root has a codec in this test", () => {
@@ -107,7 +108,7 @@ test("the five kinds of value stay different", () => {
       kind: { case: "setField", value: { objectId: "o", field: { name: "n", value: { kind } } } },
     };
 
-    const data = encoded(encodeEditContent({ changes: [change] }));
+    const data = encoded(encodeEditContent({ changes: [change], run: 0 }));
     const back = decodeEditContent(data);
     assert.ok(back.ok);
     const [first] = back.value.changes;
@@ -121,7 +122,7 @@ test("the five kinds of value stay different", () => {
 });
 
 const entry = (replacedWriter: number): Entry => ({
-  format: 2,
+  format: 3,
   writers: [{ id: "ann" }, { id: "bot", agent: { run: 7, personId: "ann" } }],
   savedAt: 1,
   kind: {
@@ -212,7 +213,7 @@ const reads: ReadonlyArray<readonly [string, Uint8Array, ReadRefusal]> = [
   ["text that is not UTF-8", bytes(10, 2, 0xc3, 0x28), { reason: "bad_text", at: 2 }],
   ["half a surrogate pair", bytes(10, 3, 0xed, 0xa0, 0x80), { reason: "bad_text", at: 2 }],
   ["field number 0", bytes(2, 0), { reason: "bad_key", at: 0 }],
-  ["a group", bytes(0x33, 0x34), { reason: "bad_key", at: 0 }],
+  ["a group", bytes(0x3b, 0x3c), { reason: "bad_key", at: 0 }],
   [
     "65 bytes of client id",
     join(bytes(10, 65), text("x".repeat(65))),
