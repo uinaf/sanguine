@@ -448,7 +448,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       .reduce((canvas, edit) => {
         const decision = decide(canvas, edit);
 
-        return decision.ok ? decision.canvas : canvas;
+        return decision.ok && edit.task.request === undefined ? decision.canvas : canvas;
       }, canvases[position] ?? empty);
   }
 

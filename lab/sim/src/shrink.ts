@@ -90,12 +90,25 @@ const withoutTab = (story: Story, gone: number): Story => ({
   tabs: story.tabs - 1,
   homes: story.homes?.toSpliced(gone - 1, 1),
   authors: authorsWithout(story.authors, gone),
+  agents: story.agents
+    ?.toSpliced(gone - 1, 1)
+    .map((person) => (person === 0 ? 0 : person === gone ? 1 : moved(person, gone))),
   steps: story.steps.flatMap((step): Array<Step> => {
     if (!("tab" in step)) {
       return [step];
     }
 
-    return step.tab === gone ? [] : [{ ...step, tab: moved(step.tab, gone) }];
+    if (step.tab === gone || (step.do === "run" && step.of === gone)) {
+      return [];
+    }
+
+    return [
+      {
+        ...step,
+        tab: moved(step.tab, gone),
+        ...(step.do === "run" && { of: moved(step.of, gone) }),
+      },
+    ];
   }),
 });
 
@@ -127,7 +140,7 @@ function* simplerStories(story: Story): Generator<Simpler> {
     yield { story: onOneCanvas(story) };
   }
 
-  if (story.authors !== undefined) {
+  if (story.authors !== undefined && story.agents === undefined) {
     yield { story: { ...story, authors: undefined } };
   }
 

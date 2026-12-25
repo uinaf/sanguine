@@ -187,18 +187,23 @@ function newQuestionFaults(seed: number, lengthMs: number, servers: number): Arr
   ];
 }
 
+type Around = {
+  readonly tabs: number;
+  readonly authors: ReadonlyArray<number> | undefined;
+  readonly lengthMs: number;
+  readonly firstId: number;
+};
+
 type Agent = { readonly agents: Array<number>; readonly steps: Array<Step> };
 
-function newAgent(
-  seed: number,
-  { tabs, lengthMs, firstId }: { tabs: number; lengthMs: number; firstId: number },
-): Agent | undefined {
+function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): Agent | undefined {
   if (luckOf(seed, "agent") >= 0.3) {
     return undefined;
   }
 
   const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `agent ${name}`) * most);
   const tab = 1 + upTo(tabs, "tab");
+  const owner = authors?.[tab - 1] ?? tab;
   const other = 1 + upTo(tabs, "stops");
   const started = 100 + upTo(300, "starts");
   const over = started + upTo(lengthMs, "ends");
@@ -224,7 +229,7 @@ function newAgent(
 
   return {
     agents: Array.from({ length: tabs }, (_, index) =>
-      index + 1 === tab ? 1 + (tab % Math.max(tabs, 2)) : 0,
+      index + 1 === owner ? 1 + (owner % Math.max(tabs, 2)) : 0,
     ),
     steps,
   };
@@ -348,7 +353,7 @@ export function newStory(seed: number, servers: number): Story {
       : edit;
 
   const lasts = Math.max(lengthMs, ...steps.map(({ at }) => at)) + between(1, 3000);
-  const agent = newAgent(seed, { tabs, lengthMs, firstId: editCount + steps.length + 1 });
+  const agent = newAgent(seed, { tabs, authors, lengthMs, firstId: editCount + steps.length + 1 });
 
   const closing = new Set(
     steps.flatMap((step) => (step.do === "close" && step.forGood ? [step.tab] : [])),
