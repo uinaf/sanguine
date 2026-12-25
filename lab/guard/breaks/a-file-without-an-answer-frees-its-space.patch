@@ -7,7 +7,7 @@ Got: reserved
 
 --- a/packages/artifacts/src/quota.ts
 +++ b/packages/artifacts/src/quota.ts
-@@ -153,7 +153,7 @@ export function openQuota(files: Files): (canvas: string) => Promise<CanvasSpace
+@@ -191,7 +191,7 @@ export async function openQuota(
              try {
                await files.put(name, content);
              } catch (error) {

@@ -59,6 +59,13 @@ function newFake(free: number, size: number | "unknown" = 10 * gibibyte): Fake {
   return fake;
 }
 
+const quotaOf = (files: Files) =>
+  openQuota(files, {
+    tell: (problem) => {
+      throw new Error(problem);
+    },
+  });
+
 const inWords = (answer: Space | NoSpace): string =>
   answer.tag === "full" ? `the ${answer.what} is full` : answer.tag;
 
@@ -82,7 +89,7 @@ test("a canvas has 1 GiB for its files", async () => {
 
   fake.stored.push(store("a", gibibyte - 10 * mebibyte), store("b", gibibyte));
 
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const space = await open("a");
 
   expect(await ask(space, 10 * mebibyte + 1)).toBe("the canvas is full");
@@ -97,7 +104,7 @@ test("a file counts as whole blocks of 4 KiB", async () => {
 
   fake.stored.push(store("a", gibibyte - 8192), store("a", 1));
 
-  const space = await openQuota(fake.files)("a");
+  const space = await (await quotaOf(fake.files))("a");
 
   expect(await ask(space, 1, 0)).toBe("the canvas is full");
   expect(await ask(space, 4097)).toBe("the canvas is full");
@@ -109,7 +116,7 @@ test("two saves cannot share the last bytes of a canvas", async () => {
 
   fake.stored.push(store("a", gibibyte - 40 * mebibyte));
 
-  const space = await openQuota(fake.files)("a");
+  const space = await (await quotaOf(fake.files))("a");
   const both = await Promise.all([ask(space, 30 * mebibyte), ask(space, 30 * mebibyte)]);
 
   expect(both).toEqual(["reserved", "the canvas is full"]);
@@ -117,7 +124,7 @@ test("two saves cannot share the last bytes of a canvas", async () => {
 
 test("two canvases cannot share the last bytes of a disk", async () => {
   const fake = newFake(gibibyte + 40 * mebibyte);
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const [a, b] = [await open("a"), await open("b")];
   const both = await Promise.all([ask(a, 30 * mebibyte), ask(b, 30 * mebibyte)]);
 
@@ -128,21 +135,69 @@ test.for([
   ["1 GiB stays free on a small disk", 10 * gibibyte, gibibyte],
   ["5% stay free on a large disk", 1000 * gibibyte, 50 * gibibyte],
 ] as const)("%s", async ([, size, kept]) => {
-  const space = await openQuota(newFake(kept + mebibyte, size).files)("a");
+  const space = await (await quotaOf(newFake(kept + mebibyte, size).files))("a");
 
   expect(await ask(space, mebibyte + 1)).toBe("the disk is full");
   expect(await ask(space, mebibyte)).toBe("reserved");
   expect(await ask(space, 1)).toBe("the disk is full");
 });
 
+test.for([
+  [8, 1024],
+  [9, 1088],
+  [20, 1792],
+] as const)("with %i servers on a disk, %i MiB stay free", async ([servers, kept]) => {
+  const fake = newFake((kept + 1) * mebibyte);
+  const space = await (await openQuota(fake.files, { servers, tell: () => {} }))("a");
+
+  expect(await ask(space, mebibyte + 1)).toBe("the disk is full");
+  expect(await ask(space, mebibyte)).toBe("reserved");
+});
+
+test("a server says once, at the start, that its disk has no space for files", async () => {
+  const told: Array<string> = [];
+  const tell = (problem: string) => told.push(problem);
+  const full = newFake(1088 * mebibyte);
+
+  await openQuota(newFake(1088 * mebibyte + 1).files, { servers: 9, tell });
+  await openQuota(newFake(0, "unknown").files, { servers: 9, tell });
+  expect(told).toEqual([]);
+
+  const space = await (await openQuota(full.files, { servers: 9, tell }))("a");
+
+  expect(await ask(space, 1)).toBe("the disk is full");
+  expect(told).toEqual([
+    "no file of an artifact can be saved: the disk has 1088 MiB free, and 1088 MiB must stay free with 9 servers",
+  ]);
+});
+
+test("a save that does not fit hears what is full, what it needs and what is left", async () => {
+  const fake = newFake(gibibyte + 8192);
+
+  fake.stored.push(store("a", gibibyte - 4096), store("b", 2 * gibibyte));
+
+  const open = await quotaOf(fake.files);
+  const full = { tag: "full", needs: 12_288 };
+
+  expect(await (await open("a")).reserve([8193])).toEqual({ ...full, what: "canvas", left: 4096 });
+  expect(await (await open("b")).reserve([8193])).toEqual({ ...full, what: "canvas", left: 0 });
+  expect(await (await open("c")).reserve([8193])).toEqual({ ...full, what: "disk", left: 8192 });
+  fake.free = 0;
+  expect(await (await open("c")).reserve([8193])).toEqual({ ...full, what: "disk", left: 0 });
+});
+
 test("a save without new files needs no space, and an unknown disk refuses nothing", async () => {
-  expect(await ask(await openQuota(newFake(0).files)("a"))).toBe("reserved");
-  expect(await ask(await openQuota(newFake(0, "unknown").files)("a"), mebibyte)).toBe("reserved");
+  expect(await ask(await (await openQuota(newFake(0).files, { tell: () => {} }))("a"))).toBe(
+    "reserved",
+  );
+  expect(await ask(await (await quotaOf(newFake(0, "unknown").files))("a"), mebibyte)).toBe(
+    "reserved",
+  );
 });
 
 test("a file that lands while another save measures the disk is still counted", async () => {
   const fake = newFake(gibibyte + 40 * mebibyte);
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const [a, b] = [await open("a"), await open("b")];
   const first = await reserved(a, 30 * mebibyte);
 
@@ -158,7 +213,7 @@ test("what a save did not put goes back, and what it put stays", async () => {
 
   fake.stored.push(store("a", gibibyte - 40 * mebibyte));
 
-  const space = await openQuota(fake.files)("a");
+  const space = await (await quotaOf(fake.files))("a");
   const save = await reserved(space, 10 * mebibyte, 30 * mebibyte);
 
   await save.put("a/1", new Uint8Array(10 * mebibyte));
@@ -171,7 +226,7 @@ test("what a save did not put goes back, and what it put stays", async () => {
 
 test("a save cannot put more than it reserved", async () => {
   const fake = newFake(9 * gibibyte);
-  const save = await reserved(await openQuota(fake.files)("a"), 5000);
+  const save = await reserved(await (await quotaOf(fake.files))("a"), 5000);
 
   await expect(save.put("a/1", new Uint8Array(8193))).rejects.toThrow(
     "8192 bytes are reserved, and this file needs 12288",
@@ -183,7 +238,7 @@ test("a save cannot put more than it reserved", async () => {
 
 test("one server has at most 64 MiB on their way to the disk", async () => {
   const fake = newFake(9 * gibibyte);
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const [a, b] = [await open("a"), await open("b")];
   const first = await reserved(a, 40 * mebibyte, 10 * mebibyte);
 
@@ -197,7 +252,7 @@ test("one server has at most 64 MiB on their way to the disk", async () => {
 
 test("a file that failed does not make the server busy for ever", async () => {
   const fake = newFake(9 * gibibyte);
-  const space = await openQuota(fake.files)("a");
+  const space = await (await quotaOf(fake.files))("a");
 
   for (let time = 0; time < 3; time += 1) {
     const save = await reserved(space, 40 * mebibyte);
@@ -214,7 +269,7 @@ test("servers that do not see each other leave at least 1 GiB less 64 MiB for ea
 
   const saves = await Promise.all(
     ["a", "b", "c"].map(async (canvas) => {
-      const space = await openQuota(fake.files)(canvas);
+      const space = await (await quotaOf(fake.files))(canvas);
 
       return reserved(space, 32 * mebibyte, 32 * mebibyte);
     }),
@@ -235,7 +290,7 @@ test.for([
   "bytes of a put without an answer stay reserved until the canvas opens again: it %s",
   async ([, how, left]) => {
     const fake = newFake(gibibyte + 40 * mebibyte);
-    const open = openQuota(fake.files);
+    const open = await quotaOf(fake.files);
     const [a, b] = [await open("a"), await open("b")];
     const save = await reserved(a, 30 * mebibyte);
 
@@ -253,7 +308,7 @@ test.for([
 
 test("an opening ends when the canvas is closed or opened again", async () => {
   const fake = newFake(gibibyte + 40 * mebibyte);
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const { promise: held, resolve: goOn } = Promise.withResolvers<void>();
   const first = await open("a");
   const save = await reserved(first, 30 * mebibyte);
@@ -277,7 +332,7 @@ test("a canvas counts what an earlier opening still puts, and gives back what it
 
   fake.stored.push(store("a", gibibyte - 40 * mebibyte));
 
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const save = await reserved(await open("a"), 20 * mebibyte, 10 * mebibyte);
   const { promise: held, resolve: goOn } = Promise.withResolvers<void>();
 
@@ -296,7 +351,7 @@ test("a canvas counts what an earlier opening still puts, and gives back what it
 
 test("a canvas whose files cannot be listed does not open, and forgets nothing", async () => {
   const fake = newFake(gibibyte + 40 * mebibyte);
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const [a, b] = [await open("a"), await open("b")];
   const save = await reserved(a, 30 * mebibyte);
 
@@ -313,7 +368,7 @@ test("a canvas whose files cannot be listed does not open, and forgets nothing",
 
 test("a file that landed is not given back when the canvas opens again", async () => {
   const fake = newFake(gibibyte + 40 * mebibyte);
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const save = await reserved(await open("a"), 30 * mebibyte);
 
   await save.put("a/1", new Uint8Array(30 * mebibyte));
@@ -326,7 +381,7 @@ test("a file that landed is not given back when the canvas opens again", async (
 
 test("a canvas that opens while another save measures the disk still counts what failed", async () => {
   const fake = newFake(gibibyte + 40 * mebibyte);
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const [a, b] = [await open("a"), await open("b")];
   const save = await reserved(a, 30 * mebibyte);
 
@@ -342,7 +397,7 @@ test("a canvas that opens while another save measures the disk still counts what
 
 test("what failed is given back once, also when the canvas opens twice", async () => {
   const fake = newFake(gibibyte + 40 * mebibyte);
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const save = await reserved(await open("a"), 30 * mebibyte);
 
   fake.next.push("fails");
@@ -360,7 +415,7 @@ test("a canvas that closed and opened again counts a file that is still on its w
 
   fake.stored.push(store("a", gibibyte - 40 * mebibyte));
 
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
   const first = await open("a");
   const save = await reserved(first, 30 * mebibyte);
   const { promise: held, resolve: goOn } = Promise.withResolvers<void>();
@@ -382,7 +437,7 @@ test("a canvas that closed and opened again counts a file that is still on its w
 
 test("a canvas that is closed stays in no memory", async () => {
   const fake = newFake(9 * gibibyte);
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
 
   const kept = await keptEachTime(async (time) => {
     const space = await open(`canvas ${time}`);
@@ -406,7 +461,7 @@ test("a canvas that is closed stays in no memory", async () => {
 
 test("a canvas that closes before its last file lands stays in no memory", async () => {
   const fake = newFake(9 * gibibyte);
-  const open = openQuota(fake.files);
+  const open = await quotaOf(fake.files);
 
   const kept = await keptEachTime(async (time) => {
     const space = await open(`canvas ${time}`);

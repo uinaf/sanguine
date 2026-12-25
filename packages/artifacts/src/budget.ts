@@ -8,17 +8,22 @@ export const limits = {
 };
 
 /**
- * `block`: a disk gives a file whole blocks. `freeBytes` and `freeShare`: the larger one stays free,
- * for the edits of each canvas. `runningBytes`: what one server may have on its way to the disk. No
- * other server sees it, so N servers can leave (N - 1) times as much less free: 17 on one small disk
- * could fill it.
+ * `block`: a disk gives a file whole blocks. `runningBytes`: what one server may have on its way to
+ * the disk. No other server sees it.
+ *
+ * What stays free is the largest of `freeBytes`, `freeShare` of the disk, and `editBytes` and
+ * `runningBytes` for each server. In the worst order every other server lands its `runningBytes`
+ * below that, so at least `editBytes` and one `runningBytes` are left for edits. Up to 8 servers fit
+ * in `freeBytes`. A host with more on one disk has to say so, and has to keep more space free.
  */
 export const quota = {
   canvasBytes: 1024 * 1024 * 1024,
   block: 4096,
+  runningBytes: 64 * 1024 * 1024,
   freeBytes: 1024 * 1024 * 1024,
   freeShare: 0.05,
-  runningBytes: 64 * 1024 * 1024,
+  editBytes: 512 * 1024 * 1024,
+  servers: 8,
 };
 
 export const folder = { pageFiles: 1000, rememberedFolders: 10_000 };

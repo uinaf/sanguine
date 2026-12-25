@@ -7,12 +7,12 @@ Got: reserved
 
 --- a/packages/artifacts/src/quota.ts
 +++ b/packages/artifacts/src/quota.ts
-@@ -62,7 +62,7 @@ export function openQuota(files: Files): (canvas: string) => Promise<CanvasSpace
- 
-       const kept = Math.max(limits.freeBytes, disk.size * limits.freeShare);
- 
--      if (disk.free - running - failed - (ended - before) - bytes < kept) {
-+      if (disk.free - running - failed - bytes < kept) {
-         return { tag: "full", what: "disk" };
+@@ -96,7 +96,7 @@ export async function openQuota(
+         return undefined;
        }
  
+-      const left = disk.free - running - failed - (ended - before) - keptOn(disk.size);
++      const left = disk.free - running - failed - keptOn(disk.size);
+ 
+       if (left < bytes) {
+         return { tag: "full", what: "disk", needs: bytes, left: Math.max(0, left) };

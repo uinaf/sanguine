@@ -10,10 +10,26 @@ export type Space = {
   readonly release: () => void;
 };
 
-/** `busy`: other saves of this server are on their way to the disk, so a later try can help. */
+/**
+ * Not now, and never "refused": the same save can come again. It needs `needs` bytes, and `left` are
+ * left. A smaller save helps in both cases. On a full disk the host can also make space. `busy` ends
+ * by itself, when other saves of this server are done.
+ */
 export type NoSpace =
-  | { readonly tag: "full"; readonly what: "canvas" | "disk" }
+  | {
+      readonly tag: "full";
+      readonly what: "canvas" | "disk";
+      readonly needs: number;
+      readonly left: number;
+    }
   | { readonly tag: "busy" };
+
+export type Host = {
+  /** How many servers put files on this disk. */
+  readonly servers?: number;
+  /** Hears once, at the start, when the disk has no space for any file. */
+  readonly tell: (problem: string) => void;
+};
 
 export type CanvasSpace = {
   /** For all new files of a save at once. */
@@ -28,11 +44,31 @@ const weigh = (size: number): number => Math.max(1, Math.ceil(size / limits.bloc
 const weighAll = (sizes: ReadonlyArray<number>): number =>
   sizes.reduce((sum, size) => sum + weigh(size), 0);
 
+const inMebibytes = (bytes: number): string => `${Math.floor(bytes / 1024 / 1024)} MiB`;
+
 /**
  * One for each place of files in a process. Two processes do not see what the other reserves. The
  * result opens a canvas: it ends an earlier opening of the same canvas, and lists the files.
  */
-export function openQuota(files: Files): (canvas: string) => Promise<CanvasSpace> {
+export async function openQuota(
+  files: Files,
+  { servers = limits.servers, tell }: Host,
+): Promise<(canvas: string) => Promise<CanvasSpace>> {
+  const keptOn = (size: number): number =>
+    Math.max(
+      limits.freeBytes,
+      size * limits.freeShare,
+      limits.editBytes + servers * limits.runningBytes,
+    );
+
+  const atStart = await files.space();
+
+  if (atStart !== "unknown" && atStart.free <= keptOn(atStart.size)) {
+    tell(
+      `no file of an artifact can be saved: the disk has ${inMebibytes(atStart.free)} free, and ${inMebibytes(keptOn(atStart.size))} must stay free with ${servers} servers`,
+    );
+  }
+
   const canvases = new Map<string, Canvas>();
   let running = 0;
   let failed = 0;
@@ -60,10 +96,10 @@ export function openQuota(files: Files): (canvas: string) => Promise<CanvasSpace
         return undefined;
       }
 
-      const kept = Math.max(limits.freeBytes, disk.size * limits.freeShare);
+      const left = disk.free - running - failed - (ended - before) - keptOn(disk.size);
 
-      if (disk.free - running - failed - (ended - before) - bytes < kept) {
-        return { tag: "full", what: "disk" };
+      if (left < bytes) {
+        return { tag: "full", what: "disk", needs: bytes, left: Math.max(0, left) };
       }
 
       return running + bytes > limits.runningBytes ? { tag: "busy" } : undefined;
@@ -123,8 +159,10 @@ export function openQuota(files: Files): (canvas: string) => Promise<CanvasSpace
           throw new Error("this opening of the canvas is over");
         }
 
-        if (canvas.used + bytes > limits.canvasBytes) {
-          return { tag: "full", what: "canvas" };
+        const left = limits.canvasBytes - canvas.used;
+
+        if (left < bytes) {
+          return { tag: "full", what: "canvas", needs: bytes, left: Math.max(0, left) };
         }
 
         const refusal = refuse(bytes);
