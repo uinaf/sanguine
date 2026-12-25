@@ -1,10 +1,12 @@
 /** Guesses until a save is built and measured (#80). */
 export const limits = {
+  nameBytes: 512,
   pathBytes: 200,
   files: 500,
   fileBytes: 10 * 1024 * 1024,
   revisionBytes: 50 * 1024 * 1024,
   entryBytes: 512 * 1024,
+  revisionsBack: 20,
 };
 
 /**
@@ -25,5 +27,11 @@ export const quota = {
   editBytes: 512 * 1024 * 1024,
   servers: 8,
 };
+
+/**
+ * What the saves of one server may hold of their files at once, in whole blocks as in the quota. The
+ * others wait in line, and after `waiting` of them a save hears `busy`. The largest save must fit.
+ */
+export const memory = { bytes: 64 * 1024 * 1024, waiting: 32 };
 
 export const folder = { pageFiles: 1000, rememberedFolders: 10_000 };

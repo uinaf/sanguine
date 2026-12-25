@@ -14,6 +14,17 @@ const all = (names: ReadonlyArray<string>, blind: Blind): Record<string, Blind> 
 
 /** Deliberate breaks that another check must catch, and why this one does not. */
 export const blind: Readonly<Record<string, Blind>> = {
+  ...all(
+    [
+      ...["a-repeated-refusal-leaves-at-once", "a-refusal-for-its-size-leaves-at-once"],
+      "an-earlier-answer-counts",
+    ],
+    ["not seen", "no check", "the claim still holds in each story, so the refusal is true (#38)"],
+  ),
+  ...all(
+    ["the-room-asks-only-once", "no-answer-counts-as-held"],
+    ["not seen", "no input", "the journal always answers this question"],
+  ),
   "a-new-client-id-is-not-stored": [
     "another promise",
     "a page that comes back gets a new id and gives up on its edits before one is stored twice",
@@ -260,7 +271,7 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
 
   ...all(
-    ["a-conflict-is-refused", "a-conflict-is-tried-for-ever", "a-lost-answer-ends-as-refused"],
+    ["a-conflict-is-refused", "a-conflict-is-tried-for-ever"],
     ["not seen", "no input", "a room hears this only when a second server lives (#38)"],
   ),
   ...all(
@@ -274,13 +285,6 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["the-room-stops-after-ten-timeouts", "the-room-stops-after-25-unknown-answers"],
     ["not seen", "no input", "the journal is silent for six attempts at most"],
-  ),
-  ...all(
-    ["a-group-that-was-too-large-is-refused-whole"],
-    [
-      ...(["not seen", "no input"] as const),
-      "it needs a batch that is too large once and then fails for another reason",
-    ],
   ),
   ...all(
     ["only-the-newest-entry-is-asked"],
@@ -344,7 +348,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "the room sends the same batch again, and the journal knows it"],
   ),
   ...all(
-    ["a-room-that-ended-waits-on"],
+    ["a-room-that-ended-waits-on", "a-stopped-room-waits-for-an-answer"],
     ["not seen", "no check", "the ended room sleeps to the end of its wait and then saves nothing"],
   ),
   ...all(
@@ -541,6 +545,9 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["an-entry-loses-what-nobody-knows", "a-stored-file-is-overwritten"],
       ...["a-stored-file-is-not-flushed", "a-found-folder-is-not-flushed"],
       "a-failed-flush-above-is-skipped",
+      ...["a-save-is-refused-without-asking", "a-late-file-is-still-named"],
+      ...["a-known-save-is-decided-again", "a-bad-name-reaches-the-journal"],
+      ...["a-refused-save-waits-for-memory", "a-stopped-save-is-called-unknown"],
       ...["a-folder-is-trusted-before-its-flush", "two-canvases-get-the-same-space"],
       ...["a-file-without-an-answer-frees-its-space", "a-file-that-just-landed-does-not-count"],
       ...["a-server-sends-files-without-a-limit", "many-servers-keep-no-more-space"],

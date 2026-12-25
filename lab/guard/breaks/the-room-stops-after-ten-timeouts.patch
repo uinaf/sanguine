@@ -5,7 +5,6 @@ Test: packages/room/test/room.test.ts > an edit is never refused while the journ
 Expected: assertion 2, a new planned wake
 Got: only heard: welcome ann as A at 0
 
-diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
 @@ -58,6 +58,11 @@ export async function store(
@@ -19,4 +18,4 @@ diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 +
          break;
        case "failed":
-         tooLarge ||= answer.reason === "too_large";
+         if (answer.reason === "too_large") {
