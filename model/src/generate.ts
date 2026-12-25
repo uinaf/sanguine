@@ -144,7 +144,7 @@ class World {
   readonly #seen: Random;
   readonly #parts: Random;
   readonly #kind: Kind;
-  readonly #run = new Run<Model>(openModel);
+  readonly #run = new Run<Model>(openModel());
   readonly #clients: ReadonlyArray<Client>;
   readonly #people: readonly [Sender, ...Array<Sender>];
   readonly #agents: readonly [Sender, ...Array<Sender>];
@@ -193,14 +193,14 @@ class World {
 
   nextOp(): Op {
     const op = this.#kind === "pages" ? this.#opOverPages() : this.#chooseOp();
-    const work = this.#run.plan(op);
+    const work = this.#run.plan(op, openModel());
 
     if (op.tag === "read" && (op.copy === "changes" || op.turn === "changes_started")) {
-      this.#run.readOutOfTurn(op.copy, op.turn);
+      this.#run.readOutOfTurn(op, openModel());
     }
 
     if (work.fresh) {
-      this.#run.restart();
+      this.#run.restart(openModel());
     }
 
     for (const sent of work.inputs) {
@@ -254,7 +254,7 @@ class World {
     if (next === "late_part") {
       const op: Op = { tag: "late_part" };
 
-      for (const sent of this.#run.plan(op).inputs) {
+      for (const sent of this.#run.plan(op, openModel()).inputs) {
         this.#run.send(sent);
       }
 
@@ -275,8 +275,8 @@ class World {
       landed: random.chance(50),
     };
 
-    const { inputs } = this.#run.plan(op);
-    this.#run.restart();
+    const { inputs } = this.#run.plan(op, openModel());
+    this.#run.restart(openModel());
 
     for (const sent of inputs) {
       this.#run.send(sent);
@@ -287,6 +287,7 @@ class World {
 
   #wrong(): Wrong {
     const random = this.#parts;
+
     const next = random.weighted({
       nothing: 15,
       cut: 10,

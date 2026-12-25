@@ -9,14 +9,13 @@
   "type": "module",
   "exports": {
     ".": "./src/effect.ts",
-    "./browser": "./src/browser.ts"
-  },
-  "scripts": {
-    "verify": "vp test run"
+    "./browser": "./src/browser.ts",
+    "./server": "./src/server.ts"
   },
   "dependencies": {
     "@sanguine.build/client": "workspace:*",
-    "@sanguine.build/core": "workspace:*"
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/server": "workspace:*"
   },
   "devDependencies": {
     "effect": "catalog:",

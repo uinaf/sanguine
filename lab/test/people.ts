@@ -56,7 +56,8 @@ export type Person = {
   clicks: (button: string) => Promise<void>;
   /** Gives one answer to every question of the page, and says what the questions were. */
   answersAll: (button: string) => Promise<Array<string>>;
-  reloads: () => Promise<void>;
+  /** From then on, the script runs before each page of this tab. */
+  reloads: (script?: () => void) => Promise<void>;
   closes: () => Promise<void>;
   /** Opens an empty tab from this one. The browser copies the session storage into it. */
   opensEmptyTab: (name: string) => Promise<EmptyTab>;
@@ -758,9 +759,14 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           );
         }
       },
-      reloads: async () => {
+      reloads: async (script) => {
         await leaves();
         sights.delete(who);
+
+        if (script !== undefined) {
+          await page.addInitScript(script);
+        }
+
         await page.reload();
       },
       closes: async () => {

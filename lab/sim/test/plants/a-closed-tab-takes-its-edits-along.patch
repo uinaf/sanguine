@@ -1,11 +1,11 @@
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
-@@ -266,7 +266,7 @@ export function newOpener(): (id: string) => Promise<Opened> {
-           const records = await Promise.all(closed.map((name) => deviceOf(store, name).load()));
+@@ -330,7 +330,7 @@
  
-           return records.some(
--            (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 0,
-+            (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 99,
-           );
-         },
-         take: async () => {
+           for (const name of closed) {
+             const left = await readLeft(store, name);
+-            const isWork = left.kept !== undefined && hasWork(left.kept);
++            const isWork = left.kept !== undefined && !hasWork(left.kept);
+ 
+             areOurs ||= isWork && (person === undefined || left.person === person);
+ 

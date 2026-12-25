@@ -23,6 +23,7 @@ import type {
   Batch,
   Claim,
   ClaimingJournal,
+  ClientIds,
   EditId,
   Elsewhere,
   Extension,
@@ -36,7 +37,7 @@ import type {
   Snapshots,
   Why,
 } from "./journal.ts";
-import { checkNames, checkSnapshotNames, requireName } from "./names.ts";
+import { checkNames, checkSnapshotNames, requireName, withClientNames } from "./names.ts";
 import { openSnapshots, snapshotTables } from "./sqlite-snapshots.ts";
 
 const full = 2;
@@ -111,7 +112,7 @@ function requireDurable(database: DatabaseSync, platform: string): void {
   }
 }
 
-const version = 3;
+const version = 4;
 
 const clock = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
@@ -151,6 +152,13 @@ const tables = `
     digest BLOB NOT NULL,
     PRIMARY KEY (canvas, log, made_at, random)
   ) STRICT, WITHOUT ROWID;
+  CREATE TABLE client (
+    canvas TEXT NOT NULL,
+    id TEXT NOT NULL,
+    author TEXT NOT NULL,
+    person TEXT NOT NULL,
+    PRIMARY KEY (canvas, id)
+  ) STRICT, WITHOUT ROWID;
   ${snapshotTables}
 `;
 
@@ -159,7 +167,7 @@ function versionIn(database: DatabaseSync): number | "none" | undefined {
     array(object({ name: string() })),
     database
       .prepare(
-        "SELECT name FROM sqlite_schema WHERE name IN ('journal', 'canvas', 'log', 'entry', 'edit')",
+        "SELECT name FROM sqlite_schema WHERE name IN ('journal', 'canvas', 'log', 'entry', 'edit', 'client')",
       )
       .all(),
   );
@@ -570,3 +578,21 @@ export const openSqliteJournal = (
 
   return { ...checkNames(file), ...checkSnapshotNames(file) };
 };
+
+/** The client ids in the file of a journal that is open. */
+export function openSqliteClients(database: DatabaseSync): ClientIds {
+  const remember = database.prepare(
+    "INSERT INTO client (canvas, id, author, person) VALUES (?, ?, ?, ?)",
+  );
+
+  const find = database.prepare(
+    "SELECT id FROM client WHERE canvas = ? AND id = ? AND author = ? AND person = ?",
+  );
+
+  return withClientNames({
+    remember: async (...given) => {
+      remember.run(...given);
+    },
+    knows: async (...asked) => find.get(...asked) !== undefined,
+  });
+}

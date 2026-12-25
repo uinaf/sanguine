@@ -123,13 +123,18 @@ interface Long {
   readonly isLong?: boolean;
 }
 
+interface BadReading extends Long {
+  readonly copy: Target;
+  readonly turn: BadTurn;
+}
+
 export type DropAnswer = "forget" | "tooLarge";
 
 export type Op =
   | InputOp
   | { readonly tag: "restart"; readonly landed: boolean; readonly chunk: number }
   | ({ readonly tag: "changes" } & Question)
-  | ({ readonly tag: "read"; readonly copy: Target; readonly turn: BadTurn } & Long)
+  | ({ readonly tag: "read" } & BadReading)
   | ({ readonly tag: "interrupt"; readonly copy: Target; readonly by: InputOp } & Long)
   | { readonly tag: "part"; readonly turn: PartTurn }
   | {
@@ -241,8 +246,28 @@ export interface OutOfTurn {
   readonly seen: Seen;
 }
 
+/** Whether this step needs a second, new core. */
+export const needsAnother = (op: Op): boolean =>
+  op.tag === "load" ||
+  op.tag === "open" ||
+  op.tag === "late_part" ||
+  op.tag === "check" ||
+  (op.tag === "read" && op.turn === "compared_between") ||
+  (op.tag === "interrupt" && needsAnother(op.by));
+
+const replayed = (log: ReadonlyArray<Uint8Array>, another: Core | undefined): Core => {
+  if (!another) {
+    throw new Error("this step needs another core");
+  }
+
+  for (const { bytes } of chunks(log, maxCount.entries)) {
+    send(another, bytes);
+  }
+
+  return another;
+};
+
 export class Run<C extends Core> {
-  readonly #open: () => C;
   core: C;
   log: ReadonlyArray<Uint8Array> = [];
   open: ReadonlyArray<Uint8Array> = [];
@@ -255,13 +280,13 @@ export class Run<C extends Core> {
 
   readonly #watcher: PageWatcher | undefined;
 
-  constructor(open: () => C, watcher?: PageWatcher) {
-    this.#open = open;
+  constructor(core: C, watcher?: PageWatcher) {
     this.#watcher = watcher;
-    this.core = open();
+    this.core = core;
   }
 
-  plan(op: Op): Work {
+  /** `another` is a new core. Only an op that `needsAnother` uses it. */
+  plan(op: Op, another?: Core): Work {
     switch (op.tag) {
       case "decide":
         return one(groupOf(op));
@@ -276,7 +301,7 @@ export class Run<C extends Core> {
       }
 
       case "load": {
-        const good = this.#elsewhere(op);
+        const good = this.#elsewhere(op, another);
         const entries = damage(good, op.damage);
         const isDamaged = !same(entries, damage(good, "none"));
         const after = Math.max(0, this.log.length + op.afterOff);
@@ -304,11 +329,11 @@ export class Run<C extends Core> {
       case "strange":
         return { fresh: false, inputs: [this.#strange(op.what)] };
       case "open":
-        return { fresh: true, inputs: this.#opening(op) };
+        return { fresh: true, inputs: this.#opening(op, another) };
       case "late_part":
         return {
           fresh: false,
-          inputs: askAllParts(this.#replayed(this.log)).slice(0, 1).map(loadPart),
+          inputs: askAllParts(replayed(this.log, another)).slice(0, 1).map(loadPart),
         };
       case "read":
       case "changes":
@@ -316,7 +341,7 @@ export class Run<C extends Core> {
       case "check":
         return { fresh: false, inputs: [] };
       case "interrupt": {
-        const { fresh, inputs } = this.plan(op.by);
+        const { fresh, inputs } = this.plan(op.by, another);
         const { copy: during, isLong = false } = op;
 
         return { fresh, inputs: inputs.map((sent) => ({ ...sent, during, isLong })) };
@@ -324,8 +349,8 @@ export class Run<C extends Core> {
     }
   }
 
-  restart(): Seen {
-    this.core = this.#open();
+  restart(core: C): Seen {
+    this.core = core;
     this.log = [];
     this.open = [];
     this.forgotten = [];
@@ -400,22 +425,15 @@ export class Run<C extends Core> {
     }
   }
 
-  #replayed(log: ReadonlyArray<Uint8Array>): C {
-    const other = this.#open();
-
-    for (const { bytes } of chunks(log, maxCount.entries)) {
-      send(other, bytes);
-    }
-
-    return other;
-  }
-
-  #opening({ misfit: wrong, cut, after, landed }: Extract<Op, { readonly tag: "open" }>) {
+  #opening(
+    { misfit: wrong, cut, after, landed }: Extract<Op, { readonly tag: "open" }>,
+    another: Core | undefined,
+  ) {
     const last = this.open.length > 0 ? this.open : this.forgotten;
     const log = landed ? [...this.log, ...last] : this.log;
     const position = Math.max(0, log.length - after);
     const before = log.slice(0, position);
-    const parts = askAllParts(this.#replayed(before));
+    const parts = askAllParts(replayed(before, another));
     const bad = wrong === "none" ? null : misfit(parts, wrong);
     const good = (cut ? recut(parts, cut) : parts).map(loadPart);
 
@@ -427,10 +445,10 @@ export class Run<C extends Core> {
     ];
   }
 
-  /** The parts that a core gets to compare. */
-  comparison({ by, wrong }: Extract<Op, { readonly tag: "check" }>): Comparison {
+  /** The parts that a core gets to compare. `another` is a new core and gives them. */
+  comparison({ by, wrong }: Extract<Op, { readonly tag: "check" }>, another: Core): Comparison {
     const { log } = this;
-    const good = askAllParts(this.#replayed(log));
+    const good = askAllParts(replayed(log, another));
     const own = by === "itself" ? null : log;
     const right = { parts: good, log: own, isWrong: false };
 
@@ -474,8 +492,9 @@ export class Run<C extends Core> {
     }
   }
 
-  compare({ parts, log }: Comparison): Seen {
-    const core = log ? this.#replayed(log) : this.core;
+  /** Without a log, `another` is not needed. */
+  compare({ parts, log }: Comparison, another?: Core): Seen {
+    const core = log ? replayed(log, another) : this.core;
 
     const compared = parts.flatMap((part) => {
       if (part !== "a page") {
@@ -542,7 +561,7 @@ export class Run<C extends Core> {
    * Ends with the wrong page and gives the answer to it. The pages before that must be the beginning
    * of the view that a whole reading gives.
    */
-  readOutOfTurn(copy: Target, turn: BadTurn, isLong = false): OutOfTurn {
+  readOutOfTurn({ copy, turn, isLong = false }: BadReading, another?: Core): OutOfTurn {
     const other = copy === "shown" ? "confirmed" : "shown";
     this.begun = [];
     const readings: Array<Reading> = [];
@@ -585,7 +604,7 @@ export class Run<C extends Core> {
     }
 
     if (turn === "compared_between") {
-      const [part = new Uint8Array()] = askAllParts(this.#replayed(this.log));
+      const [part = new Uint8Array()] = askAllParts(replayed(this.log, another));
       comparePart(this.core, part);
     }
 
@@ -738,8 +757,11 @@ export class Run<C extends Core> {
     return Math.max(1, this.log.length + this.open.length + off);
   }
 
-  #elsewhere(group: Group): ReadonlyArray<Entry> {
-    const other = this.#open();
+  #elsewhere(group: Group, other: Core | undefined): ReadonlyArray<Entry> {
+    if (!other) {
+      throw new Error("a load from elsewhere needs another core");
+    }
+
     send(other, load(0, this.log).bytes);
     const decide = encodeInput(groupOf(group));
 

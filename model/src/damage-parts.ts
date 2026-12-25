@@ -228,7 +228,6 @@ const beforeItsFirst = (tag: Inner) =>
       : null;
   });
 
-/** A run without earlier values comes again. */
 const runAgain = (wanted: (run: Of<"run">) => boolean, more: (run: Of<"run">) => Items) =>
   inPieces((items) => {
     const groups = groupsOf(items);
@@ -246,7 +245,6 @@ const runAgain = (wanted: (run: Of<"run">) => boolean, more: (run: Of<"run">) =>
 
 const mostPieces = 40;
 
-/** Other places where a core may cut a good snapshot. Section 8a. */
 const cuts = {
   run_before_its_first_value: beforeItsFirst("run"),
   run_between_two_values: goesOn("run", (head, last) => [head, last]),

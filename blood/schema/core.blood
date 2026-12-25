@@ -389,6 +389,9 @@ pub struct Part {
 pub struct Compared {
     /// False when anything in this part is different, or missing before it.
     pub equal: bool
+    /// The same as in the part, also when it is not equal. Without it, a host cannot see that the last
+    /// parts are missing, because all parts before them are equal.
+    pub more: bool
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -1481,6 +1484,7 @@ priv fn write_part(m: Part, mut w: schema.wire.Writer) fails { schema.wire.Write
 
 priv fn read_compared(data: [u8], mut r: schema.wire.Reader, end: u64) -> Compared fails { schema.wire.ReadRefused } {
     let equal_: bool = false
+    let more_: bool = false
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1493,16 +1497,24 @@ priv fn read_compared(data: [u8], mut r: schema.wire.Reader, end: u64) -> Compar
                 let value = r.unsigned(data, end, 0, 1)? == 1
                 equal_ = move value
             }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 0, 1)? == 1
+                more_ = move value
+            }
             _ => {
-                newer = newer + r.skip(data, key, 2, start, end)?
+                newer = newer + r.skip(data, key, 6, start, end)?
             }
         }
     }
-    Compared { equal: move equal_, unknown: r.unknown(data, from, end, 2, newer) }
+    Compared { equal: move equal_, more: move more_, unknown: r.unknown(data, from, end, 6, newer) }
 }
 
 priv fn write_compared(m: Compared, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 2, "Compared.unknown")?
+    w.unknown(m.unknown, 6, "Compared.unknown")?
+    if m.more {
+        w.flag(16, m.more)?
+    }
     if m.equal {
         w.flag(8, m.equal)?
     }

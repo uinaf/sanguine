@@ -31,6 +31,7 @@ import {
   preview,
   remove,
   say,
+  seenUpTo,
   set,
   shown,
   started,
@@ -71,8 +72,8 @@ async function newLog(...entries: ReadonlyArray<Entry>) {
   return {
     core,
     log,
-    save: (asked: Proposal): Entry | string => {
-      const made = save(core, log.length, asked);
+    save: (asked: Proposal, seen = log.length): Entry | string => {
+      const made = save(core, log.length, seenUpTo(seen, asked));
 
       if (!is(string(), made)) {
         log.push(made);
@@ -373,10 +374,10 @@ test("a run that is only guessed changes nothing, and its number is settled ther
       core,
       preview(
         asks("C1/a", "cat for ben", startRun()),
-        edit("C2/b", "cat 4/ben", [set("card", "x", 9)]),
+        seenUpTo(3, edit("C2/b", "cat 4/ben", [set("card", "x", 9)])),
         asks("B1/a", "ann", undoRun(2)),
         asks("A3/c", "bot 2/ann", endRun(2)),
-        edit("A4/d", "bot 2/ann", [set("card", "y", 2)]),
+        seenUpTo(3, edit("A4/d", "bot 2/ann", [set("card", "y", 2)])),
         asks("A3/x", "bot 2/ann", endRun(2)),
         edit("B1/x", "ann", [set("card", "y", 3)]),
       ),
@@ -404,8 +405,8 @@ test("a group that is dropped takes its starts, ends and undos with it", async (
 
   const lost = [
     asks("C1/a", "cat for ben", startRun()),
-    edit("C2/b", "cat 3/ben", [set("card", "x", 3)]),
-    edit("A2/b", "bot 2/ann", [set("card", "x", 4)]),
+    seenUpTo(3, edit("C2/b", "cat 3/ben", [set("card", "x", 3)])),
+    seenUpTo(4, edit("A2/b", "bot 2/ann", [set("card", "x", 4)])),
     asks("B1/a", "ann", undoRun(2)),
     asks("B2/b", "ann", undoRun(3)),
   ];

@@ -1,6 +1,6 @@
 import { encodeEditContent } from "@sanguine.build/proto/v1";
 
-import type { At, Change } from "./change.ts";
+import type { At, Change, MoveTo } from "./change.ts";
 import {
   type FieldSchema,
   findProblem,
@@ -70,6 +70,11 @@ export interface NodeType<
     node: NodeValue<Name, Fields>,
     fields: Partial<Fields>,
   ) => Change<Name, NodeValue<Name, Fields>>;
+  /** Gives the node another place, another size or both. */
+  readonly move: (
+    node: NodeValue<Name, Fields>,
+    to: MoveTo,
+  ) => Change<Name, NodeValue<Name, Fields>>;
   readonly remove: (node: NodeValue<Name, Fields>) => Change<Name, null>;
 }
 
@@ -104,8 +109,10 @@ const isSize = (length: number): boolean => {
 const canBeSaved = (type: string, fields: ReadonlyArray<string>): boolean =>
   encodeEditContent({
     run: 0,
+    seenIn: "",
     changes: [
       {
+        seenUpTo: 0,
         kind: {
           case: "create",
           value: {
@@ -179,6 +186,7 @@ export function defineNode<
     ...{ kind: "node", name, "~definition": definition },
     create: (fields, at) => ({ kind: "create", type: name, fields: { ...fields }, at }),
     update: ({ id }, fields) => ({ kind: "update", type: name, node: id, fields: { ...fields } }),
+    move: ({ id }, to) => ({ kind: "move", type: name, node: id, to: { ...to } }),
     remove: ({ id }) => ({ kind: "remove", type: name, node: id }),
   };
 }

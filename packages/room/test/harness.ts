@@ -206,15 +206,18 @@ function damaged(proposal: Proposal, damage: Damage): Array<Proposal> {
   }
 }
 
-function withoutEnd({ kind }: Change): Change {
+function withoutEnd(change: Change): Change {
+  const { kind } = change;
+
   if (kind.case !== "setField" || kind.value.field.value.kind.case !== "text") {
-    return { kind };
+    return change;
   }
 
   const { objectId, field } = kind.value;
   const text = `${field.value.kind.case === "text" ? field.value.kind.value.slice(0, -1) : ""}\u0000`;
 
   return {
+    ...change,
     kind: {
       case: "setField",
       value: { objectId, field: { ...field, value: { kind: { case: "text", value: text } } } },
@@ -247,7 +250,8 @@ export type World = {
   confirm: (renew: Renew) => void;
   /** What the journal says to the next reads. */
   reads: (read: Read) => void;
-  clients: Set<string>;
+  /** Whom each client id belongs to, such as `ann`, or `bot of ann` for an agent. */
+  clients: Map<string, string>;
   /** What happens just before the journal takes the next claims. */
   beforeClaim: (step: () => Promise<void>) => void;
   close: () => void;
@@ -263,7 +267,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const clock = newClock();
   const batches: Array<Batch> = [];
   const problems: Array<Problem> = [];
-  const clients = new Set<string>();
+  const clients = new Map<string, string>();
   let ids = 0;
   let commit = honest;
   let renew = reachable;
@@ -296,13 +300,14 @@ export function newWorld(changed: Partial<Host> = {}): World {
       read: (from, after) => read(from, after, journal.read),
     },
     clients: {
-      knows: async (_, client) => clients.has(client),
-      remember: async (_, client) => {
-        clients.add(client);
+      knows: async (_, client, sender) => clients.get(client) === nameOfSender(sender),
+      remember: async (_, client, sender) => {
+        clients.set(client, nameOfSender(sender));
       },
     },
     openCore: newCore,
     newId: () => `id-${(ids += 1)}`,
+    nextTurn: setImmediate,
     clock,
     report: (problem) => {
       problems.push(problem);
@@ -494,10 +499,10 @@ async function arrives(
 ): Promise<{ tab: Tab; requireWelcome: () => void }> {
   const tab = newTab(world, author, canvas);
 
-  world.clients.add(clientId);
+  world.clients.set(clientId, nameOfSender(senderOf(author).sender));
   tab.say({
     case: "hello",
-    value: { protocol: 3, clientId, historyId: position === 0 ? "" : "history", position },
+    value: { protocol: 4, clientId, historyId: position === 0 ? "" : "history", position },
   });
   await happens(() => tab.heard.length > 0);
 

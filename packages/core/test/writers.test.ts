@@ -29,6 +29,7 @@ import {
   readEntries,
   remove,
   say,
+  seenUpTo,
   set,
   shown,
   started,
@@ -95,13 +96,13 @@ test("who wrote what, as in the specification", async () => {
 
   const first = save(core, 100, edit("A1/x", "ann", [create("card", { x: 1, y: 1 })]));
   const second = save(core, 100, asks("B1/x", "bot for ann", startRun()));
-  const third = save(core, 100, edit("B2/x", "bot 2/ann", [set("card", "x", 2)]));
+  const third = save(core, 100, seenUpTo(2, edit("B2/x", "bot 2/ann", [set("card", "x", 2)])));
   const fourth = save(core, 105, asks("B3/x", "bot for ann", startRun()));
 
   const fifth = save(
     core,
     105,
-    edit("B4/x", "bot 4/ann", [set("card", "x", 3), set("card", "z", 1)]),
+    seenUpTo(4, edit("B4/x", "bot 4/ann", [set("card", "x", 3), set("card", "z", 1)])),
   );
 
   expect(pageOf(core, "confirmed")).toEqual({
@@ -158,7 +159,7 @@ test("an author is another one when the id, the run or the person differs", asyn
   });
   save(core, 1, edit("A2/x", "ann", [set("card", "f", 5)]));
 
-  const again = save(core, 1, edit("A3/x", "bot 2/ann", [remove("card")]));
+  const again = save(core, 1, seenUpTo(11, edit("A3/x", "bot 2/ann", [remove("card")])));
 
   expect(linesOf(again)).toEqual([
     {
@@ -205,10 +206,10 @@ test("a group that is dropped and a guess leave no writer behind", async () => {
 
   save(core, 1, edit("A1/x", "ann", [create("card", { x: 1 })]));
   save(core, 1, asks("S1/x", "bot for ann", startRun()));
-  ask(core, decide(edit("B1/x", "bot 2/ann", [set("card", "x", 2)])));
+  ask(core, decide(seenUpTo(2, edit("B1/x", "bot 2/ann", [set("card", "x", 2)]))));
   ask(core, dropped(3, "forget"));
   expect(pageOf(core, "confirmed")).toEqual(onlyAnn);
-  ask(core, preview(edit("B1/x", "bot 2/ann", [set("card", "x", 2)])));
+  ask(core, preview(seenUpTo(2, edit("B1/x", "bot 2/ann", [set("card", "x", 2)]))));
   expect(pageOf(core, "shown")).toEqual({ writers: ["bot 2/ann"], objects: ["x = 2 by 1"] });
   expect(pageOf(core, "confirmed")).toEqual(onlyAnn);
   ask(core, preview());

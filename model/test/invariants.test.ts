@@ -5,11 +5,11 @@ import { checkInvariants } from "../src/invariants.ts";
 import { openModel } from "../src/model.ts";
 import { chunks } from "../src/run.ts";
 
-test.for([1000, 1001, 1002])("the model keeps its promises in seed %d", (seed) => {
-  expect(checkInvariants(openModel, generate(seed, 60))).toBeNull();
+test.for([1000, 1001, 1002])("the model keeps its promises in seed %d", async (seed) => {
+  expect(await checkInvariants(openModel, generate(seed, 60))).toBeNull();
 });
 
-test("a log without entries is loaded too", () => {
+test("a log without entries is loaded too", async () => {
   const [empty] = chunks([], 0);
   const ops = [{ tag: "preview", proposals: [] }] as const;
 
@@ -27,6 +27,6 @@ test("a log without entries is loaded too", () => {
     };
   };
 
-  expect(checkInvariants(openModel, ops)).toBeNull();
-  expect(checkInvariants(stopsAtIt, ops)).toMatchObject({ how: "stops" });
+  expect(await checkInvariants(openModel, ops)).toBeNull();
+  expect(await checkInvariants(stopsAtIt, ops)).toMatchObject({ how: "stops" });
 });

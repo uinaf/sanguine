@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { setTimeout } from "node:timers/promises";
+import { setImmediate as nextTurn, setTimeout } from "node:timers/promises";
 
 import { type Kept, openClient } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
@@ -33,7 +33,7 @@ const rooms = openRooms({
       known.add(client);
     },
   },
-  ...{ openCore: () => openCore(module), newId: randomUUID, clock, report },
+  ...{ openCore: () => openCore(module), newId: randomUUID, nextTurn, clock, report },
 });
 
 let kept: Kept | undefined;
@@ -78,6 +78,7 @@ await client.add({
   kind: "changes",
   changes: [
     {
+      seenUpTo: 0,
       kind: {
         case: "create",
         value: { objectId: `card-${before.length + 1}`, type: "card", fields: [] },
