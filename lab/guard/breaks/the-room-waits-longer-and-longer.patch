@@ -5,12 +5,11 @@ Test: packages/room/test/trouble.test.ts > ten seconds after an outage of 13 sec
 Expected: assertion 2, A1 saved
 Got: welcome ann as A at 0
 
-diff --git a/packages/room/src/budget.ts b/packages/room/src/budget.ts
 --- a/packages/room/src/budget.ts
 +++ b/packages/room/src/budget.ts
 @@ -1,4 +1,4 @@
--export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
-+export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: Infinity, attempts: 5 };
+-export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
++export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: Infinity };
  
  /**
   * One group for the core. Each edit fits alone. To read a group, the core needs up to three times

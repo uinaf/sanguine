@@ -12,6 +12,7 @@
     "./tree": "./src/tree.ts"
   },
   "dependencies": {
+    "@sanguine.build/journal": "workspace:*",
     "valibot": "catalog:"
   },
   "devDependencies": {

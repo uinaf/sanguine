@@ -55,8 +55,9 @@ const rooms: Cases<ReturnType<Rooms["state"]> | "down"> = {
 
 const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   ...{ noChanges: "often", objectDeleted: "often", objectExists: "often", objectMissing: "often" },
-  ...{ fieldTwice: "often", trapped: "often", unavailable: "often", tooLarge: "often" },
+  ...{ fieldTwice: "often", trapped: "often", tooLarge: "often" },
   numberReused: "often",
+  unavailable: { never: "the server sends the same batch again" },
   canvasFull: { never: "a story has five cards. The tests of the core fill a canvas" },
   objectTooLarge: { never: "a story has small cards. The tests of the core have large ones" },
   editTooLarge: { never: "a story has small edits. The tests of the core have large ones" },
