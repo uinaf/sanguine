@@ -31,3 +31,11 @@ test("a Postgres that does not answer is refused, and the port stays free", asyn
   );
   await open({ port });
 });
+
+test("a refusal names each address that did not answer", async () => {
+  const pool = new pg.Pool({ host: "localhost", port: await freePort() });
+
+  await expect(open({ postgres: pool })).rejects.toThrow(
+    /^Postgres does not open: connect ECONNREFUSED/u,
+  );
+});

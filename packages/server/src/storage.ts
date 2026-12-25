@@ -11,12 +11,16 @@ import {
 } from "@sanguine.build/journal/postgres";
 import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import type { Clients } from "@sanguine.build/room";
-import { is, object, picklist } from "valibot";
+import { array, is, object, picklist, string } from "valibot";
 
 import { busyMs } from "./budget.ts";
 import { Refusal } from "./refusal.ts";
 
 const Busy = object({ errcode: picklist([5, 261, 517]) });
+
+const NoAddress = object({
+  cause: object({ errors: array(object({ message: string() })) }),
+});
 
 /**
  * Where canvases are saved. A file belongs to one process alone. On Postgres, run only one server: a
@@ -87,10 +91,11 @@ async function openPostgres(
       [Symbol.dispose]: () => {},
     };
   } catch (error) {
-    throw new Refusal(
-      `Postgres does not open: ${Error.isError(error) ? error.message : String(error)}.`,
-      { cause: error },
-    );
+    const reasons = is(NoAddress, error) ? error.cause.errors : [error];
+
+    const words = reasons.map((each) => (Error.isError(each) ? each.message : String(each)));
+
+    throw new Refusal(`Postgres does not open: ${words.join(", ")}.`, { cause: error });
   }
 }
 
