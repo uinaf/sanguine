@@ -52,6 +52,8 @@ prototype.close = function watched() {
 };
 
 const quietTurns = 20;
+
+const isCounted = process.env["BENCH_HOW"] === "counted";
 const held: Array<() => void> = [];
 const marks: Array<() => void> = [];
 let isHolding = false;
@@ -119,7 +121,7 @@ WebSocket.prototype.emit = function watched(name: string | symbol, ...given: Arr
     EventEmitter.prototype.emit.call(this, name, ...given);
   };
 
-  if (isMark(parse(Data, given[0]))) {
+  if (isCounted && isMark(parse(Data, given[0]))) {
     marks.push(deliver);
     void giveMarks();
   } else if (isHolding) {
