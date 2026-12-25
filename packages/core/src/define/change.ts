@@ -6,9 +6,17 @@ export type At = {
   readonly height?: number;
 };
 
+type Parts = Required<At>;
+
+/** Pixels on the canvas. At least one part, and the others stay as they are. */
+export type MoveTo = {
+  readonly [Part in keyof Parts]: Pick<Parts, Part> & Partial<Omit<Parts, Part>>;
+}[keyof Parts];
+
 type What =
   | { readonly kind: "create"; readonly fields: object; readonly at: At | undefined }
   | { readonly kind: "update"; readonly node: string; readonly fields: object }
+  | { readonly kind: "move"; readonly node: string; readonly to: MoveTo }
   | { readonly kind: "remove"; readonly node: string };
 
 /**

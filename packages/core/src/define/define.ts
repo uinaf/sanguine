@@ -10,7 +10,7 @@ export type {
 
 export { defineCanvas } from "./canvas.ts";
 
-export type { At, Change, OneOrMore, ResultsOf } from "./change.ts";
+export type { At, Change, MoveTo, OneOrMore, ResultsOf } from "./change.ts";
 
 export { field } from "./field.ts";
 

@@ -109,7 +109,7 @@ test("an agent that fails says why, keeps what it saved, and can be asked again"
     run: async (canvas) => {
       void canvas.edit(Task.create({ title: "kept", week: 1 }));
       void canvas.edit(Task.create({ title: "wrong", week: 54 }));
-      throw new Error("the plan is too hard");
+      throw new Error("the plan is too hard.");
     },
   });
 

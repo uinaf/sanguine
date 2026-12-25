@@ -85,7 +85,7 @@ type FromClosedTabs =
   | "isClosedTabUnreadable"
   | "mayUndo";
 
-type Shown = Pick<Client, "add" | "seen"> & {
+type Shown = Pick<Client, "add" | "seen" | "history"> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &
     Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
@@ -101,31 +101,36 @@ type InRun<C extends AnyCanvas> = {
 const isSameSender = (one: Sender | null, other: Sender | null): boolean =>
   one?.id === other?.id && one?.agent?.personId === other?.agent?.personId;
 
-const insides = new WeakMap<object, ReturnType<typeof newEdits>>();
+type Inside = { readonly edits: ReturnType<typeof newEdits>; readonly history: () => string };
+
+const insides = new WeakMap<object, Inside>();
 
 /** Resolves when the start is saved. Rejects when it was not, and then no run began. */
 export async function startRun<C extends AnyCanvas>(
   canvas: LiveCanvas<C>,
   { name, plannedObjects = 0 }: { readonly name: string; readonly plannedObjects?: number },
 ): Promise<InRun<C>> {
-  const edits = insides.get(canvas);
+  const inside = insides.get(canvas);
 
-  if (edits === undefined) {
+  if (inside === undefined) {
     throw new Error("a run needs the canvas that openOn gave");
   }
 
+  const { edits, history } = inside;
+  const before = history();
   const number = await edits.request({ kind: "start", name, plannedObjects });
 
   if (number === undefined) {
     throw new Error("the start of a run is saved, but has no position");
   }
 
-  const [stopped, edit] = [new AbortController(), edits.editIn(number)];
+  const runOf = before === "" ? history() : before;
+  const [stopped, edit] = [new AbortController(), edits.editIn({ run: number, runOf })];
 
   const look = () => {
     const state = canvas.runs().find((run) => run.number === number)?.state;
 
-    if (state !== undefined && state.case !== "open") {
+    if (history() === runOf && state !== undefined && state.case !== "open") {
       unsubscribe();
       stopped.abort(state.case === "undone" ? "undone" : "stopped");
     }
@@ -153,7 +158,7 @@ export async function startRun<C extends AnyCanvas>(
     },
     end: async (reason) => {
       unsubscribe();
-      await edits.request({ kind: "end", target: number, reason, run: number });
+      await edits.request({ kind: "end", target: number, reason, run: number }, runOf);
     },
   };
 }
@@ -310,7 +315,7 @@ export async function openOn<C extends AnyCanvas>(
     },
   };
 
-  insides.set(live, edits);
+  insides.set(live, { edits, history: client.history });
 
   return live;
 }
