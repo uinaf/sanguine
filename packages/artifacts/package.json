@@ -3,12 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
+  "files": [
+    "src"
+  ],
   "type": "module",
   "exports": {
     "./revision": "./src/revision.ts",
     "./tree": "./src/tree.ts"
   },
   "dependencies": {
+    "@sanguine.build/journal": "workspace:*",
     "valibot": "catalog:"
   },
   "devDependencies": {

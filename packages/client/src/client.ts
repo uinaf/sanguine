@@ -1,4 +1,4 @@
-import { ask, type Core, StateCopy } from "@sanguine.build/core";
+import { ask, type Core } from "@sanguine.build/core";
 import {
   type Answer,
   type CanvasObject,
@@ -15,6 +15,9 @@ import {
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
+import { type Difference, isSame, newObjects } from "./objects.ts";
+
+export type { Difference } from "./objects.ts";
 
 const protocol = 1;
 
@@ -100,7 +103,12 @@ export type Picture = {
   isStuck: boolean;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
-  objects: ReadonlyArray<CanvasObject>;
+  /**
+   * Live; copy it to keep an old state. An object in it is never changed: a changed one is a new
+   * value, and an unchanged one stays the same value. Nobody may write into the bytes of a value. The
+   * order says nothing.
+   */
+  objects: ReadonlyMap<string, CanvasObject>;
   /** Everything that the person may still have to know about. */
   list: ReadonlyArray<Item>;
 };
@@ -114,6 +122,8 @@ export interface Client {
   readonly change: (changes: ReadonlyArray<Change>, replaces?: string) => Promise<number>;
   /** Takes an ended edit off the list, because the person has seen it. */
   readonly seen: (key: string) => Promise<void>;
+  /** Calls `onChange` soon, because something around this client changed. */
+  readonly announce: () => void;
   /** Takes over what a closed tab left, in one write with the record of that tab. */
   readonly adopt: (unseen: ReadonlyArray<UnseenEdit>, closed: ClosedRecord) => Promise<void>;
   /** Resolves when nothing writes to the device any more. */
@@ -139,9 +149,6 @@ type Copy = { core: Core; position: number };
 
 type NextCopy = { core: Core | undefined; position: number; goal: number };
 
-const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
-  one.length === other.length && one.every((byte, index) => byte === other[index]);
-
 export const keyOf = ({ clientId, number }: Edit): string => `${clientId}/${number}`;
 
 const isNot =
@@ -156,29 +163,20 @@ const itemOf = ({ edit, state }: OpenEdit): Item => ({
     : { state: "waiting", step: state === "open" ? "kept" : "sent" }),
 });
 
-function readShown(core: Core): Array<CanvasObject> {
-  const found: Array<CanvasObject> = [];
-
-  for (let page = 0; ; page += 1) {
-    const output = ask(core, { case: "read", value: { copy: StateCopy.shown, page } });
-
-    if (output.case !== "shown") {
-      throw new Broken(`the core does not show its objects: ${output.case}`);
-    }
-
-    found.push(...output.value.objects);
-
-    if (!output.value.more) {
-      return found;
-    }
-  }
-}
-
-/** A mistake in `onChange` stays outside: it never ends the connection. */
-export async function openClient(tab: Tab, onChange: () => void): Promise<Client> {
+/**
+ * `onChange` hears which objects differ since its last call, and `picture` has exactly them then. All
+ * three sets are empty when only the rest of the picture changed. A mistake in it stays outside: it
+ * never ends the connection.
+ */
+export async function openClient(
+  tab: Tab,
+  onChange: (difference: Difference) => void,
+): Promise<Client> {
   const { openCore, device, connect, digest, random, report } = tab;
   const kept = await device.load();
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
+
+  const objects = newObjects();
 
   let shown: Copy = { core: await openCore(), position: 0 };
   let next: NextCopy | undefined;
@@ -197,7 +195,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let failedCores = 0;
   let lastKey = 0;
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
-  let objects: ReadonlyArray<CanvasObject> = [];
   let connection: Connection | undefined;
   let pause: symbol | undefined;
   let turns: Promise<void> = Promise.resolve();
@@ -214,7 +211,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   const announce = () => {
-    queueMicrotask(onChange);
+    queueMicrotask(() => {
+      onChange(objects.takeDifference());
+    });
   };
 
   async function openNextCore(): Promise<Core> {
@@ -323,7 +322,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
         preview(shown.core, recorded.edits);
       }
 
-      objects = readShown(shown.core);
+      objects.follow(shown.core);
     } catch (error) {
       showStates();
 
@@ -862,11 +861,12 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   return {
+    announce,
     picture: () => ({
       connection: connectionState(),
       isStuck: failedCores >= patience.coreTries,
       isPaused: pause !== undefined,
-      objects,
+      objects: objects.all,
       list: listAll(),
     }),
     change: async (changes, replaces) => {
