@@ -277,6 +277,12 @@ export const readPart = (bytes: Uint8Array): ReadPart | null => {
   }
 
   const { position, number, more, writers, objects, deletedIds, clients, runs } = decoded.value;
+  const isEmpty = [objects, deletedIds, clients, runs].every(({ length }) => length === 0);
+
+  if (isEmpty && (more || number !== 0)) {
+    return null;
+  }
+
   const named = (writer: number): Author | undefined => writers[writer - 1];
   const items: Array<Item> = [];
 
@@ -511,10 +517,6 @@ export const openWith = (before: Opening | null, part: ReadPart): Opening | Copy
   const old = number === 0 ? null : before;
 
   if (number !== 0 && (old?.next !== number || old.position !== position)) {
-    return null;
-  }
-
-  if (items.length === 0 && (more || number !== 0)) {
     return null;
   }
 

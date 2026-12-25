@@ -885,8 +885,9 @@ const loadPart = (part: Uint8Array): Sent => {
   return { bytes: encodeInput(kind), kind, isDamaged: false };
 };
 
-const whileOpening = (): ReadonlyArray<Sent> =>
-  [
+const whileOpening = (): ReadonlyArray<Sent> => [
+  ...[new Uint8Array(), strangeField].map((bytes) => ({ bytes, kind: null, isDamaged: true })),
+  ...[
     groupOf({ proposals: [] }),
     { case: "preview", value: { proposals: [] } } as const,
     { case: "load", value: { after: 0, entries: [] } } as const,
@@ -896,7 +897,8 @@ const whileOpening = (): ReadonlyArray<Sent> =>
     { case: "snapshot", value: { part: 0 } } as const,
     { case: "stopSnapshot", value: {} } as const,
     { case: "comparePart", value: { part: Uint8Array.of(1) } } as const,
-  ].flatMap((kind) => one(kind).inputs);
+  ].flatMap((kind) => one(kind).inputs),
+];
 
 const sameAgain = (editNumber: number, isFirst: boolean): Uint8Array => {
   const value = valueOf({ case: "whole", value: 1 });
