@@ -8,6 +8,7 @@ const quiet: Budget = {
   crash: 0,
   takeover: 0,
   lostAnswer: 0,
+  failure: 0,
   copy: 0,
   giveUp: 0,
   oldCopy: 0,
@@ -58,6 +59,12 @@ const removal: Input = {
   budget: { crash: 1, takeover: 2, lostAnswer: 1, copy: 1, giveUp: 1 },
 };
 
+const turnedDown: Input = {
+  saves: ["Ann"],
+  hasRemoval: true,
+  budget: { crash: 1, takeover: 1, copy: 1, failure: 2, giveUp: 1 },
+};
+
 const restore: Input = { budget: { takeover: 1, lostAnswer: 1, oldCopy: 1, restore: 1 } };
 
 const oldCopy: Input = {
@@ -104,6 +111,7 @@ const allGuards: ReadonlyArray<Case> = [
     { hasRemoval: true, budget: { crash: 1, takeover: 1, lostAnswer: 1, giveUp: 1 } },
     [151_392, 628_556],
   ),
+  holds("a removal that the database turns down", turnedDown, [33_605, 93_859]),
   holds("a restore", restore, [16_006, 42_766]),
   holds("an owner reads an older copy", oldCopy, [21_931, 64_602]),
   holds("an owner reads a long artifact in parts", longArtifact, [43_572, 175_325]),
@@ -180,6 +188,9 @@ const withoutGuards: ReadonlyArray<Case> = [
   ),
   breaks("the door stays open", removal, ["a removal closes the door first"]),
   breaks("a removal does not wait", removal, ["a removal waits for the open batch of every log"]),
+  breaks("a removal that the database turns down is dropped", turnedDown, [
+    "a removal that the database turns down is sent again",
+  ]),
   breaks("a save that comes again is new", removal, [
     "a server looks for a save before it decides",
   ]),

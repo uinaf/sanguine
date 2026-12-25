@@ -8,7 +8,7 @@ Keeps one open page in step with its server, and keeps each edit on the device u
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.`        | `openClient`, the client of one page. The app brings the network, the clock and the storage                                                                                                                                                                 |
 | `/page`    | `openPage`, the same with the work that closed pages left on this device                                                                                                                                                                                    |
-| `/browser` | `openTab`, all that `openPage` needs of a browser. Only for pages, no other entry loads it                                                                                                                                                                  |
+| `/browser` | `openCanvas`, a canvas in a page. `openTab`, all that `openPage` needs of a browser. Only for pages, no other entry loads it                                                                                                                                |
 | `/canvas`  | The type `OpenCanvas`: `get`, `list`, `leftOut` and `edit`, in the words of a definition from `@sanguine.build/core/define`                                                                                                                                 |
 | `/agent`   | `defineAgent`, an agent with the canvas that it works on                                                                                                                                                                                                    |
 | `/inside`  | `openOn`, the client of one canvas as an `OpenCanvas`, with `loaded`, `subscribe`, `saveState`, the list of unsaved work, `you`, and `runs`, `stop` and `undo` of the runs of agents. `startRun` is for whoever runs an agent. For our own hooks and server |
@@ -16,7 +16,71 @@ Keeps one open page in step with its server, and keeps each edit on the device u
 - **An empty list says nothing before `loaded`.** Wait for it before an agent starts, or the agent takes a full canvas for an empty one. When the network never comes, close the canvas: `loaded` then rejects.
 - **After that, look at `leftOut()` too.** It counts the saved nodes that do not fit the definition. `list` and `get` do not show them.
 
-## In a browser
+## A page without React
+
+```ts
+import { openCanvas } from "@sanguine.build/client/browser";
+import { Plan } from "./plan.ts";
+
+const plan = await openCanvas(Plan);
+
+let shown = "";
+
+const draw = () => {
+  const runs = plan.runs().map(({ number, agent, name, canUndo }) => ({
+    ...{ number, canUndo },
+    text: `Undo ${agent}: ${name}`,
+  }));
+
+  const next = JSON.stringify(runs);
+
+  if (next === shown) {
+    return;
+  }
+
+  shown = next;
+
+  const buttons = runs.map(({ number, canUndo, text }) => {
+    const button = document.createElement("button");
+
+    button.textContent = text;
+    button.disabled = !canUndo;
+    button.addEventListener("click", async () => {
+      const answer = await plan.undo(number);
+
+      if (answer.status !== "saved") {
+        alert(`${answer.message} ${answer.next}`);
+      }
+    });
+
+    return button;
+  });
+
+  document.body.replaceChildren(...buttons);
+};
+
+await plan.loaded;
+plan.subscribe(draw);
+draw();
+```
+
+- **Without options, it opens the canvas of `startLocalServer`** on the server that the page came from. Otherwise give `url`, `id`, `coreUrl` and `report`.
+- **`runs()` has every run of an agent, newest first.** `stop(number)` ends one for good, and `undo(number)` puts back what nobody changed later. `state.kept` says what stayed. An undo is final, so tell people before they click.
+- **Draw only when what you show has changed.** `subscribe` calls you after every edit of everybody, many times a second while an agent works. A new button in place of the old one loses the focus, and a click on it. `runs()` stays the same value while no run changes, but a run changes with each node that its agent changes.
+- **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`, so show both. When the same was already done, by anybody, the answer is `saved`.
+- **`you()` is who this page is,** or `null` before the server has said it. Compare its `id` with `person` and `by.id` of a run.
+- **Show `unsaved()` too.** It has what was refused, and what a closed tab could not send.
+- **Dispose the canvas** when the person leaves it: `await plan[Symbol.asyncDispose]()`.
+
+An agent of `startLocalServer` begins with a request. The answer is 202, or 409 while it still works:
+
+```ts
+await fetch("/sanguine/agents/Planner", { method: "POST" });
+```
+
+Let the person do that only while `plan.saveState().waiting` is 0. Otherwise the agent does not see the newest edits of this page.
+
+## The parts for a browser
 
 ```ts
 import { openTab } from "@sanguine.build/client/browser";
@@ -50,6 +114,7 @@ if (answer.status !== "saved") {
 - **Nothing that was refused goes away by itself.** `unsaved()` has it until the person calls `drop(id)` or `sendAgain(id)`, also after the page was closed. Only with `isOnDevice: false` is it lost with the page.
 - **`edit` rejects when the next person is just signing in on this tab.** The change is then kept nowhere, not even for the person who made it. This is a short time, but handle the error.
 - **Show `next` before `sendAgain`.** An edit with the status `undecided` was never sent, or it may already be saved, and then sending it again saves it twice.
+- **A full device does not stop a page.** It stays connected and shows the work of others. A new edit is refused, one that the device has not marked goes out later, and `saveState().why` says `device_full`.
 - **A page takes new edits until 500 are unsaved, or 512 KiB of them.** Only one edit alone can be larger. After that, `edit` refuses with `too_many_unsaved`, and `saveState().why` says so, or `offline` without a network. Such an edit is not on the list, so keep what you asked for. `drop` and `sendAgain` still work. What a closed tab left waits on the device until it fits. [`src/budget.ts`](src/budget.ts) has the reason for the numbers.
 
 ## One list for all work
@@ -68,7 +133,11 @@ const item = client.picture().list.find((each) => each.key === key);
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
 - **`picture().tooOld` is `page`** when the server has a newer protocol. The page stops trying and never reloads by itself, so ask the person to reload it. Its open work stays on the device and goes out after that. Do not offer the reload while an item is at the step `keeping` or `refused` as `not kept`, because only the page has it. With `openOn` this is `saveState().why`, which is `page_too_old`.
 - **It is `server`** when the server has the older protocol. The page goes on trying.
-- **`picture().isSlowed`** says that the server has edits of this page and saves them later. One person can save 32 KiB a second, after 256 KiB at once. All their agents together get the same again: that is about six busy agents that save 5 KiB a second each. So a large paste takes its time: 1 MiB needs about 24 seconds. Nothing is lost, and the page need not do anything. With `openOn` this is `saveState().why`, which is `too_fast`.
+- **`picture().isFull`** says that the canvas has as many people as the server takes. The page goes on trying, and a free place lets it in. With `openOn` this is `saveState().why`, which is `too_many_people`.
+- **At most 64 edits are on their way at once.** The others are at the step `kept`, and a stop goes before them ([W4](../../docs/rules.md)).
+- **`picture().whyLate`** says why the server has edits of this page and does not save them yet. Nothing is lost, and the page need not do anything. With `openOn` this is `saveState().why`.
+- **`server_quiet`**: the server does not know if the canvas is still its own ([O3](../../docs/rules.md)). It saves the edits later, or another server does. **`read_only`**: people can read the canvas, and nobody can save until the operator has repaired it ([R4](../../docs/rules.md)). No server gives these two reasons yet.
+- **`too_fast`**: the author saves more than everybody can follow. One person can save 32 KiB a second, after 256 KiB at once. All their agents together get the same again: that is about six busy agents that save 5 KiB a second each. So a large paste takes its time: 1 MiB needs about 24 seconds.
 
 ### Stop and undo a run
 

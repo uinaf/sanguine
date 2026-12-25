@@ -16,6 +16,8 @@ type Known = {
   records: Records;
   held: ReadonlyMap<Edit, Held>;
   readonly mine: Map<string, Edit>;
+  readUpTo: number;
+  readonly answered: Set<Edit>;
 };
 
 export type Devices = {
@@ -55,12 +57,15 @@ export const lineOf = (edit: Edit | undefined): ReadonlyArray<Edit> =>
   edit === undefined ? [] : [edit, ...lineOf(edit.replaces)];
 
 export function watchDevices({ fail }: Stage, books: Books): Devices {
-  const { edits, entries, editsOf, placeOf, who } = books;
+  const { edits, entries, editsOf, placeOf, donePlacesOf, who } = books;
   const devices = new Map<number, Known>();
   const sharers = new Map<string, Set<string>>();
 
   const of = (tab: number): Known => {
-    const known = devices.get(tab) ?? { records: new Map(), held: new Map(), mine: new Map() };
+    const known = devices.get(tab) ?? {
+      ...{ records: new Map(), held: new Map(), mine: new Map() },
+      ...{ readUpTo: 0, answered: new Set() },
+    };
 
     devices.set(tab, known);
 
@@ -158,7 +163,9 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
         before.has(edit) &&
         edit.state !== "gone" &&
         edit.choice === undefined &&
-        !edit.isKnownSaved
+        !edit.isKnownSaved &&
+        !device.answered.has(edit) &&
+        !donePlacesOf(edit).some((place) => place <= device.readUpTo)
       ) {
         fail(
           "the device lost an edit",

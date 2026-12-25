@@ -1,4 +1,4 @@
-import type { Code } from "@sanguine.build/client/canvas";
+import type { Code, HeldNode } from "@sanguine.build/client/canvas";
 import type { NodeId } from "@sanguine.build/core/define";
 import { Data } from "effect";
 
@@ -36,6 +36,8 @@ export class EditRefused extends Data.TaggedError("EditRefused")<{
   readonly code: Code;
   readonly message: string;
   readonly next: string;
+  /** Only with the code `held`: up to 8 of the nodes that somebody has in the hand. */
+  readonly held?: ReadonlyArray<HeldNode>;
 }> {}
 
 /** Nobody knows yet whether the edit is saved. Do not retry it: then it can be saved twice. */

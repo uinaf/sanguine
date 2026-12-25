@@ -64,9 +64,13 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   objectTooLarge: { never: "a story has small cards. The tests of the core have large ones" },
   editTooLarge: { never: "a story has small edits. The tests of the core have large ones" },
   changed: "often",
+  held: {
+    never:
+      "no page of the stories asks for a hold yet (#45). The tests of the room and of the core have them",
+  },
   runEnded: "often",
-  runMissing: { never: "a page asks for no undo yet. The tests of the core do" },
-  fieldsOnly: { never: "a page asks for no undo yet. The tests of the core do" },
+  runMissing: { never: "a page asks only for a run that it shows. The tests of the core do" },
+  fieldsOnly: "often",
   unknownKind: { never: "the page and the server have the same version" },
 };
 
@@ -97,6 +101,8 @@ const others: Cases<string> = allOften([
   "author stored from two devices",
   ...runActs.map((how) => `asked to ${how} a run`),
   ...["agent crashed after its start", "no run to change"],
+  ...["answer undone", "done by somebody else", "a second click on a run"],
+  ...["undo has to wait: saving first", "undo has to wait: no connection"],
   "refused again on one connection",
   ...["message of a silent server", "page left with a silent server"],
   ...["server died after it closed", "tab closed for good", "tab closed for good with open edits"],

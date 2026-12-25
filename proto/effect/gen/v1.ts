@@ -88,6 +88,8 @@ import type {
   EntryPartJson,
   ReconnectJson,
   HoldGrantedJson,
+  RefusedHeldJson,
+  HeldJson,
   PongJson,
   LaterJson,
   CompressedJson,
@@ -175,6 +177,8 @@ export type {
   EntryPartJson,
   ReconnectJson,
   HoldGrantedJson,
+  RefusedHeldJson,
+  HeldJson,
   PongJson,
   LaterJson,
   CompressedJson,
@@ -803,6 +807,7 @@ export type DragPreview = v1.DragPreview;
 export const DragPreview: Schema.Codec<v1.DragPreview, DragPreviewJson> = message("DragPreview", {
   objectId: text(1, 64),
   fields: list(Field, 1014),
+  nextEdit: whole(1, 9007199254740991),
 });
 
 /** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
@@ -891,18 +896,37 @@ export const HoldGranted: Schema.Codec<v1.HoldGranted, HoldGrantedJson> = messag
   lifeMs: whole(1, 4294967295),
 });
 
+export type Held = v1.Held;
+
+export const Held: Schema.Codec<v1.Held, HeldJson> = message("Held", {
+  objectId: text(1, 64),
+  holder: Sender,
+  leftMs: whole(1, 4294967295),
+});
+
+/** Somebody holds objects of an agent's edit, so the edit is refused (H9). It is the whole refusal: the room sends either this or an Answer with REFUSAL_REASON_HELD, and never both for one edit on one connection. The Answer comes when nobody knows the holds any more, for example after a reconnect. The client does the same for both, and shows no list then. The core does not know who holds something, so this is no field of Refused. */
+export type RefusedHeld = v1.RefusedHeld;
+
+/** Somebody holds objects of an agent's edit, so the edit is refused (H9). It is the whole refusal: the room sends either this or an Answer with REFUSAL_REASON_HELD, and never both for one edit on one connection. The Answer comes when nobody knows the holds any more, for example after a reconnect. The client does the same for both, and shows no list then. The core does not know who holds something, so this is no field of Refused. */
+export const RefusedHeld: Schema.Codec<v1.RefusedHeld, RefusedHeldJson> = message("RefusedHeld", {
+  clientId: text(1, 64),
+  editNumber: whole(1, 9007199254740991),
+  held: list(Held, 8),
+});
+
 /** The answer to Ping. It says nothing about any edit. */
 export type Pong = v1.Pong;
 
 /** The answer to Ping. It says nothing about any edit. */
 export const Pong: Schema.Codec<v1.Pong, PongJson> = message("Pong", {});
 
-/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+/** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export type Later = v1.Later;
 
-/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+/** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export const Later: Schema.Codec<v1.Later, LaterJson> = message("Later", {
   editNumber: whole(1, 9007199254740991),
+  reason: whole(0, 2147483647),
 });
 
 /** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
@@ -930,6 +954,7 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("dragsOver", DragsOver),
     option("mark", Mark),
     option("holdGranted", HoldGranted),
+    option("refusedHeld", RefusedHeld),
     noOption,
   ]),
 }).check(fits(v1.encodeServerMessage));

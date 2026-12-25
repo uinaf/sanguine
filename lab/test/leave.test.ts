@@ -174,6 +174,18 @@ test(
 );
 
 test(
+  "what was read while a write went on is written again as a whole",
+  async () => {
+    const { page } = await openLab();
+
+    await clicks(page, "meanwhile");
+    expect(await read(page, "problem")).toBe("");
+    expect(await read(page, "status")).toBe("kept 1 sent");
+  },
+  limitMs,
+);
+
+test(
   "writes of one record that overlap leave the last one, with its own steps",
   async () => {
     const { page } = await openLab();

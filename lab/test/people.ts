@@ -1,4 +1,4 @@
-import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -16,10 +16,12 @@ import { expect, vi } from "vite-plus/test";
 
 import { browserName } from "../../tools/browser.ts";
 import { launchBrowser } from "../../tools/launch.ts";
+import { watchFile } from "../watch.ts";
 import { wordsOf } from "../../packages/room/test/harness.ts";
 import { type Lab, later, newLab, storedIn } from "./lab.ts";
 
 const deadlineMs = 15_000;
+const answerLimitMs = 20_000;
 const unit = 64;
 export const evidence = join(import.meta.dirname, "../../.sanguine/evidence");
 
@@ -427,8 +429,12 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const pings = new Map<string, "sent" | "answered">();
   let lie: { who: string; wanted: Claim; got: Claim } | undefined;
 
+  const noteAt = (at: number, list: Array<string>, line: string) => {
+    list.push(`${String(Math.round(at - started)).padStart(6)} ms  ${line}`);
+  };
+
   const note = (list: Array<string>, line: string) => {
-    list.push(`${String(Math.round(performance.now() - started)).padStart(6)} ms  ${line}`);
+    noteAt(performance.now(), list, line);
   };
 
   function findClaimed(who: string, entries: ReadonlyArray<SavedEdit>): Claim["edit"] {
@@ -915,13 +921,37 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     return personAt(who, page);
   }
 
+  async function describeServer(): Promise<string> {
+    const asked = performance.now();
+
+    const answer = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(answerLimitMs) })
+      .then(() => "answered")
+      .catch((error: unknown) => `gave no answer (${String(error)})`);
+
+    const lines: Array<string> = [];
+    const slow = await readFile(join(lab.storage, watchFile), "utf8").catch(() => "");
+
+    for (const [, at, what] of slow.matchAll(/^(\d+) (.+)$/gmu)) {
+      noteAt(Number(at) - performance.timeOrigin, lines, `until now, ${what}`);
+    }
+
+    note(
+      lines,
+      `after the failure, the server ${answer} after ${Math.round(performance.now() - asked)} ms`,
+    );
+
+    return `${lines.join("\n")}\n`;
+  }
+
   async function keepEvidence(): Promise<string> {
+    const server = await describeServer();
     const folder = join(evidence, name.replaceAll(/[^a-z0-9]+/gu, "-"));
 
     await rm(folder, { recursive: true, force: true });
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, "seen.txt"), `${seen.join("\n")}\n`);
     await writeFile(join(folder, "wire.txt"), `${wire.join("\n")}\n`);
+    await writeFile(join(folder, "server.txt"), server);
     await writeFile(join(folder, "stored.txt"), `${describeStored(lab).join("\n")}\n`);
     await cp(lab.storage, join(folder, "storage"), { recursive: true });
 

@@ -1,10 +1,19 @@
-import type { Answer, ServerMessageKind } from "@sanguine.build/proto/v1";
+import {
+  type Answer,
+  type Held,
+  type HoldGranted,
+  type LaterReason,
+  RefusalReason,
+  type ServerMessageKind,
+} from "@sanguine.build/proto/v1";
 
 import {
+  holdObjects,
   leastMessageBytes,
   markEach,
   openEdits,
-  roundBytes,
+  roundNeedsBytes,
+  stopPlaces,
   silenceMs,
   leastWindowBytes,
   usualWindows,
@@ -24,10 +33,12 @@ export type Reader = {
   /** Goes out at once, ahead of the entries that wait. */
   readonly answer: (value: Answer) => void;
   /** Goes out when the reader was sent every entry up to this position. */
-  readonly answerAfter: (position: number, value: Answer) => void;
+  readonly answerAfter: (position: number, value: Answer, held?: ReadonlyArray<Held>) => void;
+  /** Waits for space. A page that reads nothing misses some, and hears again when it renews. */
+  readonly granted: (value: HoldGranted) => void;
   readonly pong: () => void;
   /** Goes out at once. The room says it every few seconds, and only while edits wait. */
-  readonly later: (editNumber: number) => void;
+  readonly later: (editNumber: number, reason: LaterReason) => void;
   /**
    * Asks if the reader takes a round of drags, so if it has every entry and space for all of it. When
    * something of a round passed it by, it first hears that all drags are over.
@@ -35,6 +46,8 @@ export type Reader = {
   readonly openRound: () => (message: Uint8Array) => void;
   /** False while too many answers are not confirmed. */
   readonly takesEdit: () => boolean;
+  /** A stop has places of its own above those of the other edits. */
+  readonly takesStop: () => boolean;
   /** An edit was taken, and its answer will come. */
   readonly expectAnswer: () => void;
   /** An edit that was taken gets no answer after all. */
@@ -78,7 +91,8 @@ export function openReader(
   after: number,
   { pieces, clock, newMark, windows, write, isSilent, borrow }: Way,
 ): Reader {
-  const refused: Array<{ after: number; value: Answer }> = [];
+  const refused: Array<{ after: number; value: Answer; held: ReadonlyArray<Held> }> = [];
+  const grants = new Map<number, HoldGranted>();
   let marks: ReadonlyArray<Mark> = [];
   let place: Place = { position: after, offset: 0 };
   let isOpen = true;
@@ -143,12 +157,21 @@ export function openReader(
     put(mark);
   }
 
-  function postAnswer(value: Answer): void {
+  function postAnswer(value: Answer, held: ReadonlyArray<Held> = []): void {
+    const { clientId, editNumber, outcome } = value;
+    const isHeld = outcome.case === "refused" && outcome.value.reason === RefusalReason.held;
+
     answers += 1;
-    post(encode({ case: "answer", value }));
+    post(
+      encode(
+        isHeld && held.length > 0
+          ? { case: "refusedHeld", value: { clientId, editNumber, held: [...held] } }
+          : { case: "answer", value },
+      ),
+    );
   }
 
-  const takesRound = (): boolean => isOpen && has(roundBytes) && pieces.isEnd(place);
+  const takesRound = (): boolean => isOpen && has(roundNeedsBytes) && pieces.isEnd(place);
 
   const nextRefused = () =>
     refused[0] !== undefined && refused[0].after <= place.position ? refused.shift() : undefined;
@@ -158,12 +181,19 @@ export function openReader(
 
     while (isOpen) {
       for (let next = nextRefused(); next !== undefined; next = nextRefused()) {
-        postAnswer(next.value);
+        postAnswer(next.value, next.held);
       }
 
       if (hasPing && has(leastMessageBytes)) {
         hasPing = false;
         post(encode({ case: "pong", value: {} }));
+      }
+
+      for (const [grab, value] of has(leastMessageBytes) ? grants : []) {
+        if (has(leastMessageBytes)) {
+          grants.delete(grab);
+          post(encode({ case: "holdGranted", value }));
+        }
       }
 
       const piece = pieces.at(place);
@@ -190,16 +220,25 @@ export function openReader(
       more();
     },
     more,
-    answer: postAnswer,
-    answerAfter: (position, value) => {
-      refused.push({ after: position, value });
+    answer: (value) => {
+      postAnswer(value);
+    },
+    granted: (value) => {
+      if (grants.has(value.grab) || grants.size < holdObjects) {
+        grants.set(value.grab, value);
+      }
+
+      more();
+    },
+    answerAfter: (position, value, held = []) => {
+      refused.push({ after: position, value, held });
     },
     pong: () => {
       hasPing = true;
       more();
     },
-    later: (editNumber) => {
-      post(encode({ case: "later", value: { editNumber } }));
+    later: (editNumber, reason) => {
+      post(encode({ case: "later", value: { editNumber, reason } }));
     },
     openRound: () => {
       const takesAll = !hasMissedDrags && takesRound();
@@ -213,6 +252,7 @@ export function openReader(
       };
     },
     takesEdit: () => isOpen && edits < openEdits,
+    takesStop: () => isOpen && edits < openEdits + stopPlaces,
     expectAnswer: () => {
       edits += 1;
     },

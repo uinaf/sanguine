@@ -38,6 +38,7 @@ test("an open page keeps nothing of a look for closed tabs", async () => {
   await sees(() => client.picture().connection, "live");
 
   const kept = await keptEachTime(async () => {
+    server.tell({ case: "pong", value: {} });
     clock.pass(lookMs);
     await happens(() => clock.sleeping().includes(lookMs));
   });

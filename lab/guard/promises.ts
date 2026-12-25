@@ -71,6 +71,14 @@ export const promises: Array<Promised> = [
     promise: "Undo keeps later work and lists it",
   },
   {
+    id: "undo-waits-its-turn",
+    promise: "An undo never overtakes an earlier change of the same person",
+  },
+  {
+    id: "one-click-counts",
+    promise: "A second click on Undo or Stop makes no second edit",
+  },
+  {
     id: "removed-means-out",
     promise: "After a removal, the person receives and saves nothing",
     alsoIn: ["lab/server.ts"],
@@ -176,6 +184,11 @@ export const promises: Array<Promised> = [
     id: "many-readers-cost-little",
     promise:
       "A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop. Who saw it also hears its end. One client cannot fill a round",
+  },
+  {
+    id: "a-hand-keeps-its-card",
+    promise:
+      "No agent takes a card out of your hand. When you let go or your connection ends, the card is free only after your last edits are decided",
   },
   {
     id: "only-the-sent-edit-is-stored",

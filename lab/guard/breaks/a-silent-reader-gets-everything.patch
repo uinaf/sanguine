@@ -5,7 +5,7 @@ Test: packages/room/test/window.test.ts > a reader that reads nothing gets one w
 
 --- a/packages/room/src/window.ts
 +++ b/packages/room/src/window.ts
-@@ -92,7 +92,7 @@
+@@ -95,7 +95,7 @@
    let giveBack: (() => void) | undefined;
  
    const has = (bytes: number): boolean =>
