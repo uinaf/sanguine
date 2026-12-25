@@ -16,6 +16,15 @@ const all = (names: ReadonlyArray<string>, blind: Blind): Record<string, Blind> 
 export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     [
+      ...["a-save-has-no-name-in-the-journal", "the-door-takes-a-moment-to-send"],
+      ...["a-room-outlives-a-save-that-lost-the-claim", "the-door-of-an-ended-room-is-open"],
+      ...["a-closed-server-opens-a-door", "a-room-that-ended-while-it-opened-has-a-door"],
+      "a-save-without-a-name-goes-into-the-canvas",
+    ],
+    ["not seen", "no input", "no story saves an artifact"],
+  ),
+  ...all(
+    [
       ...["a-repeated-refusal-leaves-at-once", "a-refusal-for-its-size-leaves-at-once"],
       "an-earlier-answer-counts",
     ],
@@ -691,5 +700,10 @@ export const blind: Readonly<Record<string, Blind>> = {
   "a-page-refuses-an-edit-that-the-core-knows": [
     "stopped",
     "the page refuses an edit that it should take, and the story ends there",
+  ],
+  "a-place-loses-its-part-of-a-pixel": [
+    "not seen",
+    "no input",
+    "no page of a story uses the definitions of an app",
   ],
 };
