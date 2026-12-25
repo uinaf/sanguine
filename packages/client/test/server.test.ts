@@ -19,6 +19,8 @@ import {
   type Line,
   liveTab,
   type LiveTab,
+  newDevice,
+  newTab,
   pauseOf,
   reconnected,
   refused,
@@ -283,6 +285,65 @@ test("a client whose edit trapped sends nothing for a minute, also after a recon
   expect(wordsOf(again), "after a minute").toEqual(["hello", "edit 2", "edit 3"]);
   expect(pauseOf(client), "after a minute").toBe("sends");
   expect(statesOf(tab)).toEqual(["refused", "sent", "sent"]);
+});
+
+test("a reload forgets the minute, and its edits are saved when the room answers again", async () => {
+  const before = await liveTab();
+
+  await before.client.change([set("card", "x", 64)]);
+  await before.client.change([set("card", "x", 65)]);
+  before.server.tell(refused(1, "trapped"));
+  await settle();
+  await before.client.change([set("card", "x", 66)]);
+  await before.client.close();
+
+  const tab = await newTab(newDevice(before.device.kept));
+  const { client, clock, device, lines } = tab;
+  const roundMs = patience.answerMs + patience.longestPauseMs;
+  const states = () => [1, 2, 3].map((number) => edit(client, number)?.state);
+  const onDevice = () => device.kept?.edits.map((each) => `${each.edit.number} ${each.state}`);
+
+  const joins = async (index: number): Promise<Line> => {
+    const line = await tab.line(index);
+
+    line.tell(welcome(1));
+
+    if (index === 0) {
+      line.tell(entries(0, card));
+    }
+
+    await sees(() => wordsOf(line), ["hello", "edit 2", "edit 3"], `connection ${index}`);
+
+    return line;
+  };
+
+  for (let round = 0; round * roundMs < patience.trappedMs; round += 1) {
+    const silent = await joins(round);
+
+    clock.pass(patience.answerMs);
+    await sees(() => silent.state, "closed", `after 10 s without an answer, round ${round}`);
+    expect(states(), `round ${round}`).toEqual(["refused", "sent", "sent"]);
+    expect(onDevice(), `round ${round}`).toEqual(["2 sent", "3 sent"]);
+    clock.pass(patience.longestPauseMs);
+  }
+
+  expect(lines.length, "connections in the minute").toBeLessThanOrEqual(6);
+
+  const server = await joins(patience.trappedMs / roundMs);
+
+  server.tell(saved(2, 2));
+  server.tell(saved(3, 3));
+  server.tell(
+    entries(
+      1,
+      ownEntry(server, 2, fieldSet("card", "x", 65, 0, "ann")),
+      ownEntry(server, 3, fieldSet("card", "x", 66, 65, "ann")),
+    ),
+  );
+  await settle();
+  expect(states(), "after the minute").toEqual(["refused", "saved", "saved"]);
+  expect(onDevice()).toEqual([]);
+  expect(tab.shows()).toEqual({ card: { x: 66 } });
 });
 
 test("a second trap begins the minute again", async () => {
