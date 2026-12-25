@@ -1,0 +1,20 @@
+Break: A packed package does not name the packages that it needs
+Promise: packages-work-alone
+Rule: #56
+Test: tools/pack/test/packed.test.ts > every entry of every package loads, and needs only what its package names
+Expected: x
+Got: y
+
+diff --git a/tools/pack/src/pack.ts b/tools/pack/src/pack.ts
+index 2686b40f..5af413fc 100644
+--- a/tools/pack/src/pack.ts
++++ b/tools/pack/src/pack.ts
+@@ -94,7 +94,7 @@ function describe(folder: string, manifest: Manifest): Described {
+     exports: Object.fromEntries(
+       Object.entries(exports).map(([entry, path]) => [entry, entryOf(path)]),
+     ),
+-    dependencies,
++    dependencies: {},
+   };
+ }
+ 
