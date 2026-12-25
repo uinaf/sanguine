@@ -76,7 +76,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   const run = newRun(story, counts, { keepLines, isLenient: lenient });
   const { stage } = run;
   const canvases = canvasesOf(story);
-  const disk = real ? openSqlite() : openMemory(canvases);
+  const disk = real ? openSqlite(stage.now) : openMemory(canvases, stage.now);
   const wires = real ? await socketWires() : memoryWires();
   const tabs = new Map<number, Tab>();
   const profiles = new Map<number, Profile>();
@@ -254,8 +254,12 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       tab.open();
     }
 
-    for (const server of servers.values()) {
+    for (const [number, server] of servers) {
       server.heal();
+
+      if (number !== story.last) {
+        server.retire();
+      }
     }
 
     network.heal();

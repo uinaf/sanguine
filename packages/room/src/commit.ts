@@ -87,7 +87,7 @@ export async function store(
 
 /** Asks until the journal says if the claim still holds (J8). After a stop it says no. */
 export async function stillOwns(
-  journal: Journal,
+  journal: Pick<Journal, "renew">,
   owner: Owner,
   clock: Clock,
   stopped: AbortSignal,

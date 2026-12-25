@@ -52,7 +52,7 @@ const choices: Cases<string> = {
 
 const rooms: Cases<ReturnType<Rooms["state"]> | "down"> = {
   ...{ closed: "often", serving: "often", waiting: "often", unsure: "often", down: "often" },
-  "stepped down": { never: "it needs a second server that lives (#38)" },
+  "stepped down": { never: "it needs a second server that lives" },
 };
 
 const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
@@ -78,9 +78,9 @@ const answers: Cases<string> = {
   ...allOften(["batch of a dead server: stored", "batch of a dead server: fenced"]),
   ...allOften(["journal said stored", "journal said conflict", "journal said fenced"]),
   ...{ "answer late: fenced": "rare", "answer lost: fenced": "rare" },
-  "answer: fenced": { never: "it needs a second server that lives (#38)" },
-  "answer: conflict": { never: "it needs a second server that lives (#38)" },
-  ...allOften(["question: held", "question: lost"]),
+  "answer: fenced": { never: "it needs a second server that lives" },
+  "answer: conflict": { never: "it needs a second server that lives" },
+  ...allOften(["question: held", "claim: claimed", "claim: held", "extend: held"]),
 };
 
 const others: Cases<string> = allOften([
@@ -99,6 +99,7 @@ const others: Cases<string> = allOften([
   ...["agent crashed after its start", "no run to change"],
   "refused again on one connection",
   ...["message of a silent server", "page left with a silent server"],
+  "server gave its canvases back",
   ...["server died after it closed", "tab closed for good", "tab closed for good with open edits"],
   ...["device went back", "device went back to older numbers"],
   ...["closed tab taken over", "core of a closed tab stopped", "closed tab starts over"],

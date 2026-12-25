@@ -23,10 +23,8 @@ import {
 
 const worlds: Array<World> = [];
 
-afterEach(() => {
-  for (const world of worlds.splice(0)) {
-    world.close();
-  }
+afterEach(async () => {
+  await Promise.all(worlds.splice(0).map((world) => world.close()));
 });
 
 function world(changed?: Partial<Host>): World {

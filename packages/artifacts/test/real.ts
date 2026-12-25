@@ -21,7 +21,7 @@ const failNow = (problem: string): never => {
 };
 
 export type Real = {
-  readonly journal: Journal;
+  readonly journal: ClaimingJournal;
   readonly saves: Saves;
   readonly room: Room;
   readonly close: () => void;

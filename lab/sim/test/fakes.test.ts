@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 import { person, planner } from "../../authors.ts";
 import { type Disk, openMemory, openSqlite } from "../src/storage.ts";
 import { memoryWires, socketWires, type Wires } from "../src/wire.ts";
+import { takes } from "../../../packages/testing/src/takes.ts";
 
 const bytes = (...content: Array<number>): Uint8Array => new Uint8Array(content);
 
@@ -15,7 +16,7 @@ const batch = (id: string, expectedHead: number, more: Partial<Batch> = {}): Bat
 
 describe.each([
   ["the fake journal", openMemory],
-  ["the real journal", openSqlite],
+  ["the real journal", (_: ReadonlyArray<string>, now: () => number) => openSqlite(now)],
 ])("%s", (_, open) => {
   let disk: Disk | undefined;
 
@@ -25,7 +26,7 @@ describe.each([
   });
 
   function start() {
-    disk = open(["canvas", "another"]);
+    disk = open(["canvas", "another"], () => 0);
 
     return { disk, ...disk.open() };
   }
@@ -45,7 +46,7 @@ describe.each([
   test("answers like section 1 of the rules", async () => {
     const { disk: opened, journal } = start();
 
-    expect(await journal.claim("canvas")).toEqual({
+    expect(await takes(journal, "canvas")).toEqual({
       ...{ history: "history", fence: 1, head: 0, earlier: [] },
     });
 
@@ -78,10 +79,10 @@ describe.each([
     const { disk: opened, journal } = start();
     const second = opened.open();
 
-    await journal.claim("canvas");
+    await takes(journal, "canvas");
     await journal.commit(batch("a", 0));
 
-    expect(await second.journal.claim("canvas")).toMatchObject({ fence: 2, head: 1 });
+    expect(await takes(second.journal, "canvas")).toMatchObject({ fence: 2, head: 1 });
     expect(await journal.commit(batch("a", 0))).toEqual({ tag: "fenced", fence: 2 });
     expect(await journal.commit(batch("b", 1))).toEqual({ tag: "fenced", fence: 2 });
     expect(await second.journal.commit(batch("b", 1, { fence: 2 }))).toMatchObject({ head: 2 });
@@ -99,12 +100,12 @@ describe.each([
   test("two canvases never touch each other", async () => {
     const { disk: opened, journal, clients } = start();
 
-    await journal.claim("canvas");
-    await journal.claim("another");
+    await takes(journal, "canvas");
+    await takes(journal, "another");
     await clients.remember("canvas", "id-1", person);
     await journal.commit(batch("a", 0));
 
-    expect(await journal.claim("another")).toMatchObject({ fence: 2, head: 0 });
+    expect(await takes(journal, "another")).toMatchObject({ fence: 2, head: 0 });
     expect(await clients.knows("another", "id-1", person)).toBe(false);
     expect(await journal.commit(batch("b", 1))).toEqual({ tag: "stored", head: 2 });
     expect([opened.read("canvas", 0), opened.read("another", 0)]).toEqual([
@@ -115,9 +116,9 @@ describe.each([
 });
 
 test("the fake journal refuses a canvas that nobody told it about", async () => {
-  const { journal } = openMemory(["canvas"]).open();
+  const { journal } = openMemory(["canvas"], () => 0).open();
 
-  await expect(journal.claim("another")).rejects.toThrow('the case has no canvas "another"');
+  await expect(journal.claim("another", "a", "1")).rejects.toThrow('the case has no canvas "another"');
   await expect(journal.read({ canvas: "canvas", log: "", history: "history" }, 0)).rejects.toThrow(
     "nobody has claimed",
   );
