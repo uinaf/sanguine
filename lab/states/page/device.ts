@@ -40,10 +40,10 @@ export function fillDevice(more: number): void {
   });
 }
 
-/** Throws away what earlier visits left. A tab that is still open keeps its own until it closes. */
-export async function forgetVisits(): Promise<void> {
+/** Throws away what earlier visits of this state left. A tab that is still open keeps its own. */
+export async function forgetVisits(state: string): Promise<void> {
   for (const { name = "" } of await indexedDB.databases()) {
-    if (name.startsWith("sanguine ")) {
+    if (name.startsWith(`sanguine ${state} `)) {
       indexedDB.deleteDatabase(name);
     }
   }

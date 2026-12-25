@@ -111,6 +111,22 @@ test("two tabs of one browser can show the same state", async () => {
   }
 });
 
+test("a reload leaves nothing of the visit before it in the browser", async () => {
+  const context = await (browser ?? expect.fail("no browser runs")).newContext();
+
+  onTestFinished(() => context.close());
+
+  const page = await context.newPage();
+  const kept = () => page.evaluate(async () => (await indexedDB.databases()).length);
+
+  for (const _ of ["first", "second"]) {
+    await page.goto(`${url}/?state=canvas-with_cards`);
+    await expect.poll(() => wordsOf(page), { timeout: patienceMs }).toEqual(["Saved"]);
+  }
+
+  await expect.poll(kept).toBe(1);
+});
+
 const presses = states.flatMap((state) =>
   (state.buttons ?? []).map((button) => ({ state, button, name: state.name, press: button.name })),
 );
