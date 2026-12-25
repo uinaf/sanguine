@@ -9,8 +9,9 @@ export type SaveState = {
   /** `on_this_device`: the device has it, and it goes to the server later. */
   readonly state: "saved" | "saving" | "on_this_device";
   /**
-   * Edits that the server has not answered, or whose answer this device has not stored yet. What a
-   * closed tab left counts as one more until it is on the list. It is 0 only when the state is `saved`.
+   * Edits that the server has not answered yet. An edit that a closed tab sent counts until this page
+   * has taken over how it ended, also when it was refused. Work of a closed tab that is not on the list
+   * yet counts as one more. It is 0 only when the state is `saved`.
    */
   readonly waiting: number;
   /** Why nothing can be saved now, also when nothing waits. `offline` until the canvas has loaded. */
