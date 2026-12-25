@@ -36,7 +36,14 @@ const Column = nullable(
 
 function newStorage() {
   const database = new DatabaseSync(":memory:");
-  const state = { isReplaced: false, isDiskGone: false };
+  const state = { isReplaced: false, isDiskGone: false, getsFromMemory: false };
+  const written: Array<string> = [];
+
+  const requireCurrent = () => {
+    if (state.isReplaced) {
+      throw new Error("this instance is not the object any more");
+    }
+  };
 
   const storage: ObjectStorage = {
     sql: {
@@ -55,20 +62,25 @@ function newStorage() {
     },
     transactionSync: (work) => work(),
     get: async () => {
-      if (state.isReplaced) {
-        throw new Error("this instance is not the object any more");
+      if (!state.getsFromMemory) {
+        requireCurrent();
       }
 
       return undefined;
     },
+    put: async (_, value) => {
+      written.push(value);
+    },
     sync: async () => {
+      requireCurrent();
+
       if (state.isDiskGone) {
         throw new Error("the disk did not take it");
       }
     },
   };
 
-  return { storage, state };
+  return { storage, state, written };
 }
 
 test("an instance that another one replaced has lost its claim, and answers no question", async () => {
@@ -93,6 +105,19 @@ test("an instance that another one replaced has lost its claim, and answers no q
   expect(await journal.renew(batch)).toBe("lost");
   expect(await isTaken(journal.renew({ ...batch, canvas: "a\0" })), "a bad name").toBe(false);
   expect(await Promise.all(questions().map(isTaken))).toEqual([false, false, false, false]);
+});
+
+test("only a new write proves that a claim holds, also when the platform answers a question from memory", async () => {
+  const { storage, state, written } = newStorage();
+  const journal = openObjectJournal(storage, () => "history");
+  const { batch } = await claimed(journal);
+
+  state.getsFromMemory = true;
+  expect(await journal.renew(batch)).toBe("held");
+  expect(await journal.renew(batch)).toBe("held");
+  expect(new Set(written).size, "values that differ").toBe(2);
+  state.isReplaced = true;
+  expect(await journal.renew(batch)).toBe("lost");
 });
 
 test("what the disk did not take is unknown, and no claim and no client id counts", async () => {

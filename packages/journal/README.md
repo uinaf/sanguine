@@ -68,7 +68,7 @@ const clients = openObjectClients(ctx.storage);
 
 - **The class of the object needs SQLite:** name it in `new_sqlite_classes`. The tables in it are for the journal alone.
 - **It says `stored` only after `storage.sync()`,** so the disk has the batch.
-- **Before each question it asks the platform if this instance is still the object.** When another one has taken its place, `renew` says `lost`, and every other question throws an error.
+- **`renew` writes a small value and waits for the disk,** because only a write proves that this instance is still the object. When another one has taken its place, it says `lost`. Every other question asks the platform with `storage.get` first, and throws an error when that fails.
 
 ## Test an adapter
 
