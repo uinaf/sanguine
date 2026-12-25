@@ -402,10 +402,13 @@ export function newServer(number: number, setting: Setting): Server {
 
     const clockAt = startOfTime + clocksDifferMs * stage.luck("clock");
 
+    const clock = clockOf(stage, me);
+
     process = me;
     rooms = openRooms({
       ...{ journal: guarded, clients: known, newId },
-      clock: { ...clockOf(stage, me), now: () => clockAt + stage.now() },
+      nextTurn: () => clock.sleep(0, new AbortController().signal),
+      clock: { ...clock, now: () => clockAt + stage.now() },
       openCore: () => {
         dieIf("at a new core");
 

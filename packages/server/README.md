@@ -1,6 +1,6 @@
 # @sanguine.build/server
 
-Runs canvases on your own computer: one process, one port and one file. For trying things out and for the starter, and not for the internet.
+Runs canvases on your own computer: one process, one file, and one port for each person. For trying things out and for the starter, and not for the internet.
 
 **Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)).
 
@@ -48,7 +48,18 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 
 ## Who can come in
 
-**There is no login. Everybody who opens the page is one person, `you`.** So it listens only on `127.0.0.1` and `::1`. It answers only when the browser asks for `localhost` or one of these two addresses, and it takes a WebSocket only from a page of its own, for a canvas and for Vite. Do not put a proxy or a tunnel in front of it.
+**There is no login. Everybody who opens the page is one person, `you`.** To try things out as several people, name them:
+
+```ts
+await startLocalServer({ canvases: [Plan], people: [{ name: "Ada" }, { name: "Ben" }] });
+```
+
+- **Each person has a port:** Ada 4000, Ben 4001. Open both pages in one browser. If one port is taken, the server does not start.
+- **The name is the author of what this person changes.** An agent works for the person whose page asked for it. While it works for Ada, Ben cannot start it.
+- **The names protect nothing.** Everybody at this computer can open every page.
+- **Keep the order, and add new people at the end.** A browser keeps unsaved edits for each port. When a port gets another name, they are sent in that name.
+
+The server listens only on `127.0.0.1` and `::1`. It answers only when the browser asks for `localhost` or one of these two addresses, and it takes a WebSocket only from a page of its own, for a canvas and for Vite. Do not put a proxy or a tunnel in front of it.
 
 ## The file
 
