@@ -95,6 +95,7 @@ export function watchOwners(
   const reachOf = new Map<string, number>();
   const arrivals = new Map<string, string>();
   const answered = new Set<string>();
+  const cameOn = new Map<string, Array<number>>();
   const digestsOf = new Map<string, Set<string>>();
   const triesOf = new Map<string, Open>();
   const trapped = new Set<string>();
@@ -286,12 +287,16 @@ export function watchOwners(
     let now = canvases.at(-1) ?? empty;
     let isAny = false;
 
-    for (let number = 1; number < (edit.number ?? 0); number += 1) {
-      const key = `${line} ${number}`;
-      const older = people.editAt(tab, edit.client, number);
-      const isOpen = arrivals.has(key) && !answered.has(key);
+    const came = cameOn.get(line) ?? [];
 
-      if (isOpen && older !== undefined && placeOf(older) === undefined) {
+    for (const number of came.slice(0, came.indexOf(edit.number ?? 0))) {
+      const older = people.editAt(tab, edit.client, number);
+
+      if (
+        !answered.has(`${line} ${number}`) &&
+        older !== undefined &&
+        placeOf(older) === undefined
+      ) {
         const decision = decide(now, older.author, older.changes);
 
         now = decision.ok ? decision.canvas : now;
@@ -687,6 +692,10 @@ export function watchOwners(
 
         const key = `${server} ${keyOf(clientId, number)}`;
         const owner = owners.get(server);
+
+        if (!arrivals.has(`${line} ${number}`)) {
+          cameOn.set(line, [...(cameOn.get(line) ?? []), number]);
+        }
 
         arrivals.set(`${line} ${number}`, hex(digest));
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));

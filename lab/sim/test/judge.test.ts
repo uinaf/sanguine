@@ -238,12 +238,13 @@ function court() {
         ],
       });
     },
-    sends: (number: number) => {
+    sends: (number: number, isSlow = false): (() => void) => {
       keeps(edits.map((each) => (each.edit.number === number ? { ...each, state: "sent" } : each)));
       draws({ list: listed(number, { state: "waiting", step: "sent" }) });
-      now.leaves(number);
+
+      return now.leaves(number, isSlow);
     },
-    leaves: (number: number) => {
+    leaves: (number: number, isSlow = false): (() => void) => {
       const { edit } = edits.find((each) => each.edit.number === number) ?? {};
 
       if (edit === undefined) {
@@ -257,8 +258,17 @@ function court() {
         }),
       );
 
+      const arrives = () => {
+        judge.arrives({ tab: 1, client: 1, line, server, bytes });
+      };
+
       judge.leavesPage({ tab: 1, client: 1, line, bytes });
-      judge.arrives({ tab: 1, client: 1, line, server, bytes });
+
+      if (!isSlow) {
+        arrives();
+      }
+
+      return arrives;
     },
     stores: (entry: Uint8Array) => {
       log.push(entry);
@@ -816,6 +826,20 @@ test("a refusal is right when nobody heard that the edit before it was refused t
   now.welcomes(0);
   now.leaves(1);
   now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
+  expect(whats(now)).toEqual([]);
+});
+
+test("a refusal is right when the network brings the edit before it later", () => {
+  const now = court();
+
+  now.asks(1, "create", 2);
+
+  const arrives = now.sends(1, true);
+
+  now.asks(2, "move", 2);
+  now.sends(2);
+  arrives();
+  now.answers(2, refusedFor(RefusalReason.objectMissing));
   expect(whats(now)).toEqual([]);
 });
 

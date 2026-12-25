@@ -7,12 +7,16 @@ Got: "A2 saved", "A2 saved",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -372,8 +372,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -383,12 +383,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
        if (outcome !== undefined) {
          send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
--      } else if (traps.blocked.has(clientId) || number > connection.dropped) {
--        connection.dropped = Math.min(connection.dropped, number);
+-      } else if (traps.blocked.has(clientId) || comesTooEarly(connection, number, oldestOpenEdit)) {
+-        connection.dropped.add(number);
+-
+-        if (connection.dropped.size > maxDropped) {
+-          drop(connection);
+-        }
        } else {
          const isAlone = traps.alone.has(nameOf(kind.value));
  
