@@ -438,7 +438,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   ["Refused", {
     kinds: [],
     fields: new Map([
-      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24]}],
+      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,23,24,25,26,27,28]}],
     ]),
   }],
   ["Undone", {

@@ -115,12 +115,12 @@ export const RefusalReason = {
   /** Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it. */
   held: 18,
   /** The object does not lie where the edit says that the person saw it. */
-  moved: 19,
-  parentDeleted: 20,
-  parentMissing: 21,
-  wouldLoop: 22,
-  tooDeep: 23,
-  hasChildren: 24,
+  moved: 23,
+  parentDeleted: 24,
+  parentMissing: 25,
+  wouldLoop: 26,
+  tooDeep: 27,
+  hasChildren: 28,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
