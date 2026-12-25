@@ -102,7 +102,6 @@ export const promises: Array<Promised> = [
   {
     id: "stop-is-final",
     promise: "After Stop, nothing more from the run is saved",
-    isPlanned: true,
     planned: [
       { name: "stop-returns-early", what: "Return before Stop is stored", rule: "S1", issue: 44 },
       { name: "stop-only-in-memory", what: "Keep Stop only in memory", rule: "S8", issue: 44 },
@@ -195,7 +194,6 @@ export const promises: Array<Promised> = [
   {
     id: "undo-keeps-later-work",
     promise: "Undo keeps later work and lists it",
-    isPlanned: true,
     planned: [
       {
         name: "undo-goes-back-too-far",
