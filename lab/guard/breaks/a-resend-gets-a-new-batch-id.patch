@@ -7,15 +7,14 @@ Got: id-1-2
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -47,7 +47,10 @@ export async function store(
+@@ -55,7 +55,9 @@ export async function store(
    onState("waiting");
  
    for (let attempt = 1; !stopped.aborted; attempt += 1) {
--    const answer = (await answerTo(() => journal.commit(batch), clock)) ?? { tag: "unknown" };
-+    const answer = (await answerTo(
-+        () => journal.commit({ ...batch, batchId: `${batch.batchId}-${attempt}` }),
-+        clock,
-+      )) ?? { tag: "unknown" };
+-    const answer = (await answerTo(() => journal.commit(batch), clock, stopped)) ?? {
++    const again = { ...batch, batchId: `${batch.batchId}-${attempt}` };
++
++    const answer = (await answerTo(() => journal.commit(again), clock, stopped)) ?? {
+       tag: "unknown",
+     };
  
-     switch (answer.tag) {
-       case "stored":

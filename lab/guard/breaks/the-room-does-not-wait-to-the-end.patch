@@ -7,12 +7,12 @@ Got: welcome ann as A at 0
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -15,7 +15,7 @@ async function answerTo<Answer>(
-   const answered = new AbortController();
- 
-   const late = async (): Promise<undefined> => {
--    await clock.sleep(patience.answerMs, answered.signal);
-+    await clock.sleep(patience.answerMs - 500, answered.signal);
+@@ -20,7 +20,7 @@ async function answerTo<Answer>(
    };
  
-   try {
+   const late = async (): Promise<undefined> => {
+-    await clock.sleep(patience.answerMs, over.signal);
++    await clock.sleep(patience.answerMs - 500, over.signal);
+   };
+ 
+   stopped.addEventListener("abort", end, { once: true });

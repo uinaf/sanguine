@@ -14,10 +14,6 @@ const all = (names: ReadonlyArray<string>, blind: Blind): Record<string, Blind> 
 
 /** Deliberate breaks that another check must catch, and why this one does not. */
 export const blind: Readonly<Record<string, Blind>> = {
-  "a-refusal-goes-to-a-later-connection": [
-    "another promise",
-    "the same code sends saved, and then a page hears of an edit that another page sent",
-  ],
   ...all(
     [
       ...["a-repeated-refusal-leaves-at-once", "a-refusal-for-its-size-leaves-at-once"],
@@ -357,7 +353,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "the room sends the same batch again, and the journal knows it"],
   ),
   ...all(
-    ["a-room-that-ended-waits-on"],
+    ["a-room-that-ended-waits-on", "a-stopped-room-waits-for-an-answer"],
     ["not seen", "no check", "the ended room sleeps to the end of its wait and then saves nothing"],
   ),
   ...all(

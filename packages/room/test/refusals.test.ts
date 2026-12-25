@@ -143,6 +143,22 @@ test("a server that closes asks no more", async () => {
   expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
 });
 
+test.each<[string, typeof card]>([
+  ["a batch", card],
+  ["a question", wrong],
+])("a server that closes does not wait for the answer to %s", async (_, sent) => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  here.answer(() => new Promise(() => {}));
+  here.confirm(() => new Promise(() => {}));
+  ann.edit(sent);
+  await pauses(here, ann);
+  expect(here.clock.sleeping(), "the longest wait for an answer").toEqual([patience.answerMs]);
+  here.rooms.close();
+  await becomes(here.clock.sleeping, []);
+});
+
 test("one question is enough for all refusals that wait, also in several groups", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");

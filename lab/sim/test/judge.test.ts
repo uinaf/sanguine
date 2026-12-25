@@ -1171,6 +1171,15 @@ const nextServer: Record<string, { act: Act; does: (now: Court) => void; found: 
     },
     found: ["refused a good edit"],
   },
+  "too large is wrong when the database was only not there": {
+    act: "create",
+    does: (now) => {
+      now.leaves(1);
+      now.judge.sends("next", batchOf(2, "new", entryOf(1, "create"))).hears(failed);
+      now.answers(1, refusedFor(RefusalReason.tooLarge));
+    },
+    found: ["refused a good edit"],
+  },
   "too large is wrong without a batch": {
     act: "create",
     does: (now) => {
@@ -1462,4 +1471,13 @@ test("a refusal waits for the device, also when the device is full", () => {
   now.changesEnd(1, refused(RefusalReason.objectMissing));
 
   expect(whats(now)).toEqual(["told before the device had it"]);
+});
+
+test("a server may not send a new batch while the last one has to go again", () => {
+  const now = court();
+
+  now.judge.sends("server", batchOf(1, "new", entryOf(1, "create"))).hears(failed);
+  now.judge.sends("server", batchOf(1, "other", entryOf(1, "create")));
+
+  expect(whats(now)).toEqual(["server sends other while nobody knows about new (J1)"]);
 });

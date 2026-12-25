@@ -7,8 +7,8 @@ Got: welcome ann as A at 0, A1 refused objectMissing, A1 refused objectMissing
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -84,7 +84,7 @@ export async function stillOwns(
-     const answer = await answerTo(() => journal.renew(owner), clock);
+@@ -94,7 +94,7 @@ export async function stillOwns(
+     const answer = await answerTo(() => journal.renew(owner), clock, stopped);
  
      if (answer !== undefined) {
 -      return answer === "held" && !stopped.aborted;
