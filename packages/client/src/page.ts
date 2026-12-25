@@ -24,6 +24,8 @@ export interface ClosedTabs {
 export type PagePicture = Picture & {
   /** A closed tab on this device left something that is not on the list yet. */
   hasMore: boolean;
+  /** An edit of a closed tab stopped the server. What that tab left waits, and this page still sends. */
+  isClosedTabPaused: boolean;
 };
 
 export interface Page {
@@ -191,8 +193,8 @@ export async function openPage(
             .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
             .filter(({ key }) => !known.has(key)),
         ],
-        isPaused: picture.isPaused || helpers.some(({ client }) => client.picture().isPaused),
         hasMore,
+        isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
       };
     },
     change: own.change,

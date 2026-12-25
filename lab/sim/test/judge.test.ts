@@ -136,6 +136,7 @@ function court() {
 
   let picture: PagePicture = {
     ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
+    isClosedTabPaused: false,
     ...{ objects: [], list: [] },
   };
 

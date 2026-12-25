@@ -424,12 +424,12 @@ test(
 );
 
 test(
-  "a page whose edit stopped the server says that it sends nothing for a minute",
+  "a page whose edit stopped the server says that its changes wait for a minute",
   { timeout: limitMs },
   ({ task }) =>
     withPeople(task.name, async ({ lab, opensTab }) => {
       const question = "The server refused a move to 280 180. The card is at 80 80";
-      const pause = "Nothing is sent for a minute";
+      const pause = "Your changes wait for a minute";
       const ann = await opensTab("ann", hearTrapped);
 
       await ann.sees({ card: "80 80", status: "Nothing to save" });

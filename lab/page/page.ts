@@ -111,6 +111,14 @@ const loading = "Loading the canvas";
 
 type Seen = { isAsked: boolean; isDragged: boolean; wasLive: boolean };
 
+function pauseIn({ isPaused, isClosedTabPaused }: PagePicture): string {
+  if (isPaused) {
+    return ". Your changes wait for a minute";
+  }
+
+  return isClosedTabPaused ? ". The changes of a closed tab wait for a minute" : "";
+}
+
 function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): string {
   const { isStuck, list, hasMore } = picture;
   const has = (step: string) => list.some((item) => item.state === "waiting" && item.step === step);
@@ -130,7 +138,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
   }
 
   if (has("sent")) {
-    return picture.isPaused ? "Not saved yet" : "Saving";
+    return pauseIn(picture) === "" ? "Saving" : "Not saved yet";
   }
 
   if (isDragged) {
@@ -149,8 +157,8 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
 }
 
 function withConnection(said: string, picture: PagePicture, wasLive: boolean): string {
-  const { connection, isPaused, isStuck } = picture;
-  const text = isPaused && !isStuck ? `${said}. Nothing is sent for a minute` : said;
+  const { connection, isStuck } = picture;
+  const text = isStuck ? said : `${said}${pauseIn(picture)}`;
 
   if (connection === "live" || isStuck) {
     return text;
