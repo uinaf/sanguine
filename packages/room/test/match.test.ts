@@ -38,11 +38,11 @@ async function entriesOf(
   const core = await newCore();
 
   if (begun.length > 0) {
-    ask(core, { case: "decide", value: { proposals: begun, savedAt } });
+    ask(core, { case: "decide", value: { proposals: begun, savedAt, heldIds: [] } });
     ask(core, { case: "stored", value: { head: begun.length } });
   }
 
-  const output = ask(core, { case: "decide", value: { proposals, savedAt } });
+  const output = ask(core, { case: "decide", value: { proposals, savedAt, heldIds: [] } });
 
   if (output.case !== "toStore") {
     throw new Error(`the core gave ${output.case}`);

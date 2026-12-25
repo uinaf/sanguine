@@ -226,7 +226,6 @@ export function edit(
       ...{ clientId, number: Number(number), digest: digestOf(digest), changes, run },
       countsIn: run === 0 ? "" : "history",
     },
-    seenCountsTo: Number.MAX_SAFE_INTEGER,
   };
 }
 
@@ -271,7 +270,7 @@ export const usualTime = 1000;
 export const decideAt = (
   savedAt: number,
   ...proposals: ReadonlyArray<Proposal>
-): CoreInputKind => ({ case: "decide", value: { proposals, savedAt } });
+): CoreInputKind => ({ case: "decide", value: { proposals, savedAt, heldIds: [] } });
 
 export const decide = (...proposals: ReadonlyArray<Proposal>): CoreInputKind =>
   decideAt(usualTime, ...proposals);

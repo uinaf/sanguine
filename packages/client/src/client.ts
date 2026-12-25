@@ -524,10 +524,7 @@ export async function openClient(
 
     const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
 
-    const proposals = inOrder.map((edit) => ({
-      ...{ sender: by, oldestOpenEdit: 1, edit },
-      seenCountsTo: edit.countsIn === shown.historyId ? Number.MAX_SAFE_INTEGER : 0,
-    }));
+    const proposals = inOrder.map((edit) => ({ sender: by, oldestOpenEdit: 1, edit }));
 
     const output = ask(core, { case: "preview", value: { proposals } });
 
@@ -1032,6 +1029,7 @@ export async function openClient(
         break;
       case "drag":
       case "dragsOver":
+      case "holdGranted":
       case "unknown":
         break;
     }
