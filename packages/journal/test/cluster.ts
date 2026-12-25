@@ -1,5 +1,5 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { chown, mkdtemp, rm } from "node:fs/promises";
+import { chown, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -32,7 +32,7 @@ const asUser = process.getuid?.() === 0 ? { uid: nobody, gid: nobody } : undefin
 export async function startCluster(tool: Tool): Promise<Cluster> {
   const folder = await mkdtemp(join(tmpdir(), "sanguine-pg-"));
   const data = join(folder, "data");
-  const programs = join(toolFolder(thisCheckout().root, tool), "bin");
+  const programs = join(await realpath(toolFolder(thisCheckout().root, tool)), "bin");
   const at = (database: string) => ({ host: folder, user, database });
 
   if (asUser !== undefined) {

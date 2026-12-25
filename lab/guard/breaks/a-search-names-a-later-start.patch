@@ -2,8 +2,8 @@ Break: A question about edits looks for the start of the log after its answers
 Promise: every-edit-ends
 Rule: E12, #39
 Test: packages/journal/test/sqlite.test.ts > a question about edits is answered from one moment, also when the canvas is restored
-Expected: assertion 1, X
-Got: Y
+Expected: assertion 1, [0]: 1,
+Got: 3,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
