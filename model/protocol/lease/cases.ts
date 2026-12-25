@@ -150,6 +150,13 @@ const withoutGuards: ReadonlyArray<Case> = [
     beforeAnnHears,
   ),
   breaks(
+    "a hold that only the old server counts",
+    ["agents wait after a takeover"],
+    { claim: 3 },
+    { claim: 3 },
+    ["a card changes while an old server counts a hold"],
+  ),
+  breaks(
     "a hold that Ann has not heard of, and an undo",
     ["an undo looks for holds"],
     undo,
