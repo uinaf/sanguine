@@ -7,7 +7,7 @@ Got: it reads "an error"
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -195,7 +195,7 @@
+@@ -193,7 +193,7 @@
      }
  
      const isWhole =

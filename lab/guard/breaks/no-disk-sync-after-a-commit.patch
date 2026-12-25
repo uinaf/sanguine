@@ -7,7 +7,7 @@ Got: edit, create 50 objects, one by one: disk syncs 0
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -86,6 +86,7 @@
+@@ -87,6 +87,7 @@
    platform: string = process.platform,
  ): Journal {
    requireDurable(database, platform);
