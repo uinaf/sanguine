@@ -10,7 +10,7 @@ import {
   withVic,
 } from "./change.ts";
 import type { Has } from "./change.ts";
-import { instanceNames, instanceOf, timerOf } from "./state.ts";
+import { instanceNames, instanceOf, longAgo, timerOf } from "./state.ts";
 import type { Config, Instance, InstanceName, State } from "./state.ts";
 
 type Steps = ReadonlyArray<Step<State>>;
@@ -20,8 +20,8 @@ const step = (name: string, next: State): Step<State> => ({ name, next });
 const hasWork = ({ vic, storage }: State, { edit, removal }: Instance): boolean =>
   (edit === "waits" && storage.wait > 0) || (removal === "stored here" && vic.removal === "stored");
 
-const isBusy = ({ storage }: State, { edit, answer }: Instance): boolean =>
-  edit === "sent" || answer !== null || (edit === "waits" && storage.wait === 0);
+const isBusy = ({ storage }: State, { edit, answer, write }: Instance): boolean =>
+  edit === "sent" || answer !== null || write !== null || (edit === "waits" && storage.wait === 0);
 
 /** Nothing happens and nothing waits, but something still keeps the object awake. */
 export const isKeptAwakeByNothing = (has: Has, state: State): boolean =>
@@ -29,6 +29,15 @@ export const isKeptAwakeByNothing = (has: Has, state: State): boolean =>
   !has("nothing else keeps the object awake") &&
   !isBusy(state, state.now) &&
   !hasWork(state, state.now);
+
+/** Its clock can be behind the fastest one. */
+const startSteps = (config: Config, has: Has, state: State, name: string): Steps =>
+  Array.from({ length: config.apart + 1 }, (_, behind) =>
+    step(
+      behind === 0 ? name : `${name}, and its clock is ${behind} behind`,
+      start(config, has, state, behind),
+    ),
+  );
 
 /** The object starts, sleeps and crashes, and another instance can start while it still runs. */
 export const lifeSteps = (config: Config, has: Has, state: State): Steps => {
@@ -40,14 +49,14 @@ export const lifeSteps = (config: Config, has: Has, state: State): Steps => {
   }
 
   if (!now) {
-    return [...steps, step("the object starts", start(config, has, state))];
+    return [...steps, ...startSteps(config, has, state, "the object starts")];
   }
 
   steps.push(step("the object crashes", end(state, "the object")));
 
   if (!old && config.has.old) {
     steps.push(
-      step("a new instance starts beside the object", start(config, has, becomeOld(state))),
+      ...startSteps(config, has, becomeOld(state), "a new instance starts beside the object"),
     );
   }
 
@@ -97,12 +106,12 @@ const checkSteps = (
       return [];
     }
 
-    const isNewest = name === "the object" || !has("a check is more than a plain read");
+    const isNewest = name === "the object" || !has("a check is a write");
     const isSame = history === state.storage.history || !has("a check compares the history");
 
     return [
       step(
-        `${name} asks the storage if it is current`,
+        `${name} writes to see if it is current`,
         withInstance(state, name, {
           answer: { ...timerOf(config.check), isCurrent: isNewest && isSame },
         }),
@@ -189,39 +198,45 @@ const holdSteps = (
   has: Has,
   state: State,
   name: InstanceName,
-  { check, edit, end: stored }: Instance,
+  instance: Instance,
 ): Steps => {
   const { question } = state.ann;
+  const { check, edit, hold, behind, write } = instance;
+  const steps: Array<Step<State>> = write ? momentSteps(has, state, name, write) : [];
 
   if (question?.to !== name || check.left === 0 || edit === "sent") {
-    return [];
+    return steps;
   }
 
   const granted = has("a hold ends before the check runs out")
     ? Math.min(config.hold, check.left)
     : config.hold;
 
-  const needsStore =
-    config.has.storedEnd &&
-    has("a hold stays within its stored end") &&
-    stored.left < granted + config.margin;
+  const isWaiting = has("a grant waits until the moment is stored");
+  const known = !isWaiting && write ? write.moment : instance.moment;
 
-  if (needsStore) {
-    const left = config.hold + config.margin + 1;
+  const isFree =
+    config.wait !== null ||
+    !has("a moment is stored before a hold is granted") ||
+    (hold > 0 && !has("a renewal looks at the moment too"));
 
-    return [
-      name === "the object"
-        ? step(
-            `${name} stores until when a hold can exist`,
-            withStorage(withInstance(state, name, { end: timerOf(left) }), { end: left }),
-          )
-        : step(`the storage refuses the hold of ${name}`, end(state, name)),
-    ];
+  if (!isFree && known + behind < granted) {
+    return write
+      ? steps
+      : [
+          step(
+            `${name} sends a later moment to the storage`,
+            withInstance(state, name, {
+              write: { moment: config.ahead - behind, isStored: false },
+            }),
+          ),
+        ];
   }
 
   const left = granted - question.age;
 
   return [
+    ...steps,
     step(
       `${name} answers Ann's question`,
       withAnn(withInstance(state, name, { hold: granted + config.margin }), {
@@ -229,6 +244,33 @@ const holdSteps = (
         grant: left > 0 ? timerOf(left) : null,
       }),
     ),
+  ];
+};
+
+const momentSteps = (
+  has: Has,
+  state: State,
+  name: InstanceName,
+  { moment, isStored }: NonNullable<Instance["write"]>,
+): Array<Step<State>> => {
+  if (isStored) {
+    return [
+      step(
+        `${name} hears that the moment is stored`,
+        withInstance(state, name, { moment, write: null }),
+      ),
+    ];
+  }
+
+  return [
+    name === "the object" || !has("the storage refuses an old instance")
+      ? step(
+          `the storage gets the moment of ${name}`,
+          withStorage(withInstance(state, name, { write: { moment, isStored: true } }), {
+            moment,
+          }),
+        )
+      : step(`the storage refuses the moment of ${name}`, end(state, name)),
   ];
 };
 
@@ -391,7 +433,8 @@ const removalSteps = (config: Config, has: Has, state: State): Steps => {
   return steps;
 };
 
-export const restoreSteps = (config: Config, state: State): Steps => {
+/** A step of the operator keeps the stored moment, and a backup has an older one. */
+export const restoreSteps = (config: Config, has: Has, state: State): Steps => {
   const { now, storage } = state;
 
   if (!config.has.restore || storage.history === 2) {
@@ -405,6 +448,13 @@ export const restoreSteps = (config: Config, state: State): Steps => {
 
   return [
     ...(now ? [step("the operator takes the canvas back", restored)] : []),
-    step("a backup comes back", end(restored, "the object")),
+    step(
+      "a backup comes back",
+      withStorage(end(restored, "the object"), {
+        moment: has("a restore stores the latest moment")
+          ? config.ahead - config.apart
+          : longAgo(config),
+      }),
+    ),
   ];
 };

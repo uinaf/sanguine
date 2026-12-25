@@ -78,28 +78,19 @@ export const becomeOld = (state: State): State => {
   };
 };
 
-const waitOf = (config: Config, has: Has, { ann, vic, storage }: State): number => {
-  if (config.has.storedEnd) {
-    return storage.end;
+/** It waits for the moment that it finds, and not for the later ones that it stores itself. */
+const waitOf = (config: Config, has: Has, { storage }: State, behind: number): number => {
+  if (config.wait !== null) {
+    return config.wait;
   }
 
-  const isOpen = ann.at === "the object" || vic.at === "the object";
-
-  const waits = has(
-    isOpen
-      ? "agents wait after a wake with open sockets"
-      : "agents wait after a start without sockets",
-  );
-
-  if (!waits) {
-    return 0;
-  }
-
-  return storage.wait > 0 && !has("a wait begins again at each start") ? storage.wait : config.wait;
+  return has("agents wait after a start until the stored moment")
+    ? Math.max(0, storage.moment + behind + config.margin)
+    : 0;
 };
 
 /** A new instance begins with a write, so it is current, and then it reads. */
-export const start = (config: Config, has: Has, state: State): State => {
+export const start = (config: Config, has: Has, state: State, behind: number): State => {
   const { vic, storage } = state;
   const isRemoved = vic.removal !== "none" && has("a start asks the log who was removed");
   const isOther = vic.history !== storage.history;
@@ -117,25 +108,26 @@ export const start = (config: Config, has: Has, state: State): State => {
         edit: "none",
         removal: isRemoved ? "read in the log" : "unknown",
         history: storage.history,
-        end: timerOf(storage.end),
+        behind,
+        moment: storage.moment,
+        write: null,
       },
       vic: { ...vic, at: isClosed ? "nowhere" : vic.at },
     },
-    { sinceStart: config.check + config.margin, wait: waitOf(config, has, state) },
+    { sinceStart: config.check + config.margin, wait: waitOf(config, has, state, behind) },
   );
 };
 
 /** Drops what can not matter any more, so that equal states become one. */
-export const forget = (has: Has, state: State): State => {
+export const forget = (state: State): State => {
   const { now, old, storage } = state;
-  const isWaitKept = now !== null || !has("a wait begins again at each start");
 
   return {
     ...state,
     storage: {
       ...storage,
       sinceStart: old ? storage.sinceStart : 0,
-      wait: isWaitKept ? storage.wait : 0,
+      wait: now ? storage.wait : 0,
     },
     ann: {
       ...state.ann,

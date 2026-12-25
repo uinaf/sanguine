@@ -22,8 +22,8 @@ export const sleepModel = (
         ...instanceSteps(config, has, state),
         ...annSteps(config, state),
         ...vicSteps(config, has, state),
-        ...restoreSteps(config, state),
-      ].map(({ name, next }) => ({ name, next: forget(has, next) })),
+        ...restoreSteps(config, has, state),
+      ].map(({ name, next }) => ({ name, next: forget(next) })),
     broken: ({ broken }) =>
       broken !== null && (watched === null || watched.includes(broken)) ? [broken] : [],
     isDone: () => true,

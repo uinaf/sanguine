@@ -1,7 +1,7 @@
 import type { Step } from "../search.ts";
 import { breaking } from "./change.ts";
 import type { Has } from "./change.ts";
-import { less, nothing } from "./state.ts";
+import { less, longAgo, nothing } from "./state.ts";
 import type { Config, Instance, State, Timer } from "./state.ts";
 import { isKeptAwakeByNothing } from "./steps.ts";
 
@@ -20,8 +20,8 @@ export const ticks = (config: Config, has: Has, state: State): ReadonlyArray<Ste
   };
 
   const slow: ReadonlyArray<Clock> = [
-    ...(canMiss([now?.check, now?.answer, now?.end]) ? (["the object"] as const) : []),
-    ...(canMiss([old?.check, old?.answer, old?.end]) ? (["the old instance"] as const) : []),
+    ...(canMiss([now?.check, now?.answer]) ? (["the object"] as const) : []),
+    ...(canMiss([old?.check, old?.answer]) ? (["the old instance"] as const) : []),
     ...(canMiss([ann.belief, ann.grant]) ? (["Ann"] as const) : []),
   ];
 
@@ -56,13 +56,16 @@ const count = <T extends Timer>(timer: T, isMissing: boolean): T => {
 const tick = (config: Config, has: Has, state: State, missing: ReadonlyArray<Clock>): State => {
   const { now, old, ann, vic, storage } = state;
 
+  const later = (moment: number): number => Math.max(longAgo(config), moment - 1);
+
   const onInstance = (instance: Instance | null, isMissing: boolean): Instance | null =>
     instance && {
       ...instance,
       check: count(instance.check, isMissing),
       answer: instance.answer && count(instance.answer, isMissing),
       hold: less(instance.hold),
-      end: count(instance.end, isMissing),
+      moment: later(instance.moment),
+      write: instance.write && { ...instance.write, moment: later(instance.write.moment) },
     };
 
   const isAnnMissing = missing.includes("Ann");
@@ -86,7 +89,7 @@ const tick = (config: Config, has: Has, state: State, missing: ReadonlyArray<Clo
       sinceStart: less(storage.sinceStart),
       wait: less(storage.wait),
       sinceRestore: less(storage.sinceRestore),
-      end: less(storage.end),
+      moment: later(storage.moment),
     },
   };
 

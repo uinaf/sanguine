@@ -4,14 +4,16 @@ export type InstanceName = (typeof instanceNames)[number];
 
 /** Each guard is a sentence of the rules, or something that Cloudflare does. A case takes some of them out. */
 export const guards = [
-  "agents wait after a start without sockets",
-  "agents wait after a wake with open sockets",
-  "a wait begins again at each start",
+  "a moment is stored before a hold is granted",
+  "a grant waits until the moment is stored",
+  "a renewal looks at the moment too",
+  "agents wait after a start until the stored moment",
+  "a restore stores the latest moment",
   "work that waits keeps the object awake",
   "nothing else keeps the object awake",
   "a hold ends before the check runs out",
   "a check counts from its question",
-  "a check is more than a plain read",
+  "a check is a write",
   "an instance without a check is quiet",
   "a removal waits after a start",
   "a removal that is asked again waits too",
@@ -21,7 +23,6 @@ export const guards = [
   "a check compares the history",
   "a commit compares the history",
   "a start compares the history of each socket",
-  "a hold stays within its stored end",
 ] as const;
 
 export type Guard = (typeof guards)[number];
@@ -35,8 +36,12 @@ export interface Config {
   readonly margin: number;
   /** How many ticks each clock can miss while it counts. */
   readonly missedTicks: number;
-  /** How long agents wait after a start. */
-  readonly wait: number;
+  /** How many ticks the clocks of two instances can differ. */
+  readonly apart: number;
+  /** How many ticks ahead the stored moment is. */
+  readonly ahead: number;
+  /** The design that was not chosen: nothing is stored, and agents wait so long after each start. */
+  readonly wait: number | null;
   readonly has: {
     /** Ann holds a card, and an agent wants to edit it. */
     readonly ann: boolean;
@@ -48,8 +53,6 @@ export interface Config {
     readonly old: boolean;
     /** An operator restores the canvas. */
     readonly restore: boolean;
-    /** The other design: the object stores until when a hold can exist, and agents wait for that. */
-    readonly storedEnd: boolean;
   };
   readonly without: ReadonlySet<Guard>;
 }
@@ -70,8 +73,12 @@ export interface Instance {
   readonly edit: "none" | "waits" | "sent";
   readonly removal: "unknown" | "stored here" | "read in the log";
   readonly history: 1 | 2;
-  /** Until when a hold can exist, as this instance counts it. */
-  readonly end: Timer;
+  /** How many ticks its clock is behind the fastest one. */
+  readonly behind: number;
+  /** The newest moment that it knows as stored. No hold ends later. */
+  readonly moment: number;
+  /** A later moment that is on its way to the storage, or stored without an answer yet. */
+  readonly write: { readonly moment: number; readonly isStored: boolean } | null;
 }
 
 export interface Ann {
@@ -98,8 +105,11 @@ export interface Storage {
   readonly wait: number;
   /** How long the old history may still go out after a restore. */
   readonly sinceRestore: number;
-  /** Until when a hold can exist, as it is stored. */
-  readonly end: number;
+  /**
+   * The stored moment, as the time that is left on the fastest clock. It can be below 0,
+   * because a slower clock reaches the moment later.
+   */
+  readonly moment: number;
 }
 
 export type SleepPromise =
@@ -126,12 +136,19 @@ export interface State {
   readonly broken: SleepPromise | null;
 }
 
+/** No clock and no margin makes a difference for a moment that is so long ago. */
+export const longAgo = ({ apart, margin }: Config): number => -(apart + margin);
+
 export const nothing: Timer = { left: 0, missed: 0 };
 
 export const timerOf = (left: number): Timer => (left > 0 ? { left, missed: 0 } : nothing);
 
 /** The object is awake for a long time already, and everybody is connected. */
-export const startOf = ({ check, has }: Config): State => ({
+export const startOf = (config: Config): State => {
+  const { check, has } = config;
+  const moment = longAgo(config);
+
+  return {
   now: {
     check: timerOf(check),
     answer: null,
@@ -139,7 +156,9 @@ export const startOf = ({ check, has }: Config): State => ({
     edit: "none",
     removal: "unknown",
     history: 1,
-    end: nothing,
+    behind: 0,
+    moment,
+    write: null,
   },
   old: null,
   ann: {
@@ -154,9 +173,10 @@ export const startOf = ({ check, has }: Config): State => ({
     pass: has.pass ? check + 1 : 0,
     history: 1,
   },
-  storage: { history: 1, sinceStart: 0, wait: 0, sinceRestore: 0, end: 0 },
+  storage: { history: 1, sinceStart: 0, wait: 0, sinceRestore: 0, moment },
   broken: null,
-});
+};
+};
 
 export const instanceOf = (state: State, name: InstanceName): Instance | null =>
   name === "the object" ? state.now : state.old;
