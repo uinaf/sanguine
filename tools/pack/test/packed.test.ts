@@ -146,10 +146,10 @@ const lists = [
       ...module("gen/core"),
       "package.json",
       ...module("src/core"),
+      ...module("src/entries"),
       ...["canvas", "change", "define", "field", "node", "translate"].flatMap((name) =>
         module(`src/define/${name}`),
       ),
-      ...module("src/entries"),
     ],
   },
 ];
