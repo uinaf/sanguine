@@ -39,13 +39,14 @@ const planner = defineAgent(Plan, {
 await startLocalServer({ canvases: [Plan], agents: [planner] });
 ```
 
-- **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has `name`, `task`, `canvas` and `isWorking` of each agent, for your buttons and for a page that was loaded again. It lists the agents of all canvases, so show only those of yours. After a crash, no agent goes on by itself.
+- **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has `name`, `task`, `canvas`, `isWorking` and `run` of each agent, for your buttons and for a page that was loaded again. `run` is the number of the run that it works on, or `null`. A run that is open and that no agent has there was cut off, by a crash for example. It lists the agents of all canvases, so show only those of yours. After a crash, no agent goes on by itself.
 - **It works in this process, on the same canvas as the pages.** Its edits carry its name, and `you` as the person behind it. The command prints how it ended, what was refused and what it returned.
 - **Let the person start it only when `saveState().waiting` is 0.** Otherwise the agent does not see the newest edits of that page.
 - **An agent cannot overwrite what it has not seen.** When somebody else has changed a field after the agent read the node, `edit` refuses with the code `changed`. Read the node again with `get`, and make a new edit from it.
 - **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
 - **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, `failed` after an error, or `stopped` after Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
-- **You cannot stop or undo a run yet** ([#44](https://github.com/uinaf/sanguine/issues/44)). When a person changes the same field in the same moment, the later edit wins.
+- **A person stops or undoes a run on the page,** and the server needs no call for it. `stopped` ends then too, and `edit` fails from then on. After two seconds the agent counts as ended, also when it does not listen, so the person can ask again.
+- **An undo puts back every field that the run changed and nobody changed later.** A run that made or removed a node cannot be undone yet ([#46](https://github.com/uinaf/sanguine/issues/46)).
 
 ## Who can come in
 

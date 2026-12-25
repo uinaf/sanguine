@@ -39,6 +39,31 @@ export const notLoaded = refused(
   true,
 );
 
+/** For a request that is not on any list, so nobody can send it again. */
+export const tooEarly = refused(
+  "unavailable",
+  "The canvas has not loaded yet.",
+  "Wait until it has loaded. Then try again.",
+);
+
+export const noSuchRun = refused(
+  "missing",
+  "This page does not know that run.",
+  "Wait until the canvas has loaded, and choose one of its runs.",
+);
+
+export const savingFirst = refused(
+  "unavailable",
+  "A closed tab left changes that are saved first.",
+  "Wait a moment. Then try again.",
+);
+
+export const noConnection = refused(
+  "unavailable",
+  "A closed tab left changes that are saved first, and there is no connection.",
+  "Try again when the connection is back.",
+);
+
 export const runIsOver = refused(
   "other",
   "This belongs to a run that has ended, and nothing more of it is saved.",
@@ -127,6 +152,54 @@ export function readEnd(item: Item): End | undefined {
       : runIsOver;
   }
 
+  const end = readAny(item);
+
+  return end === undefined || item.work.kind === "changes" ? end : readRequest(item, end);
+}
+
+function readRequest(item: Item, end: End): End {
+  if ("isFromBefore" in item && item.isFromBefore) {
+    return {
+      ...{ ...end, canSendAgain: false },
+      next: "The canvas was restored since then. Look at the runs that it has now.",
+    };
+  }
+
+  if (item.state === "unknown") {
+    return { ...end, next: "Look at the run first. If nothing happened to it, send this again." };
+  }
+
+  if (item.state === "left") {
+    return { ...end, next: "Send it now, or drop it." };
+  }
+
+  if (item.state === "refused") {
+    switch (item.reason) {
+      case RefusalReason.fieldsOnly:
+        return refused(
+          "other",
+          "This run made or removed nodes, and an undo puts back only changed fields.",
+          "Put it back by hand.",
+        );
+      case RefusalReason.runMissing:
+        return noSuchRun;
+      case RefusalReason.objectTooLarge:
+      case RefusalReason.editTooLarge:
+      case RefusalReason.tooLarge:
+        return refused(
+          "too_large",
+          "This run changed too much to be put back in one step.",
+          "Put it back by hand.",
+        );
+      default:
+        return end;
+    }
+  }
+
+  return end;
+}
+
+function readAny(item: Item): End | undefined {
   switch (item.state) {
     case "waiting":
     case "saved":
@@ -155,6 +228,10 @@ export function readEnd(item: Item): End | undefined {
         : "This was never sent, because the server does not know this page any more.",
       "Send it now, or drop it. It can undo newer work.",
     );
+  }
+
+  if (item.reason === "not kept" && item.work.kind === "undo") {
+    return refused("other", "This undo did not start.", "Try it again in a moment.", true);
   }
 
   return item.reason === "not kept"

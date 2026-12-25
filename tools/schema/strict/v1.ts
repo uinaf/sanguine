@@ -342,6 +342,12 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     kinds: [],
     fields: new Map(),
   }],
+  ["Later", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"editNumber","wire":0}],
+    ]),
+  }],
   ["Compressed", {
     kinds: [],
     fields: new Map([
@@ -350,7 +356,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["ServerMessage", {
-    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7]}],
+    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7,8]}],
     fields: new Map([
       [1, {"name":"welcome","wire":2,"message":"Welcome"}],
       [2, {"name":"entries","wire":2,"message":"Entries"}],
@@ -359,6 +365,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [5, {"name":"drag","wire":2,"message":"PeerDrag"}],
       [6, {"name":"compressed","wire":2,"message":"Compressed"}],
       [7, {"name":"pong","wire":2,"message":"Pong"}],
+      [8, {"name":"later","wire":2,"message":"Later"}],
     ]),
   }],
 ]);

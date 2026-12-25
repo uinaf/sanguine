@@ -160,7 +160,7 @@ function court(authors?: Array<number>) {
     ...{ connection: "live", isWelcome: true, isStuck: false, isPaused: false, hasMore: false },
     ...{ runs: [], mayUndo: "yes" },
     ...{ isClosedTabPaused: false, isClosedTabTooLarge: false, isClosedTabUnreadable: false },
-    ...{ you: Ann, objects: new Map(), list: [] },
+    ...{ isSlowed: false, you: Ann, objects: new Map(), list: [] },
   };
 
   let isWithoutCore = false;
