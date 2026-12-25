@@ -3,8 +3,8 @@ Promise: old-server-writes-nothing
 Rule: rules 1
 Test: packages/journal/test/sqlite.test.ts > an old owner, another history and another head store nothing
 
---- a/packages/journal/src/sqlite.ts
-+++ b/packages/journal/src/sqlite.ts
+--- a/packages/journal/src/sqlite-statements.ts
++++ b/packages/journal/src/sqlite-statements.ts
 @@ -344,7 +344,7 @@
      inOneWrite((): Done | NotDone => {
        const canvas = canvasOf(owner.canvas);
