@@ -18,4 +18,5 @@ afterAll(() => cluster.stop());
 const adapter = postgresIn(() => cluster);
 
 testJournal(adapter);
+
 testSnapshots(adapter);

@@ -173,4 +173,3 @@ export function elsewhere(
     ? undefined
     : { tag: "other_fence", fence };
 }
-

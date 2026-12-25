@@ -29,7 +29,16 @@ import type {
   Snapshots,
 } from "./journal.ts";
 import { checkSnapshotNames, withClientNames, withNames } from "./names.ts";
-import { ask, elsewhere, ignore, type PostgresPool, rowOf, type Way, Where, Whole } from "./postgres-ask.ts";
+import {
+  ask,
+  elsewhere,
+  ignore,
+  type PostgresPool,
+  rowOf,
+  type Way,
+  Where,
+  Whole,
+} from "./postgres-ask.ts";
 import { riskOfCopies, Settings, settingsQuestion } from "./postgres-copies.ts";
 import { schema } from "./postgres-schema.ts";
 import { openSnapshots } from "./postgres-snapshots.ts";
