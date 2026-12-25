@@ -411,6 +411,18 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no effect", "no page asks yet for only what changed"],
   ),
+  ...all(
+    [
+      ...["a-grown-text-loses-its-length", "an-empty-text-becomes-nothing"],
+      ...["a-missing-value-becomes-an-empty-text", "a-negative-number-moves-up"],
+    ],
+    ["not seen", "no input", "a story writes only short texts, none of them empty"],
+  ),
+  "an-edit-sees-the-card-before-its-group": [
+    "not seen",
+    "no input",
+    "no refused edit of a story changes a saved object before the change that is refused",
+  ],
   "a-preview-knows-its-own-edits": [
     "not seen",
     "no effect",
