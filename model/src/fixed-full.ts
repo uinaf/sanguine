@@ -1,11 +1,4 @@
-import {
-  encodeCoreOutput,
-  encodeSnapshotPart,
-  idLimit,
-  maxBytes,
-  maxSize,
-  nameLimit,
-} from "./messages.ts";
+import { encodeCoreOutput, encodeSnapshotPart, idLimit, maxBytes, maxSize } from "./messages.ts";
 import type { CanvasObject, Change, CoreOutput, SnapshotPart } from "./messages.ts";
 import type { Op } from "./run.ts";
 import { ann, bot, each, filled, make, set, Story, textOf } from "./story.ts";
@@ -106,7 +99,7 @@ const emptyValues = (): ReadonlyArray<Op> => {
   const { edit, start: begin } = new Story();
   const empty = textOf("");
   const names = Array.from({ length: 650 }, (_, at) => String(at).padStart(idLimit, "n"));
-  const ids = ["a", "b", "c", "d"].map((id) => id.repeat(idLimit));
+  const ids = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => id.repeat(idLimit));
   const agent = bot(ids.length + 1);
 
   return [
