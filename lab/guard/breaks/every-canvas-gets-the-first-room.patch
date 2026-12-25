@@ -14,5 +14,5 @@ Got: stored something else: nobody asked for entry 1: create card card 5: place 
 -    const known = opening.get(canvas);
 +    const [known] = opening.values();
  
-     if (known !== undefined) {
+     if (known !== undefined && open.get(canvas)?.state() !== "stepped down") {
        return known;

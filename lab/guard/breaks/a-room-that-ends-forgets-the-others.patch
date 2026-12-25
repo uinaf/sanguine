@@ -7,14 +7,14 @@ Got: canvases differ: Bo sees: nothing The log gives: card card 2 { mark: edit 4
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -31,8 +31,8 @@ export function openRooms(host: Host): Rooms {
-     const remembered = traps.get(canvas) ?? newTraps(minute);
+@@ -37,8 +37,8 @@ export function openRooms(host: Host): Rooms {
+         return;
+       }
  
-     const forget = () => {
 -      opening.delete(canvas);
 -      open.delete(canvas);
 +      opening.clear();
 +      open.clear();
  
-       if (remembered.alone.size + remembered.taken.size > 0) {
-         traps.set(canvas, remembered);
+       if (remembered.alone.size + remembered.taken.size === 0) {
+         traps.delete(canvas);

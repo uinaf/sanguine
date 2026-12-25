@@ -15,15 +15,15 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
    type ServerMessageKind,
  } from "@sanguine.build/proto/v1";
  
-@@ -131,6 +132,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
- 
+@@ -133,6 +134,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
    let state: RoomState = "serving";
    let isDeciding = false;
+   let unused: AbortController | undefined;
 +  let hasFailed = false;
  
    const report = (error: Error) => {
      host.report({ canvas, error });
-@@ -283,6 +285,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -302,6 +304,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        return nothing;
      }
  
@@ -32,7 +32,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
      const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
  
      return { released: releasedFrom(dropped), isOwner: false };
-@@ -406,7 +410,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -426,7 +430,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        const { clientId, number } = kind.value;
        const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
  

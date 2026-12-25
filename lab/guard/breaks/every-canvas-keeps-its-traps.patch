@@ -7,16 +7,14 @@ Got: 4
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -30,11 +30,7 @@
+@@ -39,10 +39,6 @@ export function openRooms(host: Host): Rooms {
+ 
        opening.delete(canvas);
        open.delete(canvas);
- 
--      if (remembered.alone.size + remembered.taken.size > 0) {
--        traps.set(canvas, remembered);
--      } else {
+-
+-      if (remembered.alone.size + remembered.taken.size === 0) {
 -        traps.delete(canvas);
 -      }
-+      traps.set(canvas, remembered);
      };
  
      const next = openRoom(canvas, host, remembered).then((room) => {
