@@ -247,8 +247,8 @@ async function find(pool: Pool, ...[from, ids]: Parameters<Journal["find"]>): Pr
  * Creates what is missing in the schema `sanguine`. Refuses a database that may confirm before the
  * disk has the data (J6), and one that is a copy.
  *
- * `report` hears once when the copies of this database are set up so that an old primary could go on
- * confirming saves (J11). The journal opens all the same, because the host may prevent that.
+ * `report` hears once when the settings of this database alone do not stop an old primary from
+ * confirming saves (J11). The journal opens all the same, because the host may take care of that.
  */
 export async function openPostgresJournal(
   pool: Pool,

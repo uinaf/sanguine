@@ -1,13 +1,13 @@
 Break: The journal says nothing of a copy that follows and need not confirm a save
 Promise: saved-stays-saved
 Rule: J11
-Test: packages/journal/test/postgres.test.ts > a journal says once when an old primary could go on confirming saves
+Test: packages/journal/test/postgres.test.ts > a journal says once when the settings alone do not stop an old primary
 Expected: assertion 29, 0 of 1
 Got: (nothing)
 
 --- a/packages/journal/src/postgres-copies.ts
 +++ b/packages/journal/src/postgres-copies.ts
-@@ -34,7 +34,7 @@
+@@ -35,7 +35,7 @@
  ): string | undefined {
    const [, count = "1", list = setting] = counted.exec(setting) ?? [];
    const names: ReadonlyArray<string> = list.match(oneName) ?? [];

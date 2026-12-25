@@ -96,7 +96,7 @@ async function follow(client: pg.Client): Promise<void> {
   await expect.poll(following).toBe(1);
 }
 
-test("a journal says once when an old primary could go on confirming saves", async () => {
+test("a journal says once when the settings alone do not stop an old primary", async () => {
   const { store, client } = await opened();
 
   const saidWith = async (names: string, confirms = "on"): Promise<string> => {

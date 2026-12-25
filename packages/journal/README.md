@@ -27,12 +27,14 @@ const journal = await openPostgresJournal(
 
 ### With a standby
 
-After a failover, the old primary may still run. It must not be able to confirm a save alone, because the new one never gets that save. The journal cannot check this. It reads the settings when it opens, and reports once if they leave this open.
+After a failover, the old primary may still run. It must not be able to confirm a save alone, because the new one never gets that save. The journal cannot check this. It reads the settings when it opens, and reports once if they alone do not prevent it.
 
 - **This keeps the promise:** `synchronous_standby_names = 'ANY 2 (a, b)'` with the two standbys `a` and `b`. After one of them became the primary, the old one waits for it for ever.
-- **This does not:** `synchronous_standby_names = 'ANY 1 (a, b)'`. The standby that still follows the old primary confirms for it.
+- **This alone does not:** `synchronous_standby_names = 'ANY 1 (a, b)'`. The standby that still follows the old primary confirms for it.
 
-So every standby in the list has to confirm, and only one from the list may become the primary. The price is that no save is confirmed while one of them is away. The other way is a host that surely stops the old primary first.
+In the first way, every standby in the list has to confirm, and only one from the list may become the primary. The price is that no save is confirmed while one of them is away.
+
+`ANY 1` is enough when a failover tool makes two things sure: it promotes only a standby that has every confirmed save, and it stops the old primary first. Patroni 5.0 does the first with [`synchronous_mode: quorum`](https://patroni.readthedocs.io/en/latest/replication_modes.html#quorum-commit-mode). It also stops the old primary, but when Patroni itself crashes, only [a watchdog with the mode `required`](https://patroni.readthedocs.io/en/latest/watchdog.html) does. The journal sees none of this, so it reports there too. A failover by hand can skip both.
 
 ## Test an adapter
 

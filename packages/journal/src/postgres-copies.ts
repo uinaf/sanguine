@@ -24,8 +24,9 @@ const counted = /^\s*(?:(?:first|any)\s+)?(\d+)\s*\((.*)\)\s*$/is;
 const oneName = /"(?:[^"]|"")*"|[^\s,]+/g;
 
 /**
- * Says what is wrong when an old primary could confirm a save without the new one. It can do that
- * unless every copy that may take its place has to confirm: after one of them did, too few are left.
+ * Says what the settings leave open. When every copy that may take the place of the primary has to
+ * confirm, the old primary cannot confirm alone: after one of them left, too few remain. Otherwise it
+ * depends on the host, and the journal cannot see that.
  */
 export function riskOfCopies(
   confirms: string,
@@ -39,5 +40,5 @@ export function riskOfCopies(
 
   return mustConfirm >= mayFollow
     ? undefined
-    : `After a change of the primary, the old one could go on confirming saves that the new one never gets. Copies that may take its place: ${mayFollow}. Copies that must confirm a save: ${mustConfirm} (synchronous_standby_names = '${setting}', synchronous_commit = ${confirms}). Let all of them confirm, or be sure that the old primary is stopped first. The journal cannot check that`;
+    : `The journal cannot check that a confirmed save outlives a change of the primary. Copies that may take its place: ${mayFollow}. Copies that must confirm a save: ${mustConfirm} (synchronous_standby_names = '${setting}', synchronous_commit = ${confirms}). Without all of them, two things must be sure: the new primary has every confirmed save, and the old one is stopped first. Some failover tools do both`;
 }
