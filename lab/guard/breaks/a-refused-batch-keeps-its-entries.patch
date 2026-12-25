@@ -1,0 +1,22 @@
+Break: A batch with the same edit twice is refused, and its entries stay
+Promise: saved-stays-saved
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > an edit that the log has is never stored again
+Expected: assertion 6, X
+Got: Y
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -186,6 +186,12 @@
+ 
+       for (const [index, entry] of batch.entries.entries()) {
+         insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
++      }
++
++      const names = (batch.edits ?? []).map((edit) => `${edit.madeAt} ${edit.random.join()}`);
++
++      if (new Set(names).size < names.length) {
++        return { tag: "failed", reason: "unavailable" };
+       }
+ 
+       for (const { madeAt, random, position, digest } of batch.edits ?? []) {

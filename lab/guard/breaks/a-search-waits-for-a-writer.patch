@@ -1,0 +1,18 @@
+Break: A question about edits takes the write lock
+Promise: every-edit-ends
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > a question about edits does not wait for a writer
+Expected: X
+Got: Y
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -221,6 +221,8 @@
+ 
+   const findEdits = (id: string, history: string, ids: ReadonlyArray<EditId>): Finding =>
+     inOneSnapshot(() => {
++      database.exec("ROLLBACK; BEGIN IMMEDIATE");
++
+       const canvas = claimedCanvas(id);
+ 
+       if (canvas.history !== history) {
