@@ -1,7 +1,7 @@
 import node from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { is, literal, object } from "valibot";
+import { is, literal, object, picklist } from "valibot";
 
 import { folder as limits } from "./budget.ts";
 import { type Files, requireCanvas, requireName, type Sized } from "./files.ts";
@@ -25,6 +25,7 @@ export type Disk = {
 
 const Exists = object({ code: literal("EEXIST") });
 const Missing = object({ code: literal("ENOENT") });
+const NoFolder = object({ code: picklist(["ENOENT", "ENOTDIR"]) });
 
 /** Fails when the folder is not there, or when it or a folder above it cannot be flushed. */
 export async function openFolder(path: string, disk: Disk = node): Promise<Files> {
@@ -69,7 +70,7 @@ export async function openFolder(path: string, disk: Disk = node): Promise<Files
 
       return names.filter((name) => name.length === length && /^[0-9a-f]+$/u.test(name));
     } catch (error) {
-      if (is(Missing, error)) {
+      if (is(NoFolder, error)) {
         return [];
       }
 

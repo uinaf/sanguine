@@ -15,11 +15,14 @@ type Fake = {
   next: Array<"fails" | "lands and fails" | Promise<void>>;
   measured: () => Promise<void>;
   isGone: boolean;
+  listing: () => Promise<void>;
+  listed: () => Promise<void>;
 };
 
 function newFake(free: number, size: number | "unknown" = 10 * gibibyte): Fake {
   const fake: Fake = {
     ...{ free, stored: [], next: [], measured: async () => {}, isGone: false },
+    ...{ listing: async () => {}, listed: async () => {} },
     files: {
       put: async (name, content) => {
         const how = fake.next.shift();
@@ -42,9 +45,13 @@ function newFake(free: number, size: number | "unknown" = 10 * gibibyte): Fake {
           throw new Error("the disk is gone");
         }
 
-        for (const file of fake.stored) {
+        await fake.listing();
+
+        for (const file of [...fake.stored]) {
           yield file.name.startsWith(`${canvas}/`) ? [file] : [];
         }
+
+        await fake.listed();
       },
       space: async () => {
         const seen = fake.free;
@@ -433,6 +440,72 @@ test("a canvas that closed and opened again counts a file that is still on its w
   expect(await ask(second, 10 * mebibyte)).toBe("reserved");
   goOn();
   await late;
+});
+
+test("the end of an old save does not make a canvas forget its new opening", async () => {
+  const fake = newFake(0, "unknown");
+  const open = await quotaOf(fake.files);
+  const first = await open("a");
+  const save = await reserved(first, 1);
+
+  await save.put("a/1", new Uint8Array(1));
+  first.close();
+
+  const second = await open("a");
+
+  save.release();
+  await open("a");
+  await expect(second.reserve([1])).rejects.toThrow("this opening of the canvas is over");
+});
+
+test("a file that lands while a canvas opens counts once", async () => {
+  const fake = newFake(0, "unknown");
+
+  fake.stored.push(store("a", gibibyte - 40 * mebibyte));
+
+  const open = await quotaOf(fake.files);
+  const save = await reserved(await open("a"), 30 * mebibyte);
+  const { promise: held, resolve: goOn } = Promise.withResolvers<void>();
+
+  fake.next.push(held);
+
+  const late = save.put("a/1", new Uint8Array(30 * mebibyte));
+
+  fake.listing = async () => {
+    fake.listing = async () => {};
+
+    goOn();
+    await late;
+  };
+
+  const again = await open("a");
+
+  expect(await ask(again, 10 * mebibyte + 1)).toBe("the canvas is full");
+  expect(await ask(again, 10 * mebibyte)).toBe("reserved");
+});
+
+test("an opening that ends late takes nothing from the newer one", async () => {
+  const fake = newFake(0, "unknown");
+  const { promise: held, resolve: goOn } = Promise.withResolvers<void>();
+
+  fake.stored.push(store("a", gibibyte - 40 * mebibyte));
+
+  const open = await quotaOf(fake.files);
+
+  fake.listed = async () => {
+    fake.listed = async () => {};
+
+    await held;
+  };
+
+  const older = open("a");
+  const newer = await open("a");
+  const save = await reserved(newer, 40 * mebibyte);
+
+  await save.put("a/1", new Uint8Array(40 * mebibyte));
+  goOn();
+  await expect(older).rejects.toThrow("this opening of the canvas is over");
+  expect(await ask(newer, 1)).toBe("the canvas is full");
 });
 
 test("a canvas that is closed stays in no memory", async () => {

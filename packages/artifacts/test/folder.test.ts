@@ -181,6 +181,8 @@ test("files that are not ours are not in a list", async () => {
     await node.writeFile(join(canvas, folder, "0".repeat(32)), "x");
   }
 
+  await node.writeFile(join(canvas, "0".repeat(64)), "x");
+
   expect(await allIn(files, "a")).toEqual({ [name]: 1 });
 });
 

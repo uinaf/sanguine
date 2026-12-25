@@ -37,7 +37,14 @@ export type CanvasSpace = {
   readonly close: () => void;
 };
 
-type Canvas = { opening: symbol | undefined; used: number; running: number; failed: number };
+type Canvas = {
+  opening: symbol | undefined;
+  used: number;
+  running: number;
+  failed: number;
+  readonly names: Set<string>;
+  counted: Set<string> | undefined;
+};
 
 const weigh = (size: number): number => Math.max(1, Math.ceil(size / limits.block)) * limits.block;
 
@@ -106,40 +113,59 @@ export async function openQuota(
     };
   }
 
-  async function count(id: string): Promise<number> {
+  async function count(id: string, counted: Set<string>): Promise<number> {
     let used = 0;
 
     for await (const page of files.list(id)) {
-      used += weighAll(page.map(({ size }) => size));
+      used += weighAll(page.filter(({ name }) => !counted.has(name)).map(({ size }) => size));
     }
 
     return used;
   }
 
   return async (id) => {
-    const canvas = canvases.get(id) ?? { opening: undefined, used: 0, running: 0, failed: 0 };
+    const canvas: Canvas = canvases.get(id) ?? {
+      ...{ opening: undefined, used: 0, running: 0, failed: 0 },
+      ...{ names: new Set(), counted: undefined },
+    };
+
     const opening = Symbol(id);
-    const { running: runningBefore, failed: failedBefore } = canvas;
+    const { failed: failedBefore } = canvas;
+    const counted = new Set(canvas.names);
 
     canvases.set(id, canvas);
     canvas.opening = opening;
     canvas.failed = 0;
+    canvas.used = canvas.running;
+    canvas.counted = counted;
+
+    const isOver = (): boolean => canvas.opening !== opening;
 
     const forget = (): void => {
-      if (canvas.opening === undefined && canvas.running === 0 && canvas.failed === 0) {
+      const isUnused = canvas.opening === undefined && canvas.running === 0 && canvas.failed === 0;
+
+      if (isUnused && canvases.get(id) === canvas) {
         canvases.delete(id);
       }
     };
 
     const close = (): void => {
-      if (canvas.opening === opening) {
+      if (!isOver()) {
         canvas.opening = undefined;
+        canvas.counted = undefined;
         forget();
       }
     };
 
     try {
-      canvas.used = (await count(id)) + runningBefore;
+      const listed = await count(id, counted);
+
+      if (isOver()) {
+        throw new Error("this opening of the canvas is over");
+      }
+
+      canvas.used += listed;
+      canvas.counted = undefined;
     } catch (error) {
       canvas.failed += failedBefore;
       close();
@@ -155,7 +181,7 @@ export async function openQuota(
         const bytes = weighAll(sizes);
         const refuse = await measure();
 
-        if (canvas.opening !== opening) {
+        if (isOver()) {
           throw new Error("this opening of the canvas is over");
         }
 
@@ -187,6 +213,8 @@ export async function openQuota(
             }
 
             unused -= weight;
+            canvas.names.add(name);
+            canvas.counted?.add(name);
 
             try {
               await files.put(name, content);
@@ -194,6 +222,8 @@ export async function openQuota(
               fail(canvas, weight);
 
               throw error;
+            } finally {
+              canvas.names.delete(name);
             }
 
             end(canvas, weight);
