@@ -15,3 +15,6 @@ export const nameBytes = 64;
 
 /** The task of an agent is the name of its runs, and `proto/` allows no longer one. */
 export const taskBytes = 128;
+
+/** While more than this waits for a connection, its question gets no `pong`: what waits is the answer. */
+export const mostUnreadBytes = 1024;
