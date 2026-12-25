@@ -12,7 +12,7 @@ import type {
   Known,
   Place,
 } from "@sanguine.build/journal";
-import type { Author } from "@sanguine.build/proto/v1";
+import type { Sender } from "@sanguine.build/proto/v1";
 import type { Clients } from "@sanguine.build/room";
 import { array, instance, object, parse } from "valibot";
 
