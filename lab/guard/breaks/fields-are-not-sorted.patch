@@ -7,9 +7,9 @@ Got: nothing
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -166,7 +166,6 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Document, author: str, ch
+@@ -222,7 +222,6 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: str, chang
          let value = value_from(field.value)
-         fields.push(WrittenField { name: field.name.clone(), value: move value, writer: author.clone() })
+         fields.push(WrittenField { name: field.name.clone(), value: move value, writer: 0 })
      }
 -    fields.sort_by({ a, b => a.name.cmp(b.name) })
      for index in 1..fields.len() {

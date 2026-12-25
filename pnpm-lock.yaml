@@ -526,6 +526,9 @@ importers:
       '@sanguine.build/proto':
         specifier: workspace:*
         version: link:../../proto
+      '@sanguine.build/proto-effect':
+        specifier: workspace:*
+        version: link:../../proto/effect
       '@sanguine.build/room':
         specifier: workspace:*
         version: link:../../packages/room

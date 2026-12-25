@@ -165,6 +165,14 @@ const packages: ReadonlyArray<readonly [what: string, files: Files, problem: str
     `${A} > ${OTHER}: ${OUTSIDE}`,
   ],
   [
+    "the built core in a package that is not the core",
+    {
+      [A]: manifestOf("a", { exports: "../../blood/dist/core.wasm" }),
+      "blood/dist/core.wasm": "",
+    },
+    `${A} > blood/dist/core.wasm: ${OUTSIDE}`,
+  ],
+  [
     "a pattern in exports",
     { [A]: manifestOf("a", { exports: { "./*": "./test/*.ts" } }) },
     `${A} > packages/a/test/*.ts: is not there`,

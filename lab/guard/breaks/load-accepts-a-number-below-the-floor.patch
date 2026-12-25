@@ -7,7 +7,7 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -37,7 +37,6 @@ pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>)
+@@ -37,7 +37,6 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
          schema.wire.ReadRefused { .. } => fail BadEntry {}
      }
      fits(entry.format == 1 && entry.changes.len() > 0 && !entry.has_unknown_kind())?

@@ -6,7 +6,6 @@ Expected: assertion 1, []
 Got: [ "@sanguine.build/room: Cannot find package '@sanguine.build/core'", ]
 
 diff --git a/tools/pack/src/pack.ts b/tools/pack/src/pack.ts
-index 2686b40f..5af413fc 100644
 --- a/tools/pack/src/pack.ts
 +++ b/tools/pack/src/pack.ts
 @@ -94,7 +94,7 @@ function describe(folder: string, manifest: Manifest): Described {
@@ -15,6 +14,6 @@ index 2686b40f..5af413fc 100644
      ),
 -    dependencies,
 +    dependencies: name.endsWith("/room") ? {} : dependencies,
+     peerDependencies,
    };
  }
- 
