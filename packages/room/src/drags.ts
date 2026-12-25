@@ -1,4 +1,4 @@
-import { encodeServerMessage, type PeerDrag } from "@sanguine.build/proto/v1";
+import { type Edit, encodeServerMessage, type PeerDrag } from "@sanguine.build/proto/v1";
 
 import { dragBytes, dragsMs } from "./budget.ts";
 import type { Clock } from "./clock.ts";
@@ -11,6 +11,8 @@ export type SendToOthers = (client: string, message: Uint8Array) => void;
 export type Drags = {
   /** `bytes` is the size of the message that brought the drag. */
   readonly take: (drag: PeerDrag, bytes: number) => void;
+  /** An edit is newer than each drag that still waits, so the ones of its objects never go out. */
+  readonly passedBy: (edit: Edit) => void;
 };
 
 /**
@@ -66,6 +68,20 @@ export function relayDrags(clock: Clock, stopped: AbortSignal, sendToOthers: Sen
 
       if (!isRunning) {
         void run();
+      }
+    },
+    passedBy: ({ clientId, changes }) => {
+      const mine = newest.get(clientId);
+
+      if (mine === undefined) {
+        return;
+      }
+
+      for (const { kind } of changes) {
+        const objectId = kind.case === "unknown" ? "" : kind.value.objectId;
+
+        mine.bytes -= mine.drags.get(objectId)?.bytes ?? 0;
+        mine.drags.delete(objectId);
       }
     },
   };

@@ -1,8 +1,8 @@
 import { expect, test } from "vite-plus/test";
 
-import { create, edit } from "../../core/test/words.ts";
+import { create, edit, set } from "../../core/test/words.ts";
 import { dragBytes, dragsMs } from "../src/budget.ts";
-import { becomes, eventually, joined, openWorld, type Tab, type World } from "./harness.ts";
+import { becomes, eventually, hears, joined, openWorld, type Tab, type World } from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 
@@ -50,6 +50,25 @@ test("the end of a drag is its newest place, also when the page leaves", async (
   ann.leaves();
   await round(here);
   expect(bot.heard.slice(1)).toEqual(["A drags card to 1", "A ends its drag of card"]);
+});
+
+test("a drag never comes after the entry of its drop", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  ann.edit(card);
+  await hears(ann, "A1 saved");
+  drag(ann, "card", 1, 2);
+  drag(ann, "other", 7);
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 3)]));
+  await hears(ann, "A2 saved");
+  await round(here);
+  expect(bot.heard.slice(1)).toEqual([
+    "entry 1 is A1",
+    "A drags card to 1",
+    "entry 2 is A2",
+    "A drags other to 7",
+  ]);
 });
 
 test("two people who drag the same object are both seen", async () => {

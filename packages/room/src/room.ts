@@ -407,6 +407,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       const outcome = answerFromLog(traps, kind.value, log);
 
+      drags.passedBy(kind.value);
+
       if (outcome !== undefined) {
         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
       } else {
