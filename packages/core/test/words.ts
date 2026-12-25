@@ -222,10 +222,19 @@ export function edit(
   return {
     sender,
     oldestOpenEdit,
-    edit: { clientId, number: Number(number), digest: digestOf(digest), changes, run, seenIn: "" },
+    edit: {
+      ...{ clientId, number: Number(number), digest: digestOf(digest), changes, run },
+      seenIn: run === 0 ? "" : "history",
+    },
     seenCountsTo: Number.MAX_SAFE_INTEGER,
   };
 }
+
+/** The same edit, with its numbers from another history. */
+export const from = (seenIn: string, asked: Proposal): Proposal => ({
+  ...asked,
+  edit: { ...asked.edit, seenIn },
+});
 
 /** The same edit, of an agent that had seen the canvas up to a position of a history. */
 export const seenUpTo = (position: number, asked: Proposal, seenIn = "history"): Proposal => ({
@@ -241,7 +250,7 @@ export const seenUpTo = (position: number, asked: Proposal, seenIn = "history"):
 export function asks(name: string, author: string, kind: RunRequestKind, oldestOpenEdit = 1) {
   const { edit: empty, ...rest } = edit(name, author, [], oldestOpenEdit);
 
-  return { ...rest, edit: { ...empty, request: { kind } } } satisfies Proposal;
+  return { ...rest, edit: { ...empty, seenIn: "history", request: { kind } } } satisfies Proposal;
 }
 
 export const startRun = (name = "work", plannedObjects = 0): RunRequestKind => ({
