@@ -4,6 +4,7 @@
   "@sanguine.build/core": 93782,
   "@sanguine.build/journal": 50415,
   "@sanguine.build/room": 58428,
+  "@sanguine.build/server": 24901,
   "@sanguine.build/proto": 181475,
   "@sanguine.build/proto-effect": 34453
 }
