@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, glob, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -310,6 +310,56 @@ test("npm installs all packages in an empty folder, an edit is still there after
   expect(installed).toMatchObject({ code: 0, problems: "" });
   expect(await startTwice(project, node, ["--no-warnings", "app.ts"])).toEqual(bothStarts);
   expect(await startServer(project, node, ["--no-warnings"])).toEqual(answersOnlyItsPage);
+});
+
+async function findEffect(project: string): Promise<Array<string>> {
+  const modules = join(project, "node_modules");
+  const found: Array<string> = [];
+
+  for await (const path of glob("**/{package.json,*.js,*.ts}", { cwd: modules })) {
+    const isOurs = path.startsWith("@sanguine.build/") && !path.includes("/node_modules/");
+
+    if (/(?:^|node_modules\/)(?:effect|@effect\/[^/]+)\/package\.json$/u.test(path)) {
+      found.push(path);
+    } else if (
+      isOurs &&
+      /["'](?:effect|@effect)["'/]/u.test(await readFile(join(modules, path), "utf8"))
+    ) {
+      found.push(path);
+    }
+  }
+
+  return found.toSorted();
+}
+
+test("only an app that asks for our Effect packages gets Effect", async () => {
+  const withEffect = ["@sanguine.build/effect", "@sanguine.build/proto-effect"];
+  const others = names().filter((name) => !withEffect.includes(name));
+
+  const install = async (folder: string, wanted: Array<string>): Promise<Array<string>> => {
+    const project = await newProject(folder);
+
+    const { code, problems } = await runNpm(
+      project,
+      "install",
+      "--no-audit",
+      "--no-fund",
+      ...wanted,
+    );
+
+    expect(code, problems).toBe(0);
+
+    return findEffect(project);
+  };
+
+  expect(await install("without-effect", others)).toEqual([]);
+
+  for (const name of withEffect) {
+    const found = await install(basename(name), [name]);
+
+    expect(found).toContain("effect/package.json");
+    expect(found).toContain(`${name}/package.json`);
+  }
 });
 
 test("Bun installs all packages in an empty folder, an edit is still there after a new start, and the server starts", async () => {
