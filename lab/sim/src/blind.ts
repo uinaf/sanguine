@@ -387,16 +387,12 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no story has 1,000 edits that trap"],
   ),
   ...all(
-    ["only-one-dropped-edit-counts"],
-    ["not seen", "no input", "a page sends all its open edits again, and leaves none of them out"],
-  ),
-  ...all(
-    ["a-done-edit-holds-back-others"],
-    ["not seen", "no check", "the page connects again after 10 s, and then its edits are saved"],
-  ),
-  ...all(
-    ["a-connection-drops-without-end"],
-    ["not seen", "no input", "no story has 1,000 dropped edits"],
+    ["a-connection-that-dropped-stays-open"],
+    [
+      "not seen",
+      "no check",
+      "the page hangs up by itself after 10 s, and then its edits are saved",
+    ],
   ),
   ...all(
     ["a-second-trap-does-not-count"],

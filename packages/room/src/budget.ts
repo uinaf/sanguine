@@ -29,9 +29,3 @@ export const blockedMs = 60_000;
  * that is forgotten waits no longer.
  */
 export const maxTraps = 1000;
-
-/**
- * After more dropped edits than this, the room ends the connection. It keeps their numbers, so that
- * no later edit of that connection is decided before them.
- */
-export const maxDropped = 1000;
