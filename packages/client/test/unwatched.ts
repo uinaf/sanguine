@@ -26,6 +26,10 @@ const canvas = await openOn(defineCanvas("plan", { nodes: [] }), "plan", {
 
 await canvas[Symbol.asyncDispose]();
 
+void canvas.edit([]);
+
+void canvas.sendAgain("none");
+
 await sleep(10);
 
 say("still here");
