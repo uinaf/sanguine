@@ -3,6 +3,7 @@ import type { Change } from "@sanguine.build/proto/v1";
 import {
   type Client,
   type Device,
+  type Difference,
   type Item,
   openClient,
   type Picture,
@@ -51,7 +52,7 @@ const itemOfHelper = (item: Item): Item =>
  */
 export async function openPage(
   tab: Tab & { closedTabs: ClosedTabs },
-  onChange: () => void,
+  onChange: (difference: Difference) => void,
 ): Promise<Page> {
   const { closedTabs, report } = tab;
   const own = await openClient(tab, onChange);
@@ -79,7 +80,7 @@ export async function openPage(
       await own.adopt(unseen, { name: closed.name, kept: undefined });
       saved = [...saved, ...client.picture().list.filter(({ state }) => state === "saved")];
       helpers = helpers.filter((other) => other !== helper);
-      onChange();
+      own.announce();
     } catch (error) {
       helper.isEnding = false;
       throw error;
@@ -96,7 +97,7 @@ export async function openPage(
 
   async function goOn(closed: ClosedTab): Promise<void> {
     const client = await openClient({ ...tab, device: closed.device }, () => {
-      onChange();
+      own.announce();
       finishAll().catch(report);
     });
 
@@ -162,7 +163,7 @@ export async function openPage(
     }
 
     if (hasMore !== before) {
-      onChange();
+      own.announce();
     }
   }
 
@@ -201,7 +202,7 @@ export async function openPage(
     seen: async (key) => {
       if (saved.some((item) => item.key === key)) {
         saved = saved.filter((item) => item.key !== key);
-        onChange();
+        own.announce();
       }
 
       await own.seen(key);

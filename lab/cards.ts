@@ -29,7 +29,7 @@ const find = <F extends Field | StoredField>(fields: ReadonlyArray<F>, name: str
   fields.find((field) => field.name === name);
 
 export function cardsIn({ objects }: Pick<Picture, "objects">): Array<Card> {
-  return objects
+  return [...objects.values()]
     .flatMap(({ id, fields }): Array<Card> => {
       const [title, week] = [find(fields, "title"), find(fields, "week")];
 

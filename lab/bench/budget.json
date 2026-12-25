@@ -6,7 +6,7 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 84,
@@ -16,11 +16,11 @@
           "disk syncs": 3,
           "database rows written": 1,
           "allocations in the server's core": 2091,
-          "allocations in the tabs' cores": 1028
+          "allocations in the tabs' cores": 5
         }
       },
       "a new person opens 200 objects": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
@@ -30,7 +30,7 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 3119
+          "allocations in the tabs' cores": 3145
         }
       },
       "the server stops at the end": {
@@ -48,16 +48,16 @@
         }
       },
       "the whole workload": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "peak KiB of the server's core": 1600,
-          "peak KiB of the largest tab's core": 1728
+          "peak KiB of the largest tab's core": 1664
         }
       }
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 11104,
@@ -67,11 +67,11 @@
           "disk syncs": 50,
           "database rows written": 100,
           "allocations in the server's core": 2581,
-          "allocations in the tabs' cores": 106985
+          "allocations in the tabs' cores": 10005
         }
       },
       "move 100 objects, one by one": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 100,
           "bytes to the server": 13380,
@@ -81,11 +81,11 @@
           "disk syncs": 100,
           "database rows written": 200,
           "allocations in the server's core": 4700,
-          "allocations in the tabs' cores": 249653
+          "allocations in the tabs' cores": 18410
         }
       },
       "write 50 texts, one by one": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 16801,
@@ -95,11 +95,11 @@
           "disk syncs": 50,
           "database rows written": 100,
           "allocations in the server's core": 2551,
-          "allocations in the tabs' cores": 125712
+          "allocations in the tabs' cores": 10024
         }
       },
       "delete 20 objects, one by one": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 20,
           "bytes to the server": 1880,
@@ -109,11 +109,11 @@
           "disk syncs": 20,
           "database rows written": 40,
           "allocations in the server's core": 913,
-          "allocations in the tabs' cores": 46298
+          "allocations in the tabs' cores": 3470
         }
       },
       "change 40 objects in one edit": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 1171,
@@ -123,7 +123,7 @@
           "disk syncs": 1,
           "database rows written": 2,
           "allocations in the server's core": 366,
-          "allocations in the tabs' cores": 3141
+          "allocations in the tabs' cores": 1781
         }
       },
       "the server stops at the end": {
@@ -150,7 +150,7 @@
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1199,
@@ -160,11 +160,11 @@
           "disk syncs": 2,
           "database rows written": 11,
           "allocations in the server's core": 299,
-          "allocations in the tabs' cores": 37133
+          "allocations in the tabs' cores": 2452
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 65,
           "bytes to the server": 8664,
@@ -174,11 +174,11 @@
           "disk syncs": 2,
           "database rows written": 67,
           "allocations in the server's core": 1811,
-          "allocations in the tabs' cores": 182903
+          "allocations in the tabs' cores": 36722
         }
       },
       "refuse 10 edits on 400 objects": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1772,
@@ -188,11 +188,11 @@
           "disk syncs": 0,
           "database rows written": 0,
           "allocations in the server's core": 196,
-          "allocations in the tabs' cores": 40950
+          "allocations in the tabs' cores": 411
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 403,
@@ -202,11 +202,11 @@
           "disk syncs": 2,
           "database rows written": 5,
           "allocations in the server's core": 125,
-          "allocations in the tabs' cores": 23275
+          "allocations in the tabs' cores": 894
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1334,
@@ -216,7 +216,7 @@
           "disk syncs": 2,
           "database rows written": 9,
           "allocations in the server's core": 266,
-          "allocations in the tabs' cores": 51617
+          "allocations in the tabs' cores": 2520
         }
       },
       "the server stops at the end": {
@@ -234,10 +234,10 @@
         }
       },
       "the whole workload": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "peak KiB of the server's core": 1664,
-          "peak KiB of the largest tab's core": 2112
+          "peak KiB of the largest tab's core": 1984
         }
       }
     },
@@ -294,7 +294,7 @@
         }
       },
       "it starts again, and two people come back": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 168,
@@ -304,11 +304,11 @@
           "disk syncs": 3,
           "database rows written": 1,
           "allocations in the server's core": 2440,
-          "allocations in the tabs' cores": 1047
+          "allocations in the tabs' cores": 8
         }
       },
       "move one object": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 133,
@@ -318,7 +318,7 @@
           "disk syncs": 1,
           "database rows written": 2,
           "allocations in the server's core": 48,
-          "allocations in the tabs' cores": 1734
+          "allocations in the tabs' cores": 184
         }
       },
       "the server stops at the end": {
@@ -343,9 +343,60 @@
         }
       }
     },
+    "small": {
+      "create 400 objects in one edit": {
+        "why": "a tab asks its core only for the objects that changed",
+        "counts": {
+          "messages to the server": 1,
+          "bytes to the server": 57284,
+          "messages to the tabs": 3,
+          "bytes to the tabs": 114644,
+          "writes to the devices": 4,
+          "disk syncs": 1,
+          "database rows written": 2,
+          "allocations in the server's core": 4657,
+          "allocations in the tabs' cores": 21176
+        }
+      },
+      "move 10 objects, one by one": {
+        "why": "a tab asks its core only for the objects that changed",
+        "counts": {
+          "messages to the server": 10,
+          "bytes to the server": 1332,
+          "messages to the tabs": 30,
+          "bytes to the tabs": 4128,
+          "writes to the devices": 40,
+          "disk syncs": 10,
+          "database rows written": 20,
+          "allocations in the server's core": 472,
+          "allocations in the tabs' cores": 1855
+        }
+      },
+      "the server stops at the end": {
+        "why": "a tab asks its core only for the objects that changed",
+        "counts": {
+          "messages to the server": 0,
+          "bytes to the server": 0,
+          "messages to the tabs": 2,
+          "bytes to the tabs": 8,
+          "writes to the devices": 0,
+          "disk syncs": 2,
+          "database rows written": 0,
+          "allocations in the server's core": 0,
+          "allocations in the tabs' cores": 0
+        }
+      },
+      "the whole workload": {
+        "why": "a tab asks its core only for the objects that changed",
+        "counts": {
+          "peak KiB of the server's core": 2816,
+          "peak KiB of the largest tab's core": 3072
+        }
+      }
+    },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 25,
           "bytes to the server": 1431400,
@@ -355,11 +406,11 @@
           "disk syncs": 25,
           "database rows written": 50,
           "allocations in the server's core": 128551,
-          "allocations in the tabs' cores": 2364830
+          "allocations in the tabs' cores": 556624
         }
       },
       "move 10 objects, one by one": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1336,
@@ -369,11 +420,11 @@
           "disk syncs": 10,
           "database rows written": 20,
           "allocations in the server's core": 472,
-          "allocations in the tabs' cores": 1511510
+          "allocations in the tabs' cores": 1856
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
@@ -383,11 +434,11 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 154257
+          "allocations in the tabs' cores": 155272
         }
       },
       "restart the server, and three people come back": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 252,
@@ -397,11 +448,11 @@
           "disk syncs": 5,
           "database rows written": 1,
           "allocations in the server's core": 104179,
-          "allocations in the tabs' cores": 150297
+          "allocations in the tabs' cores": 13
         }
       },
       "refuse 10 edits on 10,000 objects": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1779,
@@ -411,7 +462,7 @@
           "disk syncs": 0,
           "database rows written": 0,
           "allocations in the server's core": 195,
-          "allocations in the tabs' cores": 1002410
+          "allocations in the tabs' cores": 410
         }
       },
       "the server stops at the end": {
@@ -429,10 +480,10 @@
         }
       },
       "the whole workload": {
-        "why": "Each confirmed object is one packed block, and a read reserves room for all fields of an object at once",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "peak KiB of the server's core": 5632,
-          "peak KiB of the largest tab's core": 8832
+          "peak KiB of the largest tab's core": 8704
         }
       }
     }
