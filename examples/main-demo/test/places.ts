@@ -21,6 +21,8 @@ export type Place = {
   readonly speedUp: (folder: string) => Promise<void>;
   /** The server at this address is inside that insert. */
   readonly isInside: (url: string) => Promise<boolean>;
+  /** Ends that insert from the side of the database, so nothing of its commit is stored. */
+  readonly rollBack: () => Promise<void>;
 };
 
 const Rows = array(object({ entry: instance(Uint8Array) }));
@@ -60,6 +62,7 @@ export const onSqlite = async (): Promise<Place> => ({
       () => false,
       () => true,
     ),
+  rollBack: async () => {},
 });
 
 /** An empty database on this cluster. */
@@ -104,6 +107,11 @@ export async function onCluster(cluster: Cluster): Promise<Place> {
       );
 
       return rowCount === 1;
+    },
+    rollBack: async () => {
+      await ask(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'",
+      );
     },
   };
 }

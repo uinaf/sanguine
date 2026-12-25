@@ -13,7 +13,10 @@ import type { Place } from "./places.ts";
 
 export const moments = ["before", "during", "after"] as const;
 
-export type Moment = (typeof moments)[number];
+/** On a database of its own, the commit that was under way can land late, or not at all. */
+export const allMoments = [...moments, "during, rolled back"] as const;
+
+export type Moment = (typeof allMoments)[number];
 
 /** `isByAnn`: this commit is hers, so "before" waits for what she sends and loses it. */
 export type Kill = {
@@ -163,7 +166,9 @@ async function play(
 
   const readLog = () => place.readLog(app.folder);
 
-  if (moment === "during") {
+  const isInside = moment === "during" || moment === "during, rolled back";
+
+  if (isInside) {
     await app.kill();
     await place.slowDown(app.folder, position);
     await app.start();
@@ -199,7 +204,7 @@ async function play(
         "something that Ann sends",
         () => ann.wire.lost > 0 || watcher.wire.head >= position,
       );
-    } else if (moment === "during") {
+    } else if (isInside) {
       while (!(await place.isInside(app.url))) {
         await sleep(5);
       }
@@ -208,6 +213,11 @@ async function play(
     }
 
     await app.kill();
+
+    if (moment === "during, rolled back") {
+      await place.rollBack();
+    }
+
     atKill = linesIn(await readLog());
     deadUntil = moment === "during" && place.canLandLate ? position : atKill.length;
 
@@ -215,7 +225,7 @@ async function play(
       Object.assign(wire, whole, { isWelcome: false });
     }
 
-    if (moment === "during" && !place.canLandLate) {
+    if (isInside && !place.canLandLate) {
       await place.speedUp(app.folder);
     }
 

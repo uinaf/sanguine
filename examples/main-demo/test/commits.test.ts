@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
 import { type Cluster, startCluster } from "../../../packages/journal/test/cluster.ts";
 import { tools } from "../../../tools/toolchain.ts";
-import { countCommits, type Kill, moments, playWithKill, type Story } from "./crash.ts";
+import { allMoments, countCommits, type Kill, moments, playWithKill, type Story } from "./crash.ts";
 import { type Name, names, setUp } from "./setups.ts";
 
 const story: Story = {
@@ -40,8 +40,8 @@ async function check(name: Name, kill: Kill): Promise<void> {
   expect(isHit, "the kill came at its moment").toBe(true);
 }
 
-const at = (position: number) =>
-  moments.map((moment) => ({ position, moment, isByAnn: byAnn.has(position) }));
+const at = (position: number, some: typeof moments | typeof allMoments = moments) =>
+  some.map((moment) => ({ position, moment, isByAnn: byAnn.has(position) }));
 
 const everyCommit = Array.from({ length: countCommits(story) }, (_, index) => at(index + 1)).flat();
 
@@ -53,7 +53,9 @@ describe.concurrent("Promise on SQLite, a kill at each commit", () => {
 
 const others = names
   .filter((name) => name !== "Promise on SQLite")
-  .flatMap((name) => at(10).map((kill) => ({ name, ...kill })));
+  .flatMap((name) =>
+    at(10, name.endsWith("Postgres") ? allMoments : moments).map((kill) => ({ name, ...kill })),
+  );
 
 describe.concurrent("the other pairs", () => {
   test.for(others)("$name, $moment the undo", { timeout: limitMs }, ({ name, ...kill }) =>
