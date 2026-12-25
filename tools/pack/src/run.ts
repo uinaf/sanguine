@@ -7,7 +7,7 @@ const limitMs = 120_000;
 export const cleanEnvironment = (): NodeJS.ProcessEnv =>
   Object.fromEntries(
     Object.entries(process.env).filter(
-      ([name]) => !/^(?:npm_|pnpm_|NODE_|VITEST|SANGUINE_|GUARD_)/iu.test(name),
+      ([name]) => !/^(?:npm_|pnpm_|NODE_|VITEST|SANGUINE_|GUARD_|FORCE_COLOR$)/iu.test(name),
     ),
   );
 

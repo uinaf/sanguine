@@ -4,6 +4,8 @@ import { join } from "node:path";
 import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
+import { replay } from "./tools/replay.ts";
+
 const ignoredByGit = readFileSync(join(import.meta.dirname, ".gitignore"), "utf8")
   .split("\n")
   .filter((line) => line !== "")
@@ -38,17 +40,34 @@ export default defineConfig({
       test: { command: "vp test run", cache: false, dependsOn: builds },
       "test-model": {
         command: "vp test run --dir model",
-        cache: false,
+        cache: replay,
         dependsOn: ["@sanguine.build/blood#build"],
       },
-      "test-lint": {
-        command: "vp test run --dir tools/blood-lint",
+      "test-browser": {
+        command:
+          "vp test run --dir lab --exclude 'bench/**' --exclude 'panel/**' --exclude 'sim/**'",
         cache: false,
-        dependsOn: ["@sanguine.build/blood#build", "@sanguine.build/blood-lint#build"],
+        dependsOn: builds,
+      },
+      "test-packed": {
+        command: "vp test run --dir tools --exclude 'blood-lint/**' --exclude 'test/**'",
+        cache: replay,
+        dependsOn: builds,
+      },
+      "test-tools": {
+        command: [
+          "vp test run --dir tools/blood-lint",
+          "vp test run --dir tools/test",
+          "vp test run --dir lab/bench",
+          "vp test run --dir lab/panel",
+          "vp test run --dir lab/sim",
+        ],
+        cache: false,
+        dependsOn: builds,
       },
       "test-rest": {
-        command: "vp test run --exclude 'model/**' --exclude 'tools/blood-lint/**'",
-        cache: false,
+        command: "vp test run --exclude 'lab/**' --exclude 'model/**' --exclude 'tools/**'",
+        cache: replay,
         dependsOn: builds,
       },
       licenses: { command: "node tools/licenses.ts", cache: false },
