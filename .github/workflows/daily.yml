@@ -138,7 +138,10 @@ jobs:
         id: play
         env:
           SANGUINE_BROWSER: ${{ matrix.browser }}
-        run: pnpm run verify:tests
+        run: |
+          pnpm run verify:tests
+          pnpm run verify:browser
+          pnpm run verify:tools
 
       - name: Keep what the browser test saw, sent and stored
         if: failure() && steps.play.outcome == 'failure'
