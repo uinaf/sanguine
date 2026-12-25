@@ -1303,6 +1303,23 @@ test.each([
   expect(whats(now)).toEqual([]);
 });
 
+test("the minute after a trap begins with the first answer, also when a second one comes at once", () => {
+  const now = court();
+
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.passes(1000);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.asks(2, "create");
+  now.passes(59_000);
+  now.sends(2);
+
+  expect(whats(now)).toEqual([]);
+});
+
 test("a second refusal needs its own reason when it comes from the next server", () => {
   const now = court();
 

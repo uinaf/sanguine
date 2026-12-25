@@ -28,7 +28,7 @@ type Speaker = {
   history: string;
   position: number;
   sent: ReadonlyArray<number>;
-  readonly trapped: Map<number, number>;
+  readonly trapped: Map<string, { number: number; at: number }>;
   isLost: boolean;
   complaint: string | undefined;
 };
@@ -163,7 +163,7 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
 
     speaker.sent = [...speaker.sent, number];
 
-    for (const [trapped, at] of speaker.trapped) {
+    for (const { number: trapped, at } of speaker.trapped.values()) {
       const since = now() - at;
 
       if (since < pauseMs && !isOpen({ tab, client }, clientId, trapped)) {
@@ -202,8 +202,11 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
 
     const isTrap = outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped;
 
-    if (isTrap && isOpen(from, clientId, editNumber)) {
-      speakerOf(from).trapped.set(editNumber, now());
+    const { trapped } = speakerOf(from);
+    const key = `${clientId}/${editNumber}`;
+
+    if (isTrap && isOpen(from, clientId, editNumber) && !trapped.has(key)) {
+      trapped.set(key, { number: editNumber, at: now() });
     }
 
     if (edit !== undefined && outcome.case === "saved") {
