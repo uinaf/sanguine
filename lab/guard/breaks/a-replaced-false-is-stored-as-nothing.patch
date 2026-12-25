@@ -8,12 +8,12 @@ Got: output.toStore.entries[1].kind.value.changes[0].kind.value.replaced.kind.ca
 diff --git a/blood/core/decide.blood b/blood/core/decide.blood
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -20,7 +20,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
-         .SetField(set) => {
+@@ -21,7 +21,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core
              let value = core.document.value_from(set.field.value)
-             let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
--            let old = replaced.value.to_schema()
-+            let old = if replaced.value == .Flag(false) { core.document.Value.Nothing.to_schema() } else { replaced.value.to_schema() }
-             let replaced_writer = match replaced.writer {
-                 .Some(writer) => writers.place_of(writer)
-                 .None => 0
+             let replaced_writer = d.set(base.document, mut top.document, author, set.object_id, set.field.name, move value, mut writers)?
+             let .Replaced(value, _, _) = d.last() else { fail core.document.Refusal { reason: .UnknownKind } }
+-            let old = value.to_schema()
++            let old = if value == .Flag(false) { core.document.Value.Nothing.to_schema() } else { value.to_schema() }
+             .FieldSet(schema.v1.FieldSet {
+                 object_id: set.object_id.clone()
+                 field: set.field.clone()
