@@ -168,7 +168,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     const later = speaker.sent.find((each) => each > number);
 
-    if (later !== undefined && !speaker.sent.includes(number)) {
+    if (later !== undefined && !isStop(sent) && !speaker.sent.includes(number)) {
       fail(
         "sent out of order",
         `${nameOf(tab)} sends number ${number} after number ${later}, on one connection`,
