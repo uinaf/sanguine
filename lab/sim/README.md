@@ -30,6 +30,8 @@ Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
 A story has one canvas or two, and all its pages share the servers. Each canvas has a judge of its own, and both use the same names for their cards, so that a mix shows. A server names the canvas of each problem, and the judge of that canvas takes it. Any report that no fault explains is a failure of the story. Two pages can belong to one author with two devices, also on two canvases. A message of the judge names the page, not the author. Three authors are one agent, in two runs and for two people, so the judge sees when one of these parts is lost. Each server start has a clock of its own, up to 10 s apart from the others.
 
+In three of ten stories, one of the people is an agent that works for another one. It starts a run, edits, finishes or is stopped by a person, and can crash in between. Often it writes from an old reading. The judge has its own rules for the end of a run and for `changed` (E15).
+
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
 | File                           | Compares                                                                                  |
@@ -87,7 +89,7 @@ These promises have another check:
 - `messages-are-checked` and `bad-log-is-refused`: the tests of the messages and of the core, with wrong and damaged bytes.
 - `a-trap-holds-back-its-sender`: the tests of the room. Stories play this minute, but the judge only checks that the page waits.
 - `removed-means-out`: the tests of the lab server, which refuse a page of another site. The rest of it is not built yet.
-- A canvas that opens read-only (R4), an early claim (O5), holds, undo and text are not built yet. Each needs its stories here when it is.
+- A canvas that opens read-only (R4), an early claim (O5), holds, the undo of a run and text are not in the stories yet. Each needs its stories here when it is.
 
 ## Known failures
 
