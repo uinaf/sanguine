@@ -19,6 +19,7 @@ const generated = [
 const still = ["check", "licenses", "workflows"];
 
 const builds = [
+  "setup-all",
   "@sanguine.build/blood#build",
   "@sanguine.build/blood-lint#build",
   "@sanguine.build/guard#build",
@@ -27,6 +28,12 @@ const builds = [
 export default defineConfig({
   run: {
     tasks: {
+      "setup-build": { command: "node tools/setup.ts --build", cache: false },
+      "setup-all": {
+        command: "node tools/setup.ts",
+        cache: false,
+        dependsOn: ["setup-build"],
+      },
       check: { command: "vp check", cache: false },
       test: { command: "vp test run", cache: false, dependsOn: builds },
       "test-model": {
@@ -51,7 +58,7 @@ export default defineConfig({
           "node tools/pinned.ts zizmor --offline --no-progress .github",
         ],
         cache: false,
-        dependsOn: ["setup"],
+        dependsOn: ["setup-all"],
       },
       "ready-without-tests": { command: "node tools/doctor.ts", cache: false, dependsOn: still },
       ready: { command: "node tools/doctor.ts", cache: false, dependsOn: [...still, "test"] },

@@ -13,7 +13,7 @@ export default defineConfig({
           ],
           output: ["sample/dist/**"],
         },
-        dependsOn: ["sanguine-workspace#setup", "@sanguine.build/blood#build"],
+        dependsOn: ["sanguine-workspace#setup-all", "@sanguine.build/blood#build"],
       },
     },
   },

@@ -7,7 +7,7 @@ import { build, createServer } from "vite";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
 import { root } from "../../built.ts";
-import { toolFolder, tools } from "../../toolchain.ts";
+import { installedTool, tools } from "../../toolchain.ts";
 import { packAll, type Packed } from "../src/pack.ts";
 import { openRegistry, type Registry } from "../src/registry.ts";
 import { type Ended, run } from "../src/run.ts";
@@ -17,8 +17,8 @@ import { readTitle, serveFolder } from "./page.ts";
 const why =
   "Take out what no user needs. Change this list only for something that we promise to users";
 
-const oldNode = toolFolder(root, tools.oldNode);
-const bun = join(toolFolder(root, tools.bun), "bin/bun");
+const oldNode = installedTool(root, tools.oldNode);
+const bun = join(installedTool(root, tools.bun), "bin/bun");
 let folder = "";
 let packed: Array<Packed> = [];
 let registry: Registry = { url: "", close: () => {} };
@@ -191,6 +191,7 @@ const lists = [
       ".": { types: "./src/core.d.ts", default: "./src/core.js" },
       "./core.wasm": "./core.wasm",
       "./define": { types: "./src/define/define.d.ts", default: "./src/define/define.js" },
+      "./inside": { types: "./src/inside.d.ts", default: "./src/inside.js" },
       "./url": { types: "./src/url.d.ts", default: "./src/url.js" },
     },
     files: [
@@ -203,7 +204,7 @@ const lists = [
       ...["canvas", "change", "define", "field", "node", "translate"].flatMap((name) =>
         module(`src/define/${name}`),
       ),
-      ...module("src/entries"),
+      ...["entries", "format", "inside", "messages"].flatMap((name) => module(`src/${name}`)),
       ...module("src/url"),
       ...module("src/version"),
     ],
