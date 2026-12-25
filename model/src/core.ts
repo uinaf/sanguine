@@ -75,7 +75,9 @@ const ask = (core: Core, input: Uint8Array): CoreOutputKind => {
   try {
     bytes = core.step(input);
   } catch (error) {
-    const trap = error instanceof Error && error.name === "CoreTrapped" ? error.cause : error;
+    const trap =
+      error instanceof Error && error.name === "CoreTrapped" ? (error.cause ?? error) : error;
+
     const message = trap instanceof Error ? trap.message : String(trap);
     throw new CoreStopped(message, { cause: error });
   }
