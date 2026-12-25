@@ -194,7 +194,7 @@ function court(authors?: Array<number>) {
   };
 
   const recordOf = (more: Partial<Kept>): Kept => ({
-    ...{ clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
+    ...{ person: "ann", clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
     ...more,
   });
 
