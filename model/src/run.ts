@@ -49,6 +49,7 @@ export const strangeInputs = [
   "unknown_in_author",
   "unknown_in_shown_proposal",
   "unknown_in_shown_author",
+  "unknown_in_shown_agent",
   "entry_of_no_bytes",
   "entry_of_too_many_bytes",
   "unknown_in_agent",
@@ -525,6 +526,11 @@ export class Run<C extends Core> {
       unknown_in_shown_proposal: () => withProposal("preview", { ...emptyProposal, unknown }),
       unknown_in_shown_author: () =>
         withProposal("preview", { ...emptyProposal, author: { id: "ann", unknown } }),
+      unknown_in_shown_agent: () => {
+        const agent = { run: 1, personId: "ann", unknown };
+
+        return withProposal("preview", { ...emptyProposal, author: { id: "bot", agent } });
+      },
       entry_of_no_bytes: () => loadOf(0),
       entry_of_too_many_bytes: () => loadOf(maxBytes.entry + 1),
       too_many_changes: () => inputAbove("too_many_changes"),

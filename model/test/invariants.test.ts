@@ -31,14 +31,14 @@ const breaks: Readonly<Record<keyof typeof invariants, Wrong>> = {
 
 const seeds: Readonly<Record<keyof typeof invariants, number>> = {
   equalCopies: 2,
-  stillConfirmed: 20,
+  stillConfirmed: 35,
   repeatable: 1,
-  reload: 23,
+  reload: 26,
   lightPreview: 2,
   lightRead: 1,
   lightChanges: 1,
   shownResets: 1,
-  lastPreview: 14,
+  lastPreview: 4,
   savedOnce: 4,
   createdOnce: 4,
   pageOrder: 5,
