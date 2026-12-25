@@ -149,7 +149,7 @@ const cannotOpen: OpenCore = () => {
   throw new TypeError("this core cannot be opened");
 };
 
-test("any changed byte in any output is noticed", () => {
+test("any changed byte in any output is noticed", async () => {
   const random = new Random(22);
   const tries = 200;
   const counts = new Map<number, number>();
@@ -166,7 +166,7 @@ test("any changed byte in any output is noticed", () => {
         return output;
       });
 
-      expect(compare(counted, ops)).toBeNull();
+      expect(await compare(counted, ops)).toBeNull();
     }
 
     const target = random.between(1, counts.get(seed) ?? 0);
@@ -185,7 +185,7 @@ test("any changed byte in any output is noticed", () => {
       return bytes;
     });
 
-    const failure = compare(changed, ops);
+    const failure = await compare(changed, ops);
 
     if (!isSameMessage) {
       expect(failure, `output ${target} of seed ${seed}`).not.toBeNull();
@@ -196,7 +196,7 @@ test("any changed byte in any output is noticed", () => {
   expect(noticed).toBeGreaterThan(tries * 0.8);
 });
 
-test("a text is cut between characters, and the failure stays", () => {
+test("a text is cut between characters, and the failure stays", async () => {
   const open = withOutput((bytes, _, input) => {
     const output = read(bytes);
 
@@ -212,19 +212,19 @@ test("a text is cut between characters, and the failure stays", () => {
   });
 
   const ops = [decide("ab\u{10000}\u{10000}cd")];
-  const first = compare(open, ops);
+  const first = await compare(open, ops);
 
   if (!first) {
     throw new Error("the wrong head got through");
   }
 
-  const { failure, trouble, ops: short } = shrink(ops, first, (some) => compare(open, some));
+  const { failure, trouble, ops: short } = await shrink(ops, first, (some) => compare(open, some));
   expect(trouble).toBeNull();
   expect(failure.where).toBe("output.toStore.after");
   expect(printOps(short)).toBe('  1. decide: A1/01 by ann: create card {x = "\u{10000}"}');
 });
 
-test("shrinking does not change one failure into another", () => {
+test("shrinking does not change one failure into another", async () => {
   const open = withOutput((bytes) => {
     const output = read(bytes);
 
@@ -249,7 +249,7 @@ test("shrinking does not change one failure into another", () => {
   const places = new Set<string>();
 
   for (let seed = 1; seed <= 6; seed += 1) {
-    const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
+    const { found } = await check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found) {
       expect(exactSignatureOf(found.failure)).toBe(exactSignatureOf(found.first));
@@ -261,7 +261,7 @@ test("shrinking does not change one failure into another", () => {
   expect([...places]).toContain("output.answers.editNumber");
 });
 
-test("the first values stay, and other values at the same place are named as such", () => {
+test("the first values stay, and other values at the same place are named as such", async () => {
   const wrongFor = new Map([
     [128, 129],
     [1, 99],
@@ -279,32 +279,34 @@ test("the first values stay, and other values at the same place are named as suc
     return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
   });
 
-  const { found } = check(open, { seed: 2, sequences: 1, steps: 60, fixed: false });
+  const { found } = await check(open, { seed: 2, sequences: 1, steps: 60, fixed: false });
 
   expect(found?.first).toMatchObject({ expected: 128, got: 129 });
   expect(found?.failure).toMatchObject({ expected: 128, got: 129 });
   expect(found?.shorter?.failure).toMatchObject({ expected: 1, got: 99 });
 });
 
-test("a range with a seed that repeats another one is refused", () => {
+test("a range with a seed that repeats another one is refused", async () => {
   const plan = { sequences: 2, steps: 1, fixed: false };
 
-  expect(() => check(openModel, { ...plan, seed: 2 ** 32 - 1 })).toThrow("the last seed is");
-  expect(() => check(openModel, { ...plan, seed: Number.MAX_SAFE_INTEGER })).toThrow(
+  await expect(check(openModel, { ...plan, seed: 2 ** 32 - 1 })).rejects.toThrow(
     "the last seed is",
   );
-  expect(check(openModel, { ...plan, seed: 2 ** 32 - 2 }).passed.seeds).toBe(2);
+  await expect(check(openModel, { ...plan, seed: Number.MAX_SAFE_INTEGER })).rejects.toThrow(
+    "the last seed is",
+  );
+  expect((await check(openModel, { ...plan, seed: 2 ** 32 - 2 })).passed.seeds).toBe(2);
 });
 
-test("the last good sequence stays when the shrinker breaks", () => {
+test("the last good sequence stays when the shrinker breaks", async () => {
   const ops = [decide("a", 1), { tag: "stored", headOff: 0 } as const, decide("b", 2)];
-  const first = compare(headTooHigh, ops);
+  const first = await compare(headTooHigh, ops);
 
   if (!first) {
     throw new Error("the wrong head got through");
   }
 
-  const shrunk = shrink(ops, first, (some) => compare(headTooHigh, some), {
+  const shrunk = await shrink(ops, first, (some) => compare(headTooHigh, some), {
     passes: [
       (some, at) => {
         if (at > 2) {
@@ -321,11 +323,11 @@ test("the last good sequence stays when the shrinker breaks", () => {
   expect(shrunk.ops).toEqual(ops.slice(0, 1));
 });
 
-test("an error of the comparison itself names its seed", () => {
+test("an error of the comparison itself names its seed", async () => {
   let caught: Error | null = null;
 
   try {
-    check(cannotOpen, { seed: 5, sequences: 1, steps: 60, fixed: false });
+    await check(cannotOpen, { seed: 5, sequences: 1, steps: 60, fixed: false });
   } catch (error) {
     caught = error instanceof Error ? error : null;
   }
@@ -333,16 +335,16 @@ test("an error of the comparison itself names its seed", () => {
   expect(caught && CheckerBroken.is(caught) && caught.source).toEqual({ tag: "seed", seed: 5 });
 });
 
-test("a plan without a sequence is refused", () => {
-  expect(() => check(openModel, { seed: 1, sequences: 0, steps: 60, fixed: false })).toThrow(
-    "at least one sequence",
-  );
+test("a plan without a sequence is refused", async () => {
+  await expect(
+    check(openModel, { seed: 1, sequences: 0, steps: 60, fixed: false }),
+  ).rejects.toThrow("at least one sequence");
 });
 
 const stored: Op = { tag: "stored", headOff: 0 };
 const leftReading: Op = { tag: "read", copy: "changes", turn: "interrupted" };
 
-test("a page of a left reading cannot say more when nothing is left", () => {
+test("a page of a left reading cannot say more when nothing is left", async () => {
   const open = withOutput((bytes) => {
     const { kind } = read(bytes);
 
@@ -351,13 +353,13 @@ test("a page of a left reading cannot say more when nothing is left", () => {
       : bytes;
   });
 
-  expect(compare(open, [decide("a"), stored, leftReading])).toMatchObject({
+  expect(await compare(open, [decide("a"), stored, leftReading])).toMatchObject({
     step: 2,
     where: "pages.changes: more only when a part is left",
   });
 });
 
-test("a reading after a left one is checked again", () => {
+test("a reading after a left one is checked again", async () => {
   let answers = 0;
 
   const open = withOutput((bytes) => {
@@ -376,14 +378,19 @@ test("a reading after a left one is checked again", () => {
 
   const ask: Op = { tag: "changes", after: "own", isLost: false };
 
-  expect(compare(open, [ask, decide("a"), stored, leftReading, leftReading])).toMatchObject({
+  expect(await compare(open, [ask, decide("a"), stored, leftReading, leftReading])).toMatchObject({
     step: 4,
     where: "pages.changes: the beginning of the answer: parts.length",
   });
 });
 
-test("a run that is too short names the cases that never occurred", () => {
-  const { coverage, found } = check(openModel, { seed: 1, sequences: 1, steps: 1, fixed: false });
+test("a run that is too short names the cases that never occurred", async () => {
+  const { coverage, found } = await check(openModel, {
+    seed: 1,
+    sequences: 1,
+    steps: 1,
+    fixed: false,
+  });
 
   expect(found).toBeNull();
   expect(coverage.missing()).toContain("refused numberReused");

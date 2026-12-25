@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { openSqliteJournal } from "../src/sqlite.ts";
+import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { patience } from "./budget.ts";
 import { startProcess } from "./second-process.ts";
 import type { SnapshotAdapter, SnapshotJournal } from "./snapshot-suite.ts";
@@ -67,6 +67,7 @@ export const sqliteFile: Adapter<SqliteStore> & SnapshotAdapter<SqliteStore> = {
     return {
       ...{ file, children },
       open: async () => journal,
+      clients: async () => openSqliteClients(database),
       close: async () => {
         for (const child of children) {
           child.kill("SIGKILL");

@@ -5,7 +5,7 @@ import pg from "pg";
 import { array, number, object, parse } from "valibot";
 import { expect } from "vite-plus/test";
 
-import { openPostgresJournal } from "../src/postgres.ts";
+import { openPostgresClients, openPostgresJournal } from "../src/postgres.ts";
 import { patience, poolTimes } from "./budget.ts";
 import type { Cluster } from "./cluster.ts";
 import { startProcess } from "./second-process.ts";
@@ -131,6 +131,7 @@ export const postgresIn = (cluster: () => Cluster): Adapter<PostgresStore> => ({
     return {
       ...{ cluster: cluster(), database, pool, children },
       open: async () => journal,
+      clients: async () => openPostgresClients(pool),
       close: async () => {
         for (const child of children) {
           child.kill("SIGKILL");
