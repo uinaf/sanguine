@@ -7,7 +7,7 @@ Got: true, 0, undefined,
 
 --- a/blood/core/changes.blood
 +++ b/blood/core/changes.blood
-@@ -27,7 +27,7 @@ pub fn Listed.add(mut listed: Listed, layer: core.document.Document) {
+@@ -27,7 +27,7 @@ pub fn Listed.add(mut listed: Listed, layer: core.document.Layer) {
  
  /// After each input that lists something.
  pub fn Listed.keep_limit(mut listed: Listed) {

@@ -1,0 +1,18 @@
+Break: The core refuses an id that is a web address, and so brings all the tables of domain names
+Promise: the-core-stays-small
+Rule: #132
+Script: lab/bench/main.ts size
+Expected: at most 400000 bytes, at most 100000 bytes with brotli
+Got: more than 400000 bytes, more than 100000 bytes with brotli
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -215,6 +215,8 @@ priv fn within(size: u64) fails { Refusal } {
+ /// A refusal leaves the draft half done. The caller throws it away.
+ pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: str, change: schema.v1.Create) fails { Refusal } {
+     let id = change.object_id.clone()
++    let is_link = try { let _ = std.url.parse(id)?; true } catch { std.Malformed { .. } => false }
++    if is_link { fail refusal(.ObjectMissing) }
+     if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
+     if d.has(base, top, id) { fail refusal(.ObjectExists) }
+     let fields: Vec<WrittenField> = []

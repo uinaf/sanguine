@@ -7,7 +7,7 @@ Got: 1 to store after 1
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -168,7 +168,7 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Document, author: str, ch
+@@ -224,7 +224,7 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: str, chang
      }
      fields.sort_by({ a, b => a.name.cmp(b.name) })
      for index in 1..fields.len() {

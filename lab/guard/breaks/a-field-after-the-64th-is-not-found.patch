@@ -7,7 +7,7 @@ Got: 0
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -86,7 +86,7 @@ priv fn WrittenField.size(field: WrittenField) -> u64 {
+@@ -106,7 +106,7 @@ priv fn WrittenField.size(field: WrittenField) -> u64 {
  /// Where the field is, or where it would have to be.
  priv fn Object.find(object: Object, name: str) -> (bool, u64) {
      let low: u64 = 0

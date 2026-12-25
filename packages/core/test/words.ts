@@ -97,7 +97,7 @@ function value(plain: Plain): Value {
     : { kind: { case: "data", value: plain } };
 }
 
-function plain({ kind }: Value): Plain {
+export function plain({ kind }: Value): Plain {
   if (kind.case === "nothing") {
     return null;
   }

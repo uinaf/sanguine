@@ -2,8 +2,12 @@ import { type InferOutput, number, object, record, string } from "valibot";
 
 import type { Counts, Measured } from "./counts.ts";
 
-/** `why` says why the numbers of a step are what they are since they last changed. */
+/**
+ * `why` says why the numbers of a step are what they are since they last changed. The bytes of the
+ * core are a limit and no count, so a small change of the core changes no budget.
+ */
 export const Budget = object({
+  mostBytesOfTheCore: object({ plain: number(), brotli: number() }),
   workloads: record(
     string(),
     record(string(), object({ why: string(), counts: record(string(), number()) })),
@@ -119,5 +123,5 @@ export function remove(budget: Budget, gone: string, why: string): Budget {
     ]),
   );
 
-  return { workloads, removed: { ...budget.removed, [gone]: why } };
+  return { ...budget, workloads, removed: { ...budget.removed, [gone]: why } };
 }
