@@ -23,7 +23,7 @@ export function elementType(type: Type): Type {
   return (lists.has(type.name) ? type.args[0] : undefined) ?? unknown;
 }
 
-export function isFloatLiteral(text: string): boolean {
+function isFloatLiteral(text: string): boolean {
   return /^-?[0-9][0-9_]*(?:\.[0-9]|[eE][-+]?[0-9]|_?f(?:16|32|64)$)/u.test(text);
 }
 

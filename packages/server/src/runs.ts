@@ -44,7 +44,7 @@ function check({ agents, canvases }: Parts): void {
   );
 
   for (const { name, canvas } of agents) {
-    if (!name.isWellFormed() || name === "." || name === "..") {
+    if (name === "." || name === "..") {
       throw new Refusal(
         `An agent cannot have the name "${name}", because no page could ask for it.`,
       );

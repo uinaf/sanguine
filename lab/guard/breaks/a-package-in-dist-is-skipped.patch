@@ -3,7 +3,7 @@ Promise: no-unsafe-blood
 Rule: #24
 Test: tools/blood-lint/test/main.test.ts > checks every member of the workspace, whatever its folder is called
 Expected: assertion 2, all/dist/made/dist/a.blood:2:25: nested-alias
-Got: all/deep/er/dist/a.blood:2:25: nested-alias: This call names `v` twice, once inside `h(mut v)`. The outer call can see the value after the inner one changed it. Write `let inner = h(mut v)` on its own … sha256:a2aafbbd071d9f0c
+Got: all/deep/er/dist/a.blood:2:25: nested-alias: This call names `v` twice, once inside `h(mut v)`. The outer call can see the value after the inner one changed it. Write `let inner = h(mut v)` on its own … sha256:fee0d67f46377e21
 
 diff --git a/tools/blood-lint/src/files.ts b/tools/blood-lint/src/files.ts
 --- a/tools/blood-lint/src/files.ts

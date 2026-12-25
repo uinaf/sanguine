@@ -1,7 +1,7 @@
 Break: The file of the limits may import other files
 Promise: the-core-keeps-its-messages
 Rule: #23
-Test: tools/schema/test/frozen.test.ts > the limits cannot bring the internal file into a release
+Test: tools/schema/test/protocol.test.ts > limits with one more line are refused: import public "internal/core.proto";
 Expected: assertion 1, proto/limits.proto: must import google/protobuf/descriptor.proto and nothing else
 Got: no problem
 
