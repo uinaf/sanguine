@@ -85,14 +85,33 @@ function authorsWithout(authors: Story["authors"], gone: number): Story["authors
   return left?.map((author) => left.indexOf(author) + 1);
 }
 
-const withoutTab = (story: Story, gone: number): Story => ({
+function agentsWithout({ tabs, authors, agents }: Story, gone: number): Story["agents"] {
+  const now = authorsWithout(authors, gone);
+  const names = new Map<number, number>();
+
+  for (let tab = 1; tab <= tabs; tab += 1) {
+    if (tab !== gone) {
+      names.set(authors?.[tab - 1] ?? tab, now?.[moved(tab, gone) - 1] ?? moved(tab, gone));
+    }
+  }
+
+  const left = Array.from({ length: tabs - 1 }, () => 0);
+
+  for (const [before, name] of names) {
+    const person = agents?.[before - 1] ?? 0;
+
+    left[name - 1] = person === 0 ? 0 : (names.get(person) ?? tabs);
+  }
+
+  return left.some((person) => person > 0) ? left : undefined;
+}
+
+export const withoutTab = (story: Story, gone: number): Story => ({
   ...story,
   tabs: story.tabs - 1,
   homes: story.homes?.toSpliced(gone - 1, 1),
   authors: authorsWithout(story.authors, gone),
-  agents: story.agents
-    ?.toSpliced(gone - 1, 1)
-    .map((person) => (person === 0 ? 0 : person === gone ? 1 : moved(person, gone))),
+  agents: agentsWithout(story, gone),
   steps: story.steps.flatMap((step): Array<Step> => {
     if (!("tab" in step)) {
       return [step];

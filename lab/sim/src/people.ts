@@ -670,7 +670,9 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       devices.keeps(tab, records);
 
       for (const [edit, { tab: owner, state }] of devices.of(tab).held) {
-        edit.wasLeft ||= owner !== name && state === "open";
+        const goesByItself = edit.task.request?.kind.case === "endRun";
+
+        edit.wasLeft ||= owner !== name && state === "open" && !goesByItself;
 
         if (edit.state === "saved") {
           page.saved.add(edit);

@@ -38,7 +38,7 @@ export type Edit = {
   client: string;
   number: number | undefined;
   wasSent: boolean;
-  /** A tab closed for good before it sent this. */
+  /** A tab closed for good before it sent this. The end of a run goes out by itself, so it never is. */
   wasLeft: boolean;
   drops: number;
   /** An older copy of the device brought it back. */

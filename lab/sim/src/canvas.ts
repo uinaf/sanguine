@@ -250,6 +250,10 @@ const no = (...reasons: ReadonlyArray<Reason>): Decision => ({
   reasons: new Set(reasons),
 });
 
+const isRightEnd = ({ kind }: NonNullable<Task["request"]>): boolean =>
+  kind.case !== "endRun" ||
+  [RunEnd.finished, RunEnd.stopped, RunEnd.failed].some((known) => known === kind.value.reason);
+
 function decideRequest(
   canvas: Canvas,
   { sender, task }: Asked,
@@ -311,6 +315,10 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
 
   if (changes.length === 0 && request === undefined) {
     return no("noChanges");
+  }
+
+  if (request !== undefined && (changes.length > 0 || !isRightEnd(request))) {
+    return no("unknownKind");
   }
 
   const mayAct = sender.agent === undefined ? run === 0 : canvas.runs.get(run) === author;
