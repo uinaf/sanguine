@@ -80,7 +80,6 @@ type Refusal = { to: Connection; readonly value: Answer; readonly free: () => vo
 
 type Decision = { released: Released | undefined; isOwner: boolean };
 
-/** Takes the place of a peer that left, because what it sent can wait for a long time. */
 const nobody: Peer = { author: "", send: () => {}, close: () => {} };
 
 const nothing: Decision = { released: undefined, isOwner: false };
@@ -505,7 +504,14 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
           connection.hasDropped = true;
         } else if (outcome === undefined) {
           const isAlone = traps.alone.has(name);
-          const next = { proposal, bytes: isAlone ? Infinity : bytes, from: connection, name, free };
+
+          const next = {
+            proposal,
+            bytes: isAlone ? Infinity : bytes,
+            from: connection,
+            name,
+            free,
+          };
 
           waiting.push(next);
           waitingByName.set(name, next);

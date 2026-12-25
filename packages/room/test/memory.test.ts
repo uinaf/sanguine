@@ -144,7 +144,8 @@ test("while the journal says nothing, an open room forgets the connection of eac
     openCore: () =>
       trappingCore(
         (kind) =>
-          kind.case === "decide" && kind.value.proposals.some(({ edit: { clientId } }) => clientId === "A"),
+          kind.case === "decide" &&
+          kind.value.proposals.some(({ edit: { clientId } }) => clientId === "A"),
       ),
   });
 
