@@ -21,6 +21,7 @@ type From = Pick<Caller, "tab" | "client">;
 
 type Speaker = {
   readonly reached: Set<number>;
+  clientId: string;
   history: string;
   position: number;
   sent: ReadonlyArray<number>;
@@ -47,7 +48,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     const key = `${tab} ${client}`;
 
     const speaker = speakers.get(key) ?? {
-      ...{ reached: new Set([0]), history: "", position: 0, sent: [] },
+      ...{ reached: new Set([0]), clientId: "", history: "", position: 0, sent: [] },
       ...{ isLost: false, complaint: undefined },
     };
 
@@ -99,7 +100,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       );
     }
 
-    Object.assign(speaker, { position, sent: [], isLost: false, complaint: undefined });
+    Object.assign(speaker, { clientId, position, sent: [], isLost: false, complaint: undefined });
   }
 
   function sendsEdit({ tab, client }: From, sent: Asked): void {
@@ -198,8 +199,9 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
       const { kind, oldestOpenEdit } = message.value;
       const isNamed = kind.case === "hello" || kind.case === "edit";
+      const user = isNamed ? kind.value.clientId : speakerOf({ tab, client }).clientId;
 
-      checkOldest({ tab, client }, isNamed ? kind.value.clientId : undefined, oldestOpenEdit);
+      checkOldest({ tab, client }, user, oldestOpenEdit);
 
       if (kind.case === "hello") {
         greets({ tab, client }, kind.value);
@@ -218,6 +220,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       const { kind } = message.value;
 
       if (kind.case === "welcome") {
+        speaker.clientId = kind.value.clientId;
         speaker.history = kind.value.historyId;
 
         if (client === 1) {

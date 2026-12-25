@@ -7,7 +7,7 @@ Got: "head": 4, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -161,7 +161,7 @@
+@@ -159,7 +159,7 @@
          return { tag: "stored", head: canvas.head };
        }
  

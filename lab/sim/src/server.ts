@@ -7,7 +7,7 @@ import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
 import type { Disk } from "./storage.ts";
-import { nameOfCanvas, poison, type Step } from "./story.ts";
+import { poison, type Step } from "./story.ts";
 
 type Trouble = Extract<Step, { do: "journal" }>["how"];
 
@@ -348,6 +348,8 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       commit: (batch) => commit(journal, me, batch),
+      renew: (owner) =>
+        answerLater(stage, me, stage.delay("renew"), "renew", () => journal.renew(owner)),
     };
 
     const known: Clients = {
@@ -371,9 +373,9 @@ export function newServer(number: number, setting: Setting): Server {
           watchCore(await openCore(module)),
         );
       },
-      report: (problem) => {
+      report: ({ canvas, error }) => {
         if (me.isAlive) {
-          judgeOf(nameOfCanvas()).reported(me.name, problem);
+          judgeOf(canvas).reported(me.name, error);
         }
       },
     });

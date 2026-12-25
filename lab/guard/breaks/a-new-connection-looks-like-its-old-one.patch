@@ -34,7 +34,7 @@ diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
              seat.receive(message);
            }
          }
-@@ -92,8 +93,11 @@ export function openRooms(host: Host): Rooms {
+@@ -95,8 +96,11 @@ export function openRooms(host: Host): Rooms {
  
        return {
          receive: (message) => {

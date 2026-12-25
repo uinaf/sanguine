@@ -8,7 +8,7 @@ Got: "head": 2, "tag": "conflict",
 diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -111,7 +111,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -112,7 +112,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
    `);
  
    const insert = database.prepare("INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)");

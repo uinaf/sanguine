@@ -6,13 +6,14 @@ Expected: assertion 1, a line or the end of the connection
 Got: nothing happened
 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+index f237bac..ed88e9c 100644
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -342,7 +342,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -351,7 +351,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        connection.state = "joining";
        admit(connection, kind.value).catch((error: unknown) => {
          report(new Broken("a client could not join", { cause: error }));
 -        drop(connection);
        });
-     } else if (
-       kind.case === "edit" &&
+     } else if (kind.case === "ping" && connection.state === "live") {
+       send(connection, { case: "pong", value: {} });

@@ -15,6 +15,8 @@ import { openTab } from "./tab.ts";
 afterEach(cleanUp);
 
 const slowerMs = 200;
+const startLimitMs = 60_000;
+const waitLimitMs = 15_000;
 
 test("nobody hears saved before the disk has the edit", async () => {
   const folder = await mkdtemp(join(tmpdir(), "sanguine-slow-disk-"));
@@ -24,26 +26,26 @@ test("nobody hears saved before the disk has the edit", async () => {
   await mkdir(disk);
 
   const { env } = await countSyncs(folder, { slowerMs, disk });
-  const lab = await newLab(undefined, undefined, env);
+  const lab = await newLab(startLimitMs, undefined, env);
 
   await lab.start();
   expect(existsSync(join(disk, "lab.db")) ? "syncs are seen" : "no sync is seen").toBe(
     "syncs are seen",
   );
 
-  async function afterPowerCut(): Promise<Array<string>> {
+  async function isOnDisk(edit: string): Promise<boolean> {
     const storage = await mkdtemp(join(folder, "power-cut-"));
 
     for (const name of ["lab.db", "lab.db-wal"]) {
       await cp(join(disk, name), join(storage, name));
     }
 
-    return namesIn({ storage });
+    return namesIn({ storage }).includes(edit);
   }
 
   const { client, device, isLive, shows } = await openTab(lab);
 
-  await isLive();
+  await isLive(waitLimitMs);
 
   const edits = [create("card", { x: 0 }), ...[1, 2, 3, 4].map((x) => set("card", "x", x))];
   const expected = "after the disk has it";
@@ -55,15 +57,18 @@ test("nobody hears saved before the disk has the edit", async () => {
 
     await sees(() => client.picture().list.filter(({ state }) => state === "waiting"), []);
 
-    if (!(await afterPowerCut()).includes(name)) {
-      await sleep(10 * slowerMs);
-      answer = (await afterPowerCut()).includes(name)
-        ? "before the disk has it"
-        : "but the disk never has it";
+    if (!(await isOnDisk(name))) {
+      const deadline = performance.now() + waitLimitMs;
+
+      while (performance.now() < deadline && !(await isOnDisk(name))) {
+        await sleep(50);
+      }
+
+      answer = (await isOnDisk(name)) ? "before the disk has it" : "but the disk never has it";
       break;
     }
   }
 
   expect(answer).toBe(expected);
   expect(shows()).toEqual({ card: { x: 4 } });
-}, 60_000);
+});

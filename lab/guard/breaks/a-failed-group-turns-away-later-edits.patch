@@ -6,7 +6,6 @@ Expected: a refusal is true
 Got: refused a good edit: Ann is told "unavailable" for edit 1 of Ann, and it was in no batch
 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
-index e5bd2c3..be42fb6 100644
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
 @@ -13,6 +13,7 @@ import {
@@ -17,15 +16,15 @@ index e5bd2c3..be42fb6 100644
    type ServerMessageKind,
  } from "@sanguine.build/proto/v1";
  
-@@ -112,6 +113,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -117,6 +118,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
    let state: RoomState = "serving";
    let isDeciding = false;
 +  let hasFailed = false;
  
-   function drop(connection: Connection): void {
-     connection.state = "offline";
-@@ -272,6 +274,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+   const report = (error: Error) => {
+     host.report({ canvas, error });
+@@ -281,6 +283,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
              outcome.reason === "too_large" ? DropReason.tooLarge : DropReason.unavailable;
  
            releaseFrom(ask(core, { case: "dropped", value: { head, reason } }), group);
@@ -33,7 +32,7 @@ index e5bd2c3..be42fb6 100644
          }
  
          state = "serving";
-@@ -352,7 +355,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -363,7 +366,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        const { clientId, number } = kind.value;
        const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
  

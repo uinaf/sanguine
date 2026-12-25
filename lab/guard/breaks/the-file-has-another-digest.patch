@@ -15,7 +15,7 @@ Got: "edit": "not in the file",
  import {
    array,
    instance,
-@@ -168,7 +168,11 @@
+@@ -166,7 +166,11 @@
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {
