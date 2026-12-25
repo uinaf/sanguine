@@ -10,6 +10,8 @@ const quiet: Budget = {
   lostAnswer: 0,
   damage: 0,
   wrong: 0,
+  restore: 0,
+  goBack: 0,
 };
 
 interface Setting {
