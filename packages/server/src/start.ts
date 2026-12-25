@@ -50,8 +50,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
 
     const stop = () => {
       void end().then(() => {
-        say("Stopped.");
-        process.exit();
+        process.stdout.write("Stopped.\n", () => {
+          process.exit();
+        });
       });
     };
 

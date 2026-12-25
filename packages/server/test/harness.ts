@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { type Kept, openClient } from "@sanguine.build/client";
+import { type Kept, openClient, type Tab } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
 import { is, instance, number, object, parse } from "valibot";
 import { expect, onTestFinished } from "vite-plus/test";
@@ -199,56 +199,57 @@ export async function comeIn(asking: Asking): Promise<string> {
   return promise;
 }
 
-/** The client that we ship, on the WebSocket that a page would use. */
-export async function openTab(port: number, canvas = "plan") {
+/** What a page brings to the client that we ship, on a real WebSocket. */
+export function newTab(port: number, canvas: string): Tab {
   let kept: Kept | undefined;
 
-  const client = await openClient(
-    {
-      openCore: () => openCore(module),
-      device: {
-        load: async () => kept,
-        keep: async (next) => {
-          kept = next;
-        },
-      },
-      clock: {
-        sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
-      },
-      connect: ({ opened, received, closed }) => {
-        const socket = knock({
-          ...{ port, origin: `http://localhost:${port}` },
-          path: `/sanguine/canvas/${canvas}`,
-        });
-
-        socket.binaryType = "arraybuffer";
-        socket.on("open", opened);
-        socket.on("message", (data) => {
-          if (is(instance(ArrayBuffer), data)) {
-            received(new Uint8Array(data));
-          }
-        });
-        socket.on("error", () => {});
-        socket.on("close", closed);
-
-        return {
-          send: (message) => {
-            socket.send(message);
-          },
-          close: () => {
-            socket.close();
-          },
-        };
-      },
-      digest: async (content) =>
-        new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
-      random: Math.random,
-      report: (problem) => {
-        throw problem;
+  return {
+    openCore: () => openCore(module),
+    device: {
+      load: async () => kept,
+      keep: async (next) => {
+        kept = next;
       },
     },
-    () => {},
-  );
+    clock: {
+      sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
+    },
+    connect: ({ opened, received, closed }) => {
+      const socket = knock({
+        ...{ port, origin: `http://localhost:${port}` },
+        path: `/sanguine/canvas/${canvas}`,
+      });
+
+      socket.binaryType = "arraybuffer";
+      socket.on("open", opened);
+      socket.on("message", (data) => {
+        if (is(instance(ArrayBuffer), data)) {
+          received(new Uint8Array(data));
+        }
+      });
+      socket.on("error", () => {});
+      socket.on("close", closed);
+
+      return {
+        send: (message) => {
+          socket.send(message);
+        },
+        close: () => {
+          socket.close();
+        },
+      };
+    },
+    digest: async (content) =>
+      new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
+    random: Math.random,
+    report: (problem) => {
+      throw problem;
+    },
+  };
+}
+
+export async function openTab(port: number, canvas = "plan") {
+  const client = await openClient(newTab(port, canvas), () => {});
 
   onTestFinished(() => client.close());
 

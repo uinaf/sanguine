@@ -28,7 +28,11 @@ export interface Runs extends AsyncDisposable {
   readonly isWorking: (agent: AnyAgent) => boolean;
 }
 
-type Tally = { saved: number; readonly others: Map<string, number> };
+type Tally = {
+  saved: number;
+  readonly others: Map<string, number>;
+  readonly open: Set<Promise<unknown>>;
+};
 
 const newRun = (): number => 1 + Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
 
@@ -42,6 +46,12 @@ function check({ agents, canvases }: Parts): void {
   for (const { name, canvas } of agents) {
     if (name === "" || Buffer.byteLength(name) > nameBytes) {
       throw new Refusal(`The name of an agent has 1 to ${nameBytes} bytes, and "${name}" has not.`);
+    }
+
+    if (!name.isWellFormed() || name === "." || name === "..") {
+      throw new Refusal(
+        `An agent cannot have the name "${name}", because no page could ask for it.`,
+      );
     }
 
     if (!canvases.includes(canvas)) {
@@ -60,12 +70,21 @@ function counted<C extends AnyCanvas>(
   return {
     ...canvas,
     edit: (changes) => {
-      const ended = stopped.aborted
-        ? Promise.reject(new Error("the agent was stopped"))
-        : canvas.edit(changes);
+      if (stopped.aborted) {
+        const refused = Promise.reject(new Error("the agent was stopped"));
 
+        refused.catch(() => {});
+
+        return refused;
+      }
+
+      const ended = canvas.edit(changes);
+
+      tally.open.add(ended);
       ended.then(
         (answer) => {
+          tally.open.delete(ended);
+
           if (answer.status === "saved") {
             tally.saved += 1;
           } else {
@@ -74,7 +93,9 @@ function counted<C extends AnyCanvas>(
             tally.others.set(said, (tally.others.get(said) ?? 0) + 1);
           }
         },
-        () => {},
+        () => {
+          tally.open.delete(ended);
+        },
       );
 
       return ended;
@@ -82,28 +103,18 @@ function counted<C extends AnyCanvas>(
   };
 }
 
-async function untilNothingWaits({ saveState, subscribe }: LiveCanvas<AnyCanvas>): Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
+function describe(name: string, how: string, { saved, others, open }: Tally): string {
+  const all = new Map(others);
 
-  const look = () => {
-    if (saveState().waiting === 0) {
-      resolve();
-    }
-  };
+  if (open.size > 0) {
+    all.set("The server has not answered. Look at the canvas: it may be saved or not.", open.size);
+  }
 
-  const stop = subscribe(look);
-
-  look();
-  await promise;
-  stop();
-}
-
-function describe(name: string, how: string, { saved, others }: Tally): string {
-  const count = [...others.values()].reduce((sum, each) => sum + each, 0);
+  const count = [...all.values()].reduce((sum, each) => sum + each, 0);
 
   return [
     `${name} ${how}. ${saved} ${saved === 1 ? "edit" : "edits"} saved${count === 0 ? "." : `, ${count} not:`}`,
-    ...[...others].map(([said, times]) => (times === 1 ? said : `${said} (${times} times)`)),
+    ...[...all].map(([said, times]) => (times === 1 ? said : `${said} (${times} times)`)),
   ].join("\n");
 }
 
@@ -117,7 +128,7 @@ export function openRuns(parts: Parts): Runs {
 
   async function work(agent: AnyAgent): Promise<string> {
     const { name, canvas: definition } = agent;
-    const tally: Tally = { saved: 0, others: new Map() };
+    const tally: Tally = { saved: 0, others: new Map(), open: new Set() };
     const over = new AbortController();
     const cut = Promise.withResolvers<void>();
 
@@ -144,7 +155,9 @@ export function openRuns(parts: Parts): Runs {
       } catch (error) {
         return `failed: ${Error.isError(error) ? error.message : inspect(error)}`;
       } finally {
-        await untilNothingWaits(canvas);
+        while (tally.open.size > 0) {
+          await Promise.allSettled(tally.open);
+        }
       }
     }
 

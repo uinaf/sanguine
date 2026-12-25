@@ -1,7 +1,20 @@
+import { once } from "node:events";
+
 import { defineAgent } from "@sanguine.build/client/agent";
 import { expect, test } from "vite-plus/test";
 
-import { ask, deadlineMs, freePort, newFolder, open, openTab, sees, start } from "./harness.ts";
+import { openRuns } from "../src/runs.ts";
+import {
+  ask,
+  deadlineMs,
+  freePort,
+  newFolder,
+  newTab,
+  open,
+  openTab,
+  sees,
+  start,
+} from "./harness.ts";
 import { Plan } from "./plan.ts";
 import { newMaker, newPlanner, Task, Weeks } from "./planner.ts";
 
@@ -22,6 +35,9 @@ const weeks = (tab: Tab): Array<number> =>
   fieldsOf(tab, "week").flatMap(({ value: { kind } }) =>
     kind.case === "whole" ? [kind.value] : [],
   );
+
+const isRun = (run: number): boolean => Number.isSafeInteger(run) && run >= 1;
+const runs = (tab: Tab) => fieldsOf(tab, "week").map(({ writer }) => writer.agent?.run);
 
 const agentTab = (port: number) => openTab(port, "weeks");
 
@@ -49,11 +65,16 @@ test("an agent works when a person asks it, once at a time, and says how it ende
   await sees(() => weeks(tab), [2, 2, 2]);
   expect(fieldsOf(tab, "week")[0]?.writer).toEqual({
     id: "Pretend planner",
-    agent: { run: expect.any(Number), personId: "you" },
+    agent: { run: expect.toSatisfy(isRun), personId: "you" },
   });
+  expect(new Set(runs(tab)).size).toBe(1);
 
   expect((await press(port, "Pretend planner")).status).toBe(202);
+
+  const before = runs(tab)[0];
+
   await sees(() => weeks(tab), [3, 3, 3]);
+  expect(runs(tab)).not.toContain(before);
   expect((await press(port, "Nobody")).status).toBe(404);
   expect(problems).toEqual([]);
 });
@@ -138,6 +159,78 @@ test.for(["SIGINT", "SIGKILL"] as const)(
   },
 );
 
+const newLate = (late: Array<string>) =>
+  defineAgent(Weeks, {
+    ...{ name: "Late", task: "Edit after the end" },
+    run: async (canvas, stopped) => {
+      const first = canvas.edit(Task.create({ title: "in time", week: 1 }));
+
+      await once(stopped, "abort");
+      void canvas.edit(Task.create({ title: "nobody waits for it", week: 1 }));
+      await canvas.edit(Task.create({ title: "late", week: 1 })).catch((error: unknown) => {
+        late.push(String(error));
+      });
+      await first;
+    },
+  });
+
+test("when the server ends, an agent cannot edit any more", async () => {
+  const late: Array<string> = [];
+  const { server, port, notes } = await open({ canvases: [Weeks], agents: [newLate(late)] });
+
+  await press(port, "Late");
+  await sees(() => notes.length, 1);
+  await server[Symbol.asyncDispose]();
+  expect(late).toEqual(["Error: the agent was stopped"]);
+  expect(notes[1]).toBe("Late was stopped. 1 edit saved.");
+});
+
+test("an edit without an answer at the end is not called saved, and not left out", async () => {
+  const { port } = await open({ canvases: [Weeks] });
+  const agent = newLate([]);
+  const notes: Array<string> = [];
+  let isSilent = false;
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], personId: "you" },
+    openTab: () => {
+      const tab = newTab(port, "weeks");
+
+      return {
+        ...tab,
+        connect: ({ received, ...line }) =>
+          tab.connect({
+            ...line,
+            received: (message) => {
+              if (!isSilent) {
+                received(message);
+              }
+            },
+          }),
+      };
+    },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  const silent: typeof agent = {
+    ...agent,
+    run: (canvas, stopped) => {
+      isSilent = true;
+
+      return agent.run(canvas, stopped);
+    },
+  };
+
+  runs.start(silent);
+  await expect.poll(() => isSilent, { timeout: deadlineMs }).toBe(true);
+  await runs[Symbol.asyncDispose]();
+  expect(notes[1]).toMatch(
+    /^Late was stopped\. 0 edits saved, 1 not:\nThe server has not answered/u,
+  );
+});
+
 test("an agent that does not listen is cut off after Ctrl+C", async () => {
   const app = await startAgents(newFolder());
 
@@ -158,4 +251,10 @@ test("agents that a page could not tell apart, or that have no canvas, are refus
   await expect(open({ canvases: [Weeks], agents: [maker, maker] })).rejects.toThrow("same name");
   await expect(open({ canvases: [Plan], agents: [maker] })).rejects.toThrow('works on "weeks"');
   await expect(open({ canvases: [Weeks], agents: [nameless] })).rejects.toThrow("1 to 64 bytes");
+
+  for (const name of [".", "..", "\ud800"]) {
+    const agents = [{ ...maker, name }];
+
+    await expect(open({ canvases: [Weeks], agents })).rejects.toThrow("no page could ask for it");
+  }
 });
