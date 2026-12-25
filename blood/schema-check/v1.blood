@@ -223,6 +223,10 @@ priv fn describe_change(m: schema.v1.Change, mut out: std.bytes.Bytes) {
         .Unknown => out.push_str("?")
     }
     out.push_str(";")
+    out.push_str("seen_up_to=")
+    out.push_str("n")
+    out.push_u64(m.seen_up_to)
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -324,6 +328,10 @@ priv fn describe_edit(m: schema.v1.Edit, mut out: std.bytes.Bytes) {
         describe_run_request(value, mut out)
     } else { out.push_str("-") }
     out.push_str(";")
+    out.push_str("seen_in=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.seen_in)
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -347,6 +355,10 @@ priv fn describe_edit_content(m: schema.v1.EditContent, mut out: std.bytes.Bytes
     if m.request is .Some(value) {
         describe_run_request(value, mut out)
     } else { out.push_str("-") }
+    out.push_str(";")
+    out.push_str("seen_in=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.seen_in)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -950,6 +962,10 @@ priv fn describe_proposal(m: schema.v1.Proposal, mut out: std.bytes.Bytes) {
     out.push_str("edit=")
     describe_edit(m.edit, mut out)
     out.push_str(";")
+    out.push_str("seen_counts_to=")
+    out.push_str("n")
+    out.push_u64(m.seen_counts_to)
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -1498,8 +1514,9 @@ priv fn take_change(data: [u8], mut at: u64) -> schema.v1.Change {
         let value = take_delete(data, mut at)
         kind_ = .Delete(move value)
     }
+    let seen_up_to_ = schemacheck.take_u64(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Change { kind: move kind_, unknown: move unknown_ }
+    schema.v1.Change { kind: move kind_, seen_up_to: move seen_up_to_, unknown: move unknown_ }
 }
 
 priv fn take_start_run(data: [u8], mut at: u64) -> schema.v1.StartRun {
@@ -1557,8 +1574,9 @@ priv fn take_edit(data: [u8], mut at: u64) -> schema.v1.Edit {
         let value = take_run_request(data, mut at)
         request_ = .Some(move value)
     }
+    let seen_in_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, unknown: move unknown_ }
+    schema.v1.Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: move unknown_ }
 }
 
 priv fn take_edit_content(data: [u8], mut at: u64) -> schema.v1.EditContent {
@@ -1574,8 +1592,9 @@ priv fn take_edit_content(data: [u8], mut at: u64) -> schema.v1.EditContent {
         let value = take_run_request(data, mut at)
         request_ = .Some(move value)
     }
+    let seen_in_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.EditContent { changes: move changes_, run: move run_, request: move request_, unknown: move unknown_ }
+    schema.v1.EditContent { changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: move unknown_ }
 }
 
 priv fn take_field_set(data: [u8], mut at: u64) -> schema.v1.FieldSet {
@@ -1919,8 +1938,9 @@ priv fn take_proposal(data: [u8], mut at: u64) -> schema.v1.Proposal {
     let sender_ = take_sender(data, mut at)
     let oldest_open_edit_ = schemacheck.take_u64(data, mut at)
     let edit_ = take_edit(data, mut at)
+    let seen_counts_to_ = schemacheck.take_u64(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Proposal { sender: move sender_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, unknown: move unknown_ }
+    schema.v1.Proposal { sender: move sender_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, seen_counts_to: move seen_counts_to_, unknown: move unknown_ }
 }
 
 priv fn take_decide(data: [u8], mut at: u64) -> schema.v1.Decide {

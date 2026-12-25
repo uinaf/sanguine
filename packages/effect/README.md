@@ -1,0 +1,85 @@
+# @sanguine.build/effect
+
+The canvas for apps that already use [Effect](https://effect.website) 4. A thin layer: saving, reconnecting and the list of unsaved work are the ones of `@sanguine.build/client`.
+
+**Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)).
+
+```ts
+import {
+  defineAgent,
+  defineCanvas,
+  defineNode,
+  mustSave,
+  openCanvas,
+} from "@sanguine.build/effect";
+import { Effect, Schema, Stream } from "effect";
+
+const Task = defineNode("task", {
+  fields: { title: Schema.String, week: Schema.Int },
+  label: "title",
+  size: { width: 180, height: 80 },
+});
+
+const Plan = defineCanvas("plan", { nodes: [Task] });
+
+const page = Effect.gen(function* () {
+  const plan = yield* openCanvas(Plan);
+
+  yield* plan.loaded;
+  yield* plan.edit(Task.create({ title: "Ship", week: 10 })).pipe(mustSave);
+  yield* plan
+    .watch((now) => now.list(Task))
+    .pipe(Stream.runForEach((tasks) => Effect.log(tasks.length)));
+}).pipe(Effect.scoped);
+
+const planner = defineAgent(Plan, {
+  name: "Planner",
+  task: "Move every task one week later",
+  run: Effect.fn(function* (plan) {
+    for (const task of yield* plan.list(Task)) {
+      yield* plan.edit(Task.update(task, { week: task.week + 1 }));
+    }
+  }),
+});
+```
+
+The local server is not here yet ([#51](https://github.com/uinaf/sanguine/issues/51)).
+
+## In a browser
+
+`openCanvas` asks for the service `CanvasClient`. `/browser` has the one of a page, and nothing else loads it:
+
+```ts
+import { CanvasClient } from "@sanguine.build/effect/browser";
+
+Effect.runFork(page.pipe(Effect.provide(CanvasClient.browser())));
+```
+
+- **`url` is a function,** because one page can open several canvases. It gets the name and the id of a canvas and gives its address, such as `(name, id) => "/canvas/" + id`. Without it, the page asks the server that it came from, as `startLocalServer` wants it.
+- **`coreUrl` is where `core.wasm` stands,** when [the page does not find it by itself](https://github.com/uinaf/sanguine/blob/main/packages/client/README.md#in-a-browser).
+- **`CanvasNotOpened` says why** a canvas did not open, for example in a private window. Its `cause` then has the name `DeviceUnavailable`.
+- **What goes wrong later** goes to the log of Effect.
+
+## Saving
+
+- **Running the same `edit` twice saves twice,** also when `Effect.retry` or `Effect.repeat` runs it. An edit does not need a retry: the client sends it again by itself until the server has answered.
+- **A refused edit is an answer.** `mustSave` turns it into the failure `EditRefused` or `EditUndecided`. Do not retry `EditUndecided`: the first edit can be saved already.
+- **Interrupting `edit` ends only the wait,** also with `Effect.timeout`. The edit is still sent, and `unsaved()` has it when it is refused.
+- **`sendAgain` fails with `UnsavedMissing`** when the edit is not on the list any more, for example after a second click.
+- **When the scope closes,** the canvas closes. What was not sent stays on the device. An `edit` after that is a defect.
+
+## Reading
+
+- **`list` and `get` say nothing before `loaded`.** `get` fails with `NodeMissing`.
+- **`watch` starts with the present** and gives a slow reader only the newest value. It ends when the canvas closes. A `list` with a condition is a new value each time.
+
+## Fields
+
+A field is a Schema that only checks, or a `field` of ours. One that reads another form than it stores does not compile.
+
+A page loads its definitions, and `defineNode` of this package brings `Schema` along, also when every field is a `field`. If your page uses `Schema` for nothing else, take `defineNode` and `field` from `@sanguine.build/core/define`. All our packages take both kinds of definition.
+
+| One small definition, built with Vite 8 | Alone, gzip | With a page that runs Effect, gzip |
+| --------------------------------------- | ----------- | ---------------------------------- |
+| `core/define` with `field`              | 5 kB        | 24 kB                              |
+| This package with `Schema`              | 30 kB       | 36 kB                              |

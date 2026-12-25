@@ -20,6 +20,31 @@ await startLocalServer({
 - **The canvas `plan` is at `/sanguine/canvas/plan`,** as a WebSocket. The name is written with `encodeURIComponent`.
 - **`port` is 4000, and `file` is `.sanguine/canvas.db`,** when you name no other. Put `.sanguine/` in your `.gitignore`.
 - **Ctrl+C stops it.** Pages keep what is not saved yet and send it to the next server. A second Ctrl+C ends it at once, and what is saved stays too.
+- **`/inside` is for our own packages.** It has `openLocalServer`, which prints nothing and handles no signals, `Refusal` for what the person can put right, and the words that the command prints.
+
+## Agents
+
+```ts
+const planner = defineAgent(Plan, {
+  name: "Planner",
+  task: "Move every task one week later",
+  run: async (canvas, stopped) => {
+    for (const task of canvas.list(Task)) {
+      stopped.throwIfAborted();
+      await canvas.edit(Task.update(task, { week: task.week + 1 }));
+    }
+  },
+});
+
+await startLocalServer({ canvases: [Plan], agents: [planner] });
+```
+
+- **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has `name`, `task`, `canvas` and `isWorking` of each agent, for your buttons and for a page that was loaded again. It lists the agents of all canvases, so show only those of yours. After a crash, no agent goes on by itself.
+- **It works in this process, on the same canvas as the pages.** Its edits carry its name, and `you` as the person behind it. The command prints how it ended, what was refused and what it returned.
+- **Let the person start it only when `saveState().waiting` is 0.** Otherwise the agent does not see the newest edits of that page.
+- **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
+- **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, or `stopped` after an error or Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
+- **You cannot stop or undo a run yet** ([#44](https://github.com/uinaf/sanguine/issues/44)). When a person changes the same field in the same moment, the later edit wins.
 
 ## Who can come in
 

@@ -152,6 +152,8 @@ test("teardown stops a server that kept running after the lab command was killed
   const lab = start(root, "lab.ts");
   const port = await untilReady(root, lab);
 
+  await expect.poll(() => readRecord(describeCheckout(root, undefined))).toBeDefined();
+
   lab.child.kill("SIGKILL");
   await once(lab.child, "exit");
   await expect.poll(() => askHealth(port)).toBe(describeCheckout(root, undefined).id);

@@ -31,25 +31,32 @@ const proposal = (
 ): Proposal => ({
   sender: { id: name },
   oldestOpenEdit: 1,
+  seenCountsTo: 0,
   edit: {
     clientId: name,
     number,
     digest: new Uint8Array(32).with(31, number),
     changes,
     run: 0,
+    seenIn: "",
     ...edit,
   },
 });
 
 const create = (objectId: string, type: string, fields: ReadonlyArray<Field>): Change => ({
   kind: { case: "create", value: { objectId, type, fields } },
+  seenUpTo: 0,
 });
 
 const set = (objectId: string, field: Field): Change => ({
   kind: { case: "setField", value: { objectId, field } },
+  seenUpTo: 0,
 });
 
-const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
+const remove = (objectId: string): Change => ({
+  kind: { case: "delete", value: { objectId } },
+  seenUpTo: 0,
+});
 
 const textField = (name: string, value: string): Field => ({
   name,
@@ -141,13 +148,16 @@ const strangeProposals = (): ReadonlyArray<Proposal> => {
 
   const changes: ReadonlyArray<Change> = [
     { ...create("n0", "t", []), unknown },
-    { kind: { case: "create", value: { objectId: "n1", type: "t", fields: [], unknown } } },
+    {
+      kind: { case: "create", value: { objectId: "n1", type: "t", fields: [], unknown } },
+      seenUpTo: 0,
+    },
     ...fields("x").map((field, at) => create(`n${at + 2}`, "t", [field])),
     { ...set("o", one), unknown },
-    { kind: { case: "setField", value: { objectId: "o", field: one, unknown } } },
+    { kind: { case: "setField", value: { objectId: "o", field: one, unknown } }, seenUpTo: 0 },
     ...fields("a").map((field) => set("o", field)),
     { ...remove("o"), unknown },
-    { kind: { case: "delete", value: { objectId: "o", unknown } } },
+    { kind: { case: "delete", value: { objectId: "o", unknown } }, seenUpTo: 0 },
   ];
 
   return [

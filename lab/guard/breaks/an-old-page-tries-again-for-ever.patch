@@ -1,0 +1,19 @@
+Break: A page that is too old for its server tries again for ever
+Promise: an-old-page-says-so
+Rule: E5
+Test: packages/client/test/versions.test.ts > a page that is too old tries no more, and its edits go out after it loads again
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -785,10 +785,6 @@
+   }
+ 
+   async function dial(): Promise<void> {
+-    if (tooOld === "page") {
+-      return;
+-    }
+-
+     try {
+       if (next !== undefined && next.core === undefined) {
+         next = { ...next, core: await openNextCore() };

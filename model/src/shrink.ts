@@ -251,10 +251,11 @@ const simplerFields = (field: Field): ReadonlyArray<Field> => [
   ...simplerValues(field.value).map((value) => ({ ...field, value })),
 ];
 
-const simplerChanges = ({ kind }: Change): ReadonlyArray<Change> => {
+const simplerChanges = ({ kind, ...rest }: Change): ReadonlyArray<Change> => {
   if (kind.case === "setField") {
     return simplerFields(kind.value.field).map((field) => ({
       kind: { case: "setField", value: { ...kind.value, field } },
+      ...rest,
     }));
   }
 
@@ -272,7 +273,7 @@ const simplerChanges = ({ kind }: Change): ReadonlyArray<Change> => {
   return [
     ...(type === "t" ? [] : [{ ...kind.value, type: "t" }]),
     ...simpler.map((next) => ({ ...kind.value, fields: next })),
-  ].map((value) => ({ kind: { case: "create", value } }));
+  ].map((value) => ({ kind: { case: "create", value }, ...rest }));
 };
 
 const withChanges = (proposal: Proposal, changes: ReadonlyArray<Change>): Proposal => ({
@@ -511,6 +512,11 @@ const allPasses: ReadonlyArray<Pass> = [
   eachProposal(simplerRequests),
   eachProposal((proposal) =>
     proposal.oldestOpenEdit === 1 ? [] : [{ ...proposal, oldestOpenEdit: 1 }],
+  ),
+  eachProposal(({ sender, edit, ...rest }) =>
+    sender.agent || edit.seenIn === ""
+      ? []
+      : [{ ...rest, sender, seenCountsTo: 0, edit: { ...edit, seenIn: "" } }],
   ),
   redigested,
 ];

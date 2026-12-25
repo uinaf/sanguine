@@ -28,14 +28,17 @@ export const make = (
     case: "create",
     value: { objectId, type: "t", fields: names.map((name): Field => ({ name, value })) },
   },
+  seenUpTo: 0,
 });
 
 export const set = (objectId: string, name: string, value = whole(1)): Change => ({
   kind: { case: "setField", value: { objectId, field: { name, value } } },
+  seenUpTo: 0,
 });
 
 export const remove = (objectId: string): Change => ({
   kind: { case: "delete", value: { objectId } },
+  seenUpTo: 0,
 });
 
 /** An object of exactly this size. */
@@ -51,7 +54,7 @@ export const filled = (objectId: string, size: number): Change => {
     return { name, value: textOf("x".repeat(length)) };
   });
 
-  return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+  return { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 };
 };
 
 /** Short names, all different. The first 128 have one byte, the others two. */
@@ -111,7 +114,16 @@ export class Story {
     return {
       sender: agent ? { id, agent: { personId: agent.personId } } : { id },
       oldestOpenEdit: 1,
-      edit: { clientId: this.#clientOf(number), number, digest, changes: [], run, ...edit },
+      seenCountsTo: 0,
+      edit: {
+        clientId: this.#clientOf(number),
+        number,
+        digest,
+        changes: [],
+        run,
+        seenIn: "",
+        ...edit,
+      },
     };
   };
 

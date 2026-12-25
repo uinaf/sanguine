@@ -1,0 +1,17 @@
+Break: A preview does not say that an open edit is forgotten
+Promise: every-edit-ends
+Rule: SPEC 3
+Script: model/src/guard.ts every-edit-ends 3470
+
+diff --git a/blood/core/core.blood b/blood/core/core.blood
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -161,7 +161,7 @@
+     let layer = core.state.Layer.new(c.confirmed.head)
+     let answers: Vec<schema.v1.Answer> = []
+     for proposal in asked.proposals {
+-        if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before.outcome)) }
++        if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { if before.outcome != .Forgotten { answers.push(answer_to(proposal, before.outcome)) } }
+         let always: Option<schema.v1.RefusalReason> = if proposal.edit.request is .Some(_) { .Some(.NoChanges) } else { .None }
+         let _ = core.decide.decide(c.confirmed, mut layer, proposal, always)
+     }
