@@ -25,7 +25,6 @@ async function answer(port: MessagePort): Promise<void> {
   });
 }
 
-// Only in a thread: a tool may load every file of a package.
 if (parentPort !== null) {
   await answer(parentPort);
 }
