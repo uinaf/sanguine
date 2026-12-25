@@ -8,6 +8,7 @@
     "start": "node server.ts",
     "postgres": "node postgres.ts",
     "effect": "node effect/server.ts",
+    "effect:postgres": "node effect/postgres.ts",
     "check": "tsc"
   },
   "dependencies": {

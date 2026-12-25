@@ -121,6 +121,7 @@ test("a new encoded entry is never longer than its size", () => {
           clientId: longest(random, 64),
           number: Number.MAX_SAFE_INTEGER,
           digest: new Uint8Array(32),
+          oldestOpenEdit: Number.MAX_SAFE_INTEGER,
           changes,
         },
       },

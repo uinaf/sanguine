@@ -57,7 +57,7 @@ import { plainAuthor } from "./writers.ts";
 
 type Settled = Pick<SettledNumber, "digest" | "outcome">;
 
-interface Client {
+export interface Client {
   readonly floor: number;
   readonly settled: ReadonlyMap<number, Settled>;
 }
@@ -354,14 +354,13 @@ export const decideEdit = (
     return { copy: before, answer: answer({ case: "refused", value: { reason } }) };
   }
 
-  const raised = raiseFloor(known, Math.min(oldestOpenEdit, number));
-  const copy = withClient(before, clientId, raised);
-
   if (first) {
-    return { copy, answer: answer(first.outcome) };
+    return { copy: before, answer: answer(first.outcome) };
   }
 
-  const settledAs = (outcome: Settled["outcome"], next = copy): Decided => ({
+  const floor = Math.max(known.floor, Math.min(oldestOpenEdit, number));
+
+  const settledAs = (outcome: Settled["outcome"], next = before): Decided => ({
     copy: settle(next, clientId, number, { digest, outcome }),
     answer: answer(outcome),
   });
@@ -383,34 +382,34 @@ export const decideEdit = (
     return refuse(RefusalReason.unknownKind);
   }
 
-  const position = copy.head + 1;
+  const position = before.head + 1;
   const author = authorOf(sender, edit, position);
   const isStart = request?.kind.case === "startRun";
-  const target = request?.kind.case === "undoRun" ? copy.runs.get(request.kind.value.run) : null;
+  const target = request?.kind.case === "undoRun" ? before.runs.get(request.kind.value.run) : null;
 
   if (target?.state.tag === "undone") {
     return settledAs({ case: "undone", value: { position: target.state.position } });
   }
 
-  if (!isStart && !(sender.agent ? mayAct(copy.runs, author) : edit.run === 0)) {
+  if (!isStart && !(sender.agent ? mayAct(before.runs, author) : edit.run === 0)) {
     return refuse(RefusalReason.runEnded);
   }
 
-  if (copy.head === lastNumber) {
+  if (before.head === lastNumber) {
     return refuse(RefusalReason.canvasFull);
   }
 
   const hasMissed = changes.some((change) => {
     const seen = change.seenUpTo > seenCountsTo ? 0 : change.seenUpTo;
 
-    return isUnseen(copy.document, change, { by: author, seen, head: copy.head });
+    return isUnseen(before.document, change, { by: author, seen, head: before.head });
   });
 
   if (sender.agent && hasMissed) {
     return refuse(RefusalReason.changed);
   }
 
-  const result = apply(copy, edit, author, position);
+  const result = apply(before, edit, { author, position, oldestOpenEdit: floor });
 
   if (result.tag === "refused") {
     return refuse(result.reason);
@@ -422,12 +421,13 @@ export const decideEdit = (
 
   const outcome = { case: "saved", value: { position } } as const;
 
-  return request && isGuess
-    ? settledAs(outcome)
-    : {
-        ...settledAs(outcome, { ...copy, ...result.next, head: position }),
-        entry: result.entry,
-      };
+  if (request && isGuess) {
+    return settledAs(outcome);
+  }
+
+  const saved = settledAs(outcome, { ...before, ...result.next, head: position });
+
+  return { ...saved, copy: withFloor(saved.copy, clientId, floor), entry: result.entry };
 };
 
 const isImpossible = ({ agent }: Proposal["sender"], { changes, run, request }: Edit): boolean => {
@@ -448,13 +448,18 @@ type Applied =
       readonly next: Pick<Copy, "runs"> & Partial<Pick<Copy, "document">>;
     };
 
+interface Saving {
+  readonly author: Author;
+  readonly position: number;
+  readonly oldestOpenEdit: number;
+}
+
 const apply = (
   { document, runs }: Copy,
   { clientId, number, digest, changes, request }: Edit,
-  author: Author,
-  position: number,
+  { author, position, oldestOpenEdit }: Saving,
 ): Applied => {
-  const about = { clientId, number, digest };
+  const about = { clientId, number, digest, oldestOpenEdit };
 
   switch (request?.kind.case) {
     case undefined: {
@@ -553,10 +558,11 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
     return null;
   }
 
-  const { clientId, number, digest } = kind.value;
+  const { clientId, number, digest, oldestOpenEdit } = kind.value;
   const client = clientOf(copy, clientId);
+  const isFloorRight = client.floor <= oldestOpenEdit && oldestOpenEdit <= number;
 
-  if (number < client.floor || client.settled.has(number)) {
+  if (!isFloorRight || client.settled.has(number)) {
     return null;
   }
 
@@ -569,9 +575,13 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
   const next = applyKind(copy, kind, writers, author);
   const outcome = { case: "saved", value: { position } } as const;
 
-  return (
-    next && settle({ ...copy, ...next, head: position }, clientId, number, { digest, outcome })
-  );
+  if (!next) {
+    return null;
+  }
+
+  const after = settle({ ...copy, ...next, head: position }, clientId, number, { digest, outcome });
+
+  return withFloor(after, clientId, oldestOpenEdit);
 };
 
 const applyKind = (
@@ -632,14 +642,11 @@ const applyKind = (
 export const clientOf = (copy: Copy, clientId: string): Client =>
   copy.clients.get(clientId) ?? { floor: 1, settled: new Map() };
 
-const raiseFloor = (client: Client, oldestOpen: number): Client => {
-  const floor = Math.max(client.floor, oldestOpen);
+const withFloor = (copy: Copy, clientId: string, floor: number): Copy => {
+  const { settled } = clientOf(copy, clientId);
+  const kept = new Map([...settled].filter(([number]) => number >= floor));
 
-  if (floor === client.floor) {
-    return client;
-  }
-
-  return { floor, settled: new Map([...client.settled].filter(([number]) => number >= floor)) };
+  return withClient(copy, clientId, { floor, settled: kept });
 };
 
 const settle = (copy: Copy, clientId: string, number: number, settled: Settled): Copy => {

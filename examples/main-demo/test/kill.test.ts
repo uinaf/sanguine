@@ -1,16 +1,13 @@
 import { expect, test } from "vite-plus/test";
 
 import { changesIn, linesIn, undosIn, weeksIn } from "./log.ts";
-import { onPostgres, onSqlite } from "./places.ts";
+import { promiseOnSqlite, ways } from "./places.ts";
 import { lookFor, setStage } from "./stage.ts";
 
 const offline = "Kept on this device. No connection";
 
-test.each([
-  { name: "SQLite", place: onSqlite },
-  { name: "Postgres", place: onPostgres },
-])("on $name, a kill ends the run, and no change of Ann is lost or doubled", async ({ place }) => {
-  const { log, ann, other, kill, start } = await setStage(place);
+test.each(ways)("with $name, a kill loses nothing of Ann and doubles nothing", async (way) => {
+  const { log, ann, other, kill, start } = await setStage(way);
 
   const byAnn = async () =>
     changesIn(await log()).flatMap(({ writer, week }) => (writer === "you" ? [week] : []));
@@ -70,7 +67,7 @@ test.each([
 });
 
 test("an undo whose answer got lost with the server is there once, and the page says so", async () => {
-  const { log, ann, other, kill, start } = await setStage(onSqlite);
+  const { log, ann, other, kill, start } = await setStage(promiseOnSqlite);
 
   await ann.clicks("Add 40 cards");
   await ann.clicks("Move every task one week later");
@@ -98,7 +95,7 @@ test("an undo whose answer got lost with the server is there once, and the page 
 });
 
 test("a run whose agent died before its first change can be stopped, and the agent can start again", async () => {
-  const { ann, log, slowDown, speedUp, kill, start } = await setStage(onSqlite);
+  const { ann, log, slowDown, speedUp, kill, start } = await setStage(promiseOnSqlite);
 
   await kill();
   await slowDown(3);

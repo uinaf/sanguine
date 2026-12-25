@@ -1,7 +1,7 @@
 Break: An entry says nothing was there when a set replaced `false`
 Promise: same-canvas
 Rule: SPEC 6
-Script: model/src/guard.ts same-canvas 3470
+Script: model/src/guard.ts same-canvas 3471
 
 diff --git a/blood/core/decide.blood b/blood/core/decide.blood
 --- a/blood/core/decide.blood

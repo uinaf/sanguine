@@ -5,7 +5,7 @@ import { chromium, type Page, type WebSocketRoute } from "playwright";
 import { onTestFinished } from "vite-plus/test";
 
 import type { Log, Weeks } from "./log.ts";
-import type { Place } from "./places.ts";
+import type { Way } from "./places.ts";
 
 const deadlineMs = 15_000;
 
@@ -30,6 +30,8 @@ export type Tab = {
 
 export type Stage = {
   readonly log: () => Promise<Log>;
+  /** What the agent prints when its run was undone under its hands. */
+  readonly cutOff: string;
   /** What the server has printed since its last start. */
   readonly printed: () => string;
   readonly ann: Tab;
@@ -123,9 +125,12 @@ async function tabOf(page: Page): Promise<Tab> {
 }
 
 /** The demo in two real tabs of one browser, with a real server and a real database. */
-export async function setStage(openPlace: () => Promise<Place>): Promise<Stage> {
+export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
   const { program, settings, readLog, slowDown, speedUp } = await openPlace();
-  const app = await startApp(new URL(`../${program}`, import.meta.url), { env: settings });
+
+  const app = await startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), {
+    env: settings,
+  });
 
   onTestFinished(() => app[Symbol.asyncDispose]());
 
@@ -147,6 +152,7 @@ export async function setStage(openPlace: () => Promise<Place>): Promise<Stage> 
 
   return {
     log: () => readLog(app.folder),
+    cutOff: sdk.cutOff,
     printed: app.output,
     ann: await open(),
     other: await open(),
