@@ -2,7 +2,7 @@ Break: A room reads only the first part of a log with its fence
 Promise: same-canvas
 Rule: J10
 Test: packages/room/test/opening.test.ts > a server that loses its claim between two parts of a log steps down
-Expected: assertion 1, []
+Expected: assertion 2, []
 Got: [ "welcome ann as A at 5", "entry 1 is S1", "entry 2 is S2", "entry 3 is S3", "entry 4 is S4", "entry 5 is S5", ]
 
 --- a/packages/room/src/room.ts
