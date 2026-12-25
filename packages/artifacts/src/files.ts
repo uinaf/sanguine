@@ -1,4 +1,4 @@
-import { digestOf } from "./digest.ts";
+import { type Bytes, digestOf } from "./digest.ts";
 
 export type Sized = { name: string; size: number };
 
@@ -11,7 +11,7 @@ export interface Files {
    * is counted when its canvas opens again, so until then the canvas can go over its limit.
    */
   readonly put: (name: string, content: Uint8Array) => Promise<void>;
-  readonly get: (name: string) => Promise<Uint8Array | "missing">;
+  readonly get: (name: string) => Promise<Bytes | "missing">;
   /** Every file whose `put` resolved before the call, in pages. Files that are cut off can be there. */
   readonly list: (canvas: string) => AsyncIterable<ReadonlyArray<Sized>>;
   readonly space: () => Promise<{ free: number; size: number } | "unknown">;

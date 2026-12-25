@@ -1,0 +1,18 @@
+Break: A save that is refused takes a place in the memory first, and holds up the others
+Promise: every-edit-ends
+Rule: #80
+Test: packages/artifacts/test/saves.test.ts > a refused save waits for no memory, and holds up no small save behind it
+Expected: assertion 1, [ "refused", "saved", ]
+Got: []
+
+--- a/packages/artifacts/src/saves.ts
++++ b/packages/artifacts/src/saves.ts
+@@ -275,6 +275,8 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
+     const isOld = save.history !== room.history;
+ 
+     if (bad !== undefined) {
++      await takePlace(64 * 1024 * 1024);
++
+       const known = await lookUp();
+ 
+       if (known !== undefined) {
