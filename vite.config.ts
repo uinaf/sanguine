@@ -25,7 +25,7 @@ const builds = [
 ];
 
 const replay = {
-  input: [{ auto: true }, "!.sanguine/**"],
+  input: [{ auto: true }, "!.sanguine/**", "!blood/.blood/**"],
   output: [],
   untrackedEnv: ["GITHUB_ACTIONS"],
 };
@@ -42,7 +42,7 @@ export default defineConfig({
       },
       "test-browser": {
         command: "vp test run --dir lab/test",
-        cache: replay,
+        cache: false,
         dependsOn: builds,
       },
       "test-tools": {
