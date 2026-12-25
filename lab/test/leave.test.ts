@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Page } from "playwright";
 import { afterEach, expect, test } from "vite-plus/test";
 
+import { browserName } from "../../tools/browser.ts";
 import { launchBrowser } from "../../tools/launch.ts";
 import { lookMs } from "../../packages/client/src/budget.ts";
 import { readEntries } from "../../packages/core/test/words.ts";
@@ -124,8 +125,8 @@ test(
   limitMs,
 );
 
-test(
-  "a really full disk refuses one edit, and loses none that it has",
+test.runIf(browserName() === "chromium")(
+  "in Chromium, a really full disk refuses one edit, and loses none that it has",
   async () => {
     const { lab, page } = await openLab();
     const session = await page.context().newCDPSession(page);
