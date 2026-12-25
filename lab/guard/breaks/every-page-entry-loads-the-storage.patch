@@ -1,0 +1,16 @@
+Break: An entry for every place loads the code that only a browser can run
+Promise: packages-work-alone
+Rule: #53
+Test: tools/pack/test/packed.test.ts > only the browser entry of the client loads what only a browser has
+Expected: assertion 2, (nothing)
+Got: "./page": [ "src/browser/budget.js", "src/browser/device.js", ],
+
+diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -211,3 +211,5 @@ export async function openPage(
+     },
+   };
+ }
++
++export { openDevice } from "./browser/device.ts";

@@ -1,6 +1,6 @@
-diff --git a/lab/page/device.ts b/lab/page/device.ts
---- a/lab/page/device.ts
-+++ b/lab/page/device.ts
+diff --git a/packages/client/src/browser/device.ts b/packages/client/src/browser/device.ts
+--- a/packages/client/src/browser/device.ts
++++ b/packages/client/src/browser/device.ts
 @@ -176,7 +176,7 @@ export async function openDevice(): Promise<{ device: Device; closedTabs: Closed
          const records = await Promise.all(closed.map((name) => deviceOf(store, name).load()));
  

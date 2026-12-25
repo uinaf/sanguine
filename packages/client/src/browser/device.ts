@@ -1,5 +1,3 @@
-import type { Device, Kept } from "@sanguine.build/client";
-import type { ClosedTabs } from "@sanguine.build/client/page";
 import { decodeEdit, type Edit, encodeEdit } from "@sanguine.build/proto/v1";
 import {
   array,
@@ -17,7 +15,9 @@ import {
   variant,
 } from "valibot";
 
-import { answerMs, reloadMs } from "../budget.ts";
+import type { Device, Kept } from "../client.ts";
+import type { ClosedTabs } from "../page.ts";
+import { answerMs, reloadMs } from "./budget.ts";
 
 const Stored = object({
   clientId: string(),
@@ -162,12 +162,23 @@ async function claimName(): Promise<string> {
   return name;
 }
 
-/** A record does not name its canvas, so each canvas needs a database of its own. */
+class DeviceUnavailable extends Error {
+  override readonly name = "DeviceUnavailable";
+}
+
+async function openOwn(id: string): Promise<{ store: IDBDatabase; own: string }> {
+  try {
+    return { store: await openStore(`sanguine ${id}`), own: await claimName() };
+  } catch (cause) {
+    throw new DeviceUnavailable("the browser does not let this page keep its work", { cause });
+  }
+}
+
+/** A record does not name its canvas, so each canvas has a database of its own. */
 export async function openDevice(
-  database = "sanguine",
-): Promise<{ device: Device; closedTabs: ClosedTabs }> {
-  const store = await openStore(database);
-  const own = await claimName();
+  id: string,
+): Promise<{ readonly device: Device; readonly closedTabs: ClosedTabs }> {
+  const { store, own } = await openOwn(id);
 
   return {
     device: deviceOf(store, own),

@@ -31,6 +31,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "the claim still holds in each story, so the refusal is true (#38)"],
   ),
   ...all(
+    ["the-core-is-looked-up-by-its-name", "every-page-entry-loads-the-storage"],
+    ["not seen", "no input", "a story has no browser that loads code or the core"],
+  ),
+  ...all(
     ["the-room-asks-only-once", "no-answer-counts-as-held"],
     ["not seen", "no input", "the journal always answers this question"],
   ),

@@ -184,7 +184,7 @@ function fillDevice(how: FullDevice): void {
 
 const hasNoOpenEdit = (): Promise<boolean> =>
   new Promise((resolve, reject) => {
-    const opening = indexedDB.open("sanguine");
+    const opening = indexedDB.open("sanguine lab");
 
     opening.addEventListener("error", () => {
       reject(new Error("the device does not open", { cause: opening.error }));

@@ -9,11 +9,13 @@
   "type": "module",
   "exports": {
     ".": "./src/client.ts",
+    "./browser": "./src/browser/browser.ts",
     "./page": "./src/page.ts"
   },
   "dependencies": {
     "@sanguine.build/core": "workspace:*",
-    "@sanguine.build/proto": "workspace:*"
+    "@sanguine.build/proto": "workspace:*",
+    "valibot": "catalog:"
   },
   "devDependencies": {
     "vite-plus": "catalog:"
