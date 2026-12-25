@@ -4,7 +4,7 @@ export type FakeClock = {
   /** Gives a function that takes the timer away. */
   readonly add: (ms: number, wake: () => void) => () => void;
   /** How long until the next timer. Nothing when none waits. It leaves out the `endless` ones. */
-  readonly next: (endless?: Endless) => number | undefined;
+  readonly next: (...endless: ReadonlyArray<Endless>) => number | undefined;
   /** Runs each timer at its own time. `rest` lets its work finish before the next one. */
   readonly pass: (ms: number, rest: () => Promise<void>) => Promise<void>;
 };
@@ -18,12 +18,15 @@ export function newFakeClock(): FakeClock {
   const timers = new Set<Timer>();
   let now = 0;
 
-  const isEndless = ({ ms, most }: Endless): boolean =>
-    [...timers].filter((timer) => timer.ms === ms).length <= most;
+  const isEndless = ({ ms }: Timer, endless: ReadonlyArray<Endless>): boolean => {
+    const most = endless.find((each) => each.ms === ms)?.most ?? 0;
 
-  const first = (endless?: Endless): Timer | undefined =>
+    return [...timers].filter((timer) => timer.ms === ms).length <= most;
+  };
+
+  const first = (endless: ReadonlyArray<Endless> = []): Timer | undefined =>
     [...timers]
-      .filter(({ ms }) => ms !== endless?.ms || !isEndless(endless))
+      .filter((timer) => !isEndless(timer, endless))
       .reduce<Timer | undefined>(
         (soonest, timer) => (soonest === undefined || timer.at < soonest.at ? timer : soonest),
         undefined,
@@ -40,7 +43,7 @@ export function newFakeClock(): FakeClock {
         timers.delete(timer);
       };
     },
-    next: (endless) => {
+    next: (...endless) => {
       const timer = first(endless);
 
       return timer === undefined ? undefined : timer.at - now;

@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import { lookMs, patience as clientPatience } from "../../../packages/client/src/budget.ts";
 import { claims, patience as roomPatience } from "../../../packages/room/src/budget.ts";
+import { looksEveryMs } from "../../budget.ts";
 import { countAll } from "../counts.ts";
 import { endlessMs } from "../orders.ts";
 import { restMs } from "../play.ts";
@@ -42,8 +43,8 @@ test("counts what one edit must cost with two tabs", { timeout: 60_000 }, async 
         "add a card": {
           "messages to the server": 1,
           "messages to the tabs": 3,
-          "disk syncs": 1 + seconds,
-          "database rows written": 3 + seconds,
+          "disk syncs": 1,
+          "database rows written": 3,
         },
       },
     },
@@ -82,8 +83,8 @@ test("counts what edits that share a batch must cost", { timeout: 60_000 }, asyn
         "add 1 card, and 5 in the batch after it": {
           "messages to the server": edits,
           "messages to the tabs": batches * tabs + edits,
-          "disk syncs": batches + seconds,
-          "database rows written": 2 * batches + edits + seconds,
+          "disk syncs": batches,
+          "database rows written": 2 * batches + edits,
         },
       },
     },
@@ -260,6 +261,6 @@ test("a timed step waits 2 seconds longer than the longest wait of the client an
   expect(restMs.timed).toBe(Math.max(...waits) + 2000);
 });
 
-test("the bench does not wait for the look at closed tabs, nor for the timer of the claims", () => {
-  expect([lookMs, claims.everyMs]).toEqual([endlessMs, endlessMs]);
+test("the timers that the bench does not wait for are the ones that never end", () => {
+  expect(endlessMs).toEqual({ tab: lookMs, claims: claims.everyMs, watch: looksEveryMs });
 });
