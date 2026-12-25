@@ -23,8 +23,9 @@ const forPlanner = await signAgentPass({
 });
 ```
 
-- **`history` and `version` come from the server of the canvas.** After a restore or a removal they are others, and older passes no longer count. The call that asks for them is not built yet.
-- **A pass lasts 10 minutes,** or up to an hour with `lastsSeconds`. When you take a permission away and tell nobody, the old pass keeps it until then.
+- **`history` and `version` come from the server of the canvas.** `version` is the position of the canvas at the moment when you sign, so ask for it again for each pass. A restore starts a new history. A removal ends the passes of that person with a lower position. The call that asks for both is not built yet.
+- **Sign for an agent from a new pass of its person.** The pass of the agent copies the position, so whatever ends the one ends the other.
+- **A pass lasts 10 minutes,** or up to an hour with `lastsSeconds`. When you take a permission away and tell nobody, the old pass keeps it until then. The clock of your backend may be a minute ahead, so by the clock of the server a pass can live up to 61 minutes.
 - **An agent may do something only when its own set and the set of its person each allow it.** With `can`, you give it fewer permissions than its person has. An agent with `edit` for a person with `suggest` leaves suggestions and changes nothing. The pass carries one set for both. So when the two reach a run or a published page through different permissions, the agent may not start or stop the run, or take back the page.
 - **The pass of an agent ends with the pass that it was made from,** at the latest.
 - **When a pass ends, the answers to edits that were sent come with the next pass.** The edits stay open until then. Somebody who was removed gets no next pass, so the server must tell them before it closes their connection (S5, [#48](https://github.com/uinaf/sanguine/issues/48)).

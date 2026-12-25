@@ -118,4 +118,9 @@ test("a pass that ends or gets old is asked for again, for every operation", asy
   expect(answers({ now: start + 600_000, version: 7 })).toEqual(["pass_needed"]);
   expect(answers({ now: start, version: 8 })).toEqual(["pass_needed"]);
   expect(answers({ now: start, version: 6 })).toEqual(["yes"]);
+
+  for (const unknown of [Number.NaN, JSON.parse("null"), JSON.parse("{}").missing]) {
+    expect(answers({ now: unknown, version: 7 })).toEqual(["pass_needed"]);
+    expect(answers({ now: start, version: unknown })).toEqual(["pass_needed"]);
+  }
 });

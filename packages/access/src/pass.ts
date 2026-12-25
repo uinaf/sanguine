@@ -15,6 +15,7 @@ import {
   picklist,
   pipe,
   safeParse,
+  type SafeParseResult,
   startsWith,
   strictObject,
   string,
@@ -171,6 +172,10 @@ async function readAnywhere(
 ): Promise<Read<NoClaims>> {
   const keys = secrets.map(keyOf);
 
+  if (!is(string(), signed)) {
+    return refuse("not_ours");
+  }
+
   if (signed.length > limits.textLength) {
     return refuse("too_long");
   }
@@ -220,6 +225,17 @@ function endOf(iat: number, lasts: number): number {
   return iat + lasts;
 }
 
+type Checked = SafeParseResult<typeof Can> | SafeParseResult<typeof Claims>;
+
+function throwIfWrong({ success, issues }: Checked): void {
+  if (!success) {
+    const [{ path, message }] = issues;
+    const where = path?.map(({ key }) => String(key)).join(".") ?? "can";
+
+    throw new CannotSign(`This pass cannot be signed. "${where}" must be ${message}.`);
+  }
+}
+
 async function sign(
   secrets: Secrets,
   { can, ...claims }: Omit<Claims, "scope"> & { can: ReadonlyArray<Permission> },
@@ -228,14 +244,8 @@ async function sign(
   const key = keyOf(first);
   const payload = { ...claims, scope: permissions.filter((each) => can.includes(each)).join(" ") };
 
-  for (const { success, issues } of [safeParse(Can, can), safeParse(Claims, payload)]) {
-    if (!success) {
-      const [{ path, message }] = issues;
-      const where = path?.map(({ key: part }) => String(part)).join(".") ?? "can";
-
-      throw new CannotSign(`This pass cannot be signed. "${where}" must be ${message}.`);
-    }
-  }
+  throwIfWrong(safeParse(Can, can));
+  throwIfWrong(safeParse(Claims, payload));
 
   const signed = await new SignJWT(payload).setProtectedHeader({ alg, typ }).sign(key);
 
@@ -251,8 +261,9 @@ async function sign(
 export type PassOptions = {
   readonly secrets: Secrets;
   readonly canvas: string;
-  /** The present history and version of this person. The server of the canvas knows both. */
+  /** The server of the canvas knows both. Ask it again for each pass. */
   readonly history: string;
+  /** The position of the canvas right now. What ends passes ends those with a lower one. */
   readonly version: number;
   readonly person: Someone;
   readonly can: ReadonlyArray<Permission>;
@@ -285,11 +296,13 @@ export type AgentPassOptions = {
 
 /**
  * An agent never gets more than its person (S7): nothing that the person may not do, and no longer
- * than `from` lasts.
+ * than `from` lasts. It copies the version of `from`, so whatever ends that pass ends this one too.
  */
 export async function signAgentPass(options: AgentPassOptions): Promise<string> {
   const { secrets, from, agent, can = permissions, now = Date.now() } = options;
   const read = await readAnywhere(from, secrets, now);
+
+  throwIfWrong(safeParse(Can, can));
 
   if (read.tag === "refused") {
     throw new CannotSign(`The pass of the person is refused: ${read.why}.`);

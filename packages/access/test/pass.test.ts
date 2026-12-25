@@ -73,6 +73,13 @@ test.each([
   expect(await readPass(signed, here)).toEqual(refused(why));
 });
 
+test.each(["{}", '{"pass":null}', '{"pass":7}', '{"pass":{}}', '{"pass":["a"]}'])(
+  "what is no text is refused: %s",
+  async (body) => {
+    expect(await readPass(JSON.parse(body).pass, here)).toEqual(refused("not_ours"));
+  },
+);
+
 function swapClaims(claims: typeof ada): string {
   const [header, , mac] = signByHand(ada).split(".");
   const [, other] = signByHand(claims).split(".");
@@ -161,6 +168,12 @@ test("an agent with edit suggests for a person who can only suggest", async () =
 test("an agent of somebody who edits can be one that only suggests", async () => {
   expect(await rightsOf(["view", "suggest"], ["view", "edit"])).toEqual(["view", "suggest"]);
   await expect(rightsOf(["edit"], ["view", "edit"])).rejects.toThrow('"view"');
+});
+
+test("a typing error in the permissions of an agent is not dropped in silence", async () => {
+  const can = JSON.parse('["view", "fly"]');
+
+  await expect(rightsOf(can, ["view", "edit"])).rejects.toThrow("must be one of");
 });
 
 test("a pass of an agent names both, and ends with the pass of its person", async () => {
