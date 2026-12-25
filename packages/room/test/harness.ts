@@ -426,13 +426,15 @@ async function hearsWhile(
     return false;
   }, limitMs);
 
-  if (!isOver) {
-    expect(tab.heard.join(", "), `waited for: ${line}`).toContain(line);
+  if (!isOver || !tab.heard.includes(line)) {
+    const end = isOver ? "the connection ended before" : "waited for";
+
+    expect(tab.heard.join(", "), `${end}: ${line}`).toContain(line);
     throw new Error(`nobody heard exactly "${line}"`);
   }
 }
 
-/** Waits for a line, or for the end of the connection. The test must check which one it was. */
+/** Waits for a line, and fails at once when the connection ends without it. */
 export const hears = (tab: Tab, line: string, limitMs?: number): Promise<void> =>
   hearsWhile(tab, line, () => {}, limitMs);
 

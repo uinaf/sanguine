@@ -2,8 +2,8 @@ Break: The room decides the next group before the journal answers
 Promise: saved-stays-saved
 Rule: J1
 Test: packages/room/test/room.test.ts > edits that arrive while a batch is open go together into the next one
-Expected: assertion 3, [1]: "B1,A2,B2",
-Got: "B1", "A2", "B2",
+Expected: assertion 3, B2 saved
+Got: welcome bot as B at 0, reconnect
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
