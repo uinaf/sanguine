@@ -126,6 +126,8 @@ test("a canvas that only a stranger opens is a canvas of the story", () => {
   expect(canvasesOf({ ...twoCanvases, homes: undefined })).toEqual(["canvas", "canvas 2"]);
 });
 
+const timeOf = ({ at }: Story["steps"][number]): number => at;
+
 const trouble = broken("never ended", "edit 3 of Cem is still open", { tab: 3, about: "edit 3" });
 
 test.each([
@@ -141,7 +143,8 @@ test.each([
   },
   {
     name: "keeps its steps when it goes on one canvas",
-    needs: ({ steps }: Story) => steps.length === twoCanvases.steps.length,
+    needs: ({ steps }: Story) =>
+      String(steps.map(timeOf)) === String(twoCanvases.steps.map(timeOf)),
     small: { tabs: twoCanvases.tabs, canvases: 1 },
   },
 ])("a smaller story $name", async ({ needs, small }) => {
