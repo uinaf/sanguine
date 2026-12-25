@@ -88,6 +88,10 @@ export async function trappingCore(isPoison: (input: CoreInputKind) => boolean):
   };
 }
 
+type Renewal = "held" | "lost";
+
+type Renew = (really: () => Promise<Renewal>) => Promise<Renewal>;
+
 type Commit = (batch: Batch, really: (batch: Batch) => Promise<Stored>) => Promise<Stored>;
 
 export type World = {
@@ -101,6 +105,10 @@ export type World = {
   problems: Array<Problem>;
   /** What the journal does with the next batches. */
   answer: (commit: Commit) => void;
+  /** How often the room asked if its claim holds. */
+  questions: () => number;
+  /** What the journal does with the next of these questions. */
+  confirm: (renew: Renew) => void;
   clients: Set<string>;
   /** What happens just before the journal takes the next claims. */
   beforeClaim: (step: () => Promise<void>) => void;
@@ -108,6 +116,7 @@ export type World = {
 };
 
 const honest: Commit = (batch, really) => really(batch);
+const reachable: Renew = (really) => really();
 
 export function newWorld(changed: Partial<Host> = {}): World {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-room-"));
@@ -118,6 +127,8 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const clients = new Set<string>();
   let ids = 0;
   let commit = honest;
+  let renew = reachable;
+  let questions = 0;
   let claiming: (() => Promise<void>) | undefined;
 
   database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");
@@ -136,6 +147,11 @@ export function newWorld(changed: Partial<Host> = {}): World {
         batches.push(batch);
 
         return commit(batch, journal.commit);
+      },
+      renew: (owner) => {
+        questions += 1;
+
+        return renew(() => journal.renew(owner));
       },
     },
     clients: {
@@ -157,6 +173,10 @@ export function newWorld(changed: Partial<Host> = {}): World {
     ...{ rooms, clock, journal, database, batches, problems, clients },
     answer: (next) => {
       commit = next;
+    },
+    questions: () => questions,
+    confirm: (next) => {
+      renew = next;
     },
     beforeClaim: (next) => {
       claiming = next;

@@ -212,9 +212,9 @@ export function hearNothing(): void {
   dispatchEvent(new Event("hear nothing"));
 }
 
-/** A script for a tab whose server says that an edit stopped its core, where it only had no disk. */
+/** A script for a tab whose server says that an edit stopped its core, where it was only too large. */
 export function hearTrapped(): void {
-  const unavailable = [0x22, 2, 8, 10];
+  const tooLarge = [0x22, 2, 8, 11];
   const Real = globalThis.WebSocket;
 
   globalThis.WebSocket = class extends Real {
@@ -223,7 +223,7 @@ export function hearTrapped(): void {
       this.addEventListener("message", ({ data }) => {
         const bytes = new Uint8Array(data);
 
-        if (unavailable.every((byte, index) => bytes.at(index - unavailable.length) === byte)) {
+        if (tooLarge.every((byte, index) => bytes.at(index - tooLarge.length) === byte)) {
           bytes[bytes.length - 1] = 12;
         }
       });

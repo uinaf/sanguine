@@ -1,4 +1,4 @@
-export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
+export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**
  * One group for the core. Each edit fits alone. To read a group, the core needs up to three times

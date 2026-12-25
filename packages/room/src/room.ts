@@ -17,7 +17,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import { type Clock, withOwnSignals } from "./clock.ts";
-import { type BatchState, store } from "./commit.ts";
+import { type BatchState, stillOwns, store } from "./commit.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { answerFromLog, blame, nameOf, type Traps } from "./traps.ts";
 
@@ -69,11 +69,23 @@ type Connection = { peer: Peer; state: "hello" | "joining" | "live" | "offline";
 
 type Submission = Waiting & { from: Connection };
 
+type Decision = { released: Released | undefined; isOwner: boolean };
+
+const nothing: Decision = { released: undefined, isOwner: false };
+
 class Broken extends Error {
   override readonly name = "Broken";
 }
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
+
+function releasedFrom(output: CoreOutputKind): Released {
+  if (output.case !== "released") {
+    throw new Broken(`the core gave ${output.case} and no answers`);
+  }
+
+  return output.value;
+}
 
 /** Claims first and reads second (O1). */
 export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
@@ -109,9 +121,11 @@ type Start = {
 
 function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const { journal, clients, newId } = host;
+  const owner = { canvas, history: claim.history, fence: claim.fence };
   const clock = withOwnSignals(host.clock);
   const connections = new Set<Connection>();
   const waiting: Array<Submission> = [];
+  const refusals: Array<{ to: Connection; value: Answer }> = [];
   const stopped = new AbortController();
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
 
@@ -151,6 +165,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     state = "stepped down";
     stopped.abort();
     waiting.length = 0;
+    refusals.length = 0;
 
     for (const connection of connections) {
       send(connection, { case: "reconnect", value: { reason: ReconnectReason.steppedDown } });
@@ -209,14 +224,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  function releaseFrom(output: CoreOutputKind, group: ReadonlyArray<Submission>): void {
-    if (output.case !== "released") {
-      throw new Broken(`the core gave ${output.case} and no answers`);
-    }
-
-    release(output.value, group);
-  }
-
   function askToDecide(group: ReadonlyArray<Submission>): CoreOutputKind {
     const proposals = group.map(({ proposal }) => proposal);
     const edits = proposals.map(({ edit }) => edit);
@@ -235,13 +242,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  async function decide(group: ReadonlyArray<Submission>): Promise<void> {
+  async function decide(group: ReadonlyArray<Submission>): Promise<Decision> {
     const output = askToDecide(group);
 
     if (output.case !== "toStore") {
-      releaseFrom(output, group);
-
-      return;
+      return { released: releasedFrom(output), isOwner: false };
     }
 
     const { expectedHead, entries } = output.value;
@@ -249,10 +254,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     const outcome = await store(
       journal,
-      {
-        ...{ canvas, history: claim.history, fence: claim.fence },
-        ...{ expectedHead, batchId: newId(), entries },
-      },
+      { ...owner, expectedHead, batchId: newId(), entries },
       clock,
       stopped.signal,
       (next) => {
@@ -260,35 +262,58 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       },
     );
 
+    if (stopped.signal.aborted || outcome.tag === "stepped down") {
+      stepDown();
+
+      return nothing;
+    }
+
+    state = "serving";
+
+    if (outcome.tag === "stored") {
+      const output = ask(core, { case: "stored", value: { head: outcome.head } });
+
+      return { released: releasedFrom(output), isOwner: true };
+    }
+
+    if (group.length > 1) {
+      ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
+      waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
+
+      return nothing;
+    }
+
+    const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
+
+    return { released: releasedFrom(dropped), isOwner: false };
+  }
+
+  async function answerNext(): Promise<void> {
+    const repeated = refusals.splice(0);
+    const group = takeGroup(waiting);
+    const { released, isOwner } = group.length > 0 ? await decide(group) : nothing;
+    const isRefusal = repeated.length > 0 || released?.answers.every(isSaved) === false;
+
+    if (isRefusal && !isOwner && !(await stillOwns(journal, owner, clock, stopped.signal))) {
+      stepDown();
+    }
+
     if (stopped.signal.aborted) {
       return;
     }
 
-    switch (outcome.tag) {
-      case "stored":
-        releaseFrom(ask(core, { case: "stored", value: { head: outcome.head } }), group);
-        state = "serving";
-        break;
-      case "stepped down":
-        stepDown();
-        break;
-      case "not stored":
-        if (outcome.tooLarge && group.length > 1) {
-          ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
-          waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
-        } else {
-          const reason =
-            outcome.reason === "too_large" ? DropReason.tooLarge : DropReason.unavailable;
+    if (released !== undefined) {
+      release(released, group);
+    }
 
-          releaseFrom(ask(core, { case: "dropped", value: { head, reason } }), group);
-        }
-
-        state = "serving";
-        break;
+    for (const { to, value } of repeated) {
+      if (to.state === "live") {
+        send(to, { case: "answer", value });
+      }
     }
   }
 
-  async function decideAll(): Promise<void> {
+  async function answerAll(): Promise<void> {
     if (isDeciding) {
       return;
     }
@@ -296,8 +321,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     isDeciding = true;
 
     try {
-      while (waiting.length > 0) {
-        await decide(takeGroup(waiting));
+      while (waiting.length > 0 || refusals.length > 0) {
+        await answerNext();
       }
     } catch (error) {
       report(new Broken(`the room "${canvas}" stopped`, { cause: error }));
@@ -365,13 +390,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       const outcome = answerFromLog(traps, kind.value, log);
 
-      if (outcome !== undefined) {
+      if (outcome?.case === "saved") {
         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+      } else if (outcome !== undefined) {
+        refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
+        void answerAll();
       } else if (!traps.blocked.has(clientId)) {
         const isAlone = traps.alone.has(nameOf(kind.value));
 
         waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
-        void decideAll();
+        void answerAll();
       }
     } else if (kind.case !== "drag") {
       drop(connection);
