@@ -7,11 +7,16 @@ Got: welcome ann as A at 1, entry 1 is O1, entry 2 is B1, entry 3 is A2, A2 save
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -305,7 +305,6 @@
-     }
+@@ -307,12 +307,7 @@
+     const others = waiting.filter((each) => each.from !== from);
  
      from.isHeld = true;
--    waiting.splice(0, waiting.length, ...waiting.filter((each) => each.from !== from));
+-    waiting.length = 0;
  
+-    for (const each of others) {
+-      waiting.push(each);
+-    }
+-
      if (hold(traps, from.peer.author, edit)) {
        report(new Broken(`"${canvas}" does not store ${nameForOperator(edit)}: ${why}`));
+     }

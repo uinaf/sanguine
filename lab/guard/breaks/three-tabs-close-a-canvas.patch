@@ -7,9 +7,9 @@ Got: (nothing)
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -307,7 +307,7 @@
-     from.isHeld = true;
-     waiting.splice(0, waiting.length, ...waiting.filter((each) => each.from !== from));
+@@ -313,7 +313,7 @@
+       waiting.push(each);
+     }
  
 -    if (hold(traps, from.peer.author, edit)) {
 +    if (hold(traps, from.client, edit)) {

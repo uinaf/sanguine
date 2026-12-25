@@ -304,8 +304,14 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       return;
     }
 
+    const others = waiting.filter((each) => each.from !== from);
+
     from.isHeld = true;
-    waiting.splice(0, waiting.length, ...waiting.filter((each) => each.from !== from));
+    waiting.length = 0;
+
+    for (const each of others) {
+      waiting.push(each);
+    }
 
     if (hold(traps, from.peer.author, edit)) {
       report(new Broken(`"${canvas}" does not store ${nameForOperator(edit)}: ${why}`));
