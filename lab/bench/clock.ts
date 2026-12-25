@@ -3,11 +3,14 @@ export type FakeClock = {
   readonly now: () => number;
   /** Gives a function that takes the timer away. */
   readonly add: (ms: number, wake: () => void) => () => void;
-  /** How long until the next timer that was not set for `but` ms. Nothing when none waits. */
-  readonly next: (but?: number) => number | undefined;
+  /** How long until the next timer. Nothing when none waits. It leaves out the `endless` ones. */
+  readonly next: (endless?: Endless) => number | undefined;
   /** Runs each timer at its own time. `rest` lets its work finish before the next one. */
   readonly pass: (ms: number, rest: () => Promise<void>) => Promise<void>;
 };
+
+/** So many timers of this length may wait for ever. One more than that has a reason of its own. */
+export type Endless = { readonly ms: number; readonly most: number };
 
 type Timer = { at: number; ms: number; wake: () => void };
 
@@ -15,9 +18,12 @@ export function newFakeClock(): FakeClock {
   const timers = new Set<Timer>();
   let now = 0;
 
-  const first = (but?: number): Timer | undefined =>
+  const isEndless = ({ ms, most }: Endless): boolean =>
+    [...timers].filter((timer) => timer.ms === ms).length <= most;
+
+  const first = (endless?: Endless): Timer | undefined =>
     [...timers]
-      .filter(({ ms }) => ms !== but)
+      .filter(({ ms }) => ms !== endless?.ms || !isEndless(endless))
       .reduce<Timer | undefined>(
         (soonest, timer) => (soonest === undefined || timer.at < soonest.at ? timer : soonest),
         undefined,
@@ -34,8 +40,8 @@ export function newFakeClock(): FakeClock {
         timers.delete(timer);
       };
     },
-    next: (but) => {
-      const timer = first(but);
+    next: (endless) => {
+      const timer = first(endless);
 
       return timer === undefined ? undefined : timer.at - now;
     },
@@ -81,16 +87,9 @@ export type Side = {
 /**
  * Moves all sides from one timer to the next until none waits, or until the limit. No side may go
  * further than the next timer of any of them, because that timer can start or stop work in another.
- * When none waits, `lastMs` more pass once, for a timer that `next` does not name.
  * They move one after the other, so what one starts in another can start up to one step early.
  */
-export async function runOut(
-  limitMs: number,
-  sides: ReadonlyArray<Side>,
-  lastMs = 0,
-): Promise<void> {
-  let last = lastMs;
-
+export async function runOut(limitMs: number, sides: ReadonlyArray<Side>): Promise<void> {
   for (let left = limitMs; left > 0;) {
     const waits: Array<number> = [];
 
@@ -102,13 +101,11 @@ export async function runOut(
       }
     }
 
-    if (waits.length === 0 && last === 0) {
+    if (waits.length === 0) {
       return;
     }
 
-    const ms = Math.min(left, ...(waits.length === 0 ? [last] : waits));
-
-    last = waits.length === 0 ? 0 : lastMs;
+    const ms = Math.min(left, ...waits);
 
     for (const side of sides) {
       await side.pass(ms);

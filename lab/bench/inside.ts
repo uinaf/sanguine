@@ -168,7 +168,7 @@ const look = (): Inside => {
     ...cores.look(),
     rows: [...open].reduce((sum, database) => sum + rowsIn(database), rowsOfClosed),
     clockMs: Date.now(),
-    nextMs: clock.next(endlessMs),
+    nextMs: clock.next({ ms: endlessMs, most: 1 }),
     held: held.length,
     load,
   };

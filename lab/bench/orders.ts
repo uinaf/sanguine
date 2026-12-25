@@ -2,8 +2,7 @@ import { boolean, type InferOutput, number, object, optional } from "valibot";
 
 /**
  * Two timers never end: a page looks for closed tabs, and a server says that it still has its
- * canvases. No step causes them, so the bench does not wait for a timer of this length. Another timer can have it by
- * chance. So one such time more passes at the end of each step.
+ * canvases. No step causes them, so the bench does not wait for one of them in the server and one in each tab.
  */
 export const endlessMs = 1000;
 

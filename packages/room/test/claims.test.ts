@@ -123,7 +123,7 @@ test("a claim ends 5 seconds after the question, however late the answer comes",
   const { kept } = await server.claims.open("canvas");
   const late = Promise.withResolvers<Extension>();
 
-  server.extends(() => late.promise);
+  server.extends(() => (server.extensions() <= 3 ? late.promise : never()));
   await passes(server, 4900);
   expect(kept.mayShow()).toBe(true);
   await server.pass(100);

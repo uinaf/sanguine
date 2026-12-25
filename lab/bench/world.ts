@@ -395,7 +395,9 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
         next: async () => {
           await settle();
 
-          return areAway ? undefined : tabs.clock.next(endlessMs);
+          return areAway
+            ? undefined
+            : tabs.clock.next({ ms: endlessMs, most: tabs.all.length });
         },
         pass: async (ms) => {
           if (!areAway) {
@@ -409,7 +411,7 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
           await server.pass(ms);
         },
       },
-    ], endlessMs);
+    ]);
   }
 
   return {
