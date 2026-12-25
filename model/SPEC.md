@@ -280,15 +280,17 @@ Take these steps in order. The first one that gives an answer ends the work on t
    So `run_ended` means here: no open run of yours has this number. The core does not say if there ever was one. Except in the first line, the target run is looked at only in section 5a.
 
 7. **Is there a next position?** If the head is 2^53 - 1, refuse with `canvas_full`. At a million entries a second this takes 285 years, so no test reaches it.
-8. **Has somebody else written since the agent read?** (E15) Only for an edit with changes whose author is an agent. Look at every change except a create, in the copy as it was **before this edit.** If its object is not there, go on to the next change: section 5 has the reason.
+8. **Has somebody else written since the agent read?** (E15) Only for an edit with changes whose author is an agent. Look at every change except a create, in the copy as it was **before this edit.** If its object is not there, go on to the next change, whatever its number is: section 5 has the reason.
 
    First find the number that counts. It is `seen_up_to` of this change, or 0 when that is above `seen_counts_to`. Refuse with `changed` if one of these is true:
-   - The number is above the head.
+   - The number is above the head of the copy before this edit.
    - The change sets a field that is there. The position of the field is above the number, and its writer is another author.
    - The change sets a field that is not there. The gone position of the object is above the number.
    - The change deletes the object. One of its fields has a position above the number and another author, or the gone position is above the number.
 
    Two authors are the same only if agent, run and person are equal. A create is never asked, also when its number is above the head.
+
+   **This protects the values of fields, and nothing else.** So these two are saved, also when the agent has never seen the object: it deletes an object without fields, and it sets a field that nobody has written, when the gone position is not above the number. The core keeps no position for a create. **Chosen here.**
 
 9. **Apply it.** Changes in order as in section 5, a request as in section 5a. If something is refused, refuse the whole edit with that reason. Nothing of this edit stays in the copy, and the head does not move.
 10. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way. This holds for an undo too.
