@@ -490,7 +490,8 @@ export const blind: Readonly<Record<string, Blind>> = {
       "a-refused-database-keeps-the-tables",
       ...["a-copy-of-postgres-answers", "a-commit-on-postgres-trusts-the-opening"],
       ...["a-read-on-postgres-has-no-order", "a-read-on-postgres-never-stops"],
-      "postgres-may-never-flush",
+      ...["postgres-may-never-flush", "two-servers-open-a-new-postgres-at-once"],
+      "a-report-hides-a-refusal",
       ...[
         "a-renewal-on-postgres-only-reads",
         "a-repeated-batch-on-postgres-is-stored-without-a-lock",
@@ -506,7 +507,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero", "a-strange-name-is-refused"],
       ...["small-and-large-letters-are-one-canvas", "two-forms-of-a-letter-are-one-canvas"],
-      "two-odd-names-are-one-canvas",
+      ...["two-odd-names-are-one-canvas", "a-new-history-may-have-any-name"],
     ],
     ["not seen", "no input", "a story has one canvas, and its names are short and plain"],
   ),

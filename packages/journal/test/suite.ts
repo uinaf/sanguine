@@ -51,7 +51,7 @@ let decisions = 0;
 
 const newDecision = (): string => `decision ${(decisions += 1)}`;
 
-const isTaken = (answer: Promise<unknown>): Promise<boolean> =>
+export const isTaken = (answer: Promise<unknown>): Promise<boolean> =>
   answer.then(
     () => true,
     () => false,

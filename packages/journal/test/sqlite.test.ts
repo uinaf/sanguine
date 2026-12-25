@@ -9,7 +9,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import "../../core/test/whole.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
 import { sqliteFile } from "./sqlite-file.ts";
-import { bytes, type Claimed, claimed, testJournal, whatItReads } from "./suite.ts";
+import { bytes, type Claimed, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
 
 const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
 
@@ -294,6 +294,12 @@ function startWith(database: DatabaseSync, platform?: string): string {
     return String(error);
   }
 }
+
+test("a new history id that a database cannot keep is refused", async () => {
+  const journal = openSqliteJournal(newFile()(), () => "a\ud800");
+
+  expect((await isTaken(journal.claim("canvas"))) ? "taken" : "refused").toBe("refused");
+});
 
 test.for(["WAL", "DELETE", "TRUNCATE", "PERSIST"])("a journal in mode %s starts", (mode) => {
   expect(startWith(newFile()(mode))).toBe("the journal starts");

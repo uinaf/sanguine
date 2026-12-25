@@ -21,7 +21,12 @@ const cleanUp = `
   server=$(head -n 1 "$1/data/postmaster.pid" 2>/dev/null)
   if [ -n "$server" ]; then
     kill -QUIT "$server"
-    while kill -0 "$server" 2>/dev/null; do sleep 0.05; done
+    looks=$2
+    while [ "$looks" -gt 0 ] && kill -0 "$server" 2>/dev/null; do
+      looks=$((looks - 1))
+      sleep "$3"
+    done
+    kill -KILL "$server" 2>/dev/null
   fi
   rm -rf "$1"
 `;
@@ -48,9 +53,13 @@ const asUser = process.getuid?.() === 0 ? { uid: nobody, gid: nobody } : undefin
 export async function startCluster(tool: Tool): Promise<Cluster> {
   const folder = await mkdtemp("/tmp/sanguine-pg-");
 
-  const cleaner = spawn("/bin/sh", ["-c", cleanUp, "sh", folder], {
-    stdio: ["pipe", "ignore", "ignore"],
-  });
+  const looks = patience.stopMs / patience.betweenMs;
+
+  const cleaner = spawn(
+    "/bin/sh",
+    ["-c", cleanUp, "sh", folder, `${looks}`, `${patience.betweenMs / 1000}`],
+    { stdio: ["pipe", "ignore", "ignore"] },
+  );
 
   const stop = async (): Promise<void> => {
     const isDone = once(cleaner, "exit");

@@ -15,7 +15,7 @@ import { openPostgresJournal } from "../src/postgres.ts";
 import { patience } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
 import { fail, holdAt, pidOf, postgresIn } from "./postgres-store.ts";
-import { bytes, claimed, testJournal, whatItReads } from "./suite.ts";
+import { bytes, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
 
 let cluster: Cluster;
 
@@ -180,6 +180,22 @@ test("a read gives the entries in order, and a part ends at 1 MiB", async () => 
     INSERT INTO sanguine.entry SELECT * FROM first
   `);
   expect(await whatItReads(scans, own), "when the first entry lies last").toBe("1: 1; 2: 2");
+});
+
+test("many servers open a new database at once", async () => {
+  const database = await cluster.newDatabase();
+  const pools = Array.from({ length: 12 }, () => new pg.Pool(cluster.at(database)));
+
+  onTestFinished(async () => {
+    await Promise.all(pools.map((pool) => pool.end()));
+    await cluster.drop(database);
+  });
+
+  const opened = await Promise.all(
+    pools.map((pool) => isTaken(openPostgresJournal(pool, () => "history", fail))),
+  );
+
+  expect(opened.every(Boolean) ? "all are open" : "one could not open").toBe("all are open");
 });
 
 test("a user without special rights can open the journal in a database of its own", async () => {
@@ -357,9 +373,22 @@ test("a claim that waits for a batch names the head after it", async () => {
     })
     .toBe(1);
 
-  const claim = next.claim("canvas");
+  let isClaimed = false;
 
-  await pidOf(watcher, "the next owner", true);
+  const claim = next.claim("canvas").finally(() => {
+    isClaimed = true;
+  });
+
+  await expect
+    .poll(async () => {
+      const { rowCount } = await watcher.query(
+        "SELECT FROM pg_stat_activity WHERE application_name = 'the next owner' AND wait_event_type = 'Lock'",
+      );
+
+      return isClaimed || rowCount === 1;
+    })
+    .toBe(true);
+  expect(isClaimed ? "at once" : "it waits", "a claim during a batch").toBe("it waits");
   await client.query("SELECT pg_advisory_unlock_all()");
   expect(await answer).toEqual({ tag: "stored", head: 2 });
   expect(await claim).toEqual({ history: "history", fence: batch.fence + 1, head: 2 });

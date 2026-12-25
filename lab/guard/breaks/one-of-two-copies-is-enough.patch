@@ -7,7 +7,7 @@ Got: (nothing)
 
 --- a/packages/journal/src/postgres-copies.ts
 +++ b/packages/journal/src/postgres-copies.ts
-@@ -44,7 +44,7 @@
+@@ -39,7 +39,7 @@
  
    const mustConfirm = names.length === 0 || confirms === "local" ? 0 : Number(count);
  
