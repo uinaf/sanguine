@@ -19,7 +19,8 @@ export interface Journal {
    * - `start` is the position where the log begins. It is the head and one more when no entry is there.
    *   An edit that the log does not have may still have been saved, if it can be from before that
    *   start: exactly when `madeAt < start - 1`.
-   * - It stores nothing. It should not wait for a commit or hold one up. In SQLite that needs WAL.
+   * - It stores nothing. With a fence, it should not wait for a commit or hold one up. In SQLite that
+   *   needs WAL. Without a fence, it may wait until a copy of the database has what it shows (J12).
    * - It finds every edit from the start of the log on. It may also find an older one.
    * - In the log of an artifact, it never forgets an edit while that log exists.
    * - The history id is checked first. If it is not the present one, the answer is `restored`, also
