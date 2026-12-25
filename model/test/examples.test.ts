@@ -23,8 +23,10 @@ import {
   usualTime,
 } from "../src/messages.ts";
 import type {
+  Ancestor,
   Answer,
   Author,
+  CanvasObject,
   Change,
   CoreInputKind,
   Entry,
@@ -37,6 +39,7 @@ import type {
 } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
 import { upTo } from "../src/seen.ts";
+import { atTop, drag, keyOf, make, move, placeIn, remove, reorder, zero } from "../src/placing.ts";
 
 const whole = (value: number): Value => ({ kind: { case: "whole", value } });
 const digest = (letter: string): Uint8Array => new Uint8Array(32).fill(letter.charCodeAt(0));
@@ -47,6 +50,7 @@ const create = (objectId: string, fields: Readonly<Record<string, number>> = {})
     value: {
       objectId,
       type: "t",
+      ...atTop,
       fields: Object.entries(fields).map(([name, value]) => ({ name, value: whole(value) })),
     },
   },
@@ -57,8 +61,6 @@ const set = (name: string, value: number, objectId = "card"): Change => ({
   kind: { case: "setField", value: { objectId, field: { name, value: whole(value) } } },
   seenUpTo: 0,
 });
-
-const remove: Change = { kind: { case: "delete", value: { objectId: "card" } }, seenUpTo: 0 };
 
 const authorOf = (name: string): Author => {
   const [, id = name, run, personId = ""] = /^(\w+) (\d+)\/(\w+)$/u.exec(name) ?? [];
@@ -125,7 +127,7 @@ const entry = (
   savedAt = usualTime,
   oldest = 1,
 ): Entry => ({
-  format: 4,
+  format: 5,
   writers: writers.map(authorOf),
   savedAt,
   kind: {
@@ -149,6 +151,7 @@ const created = (
     value: {
       objectId,
       type: "t",
+      ...atTop,
       fields: Object.entries(fields).map(([name, value]) => ({ name, value: whole(value) })),
     },
   },
@@ -172,6 +175,10 @@ const requestEntry = (
   kind: Entry["kind"],
   savedAt = usualTime,
 ): Entry => ({ ...entry(name, writers, [], savedAt), kind });
+
+const deleted = (object: CanvasObject, ancestors: ReadonlyArray<Ancestor> = []): StoredChange => ({
+  kind: { case: "deleted", value: { object, ancestors } },
+});
 
 const bytesOf = (value: Entry): Uint8Array => {
   const encoded = encodeEntry(value);
@@ -221,11 +228,16 @@ const changed = (part: Partial<Changed>): Changed => ({
   ...part,
 });
 
-const card = (...fields: ReadonlyArray<readonly [string, number, string]>) => ({
+const cardBy = (by: string, ...fields: ReadonlyArray<readonly [string, number, string]>) => ({
   id: "card",
   type: "t",
   fields: fields.map(([name, value, id]) => ({ name, value: whole(value), writer: authorOf(id) })),
+  ...atTop,
+  placeWriter: authorOf(by),
+  pointWriter: authorOf(by),
 });
+
+const byFirst = { ...atTop, placeWriter: 1, pointWriter: 1 } as const;
 
 test("a group with a refusal and a repeat", () => {
   const core = openModel();
@@ -273,16 +285,15 @@ test.for([
   decide(core, edit("C1/c", "ann", [create("card", { x: 1 })]));
   stored(core, 1);
 
-  const group = [edit("A5/x", "ann", [remove]), edit("B7/y", "bot", [set("x", 2)])];
-  const object = card(["x", 1, "ann"]);
-  const removed = { ...object, fields: object.fields.map((field) => ({ ...field, writer: 1 })) };
+  const group = [edit("A5/x", "ann", [remove("card")]), edit("B7/y", "bot", [set("x", 2)])];
+  const object = cardBy("ann", ["x", 1, "ann"]);
+  const byAnn = object.fields.map((field) => ({ ...field, writer: 1 }));
+  const removed = { ...object, fields: byAnn, ...byFirst };
   expect(decide(core, ...group).output).toEqual(
     output({
       toStore: {
         after: 1,
-        entries: [
-          entry("A5/x", ["ann"], [{ kind: { case: "deleted", value: { object: removed } } }]),
-        ],
+        entries: [entry("A5/x", ["ann"], [deleted(removed)])],
       },
     }),
   );
@@ -378,10 +389,10 @@ test("a guess that turns out wrong", () => {
   expect(readView(core, "decided").clients).toEqual([]);
 
   expect(load(core, 0, [bytesOf(entry("B1/y", ["bot"], [created()]))]).output).toEqual(output({}));
-  expect(readShown(core)).toEqual([card()]);
+  expect(readShown(core)).toEqual([cardBy("bot")]);
 
   expect(preview(core, guess).output).toEqual(output({}));
-  expect(readShown(core)).toEqual([card(["x", 64, "ann"])]);
+  expect(readShown(core)).toEqual([cardBy("bot", ["x", 64, "ann"])]);
 
   const later = [
     entry("A1/x", ["ann"], [wasSet("x", 64)]),
@@ -389,7 +400,7 @@ test("a guess that turns out wrong", () => {
   ];
 
   expect(load(core, 1, later.map(bytesOf)).output).toEqual(output({}));
-  expect(readShown(core)).toEqual([card(["x", 9, "bot"])]);
+  expect(readShown(core)).toEqual([cardBy("bot", ["x", 9, "bot"])]);
 });
 
 test("reading only what changed", () => {
@@ -399,40 +410,34 @@ test("reading only what changed", () => {
     bytesOf(entry("C1/a", ["bot"], [created({ x: 1 })])),
     bytesOf(entry("C2/b", ["bot"], [created({}, "note")])),
     bytesOf(entry("A1/x", ["ann", "bot"], [wasSet("x", 5, [1, 2])])),
-    bytesOf(
-      entry(
-        "B1/y",
-        ["bot"],
-        [{ kind: { case: "deleted", value: { object: { id: "note", type: "t", fields: [] } } } }],
-      ),
-    ),
+    bytesOf(entry("B1/y", ["bot"], [deleted({ id: "note", type: "t", fields: [], ...byFirst })])),
   ];
 
   const first = edit("A1/x", "ann", [set("x", 5)]);
   const second = edit("A2/y", "ann", [create("pin")]);
   const third = edit("A3/z", "ann", [set("x", 1, "note"), set("x", 1, "gone")]);
-  const note = { id: "note", type: "t", fields: [] };
-  const pin = { id: "pin", type: "t", fields: [] };
+  const note = { ...cardBy("bot"), id: "note" };
+  const pin = { ...cardBy("ann"), id: "pin" };
 
   load(core, 0, entries.slice(0, 2));
 
   expect(readChanges(core, 0)).toEqual(
-    changed({ number: 1, whole: true, objects: [card(["x", 1, "bot"]), note] }),
+    changed({ number: 1, whole: true, objects: [cardBy("bot", ["x", 1, "bot"]), note] }),
   );
   expect(readChanges(core, 1)).toEqual(changed({ number: 2 }));
   expect(preview(core, first, second, third).output).toEqual(output({}));
   expect(readChanges(core, 2)).toEqual(
-    changed({ number: 3, objects: [card(["x", 5, "ann"]), pin] }),
+    changed({ number: 3, objects: [cardBy("bot", ["x", 5, "ann"]), pin] }),
   );
   expect(load(core, 2, entries.slice(2)).output).toEqual(output({}));
   expect(preview(core, first, second).output).toEqual(output({ known: [saved("A1", 3)] }));
   expect(readChanges(core, 3)).toEqual(
-    changed({ number: 4, objects: [card(["x", 5, "ann"]), pin], removedIds: ["note"] }),
+    changed({ number: 4, objects: [cardBy("bot", ["x", 5, "ann"]), pin], removedIds: ["note"] }),
   );
   expect(load(core, 0, []).output).toEqual(output({ fault: Fault.wrongPosition }));
   expect(readChanges(core, 4)).toEqual(changed({ number: 5 }));
   expect(readChanges(core, 4)).toEqual(
-    changed({ number: 5, whole: true, objects: [card(["x", 5, "ann"]), pin] }),
+    changed({ number: 5, whole: true, objects: [cardBy("bot", ["x", 5, "ann"]), pin] }),
   );
   expect(preview(core).output).toEqual(output({}));
   expect(readChanges(core, 5)).toEqual(changed({ number: 6, removedIds: ["pin"] }));
@@ -441,7 +446,7 @@ test("reading only what changed", () => {
   load(another, 0, entries);
 
   expect(readChanges(another, 6)).toEqual(
-    changed({ number: 7, whole: true, objects: [card(["x", 5, "ann"])] }),
+    changed({ number: 7, whole: true, objects: [cardBy("bot", ["x", 5, "ann"])] }),
   );
 });
 
@@ -486,7 +491,7 @@ test("who wrote what", () => {
     entry("B4/c", ["bot 4/ann", "bot 2/ann"], [wasSet("x", 3, [2, 2]), wasSet("z", 1)], 105),
   ]);
   expect(readShown(core)).toEqual([
-    card(["x", 3, "bot 4/ann"], ["y", 1, "ann"], ["z", 1, "bot 4/ann"]),
+    cardBy("ann", ["x", 3, "bot 4/ann"], ["y", 1, "ann"], ["z", 1, "bot 4/ann"]),
   ]);
 
   const fields = [
@@ -495,20 +500,131 @@ test("who wrote what", () => {
     { name: "z", value: whole(1), writer: 2 },
   ];
 
-  const object = { id: "card", type: "t", fields };
+  const object = { id: "card", type: "t", fields, ...atTop, placeWriter: 3, pointWriter: 3 };
 
-  expect(save(105, "ben", "C1/d", set("x", 4), set("x", 5), remove)).toEqual([
+  expect(save(105, "ben", "C1/d", set("x", 4), set("x", 5), remove("card"))).toEqual([
     entry(
       "C1/d",
       ["ben", "bot 4/ann", "ann"],
-      [
-        wasSet("x", 4, [3, 2]),
-        wasSet("x", 5, [4, 1]),
-        { kind: { case: "deleted", value: { object } } },
-      ],
+      [wasSet("x", 4, [3, 2]), wasSet("x", 5, [4, 1]), deleted(object)],
       105,
     ),
   ]);
+});
+
+test("a group changes while others work with it", () => {
+  const core = openModel();
+  let head = 0;
+
+  const save = (name: string, author: string, ...changes: Array<Change>): Output["toStore"] => {
+    const { output: got } = decide(core, edit(name, author, changes));
+    head += 1;
+    stored(core, head);
+
+    return got.toStore;
+  };
+
+  const refuse = (name: string, author: string, ...changes: Array<Change>): Output =>
+    decide(core, edit(name, author, changes)).output;
+
+  const stores = (...expected: Parameters<typeof entry>) => ({
+    after: head - 1,
+    entries: [entry(...expected)],
+  });
+
+  const right = { x: 64, y: 0 };
+  const farRight = { x: 640, y: 0 };
+
+  expect(
+    save("A1/a", "ann", make("q"), make("p", "q"), make("s", "q", { hex: "90" })),
+  ).toMatchObject({ after: 0 });
+
+  expect(save("A2/b", "ann", reorder("s", "q", "70"))).toEqual(
+    stores(
+      "A2/b",
+      ["ann"],
+      [
+        {
+          kind: {
+            case: "orderSet",
+            value: { objectId: "s", order: keyOf("70"), replaced: keyOf("90"), replacedWriter: 1 },
+          },
+        },
+      ],
+    ),
+  );
+  expect(save("B1/c", "bot", drag("s", "q", 64))).toEqual(
+    stores(
+      "B1/c",
+      ["bot", "ann"],
+      [
+        {
+          kind: {
+            case: "pointSet",
+            value: { objectId: "s", point: right, replaced: zero, replacedWriter: 2 },
+          },
+        },
+      ],
+    ),
+  );
+  expect(readShown(core).at(-1)).toMatchObject({ id: "s", place: placeIn("q", "70") });
+  expect(save("A3/d", "ann", move("p", null, "", { hex: "90", point: farRight }))).toEqual(
+    stores(
+      "A3/d",
+      ["ann"],
+      [
+        {
+          kind: {
+            case: "moved",
+            value: {
+              objectId: "p",
+              place: placeIn("", "90"),
+              point: farRight,
+              replacedPlace: placeIn("q"),
+              replacedPlaceWriter: 1,
+              replacedPoint: zero,
+              replacedPointWriter: 1,
+            },
+          },
+        },
+      ],
+    ),
+  );
+
+  const before = readShown(core);
+
+  expect(refuse("B2/e", "bot", remove("p", "q"), remove("s", "q"), remove("q"))).toEqual(
+    output({ answers: [refused("B2", RefusalReason.moved)] }),
+  );
+  expect(readShown(core)).toEqual(before);
+  expect(save("B3/f", "bot", remove("s", "q"), remove("q"))).toEqual(
+    stores(
+      "B3/f",
+      ["bot", "ann"],
+      [
+        deleted(
+          {
+            id: "s",
+            type: "t",
+            fields: [],
+            place: placeIn("q", "70"),
+            placeWriter: 2,
+            point: right,
+            pointWriter: 1,
+          },
+          [{ id: "q", point: zero }],
+        ),
+        deleted({ id: "q", type: "t", fields: [], ...atTop, placeWriter: 2, pointWriter: 2 }),
+      ],
+    ),
+  );
+  expect(refuse("A4/g", "ann", make("t", "q"))).toEqual(
+    output({ answers: [refused("A4", RefusalReason.parentDeleted)] }),
+  );
+  expect(refuse("A5/h", "ann", make("r", "p"), move("p", null, "r"))).toEqual(
+    output({ answers: [refused("A5", RefusalReason.wouldLoop)] }),
+  );
+  expect(readShown(core).map(({ id }) => id)).toEqual(["p"]);
 });
 
 test("reading and faults", () => {
@@ -516,7 +632,7 @@ test("reading and faults", () => {
   const first = bytesOf(entry("A1/a", ["ann"], [created()]));
   load(core, 0, [first]);
   const cutShort = first.slice(0, -1);
-  const shown = [card(["x", 5, "ann"])];
+  const shown = [cardBy("ann", ["x", 5, "ann"])];
   const faultOf = (kind: CoreInputKind): Output => step(core, kind).output;
 
   expect(preview(core, edit("A2/x", "ann", [set("x", 5)])).output).toEqual(output({}));
@@ -534,7 +650,7 @@ test("reading and faults", () => {
   expect(load(core, 0, []).output).toEqual(output({ fault: Fault.wrongPosition }));
   expect(load(core, 0, [cutShort]).output).toEqual(output({ fault: Fault.wrongPosition }));
   expect(load(core, 1, [cutShort]).output).toEqual(output({ fault: Fault.badEntry }));
-  const older = { ...entry("A2/b", ["ann"], [wasSet("x", 1)]), format: 1 };
+  const older = { ...entry("A2/b", ["ann"], [wasSet("x", 1)]), format: 2 };
   expect(load(core, 1, [bytesOf(older)]).output).toEqual(output({ fault: Fault.badEntry }));
   expect(readShown(core)).toEqual(shown);
 });
@@ -654,19 +770,21 @@ test("what comes back", () => {
     return readShown(core);
   };
 
-  expect(after(edit("A1/a", "ann", [create("card", { x: 0 })]))).toEqual([card(["x", 0, "ann"])]);
+  expect(after(edit("A1/a", "ann", [create("card", { x: 0 })]))).toEqual([
+    cardBy("ann", ["x", 0, "ann"]),
+  ]);
   after(startOf("R1/s", "red 0/ann"), startOf("B1/s", "blue 0/ann"));
   expect(
     after(
       upTo(edit("R2/r", "red 2/ann", [set("x", 1)]), 3),
       upTo(edit("B2/b", "blue 3/ann", [set("x", 2)]), 4),
     ),
-  ).toEqual([card(["x", 2, "blue 3/ann"])]);
-  expect(after(undoOf("A2/u", "ann", 3))).toEqual([card(["x", 1, "red 2/ann"])]);
+  ).toEqual([cardBy("ann", ["x", 2, "blue 3/ann"])]);
+  expect(after(undoOf("A2/u", "ann", 3))).toEqual([cardBy("ann", ["x", 1, "red 2/ann"])]);
   expect(after(upTo(edit("R3/r", "red 2/ann", [set("x", 3)]), 6))).toEqual([
-    card(["x", 3, "red 2/ann"]),
+    cardBy("ann", ["x", 3, "red 2/ann"]),
   ]);
-  expect(after(undoOf("A3/u", "ann", 2))).toEqual([card(["x", 0, "ann"])]);
+  expect(after(undoOf("A3/u", "ann", 2))).toEqual([cardBy("ann", ["x", 0, "ann"])]);
 });
 
 const saying = (core: Core) => {
@@ -704,18 +822,53 @@ test("what an agent has not seen", () => {
   expect(say(edit("A2/a", "ann", [set("week", 20)]))).toBe(4);
   expect(by("B2/a", bot, 3, set("week", 11))).toBe("changed");
   expect(by("B3/a", bot, 3, set("title", 1))).toBe(5);
-  expect(by("B4/a", bot, 3, remove)).toBe("changed");
+  expect(by("B4/a", bot, 3, remove("card"))).toBe("changed");
   expect(by("B5/a", bot, 5, set("week", 21))).toBe(6);
   expect(by("B6/a", bot, 5, set("week", 22))).toBe(7);
   expect(by("C2/a", cat, 5, set("week", 30))).toBe("changed");
   expect(by("B7/a", bot, 7, set("color", 1))).toBe(8);
   expect(say(undoOf("D1/u", "ben", 2))).toBe(9);
-  expect(readShown(core)).toEqual([card(["title", 0, "ann"], ["week", 20, "ann"])]);
+  expect(readShown(core)).toEqual([cardBy("ann", ["title", 0, "ann"], ["week", 20, "ann"])]);
   expect(by("C3/a", cat, 8, set("week", 30))).toBe("changed");
   expect(by("C4/a", cat, 8, set("color", 2))).toBe("changed");
   expect(by("C5/a", cat, 8, set("size", 1))).toBe("changed");
   expect(by("C6/a", cat, 9, set("size", 1))).toBe(10);
   expect(by("B8/a", bot, 1, set("week", 1))).toBe("runEnded");
+});
+
+test("a hold in the tree", () => {
+  const core = openModel();
+  const say = saying(core);
+  const bot = "bot 2/ben";
+  let number = 1;
+
+  const all = [make("q"), make("r"), make("p", "q"), make("s", "q")];
+
+  const by = (seen: number, change: Change, ...held: ReadonlyArray<string>): number | string => {
+    number += 1;
+
+    return say(upTo(edit(`B${number}/a`, bot, [change]), seen), held);
+  };
+
+  expect(say(edit("A1/a", "ann", all))).toBe(1);
+  expect(say(startOf("B1/s", "bot 0/ben"))).toBe(2);
+  expect(by(2, drag("p", "q", 1), "p")).toBe("held");
+  expect(by(2, drag("q", "", 1), "p")).toBe("held");
+  expect(by(2, drag("s", "q", 1), "p")).toBe(3);
+  expect(by(3, make("t", "q"), "p")).toBe(4);
+  expect(by(4, make("u", "p"), "p")).toBe("held");
+  expect(by(4, move("r", "", "q"), "q")).toBe("held");
+  expect(by(4, move("s", "q", ""), "q")).toBe("held");
+
+  const moved = edit("A2/m", "ann", [move("r", "", "q")]);
+  const late = upTo(edit("B20/l", bot, [set("x", 1, "r")]), 4);
+  expect(decideHeld(core, ["q"], moved, late).output.answers).toEqual([]);
+  expect(stored(core, 5).output.answers).toEqual([
+    saved("A2", 5),
+    refused("B20", RefusalReason.held),
+  ]);
+  expect(by(4, drag("r", "", 1))).toBe("changed");
+  expect(by(5, drag("r", "", 1))).toBe("moved");
 });
 
 test("what an agent saw before a restore", () => {
@@ -741,7 +894,6 @@ test("what somebody holds", () => {
   const bot = "bot 2/ann";
   const held = ["card", "gone"];
   const old = (name: string) => upTo(edit(name, bot, [set("week", 11)]), 2);
-  const removeGone: Change = { ...remove, kind: { case: "delete", value: { objectId: "gone" } } };
 
   expect(say(edit("A1/a", "ann", [create("card", { week: 10, title: 0 })]))).toBe(1);
   expect(say(startOf("B1/s", "bot 0/ann"))).toBe(2);
@@ -751,7 +903,7 @@ test("what somebody holds", () => {
   expect(say(old("B4/a"))).toBe("changed");
   expect(say(upTo(edit("B5/a", bot, [set("week", 21), set("title", 1)]), 3))).toBe(4);
   expect(say(edit("A3/a", "ann", [set("title", 2)]))).toBe(5);
-  expect(say(upTo(edit("B6/a", bot, [removeGone]), 5), held)).toBe("objectMissing");
+  expect(say(upTo(edit("B6/a", bot, [remove("gone")]), 5), held)).toBe("objectMissing");
   expect(say(upTo(edit("B7/a", bot, [create("card")]), 5), held)).toBe("objectExists");
 
   const { output } = decideHeld(core, held, undoOf("D1/u", "ben", 2));
@@ -778,7 +930,7 @@ test("what somebody holds", () => {
     }),
   ]);
   stored(core, 6);
-  const now = [card(["title", 2, "ann"], ["week", 21, bot])];
+  const now = [cardBy("ann", ["title", 2, "ann"], ["week", 21, bot])];
   expect(readShown(core)).toEqual(now);
   expect(decide(core, undoOf("D2/u", "ben", 2)).output.answers).toEqual([undone("D2", 6)]);
   expect(readShown(core)).toEqual(now);
@@ -800,7 +952,14 @@ const partOf = (number: number, rest: Partial<SnapshotPart>): SnapshotPart => ({
 const objectOf = (id: string, value: Value, position: number) => ({
   writers: [authorOf("ann")],
   objects: [
-    { id, type: "t", gonePosition: 0, fields: [{ name: "x", value, writer: 1, position }] },
+    {
+      id,
+      type: "t",
+      gonePosition: 0,
+      fields: [{ name: "x", value, writer: 1, position }],
+      ...{ place: placeIn(""), placeWriter: 1, placePosition: position },
+      ...{ point: zero, pointWriter: 1, pointPosition: position },
+    },
   ],
 });
 
@@ -811,7 +970,7 @@ test("a snapshot while edits go on", () => {
   const note: Change = {
     kind: {
       case: "create",
-      value: { objectId: "note", type: "t", fields: [{ name: "x", value: long }] },
+      value: { objectId: "note", type: "t", ...atTop, fields: [{ name: "x", value: long }] },
     },
     seenUpTo: 0,
   };
@@ -865,12 +1024,7 @@ test("a snapshot while edits go on", () => {
   save(edit("A2/b", "ann", [note]));
   save(edit("A3/c", "ann", [set("x", 1, "missing")]));
   expect(ask(0)).toEqual(expected[0]);
-  save(
-    edit("A4/d", "ann", [
-      set("x", 5),
-      { kind: { case: "delete", value: { objectId: "note" } }, seenUpTo: 0 },
-    ]),
-  );
+  save(edit("A4/d", "ann", [set("x", 5), remove("note")]));
   expect(logged).toHaveLength(3);
   expect(ask(1)).toEqual(expected[1]);
   expect(ask(2)).toEqual(expected[2]);
@@ -887,7 +1041,7 @@ test("a snapshot while edits go on", () => {
   expect([give(0), give(1), give(2)]).toEqual([output({}), output({}), output({})]);
   expect(readView(opened, "confirmed").head).toBe(2);
   expect(load(opened, 2, logged.slice(2)).output).toEqual(output({}));
-  expect(readShown(opened)).toEqual([card(["x", 5, "ann"])]);
+  expect(readShown(opened)).toEqual([cardBy("ann", ["x", 5, "ann"])]);
 
   const inFirst = readView(core, "confirmed").clients.map((client) => ({
     ...client,
@@ -925,6 +1079,7 @@ test("an input between two pages ends the reading", () => {
       value: {
         objectId: id,
         type: "t",
+        ...atTop,
         fields: [{ name: "x", value: { kind: { case: "text", value: large } } }],
       },
     },

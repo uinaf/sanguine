@@ -18,8 +18,15 @@ const fieldOf = (tag: number): Uint8Array =>
 
 const set = part(4, part(2, join(text(1, "o"), fieldOf(2))));
 
+const key = Uint8Array.from([128]);
+const topPlace = part(4, part(2, key));
+const zeroPoint = part(5, new Uint8Array());
+
 const createWith = (fields: number): Uint8Array =>
-  part(4, part(1, join(text(1, "o"), text(2, "t"), times(fields, fieldOf(3)))));
+  part(
+    4,
+    part(1, join(text(1, "o"), text(2, "t"), times(fields, fieldOf(3)), topPlace, zeroPoint)),
+  );
 
 const proposalOf = (changes: Uint8Array, sender = text(1, "ann")): Uint8Array => {
   const edit = join(text(1, "A"), Uint8Array.from([16, 1]), part(3, new Uint8Array(32)), changes);
@@ -35,6 +42,33 @@ const decide = (
   savedAt: Uint8Array = Uint8Array.from([16, 1]),
   heldIds: Uint8Array = new Uint8Array(),
 ): Uint8Array => part(2, join(proposals, savedAt, heldIds));
+
+const id = text(1, "o");
+const top = part(2, new Uint8Array());
+
+const tooFar = {
+  right: [8, 128, 128, 128, 128, 128, 128, 64],
+  left: [8, 255, 255, 255, 255, 255, 255, 63],
+} as const;
+
+const pointWith = (bytes: ReadonlyArray<number> = []): Uint8Array =>
+  part(3, Uint8Array.from(bytes));
+
+const badChanges = {
+  from_missing_on_a_point: part(5, join(id, pointWith())),
+  from_missing_on_an_order: part(6, join(id, part(3, key))),
+  from_missing_on_a_delete: part(3, id),
+  place_missing: part(1, join(id, text(2, "t"), zeroPoint)),
+  point_missing: part(1, join(id, text(2, "t"), topPlace)),
+  moved_without_a_point: part(4, join(id, part(3, part(2, key)))),
+  moved_without_a_place: part(4, join(id, part(4, new Uint8Array()))),
+  order_missing: part(6, join(id, top)),
+  order_too_long: part(6, join(id, top, part(3, new Uint8Array(maxCount.orderKey + 1)))),
+  point_too_far_right: part(5, join(id, top, pointWith(tooFar.right))),
+  point_too_far_left: part(5, join(id, top, pointWith(tooFar.left))),
+} as const;
+
+export type BadChange = keyof typeof badChanges;
 
 const badTimes = {
   time_missing: [],
@@ -71,6 +105,13 @@ const namesOf = <T extends object>(record: T): ReadonlyArray<Extract<keyof T, st
   Object.keys(record).filter((name): name is Extract<keyof T, string> =>
     Object.hasOwn(record, name),
   );
+
+export const badChangeNames = namesOf(badChanges);
+
+export const isBadChange = (name: string): name is BadChange => name in badChanges;
+
+export const inputWithChange = (name: BadChange): Uint8Array =>
+  decide(proposalOf(part(4, badChanges[name])));
 
 /** What is wrong with the time or the author of an entry. */
 export const badFrames = [...namesOf(badTimes), ...namesOf(badAuthors)];
@@ -110,8 +151,64 @@ export const entryWith = (entry: Uint8Array, name: BadFrame): Uint8Array => {
   return join(...parts);
 };
 
+const writerPaths = {
+  point_writer_0: [5, 4],
+  order_writer_0: [6, 4],
+  moved_place_writer_0: [4, 5],
+  moved_point_writer_0: [4, 7],
+  deleted_place_writer_0: [3, 1, 5],
+  deleted_point_writer_0: [3, 1, 7],
+} as const;
+
+export type Writer0 = keyof typeof writerPaths;
+
+export const writers0 = namesOf(writerPaths);
+
+export const isWriter0 = (name: string): name is Writer0 => name in writerPaths;
+
+/** Says 0 for a writer in the last change that has it. The codec refuses to write that. */
+export const withWriter0 = (entry: Uint8Array, name: Writer0): Uint8Array => {
+  const bytes = Uint8Array.from(entry);
+  const at = findNumber(bytes, [4, 4, ...writerPaths[name]]);
+
+  return at === null ? bytes : bytes.with(at, 0);
+};
+
+const findNumber = (
+  message: Uint8Array,
+  [field, ...inner]: ReadonlyArray<number>,
+  from = 0,
+): number | null => {
+  for (const { field: number, bytes, start } of partsIn(message).toReversed()) {
+    if (number !== field) {
+      continue;
+    }
+
+    if (inner.length === 0) {
+      return bytes.length === 2 ? from + bytes.byteOffset - message.byteOffset + 1 : null;
+    }
+
+    const at = findNumber(
+      bytes.subarray(start),
+      inner,
+      from + bytes.byteOffset - message.byteOffset + start,
+    );
+
+    if (at !== null) {
+      return at;
+    }
+  }
+
+  return null;
+};
+
 const partsIn = (message: Uint8Array) => {
-  const parts: Array<{ readonly field: number; readonly bytes: Uint8Array }> = [];
+  const parts: Array<{
+    readonly field: number;
+    readonly bytes: Uint8Array;
+    readonly start: number;
+  }> = [];
+
   let at = 0;
 
   const number = (): number => {
@@ -132,8 +229,9 @@ const partsIn = (message: Uint8Array) => {
     const start = at;
     const key = number();
     const length = number();
+    const content = at - start;
     at += key % 8 === 2 ? length : 0;
-    parts.push({ field: key >>> 3, bytes: message.subarray(start, at) });
+    parts.push({ field: key >>> 3, bytes: message.subarray(start, at), start: content });
   }
 
   return parts;

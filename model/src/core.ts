@@ -266,18 +266,22 @@ const nameWriters = (
   objects: ReadonlyArray<CanvasObject>,
   writers: ReadonlyArray<Author>,
 ): ReadonlyArray<NamedObject> => {
+  const authorOf = (number: number): Author => {
+    const writer = writers[number - 1];
+
+    if (!writer) {
+      const rule = `pages.${where}: each writer is on the list of its page`;
+      throw new RuleBroken(rule, writers.length, number);
+    }
+
+    return writer;
+  };
+
   const named = objects.map((object) => ({
     ...object,
-    fields: object.fields.map((field) => {
-      const writer = writers[field.writer - 1];
-
-      if (!writer) {
-        const rule = `pages.${where}: each writer is on the list of its page`;
-        throw new RuleBroken(rule, writers.length, field.writer);
-      }
-
-      return { ...field, writer };
-    }),
+    fields: object.fields.map((field) => ({ ...field, writer: authorOf(field.writer) })),
+    placeWriter: authorOf(object.placeWriter),
+    pointWriter: authorOf(object.pointWriter),
   }));
 
   const right = new Writers();

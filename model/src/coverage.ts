@@ -7,11 +7,14 @@ import {
   objectSize,
   plainValue,
   undoSize,
+  coverOf,
 } from "./document.ts";
+import type { Document } from "./document.ts";
 import {
   decodeCoreInput,
   decodeEntry,
   DropReason,
+  farthest,
   Fault,
   KeptReason,
   lastNumber,
@@ -30,7 +33,10 @@ import type {
   CoreInputKind,
   Decide,
   Edit,
+  From,
   Kept,
+  Place,
+  Point,
   Proposal,
   StoredChange,
   Undo,
@@ -81,6 +87,17 @@ const interrupting = [
 ] as const;
 
 const longCopies = ["confirmed", "decided", "shown", "changes"] as const;
+
+const treeReasons = [
+  "moved",
+  "parentDeleted",
+  "parentMissing",
+  "wouldLoop",
+  "tooDeep",
+  "hasChildren",
+] as const;
+
+const seenKinds = ["setPoint", "setOrder", "move", "delete"] as const;
 
 const cases = [
   "answer saved",
@@ -268,6 +285,35 @@ const cases = [
   "set one field twice in an edit",
   "set a field after the first 64",
   "delete",
+  "create in a parent",
+  "create in a parent from the same edit",
+  "set point",
+  "set order",
+  "move",
+  "move into another parent",
+  "move to the top",
+  "move with something inside",
+  "move without from",
+  "from at the top is right",
+  "from in a parent is right",
+  "from after a change of the parent in the same edit",
+  ...seenKinds.map((name) => `refused moved: ${name}` as const),
+  "the same place again",
+  "the same point again",
+  "the same order key again",
+  "delete with no ancestor",
+  "delete with 1 ancestor",
+  "delete with 63 ancestors",
+  "object on level 64",
+  "level 65 by a create",
+  "level 65 by a move",
+  "level 65 by what is inside a moved object",
+  "loop into itself",
+  "loop into a child",
+  "loop into something deeper",
+  "equal order keys under one parent",
+  "order key at the limit",
+  "point at the limit",
   "create and delete in one edit",
   "create of an id that an earlier group deleted",
   "create of an id that was loaded as deleted",
@@ -288,8 +334,7 @@ const cases = [
   "entry at the limit",
   "entry 1 above the limit",
   "entry with 1,000 changes or more",
-  "entry with 4,060 changes",
-  "entry with 4,075 items",
+  "entry with 4,076 changes",
   "entry with 4,061 writers",
   "entry by an agent",
   "entry with 3 writers or more",
@@ -297,7 +342,7 @@ const cases = [
   "entry that replaces another run of its author",
   "group at the time of the one before",
   "group at an older time",
-  "object with 1,015 fields",
+  "object with 1,014 fields",
   "delete of an object at the limit",
 
   "load of 0",
@@ -315,6 +360,7 @@ const cases = [
   "preview of more than 1,000 edits",
   "preview with an edit that is already saved",
   "preview with an edit that has no effect",
+  ...treeReasons.map((reason) => `preview refused ${reason}` as const),
   "load that ends a preview",
   "empty load that ends a preview",
   "decide that ends a preview",
@@ -614,7 +660,7 @@ export class Coverage implements Watcher {
         this.#saw("snapshot: an open run", item.stage === RunStage.open);
         this.#saw("snapshot: an ended run", item.stage === RunStage.ended);
         this.#saw("snapshot: an undone run", item.stage === RunStage.undone);
-        this.#saw("snapshot: a run that created or deleted", item.hasObjects);
+        this.#saw("snapshot: a run that created or deleted", item.beyondFields);
       }
     }
   };
@@ -1003,6 +1049,13 @@ export class Coverage implements Watcher {
       this.#saw("preview that raises a floor", isLater && isEdit);
       const isRequest = isSettled && request !== undefined;
       this.#saw("preview with a request that has a later floor", isLater && isRequest);
+      const { outcome } = decided.answer;
+
+      for (const reason of treeReasons) {
+        const isIt = outcome.case === "refused" && outcome.value.reason === RefusalReason[reason];
+        this.#saw(`preview refused ${reason}`, isIt && !settled);
+      }
+
       copy = decided.copy;
     }
   }
@@ -1122,6 +1175,8 @@ export class Coverage implements Watcher {
         }
       }
 
+      this.#sawTree(copy.document, author, edit.changes);
+
       return this.#sawEntry(decided.entry);
     }
 
@@ -1166,6 +1221,10 @@ export class Coverage implements Watcher {
       this.#saw("entry 1 above the limit", changesSize(all.stored) === maxSize.entry + 1);
     }
 
+    if (all.tag === "refused") {
+      this.#sawRefusedPlace(copy.document, author, edit.changes, all.reason);
+    }
+
     if (all.tag === "refused" && edit.changes.length > 1) {
       const start = applyChanges(copy.document, edit.changes.slice(0, -1), author, copy.head + 1);
 
@@ -1177,6 +1236,154 @@ export class Coverage implements Watcher {
       const isLarge = changesSize(start.stored) > maxSize.entry;
       this.#saw("refusal of a change wins over the entry size", isLarge);
     }
+  }
+
+  #sawRefusedPlace(
+    start: Document,
+    author: Author,
+    changes: ReadonlyArray<Change>,
+    reason: RefusalReason,
+  ): void {
+    let document = start;
+
+    for (const change of changes) {
+      const { kind } = change;
+      const next = applyChanges(document, [change], author, 1);
+
+      if (next.tag === "changed") {
+        document = next.document;
+        continue;
+      }
+
+      if (reason === RefusalReason.moved) {
+        const name = seenKinds.find((one) => one === kind.case);
+
+        return name && this.#saw(`refused moved: ${name}`);
+      }
+
+      if (reason === RefusalReason.tooDeep) {
+        this.#saw("level 65 by a create", kind.case === "create");
+        const isMove = kind.case === "move";
+        const parentId = isMove ? kind.value.place.parentId : "";
+        const isInside = isMove && levelOf(document, parentId) < 64;
+        this.#saw("level 65 by a move", isMove && !isInside);
+        this.#saw("level 65 by what is inside a moved object", isInside);
+      }
+
+      if (reason === RefusalReason.wouldLoop && kind.case === "move") {
+        const { objectId, place } = kind.value;
+        const parent = document.objects.get(place.parentId)?.place.parentId;
+        this.#saw("loop into itself", place.parentId === objectId);
+        this.#saw("loop into a child", parent === objectId);
+        this.#saw("loop into something deeper", place.parentId !== objectId && parent !== objectId);
+      }
+
+      return;
+    }
+  }
+
+  #sawTree(start: Document, author: Author, changes: ReadonlyArray<Change>): void {
+    let document = start;
+    const created = new Set<string>();
+    const moved = new Set<string>();
+
+    for (const change of changes) {
+      const { kind } = change;
+      const next = applyChanges(document, [change], author, 1);
+
+      if (next.tag === "refused" || kind.case === "unknown") {
+        return;
+      }
+
+      if (kind.case === "setField") {
+        ({ document } = next);
+        continue;
+      }
+
+      const { objectId } = kind.value;
+      const before = document.objects.get(objectId);
+
+      if (kind.case === "create" || kind.case === "move") {
+        const { place, point } = kind.value;
+        const isIn = place.parentId !== "";
+        this.#sawPlace(next.document, objectId, place);
+        this.#sawPoint(point);
+        this.#saw("create in a parent", kind.case === "create" && isIn);
+        const isNew = kind.case === "create" && created.has(place.parentId);
+        this.#saw("create in a parent from the same edit", isNew);
+      }
+
+      if (kind.case === "create") {
+        created.add(objectId);
+      } else if (before) {
+        this.#sawFrom(before.place.parentId, kind.value.from, moved.has(objectId));
+      }
+
+      if (kind.case === "move" && before) {
+        const { place, point } = kind.value;
+        const isOther = place.parentId !== before.place.parentId;
+        this.#saw("move");
+        this.#saw("move into another parent", isOther && place.parentId !== "");
+        this.#saw("move to the top", isOther && place.parentId === "");
+        this.#saw("move without from", kind.value.from === undefined);
+
+        const hasChild = [...document.objects.values()].some(
+          (one) => one.place.parentId === objectId,
+        );
+
+        this.#saw("move with something inside", hasChild);
+        this.#saw("the same place again", same(place, before.place) && same(point, before.point));
+        moved.add(objectId);
+      }
+
+      if (kind.case === "setPoint") {
+        this.#saw("set point");
+        this.#saw("the same point again", same(kind.value.point, before?.point));
+        this.#sawPoint(kind.value.point);
+      }
+
+      if (kind.case === "setOrder") {
+        this.#saw("set order");
+        this.#saw("the same order key again", same(kind.value.order, before?.place.order));
+        const place = next.document.objects.get(objectId)?.place;
+
+        if (place) {
+          this.#sawPlace(next.document, objectId, place);
+        }
+      }
+
+      if (kind.case === "delete") {
+        const level = levelOf(document, objectId);
+        this.#saw("delete with no ancestor", level === 1);
+        this.#saw("delete with 1 ancestor", level === 2);
+        this.#saw("delete with 63 ancestors", level === 64);
+      }
+
+      ({ document } = next);
+    }
+  }
+
+  #sawFrom(parentId: string, from: From | undefined, isMoved: boolean): void {
+    this.#saw("from at the top is right", from !== undefined && parentId === "");
+    this.#saw("from in a parent is right", from !== undefined && parentId !== "");
+    const isLate = from !== undefined && isMoved;
+    this.#saw("from after a change of the parent in the same edit", isLate);
+  }
+
+  #sawPlace(document: Document, objectId: string, { parentId, order }: Place): void {
+    this.#saw("object on level 64", levelOf(document, objectId) === 64);
+    this.#saw("order key at the limit", order.length === maxCount.orderKey);
+
+    const isEqual = [...document.objects].some(
+      ([id, { place }]) =>
+        id !== objectId && place.parentId === parentId && same(place.order, order),
+    );
+
+    this.#saw("equal order keys under one parent", isEqual);
+  }
+
+  #sawPoint({ x, y }: Point): void {
+    this.#saw("point at the limit", Math.abs(x) === farthest || Math.abs(y) === farthest);
   }
 
   #sawHeld(
@@ -1355,7 +1562,10 @@ export class Coverage implements Watcher {
       this.#saw("undo refused after a delete", this.#deleters.has(run));
     }
 
-    const undo = undoRun(document, runs.get(run), author, { position: head + 1, held });
+    const undo = undoRun(document, runs.get(run), author, {
+      position: head + 1,
+      cover: coverOf(document, held),
+    });
 
     if (reason === RefusalReason.editTooLarge && undo.tag === "changed") {
       this.#saw("undo 1 above the entry limit", undoSize(undo.objects) === maxSize.entry + 1);
@@ -1501,10 +1711,8 @@ export class Coverage implements Watcher {
 
     this.#sawWriters(entry.writers, stored);
     this.#saw("entry at the limit", entrySize(entry) === maxSize.entry);
-    const items = stored.map(({ kind }) => (kind.case === "created" ? kind.value.fields : []));
     this.#saw("entry with 1,000 changes or more", stored.length >= 1000);
-    this.#saw("entry with 4,060 changes", stored.length === 4060);
-    this.#saw("entry with 4,075 items", stored.length + items.flat().length === 4075);
+    this.#saw("entry with 4,076 changes", stored.length === 4076);
     const run = entry.writers[0]?.agent?.run;
     const written = new Set<string>();
     const created = new Set<string>();
@@ -1515,7 +1723,7 @@ export class Coverage implements Watcher {
         created.add(objectId);
         this.#saw("create");
         this.#saw("create with no fields", fields.length === 0);
-        this.#saw("object with 1,015 fields", fields.length === 1015);
+        this.#saw("object with 1,014 fields", fields.length === 1014);
         const isFull = objectSize({ id: objectId, type, fields }) === maxSize.canvasObject;
         this.#saw("object at the limit", isFull);
 
@@ -1585,6 +1793,16 @@ export class Coverage implements Watcher {
     this.#saw("data at the limit", kind.case === "data" && kind.value.length === valueLimit);
   }
 }
+
+const levelOf = ({ objects }: Document, id: string): number => {
+  let level = 0;
+
+  for (let object = objects.get(id); object; object = objects.get(object.place.parentId)) {
+    level += 1;
+  }
+
+  return level;
+};
 
 const isFullEntry = (bytes: Uint8Array): boolean => {
   if (bytes.length < 100_000) {

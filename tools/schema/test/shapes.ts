@@ -12,6 +12,7 @@ import {
   maxItems,
   type Value,
 } from "../../../proto/gen/v1.ts";
+import { atTop } from "./tree.ts";
 
 const digest = new Uint8Array(32);
 const nothing: Value = { kind: { case: "unknown" } };
@@ -39,7 +40,7 @@ const setText = (length: number, unknown?: Uint8Array): Change => ({
 });
 
 const create = (fields: ReadonlyArray<Field>, unknown?: Uint8Array): Change => ({
-  kind: { case: "create", value: { objectId: "o", type: "t", fields, unknown } },
+  kind: { case: "create", value: { objectId: "o", type: "t", fields, ...atTop, unknown } },
   seenUpTo: 0,
   unknown,
 });
@@ -63,8 +64,8 @@ export const editOf = (changes: ReadonlyArray<Change>, unknown?: Uint8Array): Ed
 /** Five objects with every item that one edit may have. */
 export const mostItems = (one: Field, unknown?: Uint8Array): Edit =>
   editOf([
-    ...times(4, create(times(1015, one), unknown)),
-    create(times(maxItems.edit - 5 - 4 * 1015, one), unknown),
+    ...times(4, create(times(1014, one), unknown)),
+    create(times(maxItems.edit - 5 - 4 * 1014, one), unknown),
   ]);
 
 type NamedEdit = readonly [what: string, edit: Edit];
@@ -78,12 +79,12 @@ export const longTexts = editOf(times(15, setText(65_500)));
 export const edits: ReadonlyArray<NamedEdit> = [
   ["15 long texts", longTexts],
   ["250 texts of 4,097 bytes", unluckyTexts],
-  ["4,060 texts of 200 bytes", editOf(times(4060, setText(200)))],
-  ["4,060 texts, with a newer field everywhere", editOf(times(4060, setText(190, newer)))],
-  ["4,060 empty changes", editOf(times(4060, { kind: { case: "unknown" }, seenUpTo: 0 }))],
-  ["4,070 empty fields", mostItems({ name: "n", value: nothing })],
-  ["4,070 texts of 200 bytes", mostItems(field(200))],
-  ["4,070 texts, with a newer field everywhere", mostItems(field(200, newer), newer)],
+  ["4,076 texts of 200 bytes", editOf(times(4076, setText(200)))],
+  ["4,076 texts, with a newer field everywhere", editOf(times(4076, setText(190, newer)))],
+  ["4,076 empty changes", editOf(times(4076, { kind: { case: "unknown" }, seenUpTo: 0 }))],
+  ["4,071 empty fields", mostItems({ name: "n", value: nothing })],
+  ["4,071 texts of 200 bytes", mostItems(field(200))],
+  ["4,071 texts, with a newer field everywhere", mostItems(field(200, newer), newer)],
   [
     "524,000 newer fields",
     editOf(

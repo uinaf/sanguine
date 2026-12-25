@@ -2,6 +2,7 @@ import { answerAfter, answered, idsIn, idsOf, listIds, newWatched } from "./chan
 import type { Answered, Watched } from "./changes.ts";
 import {
   applyChanges,
+  coverOf,
   emptyDocument,
   entrySize,
   isUnseen,
@@ -10,7 +11,7 @@ import {
   requestOf,
   viewObjects,
 } from "./document.ts";
-import type { Document, RefusedChange } from "./document.ts";
+import type { Cover, Document, RefusedChange } from "./document.ts";
 import {
   decodeCoreInput,
   decodeEntry,
@@ -441,7 +442,9 @@ export const decideEdit = (
     return refuse(RefusalReason.canvasFull);
   }
 
-  if (sender.agent && changes.some((change) => isHeld(before.document, change, held))) {
+  const cover = coverOf(before.document, held);
+
+  if (sender.agent && changes.some((change) => isHeld(before.document, change, cover))) {
     return refuse(RefusalReason.held);
   }
 
@@ -455,7 +458,7 @@ export const decideEdit = (
     return refuse(RefusalReason.changed);
   }
 
-  const result = apply(before, edit, { author, position, oldestOpenEdit: floor, held });
+  const result = apply(before, edit, { author, position, oldestOpenEdit: floor, cover });
 
   if (result.tag === "refused") {
     return refuse(result.reason);
@@ -476,10 +479,23 @@ export const decideEdit = (
   return { ...saved, copy: withFloor(saved.copy, clientId, floor), entry: result.entry };
 };
 
-const isHeld = ({ objects }: Document, { kind }: Change, held: ReadonlySet<string>): boolean =>
-  (kind.case === "setField" || kind.case === "delete") &&
-  held.has(kind.value.objectId) &&
-  objects.has(kind.value.objectId);
+const isHeld = (
+  { objects }: Document,
+  { kind }: Change,
+  { isInside, isCovered }: Cover,
+): boolean => {
+  if (kind.case === "unknown") {
+    return false;
+  }
+
+  const { objectId } = kind.value;
+  const isPut = kind.case === "create" || kind.case === "move";
+
+  return (
+    (kind.case !== "create" && objects.has(objectId) && isCovered(objectId)) ||
+    (isPut && isInside(kind.value.place.parentId))
+  );
+};
 
 const isImpossible = ({ agent }: Proposal["sender"], { changes, run, request }: Edit): boolean => {
   if (!request) {
@@ -503,13 +519,13 @@ interface Saving {
   readonly author: Author;
   readonly position: number;
   readonly oldestOpenEdit: number;
-  readonly held: ReadonlySet<string>;
+  readonly cover: Cover;
 }
 
 const apply = (
   { document, runs }: Copy,
   { clientId, number, digest, changes, request }: Edit,
-  { author, position, oldestOpenEdit, held }: Saving,
+  { author, position, oldestOpenEdit, cover }: Saving,
 ): Applied => {
   const about = { clientId, number, digest, oldestOpenEdit };
 
@@ -560,7 +576,7 @@ const apply = (
 
     case "undoRun": {
       const { run } = request.kind.value;
-      const result = undoRun(document, runs.get(run), author, { position, held });
+      const result = undoRun(document, runs.get(run), author, { position, cover });
 
       if (result.tag === "refused") {
         return result;
@@ -652,7 +668,7 @@ const applyKind = (
         return null;
       }
 
-      const result = applyChanges(document, changes.map(requestOf), author, position);
+      const result = applyChanges(document, changes.map(requestOf), author, position, "anything");
 
       const isSame =
         result.tag === "changed" &&

@@ -1,11 +1,12 @@
 import { valueSize } from "./document.ts";
 import { signatureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
-import type { Change, Edit, Field, Proposal, Value } from "./messages.ts";
+import type { Change, Edit, Field, From, Place, Point, Proposal, Value } from "./messages.ts";
 import { openModel } from "./model.ts";
 import { entriesOf, Run } from "./run.ts";
 import type { Op } from "./run.ts";
 import { sortedIds, valueOf } from "./values.ts";
+import { keyOf, zero } from "./placing.ts";
 
 export interface Shrunk {
   /** The shortest sequence that still fails in the same way. */
@@ -273,6 +274,27 @@ const simplerFields = (field: Field): ReadonlyArray<Field> => [
   ...simplerValues(field.value).map((value) => ({ ...field, value })),
 ];
 
+const simplerPoints = ({ x, y }: Point): ReadonlyArray<Point> => {
+  const candidates = [zero, { x: 1, y: 0 }, { x: 0, y: 1 }];
+  const size = Math.abs(x) + Math.abs(y);
+
+  return candidates.filter((next) => next.x + next.y < size);
+};
+
+const simplerKeys = (order: Uint8Array): ReadonlyArray<Uint8Array> => {
+  const [first = 0, ...rest] = order;
+  const candidates = [keyOf("80"), keyOf("81")];
+
+  return rest.length > 0
+    ? candidates
+    : candidates.filter(([byte = 0]) => first < 128 || byte < first);
+};
+
+const simplerPlaces = (place: Place): ReadonlyArray<Place> => [
+  ...(place.parentId === "" ? [] : [{ ...place, parentId: "" }]),
+  ...simplerKeys(place.order).map((order) => ({ ...place, order })),
+];
+
 const simplerChanges = ({ kind, ...rest }: Change): ReadonlyArray<Change> => {
   if (kind.case === "setField") {
     return simplerFields(kind.value.field).map((field) => ({
@@ -281,11 +303,32 @@ const simplerChanges = ({ kind, ...rest }: Change): ReadonlyArray<Change> => {
     }));
   }
 
+  if (kind.case === "setPoint") {
+    return simplerPoints(kind.value.point).map((point) => ({
+      kind: { case: "setPoint", value: { ...kind.value, point } },
+      ...rest,
+    }));
+  }
+
+  if (kind.case === "setOrder") {
+    return simplerKeys(kind.value.order).map((order) => ({
+      kind: { case: "setOrder", value: { ...kind.value, order } },
+      ...rest,
+    }));
+  }
+
+  if (kind.case === "move") {
+    return [
+      ...simplerPlaces(kind.value.place).map((place) => ({ ...kind.value, place })),
+      ...simplerPoints(kind.value.point).map((point) => ({ ...kind.value, point })),
+    ].map((value) => ({ kind: { case: "move", value }, ...rest }));
+  }
+
   if (kind.case !== "create") {
     return [];
   }
 
-  const { type, fields } = kind.value;
+  const { type, place, point, fields } = kind.value;
 
   const simpler = [
     ...without(fields),
@@ -294,6 +337,8 @@ const simplerChanges = ({ kind, ...rest }: Change): ReadonlyArray<Change> => {
 
   return [
     ...(type === "t" ? [] : [{ ...kind.value, type: "t" }]),
+    ...simplerPlaces(place).map((next) => ({ ...kind.value, place: next })),
+    ...simplerPoints(point).map((next) => ({ ...kind.value, point: next })),
     ...simpler.map((next) => ({ ...kind.value, fields: next })),
   ].map((value) => ({ kind: { case: "create", value }, ...rest }));
 };
@@ -342,7 +387,17 @@ const renamed = (
   });
 
 const objectIdsOf = ({ edit }: Proposal): ReadonlyArray<string> =>
-  edit.changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind.value.objectId]));
+  edit.changes.flatMap(({ kind }) => {
+    if (kind.case === "unknown") {
+      return [];
+    }
+
+    const { objectId } = kind.value;
+    const place = "place" in kind.value ? kind.value.place.parentId : "";
+    const seen = "from" in kind.value ? (kind.value.from?.parentId ?? "") : "";
+
+    return [objectId, place, seen].filter((id) => id !== "");
+  });
 
 const renameClient: Rename = (proposal, from, clientId) =>
   proposal.edit.clientId === from
@@ -355,17 +410,48 @@ const renameAuthor: Rename = (proposal, from, id) =>
 const renameIn = (change: Change, from: string, objectId: string): Change => {
   const { kind } = change;
 
-  if (kind.case === "unknown" || kind.value.objectId !== from) {
+  if (kind.case === "unknown") {
     return change;
   }
 
+  const named = (id: string): string => (id === from ? objectId : id);
+  const id = { objectId: named(kind.value.objectId) };
+  const seenIn = (seen: From): From => ({ ...seen, parentId: named(seen.parentId) });
+  const placed = (place: Place): Place => ({ ...place, parentId: named(place.parentId) });
+
   switch (kind.case) {
-    case "create":
-      return { ...change, kind: { ...kind, value: { ...kind.value, objectId } } };
+    case "create": {
+      const place = placed(kind.value.place);
+
+      return { ...change, kind: { ...kind, value: { ...kind.value, ...id, place } } };
+    }
+
     case "setField":
-      return { ...change, kind: { ...kind, value: { ...kind.value, objectId } } };
-    case "delete":
-      return { ...change, kind: { ...kind, value: { ...kind.value, objectId } } };
+      return { ...change, kind: { ...kind, value: { ...kind.value, ...id } } };
+    case "setPoint": {
+      const seen = seenIn(kind.value.from);
+
+      return { ...change, kind: { ...kind, value: { ...kind.value, ...id, from: seen } } };
+    }
+
+    case "setOrder": {
+      const seen = seenIn(kind.value.from);
+
+      return { ...change, kind: { ...kind, value: { ...kind.value, ...id, from: seen } } };
+    }
+
+    case "move": {
+      const place = placed(kind.value.place);
+      const seen = kind.value.from && { from: seenIn(kind.value.from) };
+
+      return { ...change, kind: { ...kind, value: { ...kind.value, ...id, place, ...seen } } };
+    }
+
+    case "delete": {
+      const seen = seenIn(kind.value.from);
+
+      return { ...change, kind: { ...kind, value: { ...kind.value, ...id, from: seen } } };
+    }
   }
 };
 

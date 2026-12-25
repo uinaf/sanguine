@@ -125,7 +125,7 @@ const readScalar = (field: Field): string => {
     case "unsigned":
       return `r.unsigned(data, end, ${type.min}, ${type.max})?${type.bits === 32 ? ".to_u32()" : ""}`;
     case "signed":
-      return "r.signed(data, end)?";
+      return `r.signed(data, end, ${type.max})?`;
     case "text":
     case "bytes":
       return `r.${type.kind}(data, end, ${type.minBytes}, ${type.maxBytes})?`;
@@ -299,7 +299,7 @@ const writeValue = (
         `w.unsigned(${key}, number${suffix}, ${type.min}, ${MAX_ENUM}, ${where})?`,
       ];
     case "signed":
-      return [`w.signed(${key}, ${value}, ${where})?`];
+      return [`w.signed(${key}, ${value}, ${type.max}, ${where})?`];
     case "text":
     case "bytes":
       return [`w.${type.kind}(${key}, ${value}, ${type.minBytes}, ${type.maxBytes}, ${where})?`];
@@ -498,6 +498,17 @@ const sizesOf = (messages: ReadonlyArray<Message>): string =>
     )
     .join("\n");
 
+const levelsOf = (messages: ReadonlyArray<Message>): string =>
+  messages
+    .flatMap(({ name, maxLevels }) =>
+      maxLevels === undefined
+        ? []
+        : [
+            `/// Most levels of a tree of ${name}, 1 for one at the top. The core checks it.\npub const MAX_${snake(name).toUpperCase()}_LEVELS: u64 = ${maxLevels}\n`,
+          ],
+    )
+    .join("\n");
+
 const countsOf = (messages: ReadonlyArray<Message>): string =>
   messages
     .flatMap(({ name, fields }) =>
@@ -521,7 +532,7 @@ export const blood = (schema: Schema, source: string, version: string): string =
     `namespace schema.${version}`,
     "",
     sizesOf(messages),
-    ...[countsOf(messages)].filter((text) => text !== ""),
+    ...[levelsOf(messages), countsOf(messages)].filter((text) => text !== ""),
     ...enums.map(enumOf),
     ...messages.map(structOf),
     ...messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),

@@ -350,7 +350,7 @@ const misfits = {
     last,
   ]),
   run_again_with_nothing: runAgain(
-    ({ stage, hasObjects }) => stage !== RunStage.undone && !hasObjects,
+    ({ stage, beyondFields }) => stage !== RunStage.undone && !beyondFields,
     () => [],
   ),
   run_cut_before_its_first_and_nothing: inPieces((items) => {
@@ -374,11 +374,11 @@ const misfits = {
     (run) => [nothingBefore(run)],
   ),
   marked_run_again: runAgain(
-    ({ hasObjects }) => hasObjects,
+    ({ beyondFields }) => beyondFields,
     () => [],
   ),
   marked_run_goes_on: runAgain(
-    ({ hasObjects }) => hasObjects,
+    ({ beyondFields }) => beyondFields,
     (run) => [nothingBefore(run)],
   ),
   run_comes_back: comesBack("run"),
@@ -553,10 +553,10 @@ const misfits = {
     run.stage === RunStage.undone ? { ...run, undoneAt: above } : null,
   ),
   undone_with_objects: changed("run", (run) =>
-    run.stage === RunStage.undone ? { ...run, hasObjects: true } : null,
+    run.stage === RunStage.undone ? { ...run, beyondFields: true } : null,
   ),
   undone_with_earlier: inItems((items) => withEarlier(items, (run) => run.undoneAt > 0)),
-  objects_with_earlier: inItems((items) => withEarlier(items, (run) => run.hasObjects)),
+  objects_with_earlier: inItems((items) => withEarlier(items, (run) => run.beyondFields)),
   earlier_swapped: innerSwapped("earlier"),
   earlier_twice: innerTwice("earlier"),
   earlier_value_without_writer: (parts) =>

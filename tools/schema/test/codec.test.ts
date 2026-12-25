@@ -23,6 +23,7 @@ import { below, seeded } from "./random.ts";
 import { roots } from "./roots.ts";
 import { makeMessage, messageOf, refusalOf } from "./values.ts";
 import { inOtherLibrary, schema } from "./schema.ts";
+import { fromTop } from "./tree.ts";
 
 const digest = new Uint8Array(32).fill(7);
 const bytes = (...values: ReadonlyArray<number>): Uint8Array => Uint8Array.from(values);
@@ -40,7 +41,7 @@ const anEdit: Edit = {
   clientId: "c1",
   number: 1,
   digest,
-  changes: [{ kind: { case: "delete", value: { objectId: "o1" } }, seenUpTo: 0 }],
+  changes: [{ kind: { case: "delete", value: { objectId: "o1", ...fromTop } }, seenUpTo: 0 }],
   run: 0,
   seenIn: "",
 };
@@ -223,9 +224,9 @@ const reads: ReadonlyArray<readonly [string, Uint8Array, ReadRefusal]> = [
     { reason: "too_long", at: 1 },
   ],
   [
-    "4,061 changes",
-    join(client, numbered, digested, bytes(...Array.from({ length: 4061 }, () => [34, 0]).flat())),
-    { reason: "too_many", at: 8160 },
+    "4,077 changes",
+    join(client, numbered, digested, bytes(...Array.from({ length: 4077 }, () => [34, 0]).flat())),
+    { reason: "too_many", at: 8192 },
   ],
   ["more than 1 MiB", new Uint8Array(1_048_577), { reason: "message_too_large", at: 0 }],
 ];
@@ -268,10 +269,10 @@ const writes: ReadonlyArray<readonly [string, Edit, WriteRefusal]> = [
     { reason: "bad_unknown", field: "Edit.unknown" },
   ],
   [
-    "4,061 changes",
+    "4,077 changes",
     {
       ...anEdit,
-      changes: Array.from({ length: 4061 }, () => ({ kind: { case: "unknown" }, seenUpTo: 0 })),
+      changes: Array.from({ length: 4077 }, () => ({ kind: { case: "unknown" }, seenUpTo: 0 })),
     },
     { reason: "too_many", field: "Edit.changes" },
   ],

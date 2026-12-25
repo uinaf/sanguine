@@ -202,7 +202,7 @@ const deletedInTwo = told(({ edit }) => {
   const groups = Array.from({ length: 6 }, (_, at) => {
     const some = long.slice(at * 1000, (at + 1) * 1000);
 
-    return [edit(ann, ...some.map((id) => make(id))), edit(ann, ...some.map(remove))];
+    return [edit(ann, ...some.map((id) => make(id))), edit(ann, ...some.map((id) => remove(id)))];
   });
 
   return [

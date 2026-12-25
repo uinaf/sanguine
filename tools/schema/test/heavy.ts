@@ -132,7 +132,7 @@ const entryOf = (
   changes: ReadonlyArray<StoredChange>,
   writers: ReadonlyArray<Author> = [{ id: "a" }],
 ): Entry => ({
-  format: 4,
+  format: 5,
   writers,
   savedAt: 1,
   kind: {
@@ -157,17 +157,17 @@ export const heaviestEntry = entryOf(
 );
 
 const smallEntry = entryOf([replace("o", 1498)]);
-const emptyChanges = entryOf(times(4060, { kind: { case: "unknown" } }));
+const emptyChanges = entryOf(times(4076, { kind: { case: "unknown" } }));
 
 const entries: ReadonlyArray<readonly [string, Entry]> = [
   ["heaviest", heaviestEntry],
   ["32 changes with two long texts", entryOf(times(32, replace("o", 65_000)))],
   ["127 changes with two texts of 16,385 bytes", entryOf(times(127, replace("o", 16_385)))],
-  ["4,060 small changes", entryOf(times(4060, replace(LONG_ID, 25)))],
-  ["4,060 empty changes", emptyChanges],
+  ["4,076 small changes", entryOf(times(4076, replace(LONG_ID, 25)))],
+  ["4,076 empty changes", emptyChanges],
   [
-    "4,061 writers and 4,060 small changes",
-    entryOf(times(4060, replace("o", 1)), times(4061, agent)),
+    "4,077 writers and 4,076 small changes",
+    entryOf(times(4076, replace("o", 1)), times(4077, agent)),
   ],
   ["an undo with the most items", largestUndo()],
   ["1,025 changes with newer fields everywhere", entryOf(times(1025, replace("o", 1, newer)))],
@@ -180,7 +180,7 @@ const loads: ReadonlyArray<readonly [string, ReadonlyArray<Entry>]> = [
   ["8,175 small entries and the heaviest one", [...times(8175, smallEntry), heaviestEntry]],
   ["3 of the heaviest entry", times(3, heaviestEntry)],
   ["10,000 small entries", times(10_000, smallEntry)],
-  ["4,000 entries of 4,060 empty changes", times(4000, emptyChanges)],
+  ["4,000 entries of 4,076 empty changes", times(4000, emptyChanges)],
 ];
 
 const client = ([what, value]: readonly [string, Edit]): Heavy => ({

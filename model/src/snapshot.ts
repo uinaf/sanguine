@@ -1,7 +1,7 @@
-import { isTooLarge } from "./document.ts";
+import { isTooLarge, isTree } from "./document.ts";
 import type { Held, HeldObject } from "./document.ts";
 import { decodeSnapshotPart, encodeSnapshotPart, maxBytes, RunStage } from "./messages.ts";
-import type { Author, SnapshotPart, Value } from "./messages.ts";
+import type { Author, Place, Point, SnapshotPart, Value } from "./messages.ts";
 import type { Client, Copy } from "./model.ts";
 import type { Earlier, Run } from "./runs.ts";
 import { hasUnknownPart } from "./unknown.ts";
@@ -24,6 +24,12 @@ export type Item =
       readonly id: string;
       readonly type: string;
       readonly gonePosition: number;
+      readonly place: Place;
+      readonly placeWriter: Author;
+      readonly placePosition: number;
+      readonly point: Point;
+      readonly pointWriter: Author;
+      readonly pointPosition: number;
       readonly fields: ReadonlyArray<Placed>;
     }
   | { readonly tag: "deleted"; readonly id: string }
@@ -40,7 +46,7 @@ export type Item =
       readonly author: Author;
       readonly stage: SnapshotPart["runs"][number]["stage"];
       readonly undoneAt: number;
-      readonly hasObjects: boolean;
+      readonly beyondFields: boolean;
     }
   | {
       readonly tag: "earlier";
@@ -57,7 +63,7 @@ const runOf = (author: Author): number => author.agent?.run ?? 0;
 const inOrder = <T>(map: ReadonlyMap<string, T>): ReadonlyArray<readonly [string, T]> =>
   [...map].toSorted(([a], [b]) => byBytes(a, b));
 
-const itemsOfRun = ({ author, state, hasObjects, wrote }: Run): ReadonlyArray<Item> => {
+const itemsOfRun = ({ author, state, beyondFields, wrote }: Run): ReadonlyArray<Item> => {
   const isUndone = state.tag === "undone";
 
   const head: Item = {
@@ -65,10 +71,10 @@ const itemsOfRun = ({ author, state, hasObjects, wrote }: Run): ReadonlyArray<It
     author,
     stage: RunStage[state.tag],
     undoneAt: isUndone ? state.position : 0,
-    hasObjects: hasObjects && !isUndone,
+    beyondFields: beyondFields && !isUndone,
   };
 
-  if (isUndone || hasObjects) {
+  if (isUndone || beyondFields) {
     return [head];
   }
 
@@ -87,18 +93,23 @@ const itemsOfRun = ({ author, state, hasObjects, wrote }: Run): ReadonlyArray<It
 
 /** A refusal and the answer `undone` are not in it, because no entry has them. */
 export const itemsIn = ({ document, clients, runs }: Copy): ReadonlyArray<Item> => [
-  ...inOrder(document.objects).map(([id, { type, goneAt, fields }]): Item => ({
-    tag: "object",
-    id,
-    type,
-    gonePosition: goneAt,
-    fields: inOrder(fields).map(([name, { value, writer, at }]) => ({
-      name,
-      value,
-      writer,
-      position: at,
-    })),
-  })),
+  ...inOrder(document.objects).map(
+    ([id, { type, goneAt, fields, placeAt, pointAt, ...tree }]): Item => ({
+      tag: "object",
+      id,
+      type,
+      gonePosition: goneAt,
+      ...tree,
+      placePosition: placeAt,
+      pointPosition: pointAt,
+      fields: inOrder(fields).map(([name, { value, writer, at }]) => ({
+        name,
+        value,
+        writer,
+        position: at,
+      })),
+    }),
+  ),
   ...[...document.deleted].toSorted(byBytes).map((id): Item => ({ tag: "deleted", id })),
   ...inOrder(clients).flatMap(([clientId, { floor, settled }]): ReadonlyArray<Item> => {
     const saved = [...settled]
@@ -176,14 +187,19 @@ const packPart = (
   for (const item of items) {
     switch (item.tag) {
       case "object": {
-        const { id, type, gonePosition, fields } = item;
+        const { id, type, gonePosition, fields, place, placePosition, point, pointPosition } = item;
 
         const packed = fields.map(({ writer, ...field }) => ({
           ...field,
           writer: writers.numberOf(writer),
         }));
 
-        objects.push({ id, type, gonePosition, fields: packed });
+        objects.push({
+          ...{ id, type, gonePosition, place, placePosition, point, pointPosition },
+          fields: packed,
+          placeWriter: writers.numberOf(item.placeWriter),
+          pointWriter: writers.numberOf(item.pointWriter),
+        });
         break;
       }
 
@@ -201,9 +217,9 @@ const packPart = (
       }
 
       case "run": {
-        const { author, stage, undoneAt, hasObjects } = item;
+        const { author, stage, undoneAt, beyondFields } = item;
         earlier = [];
-        runs.push({ author: writers.numberOf(author), stage, undoneAt, hasObjects, earlier });
+        runs.push({ author: writers.numberOf(author), stage, undoneAt, beyondFields, earlier });
         break;
       }
 
@@ -286,18 +302,27 @@ export const readPart = (bytes: Uint8Array): ReadPart | null => {
   const named = (writer: number): Author | undefined => writers[writer - 1];
   const items: Array<Item> = [];
 
-  for (const { id, type, gonePosition, fields } of objects) {
+  for (const { fields, placeWriter: placeBy, pointWriter: pointBy, ...rest } of objects) {
     const placed = fields.flatMap(({ writer, ...field }) => {
       const author = named(writer);
 
       return author ? [{ ...field, writer: plainAuthor(author) }] : [];
     });
 
-    if (placed.length < fields.length) {
+    const placeWriter = named(placeBy);
+    const pointWriter = named(pointBy);
+
+    if (placed.length < fields.length || !placeWriter || !pointWriter) {
       return null;
     }
 
-    items.push({ tag: "object", id, type, gonePosition, fields: placed });
+    items.push({
+      ...rest,
+      tag: "object",
+      fields: placed,
+      placeWriter: plainAuthor(placeWriter),
+      pointWriter: plainAuthor(pointWriter),
+    });
   }
 
   items.push(...deletedIds.map((id): Item => ({ tag: "deleted", id })));
@@ -313,14 +338,14 @@ export const readPart = (bytes: Uint8Array): ReadPart | null => {
     );
   }
 
-  for (const { author: at, stage, undoneAt, hasObjects, earlier } of runs) {
+  for (const { author: at, stage, undoneAt, beyondFields, earlier } of runs) {
     const author = named(at);
 
     if (!author || !stages.has(stage)) {
       return null;
     }
 
-    items.push({ tag: "run", author: plainAuthor(author), stage, undoneAt, hasObjects });
+    items.push({ tag: "run", author: plainAuthor(author), stage, undoneAt, beyondFields });
 
     for (const { objectId, name, value, writer } of earlier) {
       const by = named(writer);
@@ -384,9 +409,12 @@ const isAscending = (names: ReadonlyArray<string>): boolean =>
   names.every((name, at) => at === 0 || byBytes(names[at - 1] ?? "", name) < 0);
 
 const isKept = (run: Head | undefined): boolean =>
-  run?.tag === "run" && run.stage !== RunStage.undone && !run.hasObjects;
+  run?.tag === "run" && run.stage !== RunStage.undone && !run.beyondFields;
 
-const isRightRun = ({ author, stage, undoneAt, hasObjects }: Of<"run">, last: number): boolean => {
+const isRightRun = (
+  { author, stage, undoneAt, beyondFields }: Of<"run">,
+  last: number,
+): boolean => {
   const run = runOf(author);
 
   if (run < 1 || run > last) {
@@ -394,7 +422,7 @@ const isRightRun = ({ author, stage, undoneAt, hasObjects }: Of<"run">, last: nu
   }
 
   return stage === RunStage.undone
-    ? undoneAt > run && undoneAt <= last && !hasObjects
+    ? undoneAt > run && undoneAt <= last && !beyondFields
     : undoneAt === 0;
 };
 
@@ -414,6 +442,8 @@ const areRight = (
       case "object":
         return (
           (item.gonePosition === 0 || isPlace(item.gonePosition)) &&
+          isPlace(item.placePosition) &&
+          isPlace(item.pointPosition) &&
           item.fields.every(({ position }) => isPlace(position)) &&
           isAscending(item.fields.map(({ name }) => name)) &&
           !isTooLarge(item)
@@ -470,7 +500,10 @@ const copyOf = (items: ReadonlyArray<Item>, head: number): Copy => {
           ]),
         );
 
-        objects.set(item.id, { type: item.type, fields, goneAt: item.gonePosition });
+        const { type, place, placeWriter, point, pointWriter } = item;
+        const { gonePosition: goneAt, placePosition: placeAt, pointPosition: pointAt } = item;
+        const tree = { place, placeWriter, placeAt, point, pointWriter, pointAt };
+        objects.set(item.id, { type, ...tree, fields, goneAt });
         break;
       }
 
@@ -488,9 +521,9 @@ const copyOf = (items: ReadonlyArray<Item>, head: number): Copy => {
       }
 
       case "run": {
-        const { author, hasObjects } = item;
+        const { author, beyondFields } = item;
         wrote = new Map();
-        runs.set(runOf(author), { author, state: stateOf(item), hasObjects, wrote });
+        runs.set(runOf(author), { author, state: stateOf(item), beyondFields, wrote });
         break;
       }
 
@@ -529,7 +562,11 @@ export const openWith = (before: Opening | null, part: ReadPart): Opening | Copy
 
   const all = [...known, ...next];
 
-  return more ? { position, next: number + 1, items: all } : copyOf(all, position);
+  if (more) {
+    return { position, next: number + 1, items: all };
+  }
+
+  return isTree(all.filter((item) => item.tag === "object")) ? copyOf(all, position) : null;
 };
 
 export interface Comparing {
