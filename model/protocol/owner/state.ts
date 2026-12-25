@@ -13,6 +13,7 @@ export const guards = [
   "a server that finds no owner waits for a missed renewal",
   "a server that restarts waits like any other",
   "a claim for a Stop is held until the Stop is stored",
+  "only the newest fence claims again at once",
 ] as const;
 
 export type Guard = (typeof guards)[number];

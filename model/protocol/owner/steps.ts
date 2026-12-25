@@ -7,7 +7,7 @@ type Steps = ReadonlyArray<Step<State>>;
 export const stepsOf = (rules: Rules, state: State): Steps => [
   ...claimSteps(state),
   ...rules.servers.flatMap((name) => [
-    ...serverSteps(state, name),
+    ...serverSteps(rules, state, name),
     ...people.flatMap((person) => personSteps(rules, state, name, person)),
     ...stopSteps(rules, state, name),
   ]),
@@ -75,7 +75,7 @@ const claimSteps = (state: State): Steps => {
       ];
 };
 
-const serverSteps = (state: State, name: ServerName): Steps => {
+const serverSteps = (rules: Rules, state: State, name: ServerName): Steps => {
   const { servers, left } = state;
   const server = servers[name];
   const steps: Array<Step<State>> = [];
@@ -86,6 +86,10 @@ const serverSteps = (state: State, name: ServerName): Steps => {
 
   if (server === "lost") {
     steps.push({ name: `${name} learns that it lost its claim`, next: leave(state, name, "idle") });
+
+    if (!rules.has("only the newest fence claims again at once")) {
+      steps.push({ name: `${name} claims the canvas again`, next: claimFor(state, name, false) });
+    }
   }
 
   if (left.crash > 0) {

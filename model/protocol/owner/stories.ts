@@ -53,4 +53,15 @@ export const ownerStories: SavedStories = {
       "A learns that it lost its claim",
     ],
   },
+  "a server that lost its claim takes it back": {
+    promise: "a story goes round in a circle",
+    story: [
+      "B claims the canvas for a Stop",
+      "Bo connects to B",
+      "B saves the edit of Bo",
+      "the Stop at B is stored",
+      "A claims the canvas again",
+      "B claims the canvas again",
+    ],
+  },
 };
