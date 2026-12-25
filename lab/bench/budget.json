@@ -256,18 +256,32 @@
           "allocations in the tabs' cores": 5527
         }
       },
+      "refuse 32 edits that each add 900 fields to a new card": {
+        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "counts": {
+          "messages to the server": 33,
+          "bytes to the server": 811506,
+          "messages to the tabs": 35,
+          "bytes to the tabs": 1801,
+          "writes to the devices": 132,
+          "disk syncs": 1,
+          "database rows written": 2,
+          "allocations in the server's core": 1526,
+          "allocations in the tabs' cores": 40860
+        }
+      },
       "change 40 cards of 1,000 writers in each of 32 edits": {
         "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
         "counts": {
           "messages to the server": 33,
           "bytes to the server": 41269,
           "messages to the tabs": 37,
-          "bytes to the tabs": 106333,
+          "bytes to the tabs": 106341,
           "writes to the devices": 70,
           "disk syncs": 2,
           "database rows written": 35,
-          "allocations in the server's core": 1211,
-          "allocations in the tabs' cores": 32478
+          "allocations in the server's core": 1207,
+          "allocations in the tabs' cores": 32579
         }
       },
       "the server stops at the end": {
@@ -288,7 +302,7 @@
         "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
         "counts": {
           "peak KiB of the server's core": 16832,
-          "peak KiB of the largest tab's core": 12160
+          "peak KiB of the largest tab's core": 12224
         }
       }
     },

@@ -7,10 +7,10 @@ Got: for each edit
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -327,6 +327,6 @@ pub fn Draft.take_back(move d: Draft, mut top: Layer, changes: Vec<schema.v1.Cha
-         }
+@@ -339,6 +339,6 @@ pub fn Draft.take_back(mut d: Draft, mut top: Layer, changes: Vec<schema.v1.Chan
+         top.objects.insert(move id, move object)
      }
-     for id in fresh {
+     for id in d.fresh {
 -        if top.objects.remove(id) is .Some(object) { top.opened.insert(id.clone(), move object) }
 +        let _ = top.objects.remove(id)
      }

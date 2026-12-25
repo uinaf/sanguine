@@ -5,6 +5,8 @@ const OBJECT_BASE: u64 = 256
 const FIELD_BASE: u64 = 256
 const SET_BASE: u64 = 256
 const ENTRY_BASE: u64 = 1024
+/// The place of no writer.
+const NOBODY: u64 = 18446744073709551615
 
 @derive(Copy)
 pub struct Refusal { pub reason: schema.v1.RefusalReason }
@@ -275,28 +277,32 @@ pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str) fails
 /// What takes back the last change. There is one.
 pub fn Draft.last(d: Draft) -> view Note { d.notes[d.notes.len() - 1] }
 
-/// Takes one set back, when everything after it is back already.
+/// Takes one set back, when everything after it is back already. A field that nobody had written before
+/// stays without a writer until `sweep`.
 priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer: Option<u64>) {
     let (found, at) = object.find(name)
     assert found
     let before = object.fields[at].value.size()
-    if writer is .Some(by) {
-        object.size = object.size + old.size() - before
-        object.fields[at].value = move old
-        object.fields[at].writer = by
-    } else {
-        object.size -= FIELD_BASE + name.len() + before
-        let gone = object.fields.try_remove(at)
-        assert gone is .Some(_)
-    }
+    object.size = object.size + old.size() - before
+    if writer is .None { object.size -= FIELD_BASE + name.len() }
+    object.fields[at].value = move old
+    object.fields[at].writer = writer.unwrap_or(NOBODY)
+}
+
+/// Takes all fields without a writer out at once. One after the other, each would move all that follow it.
+priv fn Object.sweep(mut object: Object) {
+    let kept: Vec<WrittenField> = Vec.with_capacity<WrittenField>(object.fields.len())
+    let all = std.mem.replace(mut object.fields, [])
+    for field in move all { if field.writer != NOBODY { kept.push(move field) } }
+    object.fields = move kept
 }
 
 /// After a refusal: takes the changes of the edit back, the last one first. The objects that it opened
 /// stay open, because later edits of the group often ask for them again.
-pub fn Draft.take_back(move d: Draft, mut top: Layer, changes: Vec<schema.v1.Change>) {
-    let Draft { notes, fresh, .. } = move d
-    let at = notes.len()
-    while notes.try_pop() is .Some(note) {
+pub fn Draft.take_back(mut d: Draft, mut top: Layer, changes: Vec<schema.v1.Change>) {
+    let at = d.notes.len()
+    let thinner: std.BTreeSet<str> = std.BTreeSet.new()
+    while d.notes.try_pop() is .Some(note) {
         at -= 1
         match changes[at].kind {
             .Create(create) => {
@@ -312,6 +318,7 @@ pub fn Draft.take_back(move d: Draft, mut top: Layer, changes: Vec<schema.v1.Cha
                     assert false
                     continue
                 }
+                if writer is .None && !thinner.contains(set.object_id) { let _ = thinner.insert(set.object_id.clone()) }
                 object.put_back(set.field.name, move old, writer)
                 top.objects.insert(set.object_id.clone(), move object)
             }
@@ -326,7 +333,12 @@ pub fn Draft.take_back(move d: Draft, mut top: Layer, changes: Vec<schema.v1.Cha
             .Unknown => assert false
         }
     }
-    for id in fresh {
+    while thinner.pop_first() is .Some(id) {
+        let .Some(object) = top.objects.remove(id) else { continue }
+        object.sweep()
+        top.objects.insert(move id, move object)
+    }
+    for id in d.fresh {
         if top.objects.remove(id) is .Some(object) { top.opened.insert(id.clone(), move object) }
     }
 }

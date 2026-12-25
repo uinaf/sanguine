@@ -7,11 +7,11 @@ Got: "value": 7,
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -282,7 +282,6 @@ priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer:
+@@ -285,7 +285,6 @@ priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer:
      let before = object.fields[at].value.size()
-     if writer is .Some(by) {
-         object.size = object.size + old.size() - before
--        object.fields[at].value = move old
-         object.fields[at].writer = by
-     } else {
-         object.size -= FIELD_BASE + name.len() + before
+     object.size = object.size + old.size() - before
+     if writer is .None { object.size -= FIELD_BASE + name.len() }
+-    object.fields[at].value = move old
+     object.fields[at].writer = writer.unwrap_or(NOBODY)
+ }
+ 

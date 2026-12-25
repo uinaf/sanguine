@@ -7,11 +7,12 @@ Got: "case": "nothing", "value": {}, }, }, }, "objectId": "card", "replaced": { 
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -281,7 +281,6 @@ priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer:
+@@ -283,7 +283,7 @@ priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer:
+     let (found, at) = object.find(name)
      assert found
      let before = object.fields[at].value.size()
-     if writer is .Some(by) {
--        object.size = object.size + old.size() - before
-         object.fields[at].value = move old
-         object.fields[at].writer = by
-     } else {
+-    object.size = object.size + old.size() - before
++    if writer is .None { object.size -= before }
+     if writer is .None { object.size -= FIELD_BASE + name.len() }
+     object.fields[at].value = move old
+     object.fields[at].writer = writer.unwrap_or(NOBODY)

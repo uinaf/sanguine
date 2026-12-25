@@ -232,12 +232,15 @@ function setTogether(
   { random, ann, tabs }: Crowd,
   edits: number,
   changes: (random: Random) => Array<Change>,
+  refused?: RefusalReason,
 ): Promise<void> {
   const others = count(Math.ceil(edits / tabs.length)).flatMap(() => tabs);
 
   return world.together([
     { tab: ann, changes: [set(0, "f000", whole(1))] },
-    ...others.slice(0, edits).map((tab) => ({ tab, changes: changes(random) })),
+    ...others
+      .slice(0, edits)
+      .map((tab) => ({ tab, changes: changes(random), ...(refused && { refused }) })),
   ]);
 }
 
@@ -309,6 +312,21 @@ const crowded = define({
       run: (world, crowd) =>
         setTogether(world, crowd, 8, (random) =>
           count(3800).map(() => set(0, "f000", whole(random(20_000 * unit)))),
+        ),
+    },
+    {
+      name: "refuse 32 edits that each add 900 fields to a new card",
+      run: (world, crowd) =>
+        setTogether(
+          world,
+          crowd,
+          32,
+          () => [
+            { kind: { case: "create", value: { objectId: idOf(40), type: "card", fields: [] } } },
+            ...count(900).map((index) => set(40, `f${String(999 - index)}`, whole(1))),
+            ...move(crowd.random, missing),
+          ],
+          RefusalReason.objectMissing,
         ),
     },
     {

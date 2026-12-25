@@ -7,11 +7,12 @@ Got: "id": "dee",
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -283,7 +283,6 @@ priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer:
-     if writer is .Some(by) {
-         object.size = object.size + old.size() - before
-         object.fields[at].value = move old
--        object.fields[at].writer = by
-     } else {
-         object.size -= FIELD_BASE + name.len() + before
-         let gone = object.fields.try_remove(at)
+@@ -286,7 +286,7 @@ priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer:
+     object.size = object.size + old.size() - before
+     if writer is .None { object.size -= FIELD_BASE + name.len() }
+     object.fields[at].value = move old
+-    object.fields[at].writer = writer.unwrap_or(NOBODY)
++    if writer is .None { object.fields[at].writer = NOBODY }
+ }
+ 
+ /// Takes all fields without a writer out at once. One after the other, each would move all that follow it.
