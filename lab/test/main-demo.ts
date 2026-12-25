@@ -6,6 +6,7 @@ import {
   type Story,
   weeksInFile,
   type Weeks,
+  writersOf,
 } from "./board.ts";
 
 type Fact = { what: string; wanted: string; got: string };
@@ -64,7 +65,7 @@ const steps: ReadonlyArray<Step> = [
       yield {
         what: "writer of the 40 changes",
         wanted: "the planner in one run for ann",
-        got: [...new Set(moves.map(({ writer }) => writer))].join(" and "),
+        got: writersOf(moves),
       };
     },
   },

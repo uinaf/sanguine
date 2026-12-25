@@ -7,7 +7,7 @@ Got: 900,
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -92,7 +92,7 @@ pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v
+@@ -97,7 +97,7 @@ pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v
      let id = asked.edit.client_id.clone()
      let number = asked.edit.number
      let digest = core.state.digest_from(asked.edit.digest)
@@ -15,4 +15,4 @@ Got: 900,
 +    let floor = asked.oldest_open_edit
      if known(base, top, asked.edit) is .Some(before) {
          if before.is_repeat { top.raise_floor(base, id, floor) }
-         return Decided { outcome: before.outcome, entry: .None }
+         return Decided { outcome: before.outcome, saved: .None }

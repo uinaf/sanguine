@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus
 
 import "../../core/test/whole.ts";
 import { tools } from "../../../tools/toolchain.ts";
-import type { Answer } from "../src/journal.ts";
+import type { Answer, Batch, Journal } from "../src/journal.ts";
 import { schema } from "../src/postgres-schema.ts";
 import { lateWrites, patience as shipped } from "../src/budget.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
@@ -48,18 +48,51 @@ async function opened() {
 }
 
 async function waitForCopies(client: pg.Client, watched: pg.Pool, names: string): Promise<void> {
+  const writer = new pg.Client({ ...cluster.at("postgres"), application_name: "a first write" });
+  let hasWaited = false;
+
+  writer.on("notice", () => {
+    hasWaited = true;
+  });
+  await writer.connect();
+
+  const waits = async (): Promise<boolean> => {
+    let isDone = false;
+
+    hasWaited = false;
+
+    const write = writer.query("SELECT pg_logical_emit_message(true, 'test', '')").finally(() => {
+      isDone = true;
+    });
+
+    while (!isDone) {
+      await client.query(
+        "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'a first write' AND wait_event = 'SyncRep'",
+      );
+    }
+
+    await write;
+
+    return hasWaited;
+  };
+
   await client.query(`ALTER SYSTEM SET synchronous_standby_names = '${names}'`);
   await client.query("SELECT pg_reload_conf()");
-  await expect
-    .poll(async () => {
-      const { rowCount } = await watched.query(
-        "SELECT FROM pg_settings WHERE name = 'synchronous_standby_names' AND setting = $1",
-        [names],
-      );
 
-      return rowCount;
-    })
-    .toBe(1);
+  try {
+    await expect
+      .poll(async () => {
+        const { rowCount } = await watched.query(
+          "SELECT FROM pg_settings WHERE name = 'synchronous_standby_names' AND setting = $1",
+          [names],
+        );
+
+        return rowCount === 1 && (await waits()) === (names !== "");
+      })
+      .toBe(true);
+  } finally {
+    await writer.end();
+  }
 }
 
 const openedWith = async (setting: string): Promise<string> => {
@@ -437,7 +470,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("1: c16a742dee681b24");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("1: 98e81f088f33657e");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
@@ -520,6 +553,63 @@ test("a journal says once when the settings alone do not stop an old primary", a
   await follow(client, 2);
   expect(await saidWith("a"), "a second copy that is not in the list").toBe("1 of 2");
 });
+
+const heldEdit = { madeAt: 1, random: new Uint8Array(16) };
+
+for (const [what, ask, before, after] of [
+  ["a read", whatItReads, "1: 1; 2: 2", "1: 1; 2: 2; 3: 1; 4: 2"],
+  [
+    "a search",
+    async (journal: Journal, from: Batch): Promise<string> => {
+      const { canvas, log, history } = from;
+      const finding = await journal.find({ canvas, log, history }, [heldEdit]);
+
+      return finding.tag === "found"
+        ? `${finding.edits[0]?.position ?? "nothing"} up to ${finding.head}`
+        : finding.tag;
+    },
+    "nothing up to 2",
+    "3 up to 4",
+  ],
+] as const) {
+  test(`${what} that began before a batch gives nothing of it, also when it ends after it`, async () => {
+    const { store, journal, batch, client } = await opened();
+
+    const pool = new pg.Pool({
+      ...cluster.at(store.database),
+      ...poolTimes,
+      application_name: "reads",
+    });
+
+    onTestFinished(() => pool.end());
+
+    const reader = await openPostgresJournal(pool, () => "history", fail);
+    const digest = new Uint8Array(32);
+    const edits = [{ ...heldEdit, position: 3, digest }];
+
+    await journal.commit(batch);
+    await client.query(`
+      CREATE OR REPLACE FUNCTION sanguine.start_of(in_canvas text, in_log text, in_head bigint)
+      RETURNS bigint LANGUAGE plpgsql STABLE AS $$
+      BEGIN
+        PERFORM pg_advisory_xact_lock_shared(4);
+        RETURN 1;
+      END $$;
+      SELECT pg_advisory_lock(4);
+    `);
+
+    const asking = ask(reader, batch);
+
+    await pidOf(client, "reads", true);
+    expect(
+      await journal.commit({ ...batch, batchId: "the next", expectedHead: 2, edits }),
+      "a batch between the head and the rest",
+    ).toEqual({ tag: "stored", head: 4 });
+    await client.query("SELECT pg_advisory_unlock_all()");
+    expect(await asking, "the answer that was held").toBe(before);
+    expect(await ask(reader, batch), "an answer after it").toBe(after);
+  });
+}
 
 test("a claim that waits for a batch names the head after it", async () => {
   const { store, journal, batch, client } = await opened();

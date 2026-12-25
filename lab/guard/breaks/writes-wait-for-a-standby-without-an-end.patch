@@ -2,7 +2,7 @@ Break: While a standby is away, every write waits for it and keeps a connection,
 Promise: every-edit-ends
 Rule: rules 1
 Test: packages/journal/test/postgres.test.ts > writes that wait for a standby stop the others and no read, until it confirms
-Expected: assertion 4, "tag": "failed",
+Expected: assertion 4, "reason": "unavailable", "tag": "failed",
 Got: "tag": "unknown",
 
 --- a/packages/journal/src/postgres-schema.ts

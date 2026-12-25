@@ -3,7 +3,7 @@ Promise: saved-stays-saved
 Rule: #244
 Test: packages/journal/test/postgres.test.ts > a table of somebody else in the schema stops nothing
 Expected: assertion 1, "opened"
-Got: have the version none
+Got: the tables of the journal in this database have the version none, and this server needs 1. Nothing was changed
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts

@@ -392,16 +392,28 @@ function openFile(database: DatabaseSync, newHistory: () => string, platform: st
   };
 }
 
+function requireLimits(database: Partial<Pick<DatabaseSync, "limits">>): void {
+  if (database.limits === undefined) {
+    throw new Error(
+      `the journal needs Node 24.15 or newer, but not 25.0 to 25.7. This is Node ${process.versions.node}`,
+    );
+  }
+}
+
 /**
  * Creates its tables in this file when they are not there. The file is for the journal alone.
  *
- * It refuses a file whose tables have another version or none, and a database that may confirm before the
- * disk has the data (J6): `synchronous` has to be FULL or more, `fullfsync` has to be on under macOS,
- * and `journal_mode` has to be WAL, DELETE, TRUNCATE or PERSIST. It also refuses a limit for a row
- * that is too small for the largest entry.
+ * It refuses an old Node, a file whose tables have another version or none, and a database that may
+ * confirm before the disk has the data (J6): `synchronous` has to be FULL or more, `fullfsync` has to
+ * be on under macOS, and `journal_mode` has to be WAL, DELETE, TRUNCATE or PERSIST. It also refuses a
+ * limit for a row that is too small for the largest entry.
  */
 export const openSqliteJournal = (
   database: DatabaseSync,
   newHistory: () => string,
   platform: string = process.platform,
-): Journal => withNames(newHistory, (named) => openFile(database, named, platform));
+): Journal => {
+  requireLimits(database);
+
+  return withNames(newHistory, (named) => openFile(database, named, platform));
+};

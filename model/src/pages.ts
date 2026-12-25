@@ -1,17 +1,21 @@
 import { objectSize } from "./document.ts";
-import type { CanvasObject, ClientRecord, View } from "./messages.ts";
+import type { ClientRecord, View } from "./messages.ts";
 import { textSize } from "./values.ts";
+import { packObject, Writers } from "./writers.ts";
+import type { NamedObject } from "./writers.ts";
 
 export type Part =
-  | { readonly tag: "object"; readonly object: CanvasObject }
+  | { readonly tag: "object"; readonly object: NamedObject }
   | { readonly tag: "deleted"; readonly id: string }
   | { readonly tag: "client"; readonly client: ClientRecord };
 
 const settledInOnePart = 1000;
 
-export const partsOf = (
-  view: Pick<View, "objects" | "deletedIds" | "clients">,
-): ReadonlyArray<Part> => [
+export type NamedView = Pick<View, "deletedIds" | "clients"> & {
+  readonly objects: ReadonlyArray<NamedObject>;
+};
+
+export const partsOf = (view: NamedView): ReadonlyArray<Part> => [
   ...view.objects.map((object) => ({ tag: "object", object }) as const),
   ...view.deletedIds.map((id) => ({ tag: "deleted", id }) as const),
   ...view.clients.flatMap(splitClient),
@@ -65,8 +69,15 @@ export const cutPages = (
 
 /** No page holds two parts of one client, because a full part is larger than a page. */
 export const viewOfPart = (parts: ReadonlyArray<Part>): Omit<View, "head" | "more"> => {
+  const writers = new Writers();
+
+  const objects = parts.flatMap((part) =>
+    part.tag === "object" ? [packObject(part.object, writers)] : [],
+  );
+
   return {
-    objects: parts.flatMap((part) => (part.tag === "object" ? [part.object] : [])),
+    objects,
+    writers: writers.list,
     deletedIds: parts.flatMap((part) => (part.tag === "deleted" ? [part.id] : [])),
     clients: parts.flatMap((part) => (part.tag === "client" ? [part.client] : [])),
   };

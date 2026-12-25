@@ -1,35 +1,18 @@
-Break: On Postgres, a question about edits asks for the head of the log before its answers
+Break: On Postgres, a question about edits takes its head and its answers from two moments
 Promise: no-edit-twice
 Rule: J12
-Test: packages/journal/test/postgres.test.ts > a question is answered from one moment, also while another process stores edits
-Expected: assertion 1, each edit up to the head, and no other
-Got: another edit than the head says
+Test: packages/journal/test/postgres.test.ts > a search that began before a batch gives nothing of it, also when it ends after it
+Expected: assertion 2, nothing up to 2
+Got: 3 up to 2
 
---- a/packages/journal/src/postgres.ts
-+++ b/packages/journal/src/postgres.ts
-@@ -279,6 +279,13 @@
-   pool: PostgresPool,
-   ...[from, ids]: Parameters<Journal["find"]>
- ): Promise<Finding> {
-+  const { head: before } = await rowOf(
-+    pool,
-+    object({ head: Whole }),
-+    "SELECT sanguine.head_of($1, $2) AS head",
-+    [from.canvas, from.log],
-+  );
-+
-   const found = await rowOf(pool, Found, "SELECT * FROM sanguine.find($1, $2, $3, $4)", [
-     ...[from.canvas, from.log],
-     ids.map(({ madeAt }) => madeAt),
-@@ -291,9 +298,9 @@
-     return other;
-   }
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -253,7 +253,7 @@
+   in_canvas text, in_log text, in_made_at bigint[], in_random bytea[],
+   OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
+   OUT positions bigint[], OUT digests bytea[]
+-) LANGUAGE plpgsql STABLE AS $$
++) LANGUAGE plpgsql AS $$
+ BEGIN
+   PERFORM sanguine.require_primary();
  
--  const { head, start } = found;
-+  const { start } = found;
- 
--  return { tag: "found", head, start, edits: placesOf(found) };
-+  return { tag: "found", head: before, start, edits: placesOf(found) };
- }
- 
- /**
