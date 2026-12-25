@@ -1,5 +1,6 @@
 Break: A page goes on with the old definition after a new one of the same name
 Promise: a-page-follows-its-canvas
+Rule: #54
 Test: packages/react/test/react.test.ts > a new definition opens the canvas again, and the same one does not
 Expected: assertion 1, x
 Got: y

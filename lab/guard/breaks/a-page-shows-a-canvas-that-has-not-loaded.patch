@@ -1,5 +1,6 @@
 Break: A page shows a canvas as empty before it has loaded
 Promise: an-empty-list-is-true
+Rule: #54
 Test: packages/react/test/react.test.ts > a page shows nothing of the canvas before all of it is there
 Expected: assertion 1, x
 Got: y

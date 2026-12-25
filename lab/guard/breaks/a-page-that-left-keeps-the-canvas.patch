@@ -2,8 +2,8 @@ Break: A part that leaves the page never closes its canvas
 Promise: every-edit-ends
 Rule: E1
 Test: packages/react/test/react.test.ts > strict mode opens its second canvas only after the first is closed
-Expected: assertion 1, x
-Got: y
+Expected: assertion 3, [1]: "closed 0", "open 1",
+Got: (nothing)
 
 diff --git a/packages/react/src/shown.ts b/packages/react/src/shown.ts
 --- a/packages/react/src/shown.ts
