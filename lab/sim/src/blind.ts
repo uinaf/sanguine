@@ -370,7 +370,7 @@ export const blind: Readonly<Record<string, Blind>> = {
         "the-index-comes-after-the-transaction",
       ],
       ...["an-edit-goes-in-without-its-bytes", "an-edit-is-stored-a-second-time"],
-      "a-conflict-leaves-its-edits",
+      ...["a-conflict-leaves-its-edits", "a-search-without-an-answer-says-no"],
     ],
     ["not seen", "no effect", "no room gives the journal an edit to find yet (#39)"],
   ),
