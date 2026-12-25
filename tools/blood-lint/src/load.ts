@@ -11,5 +11,5 @@ export async function loadBuilt(): Promise<{ parser: Parser; std: Knowledge }> {
     throw new CouldNotRun(`cannot read the signatures of std: ${std.reason}`);
   }
 
-  return { parser, std: learn([{ path: "std", root: std.root, host: false, line: () => 0 }]) };
+  return { parser, std: learn([std.root]) };
 }

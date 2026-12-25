@@ -740,6 +740,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no effect", "no room loads the package of artifacts yet (#80)"],
   ),
+  "an-agent-gets-what-it-asks-for": ["not seen", "no effect", "no room asks for a pass yet (#47)"],
   "a-reading-changes-its-copy": [
     "not seen",
     "no effect",
@@ -838,7 +839,7 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     [
       ...["another-site-uses-our-address", "another-page-opens-the-socket"],
-      ...["a-socket-without-a-page-comes-in"],
+      ...["a-socket-without-a-page-comes-in", "a-foreign-page-starts-an-agent"],
     ],
     ["not seen", "no input", "a story has no local server"],
   ),

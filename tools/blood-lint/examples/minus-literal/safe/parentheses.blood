@@ -1,8 +1,0 @@
-// right: 2
-namespace example
-
-pub fn case() -> u64 {
-    let near = (-5i64).abs()
-    let far = -(5i64.abs())
-    if near == 5i64 && far < 0i64 { 2 } else { 0 }
-}

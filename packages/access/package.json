@@ -1,0 +1,20 @@
+{
+  "name": "@sanguine.build/access",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "files": [
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/access.ts"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}
