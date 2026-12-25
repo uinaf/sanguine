@@ -39,7 +39,7 @@ import { explainFormat } from "./format.ts";
 import { newGaps } from "./gaps.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { findWrongBatch } from "./match.ts";
-import { countsTo, forgetOldRuns } from "./restored.ts";
+import { forgetOldRuns } from "./restored.ts";
 import type { Place } from "./place.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
@@ -655,7 +655,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     }));
 
     try {
-      const output = ask(core, { case: "decide", value: { proposals, savedAt } });
+      const output = ask(core, { case: "decide", value: { proposals, savedAt, heldIds: [] } });
 
       for (const edit of edits) {
         traps.alone.delete(nameOf(edit));
@@ -1131,10 +1131,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       kind.value.clientId === connection.client &&
       kind.value.number - oldestOpenEdit < openNumbers
     ) {
-      const proposal = {
-        ...{ sender: connection.peer.sender, oldestOpenEdit, edit: kind.value },
-        seenCountsTo: countsTo(claim, kind.value.countsIn),
-      };
+      const proposal = { sender: connection.peer.sender, oldestOpenEdit, edit: kind.value };
 
       drags.passedBy(kind.value);
 

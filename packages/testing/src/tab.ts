@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Kept, Tab } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
+import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 import { WebSocket } from "ws";
 
@@ -35,7 +36,7 @@ export function newTab(findPage: () => string, canvas: string): Tab {
     clock: {
       sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
     },
-    connect: ({ opened, received, closed }) => {
+    connect: ({ opened, answered, received, closed }) => {
       const page = findPage();
 
       const socket = new WebSocket(
@@ -45,7 +46,13 @@ export function newTab(findPage: () => string, canvas: string): Tab {
 
       socket.binaryType = "arraybuffer";
       socket.on("open", opened);
-      socket.on("message", (data) => {
+      socket.on("message", (data, isBinary) => {
+        if (!isBinary && String(data) === quietAnswer) {
+          answered();
+
+          return;
+        }
+
         received(new Uint8Array(parse(instance(ArrayBuffer), data)));
       });
       socket.on("error", () => {});
@@ -54,6 +61,9 @@ export function newTab(findPage: () => string, canvas: string): Tab {
       return {
         send: (message) => {
           socket.send(message);
+        },
+        ask: () => {
+          socket.send(quietQuestion);
         },
         close: () => {
           socket.close();

@@ -556,6 +556,12 @@ test.each<[what: string, entry: Entry]>([
   ["a kept field that is not there", cardAs(line("card", { v, y, z }, { none: "ann", x: "ben" }))],
   ["a kept field with another writer", cardAs(line("card", { v, y, z }, { x: "ann" }))],
   ["a kept field of the run itself", cardAs(line("card", { v, z }, { x: "ben", y: "bot 2/ann" }))],
+  ["a held field of somebody else", cardAs(line("card", { v, y, z }, { x: { held: "ben" } }))],
+  [
+    "a held field with another writer than it has",
+    cardAs(line("card", { v, y, z }, { x: { held: "bot 2/ann" } })),
+  ],
+  ["a deleted object as held", goneWith({ reason: KeptReason.held })],
 ])("an entry with %s does not fit, and nothing of it stays", async (_, bad) => {
   const { core } = await newLog(...worked);
   const before = objectsOf(core);

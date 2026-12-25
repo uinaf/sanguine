@@ -13,7 +13,6 @@ import {
   ask,
   comeIn,
   freePort,
-  isFree,
   isSaved,
   newDevice,
   newFolder,
@@ -81,18 +80,8 @@ test("a page of one person cannot come in as another", async () => {
   expect(notes).toEqual([]);
 });
 
-async function freePair(): Promise<number> {
-  for (;;) {
-    const port = await freePort();
-
-    if (await isFree(port + 1)) {
-      return port;
-    }
-  }
-}
-
 test("a port that gets another name sends nothing of the person before", async () => {
-  const { server, file, ada } = await openForTwo({ canvases: [Plan], port: await freePair() });
+  const { server, file, ada } = await openForTwo({ canvases: [Plan], port: await freePort() });
   const device = newDevice();
   const tab = await openTab(ada, "plan", device);
 
@@ -117,7 +106,7 @@ test("a port that gets another name sends nothing of the person before", async (
 });
 
 test("when the port of the second person is taken, the first one gets none either", async () => {
-  const port = await freePair();
+  const port = await freePort();
   const file = join(newFolder(), "canvas.db");
   const gate = createGate();
 

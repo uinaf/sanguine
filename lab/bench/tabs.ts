@@ -4,6 +4,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Kept } from "@sanguine.build/client";
 import { openPage, type Page } from "@sanguine.build/client/page";
 import { openCore } from "@sanguine.build/core";
+import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 import { WebSocket } from "ws";
 
@@ -118,7 +119,7 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
           take: async () => undefined,
           free: async () => {},
         },
-        connect: ({ opened, received, closed }) => {
+        connect: ({ opened, answered, received, closed }) => {
           const now = new WebSocket(`ws://127.0.0.1:${port}/canvas`, {
             origin: `http://127.0.0.1:${port}`,
           });
@@ -128,7 +129,14 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
           now.on("open", opened);
           now.on("error", () => {});
           now.on("close", closed);
-          now.on("message", (data) => {
+          now.on("message", (data, isBinary) => {
+            if (!isBinary && String(data) === quietAnswer) {
+              toTabs(quietAnswer.length);
+              answered();
+
+              return;
+            }
+
             const bytes = new Uint8Array(parse(instance(ArrayBuffer), data));
 
             toTabs(bytes.length);
@@ -148,6 +156,10 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
             send: (message) => {
               toServer(message.length);
               now.send(message);
+            },
+            ask: () => {
+              toServer(quietQuestion.length);
+              now.send(quietQuestion);
             },
             close: () => {
               now.close();
