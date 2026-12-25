@@ -850,4 +850,45 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["a-closed-tab-without-room-is-forgotten", "a-list-grows-without-end"],
     ["not seen", "no input", "no story has 500 edits that are not saved"],
   ),
+  ...all(
+    ["stored-accepts-a-higher-head", "load-accepts-entries-after-a-gap"],
+    ["not seen", "no effect", "both loops name only the position that the core has"],
+  ),
+  "a-number-from-the-future-gets-a-part": [
+    "not seen",
+    "no effect",
+    "a page asks only after the number that its core gave it",
+  ],
+  "a-group-is-sent-after-its-own-head": [
+    "not seen",
+    "no effect",
+    "the room takes the entries, and counts their positions itself",
+  ],
+  "a-preview-hides-a-forgotten-edit": [
+    "not seen",
+    "no effect",
+    "no page reads yet what a preview already knows",
+  ],
+  "a-dropped-group-leaves-out-old-answers": [
+    "not seen",
+    "no effect",
+    "the room gives a reason only for a group of one new edit",
+  ],
+  "a-dropped-group-keeps-the-old-floor": [
+    "not seen",
+    "no effect",
+    "the next edit of the client raises the floor again",
+  ],
+  ...all(
+    ["a-replaced-false-is-stored-as-nothing"],
+    ["not seen", "no input", "every value in a story is a text"],
+  ),
+  ...all(
+    ["a-large-run-loses-its-high-bits"],
+    ["not seen", "no input", "the runs of a story are 1 and 2"],
+  ),
+  ...all(
+    ["a-later-field-twice-is-allowed"],
+    ["not seen", "no input", "an object of a story that has a field twice has only two"],
+  ),
 };
