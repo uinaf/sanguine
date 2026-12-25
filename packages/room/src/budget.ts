@@ -58,6 +58,19 @@ export const backlog = {
  */
 export const turnBytes = 16 * 1024;
 
+/**
+ * What one author may save. `bytes` a second: in the trial for #42, 250 small edits a second of one
+ * more client made 0.4% of the edits of the others late, and 1,000 made 25% late. An agent of the crowd
+ * needs about 5 KiB. `saved` is what somebody who saves less may use at once. Nobody measured that.
+ *
+ * `waitingBytes` for each author takes a minute to save, and leaves room in `backlog` for the large
+ * edits of the others. `tellMs` is half of the time after which a client hangs up.
+ */
+export const rate = {
+  ...{ bytes: 32 * 1024, saved: 256 * 1024 },
+  ...{ waitingBytes: 2 * 1024 * 1024, tellMs: 5000 },
+};
+
 /** How often the newest place of each dragged object goes out. In the trial for #40 it was the same. */
 export const dragsMs = 60;
 

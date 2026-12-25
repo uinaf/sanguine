@@ -72,6 +72,10 @@ export const promises: Array<Promised> = [
     promise: "Many edits of one person do not hold up the edits of the others",
   },
   {
+    id: "nobody-floods-the-canvas",
+    promise: "One author saves only as much as everybody else can follow, and loses nothing",
+  },
+  {
     id: "same-canvas",
     promise: "Everyone sees the same canvas",
     alsoIn: ["lab/page/page.ts"],
