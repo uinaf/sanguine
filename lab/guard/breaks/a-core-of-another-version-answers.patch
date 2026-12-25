@@ -5,15 +5,11 @@ Test: packages/core/test/version.test.ts > a core of another version gets no inp
 
 --- a/packages/core/src/core.ts
 +++ b/packages/core/src/core.ts
-@@ -95,12 +95,6 @@
+@@ -110,8 +110,6 @@
  
  /** One step with messages in place of bytes. */
  export function ask(core: Core, kind: CoreInputKind): CoreOutputKind {
--  if (core.version !== version) {
--    throw new Error(
--      `@sanguine.build/core ${core.version} opened this canvas, but the client or the room needs ${version}. Install the same version of all @sanguine.build packages. If a lock file holds an old one, run "npm install" or "pnpm add" with NAME@VERSION for each.`,
--    );
--  }
+-  requireSameVersion(core);
 -
    const input = encodeCoreInput({ kind });
  

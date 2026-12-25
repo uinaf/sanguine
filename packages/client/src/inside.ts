@@ -7,6 +7,7 @@ import { newEdits, type Unsaved, type WriteResult } from "./edits.ts";
 import { newNodes } from "./nodes.ts";
 import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
 import { newRunList, type Run } from "./run-list.ts";
+import { newSeen } from "./seen.ts";
 
 export type { Unsaved, UnsavedWork, WriteResult } from "./edits.ts";
 
@@ -93,7 +94,7 @@ type FromClosedTabs =
   | "isClosedTabUnreadable"
   | "mayUndo";
 
-type Shown = Pick<Client, "add" | "seen" | "history"> & {
+type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history"> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &
     Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
@@ -103,13 +104,17 @@ type InRun<C extends AnyCanvas> = {
   readonly number: number;
   readonly canvas: OpenCanvas<C>;
   readonly stopped: AbortSignal;
-  readonly end: (reason: "finished" | "stopped") => Promise<void>;
+  readonly end: (reason: "finished" | "stopped" | "failed") => Promise<void>;
 };
 
 const isSameSender = (one: Sender | null, other: Sender | null): boolean =>
   one?.id === other?.id && one?.agent?.personId === other?.agent?.personId;
 
-type Inside = { readonly edits: ReturnType<typeof newEdits>; readonly history: () => string };
+type Inside = {
+  readonly edits: ReturnType<typeof newEdits>;
+  readonly history: () => string;
+  readonly shows: () => number;
+};
 
 const insides = new WeakMap<object, Inside>();
 
@@ -124,7 +129,8 @@ export async function startRun<C extends AnyCanvas>(
     throw new Error("a run needs the canvas that openOn gave");
   }
 
-  const { edits, history } = inside;
+  const { edits, history, shows } = inside;
+  const seen = newSeen();
   const before = history();
   const number = await edits.request({ kind: "start", name, plannedObjects });
 
@@ -133,7 +139,7 @@ export async function startRun<C extends AnyCanvas>(
   }
 
   const runOf = before === "" ? history() : before;
-  const [stopped, edit] = [new AbortController(), edits.editIn({ run: number, runOf })];
+  const [stopped, edit] = [new AbortController(), edits.editIn({ run: number, runOf, seen })];
 
   const look = () => {
     const state = canvas.runs().find((run) => run.number === number)?.state;
@@ -152,6 +158,30 @@ export async function startRun<C extends AnyCanvas>(
     ...{ number, stopped: stopped.signal },
     canvas: {
       ...canvas,
+      get: (type, id) => {
+        const node = canvas.get(type, id);
+
+        if (node !== undefined) {
+          seen.one(id, shows());
+        }
+
+        return node;
+      },
+      list: (type, where) => {
+        const nodes = canvas.list(type);
+
+        if (where === undefined) {
+          seen.all(type.name, nodes, shows());
+
+          return nodes;
+        }
+
+        const found = nodes.filter(where);
+
+        found.forEach(({ id }) => seen.one(id, shows()));
+
+        return found;
+      },
       edit: (changes) => {
         if (!stopped.signal.aborted) {
           return edit(changes);
@@ -218,6 +248,7 @@ export async function openOn<C extends AnyCanvas>(
   const readRuns = newRunList(canvas);
   const loaded = Promise.withResolvers<void>();
   const listeners = new Set<{ readonly hear: (difference: Difference) => void }>();
+  let shows = 0;
   let opened: { client: Shown; edits: ReturnType<typeof newEdits> } | null = null;
 
   loaded.promise.catch(() => {});
@@ -249,6 +280,7 @@ export async function openOn<C extends AnyCanvas>(
       const { client, edits } = opened;
 
       follow(client, [...difference.changed, ...difference.appeared, ...difference.went]);
+      shows = client.confirmed().position;
       edits.look();
     }
 
@@ -276,6 +308,7 @@ export async function openOn<C extends AnyCanvas>(
 
   opened = { client, edits };
   follow(client, client.picture().objects.keys());
+  shows = client.confirmed().position;
   edits.look();
 
   let state = readSaveState(client, edits.isFull());
@@ -324,7 +357,7 @@ export async function openOn<C extends AnyCanvas>(
     },
   };
 
-  insides.set(live, { edits, history: client.history });
+  insides.set(live, { edits, history: client.history, shows: () => shows });
 
   return live;
 }

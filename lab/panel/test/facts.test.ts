@@ -35,6 +35,7 @@ const bytesOf = (encoded: ReturnType<typeof encodeEntry>): Uint8Array => {
 };
 
 const setX = (value: number): Change => ({
+  seenUpTo: 0,
   kind: {
     case: "setField",
     value: { objectId: "card", field: { name: "x", value: whole(value) } },
@@ -70,7 +71,10 @@ const entryOf = (x: number, replaced: number, more: Partial<SavedEdit> = {}): Ui
 const edit = bytesOf(
   encodeClientMessage({
     oldestOpenEdit: 1,
-    kind: { case: "edit", value: { clientId, number: 1, digest, changes: [setX(5)], run: 0 } },
+    kind: {
+      case: "edit",
+      value: { clientId, number: 1, digest, changes: [setX(5)], run: 0, seenIn: "" },
+    },
   }),
 );
 
@@ -85,6 +89,7 @@ const secondTry = bytesOf(
         digest: new Uint8Array(32).fill(2),
         changes: [setX(9)],
         run: 0,
+        seenIn: "",
       },
     },
   }),

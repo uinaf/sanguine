@@ -1,6 +1,6 @@
 import { runDamages, runsAsStored, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
-import { maxSize } from "./messages.ts";
+import { maxSize, RunEnd } from "./messages.ts";
 import type { Author, Change, Proposal } from "./messages.ts";
 import type { Op } from "./run.ts";
 import {
@@ -508,6 +508,7 @@ const numbersInAPreview: ReadonlyArray<Op> = told(({ edit, start, undo }) => {
     return {
       sender: { id: "ann" },
       oldestOpenEdit: oldest,
+      seenCountsTo: 0,
       edit: { ...next, number: one.edit.number, digest: new Uint8Array(32).fill(9) },
     };
   };
@@ -522,6 +523,20 @@ const numbersInAPreview: ReadonlyArray<Op> = told(({ edit, start, undo }) => {
     ask,
   ];
 });
+
+const failed: ReadonlyArray<Op> = told(({ edit, end, undo }) => [
+  runsOf(bot(1), bot(2)),
+  each(
+    edit(ann, make("o", ["x"])),
+    edit(bot(1), set("o", "x", whole(1))),
+    end(bot(1), 1, RunEnd.failed),
+    edit(bot(1), set("o", "x", whole(2))),
+    end(ann, 1, RunEnd.stopped),
+    end(ann, 2, RunEnd.failed),
+  ),
+  reloaded,
+  each(end(bot(1), 1, RunEnd.failed), undo(ann, 1), undo(ann, 2)),
+]);
 
 const strangeRequests: ReadonlyArray<Op> = told(({ edit, request, with: other, start }) => {
   const unknown = strangeField;
@@ -538,7 +553,7 @@ const strangeRequests: ReadonlyArray<Op> = told(({ edit, request, with: other, s
     other(ann, { request: { kind: { case: "unknown" } } }),
     other(ann, { unknown }),
     other(ann, { request: { kind: { case: "unknown" } }, ...both }),
-    request(ann, { case: "endRun", value: { ...run, reason: 3 } }),
+    request(ann, { case: "endRun", value: { ...run, reason: 4 } }),
     request(ann, { case: "endRun", value: { ...run, reason: 1, unknown } }),
     request(ann, { case: "undoRun", value: { ...run, unknown } }),
     request(byAnAgent, { case: "startRun", value: { ...value, unknown } }),
@@ -652,6 +667,7 @@ export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "run: it created or deleted an object": createdAndDeleted,
   "run: it is undone while it is open": undoOfAnOpenRun,
   "run: ends, and what comes after them": ends,
+  "run: its agent failed": failed,
   "run: nothing to put back": nothingToUndo,
   "run: who may not act": mayNotAct,
   "run: a start that is sent again": startAgain,

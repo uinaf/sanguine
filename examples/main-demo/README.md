@@ -10,4 +10,4 @@ npm start
 
 Open <http://localhost:4000>. It uses only the public packages, on SQLite.
 
-**The undo and its list are not built yet** ([#46](https://github.com/uinaf/sanguine/issues/46)). [`test/steps.ts`](test/steps.ts) has all nine steps. [`test/demo.test.ts`](test/demo.test.ts) says how far the demo gets today, and fails when it gets less far or further.
+[`test/steps.ts`](test/steps.ts) plays all nine steps in two real tabs, and [`test/kill.test.ts`](test/kill.test.ts) kills the server in the middle of the agent's work.
