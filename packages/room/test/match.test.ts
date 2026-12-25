@@ -120,6 +120,8 @@ test("an entry of another format is not the one of the edit", async () => {
   const right = edit("A1/x", "ann", [create("card")]);
   const [entry] = await entriesOf([right]);
 
-  expect(areOf([changed(entry, (each) => ({ ...each }))], [right])).toBe(true);
-  expect(areOf([changed(entry, (each) => ({ ...each, format: 2 }))], [right])).toBe(false);
+  const fits = (format: number): boolean =>
+    areOf([changed(entry, (each) => ({ ...each, format }))], [right]);
+
+  expect([1, 2, 3].filter(fits), "the formats that fit").toEqual([1]);
 });

@@ -2,8 +2,8 @@ Break: Each try of a held edit leaves a timer behind
 Promise: only-the-sent-edit-is-stored
 Rule: R5
 Test: packages/room/test/held.test.ts > a held edit that comes again counts for a minute from then on
-Expected: assertion 1, 1
-Got: 0
+Expected: assertion 6, [0]: (nothing)
+Got: 30000, 30000,
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts

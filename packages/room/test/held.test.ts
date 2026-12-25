@@ -382,3 +382,30 @@ test.each(["missing", "doubled", "swapped"] as const)(
     expect(new Set(storedIn(here)).size, "each once").toBe(storedIn(here).length);
   },
 );
+
+test("a later edit does not overtake one that got the answer of another edit", async () => {
+  const { here, server } = await brokenWorld("the number before");
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [set("no such card", "text", "one")]));
+  await hears(ann, "A1 refused objectMissing");
+  ann.edit(writes("A2", "Мы вместе"));
+  await becomes(() => here.problems.length, 1);
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(writes("A2", "Мы вместе"));
+  again.edit(writes("A3", "later"));
+  again.say({ case: "ping", value: {} });
+  await hears(again, "pong");
+  await settle();
+  expect(storedIn(here), "what the journal got").toEqual(["O1"]);
+  server.damage = undefined;
+
+  const last = await joined(here, "A", { position: 1 });
+
+  last.edit(writes("A2", "Мы вместе"));
+  last.edit(writes("A3", "later"));
+  await hears(last, "A3 saved");
+  expect(storedIn(here), "in their order").toEqual(["O1", "A2", "A3"]);
+});

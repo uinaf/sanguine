@@ -1,9 +1,9 @@
-Break: A page hears the answer of an edit that it did not send now
+Break: A later edit is stored before one that got the answer of another edit
 Promise: only-the-sent-edit-is-stored
 Rule: R5
-Test: packages/room/test/held.test.ts > an edit whose number arrives wrong at the core hears no answer of another edit
-Expected: assertion 1, 1
-Got: 0
+Test: packages/room/test/held.test.ts > a later edit does not overtake one that got the answer of another edit
+Expected: assertion 4, [1]: (nothing)
+Got: "A3",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
