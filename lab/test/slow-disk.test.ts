@@ -36,7 +36,6 @@ test("nobody hears saved before the disk has the edit", async () => {
     await client.change([change]);
     await sees(() => client.picture().list.filter(({ state }) => state === "waiting"), []);
 
-
     const isEarly = performance.now() - start < slowerMs;
 
     await sleep(slowerMs);
