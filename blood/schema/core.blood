@@ -256,7 +256,7 @@ pub enum CoreInputKind {
 /// Reading an input takes at most three times its bytes and 1.9 KiB for each item, so any input
 /// takes less than 284 MiB. That does not count what the core reads from the entries of a load.
 /// 
-/// A whole load takes less than 137 MiB, but only if the core frees each entry before it reads the
+/// A whole load takes less than 155 MiB, but only if the core frees each entry before it reads the
 /// next one. All entries at once can need more than 4 GiB.
 @derive(Eq, Show)
 pub struct CoreInput {

@@ -34,7 +34,7 @@ import {
 } from "../../../proto/gen/v1.ts";
 import { mustAppear } from "../src/layout.ts";
 import type { FieldType } from "../src/model.ts";
-import { entrySize, largestUndo, objectSize, shortTexts, undoOf } from "./entries.ts";
+import { entrySize, objectSize, undoKinds, undoOf } from "./entries.ts";
 import { atTop, fromTop, heldAtTop, longPlace, longPoint, zero } from "./tree.ts";
 import { editOf, mostItems, times } from "./shapes.ts";
 import { refusalOf } from "./values.ts";
@@ -97,8 +97,8 @@ test("the limits on counts allow all that the entry limit allows, and nothing mo
   assert.deepEqual([maxItems.edit, maxItems.editContent], [mostChanges, mostChanges]);
 });
 
-test("the limits on writers allow all that the entry limit allows, and nothing more", () => {
-  assert.equal(maxCount("Entry", "writers"), 1 + mostChanges);
+test("the limits on writers allow all that the entry limit allows for an edit", () => {
+  assert.ok(1 + mostChanges <= (maxCount("Entry", "writers") ?? 0));
   assert.ok(mostChanges + 1 + mostChanges <= maxItems.entry);
 
   assert.ok(entrySize(storedEntry()) + mostChanges * smallestChange <= maxSize.entry);
@@ -115,65 +115,32 @@ test("the limits on writers allow all that the entry limit allows, and nothing m
   }
 });
 
-const textSizes = shortTexts.map((_, count) =>
-  Buffer.byteLength(shortTexts.slice(0, count).join("")),
-);
+test("the limits on an undo allow every kind of line up to the most items", () => {
+  assert.equal(maxCount("UndoneObject", "back"), mostFields);
+  assert.equal(maxCount("UndoneObject", "kept_parts"), mostFields + 2);
+  assert.equal(maxCount("Undo", "objects"), maxItems.entry - 1);
 
-const textsOf = (count: number): number => textSizes[count] ?? Number.POSITIVE_INFINITY;
+  const mostLines = Math.floor((maxItems.entry - 1) / 3);
+  assert.equal(maxCount("Entry", "writers"), 1 + 2 * mostLines);
+  assert.equal(itemsInEntry(undoOf("a move that goes back", mostLines)), 1 + 3 * mostLines);
+});
 
-const undoWith = (objects: number, fields: number, deleted: number): number => {
-  const larger = objects === 0 ? 0 : fields % objects;
-  const each = objects === 0 ? 0 : Math.floor(fields / objects);
+const spareIn = (undo: Entry): number => {
+  const data = encodeEntry(undo);
+  assert.ok(data.ok);
 
-  return (
-    1024 +
-    256 * (objects + deleted + fields) +
-    textsOf(objects + deleted) +
-    larger * textsOf(each + 1) +
-    (objects - larger) * textsOf(each)
-  );
+  return entrySize(undo) - data.bytes.length;
 };
 
-test("the limits on an undo allow all that the entry limit allows, and nothing more", () => {
-  assert.equal(maxCount("UndoneObject", "back"), mostFields);
-  assert.equal(maxCount("UndoneObject", "kept_parts"), mostFields);
-
-  const mostLines = largest((count) => undoWith(0, 0, count) <= maxSize.entry);
-  assert.equal(maxCount("Undo", "objects"), mostLines);
-
-  let items = 0;
-  let writers = 0;
-
-  for (let objects = 1; objects <= 40; objects += 1) {
-    let deleted = mostLines;
-
-    for (let fields = objects; fields <= objects * mostFields; fields += 1) {
-      while (deleted >= 0 && undoWith(objects, fields, deleted) > maxSize.entry) {
-        deleted -= 1;
-      }
-
-      if (deleted < 0) {
-        break;
-      }
-
-      items = Math.max(items, 1 + fields + objects + deleted + fields + deleted);
-      writers = Math.max(writers, 1 + fields);
-    }
-  }
-
-  assert.ok(items <= maxItems.entry);
-  assert.ok(writers <= (maxCount("Entry", "writers") ?? 0));
-
-  const undo = largestUndo();
-  assert.equal(itemsInEntry(undo), items);
-  assert.ok(entrySize(undo) <= maxSize.entry);
-  assert.equal(entrySize(undo), undoWith(3, 3 * 1014, 1017));
-  assert.ok(entrySize(undoOf(3, 1014, 1018)) > maxSize.entry);
-
-  const bytes = encodeEntry(undo);
-  assert.ok(bytes.ok);
-  assert.ok(decodeEntry(bytes.bytes).ok);
-});
+for (const kind of undoKinds) {
+  test(`${kind} never takes more bytes in an undo than its size says`, () => {
+    const [none, one, many] = [0, 1, 1000].map((count) => spareIn(undoOf(kind, count)));
+    assert.ok(none !== undefined && one !== undefined && many !== undefined);
+    assert.ok(none >= 0, `${-none} bytes too few for the undo`);
+    assert.ok(one >= none, `${none - one} bytes too few for the first line`);
+    assert.ok(many >= one, `${one - many} bytes too few for 999 lines`);
+  });
+}
 
 const deletedWith = (fields: number, ancestors: number): StoredChange => ({
   kind: {
@@ -397,7 +364,7 @@ for (const [message, name] of [
 const mostBytes = Number.MAX_SAFE_INTEGER;
 
 const partWith = (names: ReadonlyArray<string>, id: string, value: string): SnapshotPart => ({
-  format: 1,
+  ...{ format: 2, forgottenRun: mostBytes },
   position: mostBytes,
   number: 2 ** 32 - 1,
   more: true,

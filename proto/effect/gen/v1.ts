@@ -53,6 +53,8 @@ import type {
   RunStartedJson,
   RunEndedJson,
   FieldBackJson,
+  PlaceBackJson,
+  PointBackJson,
   KeptJson,
   UndoneObjectJson,
   UndoJson,
@@ -62,6 +64,11 @@ import type {
   SavedNumberJson,
   SnapshotClientJson,
   EarlierFieldJson,
+  EarlierPlaceJson,
+  EarlierPointJson,
+  MadeJson,
+  EarlierAncestorsJson,
+  EarlierJson,
   SnapshotRunJson,
   SnapshotPartJson,
   SavedJson,
@@ -130,6 +137,8 @@ export type {
   RunStartedJson,
   RunEndedJson,
   FieldBackJson,
+  PlaceBackJson,
+  PointBackJson,
   KeptJson,
   UndoneObjectJson,
   UndoJson,
@@ -139,6 +148,12 @@ export type {
   SavedNumberJson,
   SnapshotClientJson,
   EarlierFieldJson,
+  EarlierPlaceJson,
+  EarlierPointJson,
+  MadeJson,
+  EarlierAncestorsJson,
+  EarlierKindJson,
+  EarlierJson,
   SnapshotRunJson,
   SnapshotPartJson,
   SavedJson,
@@ -497,13 +512,14 @@ export const RunEnded: Schema.Codec<v1.RunEnded, RunEndedJson> = message("RunEnd
   reason: whole(1, 2147483647),
 });
 
+/** An undo says what comes back, and not what it takes away. Entries of the run have the rest. */
 export type FieldBack = v1.FieldBack;
 
+/** An undo says what comes back, and not what it takes away. Entries of the run have the rest. */
 export const FieldBack: Schema.Codec<v1.FieldBack, FieldBackJson> = message("FieldBack", {
   name: text(1, 64),
   value: maybe(Value),
   writer: whole(0, 4294967295),
-  replaced: Value,
 });
 
 export type Kept = v1.Kept;
@@ -512,6 +528,21 @@ export const Kept: Schema.Codec<v1.Kept, KeptJson> = message("Kept", {
   field: text(0, 64),
   reason: whole(1, 2147483647),
   writer: whole(0, 4294967295),
+  part: whole(1, 2147483647),
+});
+
+export type PlaceBack = v1.PlaceBack;
+
+export const PlaceBack: Schema.Codec<v1.PlaceBack, PlaceBackJson> = message("PlaceBack", {
+  place: Place,
+  writer: whole(1, 4294967295),
+});
+
+export type PointBack = v1.PointBack;
+
+export const PointBack: Schema.Codec<v1.PointBack, PointBackJson> = message("PointBack", {
+  point: Point,
+  writer: whole(1, 4294967295),
 });
 
 export type UndoneObject = v1.UndoneObject;
@@ -519,29 +550,33 @@ export type UndoneObject = v1.UndoneObject;
 export const UndoneObject: Schema.Codec<v1.UndoneObject, UndoneObjectJson> = message("UndoneObject", {
   objectId: text(1, 64),
   back: list(FieldBack, 1014),
-  keptParts: list(Kept, 1014),
+  keptParts: list(Kept, 1016),
+  place: maybe(PlaceBack),
+  point: maybe(PointBack),
+  returned: maybe(CanvasObject),
+  removed: flag,
 });
 
-/** It puts back the fields of one run and ends the run. */
+/** It puts back what one run did and ends the run. A reader applies all lines at once, and checks the tree after the last one. */
 export type Undo = v1.Undo;
 
-/** It puts back the fields of one run and ends the run. */
+/** It puts back what one run did and ends the run. A reader applies all lines at once, and checks the tree after the last one. */
 export const Undo: Schema.Codec<v1.Undo, UndoJson> = message("Undo", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   run: whole(1, 9007199254740991),
   oldestOpenEdit: whole(1, 9007199254740991),
-  objects: list(UndoneObject, 4053),
+  objects: list(UndoneObject, 20399),
 });
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export type Entry = v1.Entry;
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export const Entry: Schema.Codec<v1.Entry, EntryJson> = message("Entry", {
   format: whole(1, 4294967295),
-  writers: list(Author, 4077),
+  writers: list(Author, 13599),
   savedAt: whole(1, 9007199254740991),
   kind: Schema.Union([
     option("edit", SavedEdit),
@@ -603,15 +638,61 @@ export const SnapshotClient: Schema.Codec<v1.SnapshotClient, SnapshotClientJson>
   saved: list(SavedNumber, 1000000),
 });
 
-/** What an undo puts back. */
 export type EarlierField = v1.EarlierField;
 
-/** What an undo puts back. */
 export const EarlierField: Schema.Codec<v1.EarlierField, EarlierFieldJson> = message("EarlierField", {
-  objectId: text(1, 64),
   name: text(1, 64),
   value: maybe(Value),
   writer: whole(0, 4294967295),
+});
+
+export type EarlierPlace = v1.EarlierPlace;
+
+export const EarlierPlace: Schema.Codec<v1.EarlierPlace, EarlierPlaceJson> = message("EarlierPlace", {
+  place: Place,
+  writer: whole(1, 4294967295),
+  movedAt: whole(0, 9007199254740991),
+  movedChange: whole(0, 4294967295),
+});
+
+export type EarlierPoint = v1.EarlierPoint;
+
+export const EarlierPoint: Schema.Codec<v1.EarlierPoint, EarlierPointJson> = message("EarlierPoint", {
+  point: Point,
+  writer: whole(1, 4294967295),
+});
+
+/** The run made the object. */
+export type Made = v1.Made;
+
+/** The run made the object. */
+export const Made: Schema.Codec<v1.Made, MadeJson> = message("Made", {});
+
+/** What was above an object when the run deleted it, the parent first. It is not in one message with the object, because both together can be larger than a part. */
+export type EarlierAncestors = v1.EarlierAncestors;
+
+/** What was above an object when the run deleted it, the parent first. It is not in one message with the object, because both together can be larger than a part. */
+export const EarlierAncestors: Schema.Codec<v1.EarlierAncestors, EarlierAncestorsJson> = message("EarlierAncestors", {
+  ancestors: list(Ancestor, 63),
+  deletedAt: whole(1, 9007199254740991),
+  deletedChange: whole(0, 4294967295),
+});
+
+/** One thing that an undo has to know about an object. */
+export type Earlier = v1.Earlier;
+
+/** One thing that an undo has to know about an object. */
+export const Earlier: Schema.Codec<v1.Earlier, EarlierJson> = message("Earlier", {
+  objectId: text(1, 64),
+  kind: Schema.Union([
+    option("made", Made),
+    option("object", CanvasObject),
+    option("ancestors", EarlierAncestors),
+    option("place", EarlierPlace),
+    option("point", EarlierPoint),
+    option("field", EarlierField),
+    noOption,
+  ]),
 });
 
 /** The number of the run is in its author. */
@@ -622,8 +703,10 @@ export const SnapshotRun: Schema.Codec<v1.SnapshotRun, SnapshotRunJson> = messag
   author: whole(1, 4294967295),
   stage: whole(1, 2147483647),
   undoneAt: whole(0, 9007199254740991),
-  beyondFields: flag,
-  earlier: list(EarlierField, 1000000),
+  tooOld: flag,
+  earlier: list(Earlier, 1000000),
+  undoSize: whole(0, 9007199254740991),
+  undoItems: whole(0, 4294967295),
 });
 
 /** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
@@ -640,6 +723,7 @@ export const SnapshotPart: Schema.Codec<v1.SnapshotPart, SnapshotPartJson> = mes
   deletedIds: list(text(1, 64), 1000000),
   clients: list(SnapshotClient, 1000000),
   runs: list(SnapshotRun, 1000000),
+  forgottenRun: whole(0, 9007199254740991),
 }).check(fits(v1.encodeSnapshotPart));
 
 export type Saved = v1.Saved;
