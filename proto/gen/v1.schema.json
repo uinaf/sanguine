@@ -1463,7 +1463,8 @@
             },
             {
               "const": 10,
-              "title": "unavailable"
+              "title": "unavailable",
+              "description": "Reserved. No server sends it any more, and no other reason may ever take this number."
             },
             {
               "const": 11,

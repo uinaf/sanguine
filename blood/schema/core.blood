@@ -9,7 +9,6 @@ pub const MAX_CHANGES_REMOVED_IDS: u64 = 65536
 pub enum DropReason {
     Unspecified
     Forget
-    Unavailable
     TooLarge
     /// A number that a newer peer sent.
     Other(u32)
@@ -19,8 +18,7 @@ pub fn DropReason.to_number(value: DropReason) -> u32 {
     match value {
         .Unspecified => 0,
         .Forget => 1,
-        .Unavailable => 2,
-        .TooLarge => 3,
+        .TooLarge => 2,
         .Other(number) => number,
     }
 }
@@ -29,8 +27,7 @@ pub fn DropReason.from_number(number: u32) -> DropReason {
     match number {
         0 => .Unspecified,
         1 => .Forget,
-        2 => .Unavailable,
-        3 => .TooLarge,
+        2 => .TooLarge,
         other => .Other(other),
     }
 }

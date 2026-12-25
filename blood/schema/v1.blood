@@ -76,6 +76,7 @@ pub enum RefusalReason {
     FieldTwice
     ObjectTooLarge
     EditTooLarge
+    /// Reserved. No server sends it any more, and no other reason may ever take this number.
     Unavailable
     TooLarge
     /// The core stopped on this edit. Only the host gives this reason.

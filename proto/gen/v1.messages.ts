@@ -74,6 +74,7 @@ export const RefusalReason = {
   fieldTwice: 7,
   objectTooLarge: 8,
   editTooLarge: 9,
+  /** Reserved. No server sends it any more, and no other reason may ever take this number. */
   unavailable: 10,
   tooLarge: 11,
   /** The core stopped on this edit. Only the host gives this reason. */

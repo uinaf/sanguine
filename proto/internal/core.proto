@@ -29,8 +29,7 @@ message Stored {
 enum DropReason {
   DROP_REASON_UNSPECIFIED = 0;
   DROP_REASON_FORGET = 1;
-  DROP_REASON_UNAVAILABLE = 2;
-  DROP_REASON_TOO_LARGE = 3;
+  DROP_REASON_TOO_LARGE = 2;
 }
 
 message Dropped {

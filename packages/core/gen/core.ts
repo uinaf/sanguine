@@ -33,15 +33,14 @@ export const maxItems = {
 export const DropReason = {
   unspecified: 0,
   forget: 1,
-  unavailable: 2,
-  tooLarge: 3,
+  tooLarge: 2,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type DropReason = number;
 
 export const isKnownDropReason = (value: number): value is (typeof DropReason)[keyof typeof DropReason] =>
-  Number.isInteger(value) && value >= 0 && value < 4;
+  Number.isInteger(value) && value >= 0 && value < 3;
 
 export const StateCopy = {
   unspecified: 0,
