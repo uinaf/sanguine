@@ -315,7 +315,7 @@ export const cardSteps = (config: Config, has: Has, state: State): Steps => {
 
     const next = isRefused
       ? withCard(state, { isSent: false, isUndo: false })
-      : changeCard(state, { isSent: false }, config);
+      : changeCard(state, { isSent: false });
 
     const owner = serverNames.find((name) => servers[name]?.isOwner === true);
 
@@ -329,9 +329,7 @@ export const cardSteps = (config: Config, has: Has, state: State): Steps => {
   }
 
   if (card.isSentLate) {
-    steps.push(
-      step("the journal gets a late edit", changeCard(state, { isSentLate: false }, config)),
-    );
+    steps.push(step("the journal gets a late edit", changeCard(state, { isSentLate: false })));
   }
 
   return steps;
