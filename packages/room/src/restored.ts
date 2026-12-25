@@ -3,14 +3,7 @@ import type { Edit } from "@sanguine.build/proto/v1";
 
 const noRun = Number.MAX_SAFE_INTEGER;
 
-/**
- * Up to which position the canvas still has what it had in this history. After a restore, a higher one
- * can mean something else. Nothing counts from a history that nobody knows (E11, E15).
- */
-export function countsTo(
-  { history, earlier }: Pick<Claim, "history" | "earlier">,
-  countsIn: string,
-) {
+function countsTo({ history, earlier }: Pick<Claim, "history" | "earlier">, countsIn: string) {
   const from = earlier.findIndex((restore) => restore.history === countsIn);
 
   if (countsIn === history) {

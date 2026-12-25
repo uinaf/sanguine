@@ -623,10 +623,7 @@ export async function openClient(
   function preview(core: Core, by: Sender, list: ReadonlyArray<OpenEdit>): void {
     const inOrder = list.toSorted((one, other) => one.edit.number - other.edit.number);
 
-    const proposals = inOrder.map(({ edit }) => ({
-      ...{ sender: by, oldestOpenEdit: 1, edit },
-      seenCountsTo: edit.countsIn === shown.historyId ? Number.MAX_SAFE_INTEGER : 0,
-    }));
+    const proposals = inOrder.map(({ edit }) => ({ sender: by, oldestOpenEdit: 1, edit }));
 
     const output = ask(core, { case: "preview", value: { proposals } });
 
@@ -1228,6 +1225,7 @@ export async function openClient(
         break;
       case "drag":
       case "dragsOver":
+      case "holdGranted":
       case "unknown":
         break;
     }

@@ -58,7 +58,6 @@ const decide = (text: string, digest = 1): Op => ({
     {
       sender: { id: "ann" },
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: {
         clientId: "A",
         run: 0,
