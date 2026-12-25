@@ -1,6 +1,7 @@
 import { cutNames, misfitNames } from "./damage-parts.ts";
 import { idLimit } from "./messages.ts";
 import type { Change, Proposal } from "./messages.ts";
+import { drag, reorder } from "./placing.ts";
 import { checkTurns } from "./run.ts";
 import type { Op, PartTurn, Wrong } from "./run.ts";
 import {
@@ -63,6 +64,7 @@ const everything = ({ edit, start: begin, end, undo }: Story): ReadonlyArray<Op>
       undo(ben, 6),
     ),
     ...each(other.edit(ben, set("card", "size")), withFloor(other.edit(ben, set("note", "b")), 2)),
+    ...each(edit(ben, drag("card", "", 5)), edit(ben, reorder("note", "", "70"))),
     ...each(refused.edit(ann, set("missing", "x"))),
   ];
 };
