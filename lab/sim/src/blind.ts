@@ -384,7 +384,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-load-forgets-the-preview-that-it-ends", "a-group-forgets-the-preview-that-it-ends"],
       ...["a-new-preview-forgets-the-one-before", "a-preview-is-not-listed"],
       ...["an-old-number-gets-a-part", "the-first-page-ends-an-answer", "another-answer-goes-on"],
-      ...["one-listed-id-too-few", "the-largest-number-goes-on", "an-answer-looks-at-every-object"],
+      "the-largest-number-goes-on",
     ],
     ["not seen", "no effect", "no page asks yet for only what changed"],
   ),
