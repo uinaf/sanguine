@@ -583,11 +583,11 @@ export interface Model extends Core {
   readonly state: () => State;
 }
 
-const encoded = new WeakMap<CoreOutputKind, Uint8Array>();
+const encodedOutputs = new WeakMap<CoreOutputKind, Uint8Array>();
 
 const encodeOnce = (output: CoreOutputKind): Uint8Array => {
-  const bytes = encoded.get(output) ?? bytesOf(encodeCoreOutput({ kind: output }));
-  encoded.set(output, bytes);
+  const bytes = encodedOutputs.get(output) ?? bytesOf(encodeCoreOutput({ kind: output }));
+  encodedOutputs.set(output, bytes);
 
   return bytes;
 };

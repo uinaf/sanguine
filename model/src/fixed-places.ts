@@ -106,8 +106,7 @@ const unknownParts: ReadonlyArray<Op> = [
   ...strangeProposals().flatMap((one) => [preview([one]), decide([one])]),
 ];
 
-const isSmall = (what: StrangeInput): boolean =>
-  what.startsWith("unknown_in") || isBadFrame(what);
+const isSmall = (what: StrangeInput): boolean => what.startsWith("unknown_in") || isBadFrame(what);
 
 const strangeParts: ReadonlyArray<Op> = [
   decide([proposal(1, [create("o", "t", [])])]),
