@@ -10,6 +10,8 @@ const quiet: Budget = {
   lostAnswer: 0,
   damage: 0,
   wrong: 0,
+  restore: 0,
+  goBack: 0,
 };
 
 interface Setting {
@@ -87,6 +89,11 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     [97_913, 320_002],
   ),
   holds(
+    "the canvas goes back while a wrong snapshot is checked",
+    { faults: { goBack: 1, wrong: 1, crash: 1 }, hasReader: false },
+    [230_802, 663_916],
+  ),
+  holds(
     "a damaged snapshot, a crash and a takeover",
     { faults: { damage: 1, crash: 1, takeover: 1 }, isWide: true },
     [310_110, 1_142_403],
@@ -103,12 +110,54 @@ export const snapshotsCases: ReadonlyArray<Case> = [
       hasReader: false,
       isWide: true,
     },
-    [2_590_932, 8_886_621],
+    [2_599_485, 8_916_975],
   ),
   holds(
     "four entries, a damaged snapshot, a crash and a takeover",
     { faults: { damage: 1, crash: 1, takeover: 1 }, edits: 4, isWide: true },
     [4_090_618, 17_293_474],
+  ),
+  holds("a backup comes back", { faults: { restore: 1 } }, [73_989, 240_438]),
+  holds("the canvas goes back", { faults: { goBack: 1 } }, [48_644, 158_381]),
+  holds(
+    "a backup comes back twice",
+    { faults: { restore: 2 }, hasReader: false },
+    [55_636, 163_382],
+  ),
+  holds(
+    "the canvas goes back twice",
+    { faults: { goBack: 2 }, hasReader: false },
+    [80_969, 235_101],
+  ),
+  holds(
+    "a backup comes back and a snapshot is damaged",
+    { faults: { restore: 1, damage: 1 }, hasReader: false },
+    [78_248, 217_707],
+  ),
+  holds(
+    "the canvas goes back, a snapshot is damaged and a server crashes",
+    { faults: { goBack: 1, damage: 1, crash: 1 }, hasReader: false },
+    [306_869, 963_095],
+  ),
+  holds(
+    "a backup comes back and the canvas goes back",
+    { faults: { restore: 1, goBack: 1 }, hasReader: false, isWide: true },
+    [516_284, 1_570_959],
+  ),
+  holds(
+    "a backup comes back twice, with a wrong snapshot and a crash",
+    { faults: { restore: 2, wrong: 1, crash: 1 }, hasReader: false, isWide: true },
+    [2_615_106, 8_803_291],
+  ),
+  holds(
+    "the canvas goes back twice, with two damaged snapshots and a crash",
+    { faults: { goBack: 2, damage: 2, crash: 1 }, hasReader: false, isWide: true },
+    [10_757_277, 41_482_188],
+  ),
+  holds(
+    "a backup comes back, with a takeover and a lost answer",
+    { faults: { restore: 1, takeover: 1, lostAnswer: 1 }, hasReader: false, isWide: true },
+    [311_239, 1_005_387],
   ),
   breaks(
     "a start takes a snapshot that nobody checked",
@@ -190,5 +239,30 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     "a late server drops one of the last two snapshots",
     { faults: { damage: 2, crash: 1, takeover: 1 }, edits: 4, isWide: true },
     "every step checks the fence",
+  ),
+  breaks(
+    "a server from before a restore moves the start of the log",
+    { faults: { restore: 1 } },
+    "every step checks the history id",
+  ),
+  breaks(
+    "a snapshot gets the name of one from before a restore",
+    { faults: { restore: 1, wrong: 1, crash: 1 } },
+    "a name is never used twice",
+  ),
+  breaks(
+    "a server deletes before a start that it remembers",
+    { faults: { restore: 1 } },
+    "a piece is deleted only before the start in the database",
+  ),
+  breaks(
+    "a later snapshot stays when the canvas goes back",
+    { faults: { goBack: 1 } },
+    "going back takes away every later snapshot",
+  ),
+  breaks(
+    "the canvas goes back too far",
+    { faults: { goBack: 1 } },
+    "nobody goes back to where the canvas cannot open",
   ),
 ];
