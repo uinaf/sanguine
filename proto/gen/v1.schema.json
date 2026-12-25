@@ -1440,6 +1440,348 @@
       ],
       "additionalProperties": false
     },
+    "SnapshotField": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        },
+        "writer": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "As in StoredField."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The entry that last wrote it."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "writer",
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "SnapshotObject": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotField"
+          },
+          "maxItems": 1015
+        },
+        "gonePosition": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The last undo that took a field of this object away, or 0."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "fields",
+        "gonePosition"
+      ],
+      "additionalProperties": false
+    },
+    "SavedNumber": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
+          "description": "32 bytes."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "number",
+        "digest",
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "SnapshotClient": {
+      "description": "Only a client with a saved edit. A refusal is in no entry, so it is not here either.",
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "floor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "saved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SavedNumber"
+          },
+          "maxItems": 1000000
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "clientId",
+        "floor",
+        "saved"
+      ],
+      "additionalProperties": false
+    },
+    "EarlierField": {
+      "description": "What an undo puts back.",
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "value": {
+          "$ref": "#/$defs/Value",
+          "description": "Absent when the field was not there before the run."
+        },
+        "writer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "As in StoredField. 0 without an earlier value."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "name",
+        "writer"
+      ],
+      "additionalProperties": false
+    },
+    "SnapshotRun": {
+      "description": "The number of the run is in its author.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "As in StoredField."
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "const": 1,
+              "title": "open"
+            },
+            {
+              "const": 2,
+              "title": "ended"
+            },
+            {
+              "const": 3,
+              "title": "undone"
+            },
+            {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "undoneAt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The entry of the undo. 0 in every other stage."
+        },
+        "hasObjects": {
+          "type": "boolean",
+          "description": "It created or deleted an object, so its undo is refused."
+        },
+        "earlier": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EarlierField"
+          },
+          "maxItems": 1000000,
+          "description": "Sorted by the object id and then by the name. None when no undo needs them."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "author",
+        "stage",
+        "undoneAt",
+        "hasObjects",
+        "earlier"
+      ],
+      "additionalProperties": false
+    },
+    "SnapshotPart": {
+      "description": "One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. At most 262144 bytes in the binary form.",
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The head of the copy. The same in all parts."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The first part is 0."
+        },
+        "more": {
+          "type": "boolean",
+          "description": "Another part follows."
+        },
+        "writers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Author"
+          },
+          "maxItems": 1000000,
+          "description": "Everybody whom this part names, each once, in the order of the first use."
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotObject"
+          },
+          "maxItems": 1000000
+        },
+        "deletedIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 1000000,
+          "description": "1 to 64 bytes in UTF-8 in each item."
+        },
+        "clients": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotClient"
+          },
+          "maxItems": 1000000
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotRun"
+          },
+          "maxItems": 1000000
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "format",
+        "position",
+        "number",
+        "more",
+        "writers",
+        "objects",
+        "deletedIds",
+        "clients",
+        "runs"
+      ],
+      "additionalProperties": false
+    },
     "Saved": {
       "type": "object",
       "properties": {
