@@ -124,6 +124,7 @@ export async function placeAll(
 
   for (const change of changes) {
     const { path } = change;
+
     const source =
       sources.get(path) ?? (await readFile(join(root, path), "utf8").catch(() => undefined));
 
