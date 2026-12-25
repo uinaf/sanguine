@@ -2,7 +2,7 @@ Break: A server that has closed still opens the door for saves
 Promise: old-server-writes-nothing
 Rule: O8
 Test: packages/room/test/door.test.ts > a server that stops gives no answer to a save that waits, and takes no other one
-Expected: assertion 4, the server is closed
+Expected: assertion 4, Error: the server is closed
 Got: the door is closed, and its room has ended
 
 --- a/packages/room/src/rooms.ts

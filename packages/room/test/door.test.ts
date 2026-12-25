@@ -151,7 +151,7 @@ test("a server that stops gives no answer to a save that waits, and takes no oth
   expect(await sent).toBe("stepped down");
   expect(stateOf(door)).toBe(isOver);
 
-  const later = here.rooms.door("canvas").then(stateOf, ({ message }: Error) => message);
+  const later = here.rooms.door("canvas").then(stateOf, String);
 
-  expect(await later, "a later save").toBe("the server is closed");
+  expect(await later, "a later save").toBe("Error: the server is closed");
 });
