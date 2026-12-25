@@ -17,10 +17,14 @@ export const claims = {
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**
- * One group for the core. Each edit fits alone. To read a group, the core needs less than 56 MiB: the
- * heaviest one that we could make took 41 MiB. Three undos of the largest kind took 7 MiB.
+ * One group for the core. An edit that is larger goes alone. The core keeps the memory of its heaviest
+ * group for ever. On a canvas of 32 MiB, a group of 2 MiB that replaces long texts took 26 MiB more,
+ * and one of 8 MiB took 128. The largest edit alone took 9, and the largest undo 4.
+ *
+ * These numbers do not bound what a group produces: 256 small deletes of large objects took 155 MiB
+ * (#128).
  */
-export const limits = { proposals: 256, items: 32_000, bytes: 8 * 1024 * 1024 };
+export const limits = { proposals: 256, items: 32_000, bytes: 2 * 1024 * 1024 };
 
 export const maxEntries = 10_000;
 

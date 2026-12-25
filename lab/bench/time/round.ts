@@ -1,6 +1,6 @@
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { readLoad } from "../load.ts";
-import { play, restMs } from "../play.ts";
+import { play } from "../play.ts";
 import { workloads } from "../workloads.ts";
 import type { Reading, Round } from "./reading.ts";
 
@@ -15,7 +15,7 @@ await runMain(async () => {
     throw new CouldNotRun(`there is no workload "${process.argv[2]}"`);
   }
 
-  const played = await play<Reading>(workload, restMs.timed, async ({ settle, look }, run) => {
+  const played = await play<Reading>(workload, "timed", async ({ settle, look }, run, rest) => {
     const before = await settle();
     const usedBefore = process.cpuUsage();
     const start = performance.now();
@@ -24,13 +24,17 @@ await runMain(async () => {
 
     const timeMs = performance.now() - start;
     const used = process.cpuUsage(usedBefore);
+    const ended = (await look()).server.load;
+
+    await rest();
+
     const { load } = (await look()).server;
     const tabsPeak = readLoad(0).peakKiB;
     const after = await settle();
 
     return {
       timeMs,
-      cpuMs: load.cpuMs - before.server.cpuMs + (used.user + used.system) / 1000,
+      cpuMs: ended.cpuMs - before.server.cpuMs + (used.user + used.system) / 1000,
       serverPeakKiB: load.peakKiB,
       tabsPeakKiB: tabsPeak,
       serverKeptKiB: after.server.keptKiB,
