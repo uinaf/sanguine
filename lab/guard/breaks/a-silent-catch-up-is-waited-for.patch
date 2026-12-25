@@ -5,13 +5,15 @@ Test: packages/client/test/client.test.ts > a server that stops before the newes
 Expected: assertion 1, closed
 Got: open
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01ee13b..38d79d8 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -429,7 +429,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -435,7 +435,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      author = value.you.id;
      now.state = "live";
      now.newest = value.position;
 -    void catchUp(now);
      await keepIfPossible();
      show();
-     await sendEdits(
+ 
