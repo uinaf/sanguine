@@ -21,6 +21,7 @@ import type {
   Entry,
   Field,
   Proposal,
+  ReadChanges,
   SettledNumber,
   StoredChange,
   StoredField,
@@ -28,6 +29,14 @@ import type {
 } from "../src/messages.ts";
 import { isBytes } from "../src/values.ts";
 import type { Part } from "../src/values.ts";
+import {
+  FixtureChanges,
+  FixtureKnown,
+  idsOf,
+  idsOfEntries,
+  isWrongChange,
+} from "./fixture-changes.ts";
+import type { WrongChange } from "./fixture-changes.ts";
 
 /** Each one breaks one promise of SPEC.md. The comment says what the core then does. */
 export const wrongAnswers = {
@@ -148,7 +157,8 @@ const partsInAPage = 3;
 const deletedIn = new WeakMap<object, Set<string>>();
 
 class FixtureCore implements Core {
-  readonly #wrong: WrongAnswer | undefined;
+  readonly #wrong: WrongAnswer | WrongChange | undefined;
+  readonly #changes: FixtureChanges;
   #confirmed: Sheet = { head: 0, objects: new Map(), deleted: new Set(), clients: new Map() };
   #decided: Sheet = copyOf(this.#confirmed);
   #shown: Sheet = copyOf(this.#confirmed);
@@ -160,9 +170,12 @@ class FixtureCore implements Core {
   readonly #deletedAnywhere: Set<string>;
   readonly #loadedDeleted = new Set<string>();
   #isLoading = false;
+  #began: Array<string> = [];
+  #refused: Array<string> = [];
 
-  constructor(wrong: WrongAnswer | undefined, attempt: object) {
+  constructor(wrong: WrongAnswer | WrongChange | undefined, attempt: object) {
     this.#wrong = wrong;
+    this.#changes = new FixtureChanges(wrong);
     this.#deletedAnywhere = deletedIn.get(attempt) ?? new Set();
     deletedIn.set(attempt, this.#deletedAnywhere);
   }
@@ -180,8 +193,26 @@ class FixtureCore implements Core {
       input.ok && (this.#wrong === "unknown_part_ignored" || !hasStrangePart(input.value));
 
     const kind = isKnown ? input.value.kind : null;
+    const asked = input.ok && input.value.kind.case === "changes" ? input.value.kind.value : null;
+
+    if (asked) {
+      return encode(this.#whatChanged(asked, kind === null));
+    }
 
     if (kind?.case === "read") {
+      const isBusy = this.#reading !== null || this.#changes.isReading();
+      const isRefused = isBusy && kind.value.page === 0;
+
+      if (isRefused && this.#wrong === "read_start_refused") {
+        this.#reading = null;
+
+        return encode(fault(Fault.readInterrupted));
+      }
+
+      if (this.#wrong !== "read_keeps_changes") {
+        this.#changes.endReading();
+      }
+
       const isOther = kind.value.copy !== StateCopy.shown;
 
       if (isOther && this.#wrong === "read_ends_preview") {
@@ -200,7 +231,13 @@ class FixtureCore implements Core {
         return encode({ case: "shown", value: { objects: [], more: false } });
       }
 
-      return encode(this.#read(kind.value.copy, kind.value.page));
+      const output = this.#read(kind.value.copy, kind.value.page);
+
+      if (output.case !== "fault") {
+        this.#changes.readAll(this.#world().shown);
+      }
+
+      return encode(output);
     }
 
     this.#lastRead = null;
@@ -212,10 +249,20 @@ class FixtureCore implements Core {
       this.#reading = null;
     }
 
+    if (this.#wrong !== `${last}_keeps_changes`) {
+      this.#changes.endReading();
+    }
+
     if (!kind) {
+      this.#changes.failed(null);
+
       return encode(fault(Fault.unreadable));
     }
 
+    const group = this.#group?.entries ?? [];
+    const was = this.#wrong === "preview_end_compares" ? this.#world().shown : new Map();
+    this.#began = [];
+    this.#refused = [];
     const output = this.#take(kind);
 
     if (output.case !== "fault" && kind.case !== "preview") {
@@ -229,7 +276,144 @@ class FixtureCore implements Core {
       }
     }
 
+    const loaded = kind.case === "load" ? kind.value.entries : [];
+
+    if (output.case === "fault") {
+      this.#changes.failed(output.value === Fault.badEntry ? idsOfEntries(loaded) : null);
+
+      return encode(output);
+    }
+
+    const isEarly = this.#wrong === "decided_too_early" && output.case === "toStore";
+    const isGiven = kind.case === "stored" || this.#wrong === "dropped_group_listed";
+    const early = isEarly ? output.value.entries : [];
+    const own = idsOfEntries([...loaded, ...(isGiven ? group : []), ...early]);
+    const listed = { own, began: this.#began, entries: loaded.length };
+    this.#changes.took(kind.case, listed, this.#world(), was);
+
+    if (this.#refused.length > 0) {
+      this.#changes.count(this.#refused);
+    }
+
     return encode(output);
+  }
+
+  #world() {
+    return {
+      shown: this.#objectsOf(this.#shown),
+      confirmed: this.#objectsOf(this.#confirmed),
+      deleted: this.#confirmed.deleted,
+    };
+  }
+
+  #objectsOf({ objects }: Sheet): ReadonlyMap<string, CanvasObject> {
+    return new Map(
+      [...objects]
+        .toSorted(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
+        .map(([id, { type, fields }]) => [id, { id, type, fields }]),
+    );
+  }
+
+  #whatChanged({ after, page }: ReadChanges, isStrange: boolean): CoreOutputKind {
+    const reading = this.#reading;
+    const isKept = this.#wrong === "changes_keeps_read";
+    this.#reading = isKept ? reading : null;
+    const isWrongPage = !this.#changes.follows(after, page);
+
+    if (isStrange && !(isWrongPage && this.#wrong === "page_before_unknown")) {
+      if (this.#wrong !== "strange_changes_keeps_changes") {
+        this.#changes.endReading();
+      }
+
+      return fault(Fault.unreadable);
+    }
+
+    if (this.#group && this.#wrong === "fault_while_group_open") {
+      this.#changes.endReading();
+
+      return fault(Fault.batchOpen);
+    }
+
+    if (this.#wrong === "changes_ends_preview") {
+      this.#shown = copyOf(this.#confirmed);
+    }
+
+    const answer = this.#changes.page(after, page, this.#world());
+
+    if (answer) {
+      return { case: "changes", value: answer };
+    }
+
+    if (this.#wrong === "bad_changes_keeps_read") {
+      this.#reading = reading;
+    }
+
+    return fault(Fault.readInterrupted);
+  }
+
+  #preview(proposals: ReadonlyArray<Proposal>): CoreOutputKind {
+    const known = new FixtureKnown(this.#wrong);
+
+    const lasting =
+      this.#wrong === "known_raises_floor" ? this.#confirmed : copyOf(this.#confirmed);
+
+    const isFixed = this.#wrong !== "known_raises_floor";
+    const { head } = this.#confirmed;
+    let isBlocked = false;
+
+    for (const proposal of proposals) {
+      const { clientId, number, digest, changes } = proposal.edit;
+      const sheet = this.#wrong === "known_from_guess" ? this.#shown : this.#confirmed;
+      const client = sheet.clients.get(clientId);
+      const settled = client?.settled.get(number);
+      const isKnown = client !== undefined && (number < client.floor || settled !== undefined);
+
+      if (isKnown) {
+        const own = isFixed
+          ? { ...lasting, clients: new Map([[clientId, copyOfClient(client)]]) }
+          : lasting;
+
+        const outcome = this.#decideOne(own, proposal, undefined, []);
+        const isReused = settled !== undefined && Buffer.compare(settled.digest, digest) !== 0;
+        known.add(proposal, outcome, settled?.outcome, isReused, head);
+      }
+
+      const isRepeated = this.#shown.clients.get(clientId)?.settled.has(number) ?? false;
+      const isLeftOut = isRepeated && this.#wrong !== "repeated_guess_listed";
+      const outcome = this.#decideOne(this.#shown, proposal, undefined, []);
+      const ids = this.#applied(changes, outcome.case === "saved" && !isLeftOut, isKnown);
+      isBlocked ||= outcome.case !== "saved" && this.#wrong === "refused_guess_blocks_later";
+      this.#began.push(...(isBlocked ? [] : ids));
+
+      if (outcome.case === "refused" && this.#wrong === "cap_counts_refused_edit") {
+        this.#refused.push(...idsOf(changes));
+      }
+    }
+
+    this.#decided = isFixed ? this.#decided : copyOf(this.#confirmed);
+    const { answers } = known;
+
+    return answers.length === 0
+      ? { case: "done", value: {} }
+      : { case: "known", value: { answers } };
+  }
+
+  #applied(
+    changes: ReadonlyArray<Change>,
+    isSaved: boolean,
+    isKnown: boolean,
+  ): ReadonlyArray<string> {
+    if (isKnown) {
+      return this.#wrong === "saved_edit_listed" ? idsOf(changes) : [];
+    }
+
+    if (isSaved || this.#wrong === "refused_edit_listed") {
+      return idsOf(changes);
+    }
+
+    return this.#wrong === "half_edit_listed" && changes.length > 1
+      ? idsOf(changes.slice(0, 1))
+      : [];
   }
 
   #take(input: CoreInputKind): CoreOutputKind {
@@ -254,7 +438,7 @@ class FixtureCore implements Core {
         this.#shown = copyOf(this.#confirmed);
       }
 
-      this.#decideAll(this.#shown, input.value.proposals);
+      const output = this.#preview(input.value.proposals);
 
       if (this.#wrong === "preview_settles") {
         for (const [id, client] of this.#shown.clients) {
@@ -271,7 +455,7 @@ class FixtureCore implements Core {
         }
       }
 
-      return { case: "done", value: {} };
+      return output;
     }
 
     if (input.case === "stored") {
@@ -626,7 +810,9 @@ class FixtureCore implements Core {
     const fields = isRemoved ? others : sorted([...others, { name, value, writer }]);
 
     const isNameless = this.#wrong === "new_name_has_no_size" && !old;
-    const size = this.#size(objectId, object.type, fields) - (isNameless ? name.length : 0);
+
+    const size =
+      this.#size(objectId, object.type, fields) - (isNameless ? Buffer.byteLength(name) : 0);
 
     if (size > maxSize.canvasObject) {
       return { refusal: RefusalReason.objectTooLarge };
@@ -1090,7 +1276,7 @@ export const openCore = (wrong?: string, attempt: object = {}): Core => {
     return new FixtureCore(undefined, attempt);
   }
 
-  if (isWrongAnswer(wrong)) {
+  if (isWrongAnswer(wrong) || isWrongChange(wrong)) {
     return new FixtureCore(wrong, attempt);
   }
 

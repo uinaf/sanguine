@@ -367,7 +367,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       if (outcome !== undefined) {
         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
-      } else {
+      } else if (!traps.blocked.has(clientId)) {
         const isAlone = traps.alone.has(nameOf(kind.value));
 
         waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });

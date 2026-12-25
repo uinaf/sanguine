@@ -1,4 +1,5 @@
 import { objectSize } from "./document.ts";
+import { wideChangesCases } from "./fixed-changes.ts";
 import { idLimit, lastNumber, maxCount, maxSize } from "./messages.ts";
 import type { Change, Proposal } from "./messages.ts";
 import type { InputOp, Op } from "./run.ts";
@@ -99,6 +100,7 @@ const deletedIds = (edits: number): ReadonlyArray<Op> => {
  * into one answer. They take minutes, so only the daily run has them.
  */
 export const wideCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
+  ...wideChangesCases,
   "clients that do not fit into the answer with the last object": clientsBehindObjects,
   "the largest records of clients, more than one answer holds": clients(33_536, lastNumber),
   "the largest numbers of one client, more than one answer holds": longLog(83_331),

@@ -1,18 +1,8 @@
-import { type CoreInputKind, CoreTrapped, type Proposal } from "@sanguine.build/core";
+import type { CoreInputKind, Proposal } from "@sanguine.build/core";
 import type { Answer } from "@sanguine.build/journal";
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { decodeCoreInput } from "../../core/gen/core.ts";
-import {
-  bytesOf,
-  create,
-  created,
-  edit,
-  entry,
-  newCore,
-  remove,
-  set,
-} from "../../core/test/words.ts";
+import { bytesOf, create, created, edit, entry, remove, set } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import {
@@ -25,6 +15,7 @@ import {
   passUntil,
   pauses,
   reacts,
+  trappingCore,
   until,
   type World,
 } from "./harness.ts";
@@ -351,25 +342,8 @@ test("a room that lost its claim refuses nothing, and the next one knows what wa
   expect(here.batches).toHaveLength(1);
 });
 
-function worldWithTraps(isPoison: (input: CoreInputKind) => boolean): World {
-  return world({
-    openCore: async () => {
-      const core = await newCore();
-
-      return {
-        step: (bytes) => {
-          const input = decodeCoreInput(bytes);
-
-          if (input.ok && isPoison(input.value.kind)) {
-            throw new CoreTrapped("planted");
-          }
-
-          return core.step(bytes);
-        },
-      };
-    },
-  });
-}
+const worldWithTraps = (isPoison: (input: CoreInputKind) => boolean): World =>
+  world({ openCore: () => trappingCore(isPoison) });
 
 const nameOf = ({ edit: { clientId, number } }: Proposal): string => `${clientId}${number}`;
 
@@ -425,9 +399,11 @@ test("an edit that traps the core is refused alone, and the room stops at most t
     "A2 refused numberReused",
   ]);
   last.edit(poison);
+  await hears(other, "B1 saved");
+  here.clock.pass(60_000);
+  await becomes(here.clock.sleeping, []);
   last.edit(edit("A3/x", "ann", [set("card", "y", 1)]));
   await until(last.heard, "A3 saved");
-  await hears(other, "B1 saved");
   expect(last.heard.filter((line) => line.startsWith("A"))).toEqual([
     "A2 refused trapped",
     "A2 refused numberReused",
@@ -436,6 +412,47 @@ test("an edit that traps the core is refused alone, and the room stops at most t
   ]);
   expect(other.heard).toContain("B1 saved");
   expect(here.problems).toHaveLength(2);
+});
+
+test("for a minute after a trap, only the new edits of its sender get no answer", async () => {
+  let isPoison = true;
+  const here = worldWithTraps((kind) => isPoison && kind.case === "decide");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  isPoison = false;
+
+  const [again, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+  const later = edit("A2/x", "ann", [create("later")]);
+
+  again.edit(later);
+  again.edit(card);
+  await hears(again, "A1 refused trapped");
+  bot.edit(edit("B1/x", "bot", [create("card")]));
+  await hears(bot, "B1 saved");
+  here.clock.pass(59_999);
+  again.edit(later);
+  bot.edit(edit("B2/x", "bot", [set("card", "x", 1)]));
+  await hears(bot, "B2 saved");
+  expect(again.heard.filter((line) => line.startsWith("A"))).toEqual(["A1 refused trapped"]);
+  expect(again.connection(), "the sender still sees everybody").toBe("open");
+  here.clock.pass(1);
+  await becomes(here.clock.sleeping, []);
+  again.edit(later);
+  await hears(again, "A2 saved");
+  expect(here.problems, "the times that the room stopped").toHaveLength(1);
+});
+
+test("the minute after a trap ends with the server", async () => {
+  const here = worldWithTraps((kind) => kind.case === "decide");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  expect(here.clock.sleeping()).toEqual([60_000]);
+  here.rooms.close();
+  await becomes(here.clock.sleeping, []);
 });
 
 test("edits that trapped together are decided one at a time", async () => {

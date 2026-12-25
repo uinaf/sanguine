@@ -5,13 +5,12 @@ Test: packages/room/test/room.test.ts > an edit that traps with others stops the
 Expected: assertion 7, at most twice
 Got: 6 times
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
 @@ -368,9 +368,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        if (outcome !== undefined) {
          send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
-       } else {
+       } else if (!traps.blocked.has(clientId)) {
 -        const isAlone = traps.alone.has(nameOf(kind.value));
 -
 -        waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });

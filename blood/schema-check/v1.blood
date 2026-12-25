@@ -674,6 +674,21 @@ priv fn describe_read(m: schema.v1.Read, mut out: std.bytes.Bytes) {
     out.push_str("}")
 }
 
+priv fn describe_read_changes(m: schema.v1.ReadChanges, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("after=")
+    out.push_str("n")
+    out.push_u64(m.after)
+    out.push_str(";")
+    out.push_str("page=")
+    out.push_str("n")
+    out.push_u64(m.page.to_u64())
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
 priv fn describe_core_input(m: schema.v1.CoreInput, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("kind=")
@@ -701,6 +716,10 @@ priv fn describe_core_input(m: schema.v1.CoreInput, mut out: std.bytes.Bytes) {
         .Read(value) => {
             out.push_str("read:")
             describe_read(value, mut out)
+        }
+        .Changes(value) => {
+            out.push_str("changes:")
+            describe_read_changes(value, mut out)
         }
         .Unknown => out.push_str("?")
     }
@@ -751,6 +770,21 @@ priv fn describe_released(m: schema.v1.Released, mut out: std.bytes.Bytes) {
     if m.to_send is .Some(value) {
         describe_entries(value, mut out)
     } else { out.push_str("-") }
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_known(m: schema.v1.Known, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("answers=")
+    out.push_str("[")
+    for item in m.answers {
+        describe_answer(item, mut out)
+        out.push_str(",")
+    }
+    out.push_str("]")
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -865,6 +899,40 @@ priv fn describe_shown(m: schema.v1.Shown, mut out: std.bytes.Bytes) {
     out.push_str("}")
 }
 
+priv fn describe_changes(m: schema.v1.Changes, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("number=")
+    out.push_str("n")
+    out.push_u64(m.number)
+    out.push_str(";")
+    out.push_str("whole=")
+    out.push_str(if m.whole { "f1" } else { "f0" })
+    out.push_str(";")
+    out.push_str("objects=")
+    out.push_str("[")
+    for item in m.objects {
+        describe_canvas_object(item, mut out)
+        out.push_str(",")
+    }
+    out.push_str("]")
+    out.push_str(";")
+    out.push_str("removed_ids=")
+    out.push_str("[")
+    for item in m.removed_ids {
+        out.push_str("t")
+        schemacheck.put_hex(mut out, item)
+        out.push_str(",")
+    }
+    out.push_str("]")
+    out.push_str(";")
+    out.push_str("more=")
+    out.push_str(if m.more { "f1" } else { "f0" })
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
 priv fn describe_core_output(m: schema.v1.CoreOutput, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("kind=")
@@ -893,6 +961,14 @@ priv fn describe_core_output(m: schema.v1.CoreOutput, mut out: std.bytes.Bytes) 
             out.push_str("fault:")
             out.push_str("n")
             out.push_u64(value.to_number().to_u64())
+        }
+        .Known(value) => {
+            out.push_str("known:")
+            describe_known(value, mut out)
+        }
+        .Changes(value) => {
+            out.push_str("changes:")
+            describe_changes(value, mut out)
         }
         .Unknown => out.push_str("?")
     }
@@ -1312,6 +1388,13 @@ priv fn take_read(data: [u8], mut at: u64) -> schema.v1.Read {
     schema.v1.Read { copy: move copy_, page: move page_, unknown: move unknown_ }
 }
 
+priv fn take_read_changes(data: [u8], mut at: u64) -> schema.v1.ReadChanges {
+    let after_ = schemacheck.take_u64(data, mut at)
+    let page_ = schemacheck.take_u32(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.ReadChanges { after: move after_, page: move page_, unknown: move unknown_ }
+}
+
 priv fn take_core_input(data: [u8], mut at: u64) -> schema.v1.CoreInput {
     let kind_: schema.v1.CoreInputKind = .Unknown
     let which_kind = schemacheck.take_u32(data, mut at)
@@ -1338,6 +1421,10 @@ priv fn take_core_input(data: [u8], mut at: u64) -> schema.v1.CoreInput {
     if which_kind == 6 {
         let value = take_read(data, mut at)
         kind_ = .Read(move value)
+    }
+    if which_kind == 7 {
+        let value = take_read_changes(data, mut at)
+        kind_ = .Changes(move value)
     }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.CoreInput { kind: move kind_, unknown: move unknown_ }
@@ -1374,6 +1461,17 @@ priv fn take_released(data: [u8], mut at: u64) -> schema.v1.Released {
     }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.Released { answers: move answers_, to_send: move to_send_, unknown: move unknown_ }
+}
+
+priv fn take_known(data: [u8], mut at: u64) -> schema.v1.Known {
+    let count_answers = schemacheck.take_u32(data, mut at)
+    let answers_: Vec<schema.v1.Answer> = []
+    for _ in 0..count_answers {
+        let value = take_answer(data, mut at)
+        answers_.push(move value)
+    }
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Known { answers: move answers_, unknown: move unknown_ }
 }
 
 priv fn take_settled_number(data: [u8], mut at: u64) -> schema.v1.SettledNumber {
@@ -1443,6 +1541,26 @@ priv fn take_shown(data: [u8], mut at: u64) -> schema.v1.Shown {
     schema.v1.Shown { objects: move objects_, more: move more_, unknown: move unknown_ }
 }
 
+priv fn take_changes(data: [u8], mut at: u64) -> schema.v1.Changes {
+    let number_ = schemacheck.take_u64(data, mut at)
+    let whole_ = schemacheck.take_u32(data, mut at) == 1
+    let count_objects = schemacheck.take_u32(data, mut at)
+    let objects_: Vec<schema.v1.CanvasObject> = []
+    for _ in 0..count_objects {
+        let value = take_canvas_object(data, mut at)
+        objects_.push(move value)
+    }
+    let count_removed_ids = schemacheck.take_u32(data, mut at)
+    let removed_ids_: Vec<str> = []
+    for _ in 0..count_removed_ids {
+        let value = schemacheck.take_text(data, mut at)
+        removed_ids_.push(move value)
+    }
+    let more_ = schemacheck.take_u32(data, mut at) == 1
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Changes { number: move number_, whole: move whole_, objects: move objects_, removed_ids: move removed_ids_, more: move more_, unknown: move unknown_ }
+}
+
 priv fn take_core_output(data: [u8], mut at: u64) -> schema.v1.CoreOutput {
     let kind_: schema.v1.CoreOutputKind = .Unknown
     let which_kind = schemacheck.take_u32(data, mut at)
@@ -1469,6 +1587,14 @@ priv fn take_core_output(data: [u8], mut at: u64) -> schema.v1.CoreOutput {
     if which_kind == 6 {
         let value = schema.v1.Fault.from_number(schemacheck.take_u32(data, mut at))
         kind_ = .Fault(move value)
+    }
+    if which_kind == 7 {
+        let value = take_known(data, mut at)
+        kind_ = .Known(move value)
+    }
+    if which_kind == 8 {
+        let value = take_changes(data, mut at)
+        kind_ = .Changes(move value)
     }
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.CoreOutput { kind: move kind_, unknown: move unknown_ }
@@ -1640,15 +1766,18 @@ pub fn size_of(message: u32) -> u64 {
         34 => std.mem.size_of<schema.v1.Dropped>(),
         35 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
         36 => std.mem.size_of<schema.v1.Read>(),
-        37 => std.mem.size_of<schema.v1.CoreInput>(),
-        38 => std.mem.size_of<schema.v1.Done>(),
-        39 => std.mem.size_of<schema.v1.Batch>(),
-        40 => std.mem.size_of<schema.v1.Released>(),
-        41 => std.mem.size_of<schema.v1.SettledNumber>(),
-        42 => std.mem.size_of<schema.v1.ClientRecord>(),
-        43 => std.mem.size_of<schema.v1.View>(),
-        44 => std.mem.size_of<schema.v1.Shown>(),
-        45 => std.mem.size_of<schema.v1.CoreOutput>(),
+        37 => std.mem.size_of<schema.v1.ReadChanges>(),
+        38 => std.mem.size_of<schema.v1.CoreInput>(),
+        39 => std.mem.size_of<schema.v1.Done>(),
+        40 => std.mem.size_of<schema.v1.Batch>(),
+        41 => std.mem.size_of<schema.v1.Released>(),
+        42 => std.mem.size_of<schema.v1.Known>(),
+        43 => std.mem.size_of<schema.v1.SettledNumber>(),
+        44 => std.mem.size_of<schema.v1.ClientRecord>(),
+        45 => std.mem.size_of<schema.v1.View>(),
+        46 => std.mem.size_of<schema.v1.Shown>(),
+        47 => std.mem.size_of<schema.v1.Changes>(),
+        48 => std.mem.size_of<schema.v1.CoreOutput>(),
         _ => 0,
     }
 }

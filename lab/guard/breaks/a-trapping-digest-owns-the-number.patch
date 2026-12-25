@@ -5,10 +5,9 @@ Test: packages/room/test/room.test.ts > after a trap, a number still belongs to 
 Expected: assertion 5, [1]: "A1 refused numberReused", "A1 saved",
 Got: "A1 saved", "A1 refused numberReused",
 
-diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -55,7 +55,7 @@ export function answerFromLog(
+@@ -89,7 +89,7 @@ export function answerFromLog(
        entry.value.clientId === edit.clientId &&
        entry.value.editNumber === edit.number
      ) {

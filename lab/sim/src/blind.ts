@@ -356,6 +356,32 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "two failed answers already prove that nothing is stored"],
   ),
   ...all(
+    [
+      ...["a-trap-holds-back-nobody", "a-new-room-forgets-the-minute"],
+      "the-minute-after-a-trap-has-10-seconds",
+    ],
+    ["not seen", "no check", "the room answers sooner than it may, and each answer is true"],
+  ),
+  ...all(
+    ["a-trap-holds-back-everybody", "a-trapped-edit-hears-nothing"],
+    ["not seen", "no check", "the page connects again, and hears its answer after the minute"],
+  ),
+  ...all(
+    [
+      ...["every-number-that-trapped-is-kept", "every-paused-client-is-kept"],
+      ...["every-suspect-is-kept", "an-old-minute-ends-a-new-one"],
+    ],
+    ["not seen", "no input", "no story has 1,000 edits that trap"],
+  ),
+  ...all(
+    ["a-second-trap-does-not-count"],
+    ["not seen", "no input", "in that minute, the room decides no other edit of the client"],
+  ),
+  ...all(
+    ["the-minute-after-a-trap-outlives-the-server"],
+    ["not seen", "no check", "a server that closed only keeps a timer, and answers nobody"],
+  ),
+  ...all(
     ["edits-that-trapped-together-meet-again", "the-last-edit-of-a-trapped-group-is-no-suspect"],
     ["not seen", "no check", "the room stops more often, and each edit gets its true answer"],
   ),
@@ -454,9 +480,37 @@ export const blind: Readonly<Record<string, Blind>> = {
       "it only keeps something in memory. The memory tests of the client and the room count that",
     ],
   ),
+  ...all(
+    [
+      ...["a-revision-is-named-by-its-beginning", "another-file-is-the-same-save"],
+      ...["the-order-of-files-makes-another-save", "two-paths-differ-only-in-case"],
+      ...["a-path-climbs-out", "a-path-counts-characters", "a-file-is-also-a-folder"],
+      "an-entry-loses-what-nobody-knows",
+    ],
+    ["not seen", "no effect", "no room loads the package of artifacts yet (#80)"],
+  ),
   "a-reading-changes-its-copy": [
     "not seen",
     "no effect",
     "a page reads one copy only, from its first page to its last",
+  ],
+  ...all(
+    [
+      ...["a-deleted-object-is-not-listed", "a-stored-group-is-not-listed", "a-load-is-not-listed"],
+      ...["a-load-forgets-the-preview-that-it-ends", "a-group-forgets-the-preview-that-it-ends"],
+      ...["a-new-preview-forgets-the-one-before", "a-preview-is-not-listed"],
+      ...["an-old-number-gets-a-part", "the-first-page-ends-an-answer", "another-answer-goes-on"],
+      "the-largest-number-goes-on",
+    ],
+    ["not seen", "no effect", "no page asks yet for only what changed"],
+  ),
+  "a-preview-knows-its-own-edits": [
+    "not seen",
+    "no effect",
+    "no page reads yet what a preview already knows",
+  ],
+  "a-page-refuses-an-edit-that-the-core-knows": [
+    "stopped",
+    "the page refuses an edit that it should take, and the story ends there",
   ],
 };

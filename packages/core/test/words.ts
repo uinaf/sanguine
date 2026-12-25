@@ -50,12 +50,15 @@ const module = await WebAssembly.compile(
   await (chosen === undefined ? readBuilt("core") : readFile(chosen)),
 );
 
+/** For a clock, which must not count what `newCore` does with an output. */
+export const bareCore = (): Promise<Core> => openCore(module);
+
 /**
  * Looks at the bytes of each output, because decoding drops what the schema does not know. A good
  * output is no assertion, or the guard's numbers of the assertions would change with every step.
  */
 export async function newCore(): Promise<Core> {
-  const core = await openCore(module);
+  const core = await bareCore();
 
   return {
     step: (input) => {
@@ -162,6 +165,11 @@ export const load = (after: number, ...entries: ReadonlyArray<Uint8Array>): Core
 export const read = (copy: keyof typeof StateCopy, page = 0): CoreInputKind => ({
   case: "read",
   value: { copy: StateCopy[copy], page },
+});
+
+export const changes = (after: number, page = 0): CoreInputKind => ({
+  case: "changes",
+  value: { after, page },
 });
 
 export const created = (objectId: string, fields: Fields = {}, type = "card"): StoredChange => ({
@@ -284,6 +292,8 @@ export function say(output: CoreOutputKind): Said {
       };
     }
 
+    case "known":
+      return { answers: output.value.answers.map(sayAnswer) };
     default:
       return output;
   }
