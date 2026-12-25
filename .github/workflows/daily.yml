@@ -243,7 +243,9 @@ jobs:
               | [.id, .conclusion, .html_url, .name] | @tsv' > jobs.tsv
             while IFS=$'\t' read -r id conclusion url name; do
               printf '\n**[%s](%s): %s**\n\n' "$name" "$url" "$conclusion"
-              if gh api "repos/$GH_REPO/actions/jobs/$id/logs" > log.txt; then
+              # gh refuses a log with colors
+              if curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o log.txt \
+                "$GITHUB_API_URL/repos/$GH_REPO/actions/jobs/$id/logs"; then
                 sed 's/\x1b\[[0-9;]*m//g' log.txt | grep -oE '(Replay|Again): .*|node .* --seed .*' |
                   sort -u | head -5 | cut -c1-500 | sed 's/^/    /' || echo "Its log names no seed."
               else
