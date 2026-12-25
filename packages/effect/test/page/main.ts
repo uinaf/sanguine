@@ -12,9 +12,18 @@ const Task = defineNode("task", {
 const Plan = defineCanvas("plan", { nodes: [Task] });
 const asked = new URLSearchParams(location.search);
 const coreUrl = asked.get("core");
+let tries = 0;
+
+const open = Effect.suspend(() => {
+  tries += 1;
+
+  return asked.has("hurry") && tries === 1
+    ? openCanvas(Plan).pipe(Effect.timeout("1 millis"))
+    : openCanvas(Plan);
+}).pipe(Effect.retry({ times: 1, while: ({ _tag }) => _tag === "TimeoutError" }));
 
 const addOne = Effect.gen(function* () {
-  const plan = yield* openCanvas(Plan);
+  const plan = yield* open;
 
   yield* plan.loaded;
 
@@ -29,12 +38,12 @@ const addOne = Effect.gen(function* () {
   return `${before} before, now the weeks ${weeks
     .flat()
     .toSorted((a, b) => a - b)
-    .join(" and ")}`;
+    .join(" and ")}${tries === 1 ? "" : `, after ${tries} tries`}`;
 }).pipe(Effect.scoped);
 
 document.title = await Effect.runPromise(
   addOne.pipe(
-    Effect.catchTag("CanvasNotOpened", ({ message }) => Effect.succeed(message)),
+    Effect.catchTag(["CanvasNotOpened", "TimeoutError"], ({ message }) => Effect.succeed(message)),
     Effect.provide(CanvasClient.browser(coreUrl === null ? {} : { coreUrl })),
   ),
 );
