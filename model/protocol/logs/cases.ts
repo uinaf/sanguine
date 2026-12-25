@@ -97,7 +97,7 @@ const allGuards: ReadonlyArray<Case> = [
     { hasRemoval: true, budget: { crash: 1, takeover: 1, lostAnswer: 1, giveUp: 1 } },
     [151_392, 628_556],
   ),
-  holds("a restore", restore, [11_563, 30_868]),
+  holds("a restore", restore, [16_006, 42_766]),
   holds("an owner reads an older copy", oldCopy, [21_931, 64_602]),
   holds("an owner reads a long artifact in parts", longArtifact, [43_572, 175_325]),
   holds(
@@ -108,9 +108,9 @@ const allGuards: ReadonlyArray<Case> = [
       oldReads: "owners",
       budget: { crash: 1, takeover: 1, giveUp: 1, oldCopy: 1, restore: 1 },
     },
-    [66_906, 183_535],
+    [70_529, 193_410],
   ),
-  holds("a follower, an older copy and a restore", follower, [408, 785]),
+  holds("a follower, an older copy and a restore", follower, [770, 1505]),
   holds(
     "a removal, a restore and an older copy",
     {
@@ -118,7 +118,7 @@ const allGuards: ReadonlyArray<Case> = [
       oldReads: "owners",
       budget: { crash: 1, takeover: 1, lostAnswer: 1, oldCopy: 1, restore: 1 },
     },
-    [1_117_458, 4_518_279],
+    [1_212_114, 4_910_801],
     wide,
   ),
   holds(
@@ -134,7 +134,7 @@ const allGuards: ReadonlyArray<Case> = [
       hasRemoval: true,
       budget: { crash: 1, takeover: 1, lostAnswer: 1, oldCopy: 1, restore: 1 },
     },
-    [3_455_483, 15_601_173],
+    [3_734_014, 16_894_389],
     wide,
   ),
 ];
@@ -152,7 +152,7 @@ const withoutGuards: ReadonlyArray<Case> = [
   breaks("a new fence on an old removal", removal, ["a new fence never goes on an old removal"]),
   breaks(
     "a save from before a restore comes again",
-    { ...restore, budget: { oldCopy: 1, restore: 1 } },
+    { saves: ["Ann"], budget: { oldCopy: 1, restore: 1 } },
     ["a save from before a restore is not decided again"],
   ),
   breaks("the door stays open", removal, ["a removal closes the door first"]),
