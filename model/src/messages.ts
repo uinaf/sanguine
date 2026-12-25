@@ -18,6 +18,7 @@ export type {
   CoreInputKind,
   CoreOutput,
   CoreOutputKind,
+  Decide,
   Proposal,
   Read,
   ReadChanges,
@@ -71,6 +72,7 @@ export const maxCount = {
   fields: 1015,
   entries: 10_000,
   listedIds: 65_536,
+  heldIds: 10_000,
 } as const;
 
 /** The format of every entry that this version writes and reads. */
