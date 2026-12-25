@@ -9,9 +9,9 @@ import { openPostgresClients, openPostgresJournal } from "../src/postgres.ts";
 import { patience, poolTimes } from "./budget.ts";
 import type { Cluster } from "./cluster.ts";
 import { startProcess } from "./second-process.ts";
-import type { Step } from "./steps.ts";
 import type { SnapshotAdapter, SnapshotJournal } from "./snapshot-suite.ts";
-import type { Adapter, Store, Writer } from "./suite.ts";
+import type { Step } from "../../testing/src/steps.ts";
+import type { Adapter, Store, Writer } from "../../testing/src/suite.ts";
 
 const gate = 36;
 const writerName = "the second process";
