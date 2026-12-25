@@ -46,7 +46,7 @@ const setFields = (changes: ReadonlyArray<Change>): ReadonlyArray<Field> =>
 const textOf = ({ list, objects }: PagePicture): string =>
   list
     .filter((item) => item.state === "waiting" && item.step === "keeping")
-    .map(({ changes }) => textIn(setFields(changes)))
+    .map(({ work }) => textIn(setFields(work.changes)))
     .findLast((written) => written !== undefined) ??
   textIn(objects.get("card")?.fields ?? []) ??
   "";
@@ -93,13 +93,13 @@ const create: Change = {
   },
 };
 
-const isCreation = ({ changes }: Item): boolean =>
-  changes.some(({ kind }) => kind.case === "create");
+const isCreation = ({ work }: Item): boolean =>
+  work.changes.some(({ kind }) => kind.case === "create");
 
 const words = ({ x, y }: Place): string => `${x / unit} ${y / unit}`;
 
 function ask(item: Item, place: Place | undefined): string {
-  const target = placeIn(item.changes);
+  const target = placeIn(item.work.changes);
   const move = target === undefined ? "a change" : `a move to ${words(target)}`;
   const isElsewhere = target && place && words(target) !== words(place);
 
@@ -197,7 +197,7 @@ function run(client: Page): () => void {
     drag ??
     list
       .filter((item) => item.state === "waiting" && item.step === "keeping")
-      .map(({ changes }) => placeIn(changes))
+      .map(({ work }) => placeIn(work.changes))
       .findLast((place) => place !== undefined) ??
     placeOf(objects);
 
@@ -209,7 +209,7 @@ function run(client: Page): () => void {
         client.seen(key).catch(report);
       }
     } else if (connection === "live" && creations.length === 0) {
-      client.change([create]).catch(report);
+      client.add({ kind: "changes", changes: [create] }).catch(report);
     }
   }
 
@@ -228,12 +228,12 @@ function run(client: Page): () => void {
     return button;
   }
 
-  function answersTo({ key, changes }: Item): Array<HTMLElement> {
-    const target = placeIn(changes);
+  function answersTo({ key, work }: Item): Array<HTMLElement> {
+    const target = placeIn(work.changes);
 
     return [
       newButton(target === undefined ? "Try again" : `Move it to ${words(target)}`, async () => {
-        await client.change(changes, key);
+        await client.add(work, key);
       }),
       newButton("Drop it", () => client.seen(key)),
     ];
@@ -293,7 +293,7 @@ function run(client: Page): () => void {
   }
 
   const moveTo = ({ x, y }: Place) => {
-    client.change([set("x", x), set("y", y)]).catch(report);
+    client.add({ kind: "changes", changes: [set("x", x), set("y", y)] }).catch(report);
     draw();
   };
 
@@ -347,7 +347,7 @@ function run(client: Page): () => void {
 
   textField.addEventListener("change", () => {
     forgetSaved();
-    client.change([write(textField.value)]).catch(report);
+    client.add({ kind: "changes", changes: [write(textField.value)] }).catch(report);
     draw();
   });
 

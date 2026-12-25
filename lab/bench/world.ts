@@ -178,7 +178,7 @@ export async function openWorld(): Promise<Watched> {
       }
     }
 
-    const name = `${tab.clientId()}/${await tab.client.change(changes)}`;
+    const name = await tab.client.add({ kind: "changes", changes });
 
     if (refused === undefined) {
       edits.push({ name, author: lab.author });

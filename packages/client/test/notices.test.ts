@@ -19,6 +19,7 @@ import {
   taken,
   welcome,
   wordsOf,
+  work,
 } from "./harness.ts";
 
 afterEach(() => {
@@ -37,7 +38,7 @@ test("the page hears of every change of the list", async () => {
 
   device.slow = write.promise;
 
-  const change = client.change([set("card", "x", 64)]);
+  const change = client.add(work([set("card", "x", 64)]));
 
   await sees(last, "new/1 waiting", "while the device writes");
   write.resolve();
@@ -49,7 +50,7 @@ test("the page hears of every change of the list", async () => {
   await client.seen("A/1");
   expect(last(), "once the person has seen it").toBe("");
   device.isFull = true;
-  await expect(client.change([set("card", "x", 65)])).rejects.toThrow("the device did not keep");
+  await expect(client.add(work([set("card", "x", 65)]))).rejects.toThrow("the device did not keep");
   await sees(last, "new/2 refused", "after a write that failed");
   await client.seen("new/2");
   expect(last(), "once the person has seen that").toBe("");
@@ -62,6 +63,7 @@ test("the list keeps its order when an edit ends before the picture can change",
     const core = await newCore();
 
     return {
+      ...core,
       step: (input) => {
         if (isLost) {
           throw new Error("the core is lost");
@@ -72,8 +74,8 @@ test("the list keeps its order when an edit ends before the picture can change",
     };
   });
 
-  await tab.client.change([set("card", "x", 64)]);
-  await tab.client.change([set("card", "y", 1)]);
+  await tab.client.add(work([set("card", "x", 64)]));
+  await tab.client.add(work([set("card", "y", 1)]));
 
   const sights = sightsOf(tab);
 
@@ -113,7 +115,7 @@ test("a mistake of the page does not end the connection", async () => {
   expect(tab.client.picture().connection).toBe("live");
   expect(mistakes).toContain("Error: the page made a mistake");
   expect(Object.keys(tab.shows())).toEqual(["card", "second"]);
-  await tab.client.change([set("card", "x", 64)]);
+  await tab.client.add(work([set("card", "x", 64)]));
   expect(wordsOf(tab.server)).toEqual(["hello", "edit 1"]);
 });
 
@@ -125,7 +127,7 @@ test("a tab is closed only when nothing writes to the device any more", async ()
 
   device.slow = write.promise;
 
-  const change = client.change([set("card", "x", 64)]);
+  const change = client.add(work([set("card", "x", 64)]));
 
   await sees(() => device.asked, asked);
 
@@ -175,7 +177,7 @@ test("a tab is not stuck after one failure", async () => {
 test("the developer hears of a note that the device did not take", async () => {
   const tab = await liveTab();
 
-  await tab.client.change([set("card", "x", 64)]);
+  await tab.client.add(work([set("card", "x", 64)]));
   tab.device.isFull = true;
   tab.server.tell(answer(1, { case: "saved", value: { position: 2 } }));
   await taken(tab);
@@ -185,7 +187,7 @@ test("the developer hears of a note that the device did not take", async () => {
   ]);
   expect(keptIn(tab)).toEqual(["1 sent"]);
   tab.device.isFull = false;
-  await tab.client.change([set("card", "x", 65)]);
+  await tab.client.add(work([set("card", "x", 65)]));
   expect(keptIn(tab)).toEqual(["1 saved", "2 sent"]);
 });
 
@@ -193,7 +195,7 @@ test("the developer hears of an edit that was not sent, and it goes out later", 
   const tab = await liveTab();
 
   tab.server.isBroken = true;
-  await tab.client.change([set("card", "x", 64)]);
+  await tab.client.add(work([set("card", "x", 64)]));
   expect(tab.server.state).toBe("closed");
   expect(keptIn(tab)).toEqual(["1 sent"]);
   expect(tab.problems).toEqual(["an edit was not sent: the socket is broken"]);
