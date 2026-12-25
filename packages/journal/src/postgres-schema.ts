@@ -1,3 +1,4 @@
+import { snapshotFunctions, snapshotTables } from "./postgres-snapshots.ts";
 import { claimTimes, lateWrites } from "./budget.ts";
 
 const requirePrimary = `
@@ -6,7 +7,7 @@ const requirePrimary = `
   END IF;
 `;
 
-const version = 4;
+const version = 5;
 
 /**
  * One transaction, so a database that is refused stays as it was. Several openings at once take
@@ -25,7 +26,7 @@ BEGIN
     SELECT j.version INTO present FROM sanguine.journal j;
   ELSIF NOT EXISTS (
     SELECT FROM pg_class c WHERE c.relnamespace = to_regnamespace('sanguine')
-      AND c.relname IN ('canvas', 'log', 'entry', 'edit', 'client')
+      AND c.relname IN ('canvas', 'log', 'entry', 'edit', 'client', 'snapshot', 'snapshot_part')
   ) THEN
     CREATE SCHEMA IF NOT EXISTS sanguine;
     CREATE TABLE sanguine.journal (version integer NOT NULL);
@@ -86,6 +87,7 @@ CREATE TABLE IF NOT EXISTS sanguine.client (
   PRIMARY KEY (canvas, id)
 );
 
+${snapshotTables}
 CREATE OR REPLACE FUNCTION sanguine.require_primary() RETURNS void LANGUAGE plpgsql STABLE AS $$
 BEGIN ${requirePrimary} END $$;
 
@@ -430,5 +432,6 @@ BEGIN
   END IF;
 END $$;
 
+${snapshotFunctions}
 SELECT sanguine.require_safe();
 `;

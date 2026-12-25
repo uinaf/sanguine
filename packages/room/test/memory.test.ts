@@ -57,7 +57,7 @@ test.each<[string, Step]>([
       await setImmediate();
       tab.say({
         case: "hello",
-        value: { protocol: 3, clientId: "A", historyId: "", position: 0 },
+        value: { protocol: 4, clientId: "A", historyId: "", position: 0 },
       });
       tab.leaves();
     },
@@ -115,7 +115,7 @@ test.each<[string, Step]>([
       tab.breaks();
       tab.say({
         case: "hello",
-        value: { protocol: 3, clientId: "", historyId: "", position: 0 },
+        value: { protocol: 4, clientId: "", historyId: "", position: 0 },
       });
       await reacts(tab);
     },
@@ -180,7 +180,7 @@ test("while the journal says nothing, an open room forgets the connection of eac
     here.clients.set(client, "ann");
     say({
       case: "hello",
-      value: { protocol: 3, clientId: client, historyId: "history", position: 0 },
+      value: { protocol: 4, clientId: client, historyId: "history", position: 0 },
     });
     await settle();
     say({ case: "edit", value: proposal.edit });

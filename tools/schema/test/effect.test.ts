@@ -101,7 +101,7 @@ const manifest = looseObject({
   optionalDependencies: names,
 });
 
-test("only the packages for Effect bring Effect along", async () => {
+test("only the packages for Effect and the demo of both SDKs bring Effect along", async () => {
   const found: Array<string> = [];
 
   for await (const path of glob("**/package.json", {
@@ -118,7 +118,11 @@ test("only the packages for Effect bring Effect along", async () => {
     }
   }
 
-  assert.deepEqual(found.toSorted(), ["packages/effect/package.json", "proto/effect/package.json"]);
+  assert.deepEqual(found.toSorted(), [
+    "examples/main-demo/package.json",
+    "packages/effect/package.json",
+    "proto/effect/package.json",
+  ]);
 });
 
 const value = '{"kind":{"case":"flag","value":true}}';

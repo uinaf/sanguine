@@ -124,7 +124,7 @@ test("the five kinds of value stay different", () => {
 });
 
 const entry = (replacedWriter: number): Entry => ({
-  format: 3,
+  format: 4,
   writers: [{ id: "ann" }, { id: "bot", agent: { run: 7, personId: "ann" } }],
   savedAt: 1,
   kind: {
@@ -133,6 +133,7 @@ const entry = (replacedWriter: number): Entry => ({
       clientId: "c1",
       number: 1,
       digest,
+      oldestOpenEdit: 1,
       changes: [
         {
           kind: {

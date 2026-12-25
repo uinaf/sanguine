@@ -1,5 +1,5 @@
 import type { Kept } from "@sanguine.build/client";
-import { savedEditIn } from "@sanguine.build/core";
+import { settledIn } from "@sanguine.build/core";
 import {
   type Answer,
   decodeClientMessage,
@@ -11,7 +11,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import { type Books, hex } from "./books.ts";
-import { say } from "./canvas.ts";
+import { sayTask } from "./canvas.ts";
 import { chainOf } from "./errors.ts";
 import type { Devices } from "./devices.ts";
 import type { Caller, Mail } from "./network.ts";
@@ -123,7 +123,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
   }
 
   function sendsEdit({ tab, client }: From, line: string, sent: Asked): void {
-    const { number, digest, changes, clientId } = sent;
+    const { number, digest, clientId } = sent;
     const { own, closed } = people.recordsOf(tab);
     const edit = devices.own(tab, sent);
 
@@ -138,7 +138,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     if (edit === undefined) {
       fail(
         "the device holds another edit",
-        `${nameOf(tab)} sends "${say(changes)}" as number ${number}, with the digest ${hex(digest).slice(0, 8)}`,
+        `${nameOf(tab)} sends "${sayTask(sent)}" as number ${number}, with the digest ${hex(digest).slice(0, 8)}`,
         about,
       );
     } else if (edit.wasLeft || edit.choice === "done") {
@@ -200,7 +200,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     speaker.reached.add(speaker.position);
 
     for (const bytes of entries) {
-      const saved = savedEditIn(bytes);
+      const saved = settledIn(bytes);
       const edit = saved && people.editAt(tab, saved.clientId, saved.number);
 
       if (edit !== undefined && edit.digest === hex(saved?.digest ?? new Uint8Array())) {
