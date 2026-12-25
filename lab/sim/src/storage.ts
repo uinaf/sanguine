@@ -15,7 +15,7 @@ export type Disk = {
   /** One for each server process. */
   readonly open: () => { journal: Journal; clients: Clients };
   /** What is stored after a position, read past the product. */
-  readonly read: (after: number) => ReadonlyArray<Uint8Array>;
+  readonly read: (canvas: string, after: number) => ReadonlyArray<Uint8Array>;
   readonly close: () => void;
 };
 
@@ -41,25 +41,35 @@ function store(canvas: Canvas | undefined, batch: Batch): Answer {
 }
 
 /** Follows section 1 of `docs/rules.md` step by step. */
-export function openMemory(name: string): Disk {
-  const ids = new Set<string>();
-  let canvas: Canvas | undefined;
+export function openMemory(names: ReadonlyArray<string>): Disk {
+  const ids = new Map(names.map((name) => [name, new Set<string>()]));
+  const canvases = new Map<string, Canvas>();
 
-  const only = (wanted: string): Canvas | undefined => {
-    if (wanted !== name) {
+  const idsOf = (wanted: string): Set<string> => {
+    const known = ids.get(wanted);
+
+    if (known === undefined) {
       throw new Error(`the case has no canvas "${wanted}"`);
     }
 
-    return canvas;
+    return known;
+  };
+
+  const only = (wanted: string): Canvas | undefined => {
+    idsOf(wanted);
+
+    return canvases.get(wanted);
   };
 
   const journal: Journal = {
     claim: async (wanted) => {
       const known = only(wanted);
 
-      canvas = { batch: undefined, log: [], ...known, fence: (known?.fence ?? 0) + 1 };
+      const next = { batch: undefined, log: [], ...known, fence: (known?.fence ?? 0) + 1 };
 
-      return { history, fence: canvas.fence, head: canvas.log.length };
+      canvases.set(wanted, next);
+
+      return { history, fence: next.fence, head: next.log.length };
     },
     commit: async (batch) => store(only(batch.canvas), batch),
     read: async (wanted, asked, after) => {
@@ -84,18 +94,13 @@ export function openMemory(name: string): Disk {
     open: () => ({
       journal,
       clients: {
-        knows: async (wanted, client) => {
-          only(wanted);
-
-          return ids.has(client);
-        },
+        knows: async (wanted, client) => idsOf(wanted).has(client),
         remember: async (wanted, client) => {
-          only(wanted);
-          ids.add(client);
+          idsOf(wanted).add(client);
         },
       },
     }),
-    read: (after) => canvas?.log.slice(after) ?? [],
+    read: (canvas, after) => canvases.get(canvas)?.log.slice(after) ?? [],
     close: () => {},
   };
 }
@@ -103,7 +108,7 @@ export function openMemory(name: string): Disk {
 const Rows = array(object({ entry: instance(Uint8Array) }));
 
 /** The storage of the lab, in a real file, with one connection for each server process. */
-export function openSqlite(name: string): Disk {
+export function openSqlite(): Disk {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-sim-"));
   const file = join(folder, "lab.db");
   const opened = [openStorage(file, () => history)];
@@ -130,7 +135,7 @@ export function openSqlite(name: string): Disk {
 
       return storage;
     },
-    read: (after) => parse(Rows, judge.select.all(name, after)).map(({ entry }) => entry),
+    read: (canvas, after) => parse(Rows, judge.select.all(canvas, after)).map(({ entry }) => entry),
     close: () => {
       judge.reader.close();
 

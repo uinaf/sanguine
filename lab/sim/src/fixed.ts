@@ -1,8 +1,8 @@
 import type { Step, Story } from "./story.ts";
 
-type Name = "Ann" | "Bo";
+type Name = "Ann" | "Bo" | "Cem";
 
-const tabs: Record<Name, number> = { Ann: 1, Bo: 2 };
+const tabs: Record<Name, number> = { Ann: 1, Bo: 2, Cem: 3 };
 
 type Act = Extract<Step, { do: "edit" }>["act"];
 
@@ -356,6 +356,32 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a server has forgotten the older edit of a device that goes back",
+    rule: "E4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1001, "Ann", 2, "create", 2),
+      { do: "old copy", at: 1015, tab: 1, lasts: 9000 },
+      { do: "journal", at: 1025, server: 1, how: "stored, answer late", times: 1 },
+      { do: "cut", at: 1100, tab: 1, how: "clean" },
+    ]),
+  },
+  {
+    name: "a room that stops leaves the room of another canvas alone",
+    rule: "E9",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Ann", 1, "create", 1),
+        edit(1000, "Bo", 2, "create", 1),
+        { do: "trap", at: 2000, server: 1, how: "any" },
+        edit(2100, "Ann", 3, "move", 1),
+        { do: "cut", at: 4000, tab: 3, how: "clean" },
+        edit(6000, "Cem", 4, "create", 2),
+      ]),
+      ...{ tabs: 3, homes: [1, 2, 2] },
+    },
+  },
+  {
     name: "a page whose device went back does not hear the answer to its older edit",
     rule: "E3",
     story: {
@@ -516,7 +542,7 @@ export const known: ReadonlyArray<Known> = [
 ];
 
 /**
- * How many of the 500 generated stories with two servers may fail until then. 16 do. A list of
+ * How many of the 500 generated stories with two servers may fail until then. 12 do. A list of
  * seeds would break with each change of the timing.
  */
 export const mostKnown = 30;

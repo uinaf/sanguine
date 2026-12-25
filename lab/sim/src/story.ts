@@ -3,6 +3,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import {
   array,
   boolean,
+  check,
   integer,
   literal,
   type InferOutput,
@@ -136,7 +137,7 @@ const Step = variant("do", [
     times: place,
   }),
   object({ do: literal("route"), at: whole, tab: place, server: place }),
-  object({ do: literal("visit"), at: whole, server: place }),
+  object({ do: literal("visit"), at: whole, server: place, canvas: optional(place) }),
   object({ do: literal("trap"), at: whole, server: place, how: picklist(["any", "group"]) }),
   object({
     do: literal("close"),
@@ -177,19 +178,35 @@ const Step = variant("do", [
   }),
 ]);
 
-const Story = object({
-  seed: whole,
-  calm: boolean(),
-  tabs: place,
-  servers: place,
-  last: place,
-  lasts: whole,
-  steps: array(Step),
-});
+const Story = pipe(
+  object({
+    seed: whole,
+    calm: boolean(),
+    tabs: place,
+    homes: optional(array(place)),
+    servers: place,
+    last: place,
+    lasts: whole,
+    steps: array(Step),
+  }),
+  check(({ tabs, homes }) => homes === undefined || homes.length === tabs),
+);
 
 export type Step = InferOutput<typeof Step>;
 
 export type Story = InferOutput<typeof Story>;
+
+export const nameOfCanvas = (number = 1): string => (number === 1 ? "canvas" : `canvas ${number}`);
+
+export const canvasOf = ({ homes }: Pick<Story, "homes">, tab: number): string =>
+  nameOfCanvas(homes?.[tab - 1]);
+
+/** Every canvas that somebody opens. */
+export const canvasesOf = ({ homes = [], steps }: Story): ReadonlyArray<string> => {
+  const visited = steps.flatMap((step) => (step.do === "visit" ? [step.canvas] : []));
+
+  return [...new Set([1, ...homes, ...visited].map(nameOfCanvas))];
+};
 
 export const toToken = (story: Story): string =>
   `sim1_${deflateRawSync(JSON.stringify(story), { level: 9 }).toString("base64url")}`;
@@ -259,7 +276,7 @@ export function inWords(step: Step): string {
     case "route":
       return `the next connection of ${nameOf(step.tab)} goes to server ${step.server}`;
     case "visit":
-      return `a stranger knocks at server ${step.server}, so it opens the canvas`;
+      return `a stranger knocks at server ${step.server}, so it opens ${step.canvas === undefined ? "the canvas" : `"${nameOfCanvas(step.canvas)}"`}`;
     case "trap":
       return `the core of server ${step.server} stops on the next ${step.how === "any" ? "group" : "group of two or more edits"}`;
     case "close":
@@ -293,9 +310,10 @@ export function inWords(step: Step): string {
   }
 }
 
-export const tell = ({ tabs, servers, last, lasts, calm, steps }: Story): string =>
+export const tell = ({ tabs, homes = [], servers, last, lasts, calm, steps }: Story): string =>
   [
     `${tabs} tab(s), ${servers} server(s)${calm ? ", every delay is the same" : ""}`,
+    ...homes.map((home, index) => `  ${nameOf(index + 1)} is on "${nameOfCanvas(home)}"`),
     ...steps.map((step) => `  ${(step.at / 1000).toFixed(3)} s  ${inWords(step)}`),
     `  ${(lasts / 1000).toFixed(3)} s  the bad day is over${servers > 1 ? `, and everyone goes to server ${last}` : ""}`,
   ].join("\n");

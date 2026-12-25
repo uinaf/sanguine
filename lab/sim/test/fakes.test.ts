@@ -24,7 +24,7 @@ describe.each([
   });
 
   function start() {
-    disk = open("canvas");
+    disk = open(["canvas", "another"]);
 
     return { disk, ...disk.open() };
   }
@@ -50,7 +50,7 @@ describe.each([
       expect(await journal.commit(asked), name).toEqual(answer);
     }
 
-    expect(opened.read(1)).toEqual([bytes(2), bytes(3)]);
+    expect(opened.read("canvas", 1)).toEqual([bytes(2), bytes(3)]);
     expect(await journal.read("canvas", "history", 1)).toEqual({
       tag: "entries",
       entries: [
@@ -84,10 +84,27 @@ describe.each([
     await clients.remember("canvas", "id-1");
     expect(await opened.open().clients.knows("canvas", "id-1")).toBe(true);
   });
+
+  test("two canvases never touch each other", async () => {
+    const { disk: opened, journal, clients } = start();
+
+    await journal.claim("canvas");
+    await journal.claim("another");
+    await clients.remember("canvas", "id-1");
+    await journal.commit(batch("a", 0));
+
+    expect(await journal.claim("another")).toMatchObject({ fence: 2, head: 0 });
+    expect(await clients.knows("another", "id-1")).toBe(false);
+    expect(await journal.commit(batch("b", 1))).toEqual({ tag: "stored", head: 2 });
+    expect([opened.read("canvas", 0), opened.read("another", 0)]).toEqual([
+      [bytes(1), bytes(2)],
+      [],
+    ]);
+  });
 });
 
 test("the fake journal refuses a canvas that nobody told it about", async () => {
-  const { journal } = openMemory("canvas").open();
+  const { journal } = openMemory(["canvas"]).open();
 
   await expect(journal.claim("another")).rejects.toThrow('the case has no canvas "another"');
   await expect(journal.read("canvas", "history", 0)).rejects.toThrow("nobody has claimed");
