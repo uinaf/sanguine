@@ -1,6 +1,7 @@
 import { instance, is } from "valibot";
 
 import type { ClaimingJournal, ClientIds, Snapshots } from "./journal.ts";
+import { checkNames, checkSnapshotNames } from "./names.ts";
 import type { Database, NotStored } from "./sqlite-database.ts";
 import { openClients, openJournal } from "./sqlite-statements.ts";
 
@@ -116,7 +117,7 @@ export function openObjectJournal(
   const journal = openJournal(databaseOf(storage), newHistory);
   const { isCurrent, write, step, question } = gatesOf(storage);
 
-  return {
+  const gated: ClaimingJournal & Snapshots = {
     claim: (canvas) => write(journal.claim(canvas)),
     claimFor: (...asked) => write(journal.claimFor(...asked)),
     extend: (owners) => write(journal.extend(owners)),
@@ -143,6 +144,8 @@ export function openObjectJournal(
     listSnapshots: (from) => question(() => journal.listSnapshots(from)),
     readPart: (...asked) => question(() => journal.readPart(...asked)),
   };
+
+  return { ...checkNames(gated), ...checkSnapshotNames(gated) };
 }
 
 /** The client ids in the object of a journal that is open. */

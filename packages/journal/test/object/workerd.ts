@@ -9,7 +9,7 @@ import { array, instance, literal, number, object, parse, string, unknown } from
 import { build } from "vite";
 
 import { thisCheckout } from "../../../../tools/checkout.ts";
-import { toolFolder, tools } from "../../../../tools/toolchain.ts";
+import { installedTool, tools } from "../../../../tools/toolchain.ts";
 import type { Step } from "../../../testing/src/steps.ts";
 import { patience } from "../budget.ts";
 import { pack, unpack, type Value } from "./wire.ts";
@@ -85,7 +85,7 @@ async function waitFor(from: Readable, pattern: RegExp): Promise<string> {
 export async function startObjects(): Promise<Objects> {
   const folder = await mkdtemp(join(tmpdir(), "sanguine-objects-"));
   const { root } = thisCheckout();
-  const program = join(toolFolder(root, tools.workerd), "bin/workerd");
+  const program = join(installedTool(root, tools.workerd), "bin/workerd");
 
   await mkdir(join(folder, "disk"));
   await writeFile(join(folder, "worker.js"), await bundle());

@@ -72,6 +72,6 @@ const clients = openObjectClients(ctx.storage);
 
 ## Test an adapter
 
-Every adapter passes [the same suite](../testing/README.md#test-a-journal), and yours can too. `pnpm run setup` downloads the newest and the oldest Postgres that we support, and `workerd`, the server that runs Durable Objects, only for these tests. A test starts its own server with only Unix sockets, and stops it at the end.
+Every adapter passes [the same suite](../testing/README.md#test-a-journal), and yours can too. `pnpm run setup` downloads the newest and the oldest Postgres that we support, and `workerd`, the server that runs Durable Objects, only for these tests. A test starts its own server and stops it at the end. Only programs on the same computer can reach it.
 
 The lab runs on Postgres too: `SANGUINE_POSTGRES=postgres://USER:PASSWORD@HOST/DATABASE pnpm lab`. It keeps its canvases there and writes no `lab.db`.

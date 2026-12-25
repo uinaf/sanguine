@@ -91,6 +91,7 @@ test("an instance that another one replaced has lost its claim, and answers no q
   expect(await Promise.all(questions().map(isTaken))).toEqual([true, true, true, true]);
   state.isReplaced = true;
   expect(await journal.renew(batch)).toBe("lost");
+  expect(await isTaken(journal.renew({ ...batch, canvas: "a\0" })), "a bad name").toBe(false);
   expect(await Promise.all(questions().map(isTaken))).toEqual([false, false, false, false]);
 });
 
@@ -101,14 +102,40 @@ test("what the disk did not take is unknown, and no claim and no client id count
 
   state.isDiskGone = true;
   expect(await journal.commit(batch)).toEqual({ tag: "unknown" });
-  expect(await journal.beginSnapshot(batch, "a", 1)).toEqual({ tag: "unknown" });
-  expect(
-    await journal.writePart({ canvas: "canvas", name: "a", number: 0, bytes: bytes(1) }),
-  ).toEqual({ tag: "unknown" });
+
+  const steps = {
+    beginSnapshot: journal.beginSnapshot(batch, "a", 1),
+    writePart: journal.writePart({ canvas: "canvas", name: "a", number: 0, bytes: bytes(1) }),
+    publishSnapshot: journal.publishSnapshot(batch, "a", 1),
+    storeVerdict: journal.storeVerdict(batch, "a", true),
+    removeSnapshot: journal.removeSnapshot(batch, "a", "damaged"),
+    allowSnapshots: journal.allowSnapshots(batch, ["a"]),
+    deleteLeftover: journal.deleteLeftover("canvas"),
+  };
+
+  for (const [name, step] of Object.entries(steps)) {
+    expect(await step, name).toEqual({ tag: "unknown" });
+  }
+
+  expect(await isTaken(journal.extend([batch])), "extend").toBe(false);
+  expect(await isTaken(journal.giveBack(batch)), "giveBack").toBe(false);
   expect(await isTaken(journal.claim("canvas"))).toBe(false);
   expect(await isTaken(journal.claimFor("other", "a", "1"))).toBe(false);
   expect(await isTaken(journal.read(batch, 0)), "an entry that is not on the disk").toBe(false);
   expect(await isTaken(openObjectClients(storage).remember("canvas", "1", { id: "ann" }))).toBe(
     false,
   );
+});
+
+test("a row above the limit of the platform is too large, and the object goes on with nothing of the batch", async () => {
+  const store = await stores.newStore();
+  const { journal, batch } = await claimed(await store.open("canvas"));
+  const aboveTheLocalLimit = new Uint8Array(17 * 1024 * 1024);
+
+  expect(await journal.commit({ ...batch, entries: [bytes(1), aboveTheLocalLimit] })).toEqual({
+    tag: "failed",
+    reason: "too_large",
+  });
+  expect(await journal.read(batch, 0)).toEqual({ tag: "entries", head: 0, entries: [] });
+  expect(await journal.commit(batch)).toMatchObject({ tag: "stored" });
 });
