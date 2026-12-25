@@ -85,6 +85,9 @@ test("a log that needs two messages opens whole and takes the next edit", async 
 
 const idOf = (index: number): string => `card ${index}`.padEnd(36, "-");
 
+const moving = (index: number) =>
+  ["x", "y"].map((name) => fieldSet(idOf(index), name, index, 0, "ann"));
+
 test("a core that loaded 10,000 objects and 10,000 entries has at most 18 MiB", async () => {
   const [edits, size, count] = [25, 400, 10_000];
   const here = openWorld();
@@ -96,9 +99,6 @@ test("a core that loaded 10,000 objects and 10,000 entries has at most 18 MiB", 
 
   const creating = (edit: number) =>
     Array.from({ length: size }, (_, at) => created(idOf(edit * size + at), card));
-
-  const moving = (index: number) =>
-    ["x", "y"].map((name) => fieldSet(idOf(index), name, index, 0, "ann"));
 
   await store(
     here,
