@@ -1,5 +1,5 @@
 /**
- * `pingMs`: on a link of 40 ms that loses 1% of the packets, 95 of 100 edits had their answer after
+ * `pingMs`: on a link of 40 ms that loses 1% of the packets, 95 of 100 edits had their answer within
  * 73 ms. An edit that lost its packet was then saved after about 160 ms, and without a ping after
  * about 290 ms. `trappedMs`: R3.
  */
