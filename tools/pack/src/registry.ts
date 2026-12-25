@@ -88,7 +88,13 @@ export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Regis
     }
 
     if (tarball !== undefined) {
-      response.end(versions.find(({ manifest }) => `${manifest.version}.tgz` === tarball)?.body);
+      const found = versions.find(({ manifest }) => `${manifest.version}.tgz` === tarball);
+
+      if (found === undefined) {
+        response.writeHead(404).end();
+      } else {
+        response.end(found.body);
+      }
 
       return;
     }

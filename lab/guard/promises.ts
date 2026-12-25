@@ -344,7 +344,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "two-versions-do-not-mix",
-    promise: "A canvas does not open with packages of two versions",
+    promise: "A core of another version takes no input, and the error names both versions",
     planned: [],
   },
   {
