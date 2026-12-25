@@ -13,4 +13,4 @@ Test: packages/room/test/gate.test.ts > a stranger with a wrong signature costs 
 +
          const peer = visitor.sender === undefined ? await readPass() : visitor;
  
-         if (peer === undefined || hasLeft()) {
+         if (peer === undefined) {
