@@ -293,6 +293,28 @@ describe("the core links to its built file", () => {
     ]);
   });
 
+  test("and not through a linked folder that hides where the link ends", async () => {
+    const hidden = {
+      ...files,
+      "packages/core/package.json": manifestOf("@sanguine.build/core", {
+        exports: { "./core.wasm": "./sub/core.wasm" },
+      }),
+      "x/y/z/deep/other.txt": "",
+      "x/blood/dist/other.txt": "",
+    };
+
+    const { problems } = await follow(
+      hidden,
+      ["packages/core/sub", "x/y/z/deep"],
+      ["x/y/z/deep/core.wasm", "x/blood/dist/core.wasm"],
+      ["x/blood/dist/core.wasm", READER],
+    );
+
+    assert.deepEqual(problems, [
+      "packages/core/package.json > packages/core/sub/core.wasm: never ships",
+    ]);
+  });
+
   test("and the built file is no link to something that never ships", async () => {
     assert.deepEqual((await follow(files, [link, built], [built, READER])).problems, [
       `packages/core/package.json > ${link}: never ships`,

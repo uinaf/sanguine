@@ -172,7 +172,7 @@ const packageIn = (specifier: string): string => /^(?:@[^/]+\/)?[^/]+/u.exec(spe
 
 const isLinkToNothing = (path: string, to: string): boolean =>
   lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true &&
-  resolve(dirname(path), readlinkSync(path)) === to &&
+  resolve(realpathSync(dirname(path)), readlinkSync(path)) === to &&
   lstatSync(to, { throwIfNoEntry: false }) === undefined;
 
 const isFile = (path: string): boolean =>
