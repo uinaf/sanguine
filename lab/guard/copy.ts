@@ -16,7 +16,7 @@ import { dirname, join, relative } from "node:path";
 import { CouldNotRun } from "../../tools/exit.ts";
 import { cacheFolder } from "../../tools/toolchain.ts";
 import type { Copy } from "./check.ts";
-import { run } from "../../tools/run.ts";
+import { run } from "./run.ts";
 
 const limitMs = 180_000;
 

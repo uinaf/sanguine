@@ -30,10 +30,10 @@ import {
 } from "../list.ts";
 import { chooseJobs } from "../jobs.ts";
 import { onePath } from "../one-path.ts";
-import { buildAll } from "../plant.ts";
+import { type Build, buildAll, buildCold } from "../plant.ts";
 import { mayBreak, promises } from "../promises.ts";
 import { findPrograms } from "../programs.ts";
-import { run } from "../../../tools/run.ts";
+import { run } from "../run.ts";
 import { makeStep, orderOfAll, type Step } from "../order.ts";
 import { onlyDifferent } from "../values.ts";
 import { exitCode, judge } from "../verdict.ts";
@@ -485,6 +485,34 @@ test("a command that shares its limit gets the rest and names all of it", async 
     output:
       "it ran longer than its limit of 180 s together with what ran before it and was stopped",
   });
+});
+
+test("the programs of a build share one limit, and the message says which one was running", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sanguine-builds-"));
+  const parts = { one: { output: "one" }, two: { output: "two" } };
+  const build: Build = { task: "all", parts, sources: "", output: "dist", stores: [] };
+
+  try {
+    await mkdir(join(root, "node_modules/.bin"), { recursive: true });
+    await writeFile(join(root, "node_modules/.bin/vp"), "#!/bin/sh\nexec sleep 2\n", {
+      mode: 0o755,
+    });
+
+    const { tooSlow, output } = await buildCold(
+      { root, env: process.env },
+      build,
+      ["one", "two"],
+      3000,
+    );
+
+    expect({ tooSlow, output }).toEqual({
+      tooSlow: true,
+      output:
+        "all-two: it ran longer than its limit of 3 s together with what ran before it and was stopped",
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("a build that fails without a break says which one and why", async () => {

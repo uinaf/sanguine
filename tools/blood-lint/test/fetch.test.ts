@@ -93,7 +93,7 @@ test("a fetch that ran out of time may work the second time", async () => {
   const git = join(root, "programs/git");
   const script = await readFile(git, "utf8");
 
-  await writeFile(git, script.replace("#!/bin/sh", "#!/bin/sh\nmkdir -p .git"));
+  await writeFile(git, script.replace("#!/bin/sh", "#!/bin/sh\nmkdir -p "$2/.git""));
 
   const target = await fetchCompiler(folder, 1000);
 

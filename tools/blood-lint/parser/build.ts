@@ -1,11 +1,12 @@
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import type { Extra } from "../../build.ts";
 import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun } from "../../exit.ts";
-import { run, stopEverything } from "../../run.ts";
 import { cacheFolder, tools } from "../../toolchain.ts";
 import { loadParser, type Parser } from "../src/parser.ts";
 import { kid, type Node } from "../src/tree.ts";
@@ -18,7 +19,7 @@ const source = {
 
 const folders = ["std", "compiler", "pkg"];
 
-const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+const run = promisify(execFile);
 const fetchAttempts = 2;
 const fetchLimitMs = 60_000;
 const { root } = thisCheckout();
@@ -28,19 +29,45 @@ class TookTooLong extends Error {
   override readonly name = "TookTooLong";
 }
 
+async function stopWithChildren(pid: number): Promise<void> {
+  const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid="]);
+  const all = stdout.split("\n").map((line) => line.trim().split(/\s+/u).map(Number));
+  const family = [pid];
+
+  for (const parent of family) {
+    family.push(...all.flatMap(([child, its]) => (child && its === parent ? [child] : [])));
+  }
+
+  for (const each of family) {
+    try {
+      process.kill(each, "SIGKILL");
+    } catch {}
+  }
+}
+
 async function fetchOnce(folder: string, limitMs: number): Promise<string> {
   const target = join(folder, source.commit);
   const scratch = await mkdtemp(join(folder, ".new-"));
-  const start = performance.now();
+  let running: number | undefined;
+  let isLate = false;
+
+  const timer = setTimeout(() => {
+    isLate = true;
+
+    if (running !== undefined) {
+      void stopWithChildren(running);
+    }
+  }, limitMs);
 
   const git = async (...args: Array<string>): Promise<void> => {
-    const { ok, tooSlow, output } = await run("git", args, {
-      ...{ cwd: scratch, limitMs, spentMs: performance.now() - start },
-    });
-
-    if (!ok) {
-      throw new (tooSlow ? TookTooLong : Error)(`git ${args[0]} failed: ${output}`);
+    if (isLate) {
+      throw new TookTooLong();
     }
+
+    const command = run("git", ["-C", scratch, ...args]);
+
+    running = command.child.pid;
+    await command;
   };
 
   try {
@@ -55,7 +82,10 @@ async function fetchOnce(folder: string, limitMs: number): Promise<string> {
         throw error;
       }
     });
+  } catch (cause) {
+    throw isLate ? new TookTooLong("git was stopped", { cause }) : cause;
   } finally {
+    clearTimeout(timer);
     await rm(scratch, { recursive: true, force: true });
   }
 
@@ -84,7 +114,6 @@ async function fetchInTries(folder: string, limitMs: number): Promise<string> {
   }
 }
 
-/** Git runs in a process group of its own, which Ctrl+C does not reach. So this passes it on. */
 export async function fetchCompiler(folder = cache, limitMs = fetchLimitMs): Promise<string> {
   const target = join(folder, source.commit);
 
@@ -94,17 +123,7 @@ export async function fetchCompiler(folder = cache, limitMs = fetchLimitMs): Pro
 
   await mkdir(folder, { recursive: true });
 
-  for (const signal of signals) {
-    process.on(signal, stopEverything);
-  }
-
-  try {
-    return await fetchInTries(folder, limitMs);
-  } finally {
-    for (const signal of signals) {
-      process.off(signal, stopEverything);
-    }
-  }
+  return fetchInTries(folder, limitMs);
 }
 
 async function bloodFiles(folder: string): Promise<Array<string>> {

@@ -11,12 +11,12 @@ import { onePath } from "./one-path.ts";
 import { notPlain, placeAll, readPatch } from "./place.ts";
 import { findPrograms } from "./programs.ts";
 import { mayBreak } from "./promises.ts";
-import { type Finished, run } from "../../tools/run.ts";
+import { type Finished, run } from "./run.ts";
 import { judge, type Verdict } from "./verdict.ts";
 
 const limitMs = 180_000;
 
-type Build = {
+export type Build = {
   task: string;
   parts: Record<string, { output: string }>;
   sources: string;
@@ -52,10 +52,11 @@ async function remove(root: string, paths: Array<string>): Promise<void> {
   await Promise.all(paths.map((path) => rm(join(root, path), { recursive: true, force: true })));
 }
 
-async function buildCold(
+export async function buildCold(
   { root, env }: Copy,
   { task, parts, sources, output, stores }: Build,
   only: Array<string> = [],
+  togetherMs = limitMs,
 ): Promise<Finished> {
   const old = only.map((name) => join(sources, parts[name]?.output ?? "dist"));
   const tasks = only.length === 0 ? [task] : only.map((name) => `${task}-${name}`);
@@ -69,7 +70,12 @@ async function buildCold(
     built = await run(
       join(root, "node_modules/.bin/vp"),
       ["run", "--ignore-depends-on", "--no-cache", each],
-      { cwd: root, env, limitMs, spentMs: built === undefined ? 0 : performance.now() - start },
+      {
+        cwd: root,
+        env,
+        limitMs: togetherMs,
+        spentMs: built === undefined ? 0 : performance.now() - start,
+      },
     );
 
     if (!built.ok) {
