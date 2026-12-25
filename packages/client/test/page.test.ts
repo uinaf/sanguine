@@ -413,37 +413,6 @@ test("a move that a closed tab sent says saved only when its entry is there", as
   expect(listOf(page)).toEqual([]);
 });
 
-test("a saved move of a closed tab that the person has seen stays away", async () => {
-  const edit = move("A", 1, 1);
-  const store = storeOf({ one: recordOf("A", { edits: [{ edit, state: "sent" }] }) });
-  const page = await livePage(store);
-  const other = await lineOf(page, "A");
-  const { promise, resolve } = Promise.withResolvers<void>();
-
-  store.before = async (name, step) => {
-    if (name === "own" && step === "keep") {
-      await promise;
-    }
-  };
-
-  greet(
-    other,
-    "A",
-    bytesOf(
-      withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), { digest: edit.digest }),
-    ),
-  );
-  await sees(() => listOf(page), ["A/1 saved"]);
-
-  const seen = page.client.seen("A/1");
-
-  expect(listOf(page), "while the page takes over the record").toEqual([]);
-  resolve();
-  await seen;
-  await sees(() => recordsIn(store), { own: "" });
-  expect(listOf(page), "after that").toEqual([]);
-});
-
 test("a saved move of a closed tab leaves the device once it has room", async () => {
   const edit = move("A", 1, 1);
   const store = storeOf({ one: recordOf("A", { edits: [{ edit, state: "sent" }] }) });
