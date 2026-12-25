@@ -37,7 +37,6 @@ type Refusal = {
   readonly on: ReadonlyArray<Canvas>;
 };
 
-/** This refusal is true only if the server had refused these older edits before, and never stores one. */
 type Trusted = Pick<Refusal, "tab" | "edit" | "reason"> & {
   readonly refusedBefore: ReadonlyArray<Edit>;
 };
@@ -560,8 +559,8 @@ export function watchOwners(
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
-        ...{ claim, tries: [], arrivals: new Map(), questions: [], refusals: [], trusted: [], arrived: 0 },
-        ...{ open: undefined, knows: read, surely: read },
+        ...{ claim, tries: [], arrivals: new Map(), questions: [], arrived: 0 },
+        ...{ refusals: [], trusted: [], open: undefined, knows: read, surely: read },
       });
     },
     asksToRead: (server, wanted, history, after) => {

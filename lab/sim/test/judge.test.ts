@@ -877,12 +877,11 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
   "an edit is refused before an earlier one that nobody could refuse": {
     found: "refused a good edit",
     play: (now) => {
-      savesOne(now);
-      now.asks(2, "delete");
+      now.asks(1, "create", 2);
+      now.sends(1);
+      now.asks(2, "move", 2);
       now.sends(2);
-      now.asks(3, "create");
-      now.sends(3);
-      now.answers(3, refusedFor(RefusalReason.objectExists));
+      now.answers(2, refusedFor(RefusalReason.objectMissing));
     },
   },
   "an edit is refused although an earlier one of its group is stored": {
