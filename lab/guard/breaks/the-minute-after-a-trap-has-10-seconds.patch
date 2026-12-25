@@ -14,5 +14,5 @@ Got: 10000,
 -export const blockedMs = 60_000;
 +export const blockedMs = 10_000;
  
- /**
-  * How many edits that trapped, clients that wait and edits to decide alone a canvas remembers. All
+ /** An edit that the core gives back wrongly counts for this long. */
+ export const heldMs = 60_000;
