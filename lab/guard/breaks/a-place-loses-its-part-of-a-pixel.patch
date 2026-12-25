@@ -6,15 +6,14 @@ Expected: assertion 1, kind: "value": -672,
 Got: "value": -640,
 
 diff --git a/packages/core/src/define/translate.ts b/packages/core/src/define/translate.ts
-index 9f509b16..3730f6eb 100644
 --- a/packages/core/src/define/translate.ts
 +++ b/packages/core/src/define/translate.ts
-@@ -150,7 +150,7 @@ function writePlace({ name: type, "~definition": { size } }: AnyNode, at: At | u
-   const place = { x: 0, y: 0, ...size, ...withoutUndefined(at ?? {}) };
+@@ -150,7 +150,7 @@
  
    return placeNames.map((name): Field => {
--    const value = Math.round(place[name] * partsOfAPixel);
-+    const value = Math.round(place[name]) * partsOfAPixel;
+     const pixels = place[name];
+-    const value = is(number(), pixels) ? Math.round(pixels * partsOfAPixel) : Number.NaN;
++    const value = is(number(), pixels) ? Math.round(pixels) * partsOfAPixel : Number.NaN;
  
      const isLength = name === "width" || name === "height";
  

@@ -273,6 +273,12 @@ describe("a wrong value is an answer that names the field", () => {
       Note.create({ text: "ok" }, { x: Number.NaN, y: 0 }),
       "x of note must be a number of pixels.",
     ],
+    // @ts-expect-error a text for a number
+    ["x", Note.create({ text: "ok" }, { x: "5", y: 0 }), "x of note must be a number of pixels."],
+    // @ts-expect-error null for a number
+    ["y", Note.create({ text: "ok" }, { x: 0, y: null }), "y of note must be a number of pixels."],
+    // @ts-expect-error a big number for a number
+    ["y", Note.create({ text: "ok" }, { x: 0, y: 1n }), "y of note must be a number of pixels."],
     [
       "width",
       Note.create({ text: "ok" }, { x: 0, y: 0, width: 0 }),
@@ -358,9 +364,9 @@ describe("a mistake in a definition is found at the start", () => {
     ).toThrow("The default for week of bad must be 5 or less.");
   });
 
-  test("a size of 0", () => {
-    expect(() => defineNode("bad", { fields: {}, size: { width: 0, height: 1 } })).toThrow(
-      "The size of bad needs a width and a height above 0.",
+  test.each([0, -1, 0.001, Number.NaN, Infinity])("a width of %d", (width) => {
+    expect(() => defineNode("bad", { fields: {}, size: { width, height: 1 } })).toThrow(
+      "The size of bad needs a width and a height of at least 1/64 pixel.",
     );
   });
 

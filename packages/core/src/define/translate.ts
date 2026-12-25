@@ -10,10 +10,9 @@ import { boolean, instance, is, null_, number, pipe, safeInteger, string, union 
 import type { AnyCanvas, AnyNodeOf, ChangeFor, NodesIn } from "./canvas.ts";
 import type { At, Change } from "./change.ts";
 import { type FieldSchema, findProblem, type StoredValue } from "./field.ts";
-import { type AnyNode, type NodeOf, placeNames } from "./node.ts";
+import { type AnyNode, type NodeOf, partsOfAPixel, placeNames } from "./node.ts";
 
 const Stored = union([null_(), boolean(), pipe(number(), safeInteger()), string()]);
-const partsOfAPixel = 64;
 
 const isPlaceName = (name: string): boolean => placeNames.some((each) => each === name);
 
@@ -150,7 +149,8 @@ function writePlace({ name: type, "~definition": { size } }: AnyNode, at: At | u
   const place = { x: 0, y: 0, ...size, ...withoutUndefined(at ?? {}) };
 
   return placeNames.map((name): Field => {
-    const value = Math.round(place[name] * partsOfAPixel);
+    const pixels = place[name];
+    const value = is(number(), pixels) ? Math.round(pixels * partsOfAPixel) : Number.NaN;
 
     const isLength = name === "width" || name === "height";
 

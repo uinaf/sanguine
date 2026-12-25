@@ -9,6 +9,9 @@ import {
 
 export type NodeId<Name extends string = string> = string & { readonly "~node": Name };
 
+/** Lengths are stored as whole numbers of 1/64 pixel. */
+export const partsOfAPixel = 64;
+
 /** `x`, `y`, `width` and `height` are pixels. */
 export const placeNames = ["x", "y", "width", "height"] as const;
 
@@ -90,7 +93,11 @@ export interface NodeOptions<Fields, Defaulted extends keyof Fields> {
   readonly size: { readonly width: number; readonly height: number };
 }
 
-const isSize = (length: number): boolean => Number.isFinite(length) && length > 0;
+const isSize = (length: number): boolean => {
+  const stored = Math.round(length * partsOfAPixel);
+
+  return Number.isSafeInteger(stored) && stored > 0;
+};
 
 function requireFits(name: string, { fields, defaults, size }: Definition): void {
   for (const field of fields.keys()) {
@@ -111,7 +118,7 @@ function requireFits(name: string, { fields, defaults, size }: Definition): void
   }
 
   if (!isSize(size.width) || !isSize(size.height)) {
-    throw new Error(`The size of ${name} needs a width and a height above 0.`);
+    throw new Error(`The size of ${name} needs a width and a height of at least 1/64 pixel.`);
   }
 }
 
