@@ -255,6 +255,7 @@ test("the package of the core gives out no codec of its messages", async () => {
     "maxBytes",
     "maxItems",
     "openCore",
+    "requireSameVersion",
     "savedEditIn",
     "settledIn",
     "withWriters",

@@ -5,6 +5,7 @@ import {
   DropReason,
   Fault,
   type Released,
+  requireSameVersion,
 } from "@sanguine.build/core";
 import type { Claim, EditId, Journal, Known, Owner } from "@sanguine.build/journal";
 import {
@@ -240,6 +241,9 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
   const claim = await host.journal.claim(canvas);
   const known = await readLog(host, canvas, claim);
   const core = await host.openCore();
+
+  requireSameVersion(core);
+
   const log = known ?? [];
 
   for (const value of inPieces(0, log)) {

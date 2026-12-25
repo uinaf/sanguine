@@ -3,7 +3,7 @@ import { type Edit as Asked, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, hex, keyOf, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
-import { say } from "./canvas.ts";
+import { sayTask } from "./canvas.ts";
 import type { Stage } from "./stage.ts";
 import { nameOf } from "./story.ts";
 
@@ -48,8 +48,8 @@ const saidOfKept = (how: Problem): Said =>
     ? { state: how.state, reason: nameOfReason(how.reason) }
     : { state: how.state };
 
-const isSame = (edit: Edit, { changes, digest }: Asked): boolean =>
-  say(edit.changes) === say(changes) && edit.digest === hex(digest);
+const isSame = ({ task, digest }: Edit, held: Asked): boolean =>
+  sayTask(task) === sayTask(held) && digest === hex(held.digest);
 
 export const lineOf = (edit: Edit | undefined): ReadonlyArray<Edit> =>
   edit === undefined ? [] : [edit, ...lineOf(edit.replaces)];
@@ -119,7 +119,7 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
         if (edit === undefined) {
           fail(
             "the device holds another edit",
-            `the device of ${nameOf(tab)} holds "${say(each.changes)}" as number ${each.number}`,
+            `the device of ${nameOf(tab)} holds "${sayTask(each)}" as number ${each.number}`,
             { tab, about: `number ${each.number}` },
           );
         } else if (held.has(edit)) {
