@@ -7,10 +7,10 @@ import {
   leastMessageBytes,
   maxConnections,
   openEdits,
-  opening,
   pieceBytes,
   silenceMs,
-  windowBytes,
+  leastWindowBytes,
+  usualWindows,
 } from "../src/budget.ts";
 import {
   becomes,
@@ -22,8 +22,10 @@ import {
   type Tab,
   type World,
 } from "./harness.ts";
+import type { Host } from "../src/rooms.ts";
 import { passes } from "./people.ts";
 
+const { bytes: windowBytes, openingBytes, openingPlaces } = usualWindows;
 const text = "x".repeat(50_000);
 const partsOfLarge = Math.ceil((4 * text.length) / pieceBytes);
 
@@ -36,8 +38,8 @@ const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", n
 
 const partsIn = ({ heard }: Tab): Array<string> => heard.filter((line) => line.includes(" of 2"));
 
-async function behind(): Promise<{ here: World; ann: Tab; bot: Tab }> {
-  const here = openWorld();
+async function behind(changed?: Partial<Host>): Promise<{ here: World; ann: Tab; bot: Tab }> {
+  const here = openWorld(changed);
   const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
 
   ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
@@ -292,8 +294,8 @@ test("a page that opens gets a larger window, and the usual one when it has ever
   const late = opens(here);
 
   await settle();
-  expect(Math.max(late.bytes(), opening.windowBytes), "the most").toBe(opening.windowBytes);
-  expect(late.bytes(), "more than half of it").toBeGreaterThan(opening.windowBytes / 2);
+  expect(Math.max(late.bytes(), openingBytes), "the most").toBe(openingBytes);
+  expect(late.bytes(), "more than half of it").toBeGreaterThan(openingBytes / 2);
   readsOn(late);
   await becomes(() => partsIn(late).length, 6 * partsOfLarge);
   await settle();
@@ -312,7 +314,7 @@ test("16 pages have the larger window at once, and the others open more slowly",
 
   await fills(here);
 
-  const first = Array.from({ length: opening.places }, () => opens(here));
+  const first = Array.from({ length: openingPlaces }, () => opens(here));
 
   await settle();
 
@@ -321,7 +323,7 @@ test("16 pages have the larger window at once, and the others open more slowly",
   await settle();
 
   for (const tab of first) {
-    expect(tab.bytes(), "the larger one").toBeGreaterThan(opening.windowBytes / 2);
+    expect(tab.bytes(), "the larger one").toBeGreaterThan(openingBytes / 2);
   }
 
   expect(Math.max(next.bytes(), windowBytes), "the usual one").toBe(windowBytes);
@@ -332,9 +334,7 @@ test("16 pages have the larger window at once, and the others open more slowly",
 
   next.say({ case: "mark", value: { bytes: mark } });
   await settle();
-  expect(next.bytes() - confirmed, "it takes the free one").toBeGreaterThan(
-    opening.windowBytes / 2,
-  );
+  expect(next.bytes() - confirmed, "it takes the free one").toBeGreaterThan(openingBytes / 2);
   readsOn(next, 1);
   await becomes(() => partsIn(next).length, 6 * partsOfLarge);
 });
@@ -402,4 +402,76 @@ test("a reader that is behind gets no drags, and first hears that the old ones a
     "dragsOver",
     "B drags card to 3",
   ]);
+});
+
+test("40 pages open at once and all get the whole log, and those without a place only wait longer", async () => {
+  const { here } = await behind();
+
+  await fills(here);
+
+  const pages = Array.from({ length: 40 }, () => opens(here));
+
+  await settle();
+
+  const large = pages.filter((tab) => tab.bytes() > openingBytes / 2);
+  const usual = pages.filter((tab) => tab.bytes() <= windowBytes);
+
+  expect([large.length, usual.length]).toEqual([openingPlaces, 40 - openingPlaces]);
+
+  for (const page of pages) {
+    readsOn(page);
+  }
+
+  await becomes(
+    () => pages.map((page) => partsIn(page).length),
+    pages.map(() => 6 * partsOfLarge),
+  );
+
+  for (const page of pages) {
+    expect(new Set(partsIn(page)).size, "each part once").toBe(6 * partsOfLarge);
+    expect(page.connection()).toBe("open");
+  }
+});
+
+test("a page that stops reading while it holds a place gives it back after 10 seconds", async () => {
+  const { here } = await behind();
+
+  await fills(here);
+
+  const silent = Array.from({ length: openingPlaces }, () => opens(here));
+
+  await settle();
+  expect(silent.every((tab) => tab.bytes() > openingBytes / 2)).toBe(true);
+  here.clock.pass(silenceMs);
+  await becomes(() => silent.every((tab) => tab.connection() === "closed"), true);
+
+  const next = Array.from({ length: openingPlaces }, () => opens(here));
+
+  await settle();
+  expect(next.every((tab) => tab.bytes() > openingBytes / 2)).toBe(true);
+});
+
+test("a host can give its own numbers, and hears at once when a window is too small", async () => {
+  const chosen = { bytes: leastWindowBytes, openingBytes: 100_000, openingPlaces: 1 };
+  const { here } = await behind({ windows: chosen });
+
+  await fills(here);
+
+  const pages = [opens(here), opens(here)];
+
+  await settle();
+
+  const [first = 0, second = 0] = pages.map((page) => page.bytes());
+
+  expect(first).toBeGreaterThan(50_000);
+  expect(first).toBeLessThanOrEqual(chosen.openingBytes);
+  expect(second).toBeLessThanOrEqual(chosen.bytes);
+
+  for (const page of pages) {
+    readsOn(page);
+  }
+
+  await becomes(() => pages.map((page) => partsIn(page).length), [150, 150]);
+  expect(() => openWorld({ windows: { bytes: leastWindowBytes - 1 } })).toThrow(RangeError);
+  expect(() => openWorld({ windows: { openingBytes: 1000 } })).toThrow(RangeError);
 });

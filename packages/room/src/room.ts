@@ -27,8 +27,8 @@ import {
   heldPeople,
   leastMessageBytes,
   maxConnections,
-  opening,
   silenceMs,
+  type Windows,
 } from "./budget.ts";
 import { type Clock, later, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
@@ -52,7 +52,7 @@ import {
   type Traps,
 } from "./traps.ts";
 import { type Line, newTurns } from "./turns.ts";
-import { openReader, type Reader } from "./window.ts";
+import { openReader, type Reader, windowsOf } from "./window.ts";
 
 export type { Clock } from "./clock.ts";
 
@@ -79,6 +79,8 @@ export type Host = {
   readonly newId: () => string;
   /** Eight random bytes that no page can guess, for `Mark`. */
   readonly newMark: () => Uint8Array;
+  /** Without a number here, the room takes the one of `usualWindows`. */
+  readonly windows?: Partial<Windows>;
   readonly clock: Clock;
   /**
    * Resolves after the host has read its other connections, such as `setImmediate` of Node. A
@@ -323,6 +325,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   let state: RoomState = "serving";
   let isDeciding = false;
   let borrowed = 0;
+  const windows = windowsOf(host.windows);
 
   const report = (error: Error) => {
     host.report({ canvas, error });
@@ -772,7 +775,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   });
 
   function borrow(): (() => void) | undefined {
-    if (borrowed === opening.places) {
+    if (borrowed >= windows.openingPlaces) {
       return undefined;
     }
 
@@ -821,7 +824,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     connection.client = client;
     connection.state = "live";
     connection.reader = openReader(after, {
-      ...{ pieces, clock, newMark: host.newMark, borrow },
+      ...{ pieces, clock, newMark: host.newMark, windows, borrow },
       write: (message) => {
         sendBytes(connection, message);
       },
