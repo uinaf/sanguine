@@ -1,13 +1,13 @@
 Break: A program that names no page opens the canvas and edits it
 Promise: only-our-own-page-comes-in
-Rule: #52
+Rule: #100
 Test: packages/server/test/server.test.ts > the socket takes only a page of this server
 Expected: assertion 4, refused with 403
 Got: open
 
 --- a/packages/server/src/access.ts
 +++ b/packages/server/src/access.ts
-@@ -24,7 +24,6 @@
+@@ -25,7 +25,6 @@
      isForUs,
      isFromOurPage: (request) =>
        isForUs(request) &&

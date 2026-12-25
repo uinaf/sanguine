@@ -23,8 +23,8 @@ async function open(options: Partial<Options> = {}) {
 
   const server = await openLocalServer({
     ...{ canvases: [Plan], port, file },
-    report: ({ error }) => {
-      problems.push(error.message);
+    report: (problem) => {
+      problems.push(Error.isError(problem) ? problem.message : problem.error.message);
     },
     ...options,
   });
@@ -89,7 +89,7 @@ test("an edit that is saved survives a kill, and the page goes on with the next 
   expect(second.texts.problems).toBe("");
 });
 
-test("Ctrl+C ends the server at once, also with a page on it, and says so", async () => {
+test("Ctrl+C ends the server at once, also with an open tab, and says so", async () => {
   const port = await freePort();
   const app = startApp(newFolder(), String(port));
 
@@ -184,6 +184,11 @@ test("a file belongs to one server, and to the next one after that", async () =>
 
   expect(await attempt()).toContain("Another program has");
   await server[Symbol.asyncDispose]();
+
+  const database = new DatabaseSync(file);
+
+  expect(database.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
+  database.close();
   expect(await attempt()).toBe("opens");
 });
 
@@ -243,7 +248,9 @@ test("a site that points its own name to this computer gets nothing", async () =
   }
 
   const { port: other } = await open({ page });
+  const whole = `http://localhost:${other}/sanguine/canvas/plan`;
 
+  expect((await ask({ port: other, path: whole })).status).toBe(403);
   expect(await comeIn({ port: other, host: "evil.example", path: "/reload" })).toBe(
     "refused with 403",
   );
@@ -293,6 +300,70 @@ test("the page gets every request that is not ours, and closes with the server",
   );
   await server[Symbol.asyncDispose]();
   expect(asked).toEqual(["/a.js?v=1", "/reload", "closed"]);
+});
+
+const never = () => new Promise<void>(() => {});
+
+const failToClose = async (): Promise<void> => {
+  throw new Error("the page is stuck");
+};
+
+test.for([
+  { how: "never closes", close: never, problem: "the page did not close within 2 seconds" },
+  { how: "fails to close", close: failToClose, problem: "the page did not close" },
+])(
+  "a page that $how neither holds up the end nor hides a taken port",
+  async ({ close, problem }) => {
+    const [port, problems, order]: [number, Array<string>, Array<string>] = [
+      await freePort(),
+      [],
+      [],
+    ];
+
+    const options: Partial<Options> = {
+      ...{ port, file: join(newFolder(), "canvas.db") },
+      page: async () => ({
+        middlewares: () => {},
+        close: () => {
+          order.push("the page closes");
+
+          return close();
+        },
+      }),
+      report: (found) => {
+        problems.push(Error.isError(found) ? found.message : found.canvas);
+      },
+    };
+
+    const gate = createGate();
+
+    gate.listen(port, "127.0.0.1");
+    await once(gate, "listening");
+    await expect(open(options)).rejects.toMatchObject({ name: "Refusal" });
+    expect(problems).toEqual([problem]);
+    gate.close();
+    await once(gate, "close");
+
+    const { server } = await open(options);
+    const socket = knock({ port, origin: `http://localhost:${port}` });
+
+    await once(socket, "open");
+    order.length = 0;
+    socket.once("close", () => order.push("the tab hears it"));
+    await server[Symbol.asyncDispose]();
+    expect(order).toEqual(["the tab hears it", "the page closes"]);
+    expect(problems).toEqual([problem, problem]);
+  },
+);
+
+test("a port that does not exist is one sentence", async () => {
+  const app = startApp(newFolder(), "99999");
+
+  expect(await app.ended).toEqual({ code: 1, signal: null });
+  expect(app.texts).toEqual({
+    output: "",
+    problems: "There is no port 99999. Choose one from 1 to 65535.\n",
+  });
 });
 
 const breakPage = async () => {
@@ -401,26 +472,32 @@ test("the dev server of Vite reloads its page on our port", async () => {
   expect(String(first)).toBe('{"type":"connected"}');
 });
 
-test("a file from an older version is refused, and not one byte of it changes", async () => {
-  const file = join(newFolder(), "canvas.db");
-  const old = new DatabaseSync(file);
+test.for(["DELETE", "WAL"])(
+  "an older file in the mode %s is refused, and not one byte of it changes",
+  async (mode) => {
+    const file = join(newFolder(), "canvas.db");
+    const old = new DatabaseSync(file);
 
-  old.exec("PRAGMA journal_mode = WAL; CREATE TABLE canvas (id TEXT PRIMARY KEY, head INTEGER)");
-  old.close();
+    old.exec(`
+    PRAGMA journal_mode = ${mode};
+    CREATE TABLE canvas (id TEXT PRIMARY KEY, head INTEGER);
+  `);
+    old.close();
 
-  const before = readFileSync(file);
+    const before = readFileSync(file);
 
-  await expect(open({ file })).rejects.toThrow(
-    `${file} does not open: this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version.`,
-  );
-  expect(readFileSync(file).equals(before)).toBe(true);
+    await expect(open({ file })).rejects.toThrow(
+      `${file} does not open: this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version.`,
+    );
+    expect(readFileSync(file).equals(before)).toBe(true);
 
-  const again = new DatabaseSync(file);
+    const again = new DatabaseSync(file);
 
-  again.exec("DROP TABLE canvas");
-  again.close();
-  await open({ file });
-});
+    again.exec("DROP TABLE canvas");
+    again.close();
+    await open({ file });
+  },
+);
 
 test("a file that is no canvas is refused by its name", async () => {
   const file = join(newFolder(), "canvas.db");

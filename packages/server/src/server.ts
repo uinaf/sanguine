@@ -17,7 +17,7 @@ import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
 
 import { type Access, openAccess } from "./access.ts";
-import { goodbyeMs } from "./budget.ts";
+import { goodbyeMs, pageMs } from "./budget.ts";
 import { listen } from "./listen.ts";
 import { Refusal } from "./refusal.ts";
 import { openStorage } from "./storage.ts";
@@ -38,7 +38,8 @@ export type Options = {
   readonly page?: (server: Server) => Promise<Page>;
   readonly port: number;
   readonly file: string;
-  readonly report: (problem: Problem) => void;
+  /** Hears what fails while the server runs. An `Error` alone belongs to no canvas. */
+  readonly report: (problem: Problem | Error) => void;
 };
 
 export type LocalServer = AsyncDisposable & { readonly url: string };
@@ -91,6 +92,29 @@ function seat(rooms: Rooms, canvas: string, connection: WebSocket): void {
   connection.on("error", leave);
 }
 
+async function endsWithin(ms: number, work: Promise<unknown>): Promise<boolean> {
+  const waited = new AbortController();
+
+  try {
+    return await Promise.race([
+      work.then(() => true),
+      sleep(ms, false, { signal: waited.signal }).catch(() => false),
+    ]);
+  } finally {
+    waited.abort();
+  }
+}
+
+async function closePage(page: Page, report: Options["report"]): Promise<void> {
+  try {
+    if (!(await endsWithin(pageMs, page.close()))) {
+      report(new Error(`the page did not close within ${pageMs / 1000} seconds`));
+    }
+  } catch (error) {
+    report(new Error("the page did not close", { cause: error }));
+  }
+}
+
 async function sayGoodbye(sockets: WebSocketServer): Promise<void> {
   const ended = [...sockets.clients].map((connection) => {
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -101,13 +125,7 @@ async function sayGoodbye(sockets: WebSocketServer): Promise<void> {
     return promise;
   });
 
-  const waited = new AbortController();
-
-  await Promise.race([
-    Promise.all(ended),
-    sleep(goodbyeMs, undefined, { signal: waited.signal }).catch(() => {}),
-  ]);
-  waited.abort();
+  await endsWithin(goodbyeMs, Promise.all(ended));
 
   for (const connection of sockets.clients) {
     connection.terminate();
@@ -120,6 +138,12 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   const door: { access?: Access; page?: Page } = {};
 
   await using parts = new AsyncDisposableStack();
+
+  parts.defer(async () => {
+    if (door.page !== undefined) {
+      await closePage(door.page, options.report);
+    }
+  });
 
   const { journal, clients } = parts.use(openStorage(options.file));
   const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
@@ -184,10 +208,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   });
 
   if (options.page !== undefined) {
-    const page = await options.page(forPage);
-
-    parts.defer(page.close);
-    door.page = page;
+    door.page = await options.page(forPage);
   }
 
   const { port, close } = await listen(server, options.port);

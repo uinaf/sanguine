@@ -13,9 +13,9 @@ async function open(gate: Gate, port: number, address: string): Promise<void> {
   const opened = Promise.withResolvers<void>();
 
   gate.once("error", opened.reject);
-  gate.listen(port, address, opened.resolve);
 
   try {
+    gate.listen(port, address, opened.resolve);
     await opened.promise;
   } catch (error) {
     const code = is(Failure, error) ? error.code : undefined;
@@ -25,6 +25,10 @@ async function open(gate: Gate, port: number, address: string): Promise<void> {
         `Port ${port} is taken on ${address}. Stop the other program, or choose another port with the option "port".`,
         { cause: error },
       );
+    }
+
+    if (code === "ERR_SOCKET_BAD_PORT") {
+      throw new Refusal(`There is no port ${port}. Choose one from 1 to 65535.`, { cause: error });
     }
 
     if (code === "EACCES") {

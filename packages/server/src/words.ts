@@ -31,8 +31,12 @@ export const complain = (text: string): void => {
   process.stderr.write(`${text}\n`);
 };
 
-export function tell({ canvas, error }: Problem): void {
+export function tell(problem: Problem | Error): void {
   const time = new Date().toLocaleTimeString("en-GB");
 
-  complain(`${time}  Canvas "${canvas}": ${messagesOf(error).join(": ")}`);
+  const [error, where] = Error.isError(problem)
+    ? [problem, ""]
+    : [problem.error, `Canvas "${problem.canvas}": `];
+
+  complain(`${time}  ${where}${messagesOf(error).join(": ")}`);
 }

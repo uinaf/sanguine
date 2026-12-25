@@ -6,12 +6,12 @@ import { DatabaseSync } from "node:sqlite";
 import type { Journal } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import type { Clients } from "@sanguine.build/room";
-import { is, literal, object } from "valibot";
+import { is, object, picklist } from "valibot";
 
 import { busyMs } from "./budget.ts";
 import { Refusal } from "./refusal.ts";
 
-const Busy = object({ errcode: literal(5) });
+const Busy = object({ errcode: picklist([5, 261, 517]) });
 
 export type Storage = Disposable & { readonly journal: Journal; readonly clients: Clients };
 
@@ -19,7 +19,6 @@ function prepare(database: DatabaseSync): Pick<Storage, "journal" | "clients"> {
   database.exec(`
     PRAGMA busy_timeout = ${busyMs};
     PRAGMA locking_mode = EXCLUSIVE;
-    PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL;
     PRAGMA fullfsync = ON;
     PRAGMA foreign_keys = ON;
@@ -27,6 +26,7 @@ function prepare(database: DatabaseSync): Pick<Storage, "journal" | "clients"> {
 
   const journal = openSqliteJournal(database, randomUUID);
 
+  database.exec("PRAGMA journal_mode = WAL");
   database.exec(`
     CREATE TABLE IF NOT EXISTS client (
       canvas TEXT NOT NULL,
