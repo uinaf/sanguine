@@ -18,7 +18,7 @@ jobs:
       matrix:
         task: [wide-compare, wide-test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 50
+    timeout-minutes: 60
     permissions:
       contents: read
 
@@ -43,8 +43,8 @@ jobs:
         env:
           TASK: ${{ matrix.task }}
         run: pnpm exec vp run "@sanguine.build/model#$TASK"
-        # wide-test took 24 minutes and wide-compare 20, and a machine can be 1.5 times slower
-        timeout-minutes: 40
+        # wide-test took 5 to 24 minutes, and wide-compare 19 to 34
+        timeout-minutes: 50
 
   protocol:
     runs-on: ubuntu-26.04
@@ -111,7 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5]
     runs-on: ubuntu-26.04
     timeout-minutes: 70
     permissions:
@@ -134,9 +134,12 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
+      - name: Say which processor this machine has
+        run: lscpu | grep -E "^CPU\(s\)|Model name" || true
+
       - name: Plant every break in the simulator
         env:
           PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
         run: timeout 60m pnpm exec vp run "@sanguine.build/sim#breaks" --part "$PART"
-        # the parts took 18 to 33 minutes
+        # 50 breaks took 21 minutes on an Intel Xeon 6975P-C, and 31 to 35 on an AMD EPYC 7763
         timeout-minutes: 65
