@@ -67,6 +67,10 @@ test.for<[string, Entry]>([
     entry("B1/y", "bot", [deleted(object("card", { b: [1, "ann"] }))]),
   ],
   [
+    "a deleted object without its last field",
+    entry("B1/y", "bot", [deleted(object("card", { a: [null, "ann"] }))]),
+  ],
+  [
     "a deleted object with its fields in another order",
     entry("B1/y", "bot", [deleted(object("card", { b: [1, "ann"], a: [null, "ann"] }))]),
   ],
