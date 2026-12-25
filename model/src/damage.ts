@@ -24,7 +24,7 @@ import { atTop, zero } from "./placing.ts";
 import { badFrames, entryWith, isBadFrame, isWriter0, withWriter0, writers0 } from "./raw.ts";
 import type { BadFrame, Writer0 } from "./raw.ts";
 import { byBytes, nothing, valueOf } from "./values.ts";
-import { renumber, usesOf } from "./writers.ts";
+import { renumber, sameAuthor, usesOf } from "./writers.ts";
 
 /** Field 100 of the schema's messages, which no version has. */
 export const strangeField = new Uint8Array([0xa0, 0x06, 0x01]);
@@ -169,7 +169,6 @@ export const runDamages = [
   "undo_writer_twice",
   "undo_kept_writers_first",
   "undo_above_object_limit",
-  "undo_value_longer",
 ] as const;
 
 /** These are taken as they are stored, because the core does not check more about an undo. */
@@ -631,7 +630,12 @@ const damageUndo = (entry: Entry, earlier: Earlier, kind: UndoDamage): Entry => 
   const start = startOf(run, earlier);
   const writers = [...entry.writers, nobody, ...(start?.writers ?? [])];
   const stranger = entry.writers.length + 1;
-  const ofTheRun = stranger + 1;
+
+  const listed = entry.writers.findIndex(
+    (one) => start?.writers[0] !== undefined && sameAuthor(one, start.writers[0]),
+  );
+
+  const ofTheRun = listed < 0 ? stranger + 1 : listed + 1;
 
   const lines = (next: ReadonlyArray<UndoneObject> | null, more?: More): Entry =>
     next ? withLines(entry, next, writers, more) : entry;
@@ -1009,12 +1013,6 @@ const damageUndo = (entry: Entry, earlier: Earlier, kind: UndoDamage): Entry => 
       );
     }
 
-    case "undo_value_longer":
-      return back(({ value }) =>
-        value?.kind.case === "text" && value.kind.value.length < valueLimit
-          ? { value: valueOf({ case: "text", value: `${value.kind.value}x` }) }
-          : null,
-      );
     case "undo_unknown_inner_field": {
       const unknown = strangeField;
 

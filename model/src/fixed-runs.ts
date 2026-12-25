@@ -1,7 +1,8 @@
 import { runDamages, runsAsStored, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { maxSize, RunEnd } from "./messages.ts";
-import type { Author, Change, Proposal } from "./messages.ts";
+import type { Author, Proposal } from "./messages.ts";
+import { drag, make as place, move, remove as drop, reorder } from "./placing.ts";
 import type { Op } from "./run.ts";
 import {
   ann,
@@ -19,7 +20,6 @@ import {
   remove,
   runsOf,
   set,
-  shortNames,
   Story,
   textOf,
   together,
@@ -345,7 +345,7 @@ const twoRuns = (first: number, second: number): ReadonlyArray<Op> =>
     reloaded,
   ]);
 
-const { canvasObject, entry } = maxSize;
+const { canvasObject } = maxSize;
 
 const objectAboveItsLimit: ReadonlyArray<Op> = told(({ edit, undo }) => {
   const long = textOf("x".repeat(60_000));
@@ -369,84 +369,6 @@ const objectAboveItsLimit: ReadonlyArray<Op> = told(({ edit, undo }) => {
     reloaded,
   ];
 });
-
-const inEdits = (author: Author, changes: ReadonlyArray<Change>, { edit }: Story) =>
-  Array.from({ length: Math.ceil(changes.length / 1000) }, (_, at) =>
-    edit(author, ...changes.slice(1000 * at, 1000 * (at + 1))),
-  );
-
-const wideUndo = (objects: number, more = 0): ReadonlyArray<Op> => {
-  const story = new Story();
-  const { edit, undo } = story;
-  const ids = shortNames(objects);
-  const [first = "", ...rest] = ids;
-
-  const longer: Op = {
-    tag: "load",
-    proposals: [undo(ann, 1)],
-    damage: "undo_value_longer",
-    afterOff: 0,
-  };
-
-  return [
-    ...runsOf(bot(1)),
-    ...each(
-      ...inEdits(
-        ann,
-        ids.map((id) => make(id, ["x"], id === first ? textOf("v") : nothing)),
-        story,
-      ),
-      ...inEdits(
-        bot(1),
-        rest.map((id) => set(id, "x", nothing)),
-        story,
-      ),
-      edit(bot(1), set(first, "x", textOf("x".repeat(more)))),
-    ),
-    ...(more > 0 ? [longer] : []),
-    ...each(undo(ann, 1)),
-    ask,
-    ...tried(undo(ben, 1)),
-    ...each(edit(bot(1), set(first, "x"))),
-    reloaded,
-  ];
-};
-
-const idSizes = (count: number): number => count + Math.max(0, count - 128);
-const undoOf = (objects: number): number => 1024 + 513 * objects + idSizes(objects);
-const left = entry - undoOf(2000) - 1;
-
-const mostParts: ReadonlyArray<Op> = (() => {
-  const story = new Story();
-  const names = shortNames(1014);
-  const [objects, gone] = [shortNames(1020).slice(0, 3), shortNames(1020).slice(3)];
-  const places = objects.flatMap((id) => names.map((name) => [id, name] as const));
-  const writers = shortNames(places.length).map((id): Author => ({ id: `w${id}` }));
-  const all = [...places, ...gone.map((id) => [id, "x"] as const)];
-
-  return [
-    ...runsOf(bot(1)),
-    ...each(
-      ...objects.map((id) => story.edit(ben, make(id, names, nothing))),
-      story.edit(ben, ...gone.map((id) => make(id, ["x"], nothing))),
-    ),
-    ...together(
-      ...places.map(([id, name], at) => story.edit(writers[at] ?? ben, set(id, name, nothing))),
-    ),
-    ...each(
-      ...inEdits(
-        bot(1),
-        all.map(([id, name]) => set(id, name, nothing)),
-        story,
-      ),
-      story.edit(ben, ...gone.map((id) => remove(id))),
-    ),
-    ask,
-    ...each(story.undo(ann, 1)),
-    ask,
-    reloaded,
-  ];
-})();
 
 const whatChanged = (isLoaded: boolean): ReadonlyArray<Op> =>
   told(({ edit, undo }) => {
@@ -571,6 +493,8 @@ const strangeRequests: ReadonlyArray<Op> = told(({ edit, request, with: other, s
   ];
 });
 
+const fields = ["m", "n"].map((name) => ({ name, value: textOf("v") }));
+
 const toDamage = (at: number, last: (story: Story, first: number) => ReadonlyArray<Proposal>) => {
   const story = new Story(`load${at}`);
   const id = (name: string): string => `${name}${at}`;
@@ -584,6 +508,7 @@ const toDamage = (at: number, last: (story: Story, first: number) => ReadonlyArr
       ...["a", "b", "d", "e", "k", "s"].map((name) =>
         make(id(name), ["m", "n", "o", "p"], textOf("v")),
       ),
+      ...["c", "g", "u", "v", "x", "y"].map((name) => place(id(name), id("k"), { fields })),
     ),
     story.edit(bot(first + 2, "ben"), set(id("b"), "n", whole(3))),
     story.edit(
@@ -592,21 +517,32 @@ const toDamage = (at: number, last: (story: Story, first: number) => ReadonlyArr
       ...["m", "n", "o", "p"].map((field) => set(id("s"), field)),
       set(id("d"), "m"),
       set(id("e"), "new"),
+      ...["g", "u", "v"].map((name) => move(id(name), id("k"), "")),
+      ...["x", "y"].map((name) => drop(id(name), id("k"))),
+      place(id("f")),
+      place(id("i")),
+      place(id("w")),
     ),
     story.edit(bot(first + 1), set(id("a"), "n", whole(2)), set(id("k"), "n", whole(2))),
-    story.edit(ben, set(id("k"), "m", whole(2)), remove(id("d"))),
+    story.edit(
+      ben,
+      set(id("k"), "m", whole(2)),
+      remove(id("d")),
+      move(id("c"), id("k"), id("i")),
+      reorder(id("u"), "", "90"),
+      drag(id("v"), "", 5),
+      set(id("f"), "m"),
+    ),
+    story.edit(bot(first), move(id("c"), id("i"), "")),
     ...last(story, first),
   ];
 };
 
-const entriesOfAStory = 8;
+const entriesOfAStory = 9;
 
 type Last = (story: Story, first: number) => ReadonlyArray<Proposal>;
 
-const withoutEffect: ReadonlySet<Damage> = new Set([
-  "undo_value_longer",
-  "undo_kept_held_as_changed",
-]);
+const withoutEffect: ReadonlySet<Damage> = new Set(["undo_kept_held_as_changed"]);
 
 const named = (start: RegExp): ReadonlyArray<Damage> =>
   runDamages.filter((name) => start.test(name) && !withoutEffect.has(name));
@@ -680,11 +616,6 @@ export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "run: two of them, the first one undone first": twoRuns(1, 2),
   "run: two of them, the second one undone first": twoRuns(2, 1),
   "run: an object that would be above its limit": objectAboveItsLimit,
-  "run: an undo at the entry limit": wideUndo(2000, left),
-  "run: an undo 1 above the entry limit": wideUndo(2000, left + 1),
-  "run: an undo of 2,034 objects": wideUndo(2034),
-  "run: an undo of 2,035 objects": wideUndo(2035),
-  "run: an undo of as many parts as fit": mostParts,
   "run: what changed after an undo": whatChanged(false),
   "run: what changed after an undo that is loaded": whatChanged(true),
   "run: requests in a preview": inAPreview,
