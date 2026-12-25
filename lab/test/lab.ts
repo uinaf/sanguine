@@ -103,10 +103,12 @@ export async function newLab(
   };
 }
 
-const fileOf = ({ storage }: Lab): string => join(storage, "lab.db");
+type Stored = Pick<Lab, "storage">;
+
+const fileOf = ({ storage }: Stored): string => join(storage, "lab.db");
 
 /** Reads the file itself, not through the server. */
-export function storedIn(lab: Lab): Array<Entry> {
+export function storedIn(lab: Stored): Array<Entry> {
   const database = new DatabaseSync(fileOf(lab), { readOnly: true, timeout: 5000 });
 
   try {
@@ -137,7 +139,7 @@ export function clientsIn(lab: Lab): Array<string> {
   }
 }
 
-export const namesIn = (lab: Lab): Array<string> =>
+export const namesIn = (lab: Stored): Array<string> =>
   storedIn(lab).map(({ clientId, editNumber }) => `${clientId}/${editNumber}`);
 
 /** The file is gone, as after a restore from nothing. The server must be down. */
