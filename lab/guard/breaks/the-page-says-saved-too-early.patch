@@ -8,7 +8,7 @@ Got: saved but not stored: the page says that edit 1 of Ann is saved
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -354,7 +354,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -355,7 +355,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        return;
      }
  

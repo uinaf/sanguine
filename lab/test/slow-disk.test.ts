@@ -41,7 +41,10 @@ test("nobody hears saved before the disk has the edit", async () => {
     return namesIn({ storage });
   }
 
-  const { client, device, shows } = await openTab(lab);
+  const { client, device, isLive, shows } = await openTab(lab);
+
+  await isLive();
+
   const edits = [create("card", { x: 0 }), ...[1, 2, 3, 4].map((x) => set("card", "x", x))];
   const expected = "after the disk has it";
   let answer = expected;

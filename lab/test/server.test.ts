@@ -17,6 +17,8 @@ test("kill -9 at any moment loses no edit and saves none twice", async () => {
   const lab = await newLab();
   await lab.start();
   const ann = await openTab(lab);
+
+  await ann.isLive();
   const count = 60;
 
   await ann.client.change([create("card", { x: 0 })]);
