@@ -32,6 +32,7 @@ const Stored = object({
         object({ state: literal("unknown") }),
         object({ state: literal("left") }),
       ]),
+      historyId: optional(string(), ""),
     }),
   ),
 });
@@ -61,13 +62,13 @@ function toEdit(bytes: Uint8Array): Edit {
 const write = ({ edits, unseen, ...rest }: Kept): Stored => ({
   ...rest,
   edits: edits.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
-  unseen: unseen.map(({ edit, how }) => ({ edit: toBytes(edit), how })),
+  unseen: unseen.map(({ edit, ...end }) => ({ edit: toBytes(edit), ...end })),
 });
 
 const read = ({ edits, unseen, ...rest }: Stored): Kept => ({
   ...rest,
   edits: edits.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
-  unseen: unseen.map(({ edit, how }) => ({ edit: toEdit(edit), how })),
+  unseen: unseen.map(({ edit, ...end }) => ({ edit: toEdit(edit), ...end })),
 });
 
 const lockOf = (name: string): string => `sanguine tab ${name}`;

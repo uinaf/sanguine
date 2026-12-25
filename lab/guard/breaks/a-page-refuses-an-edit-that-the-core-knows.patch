@@ -2,8 +2,8 @@ Break: A page does not take an edit when the core already knows its number
 Promise: every-edit-ends
 Rule: E5, SPEC 3
 Test: packages/client/test/client.test.ts > a device from a backup gives out a number again, and the person keeps the edit
-Expected: assertion 2, 1
-Got: "Broken: the core does not take the edit"
+Expected: assertion 2, A/1
+Got: Broken: the core does not take the edit
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts

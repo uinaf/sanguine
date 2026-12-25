@@ -1,0 +1,19 @@
+Break: Work that ended before a restore looks like work of the restored canvas
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/queue.test.ts > work that ended before a restore says so, and work after it does not
+Expected: assertion 5, [0]: "A/1 refused, from before", "A/2 unknown, from before", "new/3 refused, from before",
+Got: "A/1 refused", "A/2 unknown", "new/3 refused",
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -827,7 +827,7 @@ export async function openClient(
+   }
+ 
+   const isFromBefore = (its: string): boolean =>
+-    its !== "" && historyId !== "" && its !== historyId;
++    its !== "" && historyId !== "" && its === "";
+ 
+   function listAll(): Array<Item> {
+     const hidden = new Set([

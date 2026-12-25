@@ -161,6 +161,24 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no other program locks the file of a story"],
   ),
   ...all(
+    [
+      ...["each-reader-gets-a-copy-of-a-drag", "every-drag-goes-out", "an-older-drag-wins"],
+      ...["one-client-fills-a-round", "a-room-without-a-drag-wakes-up"],
+      ...["a-drag-comes-after-its-drop", "an-object-waits-for-ever", "one-client-fills-the-room"],
+      ...["a-drop-hides-the-end-of-a-drag", "an-end-comes-before-its-drop"],
+      ...["a-page-that-left-still-drags", "an-unseen-drag-has-an-end"],
+      ...["one-client-moves-every-object", "dropped-objects-make-no-room"],
+      ...["small-drags-cost-nothing", "all-ends-go-out-at-once", "a-drag-for-nobody-has-an-end"],
+      ...["a-failed-round-stops-all-drags", "an-edit-takes-out-one-place"],
+    ],
+    ["not seen", "no input", "no page sends a drag yet (#89)"],
+  ),
+  "each-reader-has-its-own-encoding": [
+    "not seen",
+    "no effect",
+    "every reader gets the same entries, and nobody asks how often they are encoded",
+  ],
+  ...all(
     ["a-paused-client-hangs-up"],
     ["not seen", "no check", "the page connects again without need, and still sends nothing"],
   ),
@@ -176,6 +194,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["no-history-check", "a-restore-hides-a-sent-edit", "a-shorter-history-never-shows"],
       ...["a-lost-card-stays-after-a-restore", "a-restore-calls-a-saved-edit-refused"],
+      "work-from-before-a-restore-looks-new",
     ],
     ["not seen", "no input", "nothing restores a canvas yet (E11)"],
   ),
@@ -737,6 +756,15 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no effect",
     "no page reads yet what a preview already knows",
   ],
+  ...all(
+    ["a-new-page-calls-all-work-old", "an-unknown-history-proves-a-restore"],
+    ["not seen", "no effect", "nobody in a story reads `isFromBefore`"],
+  ),
+  "a-page-never-says-who-it-is": [
+    "not seen",
+    "no effect",
+    "nobody in a story asks a page who it is",
+  ],
   "a-page-announces-by-itself": [
     "not seen",
     "no input",
@@ -751,6 +779,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no input",
     "no page of a story uses the definitions of an app",
   ],
+  ...all(
+    ["a-core-of-another-version-answers", "the-core-says-another-version"],
+    ["not seen", "no input", "all code of a story has one version"],
+  ),
   ...all(
     [
       ...["a-left-out-node-is-not-counted", "a-canvas-has-loaded-too-early"],

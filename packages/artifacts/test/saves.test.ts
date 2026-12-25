@@ -8,7 +8,7 @@ import { keptEachTime } from "../../room/test/kept.ts";
 import { limits } from "../src/budget.ts";
 import { type Bytes, toHex } from "../src/digest.ts";
 import type { Files } from "../src/files.ts";
-import { openMemory } from "../src/memory.ts";
+import { type Memory, openMemory } from "../src/memory.ts";
 import { openQuota } from "../src/quota.ts";
 import { readRevision, writeRevision } from "../src/revision.ts";
 import { openSaves, type Room, type Sending } from "../src/saves.ts";
@@ -32,6 +32,7 @@ async function newWorld() {
     put: async (): Promise<void> => {},
     get: async (): Promise<void> => {},
     found: (): void => {},
+    tookOrWaits: (): void => {},
     renew: async (): Promise<void> => {},
     send: async (_: Sending): Promise<"stored" | "too large" | "stepped down"> => "stored",
     free: 1024 ** 4,
@@ -86,7 +87,18 @@ async function newWorld() {
   const open = await openQuota(files, { tell: () => {} });
 
   const space = await open("c");
-  const memory = openMemory();
+  const { take } = openMemory();
+
+  const memory: Memory = {
+    take: (bytes, stopped) => {
+      const place = take(bytes, stopped);
+
+      hooks.tookOrWaits();
+
+      return place;
+    },
+  };
+
   const saves = openSaves({ canvas: "c", room, files, space, memory, now: () => 7 });
 
   const lookBack = (stopped = new AbortController().signal) =>
@@ -618,11 +630,19 @@ test("a refused save waits for no memory, and holds up no small save behind it",
 
   const good = await saveOf(page);
 
-  const both = Promise.all(
-    [bad, good].map(async (save) => {
-      heard.push((await world.saves.save(save)).tag);
-    }),
-  );
+  const inLine = Promise.withResolvers<void>();
+
+  const hear = async (save: typeof good): Promise<void> => {
+    heard.push((await world.saves.save(save)).tag);
+  };
+
+  world.hooks.tookOrWaits = inLine.resolve;
+
+  const refused = hear(bad);
+
+  await Promise.race([refused, inLine.promise]);
+
+  const both = Promise.all([refused, hear(good)]);
 
   await Promise.race([
     both,

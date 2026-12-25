@@ -16,7 +16,7 @@ index 01eda7f..7c72441 100644
 -      end(mine, { state: "refused", reason: outcome.value.reason });
 +      const { reason } = outcome.value;
 +
-+      unseen = [...unseen, { edit: mine.edit, how: { state: "refused", reason } }];
++      unseen = [...unseen, { edit: mine.edit, how: { state: "refused", reason }, historyId }];
      } else {
        end(mine, { state: "unknown" });
      }
