@@ -1,15 +1,29 @@
 import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
+import { openClient } from "../../client/src/client.ts";
+import { newDevice } from "../../client/test/harness.ts";
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import { create, edit, newCore, set } from "../../core/test/words.ts";
-import { eventually, hears, joined, openWorld, settle, type World } from "./harness.ts";
+import {
+  becomes,
+  eventually,
+  hears,
+  joined,
+  joinedUnproven,
+  openWorld,
+  settle,
+  trappingCore,
+  type World,
+} from "./harness.ts";
 
 const away: Answer = { tag: "failed", reason: "unavailable" };
 const text = "t".repeat(65_536);
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 
 const moveOf = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
+
+const isWaiting = ({ state }: { state: string }): boolean => state === "waiting";
 
 const largeOf = (number: number) =>
   edit(
@@ -141,4 +155,141 @@ test("what has its answer takes no room any more", async () => {
   }
 
   expect(bob.connection()).toBe("open");
+});
+
+test("small edits of 511 clients fit beside the large ones of another", async () => {
+  const { here, decided, ends } = outage();
+  const bob = await joined(here, "B", { author: "bob" });
+
+  for (let number = 1; number <= 20; number += 1) {
+    bob.edit(largeOf(number));
+  }
+
+  const people = Array.from({ length: 511 }, (_, index) => `P${index}n`);
+
+  for (const client of people) {
+    const tab = await joinedUnproven(here, client);
+
+    tab.edit({
+      ...edit("A1/x", "ann", [create(client, { x: 0 })]),
+      edit: { ...edit("A1/x", "ann", [create(client, { x: 0 })]).edit, clientId: client },
+    });
+  }
+
+  await ends();
+  await eventually("every edit is decided", () => here.rooms.state("canvas") === "serving");
+  await settle();
+  expect(decided.filter((name) => name.startsWith("P")).length, "small edits").toBe(511);
+});
+
+test("a refusal that a page asks for again and again waits once", async () => {
+  const here = openWorld({ openCore: () => trappingCore((kind) => kind.case === "decide") });
+  const first = await joined(here, "A");
+
+  first.edit(card);
+  await hears(first, "reconnect");
+
+  const ann = await joined(here, "A");
+  const { promise: answered, resolve: answer } = Promise.withResolvers<undefined>();
+
+  here.confirm(async (really) => {
+    await answered;
+
+    return really();
+  });
+
+  for (let time = 0; time < 50; time += 1) {
+    ann.edit(card);
+  }
+
+  await becomes(here.questions, 1);
+  answer(undefined);
+  await becomes(here.questions, 2);
+  await settle();
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "A1 refused trapped", "A1 refused trapped"]);
+});
+
+test("50 pages wait ten minutes for the journal, and then each edit is saved once", async () => {
+  const { here, decided, ends } = outage();
+  const states = new Set<string>();
+  const pages: Array<Awaited<ReturnType<typeof openClient>>> = [];
+
+  for (let page = 0; page < 50; page += 1) {
+    pages.push(
+      await openClient(
+        {
+          ...{ openCore: newCore, device: newDevice(), clock: here.clock, random: Math.random },
+          report: (error) => here.problems.push({ canvas: "canvas", error }),
+          digest: async (content) =>
+            new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
+          connect: ({ opened, received, closed }) => {
+            const seat = here.rooms.join("canvas", {
+              author: `person ${page}`,
+              send: (message) => queueMicrotask(() => received(message)),
+              close: () => queueMicrotask(closed),
+            });
+
+            queueMicrotask(opened);
+
+            return { send: seat.receive, close: seat.leave };
+          },
+        },
+        () => {},
+      ),
+    );
+  }
+
+  await eventually("every page is live", async () => {
+    await settle();
+
+    return pages.every((page) => page.picture().connection === "live");
+  });
+
+  const look = () => {
+    for (const { state } of pages.flatMap((page) => page.picture().list)) {
+      states.add(state);
+    }
+  };
+
+  for (const [index, page] of pages.entries()) {
+    const large = index === 0 ? { text } : { x: index };
+
+    for (let number = 1; number <= (index === 0 ? 260 : 4); number += 1) {
+      await page.change([create(`${index}-${number}`, large)]);
+    }
+  }
+
+  for (let seconds = 0; seconds < 600; seconds += 1) {
+    here.clock.pass(1000);
+    await settle();
+    look();
+  }
+
+  expect([...states], "what the pages say in the outage").toEqual(["waiting"]);
+  await ends();
+
+  let seconds = 0;
+
+  while (seconds < 60 && pages.some((page) => page.picture().list.some(isWaiting))) {
+    here.clock.pass(1000);
+    seconds += 1;
+    await settle();
+  }
+
+  const names = here.batches.length;
+  const often = new Map<string, number>();
+
+  for (const name of decided) {
+    often.set(name, (often.get(name) ?? 0) + 1);
+  }
+
+  expect(names).toBeGreaterThan(0);
+  expect(seconds, "seconds until all is saved").toBeLessThan(30);
+  expect(often.size, "different edits").toBe(260 + 49 * 4);
+  expect(Math.max(...often.values()), "how often the core gets one edit").toBeLessThanOrEqual(2);
+  expect(here.problems).toEqual([]);
+
+  for (const page of pages) {
+    await page.close();
+  }
 });

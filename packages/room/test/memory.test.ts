@@ -1,6 +1,9 @@
 import { setImmediate } from "node:timers/promises";
+import { queryObjects } from "node:v8";
 
+import type { Proposal } from "@sanguine.build/core";
 import type { Answer } from "@sanguine.build/journal";
+import { type ClientMessageKind, encodeClientMessage } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
@@ -13,6 +16,8 @@ import {
   newTab,
   openWorld,
   reacts,
+  settle,
+  trappingCore,
   type World,
 } from "./harness.ts";
 import { keptEachTime } from "./kept.ts";
@@ -124,6 +129,63 @@ test("an open room keeps only the edit of a page that left while it was stored",
   });
 
   expect(stays, "objects for each page").toBe(bytesAndBuffer);
+});
+
+test("while the journal says nothing, an open room forgets the connection of each page that left", async () => {
+  class Page {
+    readonly author = "ann";
+    readonly send = () => {};
+    readonly close = () => {};
+  }
+
+  const poison = edit("A1/x", "ann", [create("poison")]);
+
+  const here = openWorld({
+    openCore: () =>
+      trappingCore(
+        (kind) =>
+          kind.case === "decide" && kind.value.proposals.some(({ edit: { clientId } }) => clientId === "A"),
+      ),
+  });
+
+  const first = await joined(here, "A");
+
+  first.edit(poison);
+  await hears(first, "reconnect");
+
+  const comes = async (client: string, proposal: Proposal) => {
+    const seat = here.rooms.join("canvas", new Page());
+
+    const say = (kind: ClientMessageKind) => {
+      const message = encodeClientMessage({ kind, oldestOpenEdit: 1 });
+
+      seat.receive(message.ok ? message.bytes : new Uint8Array());
+    };
+
+    here.clients.add(client);
+    say({
+      case: "hello",
+      value: { protocol: 1, clientId: client, historyId: "history", position: 0 },
+    });
+    await settle();
+    say({ case: "edit", value: proposal.edit });
+    await settle();
+    seat.leave();
+  };
+
+  const silent = Promise.withResolvers<undefined>();
+
+  here.confirm(async (really) => {
+    await silent.promise;
+
+    return really();
+  });
+  await comes("A", poison);
+  expect(here.questions(), "the room asks before it refuses again").toBe(1);
+  await comes("B", edit("B1/x", "ann", [create("card")]));
+  await setImmediate();
+  expect(queryObjects(Page, { format: "count" }), "connections of pages that left").toBe(0);
+  silent.resolve(undefined);
 });
 
 test("an open room keeps nothing of a wait between two attempts", async () => {

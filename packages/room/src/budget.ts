@@ -31,13 +31,13 @@ export const blockedMs = 60_000;
 export const maxTraps = 1000;
 
 /**
- * What a room keeps of edits and refusals without an answer, for example while the database is away.
- * Above `commonBytes`, only a client with less than `shareBytes` gets more, up to `roomBytes`. So 64
- * clients always have their share. Each edit counts with its message and `eachBytes` around it.
+ * What a room keeps of edits and refusals without an answer, for example while the database is away:
+ * at most 32 MiB. Half of it is one small place for each client. What does not fit there goes into
+ * the half that all share. So nobody's small edits wait for the large ones of others, and an edit of
+ * 1 MiB still fits. Each edit counts with its message and `eachBytes` around it.
  */
 export const backlog = {
-  commonBytes: 16 * 1024 * 1024,
-  roomBytes: 32 * 1024 * 1024,
-  shareBytes: 256 * 1024,
+  sharedBytes: 16 * 1024 * 1024,
+  ...{ places: 512, placeBytes: 32 * 1024 },
   eachBytes: 1536,
 };

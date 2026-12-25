@@ -74,11 +74,14 @@ type Connection = {
   hasDropped: boolean;
 };
 
-type Submission = Waiting & { from: Connection; readonly name: string; readonly cost: number };
+type Submission = Waiting & { from: Connection; readonly name: string; readonly free: () => void };
 
-type Refusal = { to: Connection; readonly value: Answer };
+type Refusal = { to: Connection; readonly value: Answer; readonly free: () => void };
 
 type Decision = { released: Released | undefined; isOwner: boolean };
+
+/** Takes the place of a peer that left, because what it sent can wait for a long time. */
+const nobody: Peer = { author: "", send: () => {}, close: () => {} };
 
 const nothing: Decision = { released: undefined, isOwner: false };
 
@@ -180,9 +183,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   };
 
   function drop(connection: Connection): void {
+    const { peer } = connection;
+
     connection.state = "offline";
+    connection.peer = nobody;
     connections.delete(connection);
-    connection.peer.close();
+    peer.close();
   }
 
   function send(connection: Connection, kind: ServerMessageKind): void {
@@ -261,8 +267,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     log.push(...(toSend?.entries ?? []));
 
-    for (const { proposal, cost } of group) {
-      shares.give(proposal.edit.clientId, cost);
+    for (const { free } of group) {
+      free();
     }
 
     for (const connection of connections) {
@@ -388,8 +394,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       release(released, group);
     }
 
-    for (const { to, value } of repeated) {
-      shares.give(value.clientId, backlog.eachBytes);
+    for (const { to, value, free } of repeated) {
+      free();
 
       if (to.state === "live") {
         send(to, { case: "answer", value });
@@ -489,24 +495,28 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         same.from = connection;
       } else if (refusal !== undefined) {
         refusal.to = connection;
-      } else if (outcome !== undefined && shares.take(clientId, backlog.eachBytes)) {
-        refusals.set(name, { to: connection, value: { clientId, editNumber: number, outcome } });
-        void answerAll();
-      } else if (outcome !== undefined || traps.blocked.has(clientId) || connection.hasDropped) {
+      } else if (outcome === undefined && (traps.blocked.has(clientId) || connection.hasDropped)) {
         connection.hasDropped = true;
-        void answerAll();
-      } else if (shares.take(clientId, bytes + backlog.eachBytes)) {
-        const next = {
-          ...{ proposal, bytes: traps.alone.has(name) ? Infinity : bytes, from: connection },
-          ...{ name, cost: bytes + backlog.eachBytes },
-        };
-
-        waiting.push(next);
-        waitingByName.set(name, next);
-        void answerAll();
       } else {
-        connection.hasDropped = true;
+        const size = outcome === undefined ? bytes : 0;
+        const free = shares.take(clientId, size + backlog.eachBytes);
+
+        if (free === undefined) {
+          connection.hasDropped = true;
+        } else if (outcome === undefined) {
+          const isAlone = traps.alone.has(name);
+          const next = { proposal, bytes: isAlone ? Infinity : bytes, from: connection, name, free };
+
+          waiting.push(next);
+          waitingByName.set(name, next);
+        } else {
+          const value = { clientId, editNumber: number, outcome };
+
+          refusals.set(name, { to: connection, value, free });
+        }
       }
+
+      void answerAll();
     } else if (kind.case !== "drag") {
       drop(connection);
     }

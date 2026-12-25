@@ -2,40 +2,46 @@ import { backlog } from "./budget.ts";
 
 /** Counts what a room keeps without an answer. A client that has little never waits for the others. */
 export type Shares = {
-  /** Says no when it does not fit. Then nothing is counted. */
-  readonly take: (client: string, bytes: number) => boolean;
-  readonly give: (client: string, bytes: number) => void;
+  /** Gives the way to free the bytes again, or nothing when they do not fit. */
+  readonly take: (client: string, bytes: number) => (() => void) | undefined;
 };
 
 export function newShares(): Shares {
-  const held = new Map<string, number>();
-  let total = 0;
+  const places = new Map<string, number>();
+  let shared = 0;
+  let own = 0;
 
   const count = (client: string, bytes: number) => {
-    const mine = (held.get(client) ?? 0) + bytes;
+    const mine = (places.get(client) ?? 0) + bytes;
 
-    total += bytes;
+    own += bytes;
 
     if (mine > 0) {
-      held.set(client, mine);
+      places.set(client, mine);
     } else {
-      held.delete(client);
+      places.delete(client);
     }
   };
 
   return {
     take: (client, bytes) => {
-      const isSmall = (held.get(client) ?? 0) + bytes <= backlog.shareBytes;
-      const fits = total + bytes <= (isSmall ? backlog.roomBytes : backlog.commonBytes);
+      const fitsItsPlace = (places.get(client) ?? 0) + bytes <= backlog.placeBytes;
 
-      if (fits) {
+      if (fitsItsPlace && own + bytes <= backlog.places * backlog.placeBytes) {
         count(client, bytes);
+
+        return () => count(client, -bytes);
       }
 
-      return fits;
-    },
-    give: (client, bytes) => {
-      count(client, -bytes);
+      if (shared + bytes > backlog.sharedBytes) {
+        return undefined;
+      }
+
+      shared += bytes;
+
+      return () => {
+        shared -= bytes;
+      };
     },
   };
 }
