@@ -33,6 +33,7 @@ const page = await openPage(tab, () => draw());
 - **Close the page when a person leaves the canvas.** `page.close()` waits until the device has every change, and then gives the record back. If the same page opens the canvas again, it waits for that and goes on with the same unsent work. A part that opens a canvas that is still open gets an error.
 - **An error with the name `DeviceUnavailable`** says that this browser keeps nothing for the page, for example in a private window.
 - **An error with the name `KeptUnreadable`** comes from `openPage` and `openOn`. The device has work of this page that this version cannot read, and it stays there as it is.
+- **Work of a closed tab that this version cannot read** stays on the device too, and the page goes on. `picture().isClosedTabUnreadable` is true then, but only for the person who made the change.
 
 ## Saving a change
 
@@ -44,8 +45,10 @@ if (answer.status !== "saved") {
 }
 ```
 
+- **Look at `saveState().hasUnreadable` too, not only at `state`.** The state can be `saved` while a closed tab still has work that this version cannot read. Show: "A closed tab has changes that this page cannot read. They stay on this device."
 - **Do not wait for the answer in a click.** The change shows at once. Without a network, the answer can take hours.
 - **Nothing that was refused goes away by itself.** `unsaved()` has it until the person calls `drop(id)` or `sendAgain(id)`, also after the page was closed. Only with `isOnDevice: false` is it lost with the page.
+- **`edit` rejects when the next person is just signing in on this tab.** The change is then kept nowhere, not even for the person who made it. This is a short time, but handle the error.
 - **Show `next` before `sendAgain`.** An edit with the status `undecided` was never sent, or it may already be saved, and then sending it again saves it twice.
 - **A page takes new edits until 500 are unsaved, or 512 KiB of them.** Only one edit alone can be larger. After that, `edit` refuses with `too_many_unsaved`, and `saveState().why` says so, or `offline` without a network. Such an edit is not on the list, so keep what you asked for. `drop` and `sendAgain` still work. What a closed tab left waits on the device until it fits. [`src/budget.ts`](src/budget.ts) has the reason for the numbers.
 
@@ -58,10 +61,25 @@ const key = await client.add({ kind: "changes", changes });
 const item = client.picture().list.find((each) => each.key === key);
 ```
 
-- **Look at `work.kind`.** It is `changes`, `start` or `end`. The undo of a run comes with [#46](https://github.com/uinaf/sanguine/issues/46).
+- **Look at `work.kind`.** It is `changes`, `start`, `end` or `undo`.
 - **An agent starts a run first.** It adds `{ kind: "start", name, plannedObjects }` and waits until that is `saved`. Its `position` is the number of the run, and the agent names it as `run` in each later work. It ends the run with `{ kind: "end", target, reason, run }`. After a restore the run is over, and another one can get its number. So keep `history()` of the moment when the start was saved, and give it to `add` as the third argument. `add` then throws instead of writing into the wrong run.
-- **`add` rejects** before the first welcome, when a change is not allowed, and when the device did not keep the work. The list then has the work as `refused` with the reason `not kept`.
+- **`add` rejects** before the first welcome, when a change is not allowed, and when the device did not keep the work. The list then has the work as `refused` with the reason `not kept`. It also rejects while the next person signs in, and then the work is on no list.
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
 - **`picture().tooOld` is `page`** when the server has a newer protocol. The page stops trying and never reloads by itself, so ask the person to reload it. Its open work stays on the device and goes out after that. Do not offer the reload while an item is at the step `keeping` or `refused` as `not kept`, because only the page has it. With `openOn` this is `saveState().why`, which is `page_too_old`.
 - **It is `server`** when the server has the older protocol. The page goes on trying.
+
+### Stop and undo a run
+
+`picture().runs` has every run in the log, newest first: who made it, how much it changed, and if it is open, ended or undone.
+
+```ts
+await page.add({ kind: "end", target: run.number, reason: "stopped" });
+await page.add({ kind: "undo", target: run.number });
+```
+
+- **Somebody else can do it for you.** An undo is `saved` when the log has an undo of that run, and an end when the run is not open any more.
+- **Until then, the canvas and the run stay as they are.** Only the list shows that an undo waits.
+- **`kept` says what an undo left alone,** with the value that it had at that moment. `gone` has the last state of an object that is deleted.
+- **Ask `picture().mayUndo` first.** `add` rejects an undo until the server has answered what a closed tab sent. An undo that a closed tab never sent waits for the person, as an edit does. Its stop goes out by itself. A tab can close just before the click: then `add` rejects too, and the undo is on the list as `not kept`.
+- **After a restore, an old request cannot be sent again,** because the number can mean another run. Choose the run in the new list.
 - **`picture().you`** is who this page is for the server. It is absent before the first welcome.

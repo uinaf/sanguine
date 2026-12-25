@@ -4,7 +4,17 @@ import { expect, test } from "vite-plus/test";
 import { bytesOf, entryOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import { openOn, startRun } from "../src/inside.ts";
-import { entries, type Line, newWires, refused, sees, type welcome } from "./harness.ts";
+import {
+  closedTabsOf,
+  entries,
+  type Line,
+  newDevice,
+  newWires,
+  refused,
+  sees,
+  type Store,
+  type welcome,
+} from "./harness.ts";
 import { Plan, stored, Task, task } from "./plan.ts";
 
 const editsIn = ({ said }: Line): Array<Edit> =>
@@ -22,9 +32,11 @@ const startOf = ({ digest }: Edit): Entry =>
     value: { clientId: "A", number: 1, digest, name: "Tidy up", plannedObjects: 0 },
   }));
 
-async function working() {
-  const { tab, line, lines, clock } = newWires();
-  const canvas = await openOn(Plan, "plan-1", tab);
+async function working({ hasClosedTabs = false } = {}) {
+  const store: Store = { records: new Map(), locks: new Set() };
+  const { tab, line, lines, clock } = newWires(newDevice(undefined, store));
+  const closedTabs = hasClosedTabs ? { closedTabs: closedTabsOf(store) } : {};
+  const canvas = await openOn(Plan, "plan-1", { ...tab, ...closedTabs });
   const server = await line(0);
   const first = stored(task("one"));
 
@@ -58,8 +70,11 @@ async function working() {
 
 const over = "This belongs to a run that has ended, and nothing more of it is saved.";
 
-test("after a restore, nothing more of a run goes out, because its number can come again", async () => {
-  const { canvas, run, restore } = await working();
+test.each([
+  ["a page", false],
+  ["a page with closed tabs", true],
+])("after a restore, nothing more of a run goes out from %s", async (_, hasClosedTabs) => {
+  const { canvas, run, restore } = await working({ hasClosedTabs });
   const again = await restore();
 
   expect(await run.canvas.edit(Task.create({ title: "late" }))).toMatchObject({

@@ -4,7 +4,7 @@ import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
 import { type Attempt, keepAttempt } from "./attempts.ts";
 import { blocksUsage, readCommand, workInFolder } from "./command.ts";
-import { type Block, judge } from "./judge.ts";
+import { type Block, judge, sameWorkloads } from "./judge.ts";
 import type { Steps } from "./reading.ts";
 import { machineKind, writeReport } from "./report.ts";
 import {
@@ -15,7 +15,6 @@ import {
   requireReady,
   root,
   type Side,
-  takeBench,
 } from "./sides.ts";
 
 const usage = `use: node lab/bench/time/main.ts OLD [NEW] [--plant PATCH] [--blocks NUMBER]
@@ -93,23 +92,26 @@ await runMain(async () => {
   await requireReady();
 
   const plant = command.plant === undefined ? undefined : await readPlant(resolve(command.plant));
-  const bench = await findRevision("HEAD");
-  const steps = await readExpectedSteps(bench);
 
   const comparison = {
-    ...{ old: await findRevision(oldName), new: await findRevision(newName), bench },
+    ...{ old: await findRevision(oldName), new: await findRevision(newName) },
+    judge: await findRevision("HEAD"),
     ...(plant === undefined ? null : { plant: plant.digest }),
   };
 
+  const { steps, leftOut } = sameWorkloads(
+    await readExpectedSteps(comparison.old),
+    await readExpectedSteps(comparison.new),
+  );
+
+  if (steps.size === 0) {
+    throw new CouldNotRun("no workload has the same steps in both revisions");
+  }
+
   return workInFolder("sanguine-time", async (parent) => {
-    const folders = { parent, benchFolder: await takeBench(bench, parent) };
+    const old = await makeSide({ name: "old", revision: comparison.old, plant: undefined }, parent);
 
-    const old = await makeSide(
-      { name: "old", revision: comparison.old, plant: undefined },
-      folders,
-    );
-
-    const now = await makeSide({ name: "new", revision: comparison.new, plant }, folders);
+    const now = await makeSide({ name: "new", revision: comparison.new, plant }, parent);
     const start = performance.now();
 
     const about: Omit<Attempt, "ended" | "readings"> = {
@@ -131,7 +133,7 @@ await runMain(async () => {
 
       console.log(
         writeReport({
-          ...{ sides: [old, now], bench, blocks, judged, attempt, raw },
+          ...{ sides: [old, now], judge: comparison.judge, leftOut, blocks, judged, attempt, raw },
           tookMs: performance.now() - start,
         }),
       );
