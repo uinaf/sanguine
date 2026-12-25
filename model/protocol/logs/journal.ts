@@ -34,11 +34,11 @@ const copies = (rules: Rules, state: State): Steps => {
   if (story.left.restore > 0 && story.oldCopy) {
     const { oldCopy } = story;
 
-    const replaced = rules.has("a restore keeps the histories of the database that it replaces")
+    const kept = rules.has("a restore keeps the histories of the database that it replaces")
       ? [...earlier, history]
       : [];
 
-    const before = new Set([...oldCopy.earlier, oldCopy.history, ...replaced]);
+    const before = new Set([...oldCopy.earlier, oldCopy.history, ...kept]);
 
     steps.push({
       name: "somebody restores the older copy",
@@ -47,7 +47,7 @@ const copies = (rules: Rules, state: State): Steps => {
         history: history + 1,
         earlier: [...before].toSorted((one, other) => one - other),
         last: { canvas: null, page: null },
-        before: [...new Set([...(journal.before ?? []), ...logs.page])],
+        replaced: [...journal.replaced, logs.page],
       }),
     });
   }

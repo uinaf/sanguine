@@ -120,6 +120,16 @@ const allGuards: ReadonlyArray<Case> = [
   holds("a follower, an older copy and a restore", follower, [770, 1505]),
   holds("a follower, an older copy and two restores", restoredTwice, [247, 442]),
   holds(
+    "a follower, two older copies, two restores and a crash",
+    { ...restoredTwice, saves: ["Ann", "Bo"], budget: { oldCopy: 2, restore: 2, crash: 1 } },
+    [151_504, 429_465],
+  ),
+  holds(
+    "a follower, two older copies and three restores",
+    { ...restoredTwice, saves: ["Ann", "Bo"], budget: { oldCopy: 2, restore: 3 } },
+    [62_556, 173_434],
+  ),
+  holds(
     "a removal, a restore and an older copy",
     {
       hasRemoval: true,

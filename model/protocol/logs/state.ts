@@ -99,8 +99,8 @@ export interface Request extends Batch {
 export interface Journal extends Copy {
   readonly last: Readonly<Record<LogName, string | null>>;
   readonly requests: ReadonlyArray<Request>;
-  /** What the page had in the histories before a restore. */
-  readonly before: ReadonlyArray<Entry> | null;
+  /** What the page had when a restore replaced its history: first history 1, then 2. */
+  readonly replaced: ReadonlyArray<ReadonlyArray<Entry>>;
 }
 
 export interface UpServer {
@@ -197,7 +197,7 @@ export const startOf = ({ budget }: Config): State => {
   const copy: Copy = { history: 1, earlier: [], fence: 1, logs: empty };
 
   return {
-    journal: { ...copy, last: { canvas: null, page: null }, requests: [], before: null },
+    journal: { ...copy, last: { canvas: null, page: null }, requests: [], replaced: [] },
     servers: { A: { ...newServer(copy), phase: "serving" }, B: { phase: "down", kept: null } },
     saves: { Ann: untouched, Bo: untouched },
     follower: { history: 1, position: 0, heard: [], hasChecked: false },
