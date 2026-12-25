@@ -51,14 +51,31 @@ export function undosIn(log: Log): string {
   return `${kinds.filter((kind) => kind === "undo").length} undo, then ${after.join(", ") || "nothing"}`;
 }
 
+const weeksSetBy = ({ kind }: Entry): Array<number> =>
+  kind.case === "edit"
+    ? kind.value.changes.flatMap(({ kind: change }) =>
+        change.case === "fieldSet" && change.value.field.value.kind.case === "whole"
+          ? [change.value.field.value.kind.value]
+          : [],
+      )
+    : [];
+
 /** Each change of a week that the log holds, in order. */
 export const changesIn = (log: Log): Array<Change> =>
   readEntries([...log]).flatMap((entry) =>
-    entry.kind.case === "edit"
-      ? entry.kind.value.changes.flatMap(({ kind }) =>
-          kind.case === "fieldSet" && kind.value.field.value.kind.case === "whole"
-            ? [{ writer: writerOf(entry), week: kind.value.field.value.kind.value }]
-            : [],
-        )
-      : [],
+    weeksSetBy(entry).map((week) => ({ writer: writerOf(entry), week })),
   );
+
+/** One entry of the log: what it is, and who wrote it. */
+export type Line = {
+  readonly kind: string;
+  readonly writer: string;
+  readonly weeks: ReadonlyArray<number>;
+};
+
+export const linesIn = (log: Log): Array<Line> =>
+  readEntries([...log]).map((entry) => ({
+    kind: entry.kind.case,
+    writer: writerOf(entry),
+    weeks: weeksSetBy(entry),
+  }));

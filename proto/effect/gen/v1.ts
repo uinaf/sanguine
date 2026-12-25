@@ -61,10 +61,13 @@ import type {
   AnswerJson,
   HelloJson,
   DragPreviewJson,
+  MarkJson,
   PingJson,
   ClientMessageJson,
   WelcomeJson,
   PeerDragJson,
+  DragsOverJson,
+  EntryPartJson,
   ReconnectJson,
   PongJson,
   LaterJson,
@@ -124,11 +127,14 @@ export type {
   AnswerJson,
   HelloJson,
   DragPreviewJson,
+  MarkJson,
   PingJson,
   ClientMessageKindJson,
   ClientMessageJson,
   WelcomeJson,
   PeerDragJson,
+  DragsOverJson,
+  EntryPartJson,
   ReconnectJson,
   PongJson,
   LaterJson,
@@ -562,6 +568,14 @@ export const DragPreview: Schema.Codec<v1.DragPreview, DragPreviewJson> = messag
   fields: list(Field, 1015),
 });
 
+/** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
+export type Mark = v1.Mark;
+
+/** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
+export const Mark: Schema.Codec<v1.Mark, MarkJson> = message("Mark", {
+  bytes: bytes(8, 8),
+});
+
 /** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
 export type Ping = v1.Ping;
 
@@ -577,6 +591,7 @@ export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = 
     option("edit", Edit),
     option("drag", DragPreview),
     option("ping", Ping),
+    option("mark", Mark),
     noOption,
   ]),
 }).check(fits(v1.encodeClientMessage));
@@ -596,6 +611,23 @@ export const PeerDrag: Schema.Codec<v1.PeerDrag, PeerDragJson> = message("PeerDr
   sender: Sender,
   clientId: text(1, 64),
   drag: DragPreview,
+});
+
+/** Every drag that this page shows is over. The ones that go on come again with their next place. */
+export type DragsOver = v1.DragsOver;
+
+/** Every drag that this page shows is over. The ones that go on come again with their next place. */
+export const DragsOver: Schema.Codec<v1.DragsOver, DragsOverJson> = message("DragsOver", {});
+
+/** A piece of one entry that is too large for one message. The pieces come in order, and no other entry comes between them. After a new connection the entry begins again. */
+export type EntryPart = v1.EntryPart;
+
+/** A piece of one entry that is too large for one message. The pieces come in order, and no other entry comes between them. After a new connection the entry begins again. */
+export const EntryPart: Schema.Codec<v1.EntryPart, EntryPartJson> = message("EntryPart", {
+  position: whole(1, 9007199254740991),
+  offset: whole(0, 4294967295),
+  size: whole(1, 4294967295),
+  bytes: bytes(1, 8192),
 });
 
 export type Reconnect = v1.Reconnect;
@@ -639,6 +671,9 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("compressed", Compressed),
     option("pong", Pong),
     option("later", Later),
+    option("part", EntryPart),
+    option("dragsOver", DragsOver),
+    option("mark", Mark),
     noOption,
   ]),
 }).check(fits(v1.encodeServerMessage));

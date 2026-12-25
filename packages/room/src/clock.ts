@@ -34,3 +34,22 @@ export const withOwnSignals = (clock: Clock): Clock => ({
     }
   },
 });
+
+/** Does something later, unless the function that it returns is called before. */
+export function later(clock: Clock, ms: number, act: () => void): () => void {
+  const stopped = new AbortController();
+
+  const wait = async () => {
+    await clock.sleep(ms, stopped.signal);
+
+    if (!stopped.signal.aborted) {
+      act();
+    }
+  };
+
+  void wait();
+
+  return () => {
+    stopped.abort();
+  };
+}
