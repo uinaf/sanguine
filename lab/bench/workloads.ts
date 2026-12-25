@@ -87,6 +87,10 @@ async function fill(
       tab,
       count(Math.min(perEdit, objects - start)).map((index) => create(random, start + index)),
     );
+
+    if (start + perEdit < objects) {
+      await world.pass(perEdit * 10);
+    }
   }
 }
 
@@ -291,9 +295,9 @@ const crowded = define({
   },
   steps: [
     {
-      name: "change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers",
+      name: "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers",
       run: (world, crowd) =>
-        setTogether(world, crowd, 8, (random) =>
+        setTogether(world, crowd, 2, (random) =>
           count(3800).map(() => set(0, "f000", whole(random(20_000 * unit)))),
         ),
     },

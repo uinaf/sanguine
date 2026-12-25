@@ -83,6 +83,20 @@ test("the largest edit is saved at once, and the next one when its bytes are pai
   expect(answersIn(ann)).toEqual(["A1 saved", "A2 saved"]);
 });
 
+test("a new edit never passes one that waits, also when the debt is just paid", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  ann.edit(largeOf("A", 1));
+  await hears(ann, "A1 saved");
+  ann.edit(edit("A2/x", "ann", [create("card", { x: 1 })]));
+  await settle();
+  here.clock.pass(60_000);
+  ann.edit(edit("A3/x", "ann", [set("card", "x", 2)]));
+  await hears(ann, "A3 saved");
+  expect(answersIn(ann)).toEqual(["A1 saved", "A2 saved", "A3 saved"]);
+});
+
 test("all agents of a person have one count, and their person another one", async () => {
   const here = openWorld();
 

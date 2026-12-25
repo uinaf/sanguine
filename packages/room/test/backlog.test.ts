@@ -12,9 +12,11 @@ import {
   joined,
   openWorld,
   settle,
+  type Tab,
   trappingCore,
   type World,
 } from "./harness.ts";
+import { passes } from "./people.ts";
 
 const away: Answer = { tag: "failed", reason: "unavailable" };
 const text = "t".repeat(65_536);
@@ -24,11 +26,11 @@ const moveOf = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x",
 
 const isWaiting = ({ state }: { state: string }): boolean => state === "waiting";
 
-const largeOf = (number: number) =>
+const largeOf = (number: number, client = "B") =>
   edit(
-    `B${number}/x`,
-    "bob",
-    Array.from({ length: 15 }, (_, index) => create(`b${number}-${index}`, { text })),
+    `${client}${number}/x`,
+    client === "B" ? "bob" : `person-${client}`,
+    Array.from({ length: 15 }, (_, index) => create(`${client}${number}-${index}`, { text })),
   );
 
 async function savedIn({ journal }: World): Promise<Array<string>> {
@@ -115,55 +117,69 @@ test("an edit that comes again in an outage is kept once, in its place, and its 
   expect(ann.savedAt).toEqual(["A1 at 2", "A2 at 3", "A3 at 4"]);
 });
 
-test("in an outage, the large edits of one client leave room for the small ones of another", async () => {
+test("in an outage, the large edits of many people leave room for the small ones of another", async () => {
   const { here, decided, ends } = outage();
-  const bob = await joined(here, "B", { author: "bob" });
+  const others: Array<Tab> = [];
   const ann = await joined(here, "A");
 
-  for (let number = 1; number <= 40; number += 1) {
-    bob.edit(largeOf(number));
+  for (const name of "BCDEFGHIJK") {
+    const other = await joined(here, name, { author: `person-${name}` });
+
+    others.push(other);
+
+    for (const number of [1, 2, 3]) {
+      other.edit(largeOf(number, name));
+    }
   }
 
-  bob.edit(edit("B41/x", "bob", [create("small")]));
   ann.edit(card);
   ann.edit(moveOf(2));
   await settle();
-  expect(bob.heard, "nothing is refused").toEqual(["welcome bob as B at 0"]);
-  expect(bob.connection(), "a page that comes again at once would only send all again").toBe(
-    "open",
-  );
+
+  for (const { heard, connection } of others) {
+    expect(heard, "nothing is refused").toHaveLength(1);
+    expect(connection(), "a page that comes again at once would only send all again").toBe("open");
+  }
 
   await ends();
   await hears(ann, "A2 saved");
+  await passes(here, 90_000);
 
-  const kept = decided.filter((name) => name.startsWith("B"));
+  const kept = decided.filter((name) => !name.startsWith("A"));
 
-  expect(kept, "16 MiB of Bob, in their order").toEqual(
-    Array.from({ length: 17 }, (_, index) => `B/${index + 1}`),
-  );
+  expect(kept, "16 MiB of all together").toHaveLength(17);
+
+  for (const name of "BCDEFGHIJK") {
+    const mine = kept.filter((each) => each.startsWith(name));
+
+    expect(mine, "in their order").toEqual(
+      [1, 2, 3].slice(0, mine.length).map((n) => `${name}/${n}`),
+    );
+  }
 });
 
 test("when the journal is back, a page with too much sends the rest again, and all is saved in order", async () => {
   const { here, ends } = outage();
   const bob = await joined(here, "B", { author: "bob" });
 
-  for (let number = 1; number <= 20; number += 1) {
+  for (let number = 1; number <= 6; number += 1) {
     bob.edit(largeOf(number));
   }
 
   await ends();
-  await hears(bob, "B17 saved");
+  await passes(here, 90_000);
+  expect(bob.savedAt, "what fits for one person").toHaveLength(3);
   bob.leaves();
 
-  const again = await joined(here, "B", { author: "bob", position: bob.savedAt.length });
+  const again = await joined(here, "B", { author: "bob", position: 3 });
 
-  for (let number = bob.savedAt.length + 1; number <= 20; number += 1) {
+  for (let number = 4; number <= 6; number += 1) {
     again.edit(largeOf(number));
   }
 
-  await hears(again, "B20 saved");
+  await passes(here, 90_000);
   expect([...bob.savedAt, ...again.savedAt]).toEqual(
-    Array.from({ length: 20 }, (_, index) => `B${index + 1} at ${index + 1}`),
+    Array.from({ length: 6 }, (_, index) => `B${index + 1} at ${index + 1}`),
   );
 });
 
@@ -174,6 +190,7 @@ test("what has its answer takes no room any more", async () => {
   for (let number = 1; number <= 40; number += 1) {
     bob.edit(largeOf(number));
     await hears(bob, `B${number} saved`);
+    here.clock.pass(40_000);
   }
 
   expect(bob.connection()).toBe("open");

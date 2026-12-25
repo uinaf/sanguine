@@ -1,0 +1,16 @@
+Break: The room counts what each connection saves, and not what its author saves
+Promise: nobody-floods-the-canvas
+Rule: #253
+Test: packages/room/test/debts.test.ts > two tabs of one person get the rate of one, and nobody else waits
+
+--- a/packages/room/src/debts.ts
++++ b/packages/room/src/debts.ts
+@@ -150,7 +150,7 @@ export function newDebts(clock: Clock, shares: Shares, fail: (cause: unknown) =>
+ 
+   return {
+     open: (author, client, tellLater) => {
+-      const payer = payerOf(author);
++      const payer = `${payerOf(author)} ${Math.random()}`;
+       const line: Line = { edits: [], tellLater };
+ 
+       return {
