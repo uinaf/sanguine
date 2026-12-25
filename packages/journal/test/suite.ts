@@ -273,7 +273,6 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
   test("a canvas that nobody claimed does not read as empty", async () => {
     const journal = await (await newStore()).open("nobody's");
 
-
     const answer = await journal.read("nobody's", "any", 0).then(
       ({ tag }) => (tag === "entries" ? "a log" : "no log"),
       () => "no log",
@@ -313,7 +312,9 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
         .find((word) => word !== "stored");
 
       expect(wrong ?? "every batch is stored").toBe("every batch is stored");
-      expect(answers.map(({ length }) => length)).toEqual(sides.map(({ batches }) => batches.length));
+      expect(answers.map(({ length }) => length)).toEqual(
+        sides.map(({ batches }) => batches.length),
+      );
 
       for (const { journal, batch, batches } of sides) {
         expect(await whatItReads(journal, batch), batch.canvas).toBe(
