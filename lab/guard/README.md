@@ -7,7 +7,6 @@ The guard protects against honest mistakes, not against someone who wants to che
 ```sh
 pnpm guard                                   # all controls and breaks
 pnpm guard lab/guard/breaks/NAME.patch       # one or more breaks
-pnpm guard --move                            # fits breaks to their lines again, and runs nothing
 pnpm guard --list                            # every promise, its breaks, and what is not built
 ```
 
@@ -45,15 +44,19 @@ Got: 1,
 - Two breaks cannot have the same check and the same values, because nobody could tell them apart.
 - `true` against `false` and a value that the test runner shortened are refused, because they do not show what went wrong.
 - A crash, a thrown error and a timeout never count. If a mistake shows only as one of them, let the test turn it into a value and compare that.
-- A patch must fit its lines exactly. When your change moves them, fit it again in the same pull request, as below.
+- A patch is a plain change of files, as `git diff` writes it. It creates, deletes and renames no file. A patch with the line `\ No newline at end of file` is refused.
 
-## When lines moved
+## Where a break goes
 
-`pnpm guard --move` looks at each break, or only at the files that you name, and changes only the line numbers of those that no longer fit. Then run the ones that it names: a moved break proves nothing before that.
+A break has its place by its lines. The line numbers in the patch decide nothing, so nobody updates them. The guard and [the simulator](../sim/README.md#deliberate-breaks) use the same function, [`place.ts`](place.ts).
 
-It moves a break only when the lines that it removes, with all lines around them in the patch, stand exactly once in the file. They must also stand exactly once in the last commit where the break fitted. Otherwise a similar place could be the wrong one. It looks for that commit in `HEAD` and in a merge that is not finished. In a clone without the whole history it stops with 2.
+- Each part of the patch goes where the lines that it removes, with all lines around them in the patch, stand exactly once in the file. For a part that only adds lines, the lines around them decide alone. Each part needs at least one line around it, if it does not change the whole file. The parts must keep their order and share no line.
+- When the lines stand nowhere, or more than once, the break is refused with the reason, also when its number fits. A mistake that the code already has is refused too.
+- `verify` looks for the place of every break: `pnpm exec vp test lab/guard/test/place.test.ts` names all that have none.
 
-It reads only a plain change of one file, and does not look at the controls. It leaves every other break as it is, names it with the reason, and ends with 1. Then a person decides: make the patch again when the mistake still makes sense, or remove it as described below. A break whose code went to another file is one of these.
+Then a person decides: make the patch again when the mistake still makes sense, or remove it as described below. For a place that looks like another one, use `git diff -U10`, which keeps more lines around it.
+
+The guard compares with no earlier commit. So when one pull request takes away the old place of a break and adds the same lines elsewhere in that file, the break goes there, and no line of a patch shows it. It must still fail its check with the same two values. Over several pull requests this cannot happen while each one passes the guard: the break has two places after one of them, or none.
 
 ## Take protection away
 

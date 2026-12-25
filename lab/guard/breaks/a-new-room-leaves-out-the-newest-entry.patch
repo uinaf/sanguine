@@ -8,7 +8,7 @@ Got: welcomed to an older canvas: server 1.2 names position 1 to Ann, and it kno
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -81,7 +81,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+@@ -85,7 +85,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
    }
  
    const core = await host.openCore();

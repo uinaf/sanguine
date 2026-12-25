@@ -16,12 +16,13 @@ import {
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
-import { type BatchState, type Clock, store } from "./commit.ts";
+import { type Clock, withOwnSignals } from "./clock.ts";
+import { type BatchState, store } from "./commit.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { answerFromLog, blame, nameOf, type Traps } from "./traps.ts";
 
-export type { Clock } from "./commit.ts";
+export type { Clock } from "./clock.ts";
 
 const protocol = 1;
 
@@ -33,13 +34,16 @@ export interface Clients {
   readonly knows: (canvas: string, client: string) => Promise<boolean>;
 }
 
+/** What went wrong and goes to the operator. The error alone does not say where. */
+export type Problem = { canvas: string; error: Error };
+
 export type Host = {
   readonly journal: Journal;
   readonly clients: Clients;
   readonly openCore: () => Promise<Core>;
   readonly newId: () => string;
   readonly clock: Clock;
-  readonly report: (problem: Error) => void;
+  readonly report: (problem: Problem) => void;
 };
 
 /** One connection, as the network gives it. `close` can be called more than once. */
@@ -111,7 +115,8 @@ type Start = {
 };
 
 function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-  const { journal, clients, newId, clock, report } = host;
+  const { journal, clients, newId } = host;
+  const clock = withOwnSignals(host.clock);
   const connections = new Set<Connection>();
   const waiting: Array<Submission> = [];
   const stopped = new AbortController();
@@ -119,6 +124,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
   let state: RoomState = "serving";
   let isDeciding = false;
+
+  const report = (error: Error) => {
+    host.report({ canvas, error });
+  };
 
   function drop(connection: Connection): void {
     connection.state = "offline";
