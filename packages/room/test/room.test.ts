@@ -56,6 +56,21 @@ test("a new client gets an id that is stored first, and everyone hears a saved e
   expect(stranger.heard).toEqual(["welcome ann as id-1 at 0", "entry 1 is A1"]);
 });
 
+test("an edit is saved when each save waits for the real disk, as in the shipped server", async () => {
+  const here = world();
+
+  here.database.exec("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");
+
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await hears(ann, "A1 saved", 60_000);
+  expect(here.database.prepare("PRAGMA synchronous").get()).toEqual({ synchronous: 2 });
+  expect(here.database.prepare("SELECT count(*) AS entries FROM entry").get()).toEqual({
+    entries: 1,
+  });
+});
+
 test("a client id that the server never gave out is not used", async () => {
   const here = world();
   const tab = newTab(here);
