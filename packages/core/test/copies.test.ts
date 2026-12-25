@@ -320,6 +320,62 @@ test("a large copy comes in pages, whole and in order", async () => {
   expect(brief(core, read("confirmed", pages))).toBe(interrupted);
 }, 60_000);
 
+const isLate = (index: number) => index % 1000 === 7;
+
+const drop = (number: number, ids: ReadonlyArray<string>) =>
+  edit(
+    `A${number}/x`,
+    "ann",
+    ids.flatMap((id) => [create(id), remove(id)]),
+  );
+
+test("deleted ids of an open group stand between the others, also on the second page", async () => {
+  const core = await newCore();
+  const all = Array.from({ length: 80_000 }, (_, index) => `x${String(index).padStart(5, "0")}`);
+  const before = all.filter((_, index) => !isLate(index));
+
+  const groups = [0, 1].map((group) =>
+    Array.from({ length: 40 }, (_, at) => {
+      const from = (group * 40 + at) * 1000;
+
+      return drop(group * 40 + at + 1, before.slice(from, from + 1000));
+    }).filter(({ edit: { changes } }) => changes.length > 0),
+  );
+
+  let head = 0;
+
+  for (const group of groups) {
+    ask(core, decide(...group));
+    head += group.length;
+    ask(core, stored(head));
+  }
+
+  ask(
+    core,
+    decide(
+      drop(
+        900,
+        all.filter((_, index) => isLate(index)),
+      ),
+    ),
+  );
+
+  const wrongIn = (copy: "confirmed" | "decided", ids: ReadonlyArray<string>) => {
+    const pages = pagesOf(core, copy).map(({ deletedIds }) => deletedIds);
+    const got = pages.flat();
+
+    return {
+      pages: pages.filter((page) => page.length > 0).length,
+      count: got.length,
+      wrong: got.filter((id, index) => id !== ids[index]).slice(0, 3),
+    };
+  };
+
+  expect(measure(core, "decided")).toEqual(["fits", "fits"]);
+  expect(wrongIn("decided", all)).toEqual({ pages: 2, count: 80_000, wrong: [] });
+  expect(wrongIn("confirmed", before)).toEqual({ pages: 2, count: before.length, wrong: [] });
+}, 60_000);
+
 test("a client that needs two pages has its floor on both", async () => {
   const core = await newCore();
   const [long, rest] = ["a".repeat(65_536), "a".repeat(64_000)];
