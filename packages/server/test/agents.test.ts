@@ -1,6 +1,8 @@
 import { once } from "node:events";
+import { join } from "node:path";
 
 import { defineAgent } from "@sanguine.build/client/agent";
+import { defineCanvas, defineNode, type NodeOf } from "@sanguine.build/core/define";
 import { expect, test } from "vite-plus/test";
 
 import { openRuns } from "../src/runs.ts";
@@ -8,10 +10,11 @@ import {
   ask,
   deadlineMs,
   freePort,
+  newAgentTabs,
   newFolder,
-  newTab,
   open,
   openTab,
+  readLog,
   sees,
   start,
 } from "./harness.ts";
@@ -36,9 +39,6 @@ const weeks = (tab: Tab): Array<number> =>
     kind.case === "whole" ? [kind.value] : [],
   );
 
-const isRun = (run: number): boolean => Number.isSafeInteger(run) && run >= 1;
-const runs = (tab: Tab) => fieldsOf(tab, "week").map(({ writer }) => writer.agent?.run);
-
 const agentTab = (port: number) => openTab(port, "weeks");
 
 const listed = (isWorking: boolean) =>
@@ -49,7 +49,7 @@ const listed = (isWorking: boolean) =>
 
 test("an agent works when a person asks it, once at a time, and says how it ended", async () => {
   const agents = [newMaker(3), newPlanner(20)];
-  const { port, notes, problems } = await open({ canvases: [Weeks], agents });
+  const { server, port, file, notes, problems } = await open({ canvases: [Weeks], agents });
   const tab = await agentTab(port);
 
   expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(false));
@@ -65,17 +65,26 @@ test("an agent works when a person asks it, once at a time, and says how it ende
   await sees(() => weeks(tab), [2, 2, 2]);
   expect(fieldsOf(tab, "week")[0]?.writer).toEqual({
     id: "Pretend planner",
-    agent: { run: expect.toSatisfy(isRun), personId: "you" },
+    agent: { run: 6, personId: "you" },
   });
-  expect(new Set(runs(tab)).size).toBe(1);
 
   expect((await press(port, "Pretend planner")).status).toBe(202);
 
-  const before = runs(tab)[0];
-
   await sees(() => weeks(tab), [3, 3, 3]);
-  expect(runs(tab)).not.toContain(before);
   expect((await press(port, "Nobody")).status).toBe(404);
+  await sees(() => notes.length, 6);
+  await server[Symbol.asyncDispose]();
+  expect(readLog(file)).toEqual([
+    '1: Maker 1 for you starts "Make tasks"',
+    ...["2", "3", "4"].map((position) => `${position}: Maker 1 for you, edit`),
+    "5: Maker 1 for you ends 1, finished",
+    '6: Pretend planner 6 for you starts "Move every task one week later"',
+    ...["7", "8", "9"].map((position) => `${position}: Pretend planner 6 for you, edit`),
+    "10: Pretend planner 6 for you ends 6, finished",
+    '11: Pretend planner 11 for you starts "Move every task one week later"',
+    ...["12", "13", "14"].map((position) => `${position}: Pretend planner 11 for you, edit`),
+    "15: Pretend planner 11 for you ends 11, finished",
+  ]);
   expect(problems).toEqual([]);
 });
 
@@ -99,7 +108,7 @@ test("an agent that fails says why, keeps what it saved, and can be asked again"
     },
   });
 
-  const { port, notes } = await open({ canvases: [Weeks], agents: [failing] });
+  const { server, port, file, notes } = await open({ canvases: [Weeks], agents: [failing] });
   const tab = await agentTab(port);
 
   await press(port, "Failing");
@@ -110,6 +119,37 @@ test("an agent that fails says why, keeps what it saved, and can be asked again"
   await sees(() => weeks(tab), [1]);
   expect((await press(port, "Failing")).status).toBe(202);
   await sees(() => weeks(tab), [1, 1]);
+  await server[Symbol.asyncDispose]();
+  expect(readLog(file).slice(0, 3)).toEqual([
+    '1: Failing 1 for you starts "Fail"',
+    "2: Failing 1 for you, edit",
+    "3: Failing 1 for you ends 1, stopped",
+  ]);
+});
+
+test("an edit that throws is in the report, also when the agent catches it", async () => {
+  const Note = defineNode("note", { fields: {}, size: { width: 100, height: 100 } });
+  const Mixed = defineCanvas("mixed", { nodes: [Task, Note] });
+
+  const careless = defineAgent(Mixed, {
+    ...{ name: "Careless", task: "Take a note for a task" },
+    run: async (canvas) => {
+      await canvas.edit(Note.create({}));
+
+      const written = JSON.stringify(canvas.list(Note));
+      const [taken]: ReadonlyArray<NodeOf<typeof Task>> = JSON.parse(written);
+
+      if (taken !== undefined) {
+        await canvas.edit(Task.update(taken, { week: 2 })).catch(() => {});
+      }
+    },
+  });
+
+  const { port, notes } = await open({ canvases: [Mixed], agents: [careless] });
+
+  await press(port, "Careless");
+  await sees(() => notes.length, 2);
+  expect(notes[1]).toMatch(/^Careless is done\. 1 edit saved, 1 not:\n.*another type of node/u);
 });
 
 const startAgents = async (folder: string) => {
@@ -143,6 +183,18 @@ test.for(["SIGINT", "SIGKILL"] as const)(
       signal === "SIGINT" ? { code: 0, signal: null } : { code: null, signal },
     );
 
+    const log = readLog(join(folder, ".sanguine", "canvas.db"));
+
+    expect(log.slice(31, 33)).toEqual([
+      "32: Maker 1 for you ends 1, finished",
+      '33: Pretend planner 33 for you starts "Move every task one week later"',
+    ]);
+    expect(
+      log.slice(33).filter((line) => !line.endsWith(": Pretend planner 33 for you, edit")),
+    ).toEqual(
+      signal === "SIGINT" ? [`${log.length}: Pretend planner 33 for you ends 33, stopped`] : [],
+    );
+
     const second = await startAgents(folder);
 
     await sees(() => weeks(second.tab).length, 30);
@@ -154,8 +206,12 @@ test.for(["SIGINT", "SIGKILL"] as const)(
     expect(second.texts.output).not.toContain("started");
 
     if (signal === "SIGINT") {
-      expect(first.texts.output).toContain(`Pretend planner was stopped. ${now} edits saved.`);
+      expect(first.texts.output).toContain(`Pretend planner was stopped. ${now} edits saved.\n`);
     }
+
+    second.kill("SIGINT");
+    await second.ended;
+    expect(readLog(join(folder, ".sanguine", "canvas.db"))).toEqual(log);
   },
 );
 
@@ -186,29 +242,13 @@ test("when the server ends, an agent cannot edit any more", async () => {
 });
 
 test("an edit without an answer at the end is not called saved, and not left out", async () => {
-  const { port } = await open({ canvases: [Weeks] });
+  const { openTab: openAgentTab, silence } = newAgentTabs();
   const agent = newLate([]);
   const notes: Array<string> = [];
-  let isSilent = false;
+  const begun = Promise.withResolvers<void>();
 
   const runs = openRuns({
-    ...{ agents: [agent], canvases: [Weeks], personId: "you" },
-    openTab: () => {
-      const tab = newTab(port, "weeks");
-
-      return {
-        ...tab,
-        connect: ({ received, ...line }) =>
-          tab.connect({
-            ...line,
-            received: (message) => {
-              if (!isSilent) {
-                received(message);
-              }
-            },
-          }),
-      };
-    },
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
     note: (line) => {
       notes.push(line);
     },
@@ -217,31 +257,38 @@ test("an edit without an answer at the end is not called saved, and not left out
   const silent: typeof agent = {
     ...agent,
     run: (canvas, stopped) => {
-      isSilent = true;
+      silence();
+      begun.resolve();
 
       return agent.run(canvas, stopped);
     },
   };
 
-  runs.start(silent);
-  await expect.poll(() => isSilent, { timeout: deadlineMs }).toBe(true);
+  runs.start(silent, "you");
+  await begun.promise;
   await runs[Symbol.asyncDispose]();
   expect(notes[1]).toMatch(
-    /^Late was stopped\. 0 edits saved, 1 not:\nThe server has not answered/u,
+    /^Late was stopped\. 0 edits saved, 1 not:\nThe server has not answered.*\nThe canvas does not say that this run has ended\.$/u,
   );
 });
 
 test("an agent that does not listen is cut off after Ctrl+C", async () => {
-  const app = await startAgents(newFolder());
+  const folder = newFolder();
+  const app = await startAgents(folder);
 
   await press(app.port, "Stubborn");
+  await sees(() => app.texts.output.includes("Stubborn started"), true);
 
   const before = performance.now();
 
   app.kill("SIGINT");
   expect(await app.ended).toEqual({ code: 0, signal: null });
   expect(performance.now() - before).toBeLessThan(deadlineMs / 2);
-  expect(app.texts.output).toContain("Stubborn was stopped. 0 edits saved.");
+  expect(app.texts.output).toContain("Stubborn was stopped. 0 edits saved.\n");
+  expect(readLog(join(folder, ".sanguine", "canvas.db"))).toEqual([
+    '1: Stubborn 1 for you starts "Go on for ever"',
+    "2: Stubborn 1 for you ends 1, stopped",
+  ]);
 });
 
 test("agents that a page could not tell apart, or that have no canvas, are refused", async () => {
@@ -252,9 +299,19 @@ test("agents that a page could not tell apart, or that have no canvas, are refus
   await expect(open({ canvases: [Plan], agents: [maker] })).rejects.toThrow('works on "weeks"');
   await expect(open({ canvases: [Weeks], agents: [nameless] })).rejects.toThrow("1 to 64 bytes");
 
-  for (const name of [".", "..", "\ud800"]) {
+  for (const [name, words] of [
+    [".", "no page could ask for it"],
+    ["..", "no page could ask for it"],
+    ["\ud800", "surrogate pair"],
+  ] as const) {
     const agents = [{ ...maker, name }];
 
-    await expect(open({ canvases: [Weeks], agents })).rejects.toThrow("no page could ask for it");
+    await expect(open({ canvases: [Weeks], agents })).rejects.toThrow(words);
+  }
+
+  for (const task of ["", "x".repeat(129), "\ud800"]) {
+    const agents = [{ ...maker, task }];
+
+    await expect(open({ canvases: [Weeks], agents })).rejects.toThrow("1 to 128 bytes");
   }
 });

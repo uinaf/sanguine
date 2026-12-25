@@ -4,6 +4,7 @@ import { expect, test } from "vite-plus/test";
 
 import { ask, type Core } from "../src/core.ts";
 import {
+  asks,
   authorOf,
   brief,
   bytesOf,
@@ -30,6 +31,8 @@ import {
   say,
   set,
   shown,
+  started,
+  startRun,
   stored,
   tell,
   view,
@@ -91,48 +94,59 @@ test("who wrote what, as in the specification", async () => {
   const core = await newCore();
 
   const first = save(core, 100, edit("A1/x", "ann", [create("card", { x: 1, y: 1 })]));
-  const second = save(core, 100, edit("B1/x", "bot 7/ann", [set("card", "x", 2)]));
+  const second = save(core, 100, asks("B1/x", "bot for ann", startRun()));
+  const third = save(core, 100, edit("B2/x", "bot 2/ann", [set("card", "x", 2)]));
+  const fourth = save(core, 105, asks("B3/x", "bot for ann", startRun()));
 
-  const third = save(
+  const fifth = save(
     core,
     105,
-    edit("B2/x", "bot 8/ann", [set("card", "x", 3), set("card", "z", 1)]),
+    edit("B4/x", "bot 4/ann", [set("card", "x", 3), set("card", "z", 1)]),
   );
 
   expect(pageOf(core, "confirmed")).toEqual({
-    writers: ["bot 8/ann", "ann"],
+    writers: ["bot 4/ann", "ann"],
     objects: ["x = 3 by 1, y = 1 by 2, z = 1 by 1"],
   });
 
-  const fourth = save(
+  const sixth = save(
     core,
     105,
     edit("C1/x", "ben", [set("card", "x", 4), set("card", "x", 5), remove("card")]),
   );
 
-  expect(linesOf([...first, ...second, ...third, ...fourth])).toEqual([
+  expect(linesOf([first, second, third, fourth, fifth, sixth].flat())).toEqual([
     { at: 100, writers: ["ann"], changes: ["created"] },
-    { at: 100, writers: ["bot 7/ann", "ann"], changes: ["replaced 1 by 2"] },
+    { at: 100, writers: ["bot 2/ann"], changes: ["runStarted"] },
+    { at: 100, writers: ["bot 2/ann", "ann"], changes: ["replaced 1 by 2"] },
+    { at: 105, writers: ["bot 4/ann"], changes: ["runStarted"] },
     {
       at: 105,
-      writers: ["bot 8/ann", "bot 7/ann"],
+      writers: ["bot 4/ann", "bot 2/ann"],
       changes: ["replaced 2 by 2", "replaced null by 0"],
     },
     {
       at: 105,
-      writers: ["ben", "bot 8/ann", "ann"],
+      writers: ["ben", "bot 4/ann", "ann"],
       changes: ["replaced 3 by 2", "replaced 4 by 1", "deleted x = 5 by 1, y = 1 by 3, z = 1 by 2"],
     },
   ]);
 });
 
-const alike = ["bot", "bot 7/ann", "bot 8/ann", "bot 7/ben", "cat 7/ann"];
+const alike = ["bot", "bot 2/ann", "bot 3/ann", "bot 4/ben", "cat 5/ann"];
 
 test("an author is another one when the id, the run or the person differs", async () => {
   const core = await newCore();
   const names = ["a", "b", "c", "d", "e"];
 
   save(core, 1, edit("A1/x", "ann", [create("card")]));
+  save(
+    core,
+    1,
+    ...["bot for ann", "bot for ann", "bot for ben", "cat for ann"].map((agent, at) =>
+      asks(`S${at + 1}/x`, agent, startRun()),
+    ),
+  );
 
   for (const [at, author] of alike.entries()) {
     save(core, 1, edit(`B${at + 1}/x`, author, [set("card", names[at] ?? "", at)]));
@@ -144,12 +158,12 @@ test("an author is another one when the id, the run or the person differs", asyn
   });
   save(core, 1, edit("A2/x", "ann", [set("card", "f", 5)]));
 
-  const again = save(core, 1, edit("A3/x", "bot 7/ann", [remove("card")]));
+  const again = save(core, 1, edit("A3/x", "bot 2/ann", [remove("card")]));
 
   expect(linesOf(again)).toEqual([
     {
       at: 1,
-      writers: ["bot 7/ann", "bot", "bot 8/ann", "bot 7/ben", "cat 7/ann", "ann"],
+      writers: ["bot 2/ann", "bot", "bot 3/ann", "bot 4/ben", "cat 5/ann", "ann"],
       changes: ["deleted a = 0 by 2, b = 1 by 1, c = 2 by 3, d = 3 by 4, e = 4 by 5, f = 5 by 6"],
     },
   ]);
@@ -190,11 +204,12 @@ test("a group that is dropped and a guess leave no writer behind", async () => {
   const onlyAnn = { writers: ["ann"], objects: ["x = 1 by 1"] };
 
   save(core, 1, edit("A1/x", "ann", [create("card", { x: 1 })]));
-  ask(core, decide(edit("B1/x", "bot 7/ann", [set("card", "x", 2)])));
-  ask(core, dropped(2, "forget"));
+  save(core, 1, asks("S1/x", "bot for ann", startRun()));
+  ask(core, decide(edit("B1/x", "bot 2/ann", [set("card", "x", 2)])));
+  ask(core, dropped(3, "forget"));
   expect(pageOf(core, "confirmed")).toEqual(onlyAnn);
-  ask(core, preview(edit("B1/x", "bot 7/ann", [set("card", "x", 2)])));
-  expect(pageOf(core, "shown")).toEqual({ writers: ["bot 7/ann"], objects: ["x = 2 by 1"] });
+  ask(core, preview(edit("B1/x", "bot 2/ann", [set("card", "x", 2)])));
+  expect(pageOf(core, "shown")).toEqual({ writers: ["bot 2/ann"], objects: ["x = 2 by 1"] });
   expect(pageOf(core, "confirmed")).toEqual(onlyAnn);
   ask(core, preview());
   expect(pageOf(core, "shown")).toEqual(onlyAnn);
@@ -274,7 +289,7 @@ test("every entry of a group has its time, and no answer depends on it", async (
   expect(shown(loaded)).toEqual(shown(back.core));
 });
 
-const card = object("card", { x: [1, "ann"], y: [2, "bot 7/ann"], z: [3, "ann"] });
+const card = object("card", { x: [1, "ann"], y: [2, "bot 2/ann"], z: [3, "ann"] });
 const right = entry("C1/x", "cat", [deleted(card)]);
 
 const twice = entry("C1/x", "cat", [
@@ -287,7 +302,8 @@ async function withCard(): Promise<Core> {
 
   const log = [
     entry("A1/x", "ann", [created("card", { x: 1, z: 3 })]),
-    entry("B1/x", "bot 7/ann", [fieldSet("card", "y", 2, null)]),
+    started("S1/x", "bot 2/ann"),
+    entry("B1/x", "bot 2/ann", [fieldSet("card", "y", 2, null)]),
   ];
 
   expect(tell(core, load(0, ...log.map(bytesOf)))).toBe("nothing");
@@ -316,7 +332,7 @@ const numbered = (names: ReadonlyArray<string>, ...numbers: ReadonlyArray<number
   });
 };
 
-const bot = "bot 7/ann";
+const bot = "bot 2/ann";
 
 test.for<[string, Entry]>([
   ["nobody on its list", by([])],
@@ -327,16 +343,16 @@ test.for<[string, Entry]>([
   ["the author a second time", by(["cat", "ann", "cat"], entryWithSecondAuthor())],
   ["another replaced writer", by(["cat", "bob", bot])],
   ["another run", by(["cat", "ann", "bot 8/ann"])],
-  ["another person", by(["cat", "ann", "bot 7/ben"])],
+  ["another person", by(["cat", "ann", "bot 2/ben"])],
   ["an agent without its run and person", by(["cat", "ann", "bot"])],
   ["a kind that nobody knows", { ...right, kind: { case: "unknown" } }],
 ])("an entry with %s does not fit, and nothing of it stays", async ([, wrong]) => {
   const core = await withCard();
   const before = view(core, "confirmed");
 
-  expect(brief(core, load(2, bytesOf(wrong)))).toBe("fault badEntry");
+  expect(brief(core, load(3, bytesOf(wrong)))).toBe("fault badEntry");
   expect(view(core, "confirmed")).toEqual(before);
-  expect(tell(core, load(2, bytesOf(right)))).toBe("nothing");
+  expect(tell(core, load(3, bytesOf(right)))).toBe("nothing");
 });
 
 function entryWithSecondAuthor(): Entry {
@@ -369,7 +385,7 @@ const writer = (agent: ReadonlyArray<number>): Array<number> => {
 };
 
 const [run, person] = [
-  [0x08, 7],
+  [0x08, 1],
   [0x12, ...text("ann")],
 ];
 
@@ -390,7 +406,7 @@ test.for<[string, ReadonlyArray<number>, ReadonlyArray<number>]>([
   ["an agent for an empty person", writer([...run, ...person]), writer([...run, 0x12, 0])],
 ])("an entry whose bytes have %s does not fit", async ([, before, after]) => {
   const core = await newCore();
-  const good = bytesOf(entry("A1/x", bot, [created("card")]));
+  const good = bytesOf(started("A1/x", "bot 1/ann"));
 
   expect(brief(core, load(0, swapped(good, before, after)))).toBe("fault badEntry");
   expect(brief(core, load(0, good))).toBe("nothing");
@@ -427,7 +443,8 @@ test("an unknown field of a writer in a stored entry is ignored and not stored a
 
 const nameOf = (at: number): string => `f${String(at).padStart(3, "0")}`;
 
-const long = (at: number): string => `${String(at).padStart(64, "w")} ${at + 1}/${"p".repeat(64)}`;
+const [agent, person64] = [(at: number) => String(at).padStart(64, "w"), "p".repeat(64)];
+const long = (at: number): string => `${agent(at)} ${at + 2}/${person64}`;
 
 test("an entry names 4,001 writers with the longest ids, and none of them counts for its size", async () => {
   const core = await newCore();
@@ -444,6 +461,10 @@ test("an entry names 4,001 writers with the longest ids, and none of them counts
     ),
   );
 
+  const starts = Array.from({ length: cards.length * perCard }, (_, at) =>
+    asks(`S${at + 1}/x`, `${agent(at)} for ${person64}`, startRun(), at + 1),
+  );
+
   const edits = cards.flatMap((id, card) =>
     Array.from({ length: perCard }, (_, at) => {
       const number = card * perCard + at;
@@ -454,8 +475,10 @@ test("an entry names 4,001 writers with the longest ids, and none of them counts
 
   const log: Array<Uint8Array> = [];
 
-  for (let from = 0; from < edits.length; from += group) {
-    log.push(...save(core, 1, ...edits.slice(from, from + group)));
+  for (const all of [starts, edits]) {
+    for (let from = 0; from < all.length; from += group) {
+      log.push(...save(core, 1, ...all.slice(from, from + group)));
+    }
   }
 
   const empty = 1024 + cards.length * (256 + 1 + 4 + perCard * (256 + 4));
@@ -480,7 +503,7 @@ test("an entry names 4,001 writers with the longest ids, and none of them counts
   const [last = new Uint8Array()] = output.case === "toStore" ? output.value.entries : [];
   const [{ writers } = { writers: [] }] = linesOf([last]);
 
-  ask(core, stored(edits.length + 2));
+  ask(core, stored(starts.length + edits.length + 2));
   expect(writers).toEqual(["ann", ...edits.map((_, at) => long(at))]);
 
   const later = await newCore();

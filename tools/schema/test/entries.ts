@@ -5,6 +5,7 @@ import {
   maxSize,
   type StoredChange,
   type StoredField,
+  type UndoneObject,
   type Value,
 } from "../../../proto/gen/v1.ts";
 
@@ -47,11 +48,23 @@ const changeSize = ({ kind }: StoredChange): number => {
   }
 };
 
+const undoneSize = ({ objectId, back, keptParts }: UndoneObject): number =>
+  256 +
+  length(objectId) +
+  back.reduce(
+    (size, { name, value, replaced }) =>
+      size + 256 + length(name) + (value ? valueSize(value) : 0) + valueSize(replaced),
+    0,
+  ) +
+  keptParts.reduce((size, { field, writer }) => size + (writer === 0 ? 0 : 256 + length(field)), 0);
+
 export const changesOf = ({ kind }: Entry): ReadonlyArray<StoredChange> =>
   kind.case === "edit" ? kind.value.changes : [];
 
 export const entrySize = (entry: Entry): number =>
-  changesOf(entry).reduce((size, change) => size + changeSize(change), 1024);
+  entry.kind.case === "undo"
+    ? entry.kind.value.objects.reduce((size, object) => size + undoneSize(object), 1024)
+    : changesOf(entry).reduce((size, change) => size + changeSize(change), 1024);
 
 /** As long as an author can be, and another one for each number. */
 export const longAuthor = (number: number): Author => ({
@@ -60,7 +73,7 @@ export const longAuthor = (number: number): Author => ({
 });
 
 const entryOf = (writers: number, changes: ReadonlyArray<StoredChange>): Entry => ({
-  format: 2,
+  format: 3,
   writers: Array.from({ length: writers }, (_, at) => longAuthor(at)),
   savedAt: Number.MAX_SAFE_INTEGER,
   kind: {
@@ -106,6 +119,44 @@ export const mostWriters = (): Entry => {
     Array.from({ length: count }, (_, at) => smallest(at)),
   );
 };
+
+/** The shortest texts that there are, each once. */
+export const shortTexts: ReadonlyArray<string> = Array.from({ length: 4200 }, (_, code) =>
+  String.fromCodePoint(code),
+);
+
+/**
+ * An undo that puts back this many fields in each object, all from different writers, and finds this
+ * many objects deleted.
+ */
+export const undoOf = (objects: number, fields: number, deleted: number): Entry => {
+  const entry = entryOf(1 + objects * fields, []);
+
+  return {
+    ...entry,
+    kind: {
+      case: "undo",
+      value: {
+        clientId: "x".repeat(64),
+        number: Number.MAX_SAFE_INTEGER,
+        digest: new Uint8Array(32),
+        run: 1,
+        objects: shortTexts.slice(0, objects + deleted).map((objectId, at) => ({
+          objectId,
+          back: shortTexts.slice(0, at < objects ? fields : 0).map((name, place) => ({
+            name,
+            value: nothing,
+            writer: 2 + at * fields + place,
+            replaced: nothing,
+          })),
+          keptParts: at < objects ? [] : [{ field: "", reason: 2, writer: 0 }],
+        })),
+      },
+    },
+  };
+};
+
+export const largestUndo = (): Entry => undoOf(3, 1015, 1014);
 
 export const fill = (value: Value): ReadonlyArray<StoredField> => {
   const fields: Array<StoredField> = [];
@@ -167,4 +218,5 @@ export const fullEntries: ReadonlyArray<readonly [string, Entry]> = [
   ...fullObjects.map(([what, value]) => [`an object with ${what}`, deletion(fill(value))] as const),
   ["the most writers", mostWriters()],
   ["an entry of the largest size", largestEntry()],
+  ["an undo with the most items", largestUndo()],
 ];

@@ -256,6 +256,7 @@ test("the package of the core gives out no codec of its messages", async () => {
     "maxItems",
     "openCore",
     "savedEditIn",
+    "settledIn",
     "withWriters",
   ]);
 });

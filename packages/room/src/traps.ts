@@ -1,4 +1,4 @@
-import { savedEditIn } from "@sanguine.build/core";
+import { settledIn } from "@sanguine.build/core";
 import { type AnswerOutcome, type Edit, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { blockedMs, heldMs, maxTraps } from "./budget.ts";
@@ -124,7 +124,7 @@ export function findInLog(edit: Edit, log: ReadonlyArray<Uint8Array>): AnswerOut
   const digest = edit.digest.join();
 
   for (const [index, bytes] of log.entries()) {
-    const saved = savedEditIn(bytes);
+    const saved = settledIn(bytes);
 
     if (saved?.clientId === edit.clientId && saved.number === edit.number) {
       return saved.digest.join() === digest

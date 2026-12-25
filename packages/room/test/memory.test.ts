@@ -57,7 +57,7 @@ test.each<[string, Step]>([
       await setImmediate();
       tab.say({
         case: "hello",
-        value: { protocol: 2, clientId: "A", historyId: "", position: 0 },
+        value: { protocol: 3, clientId: "A", historyId: "", position: 0 },
       });
       tab.leaves();
     },
@@ -115,7 +115,7 @@ test.each<[string, Step]>([
       tab.breaks();
       tab.say({
         case: "hello",
-        value: { protocol: 2, clientId: "", historyId: "", position: 0 },
+        value: { protocol: 3, clientId: "", historyId: "", position: 0 },
       });
       await reacts(tab);
     },
@@ -147,7 +147,7 @@ test("an open room keeps only the edit of a page that left while it was stored",
 
 test("while the journal says nothing, an open room forgets the connection of each page that left", async () => {
   class Page {
-    readonly author = { id: "ann" };
+    readonly sender = { id: "ann" };
     readonly send = () => {};
     readonly close = () => {};
   }
@@ -180,7 +180,7 @@ test("while the journal says nothing, an open room forgets the connection of eac
     here.clients.add(client);
     say({
       case: "hello",
-      value: { protocol: 2, clientId: client, historyId: "history", position: 0 },
+      value: { protocol: 3, clientId: client, historyId: "history", position: 0 },
     });
     await settle();
     say({ case: "edit", value: proposal.edit });

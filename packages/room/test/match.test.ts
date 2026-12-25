@@ -1,12 +1,24 @@
-import { decodeEntry, type Entry } from "@sanguine.build/proto/v1";
+import { type Agent, decodeEntry, type Entry } from "@sanguine.build/proto/v1";
 import { ask, type Proposal } from "@sanguine.build/core";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, create, edit, newCore, remove, set, usualTime } from "../../core/test/words.ts";
+import {
+  asks,
+  bytesOf,
+  create,
+  edit,
+  endRun,
+  newCore,
+  remove,
+  set,
+  startRun,
+  undoRun,
+  usualTime,
+} from "../../core/test/words.ts";
 import { areOf as areOfAt } from "../src/match.ts";
 
-const areOf = (entries: ReadonlyArray<Uint8Array>, proposals: Array<Proposal>): boolean =>
-  areOfAt(entries, proposals, usualTime);
+const areOf = (entries: ReadonlyArray<Uint8Array>, proposals: Array<Proposal>, head = 0): boolean =>
+  areOfAt(entries, proposals, { savedAt: usualTime, head });
 
 const everyValue = {
   ...{ nothing: null, flag: true, whole: -64, text: "Мы 漢字 🩸" },
@@ -21,9 +33,16 @@ const group = [
 
 async function entriesOf(
   proposals: Array<Proposal>,
-  savedAt = usualTime,
+  { savedAt = usualTime, begun = [] }: { savedAt?: number; begun?: Array<Proposal> } = {},
 ): Promise<ReadonlyArray<Uint8Array>> {
-  const output = ask(await newCore(), { case: "decide", value: { proposals, savedAt } });
+  const core = await newCore();
+
+  if (begun.length > 0) {
+    ask(core, { case: "decide", value: { proposals: begun, savedAt } });
+    ask(core, { case: "stored", value: { head: begun.length } });
+  }
+
+  const output = ask(core, { case: "decide", value: { proposals, savedAt } });
 
   if (output.case !== "toStore") {
     throw new Error(`the core gave ${output.case}`);
@@ -84,28 +103,94 @@ test.each(Object.entries(others))(
   },
 );
 
+test("a new object with its fields in another order is not the one of the edit", async () => {
+  const [right, wrong] = [
+    { a: 1, b: 2 },
+    { b: 2, a: 1 },
+  ].map((fields) => edit("A1/x", "ann", [create("card", fields)]));
+
+  if (right === undefined || wrong === undefined) {
+    throw new Error("there are no two edits");
+  }
+
+  expect(areOf(await entriesOf([right]), [right])).toBe(true);
+  expect(areOf(await entriesOf([wrong]), [right])).toBe(false);
+});
+
 const end = (isRight: boolean | undefined): string => (isRight === true ? "stored" : "held");
 
-const by = (author: string) => edit("A1/x", author, [create("card")]);
+const begun = [
+  asks("S1/s", "bot for ann", startRun("one")),
+  asks("S2/s", "bot for ann", startRun("two")),
+];
+
+const theirs = (of: Proposal, wrong = of) => ({ of, wrong });
+const inRun = (run: number) => edit("A1/x", `bot ${run}/ann`, [create("card")]);
 
 test.each([
-  ["another run", "bot 8/ann"],
-  ["another person", "bot 7/ben"],
-  ["another agent", "cat 7/ann"],
-  ["a person in place of an agent", "bot"],
-])("an entry with %s is not the one of the edit of an agent", async (_, author) => {
-  const right = by("bot 7/ann");
+  ["another run", theirs(inRun(1), inRun(2))],
+  [
+    "another name of a start",
+    theirs(asks("A1/x", "bot for ann", startRun()), asks("A1/x", "bot for ann", startRun("play"))),
+  ],
+  [
+    "another plan of a start",
+    theirs(
+      asks("A1/x", "bot for ann", startRun("work", 3)),
+      asks("A1/x", "bot for ann", startRun("work", 4)),
+    ),
+  ],
+  ["another run to end", theirs(asks("A1/x", "ann", endRun(1)), asks("A1/x", "ann", endRun(2)))],
+  [
+    "another reason for an end",
+    theirs(asks("A1/x", "ann", endRun(1)), asks("A1/x", "ann", endRun(1, "stopped"))),
+  ],
+  ["another run to undo", theirs(asks("A1/x", "ann", undoRun(1)), asks("A1/x", "ann", undoRun(2)))],
+  [
+    "an end in place of an undo",
+    theirs(asks("A1/x", "ann", undoRun(1)), asks("A1/x", "ann", endRun(1))),
+  ],
+  [
+    "an undo in place of an end",
+    theirs(asks("A1/x", "ann", endRun(1)), asks("A1/x", "ann", undoRun(1))),
+  ],
+])("an entry with %s is not the one of the edit", async (_, { of, wrong }) => {
+  expect(end(areOf(await entriesOf([of], { begun }), [of], begun.length))).toBe("stored");
+  expect(end(areOf(await entriesOf([wrong], { begun }), [of], begun.length))).toBe("held");
+});
 
-  expect(end(areOf(await entriesOf([right]), [right]))).toBe("stored");
-  expect(end(areOf(await entriesOf([by(author)]), [right]))).toBe("held");
-  expect(end(areOf(await entriesOf([right]), [by(author)]))).toBe("held");
+const withAgent =
+  (agent: Partial<Agent> | undefined) =>
+  ({ writers: [first, ...others], ...entry }: Entry): Entry => ({
+    ...entry,
+    writers: [
+      first?.agent && agent
+        ? { ...first, agent: { ...first.agent, ...agent } }
+        : { id: first?.id ?? "nobody" },
+      ...others,
+    ],
+  });
+
+test.each([
+  ["another person", inRun(1), withAgent({ personId: "ben" })],
+  ["a person in place of an agent", inRun(1), withAgent(undefined)],
+  [
+    "another number than its position for a new run",
+    asks("A1/x", "bot for ann", startRun()),
+    withAgent({ run: 2 }),
+  ],
+])("an entry with %s is not the one of an agent", async (_, right, change) => {
+  const [entry] = await entriesOf([right], { begun });
+
+  expect(end(entry && areOf([entry], [right], begun.length))).toBe("stored");
+  expect(end(areOf([changed(entry, change)], [right], begun.length))).toBe("held");
 });
 
 test("an entry with another time is not the one of the edit", async () => {
   const right = edit("A1/x", "ann", [create("card")]);
 
-  expect(end(areOf(await entriesOf([right], usualTime), [right]))).toBe("stored");
-  expect(end(areOf(await entriesOf([right], usualTime + 1), [right]))).toBe("held");
+  expect(end(areOf(await entriesOf([right]), [right]))).toBe("stored");
+  expect(end(areOf(await entriesOf([right], { savedAt: usualTime + 1 }), [right]))).toBe("held");
 });
 
 const start = create("card", { x: 1, data: new Uint8Array([1, 2]) });
@@ -162,5 +247,5 @@ test("an entry of another format is not the one of the edit", async () => {
   const fits = (format: number): boolean =>
     areOf([changed(entry, (each) => ({ ...each, format }))], [right]);
 
-  expect([1, 2, 3].filter(fits), "the formats that fit").toEqual([2]);
+  expect([2, 3, 4].filter(fits), "the formats that fit").toEqual([3]);
 });

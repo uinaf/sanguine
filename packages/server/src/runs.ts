@@ -4,11 +4,12 @@ import { inspect } from "node:util";
 import type { Tab } from "@sanguine.build/client";
 import type { Agent } from "@sanguine.build/client/agent";
 import type { OpenCanvas } from "@sanguine.build/client/canvas";
-import { type LiveCanvas, openOn } from "@sanguine.build/client/inside";
+import { openOn, startRun } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
-import type { Author } from "@sanguine.build/proto/v1";
+import type { Sender } from "@sanguine.build/proto/v1";
 
-import { nameBytes, stopMs } from "./budget.ts";
+import { stopMs, taskBytes } from "./budget.ts";
+import { checkNames } from "./names.ts";
 import { Refusal } from "./refusal.ts";
 
 /** What `defineAgent` gives, for any canvas. */
@@ -17,14 +18,13 @@ export type AnyAgent = Agent<AnyCanvas, unknown> & { readonly canvas: AnyCanvas 
 type Parts = {
   readonly agents: ReadonlyArray<AnyAgent>;
   readonly canvases: ReadonlyArray<AnyCanvas>;
-  readonly personId: string;
-  readonly openTab: (canvas: string, author: Author) => Tab;
+  readonly openTab: (canvas: string, sender: Sender) => Tab;
   readonly note: (line: string) => void;
 };
 
 export interface Runs extends AsyncDisposable {
-  /** False while that agent still works. */
-  readonly start: (agent: AnyAgent) => boolean;
+  /** False while that agent still works, also when it works for somebody else. */
+  readonly start: (agent: AnyAgent, personId: string) => boolean;
   readonly isWorking: (agent: AnyAgent) => boolean;
 }
 
@@ -32,26 +32,25 @@ type Tally = {
   saved: number;
   readonly others: Map<string, number>;
   readonly open: Set<Promise<unknown>>;
+  run: "none" | "started" | "ended";
 };
 
-const newRun = (): number => 1 + Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
-
 function check({ agents, canvases }: Parts): void {
-  const names = agents.map(({ name }) => name);
+  checkNames(
+    agents.map(({ name }) => name),
+    "an agent",
+    "agents",
+  );
 
-  if (new Set(names).size < names.length) {
-    throw new Refusal("Two agents have the same name. Give each its own.");
-  }
-
-  for (const { name, canvas } of agents) {
-    if (name === "" || Buffer.byteLength(name) > nameBytes) {
-      throw new Refusal(`The name of an agent has 1 to ${nameBytes} bytes, and "${name}" has not.`);
-    }
-
-    if (!name.isWellFormed() || name === "." || name === "..") {
+  for (const { name, task, canvas } of agents) {
+    if (name === "." || name === "..") {
       throw new Refusal(
         `An agent cannot have the name "${name}", because no page could ask for it.`,
       );
+    }
+
+    if (task === "" || Buffer.byteLength(task) > taskBytes || !task.isWellFormed()) {
+      throw new Refusal(`The task of ${name} must have 1 to ${taskBytes} bytes of valid text.`);
     }
 
     if (!canvases.includes(canvas)) {
@@ -62,8 +61,12 @@ function check({ agents, canvases }: Parts): void {
   }
 }
 
+function count({ others }: Tally, said: string): void {
+  others.set(said, (others.get(said) ?? 0) + 1);
+}
+
 function counted<C extends AnyCanvas>(
-  canvas: LiveCanvas<C>,
+  canvas: OpenCanvas<C>,
   stopped: AbortSignal,
   tally: Tally,
 ): OpenCanvas<C> {
@@ -88,13 +91,12 @@ function counted<C extends AnyCanvas>(
           if (answer.status === "saved") {
             tally.saved += 1;
           } else {
-            const said = `${answer.message} ${answer.next}`;
-
-            tally.others.set(said, (tally.others.get(said) ?? 0) + 1);
+            count(tally, `${answer.message} ${answer.next}`);
           }
         },
-        () => {
+        (error: unknown) => {
           tally.open.delete(ended);
+          count(tally, Error.isError(error) ? error.message : inspect(error));
         },
       );
 
@@ -103,7 +105,7 @@ function counted<C extends AnyCanvas>(
   };
 }
 
-function describe(name: string, how: string, { saved, others, open }: Tally): string {
+function describe(name: string, how: string, { saved, others, open, run }: Tally): string {
   const all = new Map(others);
 
   if (open.size > 0) {
@@ -115,20 +117,21 @@ function describe(name: string, how: string, { saved, others, open }: Tally): st
   return [
     `${name} ${how}. ${saved} ${saved === 1 ? "edit" : "edits"} saved${count === 0 ? "." : `, ${count} not:`}`,
     ...[...all].map(([said, times]) => (times === 1 ? said : `${said} (${times} times)`)),
+    ...(run === "started" ? ["The canvas does not say that this run has ended."] : []),
   ].join("\n");
 }
 
 /** Runs agents in this process, and each only when a person asks for it. */
 export function openRuns(parts: Parts): Runs {
-  const { openTab, note, personId } = parts;
+  const { openTab, note } = parts;
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Promise<void>>();
 
   check(parts);
 
-  async function work(agent: AnyAgent): Promise<string> {
+  async function work(agent: AnyAgent, personId: string): Promise<string> {
     const { name, canvas: definition } = agent;
-    const tally: Tally = { saved: 0, others: new Map(), open: new Set() };
+    const tally: Tally = { saved: 0, others: new Map(), open: new Set(), run: "none" };
     const over = new AbortController();
     const cut = Promise.withResolvers<void>();
 
@@ -136,8 +139,8 @@ export function openRuns(parts: Parts): Runs {
       sleep(stopMs, undefined, { signal: over.signal }).then(cut.resolve, () => {});
     };
 
-    const author = { id: name, agent: { run: newRun(), personId } };
-    const canvas = await openOn(definition, definition.name, openTab(definition.name, author));
+    const sender = { id: name, agent: { personId } };
+    const canvas = await openOn(definition, definition.name, openTab(definition.name, sender));
 
     async function finish(): Promise<string> {
       await canvas.loaded;
@@ -148,8 +151,43 @@ export function openRuns(parts: Parts): Runs {
         note(`${name} cannot see ${leftOut} saved nodes, because they do not fit the definition.`);
       }
 
+      const run = await startRun(canvas, { name: agent.task });
+      let ended: Promise<void> | undefined;
+
+      const end = (reason: "finished" | "stopped"): Promise<void> => {
+        ended ??= run.end(reason).then(
+          () => {
+            tally.run = "ended";
+          },
+          (error: unknown) => {
+            count(tally, Error.isError(error) ? error.message : inspect(error));
+          },
+        );
+
+        return ended;
+      };
+
+      const endNow = () => {
+        void end("stopped");
+      };
+
+      tally.run = "started";
+      note(`${name} started on "${definition.name}".`);
+
+      if (stopped.signal.aborted) {
+        await end("stopped");
+
+        return "was stopped";
+      }
+
+      stopped.signal.addEventListener("abort", endNow, { once: true });
+
+      let reason: "finished" | "stopped" = "stopped";
+
       try {
-        const value = await agent.run(counted(canvas, stopped.signal, tally), stopped.signal);
+        const value = await agent.run(counted(run.canvas, stopped.signal, tally), stopped.signal);
+
+        reason = "finished";
 
         return value === undefined ? "is done" : `is done and returned ${inspect(value)}`;
       } catch (error) {
@@ -158,6 +196,9 @@ export function openRuns(parts: Parts): Runs {
         while (tally.open.size > 0) {
           await Promise.allSettled(tally.open);
         }
+
+        await end(reason);
+        stopped.signal.removeEventListener("abort", endNow);
       }
     }
 
@@ -166,8 +207,6 @@ export function openRuns(parts: Parts): Runs {
     if (stopped.signal.aborted) {
       cutLater();
     }
-
-    note(`${name} started on "${definition.name}".`);
 
     try {
       const how = await Promise.race([finish(), cut.promise]);
@@ -181,17 +220,17 @@ export function openRuns(parts: Parts): Runs {
   }
 
   return {
-    start: (agent) => {
+    start: (agent, personId) => {
       if (working.has(agent)) {
         return false;
       }
 
       working.set(
         agent,
-        work(agent)
+        work(agent, personId)
           .catch(
             (error: unknown) =>
-              `${agent.name} ended: ${Error.isError(error) ? error.message : inspect(error)}`,
+              `${agent.name} could not work: ${Error.isError(error) ? error.message : inspect(error)}`,
           )
           .then((line) => {
             working.delete(agent);

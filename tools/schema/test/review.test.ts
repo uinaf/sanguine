@@ -39,9 +39,9 @@ const create = (id: string): Change => ({
 });
 
 const proposal = (number: number, changes: ReadonlyArray<Change>): Proposal => ({
-  author: { id: "ann" },
+  sender: { id: "ann" },
   oldestOpenEdit: 1,
-  edit: { clientId: "c1", number, digest, changes },
+  edit: { clientId: "c1", number, digest, changes, run: 0 },
 });
 
 const preview = (count: number): CoreInput => ({
@@ -162,7 +162,7 @@ test("the writer stops before its buffer passes the limit", () => {
   const changes = Array.from({ length: 1000 }, (_, index) => create(`o${index}`));
 
   const alone = largestBuffer(() => {
-    assert.deepEqual(refusalOf(encodeEditContent({ changes })), {
+    assert.deepEqual(refusalOf(encodeEditContent({ changes, run: 0 })), {
       reason: "message_too_large",
       field: "EditContent",
     });
@@ -190,7 +190,7 @@ for (const [kind, copy] of [
   ["Buffer", (data: Uint8Array): Uint8Array => Buffer.from(data)],
 ] as const) {
   test(`a value read from a ${kind} does not change with it`, () => {
-    const written = encodeEdit({ clientId: "c1", number: 1, digest, changes: [] });
+    const written = encodeEdit({ clientId: "c1", number: 1, digest, changes: [], run: 0 });
     assert.ok(written.ok);
     const input = copy(written.bytes);
     const back = decodeEdit(input);
@@ -214,7 +214,7 @@ const batch = (entries: () => ReadonlyArray<Uint8Array>): CoreOutput => ({
 
 test("a getter that encodes does not disturb the message around it", () => {
   const entry: Entry = {
-    format: 2,
+    format: 3,
     writers: [{ id: "ann" }],
     savedAt: 1,
     kind: { case: "edit", value: { clientId: "c1", number: 1, digest, changes: [] } },
