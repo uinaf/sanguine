@@ -48,7 +48,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **A snapshot goes only when two newer ones are checked.** Otherwise one is left, and one damaged part is enough again.
 - **A copy is published before the cut, and read back before it is published.** Otherwise a crash or half a copy loses an entry.
 - **Each copy has a new name.** Otherwise a late server writes half a copy over the one of the new owner.
-- **A late server may not publish.** Without the fence, its old snapshot counts as the newest one, and the log is cut above it. This needs a database that calls the last one the newest. When the highest position is the newest, nothing breaks here without the fence. A restore will show more.
+- **A late server may not publish.** Without the fence, its old snapshot counts as the newest one, and the log is cut above it. This needs a database that calls the last one the newest. When the highest position is the newest, nothing breaks here without the fence. The rules ask for the fence in every step all the same. The part with a restore, which [#35](https://github.com/uinaf/sanguine/issues/35) adds next, has to show that it is needed with either order.
 - **A read sees the list of copies and the hot log at one moment.** Otherwise the cut comes between the two, and the reader finds a hole.
 - **A program that makes every snapshot wrong** tries for ever, if two wrong ones in a row do not stop it.
 - An owner looks at both snapshots when it names the range, and not again right before it deletes the entries. It does not need to: it does one step at a time, so nobody else can call one of them damaged or remove it in between, and the fence stops an older owner.
