@@ -628,6 +628,21 @@ test("an undo that was clicked again and not kept is done only once", async () =
   expect(tab.client.picture().list).toEqual([{ key, work: undo, state: "saved", position: 5 }]);
 });
 
+test("an undo that nobody asked for here writes nothing while the page catches up", async () => {
+  const device = newDevice();
+  const tab = await newTab(device);
+  const server = await tab.line(0);
+
+  server.tell(welcome(log.length + 2, "A", "history"));
+  await settle();
+
+  const { asked } = device;
+
+  server.tell(entries(0, ...log.map(bytesOf), bytesOf(bens)));
+  await settle();
+  expect(device.asked).toBe(asked);
+});
+
 test("the list has each run with who made it, how much it changed and how it ended", async () => {
   const tab = await liveWithRun();
   const { number, name, agent, person, plannedObjects, changedObjects } = runOf(tab) ?? {};

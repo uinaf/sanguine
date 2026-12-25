@@ -739,6 +739,10 @@ export async function openClient(
 
     const keys = new Set([...known, ...sent.map(({ key }) => key)]);
 
+    if (keys.size === 0) {
+      return;
+    }
+
     const withClicks = <T extends typeof recorded>(list: T): T => ({
       ...list,
       unseen: list.unseen.filter(({ edit }) => !known.has(keyOf(edit))),
