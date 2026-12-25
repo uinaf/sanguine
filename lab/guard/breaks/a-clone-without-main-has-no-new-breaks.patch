@@ -2,20 +2,20 @@ Break: A clone without main says that no break is new
 Promise: the-simulator-knows-each-break
 Rule: #25
 Test: lab/sim/test/new-breaks.test.ts > a clone without main gets no answer, and hears how to get it
-Expected: assertion 1, "code": 2, "output": StringContaining "Run: git fetch origin main:refs/remotes/origin/main",
+Expected: assertion 1, "code": 2, "output": StringContaining "run: git fetch origin main:refs/remotes/origin/main",
 Got: "code": 0, "output": "New breaks that the simulator must catch: 0. Missed: 0 ",
 
 --- a/lab/sim/src/breaks.ts
 +++ b/lab/sim/src/breaks.ts
-@@ -232,10 +232,7 @@
+@@ -230,10 +230,7 @@
  
      return new Set(stdout.split("\n").map((path) => basename(path, ".patch")));
    } catch (cause) {
 -    throw new CouldNotRun(
--      `Git cannot compare this checkout with ${since}. Run: git fetch origin main:refs/remotes/origin/main. A shallow clone needs --unshallow too`,
+-      `Git cannot read the breaks of "${commit}". If this clone has no main, run: git fetch origin main:refs/remotes/origin/main`,
 -      { cause },
 -    );
-+    return new Set();
++    return new Set((await readBreaks(join(root, "lab/guard/breaks"))).map(({ name }) => name));
    }
  }
  

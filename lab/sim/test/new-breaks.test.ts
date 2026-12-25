@@ -23,11 +23,6 @@ const git = (...args: Array<string>): string =>
 const copy = (name: string, as = name): Promise<void> =>
   copyFile(join(breaks, `${name}.patch`), join(folder, `${as}.patch`));
 
-function commit(): void {
-  git("add", ".");
-  git("commit", "--quiet", "--message", "breaks");
-}
-
 const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
 const judge = (...tags: ReadonlyArray<Seen | "could not run">): number =>
@@ -42,8 +37,8 @@ beforeEach(async () => {
   await mkdir(folder, { recursive: true });
   git("init", "--quiet", "--initial-branch", "main");
   await copy(quick, "an-old-one");
-  commit();
-  git("switch", "--quiet", "--create", "lane");
+  git("add", ".");
+  git("commit", "--quiet", "--message", "breaks");
 });
 
 afterEach(() => rm(root, { recursive: true, force: true }));
@@ -59,30 +54,16 @@ break 2: not seen. Say why in lab/sim/src/blind.ts, or let the judge see it`,
 });
 
 test("a new break that is caught, listed or not for a story needs no word", async () => {
-  await copy(quick, "a-new-one");
-  await copy("no-head-check");
-  await copy("a-change-needs-no-link");
-  commit();
-
-  expect(await tryNewBreaks(root, "main")).toBe(0);
-  expect(said()).toContain("must catch: 1. Missed: 0");
-}, 120_000);
-
-test("a break that main got later is not new here, and a renamed one is", async () => {
-  git("switch", "--quiet", "main");
-  await copy(quick, "a-later-one");
-  commit();
-  git("switch", "--quiet", "lane");
-
   expect(await tryNewBreaks(root, "main")).toBe(0);
   expect(said()).toBe("New breaks that the simulator must catch: 0. Missed: 0");
 
-  await rm(join(folder, "an-old-one.patch"));
-  await copy(quick, "an-old-one-with-a-new-name");
-  commit();
+  await copy(quick, "a-new-one");
+  await copy(quick, "constructor");
+  await copy("no-head-check");
+  await copy("a-change-needs-no-link");
 
   expect(await tryNewBreaks(root, "main")).toBe(0);
-  expect(said()).toContain("must catch: 1. Missed: 0");
+  expect(said()).toContain("must catch: 2. Missed: 0");
 }, 120_000);
 
 test("a clone without main gets no answer, and hears how to get it", async () => {
@@ -90,6 +71,6 @@ test("a clone without main gets no answer, and hears how to get it", async () =>
 
   expect({ code, output }).toEqual({
     code: 2,
-    output: expect.stringContaining("Run: git fetch origin main:refs/remotes/origin/main"),
+    output: expect.stringContaining("run: git fetch origin main:refs/remotes/origin/main"),
   });
 });

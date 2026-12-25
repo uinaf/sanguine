@@ -7,7 +7,7 @@ Got: "code": 0,
 
 --- a/lab/sim/src/breaks.ts
 +++ b/lab/sim/src/breaks.ts
-@@ -252,7 +252,7 @@
+@@ -250,7 +250,7 @@
      return exitCodes["could not run"];
    }
  
