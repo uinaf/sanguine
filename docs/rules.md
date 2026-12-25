@@ -255,14 +255,18 @@ type Answer =
 
 ## 6. Holds
 
-- H1. The owner keeps holds in memory and is the only one that decides agent edits.
+- H1. The owner keeps holds in memory and is the only one that decides agent edits. The core does not know the holds. With each group, the room gives it the ids of all objects that are held at that moment.
 - H2. While an agent's edit or an undo is open, the server grants no new hold on the objects that it touches.
 - H3. A hold always ends before the server's claim ends.
-- H4. The server counts a hold from when it granted it. The client counts from when it asked, because the grant can arrive late. Releases are numbered, so an old release cannot end a new hold.
-- H5. After a takeover, agents and undo wait one claim lifetime plus the clock margin. On Cloudflare they wait one hold lifetime plus the margin after **every** start of the object, also after sleep, because sleep forgets all holds.
-- H6. The clock margin covers a slow clock on each side. A margin of 0 or 1 tick failed in the model and 2 passed.
+- H4. The server counts a hold from when it granted it. The client counts from when it asked, because the grant can arrive late. Each grab has a number that only rises on its connection, and a renewal and a release name it. So an old release cannot end a new hold. A client forgets all its holds when its connection ends, and asks again on the next one.
+- H5. After a takeover, agents and undo wait one claim lifetime plus the clock margin. They do not wait when the last owner gave the canvas back (O9), because it had closed all connections before, so no hold is left. After any other claim they wait, also after one that ran out. The server refuses nothing during that wait. It keeps these edits in their order. On Cloudflare they wait one hold lifetime plus the margin after **every** start of the object, also after sleep, because sleep forgets all holds.
+- H6. The clock margin covers a slow clock on each side. A margin of 0 or 1 tick failed in the model and 2 passed. [#45](https://github.com/uinaf/sanguine/issues/45) measures the clock margin in milliseconds, together with H8.
 - H7. A hold covers the whole object, its parents and its children. In text it covers only the lines being typed in. Those lines move with other people's edits, like any position in the text.
 - H8. A hold starts at 4 seconds and is renewed every second. This is a guess. [#45](https://github.com/uinaf/sanguine/issues/45) measures how often a person loses a hold on the 40 ms link with stalls, and changes both numbers if it is more than 1 in 100 drags.
+- H9. **An agent's edit that touches a held object is refused with `held`,** whoever holds it, also the person for whom the agent works. A person's edit is never refused for a hold. The check comes before that of E15. Afterwards the agent reads again and makes a new edit with a new number.
+- H10. **An undo skips a held field with the reason `held`,** whoever asks for the undo. A field that somebody else has written since then has the reason `changed`, also when it is held. A run has only one undo (U3), so a skipped field stays for good. The list on the page says so, and that a person can change it by hand.
+- H11. **A release counts only after the edits that the same client sent before it are decided.** Otherwise an agent's edit could slip in between the release and the drop. A closed connection releases everything in the same way.
+- H12. **A hold that waits because of H2 goes before the next group.** Otherwise an agent that edits one card again and again would keep the person out for ever.
 
 ## 7. Undo of a run
 
@@ -276,14 +280,14 @@ type Answer =
 - U8. An undo needs every entry from the run's first change to now. If some of them are gone, refuse all of it and say that the run is too old. Today nothing is cut from the log of a canvas, so nothing checks this yet. #41 and #46 add it.
 - U9. Two undos of different runs are decided one after the other. This is not modelled yet. [#43](https://github.com/uinaf/sanguine/issues/43) models it before it ships.
 
-**Today only runs that changed fields can be undone.** For any other run the server refuses the whole undo and says so. It also refuses an undo that does not fit into one entry. At most 2,034 objects with one short field each fit, so the 10,000 changes of U7 do not work yet. U5, U6 and `in_use`, `held` and `blocked` begin with [#46](https://github.com/uinaf/sanguine/issues/46).
+**Today only runs that changed fields can be undone.** For any other run the server refuses the whole undo and says so. It also refuses an undo that does not fit into one entry. At most 2,034 objects with one short field each fit, so the 10,000 changes of U7 do not work yet. U5, U6 and `in_use` and `blocked` begin with [#46](https://github.com/uinaf/sanguine/issues/46).
 
 | Reason for a skip | Meaning |
 |---|---|
 | `changed` | Someone else changed this field later |
 | `in_use` | The run made this object, and someone changed it or put something in it |
 | `deleted` | Someone else deleted the object |
-| `held` | Someone is holding it now |
+| `held` | Someone was holding it at the moment of the undo |
 | `blocked` | Its old place is gone, or moving it back would make a loop |
 
 **The model that checks undo follows U1 to U9**, with added and removed objects, objects that the run made and someone used, and holds. "Replay the log without the run" is not that model. It is right only for stories with field changes, so it is an extra check there.
@@ -355,5 +359,5 @@ type Answer =
 - J10, J11, O8, S9 and logs of artifacts. The model has them. [#36](https://github.com/uinaf/sanguine/issues/36) adds `log`, the head and the fence to the journal, [#37](https://github.com/uinaf/sanguine/issues/37) builds the door in the room, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the takeover. The model has a removal, but no Stop beside an artifact and so no person whose other runs go on, no undo of a run from before a restore (E11), no wait of one claim lifetime, no removal that the database turns down, and no log whose start moves.
 - J8 and J9 while two servers take a canvas from each other again and again. The model has them, the room follows them, and fixed stories play a server that lost its claim. [#38](https://github.com/uinaf/sanguine/issues/38) builds the takeover.
 - Going quiet after a lost claim (O3) while clients stay connected, and O7. [#38](https://github.com/uinaf/sanguine/issues/38) tests both.
-- The 4-second hold and H4, in [#45](https://github.com/uinaf/sanguine/issues/45). T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
+- Holds, in [#45](https://github.com/uinaf/sanguine/issues/45). The two models have H1 to H6 and H9 to H12, but no room keeps a hold yet. The 4 seconds and the clock margin are not measured. H7 waits for parents and children ([#30](https://github.com/uinaf/sanguine/issues/30)): until then a hold covers its object alone. T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
 - O6 and H5 on Cloudflare. They were measured on a real deployment, and [#71](https://github.com/uinaf/sanguine/issues/71) models them. Nobody can cut the network between Cloudflare's machines in a test.

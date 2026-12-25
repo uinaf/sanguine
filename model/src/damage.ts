@@ -107,6 +107,9 @@ export const runDamages = [
   "undo_kept_without_name",
   "undo_kept_deleted",
   "undo_kept_reason_unknown",
+  "undo_kept_changed_as_held",
+  "undo_kept_held_as_changed",
+  "undo_deleted_held",
   "undo_kept_writer_other",
   "undo_kept_without_writer",
   "undo_in_back_and_kept",
@@ -122,6 +125,7 @@ export const runsAsStored = [
   "undo_earlier_value",
   "undo_line_missing",
   "undo_kept_missing",
+  "undo_back_as_held",
   "undo_unknown_inner_field",
 ] as const;
 
@@ -561,6 +565,15 @@ const damageUndo = (entry: Entry, before: ReadonlyArray<Entry>, kind: UndoDamage
   const changed = { reason: KeptReason.changed, writer: stranger };
   const added: FieldBack = { name: "~", writer: 0, replaced: nothing };
 
+  const firstKeptAs = (reason: KeptReason): Entry =>
+    start
+      ? line(({ back: [one, ...rest], keptParts }) =>
+          one && keptParts.length === 0
+            ? { back: rest, keptParts: [{ field: one.name, reason, writer: ofTheRun }] }
+            : null,
+        )
+      : entry;
+
   switch (kind) {
     case "undo_line_added":
       return lines([...objects, { objectId: "~~~", back: [], keptParts: [gone] }]);
@@ -590,7 +603,9 @@ const damageUndo = (entry: Entry, before: ReadonlyArray<Entry>, kind: UndoDamage
     case "undo_deleted_reason":
       return deleted((one) => ({ keptParts: [{ ...one, reason: KeptReason.changed }] }));
     case "undo_deleted_reason_unknown":
-      return deleted((one) => ({ keptParts: [{ ...one, reason: 3 }] }));
+      return deleted((one) => ({ keptParts: [{ ...one, reason: 4 }] }));
+    case "undo_deleted_held":
+      return deleted((one) => ({ keptParts: [{ ...one, reason: KeptReason.held }] }));
     case "undo_deleted_writer":
       return deleted((one) => ({ keptParts: [{ ...one, writer: 1 }] }));
     case "undo_back_swapped":
@@ -651,22 +666,23 @@ const damageUndo = (entry: Entry, before: ReadonlyArray<Entry>, kind: UndoDamage
         all[0]?.field === "" ? null : { keptParts: [...all, { field: "~", ...changed }] },
       );
     case "undo_kept_of_the_run":
-      return start
-        ? line(({ back: [one, ...rest], keptParts }) =>
-            one && keptParts.length === 0
-              ? {
-                  back: rest,
-                  keptParts: [{ ...changed, field: one.name, writer: ofTheRun }],
-                }
-              : null,
-          )
-        : entry;
+      return firstKeptAs(KeptReason.changed);
+    case "undo_back_as_held":
+      return firstKeptAs(KeptReason.held);
     case "undo_kept_without_name":
       return kept(() => ({ field: "" }));
     case "undo_kept_deleted":
       return kept(() => ({ reason: KeptReason.deleted }));
     case "undo_kept_reason_unknown":
-      return kept(() => ({ reason: 3 }));
+      return kept(() => ({ reason: 4 }));
+    case "undo_kept_changed_as_held":
+      return kept(({ reason }) =>
+        reason === KeptReason.changed ? { reason: KeptReason.held } : null,
+      );
+    case "undo_kept_held_as_changed":
+      return kept(({ reason }) =>
+        reason === KeptReason.held ? { reason: KeptReason.changed } : null,
+      );
     case "undo_kept_writer_other":
       return kept(() => ({ writer: stranger }));
     case "undo_kept_without_writer":

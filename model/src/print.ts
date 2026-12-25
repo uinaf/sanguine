@@ -19,14 +19,14 @@ export const printFailure = ({ step, how, where, expected, got }: Failure): stri
 export const printOp = (op: Op): string => {
   switch (op.tag) {
     case "decide":
-      return `decide${printTime(op.savedAt)}: ${printProposals(op.proposals)}`;
+      return `decide${printTime(op.savedAt)}${printHeld(op.heldIds)}: ${printProposals(op.proposals)}`;
     case "preview":
       return `preview: ${printProposals(op.proposals)}`;
     case "load": {
       const damage = op.damage === "none" ? "" : `, damaged: ${op.damage}`;
       const after = op.afterOff === 0 ? "" : `, ${printOff("position", op.afterOff)}`;
 
-      return `load the entries of${damage}${after}${printTime(op.savedAt)}: ${printProposals(op.proposals)}`;
+      return `load the entries of${damage}${after}${printTime(op.savedAt)}${printHeld(op.heldIds)}: ${printProposals(op.proposals)}`;
     }
 
     case "stored":
@@ -61,6 +61,15 @@ export const printOp = (op: Op): string => {
 
 const printTime = (savedAt: number | undefined): string =>
   savedAt === undefined ? "" : ` at ${savedAt}`;
+
+const printHeld = (ids: ReadonlyArray<string> = []): string => {
+  const left = ids.length - mostPrinted;
+  const more = left > 0 ? ` and ${left} more` : "";
+
+  return ids.length === 0
+    ? ""
+    : `, while ${ids.slice(0, mostPrinted).map(short).join(", ")}${more} are held`;
+};
 
 const printSender = ({ id, agent }: Sender, run: number): string => {
   const person = agent ? ` for ${short(agent.personId)}` : "";

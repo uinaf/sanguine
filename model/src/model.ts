@@ -27,6 +27,7 @@ import {
 import type {
   Answer,
   Author,
+  Change,
   CoreInput,
   CoreOutputKind,
   Edit,
@@ -190,8 +191,8 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
         return fault(Fault.batchOpen);
       }
 
-      const { proposals } = input.value;
-      const { copy, answers, saved } = decideAll(decided, proposals);
+      const { proposals, heldIds } = input.value;
+      const { copy, answers, saved } = decideAll(decided, proposals, { held: new Set(heldIds) });
       const entries = saved.map((one) => encoded(one, input.value.savedAt));
 
       if (entries.length === 0) {
@@ -288,6 +289,8 @@ const dropRefusal = (reason: DropReason): RefusalReason | "unreadable" | null =>
 interface How {
   readonly refuseNew?: RefusalReason;
   readonly isGuess?: boolean;
+  /** Every object that somebody holds. */
+  readonly held?: ReadonlySet<string>;
 }
 
 const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = {}) => {
@@ -318,6 +321,8 @@ const knownAnswer = (confirmed: Copy, proposal: Proposal): ReadonlyArray<Answer>
   return number < floor || settled.has(number) ? [decideEdit(confirmed, proposal).answer] : [];
 };
 
+const nobodyHolds: ReadonlySet<string> = new Set();
+
 /** An entry without its time, because no answer depends on that. */
 export type NewEntry = Pick<Entry, "writers" | "kind">;
 
@@ -330,7 +335,7 @@ export interface Decided {
 export const decideEdit = (
   before: Copy,
   { sender, oldestOpenEdit, seenCountsTo, edit }: Proposal,
-  { refuseNew, isGuess = false }: How = {},
+  { refuseNew, isGuess = false, held = nobodyHolds }: How = {},
 ): Decided => {
   const { clientId, number, digest, changes, request } = edit;
 
@@ -399,6 +404,10 @@ export const decideEdit = (
     return refuse(RefusalReason.canvasFull);
   }
 
+  if (sender.agent && changes.some((change) => isHeld(before.document, change, held))) {
+    return refuse(RefusalReason.held);
+  }
+
   const hasMissed = changes.some((change) => {
     const seen = change.seenUpTo > seenCountsTo ? 0 : change.seenUpTo;
 
@@ -409,7 +418,7 @@ export const decideEdit = (
     return refuse(RefusalReason.changed);
   }
 
-  const result = apply(before, edit, { author, position, oldestOpenEdit: floor });
+  const result = apply(before, edit, { author, position, oldestOpenEdit: floor, held });
 
   if (result.tag === "refused") {
     return refuse(result.reason);
@@ -429,6 +438,15 @@ export const decideEdit = (
 
   return { ...saved, copy: withFloor(saved.copy, clientId, floor), entry: result.entry };
 };
+
+const isHeld = (
+  { objects }: Document,
+  { kind }: Change,
+  held: ReadonlySet<string>,
+): boolean =>
+  (kind.case === "setField" || kind.case === "delete") &&
+  held.has(kind.value.objectId) &&
+  objects.has(kind.value.objectId);
 
 const isImpossible = ({ agent }: Proposal["sender"], { changes, run, request }: Edit): boolean => {
   if (!request) {
@@ -452,12 +470,13 @@ interface Saving {
   readonly author: Author;
   readonly position: number;
   readonly oldestOpenEdit: number;
+  readonly held: ReadonlySet<string>;
 }
 
 const apply = (
   { document, runs }: Copy,
   { clientId, number, digest, changes, request }: Edit,
-  { author, position, oldestOpenEdit }: Saving,
+  { author, position, oldestOpenEdit, held }: Saving,
 ): Applied => {
   const about = { clientId, number, digest, oldestOpenEdit };
 
@@ -508,7 +527,7 @@ const apply = (
 
     case "undoRun": {
       const { run } = request.kind.value;
-      const result = undoRun(document, runs.get(run), author, position);
+      const result = undoRun(document, runs.get(run), author, { position, held });
 
       if (result.tag === "refused") {
         return result;

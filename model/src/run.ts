@@ -120,12 +120,14 @@ export type Op =
   | ({ readonly tag: "read"; readonly copy: Target; readonly turn: BadTurn } & Long)
   | ({ readonly tag: "interrupt"; readonly copy: Target; readonly by: InputOp } & Long);
 
-interface Timed {
+interface Around {
   readonly savedAt?: number | undefined;
+  /** Sorted by bytes, and each once. */
+  readonly heldIds?: ReadonlyArray<string>;
 }
 
 export type InputOp =
-  | ({ readonly tag: "decide"; readonly proposals: ReadonlyArray<Proposal> } & Timed)
+  | ({ readonly tag: "decide"; readonly proposals: ReadonlyArray<Proposal> } & Around)
   | { readonly tag: "preview"; readonly proposals: ReadonlyArray<Proposal> }
   | { readonly tag: "stored"; readonly headOff: number }
   | { readonly tag: "dropped"; readonly headOff: number; readonly answer: DropAnswer }
@@ -134,7 +136,7 @@ export type InputOp =
       readonly proposals: ReadonlyArray<Proposal>;
       readonly damage: Damage;
       readonly afterOff: number;
-    } & Timed)
+    } & Around)
   | { readonly tag: "log"; readonly first: number; readonly count: number }
   | { readonly tag: "strange"; readonly what: StrangeInput };
 
@@ -507,7 +509,10 @@ export class Run<C extends Core> {
       unknown_in_load: () =>
         encodeInput({ case: "load", value: { after: this.log.length, entries: [], unknown } }),
       unknown_in_decide: () =>
-        encodeInput({ case: "decide", value: { proposals: [], savedAt: usualTime, unknown } }),
+        encodeInput({
+          case: "decide",
+          value: { proposals: [], savedAt: usualTime, heldIds: [], unknown },
+        }),
       unknown_in_stored: () => encodeInput({ case: "stored", value: { head, unknown } }),
       unknown_in_dropped: () =>
         encodeInput({ case: "dropped", value: { head, reason: DropReason.forget, unknown } }),
@@ -538,6 +543,7 @@ export class Run<C extends Core> {
       too_many_fields: () => inputAbove("too_many_fields"),
       too_many_items: () => inputAbove("too_many_items"),
       too_many_items_together: () => inputAbove("too_many_items_together"),
+      too_many_held_ids: () => inputAbove("too_many_held_ids"),
     }[what]();
 
     return { bytes, kind: null, isDamaged: true };
@@ -584,13 +590,13 @@ const one = (kind: CoreInputKind): Work => ({
   inputs: [{ bytes: encodeInput(kind), kind, isDamaged: false }],
 });
 
-interface Group extends Timed {
+interface Group extends Around {
   readonly proposals: ReadonlyArray<Proposal>;
 }
 
-const groupOf = ({ proposals, savedAt = usualTime }: Group): CoreInputKind => ({
+const groupOf = ({ proposals, savedAt = usualTime, heldIds = [] }: Group): CoreInputKind => ({
   case: "decide",
-  value: { proposals, savedAt },
+  value: { proposals, savedAt, heldIds },
 });
 
 const emptyProposal: Proposal = {

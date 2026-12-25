@@ -115,7 +115,7 @@ export const undoRun = (
   document: Document,
   run: Run | undefined,
   by: Author,
-  position: number,
+  { position, held }: { readonly position: number; readonly held: ReadonlySet<string> },
 ): Undone | RefusedChange => {
   if (!run) {
     return refused(RefusalReason.runMissing);
@@ -146,7 +146,7 @@ export const undoRun = (
       const fields = new Map(object.fields);
 
       const back = names.flatMap((name) => {
-        if (!isOwn(name)) {
+        if (!isOwn(name) || held.has(objectId)) {
           return [];
         }
 
@@ -170,9 +170,13 @@ export const undoRun = (
       const keptParts = names.flatMap((name): ReadonlyArray<Kept> => {
         const { writer } = object.fields.get(name) ?? never(name);
 
-        return isOwn(name)
-          ? []
-          : [{ field: name, reason: KeptReason.changed, writer: writers.numberOf(writer) }];
+        if (!isOwn(name)) {
+          return [{ field: name, reason: KeptReason.changed, writer: writers.numberOf(writer) }];
+        }
+
+        return held.has(objectId)
+          ? [{ field: name, reason: KeptReason.held, writer: writers.numberOf(writer) }]
+          : [];
       });
 
       const isGone = back.some(({ value }) => !value);
@@ -268,9 +272,12 @@ export const applyUndo = (
     for (const { field, reason, writer: number } of keptParts) {
       const held = object.fields.get(field);
       const writer = list[number - 1];
-      const isRight = held !== undefined && writer !== undefined && sameAuthor(held.writer, writer);
 
-      if (reason !== KeptReason.changed || !isRight || sameAuthor(writer, run)) {
+      if (!held || !writer || !sameAuthor(held.writer, writer)) {
+        return null;
+      }
+
+      if (reason !== (sameAuthor(writer, run) ? KeptReason.held : KeptReason.changed)) {
         return null;
       }
 

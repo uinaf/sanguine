@@ -28,12 +28,17 @@ export const upTo = (proposal: Proposal, head: number): Proposal => ({
   },
 });
 
-const seeAll = (start: Copy, proposals: ReadonlyArray<Proposal>): ReadonlyArray<Proposal> => {
+const seeAll = (
+  start: Copy,
+  proposals: ReadonlyArray<Proposal>,
+  heldIds: ReadonlyArray<string> = [],
+): ReadonlyArray<Proposal> => {
+  const held = new Set(heldIds);
   let copy = start;
 
   return proposals.map((one) => {
     const next = isAsked(one) && one.edit.seenIn === "" ? upTo(one, copy.head) : one;
-    ({ copy } = decideEdit(copy, next));
+    ({ copy } = decideEdit(copy, next, { held }));
 
     return next;
   });
@@ -41,10 +46,14 @@ const seeAll = (start: Copy, proposals: ReadonlyArray<Proposal>): ReadonlyArray<
 
 const seeInput = ({ core }: Run<Model>, op: InputOp): InputOp => {
   if (op.tag === "decide") {
-    return { ...op, proposals: seeAll(core.state().decided, op.proposals) };
+    return { ...op, proposals: seeAll(core.state().decided, op.proposals, op.heldIds) };
   }
 
-  return op.tag === "preview" || op.tag === "load"
+  if (op.tag === "load") {
+    return { ...op, proposals: seeAll(core.state().confirmed, op.proposals, op.heldIds) };
+  }
+
+  return op.tag === "preview"
     ? { ...op, proposals: seeAll(core.state().confirmed, op.proposals) }
     : op;
 };

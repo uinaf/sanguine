@@ -5,7 +5,7 @@ import type { Change, Edit, Field, Proposal, Value } from "./messages.ts";
 import { openModel } from "./model.ts";
 import { entriesOf, Run } from "./run.ts";
 import type { Op } from "./run.ts";
-import { valueOf } from "./values.ts";
+import { sortedIds, valueOf } from "./values.ts";
 
 export interface Shrunk {
   /** The shortest sequence that still fails in the same way. */
@@ -159,14 +159,18 @@ const eachProposal = (simpler: (proposal: Proposal) => ReadonlyArray<Proposal>):
 const proposalsOf = (ops: ReadonlyArray<Op>): ReadonlyArray<Proposal> =>
   ops.flatMap((op) => ("proposals" in op ? op.proposals : []));
 
-const withoutTime = (op: Extract<Op, { tag: "decide" | "load" }>): ReadonlyArray<Op> =>
-  op.savedAt === undefined ? [] : [{ ...op, savedAt: undefined }];
+type Group = Extract<Op, { tag: "decide" | "load" }>;
+
+const simplerGroups = ({ savedAt, heldIds = [], ...op }: Group): ReadonlyArray<Op> => [
+  ...(savedAt === undefined ? [] : [{ ...op, heldIds }]),
+  ...without(heldIds).map((fewer) => ({ ...op, savedAt, heldIds: fewer })),
+];
 
 const simplerOps = (op: Op): ReadonlyArray<Op> => {
   switch (op.tag) {
     case "decide":
       return [
-        ...withoutTime(op),
+        ...simplerGroups(op),
         ...without(op.proposals).map((proposals) => ({ ...op, proposals })),
       ];
     case "preview":
@@ -177,7 +181,7 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
       return [
         ...(op.damage === "none" ? [] : [{ ...op, damage: "none" as const }]),
         ...(op.afterOff === 0 ? [] : [{ ...op, afterOff: 0 }]),
-        ...withoutTime(op),
+        ...simplerGroups(op),
         ...fewer,
       ];
     }
@@ -294,10 +298,13 @@ const simplerEdits = (proposal: Proposal): ReadonlyArray<Proposal> => {
 
 type Rename = (proposal: Proposal, from: string, to: string) => Proposal;
 
+type RenameHeld = (op: Op, from: string, to: string) => Op;
+
 const renamed = (
   names: (proposal: Proposal) => ReadonlyArray<string>,
   rename: Rename,
   short: ReadonlyArray<string>,
+  renameHeld: RenameHeld = (op) => op,
 ): Pass =>
   choose((ops) => {
     const used = new Set(proposalsOf(ops).flatMap(names));
@@ -309,7 +316,11 @@ const renamed = (
 
     const long = [...used].filter((name) => !short.includes(name));
 
-    return long.map((from) => () => mapProposals(ops, (proposal) => rename(proposal, from, to)));
+    return long.map((from) => () => {
+      const next = mapProposals(ops, (proposal) => rename(proposal, from, to));
+
+      return next.map((op) => renameHeld(op, from, to));
+    });
   });
 
 const objectIdsOf = ({ edit }: Proposal): ReadonlyArray<string> =>
@@ -345,6 +356,11 @@ const renameObject: Rename = (proposal, from, to) =>
     proposal,
     proposal.edit.changes.map((change) => renameIn(change, from, to)),
   );
+
+const renameHeldId: RenameHeld = (op, from, to) =>
+  "heldIds" in op && op.heldIds.includes(from)
+    ? { ...op, heldIds: sortedIds(op.heldIds.map((id) => (id === from ? to : id))) }
+    : op;
 
 const renumbered: Pass = (ops, at) => {
   const used = proposalsOf(ops).flatMap(({ edit, oldestOpenEdit }) =>
@@ -506,7 +522,7 @@ const allPasses: ReadonlyArray<Pass> = [
   eachProposal(simplerEdits),
   renamed(({ edit }) => [edit.clientId], renameClient, ["A", "B", "C"]),
   renamed(({ sender }) => [sender.id], renameAuthor, ["ann", "bot"]),
-  renamed(objectIdsOf, renameObject, ["card", "note", "box"]),
+  renamed(objectIdsOf, renameObject, ["card", "note", "box"], renameHeldId),
   renumbered,
   eachProposal(byHand),
   eachProposal(simplerRequests),

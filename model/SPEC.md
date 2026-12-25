@@ -153,6 +153,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 - No permission was checked, because that comes after the look at settled numbers (section 4).
 - An edit has the same digest each time it is sent. The digest does not cover the oldest open number, because that can change between two sends.
 - For each edit, the host says up to which position its `seen_up_to` counts (`seen_counts_to`). For the present history it is 2^53 - 1. For an earlier one it is the lowest `backTo` from that history on. For an unknown one, or none, it is 0 (E15).
+- The host gives the ids of all objects that somebody holds at this moment (`held_ids`), in byte order and each once (H1). They count for the whole group. There are at most 10,000, so a host grants no hold above that. **Chosen here.**
 - The server sets the sender. It takes the id and the responsible person from the signed-in connection, never from a message of the client. The run comes from the edit, because a late edit must keep the run that it was made in.
 - After a restore, the host sends no edit in which an agent acts in a run from before it, and no end of such a run. The core cannot know this, because the run is open in the log. An undo of such a run is allowed (E11).
 - The server that owns the canvas sets the time: its clock, or the time of the last entry if that is later. So the host never gives an older time than before. It keeps the last time also over a snapshot and a cut of the log.
@@ -268,7 +269,7 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
    Neither changes anything.
 
-3. **Which floor will its entry have?** From here on the edit is new. Take the smaller of its oldest open number and its own number. If that is below the client's floor, take the floor. It counts only if the edit is saved (step 10). **Chosen here:** its own number is the upper bound, because an edit that is being sent is still open.
+3. **Which floor will its entry have?** From here on the edit is new. Take the smaller of its oldest open number and its own number. If that is below the client's floor, take the floor. It counts only if the edit is saved (step 12). **Chosen here:** its own number is the upper bound, because an edit that is being sent is still open.
 4. **Does it have changes or a request?** If neither, refuse with `no_changes`. An unknown part counts as a request here, so an edit with only an unknown request, or only an unknown field, goes on to step 5.
 5. **Does this core know all of it?** If any part of the edit is unknown, refuse with `unknown_kind`: a kind of change, of request or of value, or a field anywhere in the edit as the client sent it. So nothing unknown is ever stored, and the size of an entry is always right. These count as unknown too: changes and a request in one edit, an unknown reason for an end, a start by a person, and a start with an acting run. The schema already refuses a target run of 0 and an end without a reason, so such bytes are `unreadable`.
 6. **May this sender act?** The first line that fits decides.
@@ -283,7 +284,13 @@ Take these steps in order. The first one that gives an answer ends the work on t
    So `run_ended` means here: no open run of yours has this number. The core does not say if there ever was one. Except in the first line, the target run is looked at only in section 5a.
 
 7. **Is there a next position?** If the head is 2^53 - 1, refuse with `canvas_full`. At a million entries a second this takes 285 years, so no test reaches it.
-8. **Has somebody else written since the agent read?** (E15) Only for an edit with changes whose author is an agent. Look at every change except a create, in the copy as it was **before this edit.** If its object is not there, go on to the next change, whatever its number is: section 5 has the reason.
+8. **Does somebody hold it?** (H9) Only for an edit with changes whose author is an agent. Refuse with `held` if a change other than a create names an object that is in `held_ids` and in the copy as it was **before this edit.** It does not matter who holds it.
+
+   An object that is not there gets its reason in section 5, also when somebody still holds it, because waiting would not help. The same is true for a create with an id that is taken. **Chosen here.**
+
+   This comes before step 9, because the person who holds an object nearly always writes when they let go. So the agent waits once and reads once. After `held` it always reads again.
+
+9. **Has somebody else written since the agent read?** (E15) Only for an edit with changes whose author is an agent. Look at every change except a create, in the copy as it was **before this edit.** If its object is not there, go on to the next change, whatever its number is: section 5 has the reason.
 
    First find the number that counts. It is `seen_up_to` of this change, or 0 when that is above `seen_counts_to`. Refuse with `changed` if one of these is true:
    - The number is above the head of the copy before this edit.
@@ -295,9 +302,9 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
    **This protects the values of fields, and nothing else.** So these two are saved, also when the agent has never seen the object: it deletes an object without fields, and it sets a field that nobody has written, when the gone position is not above the number. The core keeps no position for a create. **Chosen here.**
 
-9. **Apply it.** Changes in order as in section 5, a request as in section 5a. If something is refused, refuse the whole edit with that reason. Nothing of this edit stays in the copy, and the head does not move.
-10. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way. This holds for an undo too.
-11. **Save.** The head goes up by 1. The entry gets the new head as its position, and the floor of step 3. The answer is saved, with that position. The client now has this floor, and every settled number below it is forgotten (E4).
+10. **Apply it.** Changes in order as in section 5, a request as in section 5a. If something is refused, refuse the whole edit with that reason. Nothing of this edit stays in the copy, and the head does not move.
+11. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way. This holds for an undo too.
+12. **Save.** The head goes up by 1. The entry gets the new head as its position, and the floor of step 3. The answer is saved, with that position. The client now has this floor, and every settled number below it is forgotten (E4).
 
 **Only an entry moves a floor.** A refusal, the answer `undone`, a repeated edit and a dropped group store nothing, so a new core could not know that they had moved it. The price: a client whose edits are all refused keeps these refusals until one of its edits is saved. #128 limits them.
 
@@ -305,7 +312,7 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
 What the core remembers:
 
-- The answers of steps 4 to 11 settle the number, with the edit's digest. Among them is the answer `undone`. So does the refusal `too_large` from `dropped`.
+- The answers of steps 4 to 12 settle the number, with the edit's digest. Among them is the answer `undone`. So does the refusal `too_large` from `dropped`.
 - `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
 
 More about step 2:
@@ -351,14 +358,17 @@ If no open run has this number, refuse with `run_ended`. So a second end changes
 3. Take each object of which the run wrote a field, in byte order of the id.
    - **The object is deleted:** it gets one line under **kept**, for the whole object, with the reason `deleted`.
    - **Otherwise,** take each field that the run wrote, in byte order of the name:
-     - The writer of the field is this run: the field gets its earlier value and that writer back (U4), also when that writer is a run that is undone. If the field was not there before (the replaced writer is 0), it goes away. This is a line under **back**.
-     - The writer is anybody else: the field stays as it is, with the reason `changed` and its writer. This is a line under **kept**. Only the writer counts. Somebody who set the same value again is somebody else too.
+     - The writer of the field is this run, and the object is in `held_ids`: the field stays as it is, with the reason `held` and the run as its writer (H10). This is a line under **kept**.
+     - The writer of the field is this run, and nobody holds the object: the field gets its earlier value and that writer back (U4), also when that writer is a run that is undone. If the field was not there before (the replaced writer is 0), it goes away. This is a line under **back**.
+     - The writer is anybody else: the field stays as it is, with the reason `changed` and its writer, also when the object is held. A core that loads the entry can check `changed` and not `held`, so `held` stands only where nothing else explains why the field stayed. This is a line under **kept**. Only the writer counts. Somebody who set the same value again is somebody else too.
 4. If an object is now above the object limit, refuse with `object_too_large`.
 5. The run is undone, at the position of this entry. This also ends an open run (U1).
 
 **A field that goes back gets its earlier writer,** never the one who asked for the undo. That one is only the author of the entry.
 
 A run that wrote nothing can be undone too: its undo has no objects.
+
+**A field that stays because of a hold stays for good,** because the run is undone. So the undone run is still its writer. A person can change it by hand.
 
 **This core has every entry from position 1.** #41 says what a core from a snapshot knows of older runs.
 
@@ -396,6 +406,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Back            | The name, the earlier value and its writer, and the replaced value. When the field goes away, there is no earlier value and the writer is 0. The replaced writer is always the run, so it is not repeated (E13) |
 | Kept, `changed` | The name, the reason, and the writer of what stays                                                                                                                                                              |
+| Kept, `held`    | The name, the reason, and the run as the writer |
 | Kept, `deleted` | No name, the reason, and 0 as the writer                                                                                                                                                                        |
 
 **An entry fits** a copy when all of these are true:
@@ -416,13 +427,13 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
   - **A line of a deleted object** has nothing that went back and exactly one kept part: no name, the reason `deleted`, and the writer 0. Its object is among the deleted ids.
   - **In every other line** the object exists, and each part has a name. The names are in byte order in back, and also in kept. No name is there twice, also not once in back and once in kept.
   - **Each field that went back** has the target run as its writer in the copy, and the replaced value is the one in the copy. Without an earlier value, its writer is 0. With one, it is a writer on the list and not the target run. An earlier value that is _nothing_ is a value.
-  - **Each kept field** has the reason `changed`. The copy has this field, its writer is the one that is named, and it is not the target run.
+  - **Each kept field** has the reason `changed` or `held`. The copy has this field, and its writer is the one that is named. With `changed` this is not the target run, and with `held` it is.
 
-**The core does not check more about an undo.** It takes the earlier values as they are stored. What "the run exists" and "is open" mean for a core that starts from a snapshot, #41 says.
+**The core does not check more about an undo.** It takes the earlier values as they are stored, and it cannot know if somebody held an object. What "the run exists" and "is open" mean for a core that starts from a snapshot, #41 says.
 
 An entry with an older time than the one before it still fits.
 
-**To apply an entry:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks step 8 of section 4, and an entry stores neither of its two numbers. A start makes the run, an end ends it, an undo does what its lines say and marks the run as undone. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
+**To apply an entry:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks steps 8 and 9 of section 4, and an entry stores neither the holds nor the two numbers of step 9. A start makes the run, an end ends it, an undo does what its lines say and marks the run as undone. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
 
 At least one change, and the author as the writer of all changes, are rules for a saved edit. Each later kind has rules of its own.
 
@@ -486,11 +497,12 @@ A run can be too large for its undo: at most 2,034 objects with one short field 
 | `run_ended`        | yes                       |
 | `run_missing`      | yes                       |
 | `fields_only`      | yes                       |
+| `held`             | yes                       |
 | `changed`          | yes                       |
 | `too_large`        | yes                       |
 | `trapped`          | the core does not know it |
 
-`changed` names no object. The client reads all objects of the edit again and makes a new edit with a new number.
+`held` and `changed` name no object. The client reads all objects of the edit again and makes a new edit with a new number.
 
 `trapped` is for an edit that stops the core. Only the host gives it, never the core.
 
@@ -726,10 +738,24 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 2    | bot 2/ann, old history, seen up to 1, sets `week` of `other` to 11                     | Saved at 3. What it read up to the restore point still counts |
 | 3    | bot 2/ann reads again at 3. Present history, seen up to 3, sets `week` of `card` to 11 | Saved at 4                                                    |
 
+**What somebody holds.** `ann` creates `card` at 1 with `week` = 10 and `title` = A. `bot` starts run 2 for ann. Every group is stored at once. All numbers are from the present history.
+
+| Step | Input                                                                                             | Answer                                                                                                                              |
+| ---- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | bot 2/ann, seen up to 2, sets `week` to 11. `card` is held                                        | `held`                                                                                                                              |
+| 2    | ann sets `week` to 20. `card` is held                                                             | Saved at 3                                                                                                                          |
+| 3    | bot 2/ann, seen up to 2, sets `week` to 11. `card` is held                                        | `held`, which comes before `changed`                                                                                                |
+| 4    | The same with a new number. Nothing is held                                                       | `changed`                                                                                                                           |
+| 5    | bot 2/ann, seen up to 3, sets `week` to 21 and `title` to B in one edit                           | Saved at 4                                                                                                                          |
+| 6    | ann sets `title` to C                                                                             | Saved at 5                                                                                                                          |
+| 7    | bot 2/ann deletes `gone`, which does not exist. In a second edit it creates `card`. Both are held | `object_missing`, and `object_exists`                                                                                               |
+| 8    | ben undoes run 2. `card` is held                                                                  | Undone at 6. Writers: ben, ann, bot 2/ann. Kept: `title` with `changed` by ann, and `week` with `held` by bot 2/ann. `week` stays 21 |
+| 9    | ben undoes run 2 again. Nothing is held                                                           | `undone`, at 6. `week` stays 21                                                                                                     |
+
 ## 11. Not part of this version
 
 - **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The rules say what the host does with them.
-- **Runs and undo.** Not here: an end after a quiet time, limits on runs, a budget that keeps a run small enough for its undo, holds (#44, #45, #46). Whether an agent hears `held` or `changed` first (#45). An undo of created, deleted and moved objects, and of place and point (#46). The first position that a start may search from, and the random bytes of each edit (#39). A check that the log still has every entry since the start of the run (U8, #41 and #46).
+- **Runs and undo.** Not here: an end after a quiet time, limits on runs, a budget that keeps a run small enough for its undo (#44, #46). Holds of parents and children (H7, #30). An undo of created, deleted and moved objects, and of place and point (#46). The first position that a start may search from, and the random bytes of each edit (#39). A check that the log still has every entry since the start of the run (U8, #41 and #46).
 - **What a restart forgets:** refusals and the answer `undone`. It decides such an edit again, unless its number is below the floor.
 - **Who may end or undo a run.** Today every sender may do it with any run, also an agent with the run of another one. #47 decides this before a server listens to anybody but its own computer.
-- **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), removal and holds (S1 to S7, H1 to H8), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.
+- **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), removal (S1 to S7), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.

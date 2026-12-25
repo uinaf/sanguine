@@ -187,7 +187,7 @@ const checkEntries = (
     const { kind } = step.sent ?? {};
 
     if (kind?.case === "decide" && step.seen.output.fault === null) {
-      reader.checkSeen(open, kind.value.proposals, changedSince(before, decided));
+      reader.checkGroup(open, kind.value, refusedSince(before, decided));
     }
 
     if (!same(expected, got)) {
@@ -207,16 +207,13 @@ const checkEntries = (
   }
 };
 
-const changedSince =
+const refusedSince =
   (before: CopyView, decided: CopyView) =>
-  ({ edit: { clientId, number } }: Proposal): boolean => {
+  ({ edit: { clientId, number } }: Proposal): RefusalReason | null => {
     const outcome = outcomeIn(decided, clientId, number);
+    const isNew = outcomeIn(before, clientId, number) === undefined;
 
-    return (
-      outcome?.case === "refused" &&
-      outcome.value.reason === RefusalReason.changed &&
-      outcomeIn(before, clientId, number) === undefined
-    );
+    return isNew && outcome?.case === "refused" ? outcome.value.reason : null;
   };
 
 const isQuestion = ({ after }: Step): boolean => after !== undefined;
@@ -448,7 +445,10 @@ const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArra
 };
 
 const answersTo = (core: Core, proposals: ReadonlyArray<Proposal>): Output["answers"] => {
-  const input = encodeInput({ case: "decide", value: { proposals, savedAt: usualTime } });
+  const input = encodeInput({
+    case: "decide",
+    value: { proposals, savedAt: usualTime, heldIds: [] },
+  });
   const { output } = send(core, input);
 
   if (!output.toStore) {
