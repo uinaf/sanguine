@@ -1,0 +1,46 @@
+import { expect, test } from "vite-plus/test";
+
+import { keptPieceBytes, pieceBytes } from "../src/budget.ts";
+import { type Place, sharePieces } from "../src/sending.ts";
+
+const start: Place = { position: 0, offset: 0 };
+
+test("a piece is encoded once while somebody is behind, and forgotten after that", async () => {
+  let isBehind = true;
+
+  const pieces = sharePieces([new Uint8Array(100)], () => isBehind);
+  const first = pieces.at(start);
+
+  pieces.tidy();
+  await Promise.resolve();
+  expect(pieces.at(start), "while somebody is behind").toBe(first);
+  isBehind = false;
+  pieces.tidy();
+  expect(pieces.at(start), "in the same turn").toBe(first);
+  await Promise.resolve();
+  expect(pieces.at(start), "when nobody is behind").not.toBe(first);
+});
+
+test("the room keeps the newest 8 MiB of pieces, and forgets the others", () => {
+  const log = Array.from({ length: 5 }, () => new Uint8Array(keptPieceBytes / 4));
+  const pieces = sharePieces(log, () => true);
+  const seen: Array<{ place: Place; bytes: Uint8Array }> = [];
+
+  for (let place = start; !pieces.isEnd(place); ) {
+    const piece = pieces.at(place);
+
+    if (piece === undefined) {
+      throw new Error("the log ends too early");
+    }
+
+    seen.push({ place, bytes: piece.bytes });
+    place = piece.next;
+  }
+
+  const newestFirst = seen.toReversed();
+  const known = newestFirst.findIndex(({ place, bytes }) => pieces.at(place)?.bytes !== bytes);
+  const size = newestFirst[0]?.bytes.length ?? 0;
+
+  expect(seen.length, "all pieces").toBe((5 * keptPieceBytes) / 4 / pieceBytes);
+  expect(known, "the pieces that it still has").toBe(Math.floor(keptPieceBytes / size));
+});

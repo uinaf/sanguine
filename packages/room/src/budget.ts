@@ -66,9 +66,9 @@ export const pieceBytes = 8 * 1024;
 
 /**
  * When a mark goes out. One must always be on its way before a piece no longer fits, so this and a piece
- * with its frame stay below the window. A quarter leaves room for drags while the mark comes back.
+ * with its frame stay below the window. So does this with a round of drags, or drags stop now and then.
  */
-export const markEach = { bytes: 8 * 1024, answers: 32 };
+export const markEach = { bytes: 12 * 1024, answers: 32 };
 
 /** A page that sends no mark back for this long is gone. The client waits as long for a message. */
 export const silenceMs = 10_000;
