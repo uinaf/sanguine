@@ -57,7 +57,7 @@ export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Regis
 
   const others = new Map(
     packed.flatMap(({ folder, manifest }) =>
-      Object.keys(manifest.dependencies)
+      Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })
         .filter((name) => !own.has(name))
         .map((name) => [name, folder]),
     ),

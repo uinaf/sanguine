@@ -16,13 +16,14 @@ const Manifest = looseObject({
   version: string(),
   exports: record(string(), string()),
   dependencies: optional(record(string(), string()), {}),
+  peerDependencies: optional(record(string(), string()), {}),
 });
 
 type Manifest = InferOutput<typeof Manifest>;
 
 type Entry = string | { types: string; default: string };
 
-type Described = Pick<Manifest, "name" | "version" | "dependencies"> & {
+type Described = Pick<Manifest, "name" | "version" | "dependencies" | "peerDependencies"> & {
   license: string;
   type: "module";
   repository: { type: "git"; url: string; directory: string };
@@ -48,7 +49,9 @@ async function must(file: string, args: Array<string>, cwd: string): Promise<voi
 }
 
 export const findPackages = (): Array<string> =>
-  globSync(["proto/package.json", "packages/*/package.json"], { cwd: root })
+  globSync(["proto/package.json", "proto/effect/package.json", "packages/*/package.json"], {
+    cwd: root,
+  })
     .map((path) => dirname(path))
     .toSorted();
 
@@ -81,7 +84,7 @@ function entryOf(path: string): Entry {
 }
 
 function describe(folder: string, manifest: Manifest): Described {
-  const { name, version, dependencies, exports } = manifest;
+  const { name, version, dependencies, peerDependencies, exports } = manifest;
 
   return {
     ...{ name, version, license: "MIT", type: "module" },
@@ -95,6 +98,7 @@ function describe(folder: string, manifest: Manifest): Described {
       Object.entries(exports).map(([entry, path]) => [entry, entryOf(path)]),
     ),
     dependencies,
+    peerDependencies,
   };
 }
 

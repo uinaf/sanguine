@@ -1,6 +1,6 @@
 # Packing
 
-Turns `proto` and every folder in `packages` into the file that npm would give a user. It publishes nothing.
+Turns `proto`, `proto/effect` and every folder in `packages` into the file that npm would give a user. It publishes nothing.
 
 ```sh
 node tools/pack/src/main.ts FOLDER          # one .tgz for each package
@@ -11,6 +11,6 @@ node tools/pack/src/main.ts --accept-sizes  # takes the new sizes, when a packag
 - **`files` in a `package.json` says what ships.** `exports` names the sources, and packing turns each `.ts` in it into its JavaScript and its types.
 - **`core.wasm` in the package of the core is a link** to the built core. Packing takes the file only when it comes from the sources of this checkout.
 - **Node 24.15 and newer, but not 25.0 to 25.7.** The journal needs `database.limits` of `node:sqlite`, which older ones do not have. [`toolchain.ts`](../toolchain.ts) pins the oldest one, and the test runs an app on it.
-- **[`sizes.json`](sizes.json)** has the unpacked bytes of each package without `core.wasm`. The test fails when one differs by more than a quarter.
+- **[`sizes.json`](sizes.json)** has the unpacked bytes of each package without `core.wasm`. The test fails when the larger one of the old and the new size is more than 1.25 times the smaller one.
 
 The test installs from a small registry of its own on this computer, and never asks npm.

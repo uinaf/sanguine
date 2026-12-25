@@ -65,9 +65,11 @@ const runPnpm = (project: string, ...args: Array<string>): Promise<Ended> =>
     settings(project),
   );
 
+const tarballOf = (name: string): string =>
+  packed.find(({ manifest }) => manifest.name === name)?.tarball ?? "";
+
 async function listFiles(name: string): Promise<Array<string>> {
-  const tarball = packed.find(({ manifest }) => manifest.name === name)?.tarball ?? "";
-  const { output } = await run("tar", ["-tzf", tarball], folder);
+  const { output } = await run("tar", ["-tzf", tarballOf(name)], folder);
 
   return output
     .trim()
@@ -78,15 +80,21 @@ async function listFiles(name: string): Promise<Array<string>> {
 
 const entryFields = new Set("exports imports bin main module browser types typings".split(" "));
 
-const readWorkspaceEntries = async (path: string) =>
+const entriesIn = (manifest: string) =>
   Object.fromEntries(
-    Object.entries(
-      parse(
-        record(string(), unknown()),
-        JSON.parse(await readFile(join(root, path, "package.json"), "utf8")),
-      ),
-    ).filter(([field]) => entryFields.has(field)),
+    Object.entries(parse(record(string(), unknown()), JSON.parse(manifest))).filter(([field]) =>
+      entryFields.has(field),
+    ),
   );
+
+const readWorkspaceEntries = async (path: string) =>
+  entriesIn(await readFile(join(root, path, "package.json"), "utf8"));
+
+async function readPackedEntries(name: string) {
+  const { output } = await run("tar", ["-xzOf", tarballOf(name), "package/package.json"], folder);
+
+  return entriesIn(output);
+}
 
 const sourceOf = (entry: string | { default: string }): string =>
   is(string(), entry) ? entry : entry.default.replace(/\.js$/u, ".ts");
@@ -117,6 +125,12 @@ const lists = [
     ],
   },
   {
+    name: "@sanguine.build/proto-effect",
+    folder: "proto/effect",
+    exports: { "./v1": { types: "./gen/v1.d.ts", default: "./gen/v1.js" } },
+    files: ["LICENSE", "README.md", ...module("gen/v1"), "package.json", ...module("ts/schema")],
+  },
+  {
     name: "@sanguine.build/core",
     folder: "packages/core",
     exports: {
@@ -136,9 +150,7 @@ const lists = [
 
 for (const { name, folder: path, exports, files } of lists) {
   test(`a user of the packed ${name} gets only what is on this list`, async () => {
-    const manifest = packed.find((each) => each.manifest.name === name)?.manifest;
-
-    expect(manifest?.exports, why).toEqual(exports);
+    expect(await readPackedEntries(name), why).toEqual({ exports });
     expect(await listFiles(name), why).toEqual(files.toSorted());
     expect(await readWorkspaceEntries(path), why).toEqual({
       exports: Object.fromEntries(
@@ -293,7 +305,7 @@ test("an older Node hears which version the packages need", async () => {
   expect(refused.output + refused.problems).toContain("^24.15.0 || >=25.8.0");
 });
 
-test("no package grew or shrank by more than a quarter", async () => {
+test("no package is far from its known size", async () => {
   expect(
     compareSizes(await readSizes(), await measure(packed)),
     "If that is right, run: node tools/pack/src/main.ts --accept-sizes",

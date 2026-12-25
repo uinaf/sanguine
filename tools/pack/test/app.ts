@@ -65,7 +65,7 @@ const client = await openClient(
   },
 );
 
-const cards = (): Array<string> => client.picture().objects.map(({ id }) => id);
+const cards = (): Array<string> => [...client.picture().objects.values()].map(({ id }) => id);
 
 while (client.picture().connection !== "live") {
   await changed.promise;

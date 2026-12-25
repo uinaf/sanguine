@@ -6,7 +6,6 @@ Expected: assertion 1, "./v1": { "default": "./gen/v1.js", "types": "./gen/v1.d.
 Got: "./v1": "./gen/v1.ts", "./v1/open": "./ts/open-v1.ts", "./v1/parts": "./gen/v1.parts.ts",
 
 diff --git a/tools/pack/src/pack.ts b/tools/pack/src/pack.ts
-index 2686b40f..cbd90cbe 100644
 --- a/tools/pack/src/pack.ts
 +++ b/tools/pack/src/pack.ts
 @@ -77,7 +77,7 @@ async function compile(folder: string, sources: Array<string>, stage: string): P
