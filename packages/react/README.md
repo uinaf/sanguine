@@ -35,12 +35,29 @@ const App = () => (
 | `useLeftOut`   | How many saved nodes do not fit the definition, so `useNodes` has not got them  |
 | `useSaveState` | Whether everything is saved, and why not                                        |
 | `useCanvas`    | The open canvas. It does not render again by itself                             |
+| `useUnsaved`   | What was not saved and needs a person, with `drop` and `sendAgain`              |
 | `useAgents`    | The agents that `startLocalServer` has for this canvas, and a way to start each |
 
 - **The children come once everything that was saved is there.** So an empty list means an empty canvas, if `useLeftOut()` is 0.
 - **Two `LiveCanvas` of the same canvas share one open canvas.** It closes when the last one leaves the page. Whoever shows it again goes on with the unsent work.
 - **Define the canvas outside of a component.** With a new definition, `LiveCanvas` closes the canvas and opens it again.
 - **A change renders only the nodes that changed.** `useNodes` renders its own component again when one of its nodes changed.
+
+## What was not saved
+
+```tsx
+const Unsaved = () =>
+  useUnsaved().map(({ id, message, next, canSendAgain, drop, sendAgain }) => (
+    <p key={id} role="alert">
+      {message} {next}
+      {canSendAgain && <button onClick={() => void sendAgain()}>Send again</button>}
+      <button onClick={() => void drop()}>Drop it</button>
+    </p>
+  ));
+```
+
+- **Show this list in every app.** It has the changes that the server refused, and what a closed tab could not send. Nothing leaves it by itself, and it is there after a reload too.
+- **Then a click needs no code for a refusal.** Call `edit` and go on. If it is not saved, it comes to this list. Only when the list is full does it not, and then `useSaveState().why` is `too_many_unsaved`.
 
 ## Starting an agent
 
