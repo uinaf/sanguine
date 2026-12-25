@@ -1,9 +1,9 @@
 Break: A set with the value that is already there does not change the writer
 Promise: same-canvas
 Rule: SPEC 5
-Script: model/src/guard.ts same-canvas 3140
-Expected: shown[0].fields[0].writer.id "bot"
-Got: shown[0].fields[0].writer.id "ann"
+Script: model/src/guard.ts same-canvas 3342
+Expected: decided.objects[0].fields[0].writer.id "éééééééééééééééééééééééééééééééé"
+Got: decided.objects[0].fields[0].writer.id "Ann"
 
 diff --git a/blood/core/document.blood b/blood/core/document.blood
 --- a/blood/core/document.blood

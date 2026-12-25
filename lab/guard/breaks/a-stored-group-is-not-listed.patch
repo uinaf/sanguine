@@ -1,0 +1,18 @@
+Break: A stored group lists nothing
+Promise: same-canvas
+Rule: SPEC 8, #132
+Test: packages/core/test/changes.test.ts > a group is listed when it is stored, and the preview that it ends at once
+Expected: assertion 4, "objects": { "card": {}, }, "removed": [ "gone", ],
+Got: "objects": {}, "removed": [],
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -125,8 +125,6 @@ priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails {
+     let Group { proposals: _, answers, entries } = c.close(head)?
+     let after = c.confirmed.head
+     let layer = std.mem.replace(mut c.layer, core.state.State.new(head))
+-    c.listed.add(layer.document)
+-    c.listed.keep_limit()
+     c.confirm(move layer)
+     .Released(schema.v1.Released { answers: move answers, to_send: .Some(schema.v1.Entries { after, entries: move entries }) })
+ }

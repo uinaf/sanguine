@@ -480,4 +480,23 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no effect",
     "a page reads one copy only, from its first page to its last",
   ],
+  ...all(
+    [
+      ...["a-deleted-object-is-not-listed", "a-stored-group-is-not-listed", "a-load-is-not-listed"],
+      ...["a-load-forgets-the-preview-that-it-ends", "a-group-forgets-the-preview-that-it-ends"],
+      ...["a-new-preview-forgets-the-one-before", "a-preview-is-not-listed"],
+      ...["an-old-number-gets-a-part", "the-first-page-ends-an-answer", "another-answer-goes-on"],
+      "the-largest-number-goes-on",
+    ],
+    ["not seen", "no effect", "no page asks yet for only what changed"],
+  ),
+  "a-preview-knows-its-own-edits": [
+    "not seen",
+    "no effect",
+    "no page reads yet what a preview already knows",
+  ],
+  "a-page-refuses-an-edit-that-the-core-knows": [
+    "stopped",
+    "the page refuses an edit that it should take, and the story ends there",
+  ],
 };

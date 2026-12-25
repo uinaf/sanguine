@@ -29,6 +29,7 @@ export const pad = (size: number): Uint8Array => {
 const digest = new Uint8Array(32);
 const author = { id: "a" };
 const edit = { clientId: "c", number: 1, digest, changes: [] };
+const noChanges = { number: 1, whole: false, objects: [], removedIds: [], more: false };
 const entry = { format: 1, author, clientId: "c", editNumber: 1, digest, changes: [] };
 
 export type RootMessage =
@@ -144,11 +145,22 @@ export const limited: ReadonlyArray<Limited> = [
       kind: { case: "shown", value: { objects: [], more: false, unknown } },
     }),
   ),
+  nested(
+    "Changes",
+    "CoreOutput",
+    "CoreOutput",
+    4_194_304,
+    "CoreOutput.changes",
+    (unknown): CoreOutput => ({
+      kind: { case: "changes", value: { ...noChanges, unknown } },
+    }),
+  ),
 ];
 
 const emptySizes = new Map([
   ["Edit", 39],
   ["Entry", 46],
+  ["Changes", 2],
   ["ClientMessage", 2],
 ]);
 

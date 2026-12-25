@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
+import { blood } from "../src/blood.ts";
 import { readSchema } from "../src/model.ts";
 
 const file = (body: string): string => `syntax = "proto3";\npackage sanguine.v9;\n${body}`;
@@ -76,3 +77,13 @@ for (const [what, body, why] of refused) {
     assert.throws(() => readSchema(file(body)), why);
   });
 }
+
+const list = (name: string, number: number, more: string): string =>
+  `repeated string ${name} = ${number} ${limit(`max_bytes: 1, max_count: 7${more}`)};`;
+
+test("Blood gets the limit of a list as a constant only where the core counts", () => {
+  const lists = `${list("old_ids", 1, ", core_counts: true")} ${list("ids", 2, "")}`;
+  const constants = blood(readSchema(file(`message A { ${root} ${lists} }`)), "a.proto", "v9");
+
+  assert.deepEqual(constants.match(/^pub const .*$/gmu), ["pub const MAX_A_OLD_IDS: u64 = 7"]);
+});

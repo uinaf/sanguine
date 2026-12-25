@@ -54,6 +54,7 @@ export interface Field {
   readonly countsFrom: string | undefined;
   readonly encodes: string | undefined;
   readonly deflated: boolean;
+  readonly coreCounts: boolean;
   readonly oneof: string | undefined;
   readonly comment: string | undefined;
 }
@@ -189,7 +190,7 @@ const flagLimit = (where: string, limits: Limits, name: string): boolean => {
 };
 
 const scalarLimits = (type: string, repeated: boolean): ReadonlyArray<string> => {
-  const count = repeated ? ["max_count", "counts_from"] : [];
+  const count = repeated ? ["max_count", "counts_from", "core_counts"] : [];
 
   if (type === "string" || type === "bytes") {
     return [
@@ -332,6 +333,7 @@ const readField = (message: string, field: protobuf.Field, names: Names): Field 
   const countsFrom = limits.get("counts_from");
   const encodes = limits.get("encodes");
   const deflated = flagLimit(where, limits, "deflated");
+  const coreCounts = flagLimit(where, limits, "core_counts");
   const oneof = field.partOf?.name;
 
   if (countsFrom !== undefined && !is(string(), countsFrom)) {
@@ -371,6 +373,7 @@ const readField = (message: string, field: protobuf.Field, names: Names): Field 
     countsFrom,
     encodes: encoded?.name,
     deflated,
+    coreCounts,
     oneof,
     comment: comment(field.comment),
   };
