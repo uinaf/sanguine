@@ -24,8 +24,6 @@ import {
   startApp, addTask, isSaved, titles } from "./harness.ts";
 import { Odd, Plan } from "./plan.ts";
 
-type Tab = Awaited<ReturnType<typeof openTab>>;
-
 test("an edit that is saved survives a kill, and the page goes on with the next server", async () => {
   const folder = newFolder();
   const port = await freePort();

@@ -285,7 +285,7 @@ export const titles = (tab: Page): Array<string> =>
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
-export const addTask = async (tab: Tab, id: string): Promise<void> => {
+export const addTask = async (tab: Page, id: string): Promise<void> => {
   await tab.add({
     kind: "changes",
     changes: [
