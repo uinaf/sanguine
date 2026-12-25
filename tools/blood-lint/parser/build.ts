@@ -22,6 +22,7 @@ const folders = ["std", "compiler", "pkg"];
 const run = promisify(execFile);
 const fetchAttempts = 2;
 const fetchLimitMs = 60_000;
+const listLimitMs = 5000;
 const { root } = thisCheckout();
 const cache = join(cacheFolder(root), "blood-lint");
 
@@ -29,8 +30,8 @@ class TookTooLong extends Error {
   override readonly name = "TookTooLong";
 }
 
-async function stopWithChildren(pid: number): Promise<void> {
-  const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid="]);
+async function childrenOf(pid: number): Promise<Array<number>> {
+  const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid="], { timeout: listLimitMs });
   const all = stdout.split("\n").map((line) => line.trim().split(/\s+/u).map(Number));
   const family = [pid];
 
@@ -38,7 +39,13 @@ async function stopWithChildren(pid: number): Promise<void> {
     family.push(...all.flatMap(([child, its]) => (child && its === parent ? [child] : [])));
   }
 
-  for (const each of family) {
+  return family.slice(1);
+}
+
+async function stopWithChildren(pid: number): Promise<void> {
+  const children = await childrenOf(pid).catch(() => []);
+
+  for (const each of [pid, ...children]) {
     try {
       process.kill(each, "SIGKILL");
     } catch {}
@@ -67,7 +74,12 @@ async function fetchOnce(folder: string, limitMs: number): Promise<string> {
     const command = run("git", ["-C", scratch, ...args]);
 
     running = command.child.pid;
-    await command;
+
+    try {
+      await command;
+    } finally {
+      running = undefined;
+    }
   };
 
   try {

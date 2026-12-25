@@ -26,6 +26,14 @@ afterEach(async () => {
 
 const listen = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
+function isRunning(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
 async function replaceGit(command: string, script: string): Promise<() => Promise<number>> {
   const [programs, calls] = [join(root, "programs"), join(root, "calls")];
 
@@ -85,6 +93,25 @@ test("a checkout that never ends stops too", async () => {
   await expect(fetchCompiler(folder, 1000)).rejects.toThrow(/ in 1 s, try 2 of 2$/u);
   expect(await calls()).toBe(2);
 }, 20_000);
+
+test.each(["exit 1", "exec sleep 60"])(
+  "a fetch stops in time, also when nobody can list its processes: %s",
+  async (script) => {
+    listen();
+
+    const calls = await replaceGit("checkout", 'echo $$ >> "$0.pids"; exec sleep 60');
+
+    await writeFile(join(root, "programs/ps"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    await expect(fetchCompiler(folder, 1000)).rejects.toThrow(/ in 1 s, try 2 of 2$/u);
+    expect(await calls()).toBe(2);
+    expect(await readdir(folder)).toEqual([]);
+
+    const pids = (await readFile(join(root, "programs/git.pids"), "utf8")).trim().split("\n");
+
+    expect(pids.filter((pid) => isRunning(Number(pid)))).toEqual([]);
+  },
+  30_000,
+);
 
 test("a fetch that ran out of time may work the second time", async () => {
   const said = listen();
