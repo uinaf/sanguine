@@ -103,7 +103,7 @@ test("a project outside tests its action, its agent and a crash", async () => {
 test("a project outside tests its own journal, and hears what that does not show", async () => {
   const good = await play("journal");
 
-  expect(good.output, good.problems).toMatch(/Tests +41 passed \| 23 skipped \(64\)/u);
+  expect(good.output, good.problems).toMatch(/Tests +42 passed \| 23 skipped \(65\)/u);
   expect(good.problems).toContain(
     "testJournal skips what needs secondProcess, damage, time, restore. So nothing here shows that a save survives a crash.",
   );
