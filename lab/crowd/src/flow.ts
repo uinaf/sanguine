@@ -11,13 +11,14 @@ export type Flow = {
   readonly lastAnswerMs: number;
 };
 
+const answeredAt = ({ at, ms }: Made): number => at + (ms ?? Number.POSITIVE_INFINITY);
+
 /** What the crowd got done, and what piled up. `from` is when the work began. */
 export function flowOf(
   all: ReadonlyArray<Made>,
   { from, seconds }: { readonly from: number; readonly seconds: number },
 ): Flow {
   const till = from + seconds * 1000;
-  const answeredAt = ({ at, ms }: Made): number => at + (ms ?? Number.POSITIVE_INFINITY);
   const inTime = all.filter(({ at }) => at >= from && at <= till);
 
   const steps = [
