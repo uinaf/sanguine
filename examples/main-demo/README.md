@@ -44,7 +44,16 @@ With Effect, the canvas, the agent and the server are in [`effect/`](effect), an
 
 [`test/steps.ts`](test/steps.ts) plays all nine steps in two real tabs, and [`test/kill.test.ts`](test/kill.test.ts) kills the server in the middle of the agent's work. [`test/commits.test.ts`](test/commits.test.ts) kills it before, during and after every single commit, without a browser. Each day, [`test/seeds.ts`](test/seeds.ts) does that in 200 random stories for each pair.
 
-The nine steps and the kill run with both SDKs, on SQLite, on Postgres and on Cloudflare. On Cloudflare a kill ends the process of `workerd`, and with it the object. Not everything runs there:
+The nine steps and the kill run with both SDKs, on SQLite, on Postgres and on Cloudflare. On Cloudflare a kill ends the process of `workerd`, and with it the object. To see it yourself, in a new clone:
+
+```sh
+pnpm install
+pnpm run setup
+pnpm exec vp run @sanguine.build/blood#build
+pnpm exec vp test run examples/main-demo -t "on Cloudflare"
+```
+
+Each step compares what both tabs show with what the log has, and a second program reads the log: [the model](../../model/README.md), which shares no code with the server. Not everything runs on Cloudflare:
 
 - **A kill at every single commit** runs with the Promise SDK on SQLite. Each other pair has the kill before, during and after the undo.
 - **What a person holds** is tested here on SQLite, and in `packages/cloudflare` for the object.
