@@ -467,9 +467,33 @@ test("a closed tab that says saved only after the restore of its page is not bel
   const page = await pageWithSavedMove();
 
   await comesBack(page, "restored");
+
+  const { length } = page.lines;
+
   greet(page.other, "A", savedMove);
+  await settle();
+  expect(listOf(page), "while the closed tab is in the old history").toEqual(["A/1 waiting"]);
+  page.other.cut();
+  page.clock.pass(patience.longestPauseMs);
+
+  const again = await lineOf(page, "A", length);
+
+  again.tell(welcome(1, "A", "restored"));
+  again.tell(entries(0, card));
+  await sees(() => listOf(page), [], "once it is there too");
+  page.clock.pass(lookMs);
   await sees(() => recordsIn(page.store), { own: "" });
-  expect(listOf(page)).toEqual([]);
+});
+
+test("a closed tab that is in the restored canvas before its page says saved once both are", async () => {
+  const page = await pageWithSavedMove();
+
+  page.other.tell(welcome(2, "A", "restored"));
+  page.other.tell(entries(0, card, savedMove));
+  await settle();
+  expect(listOf(page)).toEqual(["A/1 waiting"]);
+  await comesBack(page, "restored", savedMove);
+  expect(listOf(page)).toEqual(["A/1 saved"]);
 });
 
 test("a move that a closed tab saved in the restored canvas stays on the list", async () => {

@@ -77,11 +77,6 @@ const isSavedAs =
   (item: Item): boolean =>
     item.key === key && item.state === "saved";
 
-const itemOfHelper = (item: Item): Item =>
-  item.state === "saved"
-    ? item
-    : { key: item.key, work: item.work, state: "waiting", step: "sent" };
-
 const isGoingOut = ({ edit, state }: OpenEdit): boolean =>
   state !== "open" || edit.request?.kind.case === "endRun";
 
@@ -161,6 +156,14 @@ export async function openPage(
   const isPresent = (historyId: string): boolean =>
     own.history() === "" || historyId === own.history();
 
+  const isSettledIn = (client: Client, item: Item): boolean =>
+    item.state === "saved" && isPresent(client.savedIn(item.key));
+
+  const itemOfHelper = (client: Client, item: Item): Item =>
+    isSettledIn(client, item)
+      ? item
+      : { key: item.key, work: item.work, state: "waiting", step: "sent" };
+
   function listAll(): Array<Item> {
     const { list } = own.picture();
     const known = new Set(list.map(({ key }) => key));
@@ -171,12 +174,7 @@ export async function openPage(
         .filter(({ item, historyId }) => !known.has(item.key) && isPresent(historyId))
         .map(({ item }) => item),
       ...helpers
-        .flatMap(({ client }) =>
-          client
-            .picture()
-            .list.filter(({ key, state }) => state !== "saved" || isPresent(client.savedIn(key)))
-            .map(itemOfHelper),
-        )
+        .flatMap(({ client }) => client.picture().list.map((item) => itemOfHelper(client, item)))
         .filter(({ key }) => !known.has(key) && !settled.has(key)),
     ];
   }
@@ -215,7 +213,15 @@ export async function openPage(
 
   async function finishEach(): Promise<void> {
     for (const helper of helpers) {
-      if (!helper.client.picture().list.some(isWaiting)) {
+      const { client } = helper;
+
+      const mustWait = client
+        .picture()
+        .list.some(
+          (item) => isWaiting(item) || (item.state === "saved" && !isSettledIn(client, item)),
+        );
+
+      if (!mustWait) {
         await finish(helper);
       }
     }
