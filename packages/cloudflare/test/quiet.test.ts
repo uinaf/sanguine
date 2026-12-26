@@ -74,6 +74,7 @@ test("an object that waits for its proof shows nothing, and then everything", as
 test("an object that cannot prove itself shows nothing more and sends its pages away", async () => {
   const { port, disk, ann, bob, since } = await openQuiet();
 
+  await sleep(longerThanARoundMs);
   await disk("/refuses");
   await sees(
     () => [ann, bob].map(({ socket }) => socket.readyState),
