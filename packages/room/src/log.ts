@@ -11,6 +11,7 @@ type Place = { readonly position: number; readonly digest: string };
 export type SavedEdits = Map<string, Map<number, Place>>;
 
 export type Log = {
+  readonly openedAt: number;
   /**
    * The room has every entry after this position. The others are in the journal. It moves forward when
    * the entries need more than their bytes, and never past what the last `push` brought.
@@ -93,7 +94,7 @@ export function newLog(
   }
 
   return {
-    at,
+    ...{ openedAt, at },
     base: () => base,
     head: () => base + entries.length,
     bytesAfter: (position) => {

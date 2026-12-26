@@ -35,6 +35,7 @@ import {
   heldPeople,
   leastMessageBytes,
   openEdits,
+  type LongestLog,
   type Memory,
   openNumbers,
   quiet as quietTimes,
@@ -62,6 +63,7 @@ import type { Place } from "./place.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
 import { memoryOf, newShares } from "./shares.ts";
+import { longestOf, newLength } from "./length.ts";
 import { newWaiters } from "./read-only.ts";
 import { keepSnapshots, type SnapshotHost } from "./snapshots.ts";
 import { newTimes } from "./times.ts";
@@ -106,6 +108,8 @@ export type Host = {
   readonly windows?: Partial<Windows>;
   /** The same with `usualMemory`. */
   readonly memory?: Partial<Memory>;
+  /** The same with `usualLongest`. */
+  readonly longestLog?: Partial<LongestLog>;
   readonly clock: Clock;
   /**
    * Resolves after the host has read its other connections, such as `setImmediate` of Node. A
@@ -113,6 +117,8 @@ export type Host = {
    */
   readonly nextTurn: () => Promise<void>;
   readonly report: (problem: Problem) => void;
+  /** Good news for the operator, such as the end of a problem. */
+  readonly note?: (line: string) => void;
   /** With it, somebody without a `sender` can join with a signed pass. */
   readonly passes?: Passes | undefined;
   /**
@@ -436,12 +442,35 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   let borrowed = 0;
   let quiet: AbortController | undefined;
   let full: AbortController | undefined;
+  let tooLong: AbortController | undefined;
   let isConfirming = false;
   let isWaitingForHolds = false;
   const unsure: Array<() => void> = [];
   const windows = windowsOf(host.windows);
   const pending = newPending();
   const holds = newHolds(kept, pending);
+
+  const longest = longestOf(host.longestLog);
+
+  const length = newLength(longest, log, (now, entries) => {
+    const start = `"${canvas}" has ${entries} changes since its newest checked snapshot`;
+
+    if (now === "over") {
+      host.note?.(`"${canvas}" has a new checked snapshot. Saving goes on.`);
+    } else if (now === "half") {
+      report(
+        new Broken(
+          `${start}. At ${longest.entries} changes or ${longest.bytes} bytes, new ones wait until there is another snapshot`,
+        ),
+      );
+    } else {
+      report(
+        new Broken(
+          `${start}, so new ones wait until there is another snapshot. What was saved is safe`,
+        ),
+      );
+    }
+  });
 
   function answered(edit: Edit, isSaved: boolean): void {
     pending.answered(edit);
@@ -543,13 +572,66 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       return false;
     }
 
-    if (look.judge(submission).tag !== "ask") {
-      return true;
+    const verdict = look.judge(submission);
+
+    if (verdict.tag !== "ask") {
+      return verdict.tag === "there" || mayGrow(submission);
     }
 
     look.ask(submission);
 
     return false;
+  }
+
+  function mayGrow({ from, proposal: { edit } }: Submission): boolean {
+    const mayPass =
+      !length.isFull() ||
+      stops(from.peer, edit) ||
+      asksByHand(from.peer, edit, "undoRun") ||
+      opened.unreadUpTo !== undefined ||
+      answerFromLog(traps, edit, log) !== undefined;
+
+    if (!mayPass && tooLong === undefined) {
+      tooLong = new AbortController();
+      void waitForSnapshot(AbortSignal.any([tooLong.signal, stopped.signal]));
+    }
+
+    return mayPass;
+  }
+
+  async function waitForSnapshot(over: AbortSignal): Promise<void> {
+    length.tell();
+
+    while (!over.aborted && waiting.some(({ isAway }) => !isAway)) {
+      const newest = new Map<Connection, number>();
+
+      for (const { from, isAway, proposal } of waiting) {
+        if (!isAway) {
+          newest.set(from, Math.max(newest.get(from) ?? 0, proposal.edit.number));
+        }
+      }
+
+      for (const [{ reader }, number] of newest) {
+        reader?.later(number, LaterReason.needsSnapshot);
+      }
+
+      keeper?.goOn();
+      await clock.sleep(rate.tellMs, over);
+    }
+
+    if (!over.aborted) {
+      tooLong = undefined;
+    }
+  }
+
+  function hearChecked(position: number): void {
+    length.checked(position);
+
+    if (!length.isFull() && tooLong !== undefined) {
+      tooLong.abort();
+      tooLong = undefined;
+      answerAll();
+    }
   }
 
   function drop(connection: Connection): void {
@@ -751,7 +833,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     await clock.sleep(waited, over);
 
     while (!over.aborted && waited < quietTimes.leaveMs) {
-      if (full === undefined) {
+      if (full === undefined && tooLong === undefined) {
         sayLater(LaterReason.quiet);
       }
 
@@ -880,6 +962,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     );
 
     log.push(toSend?.entries ?? []);
+    length.grow(toSend?.entries ?? []);
     keeper?.grow(toSend?.entries ?? []);
 
     const wrong = findWrong(answers, group, log, positions);
@@ -1323,7 +1406,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     while (!isConfirmed && stopping === undefined) {
       endOldPasses();
 
-      const taken = takeGroup(waiting, isReady);
+      const taken = takeGroup(waiting, isReady, ({ from, proposal }) =>
+        stops(from.peer, proposal.edit),
+      );
 
       if (taken.length === 0) {
         break;
@@ -1878,6 +1963,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
             blameSnapshot(cause);
             void stepDown();
           },
+          isUrgent: () => tooLong !== undefined,
+          checked: hearChecked,
         });
 
   return {

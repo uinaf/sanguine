@@ -8,6 +8,8 @@ const late = {
   read_only: "This canvas can only be read right now. Your changes wait",
   storage_full:
     "The server has no space left. Your changes are kept on this device and are saved when there is space",
+  needs_snapshot:
+    "The server must first save a copy of this canvas. Your changes are kept on this device and are saved after that",
 };
 
 export function pauseIn({ isPaused, isClosedTabPaused, whyLate }: Paused): string {

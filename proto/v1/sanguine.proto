@@ -806,6 +806,8 @@ enum LaterReason {
   LATER_REASON_READ_ONLY = 3;
   // The storage of the server has no space left. The edit is saved when there is some.
   LATER_REASON_STORAGE_FULL = 4;
+  // The log is too long since the newest checked snapshot. The edit is saved after the next one.
+  LATER_REASON_NEEDS_SNAPSHOT = 5;
 }
 
 // The server has the edits of this client up to this number, and they wait. It says so again while

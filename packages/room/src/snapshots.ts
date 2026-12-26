@@ -72,11 +72,15 @@ type Parts = {
   readonly report: (error: Error) => void;
   readonly stepDown: () => void;
   readonly trapped: (cause: unknown) => void;
+  readonly isUrgent: () => boolean;
+  readonly checked: (position: number) => void;
 };
 
 export type Keeper = {
   /** Entries came into the log. */
   readonly grow: (entries: ReadonlyArray<Uint8Array>) => void;
+  /** Begins, or tries again, if there is something to do and no pause. */
+  readonly goOn: () => void;
   /** The core keeps the old form of what an edit changes now. */
   readonly isTaking: () => boolean;
 };
@@ -153,6 +157,8 @@ export function keepSnapshots(parts: Parts): Keeper {
   let failedAt: number | undefined;
   let isTaking = false;
   let failures = 0;
+
+  const isDue = (): boolean => grown >= needed || parts.isUrgent();
 
   const tellOnce = (kind: string, error: Error): void => {
     if (!told.has(kind)) {
@@ -293,7 +299,7 @@ export function keepSnapshots(parts: Parts): Keeper {
     await tell(() => journal.removeSnapshot(owner, name, "damaged"), signal);
   }
 
-  async function settle({ name }: Snapshot): Promise<void> {
+  async function settle({ name, position }: Snapshot): Promise<void> {
     const { outcome, damaged } = await within(budget.checkMs, "the check of a snapshot", (signal) =>
       untilStopped(check({ canvas, history, fence }, name, signal), signal),
     );
@@ -323,6 +329,7 @@ export function keepSnapshots(parts: Parts): Keeper {
         failures = 0;
         failedAt = undefined;
         told.clear();
+        parts.checked(position);
         break;
       case "wrong":
         report(new Broken(`the snapshot "${name}" is wrong: ${outcome.message}`));
@@ -401,23 +408,26 @@ export function keepSnapshots(parts: Parts): Keeper {
       grown = log.bytesAfter(newest?.position ?? 0);
       needed = Math.max(leastBytes, (newest?.parts ?? 0) * partBytes);
 
-      if (grown >= needed && wrong.length > 1) {
+      if (isDue() && wrong.length > 1) {
         const names = wrong.map(({ name }) => `"${name}"`).join(" and ");
 
         throw new Failed(
           twoWrong,
-          `the snapshots ${names} are wrong, so the canvas gets no more until the operator allows it (P2)`,
+          `the snapshots ${names} are wrong, so the canvas gets no more until you allow it (P2). Keep a copy of them, then call allowSnapshots(${JSON.stringify({ canvas, history })}, ${JSON.stringify(wrong.map(({ name }) => name))}) of the journal`,
         );
       }
 
-      if (grown >= needed) {
+      if (isDue()) {
         await within(budget.takeMs, "a snapshot", take);
       }
     }
   }
 
   const pauseMs = (): number =>
-    Math.min(budget.pauseMs * 2 ** Math.min(failures - 1, 16), budget.longestPauseMs);
+    Math.min(
+      budget.pauseMs * 2 ** Math.min(failures - 1, 16),
+      parts.isUrgent() ? budget.pauseMs : budget.longestPauseMs,
+    );
 
   const isPaused = (): boolean => {
     const passed = failedAt === undefined ? undefined : clock.now() - failedAt;
@@ -453,7 +463,7 @@ export function keepSnapshots(parts: Parts): Keeper {
   async function run(): Promise<void> {
     isRunning = true;
 
-    while (grown >= needed && !isPaused()) {
+    while (isDue() && !isPaused()) {
       const error = await oneRound();
 
       if (stopped.aborted) {
@@ -474,14 +484,18 @@ export function keepSnapshots(parts: Parts): Keeper {
     isRunning = false;
   }
 
+  function goOn(): void {
+    if (isDue() && !isRunning && !isPaused()) {
+      void run();
+    }
+  }
+
   return {
+    goOn,
     isTaking: () => isTaking,
     grow: (entries) => {
       grown += sizeOf(entries);
-
-      if (grown >= needed && !isRunning && !isPaused()) {
-        void run();
-      }
+      goOn();
     },
   };
 }

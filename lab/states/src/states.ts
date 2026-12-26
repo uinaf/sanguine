@@ -217,6 +217,17 @@ const whys: Record<Why, Row> = {
     ],
     proof: demo("full.disk.test.ts", "a page says that the server has no space, stays connected"),
   },
+  needs_snapshot: {
+    server: servers.noSnapshot,
+    setup: { change: "move", changesOnce: null },
+    says: [
+      "Saving. The server must first save a copy of this canvas. Your changes are kept on this device and are saved after that",
+    ],
+    proof: room(
+      "length.test.ts",
+      "a canvas at its limit takes no edit before the next checked snapshot",
+    ),
+  },
   device_full: {
     server: servers.cards,
     setup: { device: "full", change: "move", changesOnce: null },
