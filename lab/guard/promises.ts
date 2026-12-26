@@ -72,7 +72,8 @@ export const promises: Array<Promised> = [
   },
   {
     id: "undo-waits-its-turn",
-    promise: "An undo never overtakes an earlier change of the same person",
+    promise:
+      "An undo sees all that its run changed until then, and never overtakes an earlier change of the same person",
   },
   {
     id: "one-click-counts",
@@ -80,7 +81,8 @@ export const promises: Array<Promised> = [
   },
   {
     id: "a-restore-ends-every-run",
-    promise: "After a restore, no older run goes on, and its work never counts for another run",
+    promise:
+      "After a restore, every page shows the restored canvas. No older run goes on, and its work never counts for another run",
   },
   {
     id: "a-pass-that-is-over-counts-no-more",
