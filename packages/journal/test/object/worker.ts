@@ -56,6 +56,7 @@ function mortal(storage: ObjectStorage, last: Step | undefined): ObjectStorage {
   return {
     sql: storage.sql,
     get: (key) => storage.get(key),
+    put: (key, value) => storage.put(key, value),
     sync: () => storage.sync(),
     transactionSync: (work) => {
       reach("before the lock");

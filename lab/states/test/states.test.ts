@@ -98,6 +98,43 @@ test.for(states)(
   },
 );
 
+test("Tab goes through the cards as a person sees them, and a card that moves keeps the focus", async () => {
+  const page = await (browser ?? expect.fail("no browser runs")).newPage();
+
+  onTestFinished(() => page.close());
+
+  const focus = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+
+  const next = async () => {
+    await page.keyboard.press("Tab");
+
+    return focus();
+  };
+
+  await page.goto(`${url}/?state=canvas-card_moves`);
+  await says(page, ["Saved"]);
+  expect([await next(), await next(), await next()]).toEqual([
+    "Week of Borrow the tents",
+    "Week of Find a stage",
+    "Week of Choose the date",
+  ]);
+
+  const tents = page.getByLabel("Week of Borrow the tents");
+  const leftOf = async () => (await tents.boundingBox())?.x ?? 0;
+  const before = await leftOf();
+
+  await tents.focus();
+  await tents.selectOption("11");
+  await expect.poll(leftOf).toBe(before + 630);
+  expect(await focus(), "while the card moves").toBe("Week of Borrow the tents");
+  await page.locator("h1").focus();
+  expect([await next(), await next(), await next()], "after the move").toEqual([
+    "Week of Find a stage",
+    "Week of Choose the date",
+    "Week of Borrow the tents",
+  ]);
+});
+
 test("two tabs of one browser can show the same state", async () => {
   const context = await (browser ?? expect.fail("no browser runs")).newContext();
 
@@ -133,7 +170,7 @@ const presses = states.flatMap((state) =>
 
 test.for(presses)(
   'in $name, "$press" works without a mouse, and the focus stays',
-  async ({ state, button: { name, then, losesFocus } }) => {
+  async ({ state, button: { name, then } }) => {
     const { page } = await open(state);
     const button = page.getByRole("button", { name, exact: true });
 
@@ -152,7 +189,7 @@ test.for(presses)(
 
     const isLost = await page.evaluate(() => document.activeElement === document.body);
 
-    expect(isLost ? "lost" : "stays", "the focus").toBe(losesFocus === "yes" ? "lost" : "stays");
+    expect(isLost, "the focus is lost").toBe(false);
   },
 );
 
