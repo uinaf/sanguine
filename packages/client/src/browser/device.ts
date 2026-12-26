@@ -409,7 +409,10 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     const written = new Map<string, Written>();
     const withoutPerson = new Set<string>();
     let unreadableOf: ReadonlySet<string> = new Set();
-    let lastLook: { readonly person: string | undefined; readonly areWaiting: boolean } | undefined;
+
+    let lastLook: { readonly person?: string | undefined; readonly areWaiting: boolean } = {
+      areWaiting: false,
+    };
 
     wereOpen.add(id);
 
@@ -565,7 +568,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
         areWaiting: async (person) => {
           const areOurs = await unlessBlocked(
             () => areWaiting(person),
-            () => lastLook?.person === person && lastLook.areWaiting,
+            () => lastLook.person === person && lastLook.areWaiting,
           );
 
           lastLook = { person, areWaiting: areOurs };
