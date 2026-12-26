@@ -55,6 +55,7 @@ test("an object that is nearly full stays up and can be read, and saves everythi
   expect(starts(), "starts of the object when an edit does not fit").toBe(1);
   expect(isSaved(ann), "an edit that does not fit").toBe(false);
 
+  expect(ann.picture().whyLate, "the page says why").toBe("storage_full");
   expect(says('set "objectBytes" higher'), "the operator hears it once").toBe(1);
 
   const late = await openTab(port);

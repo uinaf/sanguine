@@ -12,6 +12,7 @@ import {
   newTab,
   openWorld,
   passesMs,
+  passUntil,
   settle,
   type World,
 } from "./harness.ts";
@@ -565,3 +566,61 @@ test.each(["before the page comes", "while the room looks up the page"])(
     expect(ann.heard[0]).toContain("welcome ann");
   },
 );
+
+test("a room without space says so at once and every 5 seconds, only to who waits, and saves once there is space", async () => {
+  const { here } = openGated();
+  const [ann, bo] = [await joined(here, "A"), await joined(here, "B", { author: "bo" })];
+
+  here.answer(async () => ({ tag: "failed", reason: "full" }));
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+  await settle();
+  expect(ann.heard.slice(1)).toEqual(["later 1"]);
+
+  for (let minutes = 1; minutes <= 10; minutes += 1) {
+    await passesMs(here, 60_000);
+    expect(ann.heard.slice(1)).toEqual(Array.from({ length: 1 + minutes * 12 }, () => "later 1"));
+  }
+
+  expect(new Set(ann.whyLater())).toEqual(new Set([LaterReason.storageFull]));
+  expect(bo.heard.slice(1)).toEqual([]);
+  expect([ann.connection(), bo.connection()]).toEqual(["open", "open"]);
+
+  here.answer(async (batch, really) => really(batch));
+  await passUntil(here, ann, "A1 saved");
+  await settle();
+  expect(here.clock.sleeping()).toEqual([]);
+
+  const heard = ann.heard.length;
+
+  await passesMs(here, 60_000);
+  expect(ann.heard).toHaveLength(heard);
+});
+
+test("an edit and a stop that come while there is no space hear of it, too", async () => {
+  const { here } = openGated();
+  const [ann, bo] = [await joined(here, "A"), await joined(here, "B", { author: "bo" })];
+
+  here.answer(async () => ({ tag: "failed", reason: "full" }));
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+  await settle();
+  bo.edit(edit("B1/x", "bo", [create("other")]));
+  ann.edit(asks("A2/x", "ann", endRun(1, "stopped")));
+  await passesMs(here, 5000);
+  expect([ann.heard.at(-1), bo.heard.at(-1)]).toEqual(["later 2", "later 1"]);
+});
+
+test("a batch that finds no space and then no journal does not say full any more", async () => {
+  const { here } = openGated();
+  const ann = await joined(here, "A");
+
+  here.answer(async () => ({ tag: "unknown", reason: "full" }));
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+  await settle();
+  expect(ann.whyLater()).toEqual([LaterReason.storageFull]);
+  here.answer(async () => ({ tag: "failed", reason: "unavailable" }));
+  await passesMs(here, 60_000);
+  expect(ann.whyLater()).toEqual([LaterReason.storageFull]);
+});

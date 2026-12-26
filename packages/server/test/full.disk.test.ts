@@ -69,6 +69,7 @@ test.skipIf(!hasSmallVolumes)(
 
     expect(await Promise.race([isReady, second.ended])).toBe("it starts");
     await sees(() => said(second, "The disk is full."), 1);
+    await sees(() => tab.picture().whyLate, "storage_full");
     await sleep(5000);
     expect([said(second, "The disk is full."), second.texts.problems.split("\n").length]).toEqual([
       1, 2,

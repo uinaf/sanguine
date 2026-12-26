@@ -21,7 +21,14 @@ function listen() {
     },
   });
 
-  const claim = { tag: "claimed", history: "history", fence: 1, head: 0, earlier: [] } as const;
+  const claim = {
+    tag: "claimed",
+    history: "history",
+    fence: 1,
+    head: 0,
+    wasFree: true,
+    earlier: [],
+  } as const;
 
   const journal = space.watch({
     commit: async (_: Batch) => state.answer,

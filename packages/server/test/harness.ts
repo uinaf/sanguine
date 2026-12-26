@@ -8,14 +8,7 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 
 import { type Kept, openClient } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
-import {
-  decodeClientMessage,
-  decodeEntry,
-  encodeServerMessage,
-  LaterReason,
-  RunEnd,
-  type Sender,
-} from "@sanguine.build/proto/v1";
+import { decodeEntry, RunEnd, type Sender } from "@sanguine.build/proto/v1";
 import { keepWithTimer, openRooms } from "@sanguine.build/room";
 import { instance, number, object, parse } from "valibot";
 import { expect, onTestFinished } from "vite-plus/test";
@@ -283,9 +276,15 @@ export const isSaved = (tab: Page): boolean =>
 export async function newAgentTabs() {
   const parts = new AsyncDisposableStack();
   const file = join(newFolder(), "canvas.db");
-  const { journal, clients } = parts.use(await openStorage({ file }, () => {}));
+  const { journal: real, clients } = parts.use(await openStorage({ file }, () => {}));
 
   let isSilent = false;
+  let isFull = false;
+
+  const journal: typeof real = {
+    ...real,
+    commit: async (batch) => (isFull ? { tag: "failed", reason: "full" } : real.commit(batch)),
+  };
 
   onTestFinished(() => parts.disposeAsync());
 
@@ -312,9 +311,6 @@ export async function newAgentTabs() {
 
   parts.defer(rooms.stop);
 
-  const held: Array<() => void> = [];
-  let isFull = false;
-
   return {
     silence: () => {
       isSilent = true;
@@ -324,10 +320,6 @@ export async function newAgentTabs() {
     },
     empty: () => {
       isFull = false;
-
-      for (const deliver of held.splice(0)) {
-        deliver();
-      }
     },
     readLog: async () => {
       await parts.disposeAsync();
@@ -341,7 +333,7 @@ export async function newAgentTabs() {
           throw error;
         },
         join: ({ send, close }) => {
-          const seat = rooms.join(canvas, {
+          return rooms.join(canvas, {
             ...{ sender, close },
             send: (message) => {
               if (!isSilent) {
@@ -349,34 +341,6 @@ export async function newAgentTabs() {
               }
             },
           });
-
-          return {
-            ...seat,
-            receive: (message) => {
-              const said = decodeClientMessage(message);
-              const kind = said.ok ? said.value.kind : undefined;
-
-              if (!isFull || kind?.case !== "edit") {
-                seat.receive(message);
-
-                return;
-              }
-
-              const editNumber = kind.value.number;
-
-              const later = encodeServerMessage({
-                kind: { case: "later", value: { editNumber, reason: LaterReason.storageFull } },
-              });
-
-              held.push(() => {
-                seat.receive(message);
-              });
-
-              if (later.ok) {
-                send(later.bytes);
-              }
-            },
-          };
         },
       }),
   };

@@ -493,7 +493,7 @@ test("once there is space, the last edit of such a run is saved and then its end
 
   await sees(() => notes.length, 2);
   empty();
-  await sleep(1000);
+  await sleep(2000);
   await runs[Symbol.asyncDispose]();
   expect(await read()).toEqual([
     '1: Writer 1 for you starts "Write until the end"',

@@ -206,7 +206,7 @@ const whys: Record<Why, Row> = {
     says: [
       "Saving. The server has no space left. Your changes are kept on this device and are saved when there is space",
     ],
-    proof: { gap: "No room gives this reason yet." },
+    proof: demo("full.disk.test.ts", "a page says that the server has no space, stays connected"),
   },
   device_full: {
     server: servers.cards,

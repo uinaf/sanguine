@@ -38,6 +38,7 @@ import {
   type Memory,
   openNumbers,
   quiet as quietTimes,
+  rate,
   silenceMs,
   type Windows,
   logPageBytes,
@@ -433,6 +434,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   let stopping: Promise<void> | undefined;
   let borrowed = 0;
   let quiet: AbortController | undefined;
+  let full: AbortController | undefined;
   let isConfirming = false;
   let isWaitingForHolds = false;
   const unsure: Array<() => void> = [];
@@ -732,17 +734,21 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     holds.goOn();
   }
 
+  function sayLater(reason: LaterReason): void {
+    for (const { reader, newest } of connections) {
+      if (newest > 0) {
+        reader?.later(newest, reason);
+      }
+    }
+  }
+
   async function sayQuiet(over: AbortSignal): Promise<void> {
     let waited = quietTimes.tellAfterMs;
 
     await clock.sleep(waited, over);
 
     while (!over.aborted && waited < quietTimes.leaveMs) {
-      for (const { reader, newest } of connections) {
-        if (newest > 0) {
-          reader?.later(newest, LaterReason.quiet);
-        }
-      }
+      sayLater(LaterReason.quiet);
 
       const next = Math.min(quietTimes.tellMs, quietTimes.leaveMs - waited);
 
@@ -756,6 +762,26 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
     for (const connection of connections) {
       turnAway(connection, ReconnectReason.steppedDown);
+    }
+  }
+
+  function hearSpace(isFull: boolean): void {
+    if (!isFull) {
+      full?.abort();
+      full = undefined;
+    } else if (full === undefined) {
+      full = new AbortController();
+      void sayFull(AbortSignal.any([full.signal, stopped.signal]));
+    }
+  }
+
+  async function sayFull(over: AbortSignal): Promise<void> {
+    while (!over.aborted) {
+      if (quiet === undefined) {
+        sayLater(LaterReason.storageFull);
+      }
+
+      await clock.sleep(rate.tellMs, over);
     }
   }
 
@@ -1171,6 +1197,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
         state = stopped.signal.aborted ? state : next;
       },
       mayShow,
+      hearSpace,
     );
 
     if (stopped.signal.aborted || outcome.tag === "stepped down") {
