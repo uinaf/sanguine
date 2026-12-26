@@ -2350,8 +2350,19 @@
         "page": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^[A-Za-z0-9+/]{20}[A-Za-z0-9+/][AQgw]==$",
-          "description": "Random bytes that a page makes when it opens and never stores. By them the server tells a page that connects again from another page with the same client id (E7). 16 bytes."
+          "maxLength": 24,
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20
+            },
+            {
+              "type": "string",
+              "pattern": "==$"
+            }
+          ],
+          "description": "Random bytes that a page makes when it opens and never stores. By them the server tells a page that connects again from another page with the same client id (E7). It has 16 bytes. A page with protocol 4 or older sends none, and the server must still read its message to tell it that it is too old. At most 16 bytes."
         },
         "unknown": {
           "type": "string",

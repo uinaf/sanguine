@@ -621,7 +621,7 @@ export const Hello: Schema.Codec<v1.Hello, HelloJson> = message("Hello", {
   clientId: text(0, 64),
   historyId: text(0, 64),
   position: whole(0, 9007199254740991),
-  page: bytes(16, 16),
+  page: bytes(0, 16),
 });
 
 /** What a drag shows before it is an edit. It is never stored. */

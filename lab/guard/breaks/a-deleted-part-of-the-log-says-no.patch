@@ -5,12 +5,12 @@ Test: packages/room/test/look.test.ts > when the log begins at 3, an edit that w
 
 --- a/packages/room/src/look.ts
 +++ b/packages/room/src/look.ts
-@@ -100,7 +100,7 @@
+@@ -108,7 +108,7 @@ export function openLook(log: Log): Look {
        return seen.found.position > head() ? { tag: "wait" } : sayFound(seen.found, named);
      }
  
 -    if (lowest === undefined || (seen !== undefined && lowest < seen.start - 1)) {
-+    if (lowest === undefined || (seen !== undefined && lowest < seen.start - 2)) {
-       return { tag: "there", outcome: { case: "cannotTell", value: {} } };
-     }
- 
++    if (lowest === undefined) {
+       return {
+         tag: "there",
+         outcome: { case: "cannotTell", value: {} },

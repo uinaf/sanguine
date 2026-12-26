@@ -869,7 +869,8 @@ pub struct Hello {
     /// Last entry that the client has.
     pub position: u64
     /// Random bytes that a page makes when it opens and never stores. By them the server tells a page that
-    /// connects again from another page with the same client id (E7).
+    /// connects again from another page with the same client id (E7). It has 16 bytes. A page with protocol 4
+    /// or older sends none, and the server must still read its message to tell it that it is too old.
     pub page: Vec<u8>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
@@ -3592,7 +3593,7 @@ priv fn read_hello(data: [u8], mut r: schema.wire.Reader, end: u64) -> Hello fai
             }
             42 => {
                 seen = schema.wire.once(seen, 32, 32, start)?
-                let value = r.bytes(data, end, 16, 16)?
+                let value = r.bytes(data, end, 0, 16)?
                 page_ = move value
             }
             _ => {
@@ -3600,13 +3601,15 @@ priv fn read_hello(data: [u8], mut r: schema.wire.Reader, end: u64) -> Hello fai
             }
         }
     }
-    schema.wire.all_seen(seen, 34, end)?
+    schema.wire.all_seen(seen, 2, end)?
     Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, page: move page_, unknown: r.unknown(data, from, end, 62, newer) }
 }
 
 priv fn write_hello(m: Hello, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 62, "Hello.unknown")?
-    w.bytes(42, m.page, 16, 16, "Hello.page")?
+    if m.page.len() > 0 {
+        w.bytes(42, m.page, 0, 16, "Hello.page")?
+    }
     if m.position != 0 {
         w.unsigned(32, m.position, 0, 9007199254740991, "Hello.position")?
     }

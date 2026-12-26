@@ -555,6 +555,70 @@ test("a late answer to a look does not replace what the journal said after it", 
   expect(here.batches.slice(before).map(({ entries }) => entries.length)).toEqual([1, 2, 1]);
 });
 
+test("what stays true under a newer owner is said while nobody knows if the claim holds", async () => {
+  const { here, ann } = await withCard();
+
+  ann.say({ case: "edit", value: named(edit("A5/x", "ann", [create("two")]).edit) }, 5);
+  await hears(ann, "A5 saved");
+  await takeOver(here, ann);
+  here.finds(async (really) => {
+    const finding = await really();
+
+    return finding.tag === "found" ? { ...finding, start: 3 } : finding;
+  });
+  here.confirm(() => new Promise(() => {}));
+
+  const [again, bob] = [await joined(here, "A"), await joined(here, "B")];
+
+  again.say({ case: "edit", value: { ...madeAt(other, 2), number: 2 } }, 5);
+  await hears(again, "A2 forgotten");
+  asks(bob, { ...note, number: 4 });
+  await hears(bob, "found 4 cannotTell");
+  send(bob, note);
+  await hears(bob, "B1 cannotTell");
+  asks(bob, { ...madeAt(note, 0, "another history"), number: 5 });
+  send(bob, { ...madeAt(note, 0, "another history"), number: 6 });
+  await settle();
+  expect(bob.heard.filter((line) => /\b(5|B6)\b/u.test(line))).toEqual([]);
+});
+
+test("many questions with a sad answer cost one question about the claim", async () => {
+  const { here, ann } = await withCard();
+  const before = here.questions();
+
+  for (let number = 1; number <= 40; number += 1) {
+    asks(ann, { ...madeAt(note, 0, "another history"), number });
+  }
+
+  await hears(ann, "found 40 cannotTell");
+  expect(here.questions() - before).toBeLessThanOrEqual(2);
+});
+
+test("the room does not ask the journal for a page that has left", async () => {
+  const { here, ann } = await withCard();
+
+  await takeOver(here, ann);
+
+  const letGo = holdFinds(here);
+  const bob = await joined(here, "B");
+
+  asks(bob, note);
+  await becomes(() => here.looks, [1]);
+
+  for (let page = 1; page <= 20; page += 1) {
+    const tab = await joined(here, `P${page}`);
+
+    asks(tab, { ...other, number: page });
+    tab.leaves();
+  }
+
+  asks(bob, { ...other, number: 2 });
+  await settle();
+  letGo();
+  await hears(bob, "found 2 not up to 1");
+  expect(here.looks).toEqual([1, 1]);
+});
+
 test("a planned stop does not wait for a look, and decides nothing after it", async () => {
   const { here, ann } = await withCard();
 
@@ -734,6 +798,7 @@ test("the look remembers its newest edits, and asks for what is older", () => {
   expect(look.judge(madeBy(1))).toEqual({
     tag: "there",
     outcome: { case: "saved", value: { position: 2 } },
+    needsClaim: false,
   });
 
   const unknown = (at: number): Asked => ({

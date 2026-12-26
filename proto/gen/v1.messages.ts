@@ -614,7 +614,7 @@ export interface Hello {
   readonly historyId: string;
   /** Last entry that the client has. */
   readonly position: number;
-  /** Random bytes that a page makes when it opens and never stores. By them the server tells a page that connects again from another page with the same client id (E7). */
+  /** Random bytes that a page makes when it opens and never stores. By them the server tells a page that connects again from another page with the same client id (E7). It has 16 bytes. A page with protocol 4 or older sends none, and the server must still read its message to tell it that it is too old. */
   readonly page: Uint8Array;
   readonly unknown?: Uint8Array | undefined;
 }
@@ -3466,7 +3466,7 @@ export const readHello = (reader: Reader, end: number): Hello => {
         break;
       case 42:
         seen = reader.once(seen, 32, 32, start);
-        page = reader.bytes(end, 16, 16);
+        page = reader.bytes(end, 0, 16);
         break;
       default:
         reader.skip(key, 62, start, end);
@@ -3474,15 +3474,15 @@ export const readHello = (reader: Reader, end: number): Hello => {
     }
   }
 
-  if ((seen & 34) !== 34) return reader.stop("missing", end);
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
 
   return { protocol, clientId, historyId, position, page, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeHello = (writer: Writer, value: Hello): void => {
   writer.unknown(value.unknown, 62, "Hello.unknown");
-  {
-    writer.bytes(42, value.page, 16, 16, "Hello.page");
+  if (value.page.length > 0) {
+    writer.bytes(42, value.page, 0, 16, "Hello.page");
   }
   if (value.position !== 0) {
     writer.unsigned(32, value.position, 0, 9007199254740991, "Hello.position");

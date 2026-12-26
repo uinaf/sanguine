@@ -43,6 +43,7 @@ export function openQuestions<From>(
       for (const inquiry of open) {
         if (inquiry.from === from) {
           open.delete(inquiry);
+          look.forget(inquiry);
         }
       }
     },

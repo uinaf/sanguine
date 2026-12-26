@@ -22,13 +22,20 @@ export type Verdict =
   | { readonly tag: "ask" }
   | { readonly tag: "wait" }
   | { readonly tag: "not there"; readonly upTo: number }
-  | { readonly tag: "there"; readonly outcome: AnswerOutcome };
+  | {
+      readonly tag: "there";
+      readonly outcome: AnswerOutcome;
+      /** Whether it is only true while the claim holds (J8). */
+      readonly needsClaim: boolean;
+    };
 
 export type Look = {
   /** Answers from memory and from what the journal has said. It never waits. */
   readonly judge: (asked: Asked) => Verdict;
   /** Asks the journal in the next turn. All that wait go in one question, beside the batches of the room. */
   readonly ask: (asked: Asked) => void;
+  /** Nobody waits for it any more. */
+  readonly forget: (asked: Asked) => void;
   /** These edits are in the log now. */
   readonly remember: (edits: ReadonlyArray<Named & { readonly position: number }>) => void;
 };
@@ -52,6 +59,7 @@ export const idOf = ({ madeAt, random }: Pick<Named, "madeAt" | "random">): stri
 const refused = (reason: RefusalReason): Verdict => ({
   tag: "there",
   outcome: { case: "refused", value: { reason } },
+  needsClaim: true,
 });
 
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
@@ -59,7 +67,7 @@ const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
 
 const sayFound = ({ position, digest }: Known, named: Named): Verdict =>
   isSame(digest, named.digest)
-    ? { tag: "there", outcome: { case: "saved", value: { position } } }
+    ? { tag: "there", outcome: { case: "saved", value: { position } }, needsClaim: false }
     : refused(RefusalReason.otherContent);
 
 /**
@@ -70,7 +78,7 @@ const sayFound = ({ position, digest }: Known, named: Named): Verdict =>
 export function openLook(log: Log): Look {
   const { journal, canvas, claim, clock, stopped, nextTurn, head, stepDown, goOn } = log;
   const known = new Map<string, Known>();
-  let asking: Array<Asked> = [];
+  const asking = new Set<Asked>();
   let isAsking = false;
   let forgottenTo = head();
 
@@ -101,7 +109,11 @@ export function openLook(log: Log): Look {
     }
 
     if (lowest === undefined || (seen !== undefined && lowest < seen.start - 1)) {
-      return { tag: "there", outcome: { case: "cannotTell", value: {} } };
+      return {
+        tag: "there",
+        outcome: { case: "cannotTell", value: {} },
+        needsClaim: lowest === undefined,
+      };
     }
 
     return isAbove ? refused(RefusalReason.placeAboveHead) : { tag: "not there", upTo: head() };
@@ -136,13 +148,19 @@ export function openLook(log: Log): Look {
   async function askAll(): Promise<void> {
     isAsking = true;
 
-    while (asking.length > 0) {
+    while (asking.size > 0) {
       await nextTurn();
 
-      const group = asking.slice(0, looks.asked);
+      const group = [...asking].slice(0, looks.asked);
       const from = head();
 
-      asking = asking.slice(looks.asked);
+      for (const each of group) {
+        asking.delete(each);
+      }
+
+      if (group.length === 0) {
+        break;
+      }
 
       const finding = await find(group, from);
 
@@ -172,11 +190,14 @@ export function openLook(log: Log): Look {
       }
 
       asked.isAsking = true;
-      asking.push(asked);
+      asking.add(asked);
 
       if (!isAsking) {
         void askAll();
       }
+    },
+    forget: (asked) => {
+      asking.delete(asked);
     },
     remember: (edits) => {
       for (const { position, digest, ...name } of edits) {

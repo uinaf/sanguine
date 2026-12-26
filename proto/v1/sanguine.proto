@@ -515,8 +515,9 @@ message Hello {
   // Last entry that the client has.
   uint64 position = 4;
   // Random bytes that a page makes when it opens and never stores. By them the server tells a page that
-  // connects again from another page with the same client id (E7).
-  bytes page = 5 [(sanguine.limits.field) = {min_bytes: 16, max_bytes: 16}];
+  // connects again from another page with the same client id (E7). It has 16 bytes. A page with protocol 4
+  // or older sends none, and the server must still read its message to tell it that it is too old.
+  bytes page = 5 [(sanguine.limits.field) = {max_bytes: 16}];
 }
 
 // What a drag shows before it is an edit. It is never stored.

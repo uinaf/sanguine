@@ -76,6 +76,7 @@ export type { Clock } from "./clock.ts";
 export type { CheckSnapshot, Finding, SnapshotHost } from "./snapshots.ts";
 
 const protocol = 5;
+const pageBytes = 16;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 
@@ -277,6 +278,9 @@ function findWrong(
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
+const needsNoClaim = (answer: Answer): boolean =>
+  isSaved(answer) || answer.outcome.case === "forgotten";
+
 function releasedFrom(output: CoreOutputKind): Released {
   if (output.case !== "released") {
     throw new Broken(`the core gave ${output.case} and no answers`);
@@ -426,6 +430,8 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
   let deciding: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
   let borrowed = 0;
+  let isConfirming = false;
+  const unsure: Array<() => void> = [];
   const windows = windowsOf(host.windows);
   const pending = newPending();
   const holds = newHolds(clock.now, pending);
@@ -474,8 +480,38 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
   });
 
   const questions = openQuestions<Connection>(look, (inquiry, verdict) => {
-    void answerQuestion(inquiry, verdict);
+    if (verdict.tag === "not there" || !verdict.needsClaim) {
+      answerQuestion(inquiry, verdict);
+
+      return;
+    }
+
+    unsure.push(() => {
+      answerQuestion(inquiry, verdict);
+    });
+
+    if (unsure.length === 1 && !isConfirming) {
+      void answerUnsure();
+    }
   });
+
+  async function answerUnsure(): Promise<void> {
+    isConfirming = true;
+
+    while (unsure.length > 0 && !stopped.signal.aborted) {
+      await host.nextTurn();
+
+      const answers = unsure.splice(0);
+
+      await confirmClaim();
+
+      for (const answer of answers) {
+        answer();
+      }
+    }
+
+    isConfirming = false;
+  }
 
   function isReady(submission: Submission): boolean {
     if (submission.isAway) {
@@ -654,6 +690,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
   function answerFound(
     { from, name, free, cost, proposal }: Submission,
     outcome: AnswerOutcome,
+    needsClaim = true,
   ): void {
     const { clientId, number } = proposal.edit;
     const value = { clientId, editNumber: number, outcome };
@@ -662,7 +699,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     answered(proposal.edit, outcome.case === "saved");
     cost(0);
 
-    if (outcome.case !== "saved") {
+    if (outcome.case !== "saved" && needsClaim) {
       refusals.get(name)?.free();
       refusals.set(name, { to: from, value, free });
 
@@ -713,6 +750,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     for (const each of waiting) {
       if (isGone(each)) {
         waitingByName.delete(each.name);
+        look.forget(each);
         forget(each);
         each.cost(0);
       }
@@ -842,7 +880,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
         verdict.tag === "there" ? verdict.outcome : answerFromLog(traps, each.proposal.edit, log);
 
       if (outcome !== undefined) {
-        answerFound(each, outcome);
+        answerFound(each, outcome, verdict.tag !== "there" || verdict.needsClaim);
       }
 
       return outcome === undefined;
@@ -1038,7 +1076,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
       isConfirmed = isOwner;
 
-      if (released !== undefined && decided.length === 0 && released.answers.every(isSaved)) {
+      if (released !== undefined && decided.length === 0 && released.answers.every(needsNoClaim)) {
         release(released, group, positions);
       } else if (released !== undefined) {
         decided.push({ released, group, positions });
@@ -1071,10 +1109,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     return hasDecided;
   }
 
-  async function answerQuestion(
-    { from, question }: Inquiry<Connection>,
-    verdict: Settled,
-  ): Promise<void> {
+  function answerQuestion({ from, question }: Inquiry<Connection>, verdict: Settled): void {
     const { editNumber, random } = question;
 
     const outcome: FoundOutcome =
@@ -1083,10 +1118,6 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
         : verdict.outcome.case === "saved" || verdict.outcome.case === "refused"
           ? verdict.outcome
           : { case: "cannotTell", value: {} };
-
-    if (outcome.case !== "saved" && outcome.case !== "notInLog") {
-      await confirmClaim();
-    }
 
     from.reader?.found({ editNumber, random, outcome });
   }
@@ -1431,14 +1462,23 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
     forgetAway(connection, oldestOpenEdit);
 
-    if (kind.case === "hello" && connection.state === "hello" && kind.value.protocol === protocol) {
+    if (
+      kind.case === "hello" &&
+      connection.state === "hello" &&
+      kind.value.protocol === protocol &&
+      kind.value.page.length === pageBytes
+    ) {
       connection.state = "joining";
       connection.stopWaiting();
       admit(connection, kind.value, oldestOpenEdit).catch((error: unknown) => {
         report(new Broken("a client could not join", { cause: error }));
         drop(connection);
       });
-    } else if (kind.case === "hello" && connection.state === "hello") {
+    } else if (
+      kind.case === "hello" &&
+      connection.state === "hello" &&
+      kind.value.protocol !== protocol
+    ) {
       const isOlder = kind.value.protocol < protocol;
       const reason = isOlder ? ReconnectReason.pageTooOld : ReconnectReason.serverTooOld;
 

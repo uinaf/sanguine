@@ -483,7 +483,7 @@ export interface HelloJson {
   readonly historyId: string;
   /** Last entry that the client has. */
   readonly position: number;
-  /** Random bytes that a page makes when it opens and never stores. By them the server tells a page that connects again from another page with the same client id (E7). */
+  /** Random bytes that a page makes when it opens and never stores. By them the server tells a page that connects again from another page with the same client id (E7). It has 16 bytes. A page with protocol 4 or older sends none, and the server must still read its message to tell it that it is too old. */
   readonly page: string;
   readonly unknown?: string;
 }
@@ -1462,7 +1462,7 @@ const readHello = (r: JsonReader, json: Json): v1.Hello => {
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 0, 64)),
     historyId: r.inside(from, "historyId", (r, json) => r.text(json, 0, 64)),
     position: r.inside(from, "position", (r, json) => r.whole(json, 0, 9007199254740991)),
-    page: r.inside(from, "page", (r, json) => r.bytes(json, 16, 16)),
+    page: r.inside(from, "page", (r, json) => r.bytes(json, 0, 16)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
