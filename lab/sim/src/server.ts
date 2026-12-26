@@ -89,8 +89,9 @@ const reach: Partial<Record<Trouble, "late" | "never">> = {
 const tagOf = (answer: Answer): string =>
   answer.tag === "failed" ? `failed ${answer.reason}` : answer.tag;
 
-const isAboutDamage = ({ message }: Error): boolean =>
-  message.startsWith("the snapshot ") && message.endsWith(" is damaged (P8)");
+const isAboutDamage = (error: Error): boolean =>
+  (error.message.startsWith("the snapshot ") && error.message.endsWith(" is damaged (P8)")) ||
+  sayError(error).endsWith(" does not load a second time: damaged");
 
 const lastReadable = ({ message }: Error): number | undefined => {
   const position = /^entry (?<position>\d+) of .* stops the core/u.exec(message)?.groups?.[
@@ -655,6 +656,7 @@ export function newServer(number: number, setting: Setting): Server {
 
       if (trouble === "snapshot answer lost") {
         isAnswerLost = true;
+        answer.catch(() => {});
 
         return new Promise(() => {});
       }
@@ -757,6 +759,12 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw("canvas not opened, the journal gave no answer");
         } else if (isExplained && sayError(error).includes("nobody answers who has the canvas")) {
           stage.saw("canvas not opened, no answer to the claim");
+        } else if (
+          question !== undefined &&
+          question.standstills < standstills &&
+          sayError(error).includes("another server has the canvas")
+        ) {
+          stage.saw("canvas not opened, the server stood still too long");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
