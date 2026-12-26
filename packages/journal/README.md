@@ -41,6 +41,8 @@ const journal = openSqliteJournal(database, () => crypto.randomUUID());
 | Postgres       | `failed`, when the disk of its tables is full. Small saves, claims and reads can still work then. When the disk of its own log (`pg_wal`) is full, [Postgres stops](https://www.postgresql.org/docs/current/continuous-archiving.html), and the answer has no reason |
 | Durable Object | `failed`, and it stops before the object is full: see [below](#durable-object)                                                                                                                                                                                       |
 
+**Tell the operator once:** `openSpace` from `@sanguine.build/journal/full` watches a journal. It calls `began` at the first save without space, and `ended` when saving goes on, however often a room tries. A claim that finds no space throws an error instead, and so does a new client id: ask `isFull` about each error of a room, and give it to `hearFull`.
+
 Every other call that finds no space throws an error, `claim` too. Then a canvas that is not open yet does not open before there is space.
 
 ## Postgres
@@ -64,7 +66,7 @@ const journal = await openPostgresJournal(
   - Without `connectionTimeoutMillis`, a connection that never opens keeps its place in the pool. When all places are lost, no canvas of this server saves any more, also after the network is back.
   - Without `statement_timeout`, or with 10 seconds or more, a question that the journal has given up can still wait for a lock, and it keeps a connection of the server.
 - **It refuses a database that may lose a confirmed save:** one with `synchronous_commit = off` or `fsync = off`, and a copy of another database. Some hosts, [Neon](https://neon.com/docs/reference/compatibility) for example, turn `fsync` off because their own storage keeps the data. The journal cannot check that, so it refuses them too.
-- **Its tables have a version.** A server that needs another version refuses the database when it opens, and changes nothing. There is no way yet to move a database on ([#244](https://github.com/uinaf/sanguine/issues/244)).
+- **Its tables have a version.** A server that needs another version refuses the database when it opens, and changes nothing. There is no way yet to move a database on ([#244](https://github.com/uinaf/sanguine/issues/244)). The tables also say which older servers they still take. So during a later move, a server of the release before can start again beside the new ones, and leaves the functions as they are.
 - **It needs the isolation level `read committed`,** which is what Postgres does when you change nothing.
 
 ### With a standby
@@ -112,3 +114,32 @@ const clients = openObjectClients(ctx.storage);
 Every adapter passes [the same suite](../testing/README.md#test-a-journal), and yours can too. `pnpm run setup` downloads the newest and the oldest Postgres that we support, and `workerd`, the server that runs Durable Objects, only for these tests. A test starts its own server and stops it at the end. Only programs on the same computer can reach it.
 
 The lab runs on Postgres too: `SANGUINE_POSTGRES=postgres://USER:PASSWORD@HOST/DATABASE pnpm lab`. It keeps its canvases there and writes no `lab.db`.
+
+## A journal of your own
+
+**A journal that has not passed `testJournal` is the largest danger to the work of the people who use your app.** It can lose what a page has shown as saved, and nobody notices. So run [the suite](https://github.com/uinaf/sanguine/blob/main/packages/testing/README.md#test-a-journal) first, with `secondProcess`, `time` and `restore`. What it cannot show is for you to prove: that a confirmed save has reached the disk.
+
+```ts
+import type { Storage } from "@sanguine.build/journal/storage";
+import { startLocalServer } from "@sanguine.build/server";
+
+const storage: Storage = {
+  name: "My database",
+  open: async ({ newHistory, report }) => {
+    const database = await connect();
+
+    return {
+      journal: openMyJournal(database, newHistory, report),
+      clients: openMyClients(database),
+      close: () => database.close(),
+    };
+  },
+};
+
+await startLocalServer({ canvases: [Plan], storage });
+```
+
+- **The server does not start when a call is missing,** and names it. It cannot see if a call does the right thing.
+- **`name` is what the server prints** beside "Saved in".
+- **`close` runs last,** after every canvas is given back.
+- **`isAlone: true` says that no other server can open the same store,** for example because yours has locked its file. Leave it out when you are not sure.

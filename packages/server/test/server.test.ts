@@ -86,8 +86,7 @@ test.each(["SIGINT", "SIGTERM"] as const)(
     await addTask(tab, "one");
     app.kill(signal);
     expect(await app.ended).toEqual({ code: 0, signal: null });
-    expect(claimIn(folder).address).not.toBe("");
-    expect(claimIn(folder).extended).toBeNull();
+    expect(claimIn(folder)).toEqual({ address: "", extended: null });
   },
 );
 
@@ -498,7 +497,7 @@ test("neither the secret nor a pass leaves the process", async () => {
     kind: {
       case: "hello",
       value: {
-        protocol: 5,
+        protocol: 6,
         clientId: "",
         historyId: "",
         position: 0,
@@ -615,7 +614,7 @@ function helloFrame(): Buffer {
     kind: {
       case: "hello",
       value: {
-        protocol: 5,
+        protocol: 6,
         clientId: "",
         historyId: "",
         position: 0,
@@ -756,7 +755,7 @@ test.for(["DELETE", "WAL"])(
     const before = readFileSync(file);
 
     await expect(open({ file })).rejects.toThrow(
-      `${file} does not open: this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version.`,
+      `${file} does not open: this file is from an older version: its tables have the version none, and this server needs 5. Nothing was changed in it. Move it away to start with a new one, or go on with the older version.`,
     );
     expect(readFileSync(file).equals(before)).toBe(true);
 
@@ -781,7 +780,12 @@ const large = (id: string): Change => ({
   kind: {
     case: "create",
     value: {
-      ...{ objectId: id, type: "task" },
+      ...{
+        objectId: id,
+        type: "task",
+        place: { parentId: "", order: Uint8Array.of(128) },
+        point: { x: 0, y: 0 },
+      },
       fields: [{ name: "title", value: { kind: { case: "text", value: "t".repeat(65_536) } } }],
     },
   },

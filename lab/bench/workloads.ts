@@ -45,6 +45,10 @@ const idOf = (index: number): string => `card-${String(index).padStart(5, "0")}`
 const write = (random: Random, length: number): string =>
   Array.from({ length }, () => words[random(words.length)]).join(" ");
 
+const onCanvas = { parentId: "", order: Uint8Array.of(128) };
+
+const somewhere = (random: Random) => ({ x: random(20_000 * unit), y: random(20_000 * unit) });
+
 const create = (random: Random, index: number): Change => ({
   seenUpTo: 0,
   kind: {
@@ -52,9 +56,9 @@ const create = (random: Random, index: number): Change => ({
     value: {
       objectId: idOf(index),
       type: "card",
+      place: onCanvas,
+      point: somewhere(random),
       fields: [
-        { name: "x", value: whole(random(20_000 * unit)) },
-        { name: "y", value: whole(random(20_000 * unit)) },
         { name: "width", value: whole(240 * unit) },
         { name: "height", value: whole(160 * unit) },
         { name: "color", value: text("#f4a261") },
@@ -70,13 +74,18 @@ const set = (index: number, name: string, value: Value): Change => ({
 });
 
 const move = (random: Random, index: number): Array<Change> => [
-  set(index, "x", whole(random(20_000 * unit))),
-  set(index, "y", whole(random(20_000 * unit))),
+  {
+    seenUpTo: 0,
+    kind: {
+      case: "setPoint",
+      value: { objectId: idOf(index), from: { parentId: "" }, point: somewhere(random) },
+    },
+  },
 ];
 
 const remove = (index: number): Change => ({
   seenUpTo: 0,
-  kind: { case: "delete", value: { objectId: idOf(index) } },
+  kind: { case: "delete", value: { objectId: idOf(index), from: { parentId: "" } } },
 });
 
 const count = (length: number): Array<number> => Array.from({ length }, (_, index) => index);
@@ -192,7 +201,7 @@ const edit = define({
       run: async (world, { ann, random }) => {
         await world.change(
           ann,
-          count(40).map((index) => set(50 + index, "x", whole(random(20_000 * unit)))),
+          count(40).flatMap((index) => move(random, 50 + index)),
         );
       },
     },
@@ -283,7 +292,13 @@ const crowded = define({
             seenUpTo: 0,
             kind: {
               case: "create" as const,
-              value: { objectId: idOf(index), type: "card", fields },
+              value: {
+                objectId: idOf(index),
+                type: "card",
+                fields,
+                place: onCanvas,
+                point: { x: 0, y: 0 },
+              },
             },
           },
         ],
@@ -317,7 +332,16 @@ const crowded = define({
           () => [
             {
               seenUpTo: 0,
-              kind: { case: "create", value: { objectId: idOf(40), type: "card", fields: [] } },
+              kind: {
+                case: "create",
+                value: {
+                  objectId: idOf(40),
+                  type: "card",
+                  fields: [],
+                  place: onCanvas,
+                  point: { x: 0, y: 0 },
+                },
+              },
             },
             ...count(900).map((index) => set(40, `f${String(999 - index)}`, whole(1))),
             ...move(crowd.random, missing),

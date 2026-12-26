@@ -9,6 +9,7 @@ import {
 } from "./messages.ts";
 import type {
   Author,
+  Deleted,
   Entry,
   FieldBack,
   Kept,
@@ -17,10 +18,12 @@ import type {
   UndoneObject,
   Value,
 } from "./messages.ts";
-import { badFrames, entryWith, isBadFrame } from "./raw.ts";
-import type { BadFrame } from "./raw.ts";
+import { damageTree, isTreeDamage, treeDamages } from "./damage-tree.ts";
+import { atTop } from "./placing.ts";
+import { badFrames, entryWith, isBadFrame, isWriter0, withWriter0, writers0 } from "./raw.ts";
+import type { BadFrame, Writer0 } from "./raw.ts";
 import { nothing, valueOf } from "./values.ts";
-import { renumber } from "./writers.ts";
+import { renumber, usesOf } from "./writers.ts";
 
 /** Field 100 of the schema's messages, which no version has. */
 export const strangeField = new Uint8Array([0xa0, 0x06, 0x01]);
@@ -58,8 +61,8 @@ const oneChange = [
 
 /** What is only wrong in the frame around the changes, or in the list of writers. */
 export const frameDamages = [
-  "format_3",
-  "format_5",
+  "format_4",
+  "format_6",
   "unknown_entry",
   "author_other",
   "author_twice",
@@ -148,6 +151,8 @@ export const generatedDamages = ["none", ...wholeEntry, ...oneChange] as const;
 export const damages = [
   ...generatedDamages,
   ...frameDamages,
+  ...treeDamages,
+  ...writers0,
   ...lateDamages,
   ...runDamages,
   ...runsAsStored,
@@ -176,9 +181,7 @@ export const damage = (
 
   const before = entries.slice(0, -1);
 
-  const bytes = isBadFrame(kind)
-    ? entryWith(encoded(last), kind)
-    : encoded(damageEntry(last, { before, log }, kind));
+  const bytes = damagedBytes(last, { before, log }, kind);
 
   return [...before.map(encoded), kind === "cut_short" ? bytes.slice(0, -1) : bytes];
 };
@@ -187,6 +190,16 @@ interface Earlier {
   readonly before: ReadonlyArray<Entry>;
   readonly log: ReadonlyArray<Uint8Array>;
 }
+
+const damagedBytes = (entry: Entry, earlier: Earlier, kind: Damage): Uint8Array => {
+  if (isBadFrame(kind)) {
+    return entryWith(encoded(entry), kind);
+  }
+
+  return isWriter0(kind)
+    ? withWriter0(encoded(entry), kind)
+    : encoded(damageEntry(entry, earlier, kind));
+};
 
 const nobody: Author = { id: "nobody" };
 
@@ -224,20 +237,6 @@ const withChanges = (
     writers: [...places.keys()].flatMap((writer) => writers[writer - 1] ?? []),
     kind: { case: "edit", value },
   };
-};
-
-const usesOf = (changes: ReadonlyArray<StoredChange>): ReadonlyArray<number> => {
-  const uses: Array<number> = [];
-
-  for (const change of changes) {
-    renumber(change, (writer) => {
-      uses.push(writer);
-
-      return writer;
-    });
-  }
-
-  return uses;
 };
 
 const twice = (entry: Entry, writer: number | undefined): Entry => {
@@ -304,10 +303,10 @@ const damageFrame = (entry: Entry, kind: FrameDamage): Entry => {
   const { writers } = entry;
 
   switch (kind) {
-    case "format_3":
-      return { ...entry, format: 3 };
-    case "format_5":
-      return { ...entry, format: 5 };
+    case "format_4":
+      return { ...entry, format: 4 };
+    case "format_6":
+      return { ...entry, format: 6 };
     case "unknown_entry":
       return { ...entry, kind: { case: "unknown" }, unknown: strangeField };
     case "author_other":
@@ -362,7 +361,11 @@ const isFrameDamage = (kind: Damage): kind is FrameDamage =>
 const isRunDamage = (kind: Damage): kind is RunDamage =>
   [...runDamages, ...runsAsStored].some((name) => name === kind);
 
-const damageEntry = (entry: Entry, earlier: Earlier, kind: Exclude<Damage, BadFrame>): Entry => {
+const damageEntry = (
+  entry: Entry,
+  earlier: Earlier,
+  kind: Exclude<Damage, BadFrame | Writer0>,
+): Entry => {
   const before = earlier.before.at(-1);
 
   if (isRunDamage(kind)) {
@@ -371,6 +374,12 @@ const damageEntry = (entry: Entry, earlier: Earlier, kind: Exclude<Damage, BadFr
 
   if (isFrameDamage(kind)) {
     return damageFrame(entry, kind);
+  }
+
+  if (isTreeDamage(kind)) {
+    const changes = damageTree(changesIn(entry), kind, entry.writers.length + 1);
+
+    return changes ? withChanges(entry, changes) : entry;
   }
 
   switch (kind) {
@@ -782,7 +791,11 @@ const damageUndo = (entry: Entry, earlier: Earlier, kind: UndoDamage): Entry => 
 };
 
 const withNumberOf = (entry: Entry, before: Entry | undefined): Entry => {
-  if (before === undefined || before.kind.case === "unknown") {
+  if (
+    before === undefined ||
+    before.kind.case === "unknown" ||
+    before.kind.case === "accessEnded"
+  ) {
     return entry;
   }
 
@@ -817,6 +830,7 @@ const withNumbers = (entry: Entry, change: (now: Numbers) => Partial<Numbers>): 
 
     case "undo":
       return { ...entry, kind: { case: "undo", value: { ...kind.value, ...change(kind.value) } } };
+    case "accessEnded":
     case "unknown":
       return entry;
   }
@@ -915,7 +929,7 @@ const damageChange = (
       : null;
   }
 
-  return kind.case === "deleted" ? damageDeleted(kind.value.object, damaged, other) : null;
+  return kind.case === "deleted" ? damageDeleted(kind.value, damaged, other) : null;
 };
 
 const createOf = (objectId: string, size: number): StoredChange => {
@@ -930,7 +944,7 @@ const createOf = (objectId: string, size: number): StoredChange => {
     return { name, value: valueOf({ case: "text", value: "x".repeat(length) }) };
   });
 
-  return { kind: { case: "created", value: { objectId, type: "t", fields } } };
+  return { kind: { case: "created", value: { objectId, type: "t", ...atTop, fields } } };
 };
 
 const createsAboveTheLimit = (): ReadonlyArray<StoredChange> => {
@@ -955,8 +969,11 @@ const withUnknownInside = (kind: StoredChange["kind"]): StoredChange | null => {
   switch (kind.case) {
     case "created": {
       const fields = kind.value.fields.map(inside);
+      const place = { ...kind.value.place, unknown };
+      const point = { ...kind.value.point, unknown };
+      const value = { ...kind.value, fields, place, point, unknown };
 
-      return { kind: { case: "created", value: { ...kind.value, fields, unknown } }, unknown };
+      return { kind: { case: "created", value }, unknown };
     }
 
     case "fieldSet": {
@@ -965,11 +982,45 @@ const withUnknownInside = (kind: StoredChange["kind"]): StoredChange | null => {
       return { kind: { case: "fieldSet", value: { ...kind.value, field, unknown } }, unknown };
     }
 
+    case "pointSet": {
+      const point = { ...kind.value.point, unknown };
+      const replaced = { ...kind.value.replaced, unknown };
+
+      return {
+        kind: { case: "pointSet", value: { ...kind.value, point, replaced, unknown } },
+        unknown,
+      };
+    }
+
+    case "orderSet":
+      return { kind: { case: "orderSet", value: { ...kind.value, unknown } }, unknown };
+    case "moved": {
+      const value = {
+        ...kind.value,
+        place: { ...kind.value.place, unknown },
+        point: { ...kind.value.point, unknown },
+        replacedPlace: { ...kind.value.replacedPlace, unknown },
+        replacedPoint: { ...kind.value.replacedPoint, unknown },
+        unknown,
+      };
+
+      return { kind: { case: "moved", value }, unknown };
+    }
+
     case "deleted": {
       const { object } = kind.value;
 
       const fields = object.fields.map(inside);
-      const value = { object: { ...object, fields, unknown }, unknown };
+      const place = { ...object.place, unknown };
+      const point = { ...object.point, unknown };
+
+      const ancestors = kind.value.ancestors.map((ancestor) => ({
+        ...ancestor,
+        point: { ...ancestor.point, unknown },
+        unknown,
+      }));
+
+      const value = { object: { ...object, fields, place, point, unknown }, ancestors, unknown };
 
       return { kind: { case: "deleted", value }, unknown };
     }
@@ -980,11 +1031,7 @@ const withUnknownInside = (kind: StoredChange["kind"]): StoredChange | null => {
 };
 
 const damageDeleted = (
-  object: {
-    readonly id: string;
-    readonly type: string;
-    readonly fields: ReadonlyArray<StoredField>;
-  },
+  { object, ancestors }: Deleted,
   damaged: ChangeDamage,
   writer: number,
 ): StoredChange | null => {
@@ -994,11 +1041,11 @@ const damageDeleted = (
   if (damaged === "deleted_type") {
     const other = { ...object, type: object.type === "t" ? "T" : "t" };
 
-    return { kind: { case: "deleted", value: { object: other } } };
+    return { kind: { case: "deleted", value: { object: other, ancestors } } };
   }
 
   const withFields = (fields: ReadonlyArray<StoredField>): StoredChange => ({
-    kind: { case: "deleted", value: { object: { ...object, fields } } },
+    kind: { case: "deleted", value: { object: { ...object, fields }, ancestors } },
   });
 
   if (!first || !last) {

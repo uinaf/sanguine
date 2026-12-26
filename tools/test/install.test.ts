@@ -16,11 +16,13 @@ import { sourceFolder } from "../blood-source.ts";
 
 const platform = "linux-x64";
 let root = "";
+let archives = "";
 let server: Server;
 let archive: Buffer;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "sanguine-install-"));
+  archives = join(root, "archives");
   await mkdir(join(root, "source"));
   await writeFile(join(root, "source/program"), "the program");
   execFileSync("tar", [
@@ -63,9 +65,9 @@ test("puts a deleted program back", async () => {
   const tool = describeTool(digest());
   const program = join(toolFolder(root, tool, platform), "program");
 
-  await install(root, tool, platform);
+  await install(root, tool, platform, archives);
   await rm(program);
-  await install(root, tool, platform);
+  await install(root, tool, platform, archives);
   expect(await readFile(program, "utf8")).toBe("the program");
 });
 
@@ -73,9 +75,9 @@ test("refuses an archive with the wrong checksum, also when an older one is inst
   const right = describeTool(digest());
   const wrong = describeTool("0".repeat(64));
 
-  await install(root, right, platform);
+  await install(root, right, platform, archives);
 
-  const end = await install(root, wrong, platform).then(() => "it was installed", String);
+  const end = await install(root, wrong, platform, archives).then(() => "it was installed", String);
 
   expect(end.replace(wrong.archives[platform].url, "URL").replace(digest(), "ITS OWN")).toBe(
     `Error: URL has the wrong SHA-256. Expected ${"0".repeat(64)}, got ITS OWN`,
@@ -88,11 +90,12 @@ test("keeps the other programs when the download of a repair fails", async () =>
   const tool = describeTool(digest());
   const folder = toolFolder(root, tool, platform);
 
-  await install(root, tool, platform);
+  await install(root, tool, platform, archives);
   await writeFile(join(folder, "other"), "still works");
   await rm(join(folder, "program"));
+  await rm(archives, { recursive: true });
   archive = Buffer.from("damaged");
-  await expect(install(root, tool, platform)).rejects.toThrow("has the wrong SHA-256");
+  await expect(install(root, tool, platform, archives)).rejects.toThrow("has the wrong SHA-256");
   expect(await readFile(join(folder, "other"), "utf8")).toBe("still works");
 });
 

@@ -5,6 +5,7 @@ import { expect, test } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import {
+  asks,
   bytesOf,
   create,
   created,
@@ -13,9 +14,13 @@ import {
   newCore,
   readEntries,
   set,
+  startRun,
   withEdit,
 } from "../../core/test/words.ts";
+import { takes } from "../../testing/src/takes.ts";
+import { claims, clockMarginMs } from "../src/budget.ts";
 import {
+  pageOf,
   eventually,
   hears,
   joined,
@@ -119,6 +124,48 @@ test("a room opens from the newest checked snapshot, and reads its last entry an
   await hears(ann, "A3 saved");
   expect(ann.savedAt).toEqual(["A3 at 5"]);
   expect(here.problems).toEqual([]);
+});
+
+test.each([
+  ["nobody has checked", "stored"],
+  ["a check has found wrong", "wrong"],
+])("a canvas never opens from a snapshot that %s", async (_, state) => {
+  const here = await closed();
+
+  here.database.prepare("UPDATE snapshot SET state = ?").run(state);
+
+  const ann = await comesBack(here);
+
+  expect(here.askedAfter[0], "it reads its log from the first entry").toBe(0);
+  ann.edit(move(3));
+  await hears(ann, "A3 saved");
+  expect(ann.savedAt).toEqual(["A3 at 5"]);
+});
+
+test("agents wait for the holds of a dead owner, also when the room opens from a snapshot", async () => {
+  const here = await closed();
+
+  await takes(here.journal, "canvas");
+  here.database.exec("UPDATE canvas SET extended = extended - 5000");
+
+  const ann = await comesBack(here);
+  const bot = await joined(here, "B", { author: "bot for ann" });
+
+  expect(here.askedAfter[0], "from the snapshot").toBe(2);
+  bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  await hears(bot, "B1 saved");
+  bot.edit(edit("B2/x", "bot 5/ann", [set("card", "y", 1)]));
+  ann.edit(move(3));
+  await hears(ann, "A3 saved");
+
+  for (let passed = 0; passed < claims.lastsMs; passed += 250) {
+    here.clock.pass(250);
+    await settle();
+  }
+
+  expect(bot.heard).not.toContain("B2 saved");
+  here.clock.pass(clockMarginMs);
+  await hears(bot, "B2 saved");
 });
 
 test("a saved edit from before the snapshot is saved at its old position, and never twice", async () => {
@@ -226,11 +273,11 @@ test("a page that has nothing gets the older entries from the journal, and pages
     tab.say({
       case: "hello",
       value: {
-        protocol: 5,
+        protocol: 6,
         clientId: name,
         historyId: "",
         position: 0,
-        page: new Uint8Array(16),
+        page: pageOf(name),
         pass: "",
       },
     });
@@ -457,11 +504,11 @@ test("a canvas with a cut log and no snapshot that works does not open, and says
   tab.say({
     case: "hello",
     value: {
-      protocol: 5,
+      protocol: 6,
       clientId: "A",
       historyId: "history",
       position: 4,
-      page: new Uint8Array(16),
+      page: pageOf("A"),
       pass: "",
     },
   });

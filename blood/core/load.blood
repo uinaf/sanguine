@@ -20,9 +20,31 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core
             fits(old == core.document.value_from(set.replaced))?
         }
         .Deleted(delete) => {
-            d.delete(base.document, mut top.document, delete.object.id)?
+            let ancestors = d.delete(base.document, mut top.document, delete.object.id, .None)?
+            fits(ancestors.len() == delete.ancestors.len())?
+            for index in 0..ancestors.len() {
+                fits(ancestors[index].id == delete.ancestors[index].id)?
+                fits(core.document.Point.from_schema(ancestors[index].point) == core.document.Point.from_schema(delete.ancestors[index].point))?
+            }
             let .Deleted(object) = d.last() else { fail BadEntry {} }
             fits(object.is_equal(delete.object, mut writers))?
+        }
+        .Moved(moved) => {
+            let place = core.document.Place.from_schema(moved.place)
+            let (placed_by, pointed_by) = d.put(base.document, mut top.document, author, moved.object_id, .None, .Parent(move place, core.document.Point.from_schema(moved.point)), mut writers)?
+            fits(placed_by == moved.replaced_place_writer && pointed_by == moved.replaced_point_writer)?
+            let .Placed(was, _, point, _, _) = d.last() else { fail BadEntry {} }
+            fits(was == core.document.Place.from_schema(moved.replaced_place) && point == core.document.Point.from_schema(moved.replaced_point))?
+        }
+        .PointSet(set) => {
+            let (_, by) = d.put(base.document, mut top.document, author, set.object_id, .None, .Point(core.document.Point.from_schema(set.point)), mut writers)?
+            let .Placed(_, _, point, _, _) = d.last() else { fail BadEntry {} }
+            fits(by == set.replaced_writer && point == core.document.Point.from_schema(set.replaced))?
+        }
+        .OrderSet(set) => {
+            let (by, _) = d.put(base.document, mut top.document, author, set.object_id, .None, .Order(set.order.clone()), mut writers)?
+            let .Placed(place, _, _, _, _) = d.last() else { fail BadEntry {} }
+            fits(by == set.replaced_writer && place.order == set.replaced)?
         }
         .Unknown => fail BadEntry {}
     }
@@ -132,6 +154,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
             }
             (undo.client_id.clone(), undo.number, undo.oldest_open_edit, core.state.digest_from(undo.digest))
         }
+        .AccessEnded(_) => fail BadEntry {}
         .Unknown => fail BadEntry {}
     }
     fits(is_start || author.run == 0 || core.runs.is_open(base, top, author))?

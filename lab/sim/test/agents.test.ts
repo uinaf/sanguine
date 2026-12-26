@@ -159,7 +159,12 @@ const card: Task = {
       kind: {
         case: "create",
         value: {
-          ...{ objectId: "card", type: "card" },
+          ...{
+            objectId: "card",
+            type: "card",
+            place: { parentId: "", order: Uint8Array.of(128) },
+            point: { x: 0, y: 0 },
+          },
           fields: [
             { name: "week", value: { kind: { case: "text", value: "10" } } },
             { name: "title", value: { kind: { case: "text", value: "A" } } },
@@ -195,7 +200,9 @@ test("the judge undoes a run as the example of SPEC.md says", () => {
     "title of card goes from B back to A by Ann",
     "week of card goes from 22 back to 20 by Ann",
   ]);
-  expect(sayCanvas(undone.canvas)).toBe("card card { title: A by Ann, week: 20 by Ann }");
+  expect(sayCanvas(undone.canvas)).toBe(
+    'card card in "" at 128 by Ann, on 0, 0 by Ann { title: A by Ann, week: 20 by Ann }',
+  );
 
   for (const [name, seen, answer] of [
     ["week", 8, "changed"],
@@ -237,7 +244,12 @@ test("the judge leaves what somebody else changed or deleted after the run", () 
 
   const remove: Task = {
     ...{ run: 0, countsIn: "" },
-    changes: [{ seenUpTo: 0, kind: { case: "delete", value: { objectId: "card" } } }],
+    changes: [
+      {
+        seenUpTo: 0,
+        kind: { case: "delete", value: { objectId: "card", from: { parentId: "" } } },
+      },
+    ],
   };
 
   expect(storedAfter([ann, remove])).toEqual(["card stays deleted"]);

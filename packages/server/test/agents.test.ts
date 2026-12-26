@@ -3,9 +3,13 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineAgent } from "@sanguine.build/client/agent";
+import { openOn } from "@sanguine.build/client/inside";
+import { type Core, CoreTrapped, settledIn } from "@sanguine.build/core";
 import { defineCanvas, defineNode, type NodeOf } from "@sanguine.build/core/define";
+import type { Sender } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
+import { decodeCoreInput } from "../../core/gen/core.ts";
 import { openRuns } from "../src/runs.ts";
 import {
   ask,
@@ -293,6 +297,63 @@ test("the undo of a run that has ended keeps what a person changed later", async
   expect(notes).toHaveLength(4);
 });
 
+test("an agent moves what somebody else made, but not from where it has not seen it", async () => {
+  const here = Promise.withResolvers<Tab>();
+
+  const mover = defineAgent(Weeks, {
+    ...{ name: "Mover", task: "Move beside a person" },
+    run: async (canvas) => {
+      const [before] = canvas.list(Task);
+      const tab = await here.promise;
+
+      if (before === undefined) {
+        throw new Error("there is no task");
+      }
+
+      const move = async (x: number) => {
+        const answer = await canvas.edit(Task.move(before, { x }));
+
+        return answer.status === "refused" ? answer.code : answer.status;
+      };
+
+      const answers = [await move(5)];
+      const point = { x: 640, y: 0 };
+
+      await tab.add({
+        kind: "changes",
+        changes: [
+          {
+            seenUpTo: 0,
+            kind: {
+              case: "setPoint",
+              value: { objectId: before.id, from: { parentId: "" }, point },
+            },
+          },
+        ],
+      });
+      await sees(() => tab.picture().list.at(-1)?.state, "saved");
+      answers.push(await move(6));
+      canvas.get(Task, before.id);
+      answers.push(await move(7));
+
+      return answers.join();
+    },
+  });
+
+  const { port, notes } = await open({
+    ...{ canvases: [Weeks], agents: [newMaker(1), mover] },
+  });
+
+  const tab = await agentTab(port);
+
+  await press(port, "Maker");
+  await sees(() => weeks(tab), [1]);
+  await press(port, "Mover");
+  here.resolve(tab);
+  await sees(() => notes.length, 4);
+  expect(notes.at(-1)).toContain("returned 'saved,changed,saved'");
+});
+
 test("an agent that does not listen can be asked again after a Stop", async () => {
   const held = defineAgent(Weeks, {
     ...{ name: "Held", task: "Never end" },
@@ -435,6 +496,315 @@ test("an edit without an answer at the end is not called saved, and not left out
   expect(notes[1]).toMatch(
     /^Late was stopped\. 0 edits saved, 1 not:\nThe server has not answered.*\nThe canvas does not say that this run has ended\.$/u,
   );
+});
+
+const stopsAtSecond =
+  (isPlanted: () => boolean) =>
+  (core: Core): Core => ({
+    ...core,
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (isPlanted() && input.ok && input.value.kind.case === "load") {
+        const { entries } = input.value.kind.value;
+
+        if (entries.some((entry) => settledIn(entry)?.number === 2)) {
+          throw new CoreTrapped("planted");
+        }
+      }
+
+      return core.step(bytes);
+    },
+  });
+
+test.each(["waits for its signal", "has returned", "waits while its server ends"])(
+  "an agent that %s stops when its canvas can only be read, and its run ends as failed after the repair",
+  async (how) => {
+    let isPlanted = false;
+
+    const {
+      openTab: openAgentTab,
+      reopen,
+      readLog: readAgentLog,
+    } = await newAgentTabs(stopsAtSecond(() => isPlanted));
+
+    const notes: Array<string> = [];
+
+    const agent = defineAgent(Weeks, {
+      ...{ name: "Reader", task: "Decide from what it sees" },
+      run: async (canvas, stopped) => {
+        await canvas.edit(Task.create({ title: "first", week: 1 }));
+        isPlanted = true;
+        void reopen();
+        void canvas.edit(Task.create({ title: "sent before it hears", week: 1 }));
+
+        if (how !== "has returned") {
+          await once(stopped, "abort");
+        }
+      },
+    });
+
+    await using runs = openRuns({
+      ...{ agents: [agent], canvases: [Weeks] },
+      openTab: (...given) => ({ ...openAgentTab(...given), random: () => 0 }),
+      note: (line) => {
+        notes.push(line);
+      },
+    });
+
+    runs.start(agent, "you");
+    await sees(
+      () => notes.at(-1),
+      'Reader stops: "weeks" can only be read now. What it has sent waits for the repair.',
+    );
+    expect(runs.isWorking(agent)).toBe(true);
+
+    const over = how === "waits while its server ends" ? runs[Symbol.asyncDispose]() : undefined;
+
+    isPlanted = false;
+    await reopen();
+    await over;
+    await sees(() => runs.isWorking(agent), false);
+    expect(notes.at(-1)).toBe(
+      "Reader was stopped, because the canvas could only be read. 2 edits saved.",
+    );
+    expect(await readAgentLog()).toEqual([
+      '1: Reader 1 for you starts "Decide from what it sees"',
+      ...["2", "3"].map((position) => `${position}: Reader 1 for you, edit`),
+      "4: Reader 1 for you ends 1, failed",
+    ]);
+  },
+);
+
+test("an agent does not start on a canvas that can only be read", async () => {
+  let isPlanted = false;
+
+  const { openTab: openAgentTab, reopen } = await newAgentTabs(stopsAtSecond(() => isPlanted));
+
+  const notes: Array<string> = [];
+  const agent = newMaker(1);
+
+  await using runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  runs.start(agent, "you");
+  await sees(() => notes.length, 2);
+  isPlanted = true;
+  await reopen();
+  runs.start(agent, "you");
+  await sees(() => notes.length, 3);
+  expect(notes[2]).toMatch(/^Maker could not work: .*Do not decide anything from it\.$/u);
+});
+
+async function openOnFullServer(noSpaceMs: number) {
+  const { openTab: openAgentTab, fill, readLog: read, ...rest } = await newAgentTabs();
+  const notes: Array<string> = [];
+  const heard: Array<string> = [];
+
+  const agent = defineAgent(Weeks, {
+    name: "Writer",
+    task: "Write until the end",
+    run: async (canvas, stopped) => {
+      await canvas.edit(Task.create({ title: "first", week: 1 }));
+      fill();
+      void canvas.edit(Task.create({ title: "second", week: 1 }));
+      await once(stopped, "abort");
+      await canvas.edit(Task.create({ title: "third", week: 1 })).catch((error: unknown) => {
+        heard.push(String(error));
+      });
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  runs.start(agent, "you");
+  await sees(() => notes.length, 1);
+
+  return { runs, agent, notes, heard, read, ...rest };
+}
+
+test("the run of an agent ends when the server has no space for too long, and says why", async () => {
+  const { runs, agent, notes, heard, read } = await openOnFullServer(200);
+
+  await sees(() => notes.length, 2);
+  expect(notes[1]).toBe(
+    [
+      "Writer stopped, because the server has no space left. 1 edit saved, 1 not:",
+      "The server has not answered. Look at the canvas: it may be saved or not.",
+      "The canvas says that this run has ended once there is space.",
+    ].join("\n"),
+  );
+  expect(heard).toEqual([
+    "Error: The server has no space left. Nothing is saved until there is. Do not send it again.",
+  ]);
+  expect([runs.isWorking(agent), runs.runOf(agent)], "its end waits too").toEqual([true, 1]);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toHaveLength(2);
+});
+
+test("once there is space, the last edit of such a run is saved and then its end, and nothing after it", async () => {
+  const { runs, notes, empty, read } = await openOnFullServer(200);
+
+  await sees(() => notes.length, 2);
+  empty();
+  await sleep(2000);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toEqual([
+    '1: Writer 1 for you starts "Write until the end"',
+    "2: Writer 1 for you, edit",
+    "3: Writer 1 for you, edit",
+    "4: Writer 1 for you ends 1, stopped",
+  ]);
+  expect(notes).toHaveLength(2);
+});
+
+test("a run whose start waited for space too long ends as soon as it starts", async () => {
+  const { openTab: openAgentTab, fill, empty, readLog: read } = await newAgentTabs();
+  const notes: Array<string> = [];
+  let calls = 0;
+
+  const agent = defineAgent(Weeks, {
+    name: "Writer",
+    task: "Write until the end",
+    run: async () => {
+      calls += 1;
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs: 200 },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  fill();
+  runs.start(agent, "you");
+  await sees(() => notes.length, 1);
+  expect(notes[0]).toBe(
+    "Writer stopped, because the server has no space left. 0 edits saved.\nThe canvas says that this run has ended once there is space.",
+  );
+  expect(runs.start(agent, "you"), "a second click leaves no second start behind").toBe(false);
+  empty();
+  await sees(() => runs.isWorking(agent), false);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toEqual([
+    '1: Writer 1 for you starts "Write until the end"',
+    "2: Writer 1 for you ends 1, stopped",
+  ]);
+  expect([calls, notes.length]).toEqual([0, 1]);
+});
+
+test.each([
+  ["while its agent waits for space", 60_000, "because the canvas could only be read", "failed"],
+  ["after its agent gave up", 500, "because the server has no space left", "stopped"],
+])(
+  "a full canvas that can only be read %s says so, and the run ends once",
+  async (_, noSpaceMs, why, end) => {
+    let isPlanted = false;
+    const tabs = await newAgentTabs(stopsAtSecond(() => isPlanted));
+    const notes: Array<string> = [];
+
+    const agent = defineAgent(Weeks, {
+      ...{ name: "Writer", task: "Write until the end" },
+      run: async (canvas, stopped) => {
+        await canvas.edit(Task.create({ title: "first", week: 1 }));
+        tabs.fill();
+        void canvas.edit(Task.create({ title: "second", week: 1 }));
+        await once(stopped, "abort");
+      },
+    });
+
+    const openTab = (canvas: string, sender: Sender) => ({
+      ...tabs.openTab(canvas, sender),
+      random: () => 0,
+    });
+
+    await using page = await openOn(Weeks, "weeks", openTab("weeks", { id: "ann" }));
+
+    await page.loaded;
+
+    await using runs = openRuns({
+      ...{ agents: [agent], canvases: [Weeks], openTab, noSpaceMs },
+      note: (line) => {
+        notes.push(line);
+      },
+    });
+
+    runs.start(agent, "you");
+    await sees(() => notes.length, 1);
+    void page.edit(Task.create({ title: "of the person", week: 1 }));
+    await sees(() => page.saveState().why, "storage_full");
+
+    if (end === "stopped") {
+      await sees(() => notes.length, 2);
+    }
+
+    isPlanted = true;
+    await tabs.reopen();
+    await sees(() => page.saveState().why, "read_only");
+    await sees(() => notes.length, 2);
+    isPlanted = false;
+    await tabs.reopen();
+    await sees(() => page.saveState().why, "storage_full");
+    tabs.empty();
+    await sees(() => [page.saveState().why, runs.isWorking(agent)], [null, false]);
+    expect(notes.filter((line) => line.includes(why))).toHaveLength(1);
+    expect(notes).toHaveLength(end === "stopped" ? 2 : 3);
+
+    const log = await tabs.readLog();
+
+    expect(log).toHaveLength(5);
+    expect(log.filter((line) => line.includes(" ends 1"))).toEqual([
+      expect.stringContaining(`Writer 1 for you ends 1, ${end}`),
+    ]);
+  },
+);
+
+test("the end of a run that waits for space is saved once, also when the room opens again meanwhile", async () => {
+  const { runs, agent, notes, empty, reopen, read } = await openOnFullServer(200);
+
+  await sees(() => notes.length, 2);
+  await reopen();
+  await sleep(500);
+  expect([runs.isWorking(agent), runs.start(agent, "you")]).toEqual([true, false]);
+  empty();
+  await sees(() => runs.isWorking(agent), false);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toEqual([
+    '1: Writer 1 for you starts "Write until the end"',
+    ...["2", "3"].map((position) => `${position}: Writer 1 for you, edit`),
+    "4: Writer 1 for you ends 1, stopped",
+  ]);
+});
+
+test("the wait of an agent goes on when a full server also closes the canvas", async () => {
+  const { notes, cut } = await openOnFullServer(1500);
+
+  await sleep(500);
+  cut();
+  await sees(() => notes.length, 2);
+  expect(notes[1]).toContain("Writer stopped, because the server has no space left.");
+});
+
+test("an agent goes on when the server has space again in time", async () => {
+  const { runs, agent, notes, heard, empty } = await openOnFullServer(1500);
+
+  await sleep(500);
+  empty();
+  await sleep(2000);
+  expect([runs.isWorking(agent), notes.length, heard]).toEqual([true, 1, []]);
+  await runs[Symbol.asyncDispose]();
+  expect(notes[1]).toBe("Writer was stopped. 2 edits saved.");
 });
 
 test("an agent that does not listen is cut off after Ctrl+C", async () => {

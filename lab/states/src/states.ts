@@ -77,6 +77,7 @@ type Canvas =
   | "in_hand"
   | "in_hand_without_answer"
   | "left_out"
+  | "older"
   | "unreadable";
 
 const canvas: Record<Canvas, Row> = {
@@ -113,6 +114,14 @@ const canvas: Record<Canvas, Row> = {
     proof: {
       test: "packages/effect/test/both.test.ts > reads what was saved, in pixels, and counts what does not fit",
     },
+  },
+  older: {
+    server: servers.older,
+    says: [
+      "You see an older state of this canvas. Newer changes are saved, but cannot be shown right now. New changes wait",
+    ],
+    hears: [],
+    proof: room("read-only.test.ts", "a stored entry that stops the core leaves the canvas"),
   },
   unreadable: {
     server: servers.cards,
@@ -196,15 +205,45 @@ const whys: Record<Why, Row> = {
   },
   read_only: {
     server: servers.readOnly,
-    setup: { change: "move", changesOnce: null },
+    setup: { change: "move", changesOnce: "read_only" },
     says: ["Saving. This canvas can only be read right now. Your changes wait"],
-    proof: { gap: "No room gives this reason yet." },
+    proof: room("read-only.test.ts", "a page that has more than the server can read stays"),
+  },
+  storage_full: {
+    server: servers.noSpace,
+    setup: { change: "move", changesOnce: null },
+    says: [
+      "Saving. The server has no space left. Your changes are kept on this device and are saved when there is space",
+    ],
+    proof: demo("full.disk.test.ts", "a page says that the server has no space, stays connected"),
   },
   device_full: {
     server: servers.cards,
     setup: { device: "full", change: "move", changesOnce: null },
     says: ["Kept on this device. This browser has no room left for your changes"],
     proof: lab("leave.test.ts", "in Chromium, a really full disk refuses one edit"),
+  },
+  device_blocked: {
+    server: servers.cards,
+    setup: { device: "blocked", change: "move", changesOnce: null },
+    says: [
+      "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
+      "Another tab of this page holds up this browser. Close it, or open it again",
+    ],
+    buttons: [
+      {
+        name: "Send again",
+        then: [
+          "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
+          "Another tab of this page holds up this browser. Close it, or open it again",
+        ],
+      },
+      {
+        name: "Drop it",
+        then: ["Another tab of this page holds up this browser. Close it, or open it again"],
+      },
+    ],
+    proof: demo("demo.test.ts", "a tab beside one that is frozen shows everything"),
   },
 };
 

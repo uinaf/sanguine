@@ -1,0 +1,24 @@
+Break: A run from before a restore goes on, under a number that another run can have
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/room/test/restored.test.ts > after a restore no older run goes on, and it can still be undone
+
+diff --git a/packages/room/src/restored.ts b/packages/room/src/restored.ts
+index 813f0893..86c8149f 100644
+--- a/packages/room/src/restored.ts
++++ b/packages/room/src/restored.ts
+@@ -38,13 +38,13 @@ export function forgetOldRuns(claim: Pick<Claim, "history" | "earlier">): (edit:
+ 
+     const isLost =
+       (run > 0 && isOver(run, edit)) ||
+       target > countsTo(claim, edit.countsIn) ||
+       (request?.kind.case === "endRun" && target <= begin);
+ 
+-    if (!isLost) {
++    if (!isLost || run >= 0) {
+       return edit;
+     }
+ 
+     return request?.kind.case === "undoRun"
+       ? {
+           ...{ ...edit, run: noRun },

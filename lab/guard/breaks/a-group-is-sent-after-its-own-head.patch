@@ -1,7 +1,7 @@
 Break: A stored group is sent as if it came after its own last entry
 Promise: same-canvas
 Rule: SPEC 3
-Script: model/src/guard.ts same-canvas 3468
+Script: model/src/guard.ts same-canvas 3500
 
 diff --git a/blood/core/core.blood b/blood/core/core.blood
 --- a/blood/core/core.blood

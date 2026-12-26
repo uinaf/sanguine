@@ -3,9 +3,12 @@ import { array, object, parse, string, unknown } from "valibot";
 import { expect, test } from "vite-plus/test";
 
 import {
+  brief,
+  bytesOf,
   create,
   decide,
   edit,
+  load,
   newCore,
   readEntries,
   remove,
@@ -19,7 +22,7 @@ import { ask, type Core } from "../src/core.ts";
 
 const longest = 65_536;
 const text = (length: number): string => "a".repeat(length);
-const room = maxSize.canvasObject - 264 - 5 * 257 - 3 * longest;
+const room = maxSize.canvasObject - 520 - 5 * 257 - 3 * longest;
 
 async function withCards(): Promise<Core> {
   const core = await newCore();
@@ -118,3 +121,21 @@ for (const [when, first] of Object.entries(before)) {
     },
   );
 }
+
+test("the core takes no end of an access yet, neither asked for nor in the log", async () => {
+  const core = await newCore();
+  const ended = { personId: "ann", endsRuns: true, requestId: new Uint8Array(16), by: "admin" };
+  const kind = { case: "accessEnded", value: ended } as const;
+
+  expect(brief(core, { case: "endAccess", value: { ...ended, savedAt: 1000 } })).toBe(
+    "fault unreadable",
+  );
+
+  for (const writers of [[], [{ id: "ann" }]]) {
+    expect(brief(core, load(0, bytesOf({ format: 5, writers, savedAt: 1000, kind })))).toBe(
+      "fault badEntry",
+    );
+  }
+
+  expect(tell(core, decide(edit("A1/x", "ann", [create("card")])))).toHaveProperty("toStore");
+});

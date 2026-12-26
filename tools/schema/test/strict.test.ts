@@ -11,6 +11,7 @@ import { around, heldBy, knownBytes, nameOf, pathsFrom, type Step } from "./path
 import { rootOf } from "./roots.ts";
 import { messageOf } from "./values.ts";
 import { schema } from "./schema.ts";
+import { atTop } from "./tree.ts";
 
 const roots = [
   "Edit",
@@ -148,13 +149,18 @@ test("the paths reach every message, and every root and list of bytes is here", 
 
   assert.deepEqual(bytes, [
     "Value.data: not a message",
+    "Place.order: not a message",
+    "SetOrder.order: not a message",
     "Edit.digest: not a message",
     "Edit.random: not a message",
     "EditContent.random: not a message",
+    "OrderSet.order: not a message",
+    "OrderSet.replaced: not a message",
     "SavedEdit.digest: not a message",
     "RunStarted.digest: not a message",
     "RunEnded.digest: not a message",
     "Undo.digest: not a message",
+    "AccessEnded.request_id: not a message",
     "Entries.entries: Entry",
     "SavedNumber.digest: not a message",
     "Question.digest: not a message",
@@ -164,6 +170,7 @@ test("the paths reach every message, and every root and list of bytes is here", 
     "Mark.bytes: not a message",
     "EntryPart.bytes: not a message",
     "Compressed.deflate: ServerMessage",
+    "EndAccess.request_id: not a message",
     "LoadPart.part: SnapshotPart",
     "ComparePart.part: SnapshotPart",
     "Batch.entries: Entry",
@@ -184,7 +191,7 @@ const store = (bytes: Uint8Array): Uint8Array => {
 
 test("a field that a core adds to a new entry is seen, though decodeEntry drops it", () => {
   const entry = encodeEntry({
-    format: 4,
+    format: 5,
     writers: [{ id: "a" }],
     savedAt: 1,
     kind: {
@@ -194,7 +201,9 @@ test("a field that a core adds to a new entry is seen, though decodeEntry drops 
         number: 1,
         digest: new Uint8Array(32),
         oldestOpenEdit: 1,
-        changes: [{ kind: { case: "created", value: { objectId: "o", type: "t", fields: [] } } }],
+        changes: [
+          { kind: { case: "created", value: { objectId: "o", type: "t", fields: [], ...atTop } } },
+        ],
       },
     },
   });
@@ -203,11 +212,11 @@ test("a field that a core adds to a new entry is seen, though decodeEntry drops 
 
   assert.deepEqual(findUnknown("CoreOutput", store(entry.bytes)), []);
 
-  const added = joined(entry.bytes, Uint8Array.of(0x40, 1));
+  const added = joined(entry.bytes, Uint8Array.of(0x48, 1));
   assert.deepEqual(rootOf("Entry").recode(added), rootOf("Entry").recode(entry.bytes));
 
   assert.deepEqual(findUnknown("CoreOutput", store(added)), [
-    { path: "CoreOutput.toStore.entries[0]", what: "field", number: 8 },
+    { path: "CoreOutput.toStore.entries[0]", what: "field", number: 9 },
   ]);
 });
 

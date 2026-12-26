@@ -14,6 +14,7 @@ import {
   readShown,
   readView,
   send,
+  takenOf,
 } from "./core.ts";
 import type { Changed, Core, CopyName, CopyView, Output, Page, PartVerdict } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
@@ -35,9 +36,19 @@ import {
   usualTime,
 } from "./messages.ts";
 import type { ClientRecord, CoreInputKind, Entry, Proposal, StoredChange } from "./messages.ts";
-import { aboveCounts, badInputs, inputAbove, inputWithFrame, isBadInput } from "./raw.ts";
+import {
+  aboveCounts,
+  badChangeNames,
+  badInputs,
+  inputAbove,
+  inputWithChange,
+  inputWithFrame,
+  isBadChange,
+  isBadInput,
+} from "./raw.ts";
 import { findDifference, same, valueOf } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
+import { atTop } from "./placing.ts";
 
 export const strangeInputs = [
   "cut_short",
@@ -62,6 +73,7 @@ export const strangeInputs = [
   "entry_of_too_many_bytes",
   "unknown_in_agent",
   ...badInputs,
+  ...badChangeNames,
   ...aboveCounts,
 ] as const;
 
@@ -107,6 +119,8 @@ export const changesTurns = [
 export const generatedTurns = shortTurns;
 
 const mostPages = 100_000;
+
+const mostEdits = 256;
 
 export type BadTurn = (typeof badTurns)[number] | (typeof changesTurns)[number];
 
@@ -283,10 +297,14 @@ export class Run<C extends Core> {
   log: ReadonlyArray<Uint8Array> = [];
   open: ReadonlyArray<Uint8Array> = [];
   forgotten: ReadonlyArray<Uint8Array> = [];
+  /** The edits that a group did not take, or for which it had no place. The next one begins with them. */
+  putBack: ReadonlyArray<Proposal> = [];
   readonly host = new Host();
   /** The readings of `changes` that the last input or the last reading out of turn left. */
   begun: ReadonlyArray<Begun> = [];
 
+  #taken: ReadonlyArray<Proposal> = [];
+  #noPlace: ReadonlyArray<Proposal> = [];
   #taking: { readonly parts: ReadonlyArray<Uint8Array>; readonly more: boolean } | null = null;
 
   readonly #watcher: PageWatcher | undefined;
@@ -299,8 +317,13 @@ export class Run<C extends Core> {
   /** `another` is a new core. Only an op that `needsAnother` uses it. */
   plan(op: Op, another?: Core): Work {
     switch (op.tag) {
-      case "decide":
-        return one(groupOf(op));
+      case "decide": {
+        const proposals = [...this.putBack, ...op.proposals];
+        this.#noPlace = proposals.slice(mostEdits);
+
+        return one(groupOf({ ...op, proposals: proposals.slice(0, mostEdits) }));
+      }
+
       case "preview":
         return one({ case: "preview", value: { proposals: op.proposals } });
       case "stored":
@@ -365,6 +388,9 @@ export class Run<C extends Core> {
     this.log = [];
     this.open = [];
     this.forgotten = [];
+    this.putBack = [];
+    this.#taken = [];
+    this.#noPlace = [];
     this.#taking = null;
 
     return this.look(quiet);
@@ -541,6 +567,12 @@ export class Run<C extends Core> {
         this.log = sent.opens;
       }
 
+      if (kind.case === "decide") {
+        const { proposals } = kind.value;
+        this.#taken = takenOf(proposals, output);
+        this.putBack = [...proposals.slice(this.#taken.length), ...this.#noPlace];
+      }
+
       if (kind.case === "stored") {
         if (!same(entries, this.open)) {
           throw new RuleBroken("output.toSend: the bytes that were stored", this.open, entries);
@@ -552,6 +584,11 @@ export class Run<C extends Core> {
       if (kind.case !== "preview") {
         const isForgotten = kind.case === "dropped" && kind.value.reason === DropReason.forget;
         this.forgotten = isForgotten ? this.open : [];
+
+        if (isForgotten && this.putBack.length > 0) {
+          this.putBack = [...this.#taken, ...this.putBack];
+        }
+
         this.open = output.toStore ? entries : [];
       }
     }
@@ -791,6 +828,10 @@ export class Run<C extends Core> {
       return { bytes: inputWithFrame(what), kind: null, isDamaged: true };
     }
 
+    if (isBadChange(what)) {
+      return { bytes: inputWithChange(what), kind: null, isDamaged: true };
+    }
+
     const bytes = {
       cut_short: () =>
         encodeInput({ case: "dropped", value: { head, reason: DropReason.forget } }).slice(0, -1),
@@ -958,7 +999,7 @@ const sameAgain = (editNumber: number, isFirst: boolean): Uint8Array => {
   const set = { objectId: "o", field, replaced: value, replacedWriter: 1 };
 
   const change: StoredChange = isFirst
-    ? { kind: { case: "created", value: { objectId: "o", type: "t", fields: [field] } } }
+    ? { kind: { case: "created", value: { objectId: "o", type: "t", ...atTop, fields: [field] } } }
     : { kind: { case: "fieldSet", value: set } };
 
   const digest = new Uint8Array(32).fill(1);

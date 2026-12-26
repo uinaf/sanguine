@@ -89,8 +89,9 @@ const reach: Partial<Record<Trouble, "late" | "never">> = {
 const tagOf = (answer: Answer): string =>
   answer.tag === "failed" ? `failed ${answer.reason}` : answer.tag;
 
-const isAboutDamage = ({ message }: Error): boolean =>
-  message.startsWith("the snapshot ") && message.endsWith(" is damaged (P8)");
+const isAboutDamage = (error: Error): boolean =>
+  (error.message.startsWith("the snapshot ") && error.message.endsWith(" is damaged (P8)")) ||
+  sayError(error).endsWith(" does not load a second time: damaged");
 
 const lastReadable = ({ message }: Error): number | undefined => {
   const position = /^entry (?<position>\d+) of .* stops the core/u.exec(message)?.groups?.[
@@ -372,6 +373,8 @@ export function newServer(number: number, setting: Setting): Server {
     });
   }
 
+  const stoppedBy = new Set<string>();
+
   function mustStop(input: Uint8Array): boolean {
     const decoded = decodeCoreInput(input);
 
@@ -386,7 +389,13 @@ export function newServer(number: number, setting: Setting): Server {
       return decoded.value.kind.value.entries.some((entry) => {
         const saved = settledIn(entry);
 
-        return saved !== undefined && unreadable.has(hex(saved.digest));
+        const stops = saved !== undefined && unreadable.has(hex(saved.digest));
+
+        if (stops) {
+          stoppedBy.add(hex(saved.digest));
+        }
+
+        return stops;
       });
     }
 
@@ -510,6 +519,10 @@ export function newServer(number: number, setting: Setting): Server {
               unheard.delete(wanted);
             }
 
+            if (answer.tag === "claimed") {
+              judgeOf(wanted).hearsClaim(me.name, answer);
+            }
+
             resolve(answer);
           }, reject);
         });
@@ -553,11 +566,13 @@ export function newServer(number: number, setting: Setting): Server {
           ms,
         );
       },
-      giveBack: (owner) =>
+      giveBack: (owner, isFree) =>
         takeClaimTrouble("give back") === undefined
           ? toJournal("give back", async () => {
-              await journal.giveBack(owner);
-              stage.saw("a canvas was given back");
+              await journal.giveBack(owner, isFree);
+              stage.saw(
+                isFree ? "a canvas was given back" : "a canvas was given back, and agents wait",
+              );
               judgeOf(owner.canvas).givesBack(owner.fence);
             })
           : new Promise(() => {}),
@@ -649,6 +664,7 @@ export function newServer(number: number, setting: Setting): Server {
 
       if (trouble === "snapshot answer lost") {
         isAnswerLost = true;
+        answer.catch(() => {});
 
         return new Promise(() => {});
       }
@@ -722,6 +738,7 @@ export function newServer(number: number, setting: Setting): Server {
     });
 
     process = me;
+    stoppedBy.clear();
     rooms = openRooms({
       grantsHolds: true,
       ...{ claims, journal: guarded, clients: known, newId, newMark, digest, snapshots },
@@ -746,11 +763,17 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw("damaged snapshot reported");
         } else if (me.isAlive && lastReadable(error) !== undefined) {
           stage.saw("a canvas can only be read");
-          judgeOf(canvas).canOnlyRead(me.name, lastReadable(error) ?? 0, unreadable);
+          judgeOf(canvas).canOnlyRead(me.name, lastReadable(error) ?? 0, stoppedBy);
         } else if (me.isAlive && isAnswerLost && sayError(error).includes("gave no answer in")) {
           stage.saw("canvas not opened, the journal gave no answer");
         } else if (isExplained && sayError(error).includes("nobody answers who has the canvas")) {
           stage.saw("canvas not opened, no answer to the claim");
+        } else if (
+          question !== undefined &&
+          question.standstills < standstills &&
+          sayError(error).includes("another server has the canvas")
+        ) {
+          stage.saw("canvas not opened, the server stood still too long");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }

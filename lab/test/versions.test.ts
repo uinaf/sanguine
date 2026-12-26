@@ -170,14 +170,14 @@ const swapKept = (bytes: Array<number>): Promise<Array<number>> =>
   });
 
 test(
-  "a page says that it cannot read a kept change, and leaves it on the device",
+  "a page opens without a kept change that it cannot read, says so, and leaves it on the device",
   { timeout: limitMs },
   ({ task }) =>
     withBoard(task.name, async (story) => {
       const { ann, version } = await getsOld(story);
 
       const cannot =
-        "This page cannot read changes that this device keeps. They stay on the device";
+        "A closed tab has changes that this page cannot read. They stay on this device";
 
       const ofLaterVersion = [255, 255];
       const kept = await ann.page.evaluate(swapKept, ofLaterVersion);
@@ -185,14 +185,88 @@ test(
       version.isOld = false;
       await ann.clicks(reload);
       expect(await lookFor(ann.status, cannot)).toBe(cannot);
+      expect(Object.keys(await ann.weeks()), "the cards on the page").toHaveLength(40);
+      await ann.sets(2, 20);
+      expect(await lookFor(() => weeksOfAnn(story.lab).join(), "card-02 on 20")).toBe(
+        "card-02 on 20",
+      );
+
+      await ann.page.reload();
+      expect(await lookFor(ann.status, cannot), "after one more reload").toBe(cannot);
       expect(await ann.page.evaluate(swapKept, kept), "what the device has").toEqual(
         ofLaterVersion,
       );
 
-      await ann.clicks(reload);
-      expect(await lookFor(() => weeksOfAnn(story.lab).join(), "card-01 on 20")).toBe(
-        "card-01 on 20",
+      expect(await lookFor(ann.status, "Needs your answer")).toBe("Needs your answer");
+      await ann.clicks("Try again");
+      expect(await lookFor(() => weeksOfAnn(story.lab).join(), "card-02 on 20,card-01 on 20")).toBe(
+        "card-02 on 20,card-01 on 20",
       );
+    }),
+);
+
+const endAsBefore = (mustChange: boolean): Promise<Array<string>> =>
+  new Promise((resolve, reject) => {
+    const opening = indexedDB.open("sanguine board");
+
+    opening.addEventListener("error", () => {
+      reject(new Error("the device does not open", { cause: opening.error }));
+    });
+    opening.addEventListener("success", () => {
+      const writing = opening.result.transaction("tabs", "readwrite");
+      const cursor = writing.objectStore("tabs").openCursor();
+      const ends: Array<string> = [];
+
+      cursor.addEventListener("success", () => {
+        const record:
+          | {
+              id: string;
+              historyId: string;
+              edits: Array<{ edit: Uint8Array }>;
+              unseen: Array<{ edit: Uint8Array; how: { reason?: unknown }; historyId: string }>;
+            }
+          | undefined = cursor.result?.value;
+
+        const [first] = record?.edits ?? [];
+
+        if (mustChange && record !== undefined && first !== undefined) {
+          const how = { state: "refused", reason: "not sent" };
+
+          record.id = "";
+          record.edits = [];
+          record.unseen = [{ edit: first.edit, how, historyId: record.historyId }];
+          cursor.result?.update(record);
+        }
+
+        ends.push(...(record?.unseen ?? []).map(({ how }) => String(how.reason)));
+        cursor.result?.continue();
+      });
+      writing.addEventListener("complete", () => {
+        opening.result.close();
+        resolve(ends);
+      });
+    });
+  });
+
+test(
+  "a page opens beside a record from before edit ids, and does not call its change saved",
+  { timeout: limitMs },
+  ({ task }) =>
+    withBoard(task.name, async (story) => {
+      const { ann, version } = await getsOld(story);
+
+      const cannot =
+        "A closed tab has changes that this page cannot read. They stay on this device";
+
+      expect(await ann.page.evaluate(endAsBefore, true)).toEqual(["not sent"]);
+      version.isOld = false;
+      await ann.clicks(reload);
+      expect(await lookFor(ann.status, cannot)).toBe(cannot);
+      expect(Object.keys(await ann.weeks()), "the cards on the page").toHaveLength(40);
+      expect(await ann.page.evaluate(endAsBefore, false), "what the device has").toEqual([
+        "not sent",
+      ]);
+      expect(weeksOfAnn(story.lab)).toEqual([]);
     }),
 );
 

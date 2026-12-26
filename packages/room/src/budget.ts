@@ -1,3 +1,5 @@
+import { seconds } from "@sanguine.build/access/inside";
+
 /**
  * O2 and O9. `lastsMs` is the time of the journal, counted from the question. `everyMs`: the timer of a
  * server extends all its claims so often. While another server has the canvas, a room asks again after
@@ -29,10 +31,13 @@ export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000
  * group for ever. On a canvas of 32 MiB, a group of 2 MiB that replaces long texts took 26 MiB more,
  * and one of 8 MiB took 128. The largest edit alone took 9, and the largest undo 4.
  *
- * These numbers do not bound what a group produces: 256 small deletes of large objects took 155 MiB
- * (#128).
+ * These numbers do not bound what a group makes the core open and store, because a small delete stores
+ * a whole object. The core bounds that itself, and ends the group early.
  */
 export const limits = { proposals: 256, items: 32_000, bytes: 2 * 1024 * 1024 };
+
+/** S17. After this, every pass from before the call has ended, also one from a clock that is ahead. */
+export const out = { keptMs: (seconds.longest + seconds.ahead) * 1000 };
 
 export const maxEntries = 10_000;
 
@@ -119,15 +124,25 @@ export const turnBytes = 16 * 1024;
  * needs about 5 KiB. `saved` is what somebody who saves less may use at once. Nobody measured that.
  *
  * `waitingBytes` for each author takes a minute to save, and leaves room in `backlog` for the large
- * edits of the others. `tellMs` is half of the time after which a client hangs up.
+ * edits of the others. `tellMs` is half of the time after which a client hangs up. A room without space
+ * uses it, too.
  */
 export const rate = {
   ...{ bytes: 32 * 1024, saved: 256 * 1024 },
   ...{ waitingBytes: 2 * 1024 * 1024, tellMs: 5000 },
 };
 
-/** How long a hold lasts after its page asked or renewed it. The page renews it every second (H8). */
+/**
+ * How long the room keeps a hold after its page asked or renewed it. The page renews it every second
+ * (H8), and stops believing in it `clockMarginMs` earlier (H6).
+ */
 export const holdMs = 4000;
+
+/**
+ * H5 and H6. How far two clocks that never go back may drift apart during a claim or a hold. It is a
+ * guess, and #45 measures it. A host that compares the time of day of two machines needs more.
+ */
+export const clockMarginMs = 250;
 
 /**
  * A released hold can wait for its last edits. Nobody knows how long, so an agent hears at least this,
@@ -258,6 +273,12 @@ export const openingAnswerMs = 30_000;
 
 /** How often a snapshot may go away while a canvas opens from it. */
 export const openingTries = 5;
+
+/**
+ * Connections without a good pass, of the whole server: anybody can invent names of canvases. With the
+ * longest hello of each, this is 8 MiB. A page has its pass before it connects, so it needs no longer.
+ */
+export const strangers = { most: 1024, helloMs: 5000 };
 
 /**
  * How the room looks for an edit in the log (E3). `kept`: the names of so many of its own newest entries,

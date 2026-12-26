@@ -26,6 +26,8 @@ export interface ClosedTabs {
   readonly areWaiting: (person?: string) => Promise<boolean>;
   /** Whether the last look found work of this person that this version cannot read. */
   readonly areUnreadable?: (person: string) => boolean;
+  /** Whether the last look did not get in, so that nobody knows what closed tabs left. */
+  readonly areHidden?: () => boolean;
   /** Takes the lock of the next closed tab of this person, and gives it only to this page. */
   readonly take: (person: string) => Promise<ClosedTab | undefined>;
   /**
@@ -49,7 +51,7 @@ export type PagePicture = Picture & {
    * An undo has to see what the person did before it, so it waits until the server has answered what a
    * closed tab sent (E14). Edits of this page need no waiting, because they go out in order.
    */
-  mayUndo: "yes" | "saving first" | "no connection";
+  mayUndo: "yes" | "saving first" | "no connection" | "no device";
   /** A closed tab left work that this version cannot read. It stays on the device as it is. */
   isClosedTabUnreadable: boolean;
 };
@@ -368,6 +370,10 @@ export async function openPage(
   }
 
   function mayUndo(): PagePicture["mayUndo"] {
+    if (closedTabs.areHidden?.() === true) {
+      return "no device";
+    }
+
     const hasLooked =
       looked !== undefined && looked.person !== undefined && looked.person === personNow();
 
@@ -383,8 +389,11 @@ export async function openPage(
   }
 
   async function checkUndo(): Promise<void> {
-    if (await lookForMore(personNow())) {
-      hasMore = true;
+    const before = mayUndo();
+
+    hasMore = (await lookForMore(personNow())) || hasMore;
+
+    if (mayUndo() !== before) {
       own.announce();
     }
 
@@ -392,7 +401,13 @@ export async function openPage(
   }
 
   function requireUndo(): void {
-    if (mayUndo() !== "yes") {
+    const now = mayUndo();
+
+    if (now === "no device") {
+      throw new Error("nobody can see now what a closed tab left, so this cannot be undone yet");
+    }
+
+    if (now !== "yes") {
       throw new Error("the edits of a closed tab are saved first, and then this can be undone");
     }
   }

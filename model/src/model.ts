@@ -2,6 +2,7 @@ import { answerAfter, answered, idsIn, idsOf, listIds, newWatched } from "./chan
 import type { Answered, Watched } from "./changes.ts";
 import {
   applyChanges,
+  coverOf,
   emptyDocument,
   entrySize,
   isUnseen,
@@ -10,7 +11,7 @@ import {
   requestOf,
   viewObjects,
 } from "./document.ts";
-import type { Document, RefusedChange } from "./document.ts";
+import type { Cover, Document, RefusedChange } from "./document.ts";
 import {
   decodeCoreInput,
   decodeEntry,
@@ -56,6 +57,7 @@ import { compareWith, itemsIn, openWith, partsOfCopy, readPart } from "./snapsho
 import type { Comparing, GivenPart, Opening } from "./snapshot.ts";
 import { hasUnknownKind, hasUnknownOutsideEdits, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same } from "./values.ts";
+import { mostWork, Work } from "./work.ts";
 import { plainAuthor } from "./writers.ts";
 
 type Settled = Pick<SettledNumber, "digest" | "outcome"> & { readonly turn: number };
@@ -241,6 +243,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
 
       const { copy, answers, saved, names } = decideAll(decided, proposals, {
         held: new Set(heldIds),
+        endsEarly: true,
       });
 
       const entries = saved.map((one) => encoded(one, input.value.savedAt));
@@ -255,7 +258,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
           decided: copy,
           confirmed,
           shown: confirmed,
-          open: { proposals, answers, entries },
+          open: { proposals: proposals.slice(0, answers.length), answers, entries },
         },
         output: {
           case: "toStore",
@@ -330,6 +333,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
     case "stopSnapshot":
     case "loadPart":
     case "comparePart":
+    case "endAccess":
     case "unknown":
       return fault(Fault.unreadable);
   }
@@ -347,6 +351,7 @@ interface How {
   readonly refuseNew?: RefusalReason;
   readonly isGuess?: boolean;
   readonly held?: ReadonlySet<string>;
+  readonly endsEarly?: boolean;
 }
 
 const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = {}) => {
@@ -354,9 +359,17 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = 
   const answers: Array<Answer> = [];
   const saved: Array<NewEntry> = [];
   const names: Array<ToStore["decided"][number]> = [];
+  const work = new Work(before.document);
 
   for (const proposal of proposals) {
+    const { runs } = copy;
+
+    if (how.endsEarly && answers.length > 0 && work.with(proposal.edit, runs) > mostWork) {
+      break;
+    }
+
     const decided = decideEdit(copy, proposal, how);
+    work.take(proposal.edit, runs, decided.entry);
     copy = decided.copy;
     answers.push(decided.answer);
 
@@ -464,7 +477,9 @@ export const decideEdit = (
     return refuse(RefusalReason.canvasFull);
   }
 
-  if (sender.agent && changes.some((change) => isHeld(before.document, change, held))) {
+  const cover = coverOf(before.document, held);
+
+  if (sender.agent && changes.some((change) => isHeld(before.document, change, cover))) {
     return refuse(RefusalReason.held);
   }
 
@@ -480,7 +495,7 @@ export const decideEdit = (
     return refuse(RefusalReason.changed);
   }
 
-  const result = apply(before, edit, { author, position, oldestOpenEdit: floor, held });
+  const result = apply(before, edit, { author, position, oldestOpenEdit: floor, cover });
 
   if (result.tag === "refused") {
     return refuse(result.reason);
@@ -501,10 +516,23 @@ export const decideEdit = (
   return { ...saved, copy: withFloor(saved.copy, clientId, floor), entry: result.entry };
 };
 
-const isHeld = ({ objects }: Document, { kind }: Change, held: ReadonlySet<string>): boolean =>
-  (kind.case === "setField" || kind.case === "delete") &&
-  held.has(kind.value.objectId) &&
-  objects.has(kind.value.objectId);
+const isHeld = (
+  { objects }: Document,
+  { kind }: Change,
+  { isInside, isCovered }: Cover,
+): boolean => {
+  if (kind.case === "unknown") {
+    return false;
+  }
+
+  const { objectId } = kind.value;
+  const isPut = kind.case === "create" || kind.case === "move";
+
+  return (
+    (kind.case !== "create" && objects.has(objectId) && isCovered(objectId)) ||
+    (isPut && isInside(kind.value.place.parentId))
+  );
+};
 
 const isImpossible = ({ agent }: Proposal["sender"], { changes, run, request }: Edit): boolean => {
   if (!request) {
@@ -528,13 +556,13 @@ interface Saving {
   readonly author: Author;
   readonly position: number;
   readonly oldestOpenEdit: number;
-  readonly held: ReadonlySet<string>;
+  readonly cover: Cover;
 }
 
 const apply = (
   { document, runs }: Copy,
   { clientId, number, digest, changes, request }: Edit,
-  { author, position, oldestOpenEdit, held }: Saving,
+  { author, position, oldestOpenEdit, cover }: Saving,
 ): Applied => {
   const about = { clientId, number, digest, oldestOpenEdit };
 
@@ -585,7 +613,7 @@ const apply = (
 
     case "undoRun": {
       const { run } = request.kind.value;
-      const result = undoRun(document, runs.get(run), author, { position, held });
+      const result = undoRun(document, runs.get(run), author, { position, cover });
 
       if (result.tag === "refused") {
         return result;
@@ -631,7 +659,11 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
     return null;
   }
 
-  if (kind.case === "unknown" || entrySize(received) > maxSize.entry) {
+  if (kind.case === "unknown" || kind.case === "accessEnded") {
+    return null;
+  }
+
+  if (entrySize(received) > maxSize.entry) {
     return null;
   }
 
@@ -663,7 +695,7 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
 
 const applyKind = (
   { head, document, runs }: Copy,
-  kind: Exclude<Entry["kind"], { readonly case: "unknown" }>,
+  kind: Exclude<Entry["kind"], { readonly case: "unknown" | "accessEnded" }>,
   writers: ReadonlyArray<Author>,
   author: Author,
 ): Partial<Copy> | null => {
@@ -677,7 +709,7 @@ const applyKind = (
         return null;
       }
 
-      const result = applyChanges(document, changes.map(requestOf), author, position);
+      const result = applyChanges(document, changes.map(requestOf), author, position, "anything");
 
       const isSame =
         result.tag === "changed" &&
@@ -720,7 +752,12 @@ export const clientOf = (copy: Copy, clientId: string): Client =>
   copy.clients.get(clientId) ?? { floor: 1, settled: new Map() };
 
 const withFloor = (copy: Copy, clientId: string, floor: number): Copy => {
-  const { settled } = clientOf(copy, clientId);
+  const { floor: before, settled } = clientOf(copy, clientId);
+
+  if (floor === before) {
+    return copy;
+  }
+
   const kept = new Map([...settled].filter(([number]) => number >= floor));
 
   return withClient(copy, clientId, { floor, settled: kept });

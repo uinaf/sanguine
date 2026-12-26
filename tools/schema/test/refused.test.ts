@@ -6,6 +6,7 @@ import { openServerMessage } from "../../../proto/ts/open-v1.ts";
 import type { Encoded } from "../../../proto/ts/wire.ts";
 import { loadBlood } from "./blood.ts";
 import { schema } from "./schema.ts";
+import { fromTop } from "./tree.ts";
 
 const blood = await loadBlood(schema);
 
@@ -25,7 +26,7 @@ const edit = written(
     clientId: "c1",
     number: 1,
     digest: new Uint8Array(32).fill(7),
-    changes: [{ kind: { case: "delete", value: { objectId: "o1" } }, seenUpTo: 0 }],
+    changes: [{ kind: { case: "delete", value: { objectId: "o1", ...fromTop } }, seenUpTo: 0 }],
     run: 0,
     countsIn: "",
     ...editName,

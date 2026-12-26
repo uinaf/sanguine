@@ -12,9 +12,9 @@ export function listenToThePage(): void {
   const alert = "[role=alert]";
 
   const isLoud = (node: Node): boolean => {
-    const region = (node.parentElement ?? document.body).closest(live);
+    const region = node.parentElement?.closest(live);
 
-    return region !== null && !region.matches(off);
+    return region !== null && region !== undefined && !region.matches(off);
   };
 
   const isQuiet = (node: Node): boolean =>

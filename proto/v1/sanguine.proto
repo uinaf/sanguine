@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-// Protocol 5. It can change until the first release. Until then passes, shared text and signed
+// Protocol 6. It can change until the first release. Until then passes, shared text and signed
 // positions are added to it. An undo of 10,000 changes gets limits of its own. The limits of Edit and
 // Entry promise nothing about it.
 package sanguine.v1;
@@ -64,13 +64,31 @@ message StoredField {
   uint32 writer = 3 [(sanguine.limits.field) = {min: 1}];
 }
 
+message Place {
+  // Empty means the canvas itself. An object id has at least one byte.
+  string parent_id = 1 [(sanguine.limits.field) = {max_bytes: 64}];
+  // Sorts the children of one parent byte by byte, and equal keys by object id.
+  bytes order = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+}
+
+// Whole numbers of 1/64 pixel, counted from the parent's own point. With this limit and max_levels of
+// CanvasObject, the sum of all points up to the canvas is exact in JavaScript.
+message Point {
+  sint64 x = 1 [(sanguine.limits.field) = {max: 140737488355327}];
+  sint64 y = 2 [(sanguine.limits.field) = {max: 140737488355327}];
+}
+
 // An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit
 // holds for every edit and also for every entry that is loaded.
 message CanvasObject {
-  option (sanguine.limits.message) = {max_size: 262144};
+  option (sanguine.limits.message) = {max_size: 262144, max_levels: 64};
   string id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   string type = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
-  repeated StoredField fields = 3 [(sanguine.limits.field) = {max_count: 1015}];
+  repeated StoredField fields = 3 [(sanguine.limits.field) = {max_count: 1014}];
+  Place place = 4 [(sanguine.limits.field) = {required: true}];
+  uint32 place_writer = 5 [(sanguine.limits.field) = {min: 1}];
+  Point point = 6 [(sanguine.limits.field) = {required: true}];
+  uint32 point_writer = 7 [(sanguine.limits.field) = {min: 1}];
 }
 
 // ---- Edits ----
@@ -78,7 +96,9 @@ message CanvasObject {
 message Create {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   string type = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
-  repeated Field fields = 3 [(sanguine.limits.field) = {max_count: 1015}];
+  repeated Field fields = 3 [(sanguine.limits.field) = {max_count: 1014}];
+  Place place = 4 [(sanguine.limits.field) = {required: true}];
+  Point point = 5 [(sanguine.limits.field) = {required: true}];
 }
 
 message SetField {
@@ -88,6 +108,32 @@ message SetField {
 
 message Delete {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  From from = 2 [(sanguine.limits.field) = {required: true}];
+}
+
+// The parent that the person saw. Empty means the canvas itself.
+message From {
+  string parent_id = 1 [(sanguine.limits.field) = {max_bytes: 64}];
+}
+
+message SetPoint {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  From from = 2 [(sanguine.limits.field) = {required: true}];
+  Point point = 3 [(sanguine.limits.field) = {required: true}];
+}
+
+message SetOrder {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  From from = 2 [(sanguine.limits.field) = {required: true}];
+  bytes order = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+}
+
+// Into another parent. Inside one parent, a client sends SetPoint or SetOrder.
+message Move {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  From from = 2;
+  Place place = 3 [(sanguine.limits.field) = {required: true}];
+  Point point = 4 [(sanguine.limits.field) = {required: true}];
 }
 
 message Change {
@@ -95,6 +141,9 @@ message Change {
     Create create = 1;
     SetField set_field = 2;
     Delete delete = 3;
+    Move move = 4;
+    SetPoint set_point = 5;
+    SetOrder set_order = 6;
   }
   // Only for an agent, and not for a create: the head of the confirmed state in which the agent saw
   // the object (E15). 0 when it has seen nothing.
@@ -139,18 +188,19 @@ message RunRequest {
 // The core refuses it with unknown_kind if has_unknown finds anything in it.
 //
 // Its items are its changes and the fields of the objects that it creates. By the size formula in
-// model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above
-// max_size, so it could never be saved. The client's own codec refuses to write it. The client then
-// tells the person that the change is too large and never adds it to the open edits.
+// model/SPEC.md, an edit with more changes or items than the limits here has an entry above max_size,
+// and an object with more fields is above its own limit, so neither could ever be saved. The client's
+// own codec refuses to write it. The client then tells the person that the change is too large and
+// never adds it to the open edits.
 message Edit {
-  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8, max_items: 4075, unknown_apart: true};
+  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8, max_items: 4076, unknown_apart: true};
   string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Each client counts from 1.
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
   // SHA-256 of the bytes that the encoder writes for EditContent. The client computes it once and
   // stores it with the edit. The server computes it again, and closes the connection when it differs.
   bytes digest = 3 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
-  repeated Change changes = 4 [(sanguine.limits.field) = {max_count: 4060}];
+  repeated Change changes = 4 [(sanguine.limits.field) = {max_count: 4076}];
   // The run in which the sender acts. 0 for a person, and for a start.
   uint64 run = 5;
   // Absent in an edit with changes.
@@ -169,8 +219,8 @@ message Edit {
 // What the digest of an edit covers: everything but the client id and the number, because these can
 // change when the same edit is sent again. It is never sent.
 message EditContent {
-  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8, max_items: 4075};
-  repeated Change changes = 1 [(sanguine.limits.field) = {max_count: 4060}];
+  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8, max_items: 4076};
+  repeated Change changes = 1 [(sanguine.limits.field) = {max_count: 4076}];
   // The history in which the edit was made, and the last position that the page had then, 0 on an empty
   // canvas. The position and the random bytes together name the edit for ever (E2).
   string made_in = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
@@ -194,8 +244,39 @@ message FieldSet {
   uint32 replaced_writer = 4;
 }
 
+message PointSet {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  Point point = 2 [(sanguine.limits.field) = {required: true}];
+  Point replaced = 3 [(sanguine.limits.field) = {required: true}];
+  uint32 replaced_writer = 4 [(sanguine.limits.field) = {min: 1}];
+}
+
+message OrderSet {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  bytes order = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  bytes replaced = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint32 replaced_writer = 4 [(sanguine.limits.field) = {min: 1}];
+}
+
+message Moved {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  Place place = 2 [(sanguine.limits.field) = {required: true}];
+  Point point = 3 [(sanguine.limits.field) = {required: true}];
+  Place replaced_place = 4 [(sanguine.limits.field) = {required: true}];
+  uint32 replaced_place_writer = 5 [(sanguine.limits.field) = {min: 1}];
+  Point replaced_point = 6 [(sanguine.limits.field) = {required: true}];
+  uint32 replaced_point_writer = 7 [(sanguine.limits.field) = {min: 1}];
+}
+
+message Ancestor {
+  string id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  Point point = 2 [(sanguine.limits.field) = {required: true}];
+}
+
 message Deleted {
   CanvasObject object = 1 [(sanguine.limits.field) = {required: true}];
+  // From the parent up to the top, as they were when the object was deleted. An undo needs them.
+  repeated Ancestor ancestors = 2 [(sanguine.limits.field) = {max_count: 63}];
 }
 
 message StoredChange {
@@ -204,6 +285,10 @@ message StoredChange {
     Create created = 1;
     FieldSet field_set = 2;
     Deleted deleted = 3;
+    // 7 is for shared text. An undo has a kind of entry of its own.
+    Moved moved = 4;
+    PointSet point_set = 5;
+    OrderSet order_set = 6;
   }
 }
 
@@ -214,12 +299,13 @@ message StoredChange {
 // Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry
 // takes less than 32 MiB.
 message Entry {
-  option (sanguine.limits.message) = {root: true, max_bytes: 4194304, max_depth: 8, max_size: 1048576, max_items: 8122, drops_unknown: true};
+  option (sanguine.limits.message) = {root: true, max_bytes: 4194304, max_depth: 8, max_size: 1048576, max_items: 8153, drops_unknown: true};
   // Version of the meaning of an entry. Always field 1. Every change that an older reader would
-  // misunderstand raises it. This file is 4.
+  // misunderstand raises it. This file is 5.
   uint32 format = 1 [(sanguine.limits.field) = {min: 1}];
   // Everybody whom this entry names, each once, in the order of the first use. The first one made it.
-  repeated Author writers = 2 [(sanguine.limits.field) = {max_count: 4061}];
+  // An AccessEnded has none.
+  repeated Author writers = 2 [(sanguine.limits.field) = {max_count: 4077}];
   // Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The
   // core does not check that and takes an older one. Only the position gives the order.
   uint64 saved_at = 3 [(sanguine.limits.field) = {min: 1}];
@@ -229,17 +315,19 @@ message Entry {
     RunStarted run_started = 5;
     RunEnded run_ended = 6;
     Undo undo = 7;
+    // No server writes it yet, and the core does not load it (#48).
+    AccessEnded access_ended = 8;
   }
 }
 
-// In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on.
+// In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on.
 // It is never above the number of the entry, and never below the one in an earlier entry of the same
 // client. 6 is kept for random bytes (#39).
 message SavedEdit {
   string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
   bytes digest = 3 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
-  repeated StoredChange changes = 4 [(sanguine.limits.field) = {max_count: 4060}];
+  repeated StoredChange changes = 4 [(sanguine.limits.field) = {max_count: 4076}];
   uint64 oldest_open_edit = 5 [(sanguine.limits.field) = {min: 1}];
 }
 
@@ -292,8 +380,8 @@ message Kept {
 
 message UndoneObject {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
-  repeated FieldBack back = 2 [(sanguine.limits.field) = {max_count: 1015}];
-  repeated Kept kept_parts = 3 [(sanguine.limits.field) = {max_count: 1015}];
+  repeated FieldBack back = 2 [(sanguine.limits.field) = {max_count: 1014}];
+  repeated Kept kept_parts = 3 [(sanguine.limits.field) = {max_count: 1014}];
 }
 
 // It puts back the fields of one run and ends the run.
@@ -305,6 +393,19 @@ message Undo {
   uint64 oldest_open_edit = 5 [(sanguine.limits.field) = {min: 1}];
   // Every object of which the run wrote a field, sorted by the bytes of the ids.
   repeated UndoneObject objects = 7 [(sanguine.limits.field) = {max_count: 4053}];
+}
+
+// Every pass of this person that was signed before this entry is over, also those of their agents.
+// No edit makes it. The backend of the app asks for it.
+message AccessEnded {
+  string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  // It also ends every open run that works for this person. True for a removal, and false when somebody
+  // only gets other permissions.
+  bool ends_runs = 2;
+  // Random bytes of the caller, so that a request that comes again is found in the log (S2).
+  bytes request_id = 3 [(sanguine.limits.field) = {min_bytes: 16, max_bytes: 16}];
+  // Who did it, as the backend says. It can be empty.
+  string by = 4 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // Entries in order. The first one has position after + 1, and there are no gaps. Positions are not
@@ -329,9 +430,16 @@ message SnapshotField {
 message SnapshotObject {
   string id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   string type = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
-  repeated SnapshotField fields = 3 [(sanguine.limits.field) = {max_count: 1015}];
+  repeated SnapshotField fields = 3 [(sanguine.limits.field) = {max_count: 1014}];
   // The last undo that took a field of this object away, or 0.
   uint64 gone_position = 4;
+  Place place = 5 [(sanguine.limits.field) = {required: true}];
+  uint32 place_writer = 6 [(sanguine.limits.field) = {min: 1}];
+  // The entry that last wrote it.
+  uint64 place_position = 7 [(sanguine.limits.field) = {min: 1}];
+  Point point = 8 [(sanguine.limits.field) = {required: true}];
+  uint32 point_writer = 9 [(sanguine.limits.field) = {min: 1}];
+  uint64 point_position = 10 [(sanguine.limits.field) = {min: 1}];
 }
 
 message SavedNumber {
@@ -371,8 +479,8 @@ message SnapshotRun {
   RunStage stage = 2 [(sanguine.limits.field) = {min: 1}];
   // The entry of the undo. 0 in every other stage.
   uint64 undone_at = 3;
-  // It created or deleted an object, so its undo is refused.
-  bool has_objects = 4;
+  // It created, moved or deleted an object, or set a point or an order. So its undo is refused.
+  bool beyond_fields = 4;
   // Sorted by the object id and then by the name. None when no undo needs them.
   repeated EarlierField earlier = 5 [(sanguine.limits.field) = {max_count: 1000000}];
 }
@@ -441,7 +549,7 @@ enum RefusalReason {
   REFUSAL_REASON_RUN_ENDED = 14;
   // The log has no run with the number that an undo names.
   REFUSAL_REASON_RUN_MISSING = 15;
-  // The run created or deleted an object, and this version puts back only fields.
+  // The run changed something else than fields, and this version puts back only fields.
   REFUSAL_REASON_FIELDS_ONLY = 16;
   // Somebody else has written a property of the edit after the agent read it. The client reads all
   // objects of the edit again and makes a new edit with a new number.
@@ -459,6 +567,13 @@ enum RefusalReason {
   // Somebody stopped this agent of this person, or undid a run of it that was open. A new start needs a
   // pass whose position is at or above that entry (S13). The time of the signature does not count.
   REFUSAL_REASON_START_NEEDS_NEW_PASS = 22;
+  // The object does not lie where the edit says that the person saw it.
+  REFUSAL_REASON_MOVED = 23;
+  REFUSAL_REASON_PARENT_DELETED = 24;
+  REFUSAL_REASON_PARENT_MISSING = 25;
+  REFUSAL_REASON_WOULD_LOOP = 26;
+  REFUSAL_REASON_TOO_DEEP = 27;
+  REFUSAL_REASON_HAS_CHILDREN = 28;
 }
 
 message Refused {
@@ -512,7 +627,7 @@ message Found {
 // ---- Connection ----
 
 message Hello {
-  // The protocol that the client speaks. This file is 5.
+  // The protocol that the client speaks. This file is 6.
   uint32 protocol = 1 [(sanguine.limits.field) = {min: 1}];
   // Empty on a first visit. The server then gives one out.
   string client_id = 2 [(sanguine.limits.field) = {max_bytes: 64}];
@@ -539,7 +654,7 @@ message NewPass {
 message DragPreview {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Empty when the drag is over.
-  repeated Field fields = 2 [(sanguine.limits.field) = {max_count: 1015}];
+  repeated Field fields = 2 [(sanguine.limits.field) = {max_count: 1014}];
   // The number that the next edit of this page gets. The entry of an edit of this page with this number
   // or a higher one ends the drag of each object that it changes. An older entry does not.
   uint64 next_edit = 3 [(sanguine.limits.field) = {min: 1}];
@@ -591,6 +706,9 @@ message Welcome {
   string history_id = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Newest confirmed entry. The client is live once it has it.
   uint64 position = 4;
+  // The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot
+  // read all of them, so a client below it shows an older state.
+  uint64 unread_up_to = 5;
 }
 
 message PeerDrag {
@@ -686,6 +804,8 @@ enum LaterReason {
   LATER_REASON_QUIET = 2;
   // The canvas can be read, and nobody can change it (R4).
   LATER_REASON_READ_ONLY = 3;
+  // The storage of the server has no space left. The edit is saved when there is some.
+  LATER_REASON_STORAGE_FULL = 4;
 }
 
 // The server has the edits of this client up to this number, and they wait. It says so again while

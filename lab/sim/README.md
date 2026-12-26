@@ -12,7 +12,7 @@ node lab/sim/main.ts --help                # every option and exit code
 
 On 4 cores it plays about 2,000 stories a minute, and about 1,000 with `--real`.
 
-It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays 24,000 new stories with one server and 12,000 with two each day, and keeps the output with the token when one fails.
+It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays up to 24,000 new stories with one server and 12,000 with two each day, in four parts beside each other. Each part stops after a fixed time and says how many it played and from which seed. The run is red when a story breaks a promise, when a part played less than a quarter of its stories, which counts as no answer, or when a case occurred in none of the parts. Then its output is kept with the token.
 
 ## When it finds something
 
@@ -34,6 +34,8 @@ In three of ten stories, a server nearly loses its claim. It stands still for up
 
 In three of ten stories, one of the people is an agent that works for another one. It starts a run, edits, finishes or is stopped by a person, and can crash in between. In most of these stories, people also undo a run, often two at once or right after a reload. Often it writes from an old reading. The judge has its own rules for the end of a run and for `changed` (E15).
 
+More than half of the stories have groups. People and agents put cards into them, take them out, move and delete whole groups, and try to put a group into itself. The judge follows the parent, the order and the point of each card, and who wrote them, by [section 5 of the specification](../../model/SPEC.md) and not by the core. Each move carries the id of its edit in its point.
+
 In every story the servers take, check and replace snapshots, from 250 bytes of log on, and a server that starts again opens the canvas from the newest one (P8). A story can damage a part of the newest one or of all, lose the answer to a step, and kill or stop the server before or after each step. An entry can stop every core that loads it, so the canvas can only be read (R4) until the bad day is over. The log always starts at entry 1.
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
@@ -53,7 +55,7 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 - The judge reads the stored log, the bytes of each message, each write of a device and each picture. It never asks the product what is right, and takes no limit and no timeout from it.
 - The judge keeps its own copy of everything, made at the moment when it happened. It compares values, and never whether two things are the same object.
 - The judge looks after every event, also when the product says nothing.
-- An edit stays on the list of the page until it is saved, or until the person has sent it again or dropped it. The judge knows each choice of the person, and nothing else excuses a missing edit.
+- An edit stays on the list of the page until it is saved, or until the person has sent it again or dropped it. The judge knows each choice of the person, and nothing else excuses a missing edit. In about half of the cases, the person sends the same content again. Then it has to be the same edit, with the id that it had.
 - The device keeps a sent edit until its page heard that it is saved. That the log has it is not enough.
 - An edit that a closed tab never sent goes to a server only after the person chose to send it.
 - The page tells an end only after its device has it. One exception: while the device refuses to write, a "saved" may come first, because the next page asks the server again. A refusal may not.
@@ -67,9 +69,11 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
   - A batch that is stored must name each of its edits with the right position and digest. The next server finds an edit only by this.
   - "Forgotten" and "not in the log" name a position. The log may not have the edit up to there, and may not be shorter.
   - A server that sends an edit which the log or the same batch already has breaks the promise too, although the journal turns it down.
-- Three orders look wrong and are allowed, each only for its own reason:
-  - An edit is refused without an earlier one of another client that waited for the look into the log (E3). The judge accepts it when the server heard the answer for that edit, or for an older one of its client, after the refused edit had come. It cannot see when the server decided.
-  - An edit is stored after an undo that the person asked for later (E14). An older server must have refused it, before the undo was stored. The answer can leave later, because it waits for the journal. So when that server stored a later edit of the same client, the judge takes the refusal as decided before that edit.
+- Five orders look wrong and are allowed, each only for its own reason:
+  - An edit is refused without an earlier one of another client that waited for the look into the log (E3). The judge accepts it when that edit, or an older one of its client, was looked for in time: the question began before the refusal left, and its answer came after the refused edit. A question that follows another one at once counts from the beginning of that one, because the room has one question open at a time.
+  - An edit is refused without an earlier one of another client that waited because of H5. The server must have taken the canvas from an owner that had not given it back as free, and the refused edit must have come at most 5.25 s after the answer to that claim. The passed edit, or an older one of its client, must be a change of an agent or an undo.
+  - An edit is refused without an earlier one of another client that waited for its turn. Both must have come in the same moment, and at least 16 KiB must have come before the earlier one on its connection, because the server then lets the next connection have its turn.
+  - An edit is stored after an undo that the person asked for later (E14). An older server must have refused it, before the undo was stored. The answer can leave later, because it waits for the journal. So when that server stored a later edit of the same client, the judge takes the refusal as decided before that edit. A server that loses its canvas before it can answer tells nobody. Then that server must not have heard that the undo is stored while the connection lived on which it came, and the edit must have come to it before the undo, and must break a rule on a canvas between the two.
   - An edit that the person has settled is still on the device (E5). It must be saved, and the last write of that record must have failed.
 - A page may call a stored edit refused only after its device went back, and only until it is live.
 - The product has no switch for the simulator. If you need one, change the interface of the loop instead.
@@ -94,6 +98,7 @@ These are limits of the method. Another check must cover them.
 - Whether the server looks into the log before it decides (E3). No page sends an edit under a new number yet, and with the same number the server knows it from the log anyway. So stories stay green without the look. Until step B of [#39](https://github.com/uinaf/sanguine/issues/39), only the five written orders in [the tests of the room](../../packages/room/test/orders.test.ts) cover it.
 - Two edits of one client with the same number and content, after a device went back. When a server forgot one of them, the page may call the other one "unknown" too, and the judge accepts it.
 - Whether a server passed over an edit that it could have refused since it came, when a later one of the same client is refused and the server never stores the earlier one. "a page that comes again keeps the order of its edits" in [the tests of the room](../../packages/room/test/refusals.test.ts) covers it.
+- A server that stores an undo before an earlier edit of the same page, never hears about that undo, and then loses the canvas. From outside, it looks like a refusal that nobody heard, which E14 allows. The judge finds the same mistake when the server does hear about the undo. No edit is lost.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
 - What a server may still show after its claim ran out (O3). The judge only looks at what a server says once another one has the canvas. That a room is quiet before that is shown by the tests of the room.
 - Whether pages that lose one server come back at different moments. Each page alone is right. A test of the client loop compares two.
@@ -103,7 +108,8 @@ These promises have another check:
 
 - `messages-are-checked` and `bad-log-is-refused`: the tests of the messages and of the core, with wrong and damaged bytes.
 - `a-trap-holds-back-its-sender`: the tests of the room. Stories play this minute, but the judge only checks that the page waits.
-- `removed-means-out`: the tests of the lab server, which refuse a page of another site. The rest of it is not built yet.
+- `only-our-own-page-comes-in`: the tests of the servers, which refuse a page of another site.
+- A removal (S1 to S5) is not built yet, so no story has one.
 - The end of a run with a restore (E11), and what an agent has seen before one (E15): the tests of the room and of the client. No story restores a canvas.
 - Two agents with runs at the same time, and a position above the head (E15): the tests of the core.
 - How `openOn` says what an agent has seen: the tests of the client. The stories use the client below it.

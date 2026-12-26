@@ -1,7 +1,7 @@
 import { type Edit, RefusalReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
 import { describe, expect, test, vi } from "vite-plus/test";
 
-import { bytesOf, created, entry, fieldSet, set, withEdit } from "../../core/test/words.ts";
+import { bytesOf, entry, fieldSet, set, withEdit } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
@@ -628,14 +628,21 @@ test("a page takes over a closed tab only when nothing writes its record any mor
     }
   };
 
+  const { digest } = move("A", 1, 1);
+
   closed.tell(turnedDown("A", 1));
-  closed.tell(entries(1, bytesOf(entry("S2/s", "ann", [created("second")]))));
+  closed.tell(
+    entries(
+      1,
+      bytesOf(withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), { digest })),
+    ),
+  );
   await sees(() => writes, 2);
   await looks(page);
   write.resolve();
-  await sees(() => listOf(page), ["A/1 refused"]);
+  await sees(() => listOf(page), ["A/1 saved"]);
   await looks(page);
-  expect(recordsIn(store)).toEqual({ own: "A/1 refused" });
+  expect(recordsIn(store)).toEqual({ own: "" });
 });
 
 const steps = async (count: number) => {

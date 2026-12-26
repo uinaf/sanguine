@@ -1,10 +1,12 @@
 import { join, resolve } from "node:path";
 
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
+import useRunFolder from "../../../tools/run-folder.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
 import { type Attempt, keepAttempt } from "./attempts.ts";
 import { blocksUsage, readCommand, workInFolder } from "./command.ts";
 import { type Block, judge, sameWorkloads } from "./judge.ts";
+import { requireSameMeasures } from "./measures.ts";
 import type { Steps } from "./reading.ts";
 import { machineKind, writeReport } from "./report.ts";
 import {
@@ -82,6 +84,8 @@ async function measure({
 }
 
 await runMain(async () => {
+  useRunFolder();
+
   const { revisions, blocks, ...command } = readCommand(usage);
   const [oldName, newName = "HEAD", ...rest] = revisions;
 
@@ -98,6 +102,8 @@ await runMain(async () => {
     judge: await findRevision("HEAD"),
     ...(plant === undefined ? null : { plant: plant.digest }),
   };
+
+  await requireSameMeasures(root, comparison.old, comparison.new);
 
   const { steps, leftOut } = sameWorkloads(
     await readExpectedSteps(comparison.old),

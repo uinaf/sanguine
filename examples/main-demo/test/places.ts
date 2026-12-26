@@ -1,7 +1,9 @@
+import { globSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { type App, startApp } from "@sanguine.build/testing";
 import pg from "pg";
 import { array, instance, object, parse } from "valibot";
 import { onTestFinished } from "vite-plus/test";
@@ -9,32 +11,48 @@ import { onTestFinished } from "vite-plus/test";
 import { type Cluster, startCluster } from "../../../packages/journal/test/cluster.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import type { Log } from "./log.ts";
+import { startWorker } from "./worker.ts";
 
 /** The same demo, written with one of the two SDKs. */
 export type Sdk = {
   readonly folder: string;
   /** The file with the canvas that the page must load. */
   readonly plan: string;
-  /** The same canvas and agent without a page: a kill would leave the cache of Vite half written. */
+  /**
+   * The same canvas and agent for the test alone. It has a page only when its agent has to stand still:
+   * a kill can leave the cache of Vite half written.
+   */
   readonly bare: string;
+  /** The same two for Cloudflare. */
+  readonly worker: string;
+  readonly bareWorker: string;
   /** What the agent prints when its run was undone under its hands. */
   readonly cutOff: string;
 };
 
 const promise: Sdk = {
   ...{ folder: ".", plan: "/plan.ts", bare: "promise-server.ts" },
+  ...{ worker: "../cloudflare.ts", bareWorker: "promise-worker.ts" },
   cutOff: "Planner could not go on: Error: the agent was stopped",
 };
 
 const effect: Sdk = {
   ...{ folder: "effect", plan: "/effect/plan.ts", bare: "effect-server.ts" },
+  ...{ worker: "../effect/cloudflare.ts", bareWorker: "effect-worker.ts" },
   cutOff: "Planner was interrupted",
 };
 
+/** The demo in a process of its own. */
+export type Running = AsyncDisposable &
+  Pick<App, "url" | "folder" | "output" | "startAgent" | "kill" | "start">;
+
 /** What starts the demo with one kind of storage, and what a test does there without the server. */
 export type Place = {
-  readonly program: string;
-  readonly settings: Readonly<Record<string, string>>;
+  /**
+   * The demo as its users start it. With `standsAfter`, it is the one for the test alone: its agent does
+   * so many edits and then stands still.
+   */
+  readonly open: (sdk: Sdk, standsAfter?: number) => Promise<Running>;
   /** The database is a program of its own, so a commit can land after the server is dead. */
   readonly canLandLate: boolean;
   readonly readLog: (folder: string) => Promise<Log>;
@@ -75,18 +93,25 @@ async function waitForLastWrites(
   }
 }
 
+const onNode =
+  (program: string, settings: Readonly<Record<string, string>> = {}): Place["open"] =>
+  ({ folder, bare }, standsAfter) =>
+    standsAfter === undefined
+      ? startApp(new URL(`../${folder}/${program}`, import.meta.url), { env: settings })
+      : startApp(new URL(bare, import.meta.url), {
+          env: { ...settings, STANDS_AFTER: String(standsAfter) },
+        });
+
 const Rows = array(object({ entry: instance(Uint8Array) }));
 
-function change(folder: string, text: string): void {
-  using database = new DatabaseSync(fileIn(folder));
+function change(file: string, text: string): void {
+  using database = new DatabaseSync(file);
 
   database.exec(text);
 }
 
-const fileIn = (folder: string): string => join(folder, ".sanguine/canvas.db");
-
-const onSqlite = async (): Promise<Place> => ({
-  ...{ program: "server.ts", settings: {}, canLandLate: false },
+const inFile = (open: Place["open"], fileIn: (folder: string) => string): Place => ({
+  ...{ open, canLandLate: false },
   readLog: async (folder) => {
     using database = new DatabaseSync(fileIn(folder), { readOnly: true });
     const rows = database.prepare("SELECT entry FROM entry ORDER BY position").all();
@@ -95,7 +120,7 @@ const onSqlite = async (): Promise<Place> => ({
   },
   slowDown: async (folder, position, last = position) => {
     change(
-      folder,
+      fileIn(folder),
       `CREATE TRIGGER slow AFTER INSERT ON entry WHEN NEW.position BETWEEN ${position} AND ${last} BEGIN
         SELECT count(*) FROM (
           WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000000000)
@@ -105,7 +130,7 @@ const onSqlite = async (): Promise<Place> => ({
     );
   },
   speedUp: async (folder) => {
-    change(folder, "DROP TRIGGER slow");
+    change(fileIn(folder), "DROP TRIGGER slow");
   },
   isInside: (url) =>
     fetch(`${url}/sanguine/agents`, { signal: AbortSignal.timeout(1000) }).then(
@@ -116,6 +141,25 @@ const onSqlite = async (): Promise<Place> => ({
   settle: async () => {},
   remove: async () => {},
 });
+
+const onSqlite = async (): Promise<Place> =>
+  inFile(onNode("server.ts"), (folder) => join(folder, ".sanguine/canvas.db"));
+
+function fileOfObject(folder: string): string {
+  const files = globSync("disk/canvas/*.sqlite", { cwd: folder }).filter(
+    (file) => !file.endsWith("metadata.sqlite"),
+  );
+
+  const [file] = files;
+
+  if (file === undefined || files.length > 1) {
+    throw new Error(`there should be one object, not ${files.length}`);
+  }
+
+  return join(folder, file);
+}
+
+const onCloudflare = async (): Promise<Place> => inFile(startWorker, fileOfObject);
 
 async function onCluster(cluster: Cluster): Promise<Place> {
   const name = await cluster.newDatabase();
@@ -134,10 +178,10 @@ async function onCluster(cluster: Cluster): Promise<Place> {
   }
 
   return {
-    ...{ program: "postgres.ts", canLandLate: true },
-    settings: {
+    canLandLate: true,
+    open: onNode("postgres.ts", {
       DATABASE_URL: `postgres://${user}@/${database}?host=${encodeURIComponent(host)}`,
-    },
+    }),
     readLog: async () => {
       const { rows } = await ask("SELECT entry FROM sanguine.entry ORDER BY position");
 
@@ -198,6 +242,8 @@ export const promiseOnSqlite: Way = {
 export const ways: ReadonlyArray<Way> = [
   promiseOnSqlite,
   { name: "Promise on Postgres", sdk: promise, openPlace: onPostgres },
+  { name: "Promise on Cloudflare", sdk: promise, openPlace: onCloudflare },
   { name: "Effect on SQLite", sdk: effect, openPlace: onSqlite },
   { name: "Effect on Postgres", sdk: effect, openPlace: onPostgres },
+  { name: "Effect on Cloudflare", sdk: effect, openPlace: onCloudflare },
 ];

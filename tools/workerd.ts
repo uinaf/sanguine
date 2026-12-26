@@ -24,6 +24,8 @@ type Running = {
 };
 
 export type Workerd = {
+  /** Where its files are, also after a kill. It goes with `stop`. */
+  readonly folder: string;
   readonly port: () => number;
   /** What the Worker prints from now on. */
   readonly output: () => Readable;
@@ -100,6 +102,7 @@ export async function startWorkerd(
   }
 
   return {
+    folder,
     port: () => server.port,
     output: () => server.output,
     start: async () => {

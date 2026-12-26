@@ -1,7 +1,17 @@
 import type { Failure } from "./failure.ts";
 import type { Question } from "./host.ts";
 import { RunEnd } from "./messages.ts";
-import type { Change, Edit, Field, Proposal, Sender, Value } from "./messages.ts";
+import type {
+  Change,
+  Edit,
+  Field,
+  From,
+  Place,
+  Point,
+  Proposal,
+  Sender,
+  Value,
+} from "./messages.ts";
 import type { Op, Target, Wrong } from "./run.ts";
 import { isBytes } from "./values.ts";
 import type { Part } from "./values.ts";
@@ -210,19 +220,50 @@ const printChange = ({ kind, unknown }: Change): string => {
 
   switch (kind.case) {
     case "create": {
-      const { objectId, fields } = kind.value;
+      const { objectId, place, point, fields } = kind.value;
+      const where = `${printPlace(place)}${printPoint(point)}`;
 
-      return `create ${short(objectId)} {${fields.map(printField).join(", ")}}${extra}`;
+      return `create ${short(objectId)}${where} {${fields.map(printField).join(", ")}}${extra}`;
     }
 
     case "setField":
       return `set ${short(kind.value.objectId)}.${printField(kind.value.field)}${extra}`;
+    case "setPoint": {
+      const { objectId, from, point } = kind.value;
+
+      return `drag ${short(objectId)}${printFrom(from)} to ${point.x}, ${point.y}${extra}`;
+    }
+
+    case "setOrder": {
+      const { objectId, from, order } = kind.value;
+
+      return `order ${short(objectId)}${printFrom(from)} to ${printKey(order)}${extra}`;
+    }
+
+    case "move": {
+      const { objectId, from, place, point } = kind.value;
+      const where = `${printPlace(place)}${printPoint(point)}`;
+
+      return `move ${short(objectId)}${from ? printFrom(from) : ""}${where}${extra}`;
+    }
+
     case "delete":
-      return `delete ${short(kind.value.objectId)}${extra}`;
+      return `delete ${short(kind.value.objectId)}${printFrom(kind.value.from)}${extra}`;
     case "unknown":
       return "an unknown change";
   }
 };
+
+const printParent = (id: string): string => (id === "" ? "the top" : short(id));
+
+const printFrom = ({ parentId }: From): string => ` from ${printParent(parentId)}`;
+
+const printKey = (order: Uint8Array): string => cut(Buffer.from(order).toString("hex"), 24);
+
+const printPlace = ({ parentId, order }: Place): string =>
+  ` in ${printParent(parentId)} ${printKey(order)}`;
+
+const printPoint = ({ x, y }: Point): string => (x === 0 && y === 0 ? "" : ` at ${x}, ${y}`);
 
 const printField = ({ name, value }: Field): string => `${short(name)} = ${printValue(value)}`;
 

@@ -99,7 +99,7 @@ async function openTab() {
 
   const hears = async () => {
     const line = await wires.line(0);
-    const size = { x: 0, y: 0, width: 180 * 64, height: 80 * 64 };
+    const size = { width: 180 * 64, height: 80 * 64 };
 
     await act(async () => {
       line.tell(

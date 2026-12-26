@@ -1,4 +1,4 @@
-import { type Edit, RefusalReason } from "@sanguine.build/proto/v1";
+import { type Edit, LaterReason, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { bytesOf, created, entry, set, withEdit } from "../../core/test/words.ts";
@@ -62,6 +62,7 @@ test("a change shows at once, and is answered when the server saved it", async (
     waiting: 1,
     why: null,
     hasUnreadable: false,
+    isOlder: false,
   });
   saves(plan.server, 1);
   expect(await answered).toEqual({ status: "saved", nodes: [first(plan)] });
@@ -261,8 +262,8 @@ test("the list shows a move that was refused and one that the device has in the 
   await sees(() => plan.canvas.unsaved().length, 2);
   expect(plan.canvas.unsaved().map(({ work }) => work.kind === "changes" && work.changes)).toEqual(
     expect.arrayContaining([
-      [{ kind: "update", node: "one", type: "task", fields: { x: 80, height: 0 } }],
-      [{ kind: "update", node: "one", type: "task", fields: { x: 80 } }],
+      [{ kind: "update", node: "one", type: "task", fields: { x: 80, y: -0.5, height: 0 } }],
+      [{ kind: "update", node: "one", type: "task", fields: { x: 80, y: -0.5 } }],
     ]),
   );
 });
@@ -321,7 +322,11 @@ test("somebody else who signs in gets no list and no answer of the person before
   await sees(() => plan.canvas.saveState().state, "saved");
   expect(plan.canvas.unsaved()).toEqual([]);
   expect(first(plan).week).toBe(1);
-  expect(await answered).toMatchObject({ status: "undecided", id: keyFor("A/1") });
+  expect(await answered).toEqual({
+    ...{ status: "undecided", id: keyFor("A/1") },
+    message: "Somebody else signed in before the server answered.",
+    next: "The change waits on this device for the person who made it. When that person signs in here again, it goes out, or it is on the list of unsaved changes.",
+  });
   expect(sentTo(next)).toEqual([]);
 });
 
@@ -375,7 +380,13 @@ test.for([
 
   expect(said).toMatchObject({ status: "refused", id: null, code: "too_many_unsaved" });
   expect(plan.canvas.saveState()).toEqual({
-    ...{ state: "saved", waiting: 0, why: "too_many_unsaved", hasUnreadable: false },
+    ...{
+      state: "saved",
+      waiting: 0,
+      why: "too_many_unsaved",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   expect(plan.canvas.unsaved()).toHaveLength(count);
   void plan.canvas.sendAgain(keyFor("A/1"));
@@ -464,7 +475,13 @@ test("after a restore, each edit says what the server found in the log", async (
   const unsent = plan.canvas.edit(Task.update(first(plan), { week: 5 }));
 
   await sees(() => plan.canvas.saveState(), {
-    ...{ state: "on_this_device", waiting: 2, why: "offline", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 2,
+      why: "offline",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   plan.clock.pass(10_000);
 
@@ -556,7 +573,13 @@ test("a closed tab that does not fit keeps its work until there is room", async 
   expect(plan.canvas.unsaved()).toHaveLength(300);
   expect(store.records.get("old")).toEqual(old);
   expect(plan.canvas.saveState()).toEqual({
-    ...{ state: "on_this_device", waiting: 1, why: "too_many_unsaved", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 1,
+      why: "too_many_unsaved",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   await Promise.all(
     own.unseen.slice(0, 100).map((_, at) => plan.canvas.drop(keyFor(`A/${at + 1}`))),
@@ -645,7 +668,13 @@ test("a page with more edits than may be on their way says that its device is fu
   }
 
   await sees(() => plan.canvas.saveState(), {
-    ...{ state: "on_this_device", waiting: 70, why: "offline", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 70,
+      why: "offline",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   plan.device.isFull = true;
   plan.clock.pass(patience.longestPauseMs);
@@ -670,10 +699,45 @@ test("a page that waits for nothing says why it takes no edit on a full device",
     status: "refused",
   });
   expect(plan.canvas.saveState()).toMatchObject({ state: "saved", why: "device_full" });
+
+  const { asked } = plan.device;
+
+  plan.clock.pass(patience.fullMs);
+  await sees(() => plan.device.asked > asked, true);
+  await settle();
+  expect(plan.canvas.saveState().why, "after one more try").toBe("device_full");
   plan.device.isFull = false;
   plan.clock.pass(patience.fullMs);
   await sees(() => plan.canvas.saveState().why, null);
 });
+
+test.each([
+  ["full", "isFull"],
+  ["blocked", "isBlocked"],
+] as const)(
+  "a full server and a %s device: the page never says that the device keeps what it does not have",
+  async (how, failing) => {
+    const plan = await livePlan(task("one"));
+    const kept = plan.canvas.edit(Task.update(first(plan), { week: 4 }));
+
+    await arrives(plan.server, 1);
+    plan.server.tell({ case: "later", value: { editNumber: 1, reason: LaterReason.storageFull } });
+    await sees(() => plan.canvas.saveState().why, "storage_full");
+    expect(plan.device.kept?.edits, "on the device").toHaveLength(1);
+
+    plan.device[failing] = true;
+    expect(await plan.canvas.edit(Task.update(first(plan), { week: 5 }))).toMatchObject({
+      status: "refused",
+    });
+    expect(plan.canvas.saveState()).toMatchObject({ waiting: 1, why: `device_${how}` });
+
+    plan.device[failing] = false;
+    plan.clock.pass(patience.fullMs);
+    await sees(() => plan.canvas.saveState().why, "storage_full");
+    saves(plan.server, 1);
+    expect(await kept).toMatchObject({ status: "saved" });
+  },
+);
 
 test("an edit goes out only once the device has noted it, and before every later one", async () => {
   const plan = await livePlan(task("one"));

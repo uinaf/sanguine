@@ -17,7 +17,7 @@ const Task = defineNode("task", {
 
 const Plan = defineCanvas("plan", { nodes: [Task] });
 const planner = "planner 2/ann";
-const place = { x: 0, y: 0, width: 180 * 64, height: 80 * 64 };
+const place = { width: 180 * 64, height: 80 * 64 };
 
 const log = [
   entry("S1/s", "ann", [created("one", { ...place, week: 1 }, "task")]),

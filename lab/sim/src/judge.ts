@@ -98,6 +98,7 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
 
       saw("the same edit sent again");
       books.addAgain(edit);
+      people.triesAgain(tab, edit);
 
       return edit.id;
     },
@@ -122,7 +123,6 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
     },
     holds: () => {},
     letsGo: () => {},
-    losesHolds: () => {},
     leavesPage: talks.sends,
     arrives: owners.arrived,
     reported: (name, problem, from) => {

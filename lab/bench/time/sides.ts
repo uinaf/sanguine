@@ -31,7 +31,7 @@ export type Side = {
   readonly play: (workload: string) => Promise<Round>;
 };
 
-async function must(command: string, args: Array<string>, cwd: string): Promise<string> {
+export async function must(command: string, args: Array<string>, cwd: string): Promise<string> {
   const { ok, output } = await run(command, args, { cwd, limitMs: buildLimitMs });
 
   if (!ok) {
@@ -88,7 +88,11 @@ async function unpack(revision: string, folder: string): Promise<void> {
   await must("tar", ["-xf", archive, "-C", folder], root);
 }
 
-/** Builds one revision in its own folder, with its own install and without any cache. */
+/**
+ * Builds one revision in its own folder, with its own install, and never takes an older build. The
+ * pinned tools may come from this checkout or from the archives of the user: setup checks them, and
+ * their installation is not measured.
+ */
 export async function makeSide(
   { name, revision, plant }: Pick<Side, "name" | "revision" | "plant">,
   parent: string,

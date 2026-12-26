@@ -1,0 +1,18 @@
+Break: After a takeover, an agent changes a card that a person still holds from the last server
+Promise: a-hand-keeps-its-card
+Rule: H5
+Test: packages/room/test/holds.test.ts > after a takeover, agents and undo wait for the holds of the last owner, and nobody else
+
+diff --git a/packages/room/src/claims.ts b/packages/room/src/claims.ts
+index fb1cd625..e2d71ec0 100644
+--- a/packages/room/src/claims.ts
++++ b/packages/room/src/claims.ts
+@@ -309,7 +309,7 @@ export function keepWithTimer(host: TimerHost): Claims {
+ 
+     const owner = { canvas, history: claim.history, fence: claim.fence };
+ 
+-    const agentsFrom = claim.wasFree ? heardAt : heardAt + times.lastsMs + clockMarginMs;
++    const agentsFrom = claim.fence > 0 ? heardAt : heardAt + times.lastsMs + clockMarginMs;
+ 
+     return { claim, kept: keep(owner, asked, agentsFrom) };
+   }

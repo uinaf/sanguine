@@ -792,7 +792,63 @@ export const fixed: ReadonlyArray<Fixed> = [
         { do: "full", at: 8600, tab: 1, times: 1, stays: true },
         { do: "decide", at: 12_000, tab: 1, how: "see", item: 0, id: 31 },
       ]),
-      ...{ seed: 29_177, calm: false, tabs: 1, lasts: 12_001 },
+      ...{ seed: 112, calm: false, tabs: 1, lasts: 12_001 },
+    },
+  },
+  {
+    name: "a person's edit is refused before a change of an agent that waits after a takeover",
+    rule: "H5",
+    story: {
+      ...calm(2, 2, [
+        { do: "run", at: 200, tab: 2, how: "start", of: 2, id: 31 },
+        killed(1600),
+        edit(1700, "Bo", 1, "create", 1),
+        edit(5000, "Ann", 2, "move", 1),
+        edit(9000, "Ann", 3, "move", 1),
+      ]),
+      ...{ seed: 8127, agents: [0, 1] },
+    },
+  },
+  {
+    name: "an edit is refused before one of another client that waits for its turn",
+    rule: "E3",
+    story: {
+      ...calm(2, 1, [
+        edit(200, "Cem", 18, "create", 2),
+        { do: "still", at: 1000, server: 1, lasts: 2348 },
+        edit(1000, "Cem", 12, "spoil good changes", 2),
+        edit(2000, "Cem", 6, "move", 1),
+        edit(2000, "Cem", 15, "create", 1),
+        edit(3000, "Bo", 10, "move", 1),
+      ]),
+      ...{ seed: 249_762_491, calm: false, tabs: 3, lasts: 3856 },
+    },
+  },
+  {
+    name: "a welcome that waited for the claim leaves together with the entry that it does not name",
+    rule: "O3",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Cem", 1, "create", 1),
+        { do: "still", at: 1100, server: 1, lasts: 6629 },
+      ]),
+      ...{ seed: 499_520_124, calm: false, tabs: 3 },
+    },
+  },
+  {
+    name: "an edit that a server without its canvas refused and never answered is stored after the undo",
+    rule: "E14",
+    story: {
+      ...calm(2, 2, [
+        { do: "run", at: 200, tab: 2, how: "start", of: 2, id: 22 },
+        { do: "still", at: 1000, server: 1, lasts: 4681 },
+        edit(1000, "Ann", 6, "move", 5),
+        edit(1000, "Ann", 15, "move", 1),
+        { do: "journal", at: 1000, server: 1, how: "stored, call throws", times: 5 },
+        edit(2000, "Ann", 1, "create", 1),
+        { do: "run", at: 3000, tab: 1, how: "undo", of: 2, id: 26 },
+      ]),
+      ...{ seed: 249_763_765, agents: [0, 1], lasts: 7000 },
     },
   },
 ];

@@ -11,7 +11,16 @@ import {
 import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { bytesOf, created, deleted, entry, fieldSet, object, set } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  created,
+  deleted,
+  entry,
+  fieldSet,
+  object,
+  pointSet,
+  set,
+} from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { defineAgent } from "../src/agent.ts";
 import type { Kept } from "../src/client.ts";
@@ -100,6 +109,15 @@ test("a node that did not change stays the same value, and so does its list", as
   expect(tasks[1]).toMatchObject({ id: "two", week: 1 });
 });
 
+test("a node that was moved is another value, with its new point in pixels", async () => {
+  const { canvas, load } = await livePlan(task("one"));
+  const tasks = canvas.list(Task);
+
+  await load(pointSet("one", 128, 96, { x: 64, y: -32 }, "ann"));
+  expect(canvas.list(Task)).toMatchObject([{ id: "one", x: 2, y: 1.5, width: 180 }]);
+  expect(tasks).toMatchObject([{ id: "one", x: 1, y: -0.5 }]);
+});
+
 test("a node stays the same value when only a field without a definition changed", async () => {
   const { canvas, load } = await livePlan(task("one"));
   const tasks = canvas.list(Task);
@@ -137,11 +155,14 @@ const goneTask = (id: string) =>
     object(
       id,
       Object.fromEntries(
-        Object.entries({ height: 5120, title: id, width: 11_520, x: 64, y: -32 }).map(
-          ([name, value]) => [name, [value, "ann"]],
-        ),
+        Object.entries({ height: 5120, title: id, width: 11_520 }).map(([name, value]) => [
+          name,
+          [value, "ann"],
+        ]),
       ),
       "task",
+      "ann",
+      { x: 64, y: -32 },
     ),
   );
 
@@ -316,21 +337,35 @@ test("says where the work is until the server has it", async () => {
     waiting: 1,
     why: "offline",
     hasUnreadable: false,
+    isOlder: false,
   });
   expect(canvas.saveState()).toBe(waiting);
 
   const server = await line(0);
 
   greet(server);
-  await sees(canvas.saveState, { state: "saving", waiting: 1, why: null, hasUnreadable: false });
+  await sees(canvas.saveState, {
+    state: "saving",
+    waiting: 1,
+    why: null,
+    hasUnreadable: false,
+    isOlder: false,
+  });
   server.tell(answer(1, { case: "saved", value: { position: 2 } }));
-  await sees(canvas.saveState, { state: "saved", waiting: 0, why: null, hasUnreadable: false });
+  await sees(canvas.saveState, {
+    state: "saved",
+    waiting: 0,
+    why: null,
+    hasUnreadable: false,
+    isOlder: false,
+  });
   server.cut();
   await sees(canvas.saveState, {
     state: "saved",
     waiting: 0,
     why: "offline",
     hasUnreadable: false,
+    isOlder: false,
   });
 });
 
@@ -341,7 +376,7 @@ test("says that it loads while old entries are on their way, and saves meanwhile
   expect(canvas.saveState().why).toBe("offline");
   server.tell(welcome(2, "A"));
   await sees(canvas.saveState, {
-    ...{ state: "saving", waiting: 1, why: "loading", hasUnreadable: false },
+    ...{ state: "saving", waiting: 1, why: "loading", hasUnreadable: false, isOlder: false },
   });
   server.tell(entries(0, stored(task("a"))));
   await settle();
@@ -360,6 +395,7 @@ test("says that only a reload helps a page that is too old", async () => {
     waiting: 1,
     why: "page_too_old",
     hasUnreadable: false,
+    isOlder: false,
   });
 });
 
@@ -369,7 +405,13 @@ test("says that too many people are there, until it has a place", async () => {
 
   server.tell({ case: "reconnect", value: { reason: ReconnectReason.full } });
   await sees(canvas.saveState, {
-    ...{ state: "on_this_device", waiting: 1, why: "too_many_people", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 1,
+      why: "too_many_people",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   clock.pass(patience.longestPauseMs);
   greet(await line(1));
@@ -381,6 +423,7 @@ test.each([
   ["too_fast", LaterReason.unspecified],
   ["server_quiet", LaterReason.quiet],
   ["read_only", LaterReason.readOnly],
+  ["storage_full", LaterReason.storageFull],
   ["server_quiet", 99],
 ] as const)("says %s when the server saves an edit later for reason %i", async (why, reason) => {
   const { canvas, line } = await openPlan(newDevice(keptEdit("A", "open")));
@@ -391,7 +434,54 @@ test.each([
   await sees(() => server.said.some(({ kind }) => kind.case === "edit"), true);
   expect(canvas.saveState().why).toBeNull();
   server.tell({ case: "later", value: { editNumber: 1, reason } });
-  await sees(canvas.saveState, { state: "saving", waiting: 1, why, hasUnreadable: false });
+  await sees(canvas.saveState, {
+    state: "saving",
+    waiting: 1,
+    why,
+    hasUnreadable: false,
+    isOlder: false,
+  });
+});
+
+test("says to somebody who only looks that the canvas can only be read and that newer changes are missing", async () => {
+  const { canvas, line, clock } = await openPlan();
+  const server = await line(0);
+
+  server.tell(welcome(1, "A", "history", "ann", 3));
+  server.tell(entries(0, stored(task("a"))));
+  await canvas.loaded;
+  expect(canvas.saveState()).toEqual({
+    ...{ state: "saved", waiting: 0, why: "read_only", hasUnreadable: false, isOlder: true },
+  });
+  server.cut();
+  await sees(() => canvas.saveState().why, "offline");
+  expect(canvas.saveState().isOlder, "without a connection").toBe(true);
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  again.tell(welcome(3));
+  await sees(() => canvas.saveState().why, "loading");
+  again.tell(entries(1, stored(task("b")), stored(task("c"))));
+  await sees(canvas.saveState, {
+    ...{ state: "saved", waiting: 0, why: null, hasUnreadable: false, isOlder: false },
+  });
+});
+
+test("a page that has everything that was saved keeps it when the canvas can only be read", async () => {
+  const { canvas, line, server, clock } = await livePlan(task("a"));
+
+  server.cut();
+  await sees(() => canvas.saveState().why, "offline");
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  again.tell(welcome(1, "A", "history", "ann", 1));
+  await sees(canvas.saveState, {
+    ...{ state: "saved", waiting: 0, why: "read_only", hasUnreadable: false, isOlder: false },
+  });
+  expect(idsOf(canvas.list(Task))).toEqual(["a"]);
 });
 
 test("says that it pauses after an edit that stopped the server", async () => {
@@ -401,7 +491,13 @@ test("says that it pauses after an edit that stopped the server", async () => {
   greet(server);
   await canvas.loaded;
   server.tell(refused(1, "trapped"));
-  await sees(canvas.saveState, { state: "saved", waiting: 0, why: "paused", hasUnreadable: false });
+  await sees(canvas.saveState, {
+    state: "saved",
+    waiting: 0,
+    why: "paused",
+    hasUnreadable: false,
+    isOlder: false,
+  });
 });
 
 test("counts what a closed tab has sent and nobody answered", async () => {
@@ -415,6 +511,7 @@ test("counts what a closed tab has sent and nobody answered", async () => {
     waiting: 1,
     why: null,
     hasUnreadable: false,
+    isOlder: false,
   });
 });
 
@@ -429,10 +526,17 @@ test("says that something waits as soon as it sees what a closed tab left", asyn
     waiting: 0,
     why: null,
     hasUnreadable: false,
+    isOlder: false,
   });
   store.records.set("old", keptEdit("B", "sent"));
   clock.pass(1000);
-  await sees(canvas.saveState, { state: "saving", waiting: 1, why: null, hasUnreadable: false });
+  await sees(canvas.saveState, {
+    state: "saving",
+    waiting: 1,
+    why: null,
+    hasUnreadable: false,
+    isOlder: false,
+  });
   expect(lines, "nobody took it over yet").toHaveLength(1);
   clock.pass(1000);
   greet(await line(1), "B");
@@ -442,6 +546,7 @@ test("says that something waits as soon as it sees what a closed tab left", asyn
     waiting: 1,
     why: null,
     hasUnreadable: false,
+    isOlder: false,
   });
 });
 

@@ -1,0 +1,15 @@
+Break: A write that waited too long still lands after the page said that it is not kept
+Promise: no-edit-twice
+Rule: E5
+Test: examples/main-demo/test/demo.test.ts > a tab beside one that is frozen shows everything, takes no edit and says why
+
+--- a/packages/client/src/browser/device.ts
++++ b/packages/client/src/browser/device.ts
+@@ -299,7 +299,6 @@
+       };
+ 
+       const timer = setTimeout(() => {
+-        writing.abort();
+         forget();
+         reject(new DeviceBlocked("another tab holds up the device"));
+         gate.shut();

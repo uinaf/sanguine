@@ -72,6 +72,8 @@ export type People = {
   readonly editNamed: (tab: number, name: string) => Edit | undefined;
   /** The edit that the person sends again. */
   readonly listedAs: (tab: number, key: string | undefined) => Edit | undefined;
+  /** The page has not drawn this try of an edit yet. */
+  readonly triesAgain: (tab: number, edit: Edit) => void;
   readonly look: (tab: number, watched: Watched) => void;
   /** The server and the network are well, and this page had time enough. */
   readonly mustBeLive: (tab: number, watched: Watched) => void;
@@ -239,7 +241,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       said.state === "saved" &&
       devices.of(edit.tab).behind.has(devices.of(edit.tab).held.get(edit)?.tab ?? "")
     ) {
-      return stepOf(now) >= steps.indexOf("sent");
+      return edit.isRestored || isDone(edit, said) || stepOf(now) >= steps.indexOf("sent");
     }
 
     if (said.state === "sent" && goesByItself(edit)) {
@@ -558,12 +560,12 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       )
       .toSorted((one, other) => sizeOf(one) - sizeOf(other));
 
-    for (const { how, place, value } of differences) {
+    for (const { how, place, value, hasMark } of differences) {
       const from = edits.get(idIn(value));
       const isStored = from !== undefined && placeOf(from) !== undefined;
       const where = { tab, about: `${how}: ${place}` };
 
-      if (how !== "missing" && !isStored) {
+      if (how !== "missing" && !isStored && (hasMark || from !== undefined)) {
         fail(
           "shows what is not stored",
           `${nameOf(tab)} sees ${value} as ${place}, and ${from === undefined ? "nobody made it" : `it is ${from.state}`}`,
@@ -857,6 +859,9 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     wasLive: (tab) => pageOf(tab).wasLive,
     editAt: (tab, client, number) => devices.of(tab).tried.get(keyOf(client, number)),
     editNamed: (tab, name) => devices.of(tab).mine.get(name),
+    triesAgain: (tab, edit) => {
+      pageOf(tab).shown.delete(edit);
+    },
     listedAs: (tab, key) => {
       const edit = key === undefined ? undefined : pageOf(tab).listed.get(key);
 

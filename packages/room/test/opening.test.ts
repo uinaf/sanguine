@@ -18,6 +18,7 @@ import {
 import { loadedCoreBytes } from "../src/budget.ts";
 import type { Clock } from "../src/clock.ts";
 import {
+  pageOf,
   hears,
   joined,
   newTab,
@@ -66,12 +67,12 @@ function arrives(here: World, position: number, clientId = "A"): Tab {
   tab.say({
     case: "hello",
     value: {
-      protocol: 5,
+      protocol: 6,
       clientId,
       historyId: "history",
       position,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf(clientId),
     },
   });
 
@@ -123,6 +124,10 @@ test("a room with a core of another version does not open, also when the canvas 
   expect(here.problems.map(({ error }) => String(error.cause ?? error))).toEqual([
     expect.stringContaining("Install the same version of all @sanguine.build packages."),
   ]);
+  expect(
+    here.database.prepare("SELECT id FROM canvas").all(),
+    "it takes the canvas from no other server",
+  ).toEqual([]);
 });
 
 test("a room reads on until the head when the journal gives its log in parts", async () => {

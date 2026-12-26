@@ -36,6 +36,16 @@ export const acts = [
   "set a field twice",
   "trap",
   "spoil good changes",
+  "create in a group",
+  "put into a group",
+  "put into itself",
+  "move from anywhere",
+  "take out of a group",
+  "swap with its group",
+  "make a group",
+  "delete a group",
+  "drag",
+  "change the order",
 ] as const;
 
 /** The name of the field that stops the core of a server. */

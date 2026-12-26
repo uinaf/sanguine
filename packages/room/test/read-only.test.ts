@@ -1,9 +1,13 @@
 import { CoreTrapped } from "@sanguine.build/core";
+import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
+import { secret, signByHand } from "../../access/test/by-hand.ts";
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import { create, edit, newCore, readEdits, set } from "../../core/test/words.ts";
 import { settledIn } from "@sanguine.build/core";
+import { endAccess } from "../src/out.ts";
+import type { Host } from "../src/rooms.ts";
 import {
   eventually,
   hears,
@@ -18,11 +22,17 @@ import { fills, isChecked, messagesIn, openWith } from "./with-snapshots.ts";
 
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 
-async function broken(bad: number | "once", hasSnapshot = false, more: ReadonlyArray<number> = []) {
+async function broken(
+  bad: number | "once",
+  hasSnapshot = false,
+  more: ReadonlyArray<number> = [],
+  changed: Partial<Host> = {},
+) {
   let isPlanted = false;
 
   const here = openWith({
     host: {
+      ...changed,
       openCore: async () => {
         const core = await newCore();
 
@@ -81,7 +91,12 @@ async function broken(bad: number | "once", hasSnapshot = false, more: ReadonlyA
   await eventually("the end of the first room", () => ann.connection() === "closed");
   isPlanted = true;
 
-  return here;
+  return {
+    ...here,
+    repair: () => {
+      isPlanted = false;
+    },
+  };
 }
 
 async function comesBack(here: World, position: number): Promise<Tab> {
@@ -136,6 +151,7 @@ test("on a canvas that can only be read, an edit is neither stored nor refused, 
     "later 7",
     "later 7",
   ]);
+  expect(new Set(ann.whyLater())).toEqual(new Set([LaterReason.readOnly]));
   expect(ann.heard.filter((line) => /saved|refused/u.test(line))).toEqual([]);
   expect(here.batches).toHaveLength(batches);
   ann.edit(move(8));
@@ -169,7 +185,7 @@ test("a page that has more than the server can read stays, and nobody comes in f
   other.say({
     case: "hello",
     value: {
-      protocol: 5,
+      protocol: 6,
       clientId: "A",
       historyId: "history",
       position: 6,
@@ -218,4 +234,128 @@ test("when a core stops while it loads and the next one does not, the canvas has
   expect(messagesIn(here)).toEqual([
     'a core stopped while it loaded "canvas", and another one did not',
   ]);
+});
+
+test("the welcome of a canvas that can only be read names the newest saved entry, and 0 otherwise", async () => {
+  const here = await broken(4);
+  const ann = await comesBack(here, 0);
+
+  expect(ann.unreadUpTo).toEqual([5]);
+  expect((await comesBack(await broken("once"), 0)).unreadUpTo).toEqual([0]);
+});
+
+test("after a repair, reopen lets everybody edit again, and an edit that waited is saved once", async () => {
+  const here = await broken(4);
+  const ann = await comesBack(here, 0);
+
+  ann.edit(move(6));
+  await hears(ann, "later 6");
+  here.repair();
+  await here.rooms.reopen("canvas");
+  expect(ann.connection()).toBe("closed");
+  expect(ann.reason()).toBe(ReconnectReason.steppedDown);
+
+  const again = await comesBack(here, 3);
+
+  expect(again.unreadUpTo).toEqual([0]);
+  await hears(again, "entry 5 is A5");
+  again.edit(move(6));
+  await hears(again, "A6 saved");
+  again.edit(move(6));
+  await eventually("a second answer", () => again.savedAt.length === 2);
+  expect(again.savedAt).toEqual(["A6 at 6", "A6 at 6"]);
+  expect(messagesIn(here)).toHaveLength(1);
+});
+
+test("reopen without a repair gives the same state and the same alert again", async () => {
+  const here = await broken(4);
+
+  await comesBack(here, 0);
+  await here.rooms.reopen("canvas");
+
+  const again = await comesBack(here, 0);
+
+  expect(again.heard[0]).toBe("welcome ann as A at 3");
+  expect(again.unreadUpTo).toEqual([5]);
+
+  const alert = 'open it again with rooms.reopen("canvas")';
+
+  expect(messagesIn(here)).toEqual([
+    expect.stringContaining(alert),
+    expect.stringContaining(alert),
+  ]);
+});
+
+test("reopen of a canvas that nobody has open does nothing", async () => {
+  const here = await broken(4);
+
+  await here.rooms.reopen("another");
+  expect(here.rooms.state("another")).toBe("closed");
+  expect(messagesIn(here)).toEqual([]);
+});
+
+async function comes(here: World, position: number, sub = "bo"): Promise<Tab> {
+  const tab = newTab(here, null);
+  const iat = Math.floor(here.clock.now() / 1000);
+
+  const pass = signByHand({
+    ...{ sub, name: "Bo", canvas: "canvas", history: "history", position },
+    ...{ scope: "view", iat, exp: iat + 600 },
+  });
+
+  tab.say({
+    case: "hello",
+    value: {
+      ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass },
+      page: new Uint8Array(16),
+    },
+  });
+  await eventually("an answer to the hello", () => {
+    here.clock.pass(0);
+
+    return tab.heard.length > 0;
+  });
+
+  return tab;
+}
+
+const withPasses: Partial<Host> = {
+  passes: { secrets: [secret], watches: true, reach: "this_computer" },
+};
+
+test("whoever is new comes in to read, with a pass for the newest stored entry", async () => {
+  const here = await broken(4, false, [], withPasses);
+
+  const at = await here.rooms.reached("canvas");
+
+  expect(at).toEqual({ history: "history", position: 5 });
+
+  const bo = await comes(here, at.position);
+
+  await hears(bo, "entry 3 is A3");
+  expect(bo.heard).toContain("rights canView");
+  expect(bo.connection()).toBe("open");
+
+  const ahead = await comes(here, at.position + 1);
+
+  expect([ahead.reason(), ahead.connection()]).toEqual([ReconnectReason.passNeeded, "closed"]);
+  await expect(here.rooms.door("canvas")).rejects.toThrow("can only be read");
+});
+
+test("on a canvas that can only be read, a removal shuts out here and does not say that it is stored", async () => {
+  const here = await broken(4, false, [], withPasses);
+  const { position } = await here.rooms.reached("canvas");
+  const ann = await comes(here, position, "ann");
+  const ben = await comes(here, position, "ben");
+  const batches = here.batches.length;
+
+  await hears(ben, "entry 3 is A3");
+  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  expect([ann.connection(), ben.connection()]).toEqual(["open", "closed"]);
+
+  const again = await comes(here, position, "ben");
+
+  expect([again.reason(), again.connection()]).toEqual([ReconnectReason.passNeeded, "closed"]);
+  await hears(await comes(here, position, "bo"), "entry 3 is A3");
+  expect(here.batches).toHaveLength(batches);
 });

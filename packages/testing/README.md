@@ -39,9 +39,11 @@ test("a crash in the middle of the agent's work loses nothing", async () => {
 
 ## Test a journal
 
+[The journal](https://github.com/uinaf/sanguine/blob/main/packages/journal/README.md#a-journal-of-your-own) shows how a server uses yours.
+
 **A green suite does not say that your journal is safe on a crash or a power loss.** With only `newStore`, no test kills anything. With `secondProcess`, the suite kills a process inside a commit. No test here takes the power away: whether a confirmed save has reached the disk is for you to prove.
 
-**Not settled yet:** the interface can still change while the rest of the takeover is built ([#38](https://github.com/uinaf/sanguine/issues/38)). No public server takes a journal of yours yet ([#49](https://github.com/uinaf/sanguine/issues/49)).
+**Not settled yet:** the interface can still change while the rest of the takeover is built ([#38](https://github.com/uinaf/sanguine/issues/38)).
 
 ```ts
 import { testJournal } from "@sanguine.build/testing/journal";

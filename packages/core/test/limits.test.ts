@@ -29,6 +29,7 @@ import {
   readEntries,
   remove,
   set,
+  saveAll,
   shownObjects,
   started,
   stored,
@@ -180,7 +181,7 @@ function loadUpTo(core: Core, log: ReadonlyArray<Uint8Array>, from: number, to: 
   }
 }
 
-const deletedInOneEdit = 1000;
+const deletedInOneEdit = 500;
 
 test("deleted ids of 64 bytes, as many as fit in one page and 1 more", async () => {
   const core = await newCore();
@@ -491,7 +492,7 @@ test("as many objects as 256 edits in one input can make, and 1 more", async () 
   expect(() => ask(core, decide(...editsOf(most + 1)))).toThrow(
     "the schema refuses this input: too_many",
   );
-  save(core, ...editsOf(most));
+  saveAll(core, ...editsOf(most));
 
   const before = view(core, "confirmed").whole.objects;
 
@@ -554,7 +555,7 @@ const filledWithData = {
 
 const roomAfter = (longest: number, nameBytes: number): number =>
   maxSize.canvasObject -
-  (256 + "card".length + "card".length) -
+  (512 + "card".length + "card".length) -
   3 * (256 + 1 + longest) -
   (256 + nameBytes);
 

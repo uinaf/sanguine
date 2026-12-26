@@ -8,4 +8,10 @@ export {
   type WhyEnded,
 } from "./held.ts";
 
-export { pathOf, type Place, readQuestion } from "./question.ts";
+export { seconds } from "./limits.ts";
+
+export { printed, strangeName } from "./printed.ts";
+
+export { canBePlace, pathOf, type Place, readQuestion } from "./question.ts";
+
+export { checkSecrets } from "./token.ts";

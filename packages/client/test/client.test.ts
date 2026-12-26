@@ -76,7 +76,7 @@ test("a new client asks for an id, and changes nothing before it has one", async
       oldestOpenEdit: 1,
       kind: {
         case: "hello",
-        value: { protocol: 5, clientId: "", historyId: "", position: 0, pass: "", page: tab.page },
+        value: { protocol: 6, clientId: "", historyId: "", position: 0, pass: "", page: tab.page },
       },
     },
   ]);
@@ -188,19 +188,24 @@ test("an edit is sent only after the device has written that it is sent", async 
 });
 
 test("a tab is live only when its picture has the newest entry", async () => {
-  const { client, device, line, shows } = await newTab();
+  const first = await liveTab();
+
+  await first.client.add(work([set("card", "x", 64)]));
+  await first.client.close();
+
+  const { client, device, line, shows } = await newTab(newDevice(first.device.kept));
   const server = await line(0);
   const kept = Promise.withResolvers<void>();
 
-  server.tell(welcome(1));
+  server.tell(welcome(2));
   await settle();
   device.slow = kept.promise;
-  server.tell(entries(0, card));
+  server.tell(entries(0, card, mineIn(first.server, 64)));
   await settle();
   expect([client.picture().connection, shows()]).toEqual(["hello", {}]);
   kept.resolve();
   await settle();
-  expect([client.picture().connection, shows()]).toEqual(["live", { card: { x: 0 } }]);
+  expect([client.picture().connection, shows()]).toEqual(["live", { card: { x: 64 } }]);
 });
 
 const byAnother = bytesOf(entry("A1/y", "ann", [fieldSet("card", "x", 9, 0, "ann")]));
@@ -449,7 +454,7 @@ test("an edit that is dropped and sent again at once keeps its id", async () => 
 
 test("a device from a backup gets a new client id before it gives out a number again", async () => {
   const backup = newDevice({
-    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 1 },
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 3 },
     ...{ edits: [], unseen: [] },
   });
 
@@ -458,7 +463,7 @@ test("a device from a backup gets a new client id before it gives out a number a
 
   server.tell(welcome(2));
   server.tell(
-    entries(0, card, bytesOf(entry("A1/x", "ann", [fieldSet("card", "x", 5, 0, "ann")]))),
+    entries(0, card, bytesOf(entry("A3/x", "ann", [fieldSet("card", "x", 5, 0, "ann")]))),
   );
   await settle();
   expect(tab.shows()).toEqual({ card: { x: 5 } });
@@ -466,6 +471,7 @@ test("a device from a backup gets a new client id before it gives out a number a
   const again = await tab.line(1);
 
   expect(clientOn(again)).toBe("");
+  expect(again.said[0]?.oldestOpenEdit, "the new client has nothing yet").toBe(1);
   await tab.client.add(work([set("card", "x", 64)]));
   expect(tab.shows()).toEqual({ card: { x: 64 } });
   expect(sentOn(server)).toEqual([]);
@@ -700,7 +706,7 @@ test("a lost connection sends the same edits again, and names the oldest open on
       kind: {
         case: "hello",
         value: {
-          protocol: 5,
+          protocol: 6,
           clientId: "A",
           historyId: "history",
           position: 1,
@@ -910,6 +916,57 @@ test("a page asks about at most 16 edits at a time, and new edits go out beside 
   tellFound(again, ...Array.from({ length: 16 }, () => notInLog));
   await settle();
   expect(count()).toBe(20);
+});
+
+test("edits that waited for a place go out as soon as questions are answered", async () => {
+  const { client, clock, server, line } = await liveTab();
+
+  for (let number = 1; number <= 16; number += 1) {
+    await client.add(work([set("card", "x", number)]));
+    server.tell(refused(number, "unavailable"));
+  }
+
+  await settle();
+  server.cut();
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  again.tell(welcome(1));
+  await settle();
+
+  for (let number = 17; number <= 76; number += 1) {
+    await client.add(work([set("card", "x", number)]));
+  }
+
+  await settle();
+  expect(sentOn(again), "beside 16 questions").toHaveLength(48);
+  tellFound(again, ...Array.from({ length: 16 }, () => notInLog));
+  await settle();
+  expect(sentOn(again)).toHaveLength(60);
+});
+
+test("an edit stays on the list when the device does not take what the server found", async () => {
+  const { client, clock, device, server, line } = await liveTab();
+  const age = { isFromBefore: true };
+
+  await client.add(work([set("card", "x", 64)]));
+  server.cut();
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  again.tell(welcome(1, "A", "restored"));
+  again.tell(entries(0, card));
+  await settle();
+  device.isFull = true;
+  tellFound(again, notInLog);
+  await settle();
+  expect(edit(client, 1), "while the device is full").toBeDefined();
+  device.isFull = false;
+  clock.pass(patience.fullMs);
+  await settle();
+  expect(edit(client, 1)).toEqual({ state: "refused", reason: "not saved", ...age });
 });
 
 const second = bytesOf(entry("S2/s", "ann", [created("second")]));
@@ -1179,6 +1236,79 @@ test("a full device does not hold back what the server saved", async () => {
   await settle();
   expect(wordsOf(last), "a reload with the old record").toEqual(["hello", "edit 1"]);
   expect(edit(reloaded.client, 1)).toEqual({ state: "saved", position: 2 });
+});
+
+test("a page that only watches writes nothing for what others do", async () => {
+  const { client, device, server, shows } = await liveTab();
+
+  await settle();
+
+  const before = device.asked;
+
+  for (let position = 1; position <= 100; position += 1) {
+    server.tell(
+      entries(
+        position,
+        bytesOf(entry(`S${position + 1}/s`, "ann", [created(`card ${position}`, { x: position })])),
+      ),
+    );
+  }
+
+  await sees(() => shows()["card 100"], { x: 100 });
+  expect(device.asked - before).toBe(0);
+
+  await client.add(work([set("card", "x", 5)]));
+  expect(device.kept?.edits, "its own edit").toMatchObject([{ edit: { number: 1 } }]);
+});
+
+test("a page that only watches shows what others do while its device does not answer", async () => {
+  const { device, server, shows } = await liveTab();
+
+  await settle();
+  device.slow = new Promise(() => {});
+  server.tell(entries(1, bytesOf(entry("S2/s", "ann", [created("other", { x: 5 })]))));
+  await sees(() => shows()["other"], { x: 5 });
+});
+
+test("after a write that failed, the next one goes out, also when nothing changed since", async () => {
+  const { client, device, server } = await liveTab();
+
+  const hears = async (position: number) => {
+    const before = device.asked;
+
+    server.tell(
+      entries(
+        position,
+        bytesOf(entry(`S${position + 1}/s`, "ann", [created(`card ${position}`, { x: 1 })])),
+      ),
+    );
+    await settle();
+
+    return device.asked - before;
+  };
+
+  await client.add(work([set("card", "x", 5)]));
+  server.tell(refused(1, "unavailable"));
+  await settle();
+  device.isFull = true;
+  await expect(client.seen(keyFor("A/1"))).rejects.toThrow("did not take the change");
+  expect(await hears(1), "after a change that did not fit and went back").toBe(1);
+  expect(await hears(2), "after a write without a change").toBe(1);
+  device.isFull = false;
+  expect(await hears(3), "the first that can succeed").toBe(1);
+  expect(await hears(4), "after it").toBe(0);
+});
+
+test("a page writes its record once after it opened, also when it read the same", async () => {
+  const kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 1 },
+    ...{ edits: [], unseen: [] },
+  };
+
+  const { device } = await liveTab(newDevice(kept));
+
+  await settle();
+  expect(device.asked).toBe(1);
 });
 
 test("a saved edit that was dismissed stays away while the device is full", async () => {

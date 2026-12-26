@@ -10,7 +10,8 @@ Install Node from [`.node-version`](.node-version) and [pnpm](https://pnpm.io/in
 
 - `pnpm verify` runs every check except the deliberate breaks and the longest random runs. It replays the last result of a slow check when no file that the check read has changed. `pnpm exec vp check --fix` formats and lints.
 - `pnpm lab` starts the lab, `pnpm panel` starts it with buttons that break it, and `pnpm run teardown` stops it.
-- Run Blood only as `pnpm blood <verb>`, one command at a time in a checkout, and never beside `pnpm verify`. Plain Blood [can link old code](https://github.com/anomalyco/blood/issues/2519).
+- Run Blood only as `pnpm blood <verb>`, one command at a time in a checkout, and never beside `pnpm verify`. Plain Blood keeps its store in your home folder, and [an old store can change the built file](https://github.com/anomalyco/blood/issues/3240).
+- Setup keeps the archives that it downloads in `${XDG_CACHE_HOME:-~/.cache}/sanguine/`, for all checkouts. You can delete that folder at any time. What runs is installed inside the checkout.
 - Exit code 2 means that a check could not run. It proves nothing.
 
 ## Prove

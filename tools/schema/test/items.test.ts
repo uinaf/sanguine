@@ -29,10 +29,13 @@ import {
   maxItems,
   maxSize,
   type SnapshotPart,
+  type StoredChange,
+  type Value,
 } from "../../../proto/gen/v1.ts";
 import { mustAppear } from "../src/layout.ts";
 import type { FieldType } from "../src/model.ts";
 import { entrySize, largestUndo, objectSize, shortTexts, undoOf } from "./entries.ts";
+import { atTop, fromTop, heldAtTop, longPlace, longPoint, zero } from "./tree.ts";
 import { editOf, mostItems, times } from "./shapes.ts";
 import { refusalOf } from "./values.ts";
 import { schema } from "./schema.ts";
@@ -78,7 +81,8 @@ const mostTogether = largest((items) =>
   ),
 );
 
-const mostChanges = largest((count) => 1024 + count * objectWith(0) <= maxSize.entry);
+const smallestChange = 256 + 1;
+const mostChanges = largest((count) => 1024 + count * smallestChange <= maxSize.entry);
 
 test("the limits on counts allow all that the entry limit allows, and nothing more", () => {
   for (const message of ["CanvasObject", "Create", "DragPreview"]) {
@@ -89,21 +93,25 @@ test("the limits on counts allow all that the entry limit allows, and nothing mo
     assert.equal(maxCount(message, "changes"), mostChanges, message);
   }
 
-  assert.deepEqual([maxItems.edit, maxItems.editContent], [mostTogether, mostTogether]);
+  assert.ok(mostTogether < mostChanges, "no mix of creates has more items than the point sets");
+  assert.deepEqual([maxItems.edit, maxItems.editContent], [mostChanges, mostChanges]);
 });
 
 test("the limits on writers allow all that the entry limit allows, and nothing more", () => {
   assert.equal(maxCount("Entry", "writers"), 1 + mostChanges);
   assert.ok(mostChanges + 1 + mostChanges <= maxItems.entry);
 
-  for (let objects = 1; objects <= 128; objects += 1) {
-    const fields = largest(
-      (count) =>
-        count <= objects * mostFields && entryWith(objects + count, objects) <= maxSize.entry,
-    );
+  assert.ok(entrySize(storedEntry()) + mostChanges * smallestChange <= maxSize.entry);
 
-    assert.ok(1 + fields <= 1 + mostChanges, `${fields} writers in ${objects} objects`);
-    assert.ok(objects + fields + 1 + fields <= maxItems.entry, `${objects} objects`);
+  for (const [what, change] of storedChanges) {
+    const entry = storedEntry([change]);
+    const size = entrySize(entry) - entrySize(storedEntry());
+    const writers = entry.writers.length - 1;
+    const items = itemsInEntry(entry) - 1 - writers;
+
+    assert.ok(size >= smallestChange, `${what}: more changes would fit`);
+    assert.ok(size >= writers * smallestChange, `${what}: more writers would fit`);
+    assert.ok(size >= items * smallestChange, `${what}: more items would fit`);
   }
 });
 
@@ -153,18 +161,119 @@ test("the limits on an undo allow all that the entry limit allows, and nothing m
     }
   }
 
-  assert.equal(maxItems.entry, items);
+  assert.ok(items <= maxItems.entry);
   assert.ok(writers <= (maxCount("Entry", "writers") ?? 0));
 
   const undo = largestUndo();
   assert.equal(itemsInEntry(undo), items);
   assert.ok(entrySize(undo) <= maxSize.entry);
-  assert.equal(entrySize(undo), undoWith(3, 3 * 1015, 1014));
-  assert.ok(entrySize(undoOf(3, 1015, 1015)) > maxSize.entry);
+  assert.equal(entrySize(undo), undoWith(3, 3 * 1014, 1017));
+  assert.ok(entrySize(undoOf(3, 1014, 1018)) > maxSize.entry);
 
   const bytes = encodeEntry(undo);
   assert.ok(bytes.ok);
   assert.ok(decodeEntry(bytes.bytes).ok);
+});
+
+const deletedWith = (fields: number, ancestors: number): StoredChange => ({
+  kind: {
+    case: "deleted",
+    value: {
+      object: {
+        ...{ id: "o", type: "t", ...atTop, placeWriter: fields + 2, pointWriter: fields + 3 },
+        fields: fieldsOf(fields).map((field, at) => ({ ...field, writer: at + 2 })),
+      },
+      ancestors: times(ancestors, { id: "p", point: zero }),
+    },
+  },
+});
+
+const order = Uint8Array.of(128);
+const replacedPlace = { replacedPlace: atTop.place, replacedPlaceWriter: 2 };
+const nothing: Value = { kind: { case: "nothing", value: {} } };
+
+const setNothing: StoredChange = {
+  kind: {
+    case: "fieldSet",
+    value: {
+      objectId: "o",
+      field: { name: "n", value: nothing },
+      replaced: nothing,
+      replacedWriter: 2,
+    },
+  },
+};
+
+const storedChanges: readonly [
+  readonly [string, StoredChange],
+  ...ReadonlyArray<readonly [string, StoredChange]>,
+] = [
+  [
+    "a point",
+    {
+      kind: {
+        case: "pointSet",
+        value: { objectId: "o", point: zero, replaced: zero, replacedWriter: 2 },
+      },
+    },
+  ],
+  [
+    "an order key",
+    {
+      kind: {
+        case: "orderSet",
+        value: { objectId: "o", order, replaced: order, replacedWriter: 2 },
+      },
+    },
+  ],
+  [
+    "a move",
+    {
+      kind: {
+        case: "moved",
+        value: {
+          ...{ objectId: "o", ...atTop, ...replacedPlace },
+          ...{ replacedPoint: zero, replacedPointWriter: 3 },
+        },
+      },
+    },
+  ],
+  ["a field", setNothing],
+  ...[0, 1, 2, mostFields].flatMap((fields) =>
+    [0, 1, 63].map(
+      (ancestors) =>
+        [
+          `a delete with ${fields} fields and ${ancestors} ancestors`,
+          deletedWith(fields, ancestors),
+        ] as const,
+    ),
+  ),
+];
+
+const writersOf = ({ kind }: StoredChange): number => {
+  switch (kind.case) {
+    case "deleted":
+      return kind.value.object.pointWriter;
+    case "moved":
+      return kind.value.replacedPointWriter;
+    case "pointSet":
+    case "orderSet":
+    case "fieldSet":
+      return kind.value.replacedWriter;
+    case "created":
+    case "unknown":
+      return 1;
+  }
+};
+
+const storedEntry = (changes: ReadonlyArray<StoredChange> = []): Entry => ({
+  format: 5,
+  writers: times(Math.max(1, ...changes.map(writersOf)), { id: "a" }),
+  savedAt: 1,
+  kind: {
+    case: "edit",
+    value: { clientId: "c", number: 1, digest: new Uint8Array(32), oldestOpenEdit: 1, changes },
+  },
 });
 
 const smallest = (type: FieldType): number => {
@@ -181,7 +290,7 @@ const smallest = (type: FieldType): number => {
   return fields.filter(mustAppear).reduce((size, field) => size + smallest(field.type), 2);
 };
 
-const object = { id: "o", type: "t", fields: [] };
+const object = { id: "o", type: "t", fields: [], ...heldAtTop };
 const client = { clientId: "c", floor: 1, settled: [] };
 
 const settled = {
@@ -292,7 +401,7 @@ const partWith = (names: ReadonlyArray<string>, id: string, value: string): Snap
   position: mostBytes,
   number: 2 ** 32 - 1,
   more: true,
-  writers: names.map((_, at) => ({
+  writers: [...names, "place", "point"].map((_, at) => ({
     id: String(at).padStart(64, "a"),
     agent: { run: mostBytes, personId: "p".repeat(64) },
   })),
@@ -307,6 +416,12 @@ const partWith = (names: ReadonlyArray<string>, id: string, value: string): Snap
         position: mostBytes,
       })),
       gonePosition: mostBytes,
+      place: longPlace,
+      placeWriter: names.length + 1,
+      placePosition: mostBytes,
+      point: longPoint,
+      pointWriter: names.length + 2,
+      pointPosition: mostBytes,
     },
   ],
   deletedIds: [],
@@ -330,42 +445,21 @@ for (const [what, names, id, value] of [
   });
 }
 
-const createOf = (objectId: string, fields: number): Change => ({
-  kind: { case: "create", value: { objectId, type: "t", fields: fieldsOf(fields) } },
+const densest: ReadonlyArray<Change> = times(maxItems.edit, {
+  kind: { case: "setPoint", value: { objectId: "o", ...fromTop, point: zero } },
   seenUpTo: 0,
 });
 
-const densest = [
-  ...shortNames.slice(0, 31).map((id) => createOf(id, 128)),
-  createOf("o", maxItems.edit - 31 * 129 - 1),
-];
-
-const entryOf = (changes: ReadonlyArray<Change>): Entry => ({
-  format: 4,
-  writers: [{ id: "a" }],
-  savedAt: 1,
-  kind: {
-    case: "edit",
-    value: {
-      clientId: "c",
-      number: 1,
-      digest: new Uint8Array(32),
-      oldestOpenEdit: 1,
-      changes: changes.flatMap(({ kind }) =>
-        kind.case === "create" ? [{ kind: { case: "created", value: kind.value } }] : [],
-      ),
-    },
-  },
-});
+const [[, pointSet]] = storedChanges;
 
 test("an edit with the most items can be saved, and goes through every message", () => {
-  const entry = entryOf(densest);
+  const entry = storedEntry(times(maxItems.edit, pointSet));
   const edit = editOf(densest);
   assert.equal(itemsInEdit(edit), maxItems.edit);
-  assert.equal(itemsInEntry(entry), 1 + maxItems.edit);
+  assert.equal(itemsInEntry(entry), 2 + maxItems.edit);
   assert.ok(itemsInEntry(entry) <= maxItems.entry);
   assert.ok(entrySize(entry) <= maxSize.entry);
-  assert.ok(entrySize(entry) + 257 > maxSize.entry, "one more field would fit");
+  assert.ok(entrySize(entry) + smallestChange > maxSize.entry, "one more would fit");
 
   const written = encodeEntry(entry);
   assert.ok(written.ok);
@@ -398,7 +492,12 @@ const one: Field = { name: "n", value: { kind: { case: "unknown" } } };
 
 test("an edit with one item too many is refused by its own limit", () => {
   const { changes } = mostItems(one);
-  const more: Change = { kind: { case: "delete", value: { objectId: "o" } }, seenUpTo: 0 };
+
+  const more: Change = {
+    kind: { case: "delete", value: { objectId: "o", ...fromTop } },
+    seenUpTo: 0,
+  };
+
   assert.ok(encodeEdit(editOf(changes)).ok);
   assert.deepEqual(refusalOf(encodeEdit(editOf([...changes, more]))), {
     reason: "too_many",
@@ -423,7 +522,10 @@ const preview = (proposals: ReadonlyArray<Proposal>): CoreInput => ({
 });
 
 test("an input has room for 100,000 items and not one more", () => {
-  const change: Change = { kind: { case: "delete", value: { objectId: "o" } }, seenUpTo: 0 };
+  const change: Change = {
+    kind: { case: "delete", value: { objectId: "o", ...fromTop } },
+    seenUpTo: 0,
+  };
 
   const half = times(coreItems.coreInput / 2, proposalOf([change]));
   const full = encodeCoreInput(preview(half));

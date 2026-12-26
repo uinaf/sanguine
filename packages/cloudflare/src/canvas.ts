@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { openCore } from "@sanguine.build/core";
 import module from "@sanguine.build/core/core.wasm";
 import type { AnyCanvas } from "@sanguine.build/core/define";
+import { isFull, openSpace } from "@sanguine.build/journal/full";
 import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
 import { type Clock, openRooms, type Rooms, smallHost } from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
@@ -45,6 +46,11 @@ const { windows, memory, coreBytes } = smallHost;
 
 const newId = () => crypto.randomUUID();
 
+const objectIsFull =
+  'The object is nearly full. Nothing is saved until there is space. Nothing that was saved is lost. If your plan gives an object more, set "objectBytes" higher and deploy again: on a paid plan, 10_000_000_000.';
+
+const hasSpaceAgain = "There is space again. Saving goes on.";
+
 function report(canvas: string, error: Error): void {
   // oxlint-disable-next-line no-console -- The logs of the Worker are where its operator looks.
   console.error(`The canvas "${canvas}":`, error);
@@ -55,10 +61,31 @@ function note(line: string): void {
   console.log(line);
 }
 
-/** Gives a page its place in a room, or tells it why it gets none. */
-export function seat(rooms: Rooms, { canvas, person }: Asked): Response {
+/**
+ * Gives a page its place in a room, or tells it why it gets none. A handler that throws ends the
+ * object. Cloudflare would leave it open, with a room that did only half of something.
+ */
+export function seat(
+  rooms: Pick<Rooms, "join">,
+  end: ObjectState["abort"],
+  { canvas, person }: Asked,
+): Response {
   const { answer, socket } = openSocket();
   const answerText = openQuestions(socket);
+
+  const listen = <Kind extends keyof WebSocketEventMap>(
+    kind: Kind,
+    hear: (event: WebSocketEventMap[Kind]) => void,
+  ): void => {
+    socket.addEventListener(kind, (event) => {
+      try {
+        hear(event);
+      } catch (error) {
+        report(canvas, new Error("a handler broke, so this object ends", { cause: error }));
+        end("a handler broke");
+      }
+    });
+  };
 
   socket.accept();
 
@@ -75,7 +102,7 @@ export function seat(rooms: Rooms, { canvas, person }: Asked): Response {
   });
 
   socket.binaryType = "arraybuffer";
-  socket.addEventListener("message", ({ data }) => {
+  listen("message", ({ data }) => {
     if (is(instance(ArrayBuffer), data)) {
       receive(new Uint8Array(data));
 
@@ -89,11 +116,11 @@ export function seat(rooms: Rooms, { canvas, person }: Asked): Response {
       socket.close(1008, problem);
     }
   });
-  socket.addEventListener("close", () => {
+  listen("close", () => {
     leave();
     socket.close();
   });
-  socket.addEventListener("error", leave);
+  listen("error", leave);
 
   return answer;
 }
@@ -108,15 +135,36 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
   return class Canvas {
     readonly #rooms: Rooms;
     readonly #runs: Runs;
+    readonly #end: ObjectState["abort"];
 
-    constructor({ storage }: ObjectState) {
-      const journal = openObjectJournal(storage, newId, objectBytes);
+    constructor(state: ObjectState) {
+      const { storage } = state;
+
+      const space = openSpace({
+        steady: Date.now,
+        began: (canvas) => {
+          report(canvas, new Error(objectIsFull));
+        },
+        ended: () => {
+          note(hasSpaceAgain);
+        },
+      });
+
+      const journal = space.watch(openObjectJournal(storage, newId, objectBytes));
+
+      const tell = (canvas: string, error: Error): void => {
+        if (isFull(error)) {
+          space.hearFull(canvas);
+        } else {
+          report(canvas, error);
+        }
+      };
 
       const rooms = openRooms({
-        claims: keepWithObject({ journal, now: Date.now, newId }),
+        claims: keepWithObject({ journal, storage, now: Date.now, newId }),
         journal,
         ...{ windows, memory },
-        grantsHolds: false,
+        grantsHolds: true,
         clients: openObjectClients(storage, objectBytes),
         clock,
         newId,
@@ -128,11 +176,15 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
           }),
         openCore: () => openCore(module, coreBytes),
         report: ({ canvas, error }) => {
-          report(canvas, error);
+          tell(canvas, error);
         },
       });
 
       this.#rooms = rooms;
+      this.#end = (reason) => {
+        state.abort(reason);
+      };
+
       this.#runs = openRuns({
         ...{ agents, canvases, note },
         openTab: (canvas, sender) =>
@@ -140,7 +192,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
             ...{ clock, openCore: () => openCore(module) },
             join: (peer) => rooms.join(canvas, { ...peer, sender }),
             report: (error) => {
-              report(canvas, error);
+              tell(canvas, error);
             },
           }),
       });
@@ -150,7 +202,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
       const asked = readAsked(request.url);
 
       if (asked.agent === undefined && request.headers.get("upgrade") === "websocket") {
-        return seat(this.#rooms, asked);
+        return seat(this.#rooms, this.#end, asked);
       }
 
       const ours = agents.filter(({ canvas }) => canvas.name === asked.canvas);

@@ -472,6 +472,33 @@ function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): A
   };
 }
 
+type Act = Extract<Step, { do: "edit" }>["act"];
+
+const inTrees: readonly [Act, ...Array<Act>] = [
+  ...(["put into a group", "put into a group", "put into a group", "drag", "drag"] as const),
+  ...(["take out of a group", "make a group", "change the order"] as const),
+  ...(["swap with its group", "move from anywhere", "put into itself"] as const),
+];
+
+function withGroups(seed: number, act: Act, id: number): Act {
+  const luck = luckOf(seed, `group ${id}`);
+
+  if (luckOf(seed, "groups") >= 0.6 || id <= 2) {
+    return act;
+  }
+
+  switch (act) {
+    case "create":
+      return luck < 0.5 ? "create in a group" : act;
+    case "move":
+      return inTrees[Math.floor((luck / 0.7) * inTrees.length)] ?? act;
+    case "delete":
+      return luck < 0.6 ? "delete a group" : act;
+    default:
+      return act;
+  }
+}
+
 /** The same seed always gives the same story. */
 export function newStory(seed: number, servers: number): Story {
   const random = newRandom(seed);
@@ -594,7 +621,7 @@ export function newStory(seed: number, servers: number): Story {
 
     return edit.act === "move" && luckOf(seed, `spoil ${edit.id}`) < 0.1
       ? { ...edit, act: "spoil good changes" }
-      : edit;
+      : { ...edit, act: withGroups(seed, edit.act, edit.id) };
   };
 
   const claimFaults = newClaimFaults(seed, { lengthMs, tabs, servers });

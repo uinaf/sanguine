@@ -1,9 +1,22 @@
 import { type Edit, type Entry, type Held, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, entry, entryOf, fieldSet, withEdit } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  create,
+  entry,
+  entryOf,
+  fieldSet,
+  move,
+  remove,
+  set,
+  setOrder,
+  setPoint,
+  withEdit,
+} from "../../core/test/words.ts";
 import type { OpenCanvas } from "../src/canvas.ts";
 import { openOn, startRun } from "../src/inside.ts";
+import { newSeen } from "../src/seen.ts";
 import { entries, type Line, newWires, sees, type welcome, keyFor } from "./harness.ts";
 import { Plan, stored, Task, task } from "./plan.ts";
 
@@ -18,6 +31,7 @@ const greeting = (position: number) =>
       clientId: "A",
       historyId: "history",
       position,
+      unreadUpTo: 0,
     },
   }) satisfies ReturnType<typeof welcome>;
 
@@ -197,4 +211,28 @@ test("what a person reads on the same canvas does not count for the agent", asyn
 
   await personWrites("one", 5);
   expect((await says()).seen).toEqual([0, 0, 0]);
+});
+
+test("every change but a create says up to where the agent had seen its object", () => {
+  const seen = newSeen();
+
+  seen.one("card", 7);
+
+  const signed = seen.sign([
+    create("card"),
+    move("card", { x: 1 }),
+    setPoint("card", 1),
+    setOrder("card", "a"),
+    set("card", "title", "Cups"),
+    remove("card"),
+  ]);
+
+  expect(signed.map(({ kind, seenUpTo }) => [kind.case, seenUpTo])).toEqual([
+    ["create", 0],
+    ["move", 7],
+    ["setPoint", 7],
+    ["setOrder", 7],
+    ["setField", 7],
+    ["delete", 7],
+  ]);
 });

@@ -8,6 +8,7 @@ import type { Extra } from "../../build.ts";
 import { root } from "../../built.ts";
 import { CouldNotRun } from "../../exit.ts";
 import { installSource } from "../../install.ts";
+import { archivesFolder } from "../../archives.ts";
 import { tools } from "../../toolchain.ts";
 import { loadParser, type Parser } from "../src/parser.ts";
 import { kid, type Node } from "../src/tree.ts";
@@ -72,7 +73,7 @@ export const compilerPackages: Extra = {
       );
     }
 
-    await installSource(root);
+    await installSource(root, archivesFolder(root));
     await Promise.all(
       Object.keys(folders).map((folder) =>
         cp(join(sourceFolder(root), folder), join(sources, folder), { recursive: true }),

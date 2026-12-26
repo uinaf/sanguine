@@ -21,8 +21,11 @@ type Open = {
 };
 
 type Arrival = {
+  readonly bytesBefore: number;
+  line: string;
   readonly edit: Edit | undefined;
   readonly name: string;
+  readonly at: number;
   readonly first: number;
   waitsSince: number | undefined;
   last: number;
@@ -30,8 +33,11 @@ type Arrival = {
   readonly entries: number;
 };
 
+type Looked = { readonly asked: number; heard: number };
+
 type Refusal = {
   readonly tab: number;
+  readonly at: number;
   readonly edit: Edit;
   readonly reason: string;
   readonly first: number;
@@ -46,10 +52,14 @@ type Owner = {
   readonly claim: Claim;
   readonly tries: Array<Open>;
   readonly arrivals: Map<string, Arrival>;
+  readonly left: Map<string, Arrival>;
   readonly questions: Array<Question>;
   refusals: ReadonlyArray<Refusal>;
+  readonly gave: Set<string>;
   trusted: ReadonlyArray<Trusted>;
-  readonly looked: Map<string, number>;
+  readonly looked: Map<string, Looked>;
+  lastLook: { readonly asked: number; readonly heardAt: number } | undefined;
+  waitsUntil: number | undefined;
   arrived: number;
   positions: ReadonlyArray<number>;
   base: number;
@@ -58,10 +68,18 @@ type Owner = {
   open: Open | undefined;
   knows: number;
   surely: number;
+  before?: { readonly at: number; readonly surely: number };
+  untold: ReadonlyArray<{
+    readonly head: number;
+    readonly line: string;
+    readonly forget: () => void;
+  }>;
 };
 
 export type Owners = {
   readonly claims: (server: string, claim: Claim) => void;
+  /** The answer to its claim has come to the server. */
+  readonly hearsClaim: (server: string, claim: Claim) => void;
   /** The journal took a canvas back from the owner with this fence. */
   readonly givesBack: (fence: number) => void;
   /** Whether the room opens with it. Later it only asks for entries that a page lacks. */
@@ -83,6 +101,8 @@ export type Owners = {
   /** An entry stops every core, so the server can only read up to the one before it (R4). */
   readonly canOnlyRead: (server: string, position: number, unreadable: ReadonlySet<string>) => void;
   readonly stops: (server: string) => void;
+  /** A side of the connection knows that it is over. */
+  readonly losesHolds: (tab: number) => void;
   /** A core stopped while it decided these edits. */
   readonly coreStops: (server: string, digests: ReadonlyArray<Uint8Array>) => void;
   readonly arrived: (mail: Mail) => void;
@@ -105,12 +125,22 @@ const arrivalOf = (
   { digest, client, number = 0 }: Edit,
 ): Arrival | undefined =>
   owner?.arrivals.get(`${digest} ${keyOf(client, number)}`) ??
+  owner?.left.get(`${digest} ${keyOf(client, number)}`) ??
   [...(owner?.arrivals ?? [])].findLast(([key]) => key.startsWith(`${digest} `))?.[1];
 
 const patienceMs = 1000;
+
+const turnBytes = 16 * 1024;
+
+const holdsOutliveMs = 5000 + 250;
+
+const canMeetHold = ({ sender, task }: Edit): boolean =>
+  task.request === undefined ? sender.agent !== undefined : task.request.kind.case === "undoRun";
+
 const passedOver = "an edit that came to this server earlier was not tried first";
 
 const canvasReasons: ReadonlySet<string> = new Set<Reason>([
+  ...(["parentDeleted", "parentMissing", "wouldLoop", "moved", "hasChildren"] as const),
   ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
   ...(["runEnded", "changed", "runMissing", "fieldsOnly"] as const),
 ]);
@@ -152,6 +182,9 @@ export function watchOwners(
   const partOf = new Map<string, { position: number; bytes: number }>();
   const marksOn = new Map<string, Array<string>>();
   const arrivals = new Map<string, string>();
+  const lastLines = new Map<number, string>();
+  const endedLines = new Set<string>();
+  const loads = new Map<string, { readonly at: number; readonly bytes: number }>();
   const answered = new Set<string>();
   const cameAt = new Map<string, Array<number>>();
   const refusedOn = new Map<string, number>();
@@ -240,19 +273,43 @@ export function watchOwners(
   const cameBefore = ({ arrivals: came }: Owner, first: number, { digest }: Edit): Array<Arrival> =>
     [...came.values()].filter(({ last, edit: other }) => last < first && other?.digest !== digest);
 
-  function mayBePassed(owner: Owner, older: Arrival, edit: Edit, since: number): boolean {
+  function whyPassed(
+    owner: Owner,
+    older: Arrival,
+    { edit, first, at: refusedAt }: Pick<Refusal, "edit" | "first" | "at">,
+  ): "a look" | "holds" | "its turn" | undefined {
     const client = older.edit?.client;
 
-    return (
-      client !== undefined &&
-      client !== edit.client &&
-      [...owner.arrivals.values()].some(
-        (each) =>
-          each.edit?.client === client &&
-          each.first <= older.first &&
-          (owner.looked.get(each.name) ?? 0) >= since,
-      )
+    if (client === undefined || client === edit.client) {
+      return undefined;
+    }
+
+    const before = [...owner.arrivals.values()].filter(
+      (each) => each.edit?.client === client && each.first <= older.first,
     );
+
+    const waitedForLook = before.some(({ name }) => {
+      const look = owner.looked.get(name);
+
+      return look !== undefined && look.heard >= first && look.asked <= refusedAt;
+    });
+
+    if (waitedForLook) {
+      return "a look";
+    }
+
+    const cameAtTime = arrivalOf(owner, edit)?.at ?? Infinity;
+
+    const waitedForTurn = older.at === cameAtTime && older.bytesBefore >= turnBytes;
+
+    if (waitedForTurn) {
+      return "its turn";
+    }
+
+    return cameAtTime < (owner.waitsUntil ?? 0) &&
+      before.some((each) => each.edit !== undefined && canMeetHold(each.edit))
+      ? "holds"
+      : undefined;
   }
 
   function nameNew(): void {
@@ -318,14 +375,14 @@ export function watchOwners(
         : 0;
 
     const places = cameBefore(owner, first, edit)
-      .filter((each) => !mayBePassed(owner, each, edit, first))
+      .filter((each) => whyPassed(owner, each, { edit, first, at: time() }) === undefined)
       .map(placeIn);
 
     const isTrueOn = (each: Canvas) => breaks(each, edit, reason);
     const on = canvases.slice(Math.max(before, ...places)).filter(isTrueOn);
 
     if (on.length > 0) {
-      owner.refusals = [...owner.refusals, { ...{ tab, edit, reason }, first, on }];
+      owner.refusals = [...owner.refusals, { ...{ tab, edit, reason }, at: time(), first, on }];
 
       return undefined;
     }
@@ -346,27 +403,27 @@ export function watchOwners(
 
       const waited = cameBefore(owner, first, edit).flatMap((arrival) =>
         arrival.edit !== undefined && holds(open, arrival.edit)
-          ? [{ each: arrival.edit, isPassable: mayBePassed(owner, arrival, edit, first) }]
+          ? [{ each: arrival.edit, why: whyPassed(owner, arrival, refusal) }]
           : [],
       );
 
-      const passable = new Set(
-        waited.flatMap(({ each, isPassable }) => (isPassable ? [each.client] : [])),
+      const passable = new Map(
+        waited.flatMap(({ each, why }) => (why === undefined ? [] : [[each.client, why]])),
       );
 
       const isTrueWithout = (passed: ReadonlyArray<string>): boolean => {
-        const tried = waited.flatMap(({ each, isPassable }) =>
-          isPassable && passed.includes(each.client) ? [] : [each],
+        const tried = waited.flatMap(({ each, why }) =>
+          why !== undefined && passed.includes(each.client) ? [] : [each],
         );
 
         return on.some((each) => breaks(playedOn(each, tried), edit, reason));
       };
 
-      const passed = choicesOf([...passable]).find(isTrueWithout);
+      const passed = choicesOf([...passable.keys()]).find(isTrueWithout);
       const isTrue = passed !== undefined;
 
-      if (passed !== undefined && passed.length > 0) {
-        saw("refused before an edit that waited for a look");
+      for (const client of passed ?? []) {
+        saw(`refused before an edit that waited for ${passable.get(client)}`);
       }
 
       if (!isTrue) {
@@ -479,6 +536,38 @@ export function watchOwners(
     return false;
   }
 
+  function noteUntold(owner: Owner, before: number): void {
+    const { arrivals: came, claim } = owner;
+    const all = [...came.values()];
+
+    for (const { edit: undo, first, line } of all) {
+      const place = undo === undefined ? 0 : (placeOf(undo) ?? 0);
+
+      if (place <= before || undo?.task.request?.kind.case !== "undoRun") {
+        continue;
+      }
+
+      for (const { edit, first: since, entries: from } of all) {
+        if (
+          edit?.client === undo.client &&
+          since < first &&
+          placeOf(edit) === undefined &&
+          canvases.slice(from, place).some((each) => breaks(each, edit))
+        ) {
+          const refusal = { fence: claim.fence, head: before };
+
+          edit.refusedAt.push(refusal);
+
+          const forget = (): void => {
+            edit.refusedAt.splice(edit.refusedAt.indexOf(refusal), 1);
+          };
+
+          owner.untold = [...owner.untold, { head: before, line, forget }];
+        }
+      }
+    }
+  }
+
   function decisionOf(server: string, edit: Edit): Edit["refusedAt"][number] {
     const owner = owners.get(server);
     const since = arrivalOf(owner, edit)?.first ?? Infinity;
@@ -500,7 +589,12 @@ export function watchOwners(
     };
   }
 
-  function refuse(mail: Mail, edit: Edit, value: number): void {
+  function refuse(
+    mail: Mail,
+    edit: Edit,
+    value: number,
+    under: { readonly client: string; readonly number: number },
+  ): void {
     const { tab, line, server } = mail;
 
     const [reason = String(value)] =
@@ -508,8 +602,42 @@ export function watchOwners(
 
     saw(`refused ${reason}`);
 
+    if (edit.client !== under.client || edit.number !== under.number) {
+      saw("refused under a number that the page has left");
+      edit.older.refusals.add(value);
+
+      const then = { ...edit, ...under };
+      const place = placeOf(edit);
+      const cameTo = arrivalOf(owners.get(server), then)?.entries ?? 0;
+      const wasStored = reason !== "numberReused" && place !== undefined && place <= cameTo;
+
+      const lie =
+        reason === "numberReused" || place === undefined || wasStored
+          ? lieIn(tab, server, then, reason)
+          : undefined;
+
+      if (lie !== undefined) {
+        const kind = wasStored ? "refused but stored" : "refused a good edit";
+
+        failRefusal(kind, tab, edit, reason, lie);
+      }
+
+      return;
+    }
+
     edit.refusals.add(value);
     edit.refusedAt.push(decisionOf(server, edit));
+
+    const gave = owners.get(server)?.gave;
+    const same = `${keyOf(edit.client, edit.number ?? 0)} ${edit.digest} ${reason}`;
+
+    if (gave?.has(same) === true && placeOf(edit) === undefined) {
+      saw("a refusal given again");
+
+      return;
+    }
+
+    gave?.add(same);
 
     const lie = lieIn(tab, server, edit, reason);
 
@@ -565,6 +693,12 @@ export function watchOwners(
       ...["reconnect", "later", "pong", "mark", "rights", "passWanted"],
     ].includes(kind.case);
 
+    const surelyBefore = (): number => {
+      const before = owners.get(server)?.before;
+
+      return before?.at === time() ? before.surely : surely;
+    };
+
     const mine = owners.get(server)?.claim.fence ?? 0;
 
     if (isAboutCanvas && newest !== undefined && mine < newest.fence) {
@@ -596,7 +730,7 @@ export function watchOwners(
             `${server} names position ${kind.value.position}, and it knows of ${knows} stored entries`,
             kind.value.position,
           );
-        } else if (kind.value.position < surely) {
+        } else if (kind.value.position < surelyBefore()) {
           fail(
             "welcomed to an older canvas",
             `${server} names position ${kind.value.position} to ${nameOf(tab)}, and it knows of ${surely} stored entries`,
@@ -745,7 +879,7 @@ export function watchOwners(
             );
           }
         } else if (outcome.case === "refused" && edit?.digest === digest && edit !== undefined) {
-          refuse(mail, edit, outcome.value.reason);
+          refuse(mail, edit, outcome.value.reason, { client: clientId, number: editNumber });
         } else if (outcome.case === "forgotten" && edit?.digest === digest && edit !== undefined) {
           const floor = floorOf(clientId, knows);
 
@@ -821,11 +955,14 @@ export function watchOwners(
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
-        ...{ claim, tries: [], arrivals: new Map(), questions: [], arrived: 0 },
+        ...{ claim, tries: [], arrivals: new Map(), left: new Map(), questions: [], arrived: 0 },
         ...{
           refusals: [],
+          gave: new Set(),
           trusted: [],
           looked: new Map(),
+          lastLook: undefined,
+          waitsUntil: undefined,
           positions: [],
           base: 0,
           readable: Infinity,
@@ -833,8 +970,16 @@ export function watchOwners(
           open: undefined,
           knows: read,
           surely: read,
+          untold: [],
         },
       });
+    },
+    hearsClaim: (server, { fence, wasFree }) => {
+      const owner = owners.get(server);
+
+      if (owner?.claim.fence === fence) {
+        owner.waitsUntil ??= wasFree ? 0 : time() + holdsOutliveMs;
+      }
     },
     givesBack: (fence) => {
       if (newest?.fence === fence) {
@@ -982,9 +1127,18 @@ export function watchOwners(
           }
 
           if (answer.tag === "stored") {
+            for (const { head, line, forget } of owner.untold) {
+              if (head === batch.expectedHead && !endedLines.has(line)) {
+                forget();
+              }
+            }
+
+            owner.untold = owner.untold.filter(({ head }) => head !== batch.expectedHead);
+
             const head = batch.expectedHead + batch.entries.length;
 
             owner.knows = Math.max(owner.knows, head);
+            owner.before = { at: time(), surely: owner.surely };
             owner.surely =
               time() - sentAt > patienceMs ? owner.surely : Math.max(owner.surely, head);
           }
@@ -997,6 +1151,12 @@ export function watchOwners(
       const isNew = entries.length > before;
 
       checkIds(batch, before, isNew);
+
+      const owner = [...owners.values()].find(({ claim }) => claim.fence === batch.fence);
+
+      if (isNew && owner !== undefined) {
+        noteUntold(owner, before);
+      }
 
       if (answer.tag === "known") {
         fail(
@@ -1039,10 +1199,32 @@ export function watchOwners(
     looks: (server, ids) => {
       const owner = owners.get(server);
 
+      if (owner === undefined) {
+        return () => {};
+      }
+
+      const { lastLook } = owner;
+      const now = time();
+      const since = lastLook?.heardAt === now ? lastLook.asked : now;
+
+      const asks = ids.map((id) => {
+        const name = nameOfEdit(id);
+        const look = owner.looked.get(name) ?? { asked: since, heard: 0 };
+
+        owner.looked.set(name, look);
+
+        return look;
+      });
+
       return () => {
-        for (const id of ids) {
-          owner?.looked.set(nameOfEdit(id), owner.arrived);
+        for (const look of asks) {
+          look.heard = owner.arrived;
         }
+
+        owner.lastLook = {
+          asked: Math.min(...asks.map(({ asked }) => asked)),
+          heardAt: time(),
+        };
       };
     },
     asksIfOwner: (server) => {
@@ -1069,6 +1251,9 @@ export function watchOwners(
     stops: (server) => {
       stopped.add(server);
     },
+    losesHolds: (tab) => {
+      endedLines.add(lastLines.get(tab) ?? "");
+    },
     coreStops: (server, digests) => {
       const [only, ...others] = digests;
 
@@ -1076,8 +1261,16 @@ export function watchOwners(
         trapped.add(`${server} ${hex(only)}`);
       }
     },
-    arrived: ({ tab, line, server, bytes }) => {
+    arrived: ({ tab, client, line, server, bytes }) => {
       const message = decodeClientMessage(bytes);
+      const load = loads.get(line);
+      const bytesBefore = load?.at === time() ? load.bytes : 0;
+
+      if (client === 1) {
+        lastLines.set(tab, line);
+      }
+
+      loads.set(line, { at: time(), bytes: bytesBefore + bytes.length });
 
       if (message.ok && message.value.kind.case === "hello") {
         const { historyId, position } = message.value.kind.value;
@@ -1127,17 +1320,21 @@ export function watchOwners(
 
         if (owner !== undefined && known !== undefined) {
           known.last = owner.arrived;
+          known.line = line;
           known.waitsSince ??= owner.arrived;
         } else if (owner !== undefined) {
-          for (const [other, { edit }] of owner.arrivals) {
-            if (edit?.tab === tab && other.startsWith(`${hex(digest)} `)) {
+          for (const [other, arrival] of owner.arrivals) {
+            if (arrival.edit?.tab === tab && other.startsWith(`${hex(digest)} `)) {
+              owner.left.set(other, arrival);
               owner.arrivals.delete(other);
             }
           }
 
           owner.arrivals.set(arrivalKey, {
             ...{ edit: people.editAt(tab, clientId, number), name: nameOfEdit(name) },
+            ...{ bytesBefore, line },
             ...{ first: owner.arrived, last: owner.arrived, waitsSince: owner.arrived },
+            at: time(),
             tries: owner.tries.length,
             entries: entries.length,
           });

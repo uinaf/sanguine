@@ -21,7 +21,7 @@ import {
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 import { patience, places } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
-import { Broken, type KnownKind, newCopy } from "./copy.ts";
+import { Broken, type Copy, type CopyOptions, type KnownKind, newCopy } from "./copy.ts";
 import { type Hold, newHolds } from "./holds.ts";
 import { type Difference, isSame } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
@@ -38,11 +38,12 @@ export type { GetPass, Passes } from "./passes.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
 
-const protocol = 5;
+const protocol = 6;
 
 /** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
- * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4). */
-export type WhyLate = "too_fast" | "server_quiet" | "read_only";
+ * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4).
+ * `storage_full`: the server has no space left. */
+export type WhyLate = "too_fast" | "server_quiet" | "read_only" | "storage_full";
 
 function whyLateFor(reason: LaterReason): WhyLate {
   switch (reason) {
@@ -51,6 +52,8 @@ function whyLateFor(reason: LaterReason): WhyLate {
       return "too_fast";
     case LaterReason.readOnly:
       return "read_only";
+    case LaterReason.storageFull:
+      return "storage_full";
     default:
       return "server_quiet";
   }
@@ -138,6 +141,8 @@ export type Tab = {
   readonly report: (problem: Error) => void;
   /** Without it, the server signs for its people itself (S10). Whoever opened it closes it. */
   readonly passes?: Passes | undefined;
+  /** A place at the copy that all agents of a process share. Without it, the tab has one of its own. */
+  readonly joinCopy?: ((options: Omit<CopyOptions, "core">) => Promise<Copy>) | undefined;
   /** Says at once and after each change whether the person can see the page. Gives the way to stop. */
   readonly watchSight?: (hear: (isInSight: boolean) => void) => () => void;
 };
@@ -203,13 +208,21 @@ export type Picture = {
   isFull?: boolean;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
-  /** The device takes nothing more. What it lacks waits on this page and is not sent. */
-  isDeviceFull: boolean;
+  /**
+   * Why the device takes nothing more. What it lacks waits on this page and is not sent. `blocked`:
+   * another tab stands still in the middle of a write or a read, and keeps the others out.
+   */
+  noDevice: "full" | "blocked" | null;
   /**
    * Why the server has open edits of this page and does not save them yet. Nothing is lost, and the
    * page need not send anything again.
    */
   whyLate: WhyLate | null;
+  /**
+   * The newest saved entry when the last welcome said that the canvas can only be read (R4), and 0
+   * otherwise. A page below it lacks saved work that nobody can show now.
+   */
+  unreadUpTo: number;
   /** Who this page is for the server. Nobody knows it before the first welcome. */
   you: Sender | undefined;
   /**
@@ -297,6 +310,27 @@ type Connection = {
 type Saved = { key: string; work: Work; position: number };
 
 type Request = Extract<Work, { target: number }>;
+
+/** A device rejects with it when nothing gets in or out. The write is then surely not kept. */
+export class DeviceBlocked extends Error {
+  override readonly name = "DeviceBlocked";
+}
+
+export const isBlocked = (error: unknown): error is Error =>
+  Error.isError(error) && error.name === "DeviceBlocked";
+
+const isSameRecord = (one: Kept, other: Kept): boolean =>
+  one.person === other.person &&
+  one.clientId === other.clientId &&
+  one.historyId === other.historyId &&
+  one.nextNumber === other.nextNumber &&
+  one.edits.length === other.edits.length &&
+  one.edits.every(
+    ({ edit, state }, index) =>
+      edit === other.edits[index]?.edit && state === other.edits[index].state,
+  ) &&
+  one.unseen.length === other.unseen.length &&
+  one.unseen.every((each, index) => each === other.unseen[index]);
 
 /** The person who is responsible for what this author does. */
 export const personOf = ({ id, agent }: Sender): string => agent?.personId ?? id;
@@ -479,17 +513,22 @@ export async function openClient(
   const kept = await device.load();
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
 
-  const first = await openCore();
-
-  requireSameVersion(first);
-
-  const copy = newCopy({
-    ...{ core: first, openCore, historyId: kept?.historyId ?? "" },
+  const forCopy = {
+    ...{ openCore, historyId: kept?.historyId ?? "" },
     failed: () => {
       announce();
     },
-  });
+  };
 
+  async function openFirst(): Promise<Copy> {
+    const core = await openCore();
+
+    requireSameVersion(core);
+
+    return newCopy({ ...forCopy, core });
+  }
+
+  const copy = await (tab.joinCopy === undefined ? openFirst() : tab.joinCopy(forCopy));
   let sender: Sender | undefined;
   let person = kept?.person;
   let clientId = kept?.clientId ?? "";
@@ -499,6 +538,7 @@ export async function openClient(
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<Saved> = [];
   let recorded = { edits, unseen, saved };
+  let written: Kept | undefined;
   let onDevice = { clientId, historyId, nextNumber, edits, unseen };
   let dismissed: ReadonlySet<string> = new Set();
   let visible = { ...recorded, position: 0, runs: copy.shown().runs.list(), historyId };
@@ -510,9 +550,11 @@ export async function openClient(
   let connection: Connection | undefined;
   let pause: symbol | undefined;
   let isKeepingLater = false;
+  let isHeldUp = false;
   let lacksRoom = false;
   let tooOld: Picture["tooOld"];
   let isFull = false;
+  let unreadUpTo = 0;
   let mayOnlyLook = false;
   let isWaitingForPass = false;
   let needsNewId = false;
@@ -556,10 +598,14 @@ export async function openClient(
   });
 
   async function keep(closed?: ClosedRecord): Promise<void> {
-    await device.keep(
-      { person: person ?? "", clientId, historyId, nextNumber, edits, unseen },
-      closed,
-    );
+    const next = { person: person ?? "", clientId, historyId, nextNumber, edits, unseen };
+
+    if (closed !== undefined || written === undefined || !isSameRecord(written, next)) {
+      written = undefined;
+      await device.keep(next, closed);
+      written = next;
+    }
+
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
     dismissed = new Set();
@@ -588,15 +634,18 @@ export async function openClient(
       return recorded;
     }
 
+    const still = new Set(unseen.map(({ edit }) => edit));
+    const ended = onDevice.unseen.filter(({ edit }) => still.has(edit));
+
     const over = new Set([
       ...edits.flatMap(({ edit, state }) => (state === "saved" ? [edit] : [])),
       ...saved.map(({ key }) => key),
-      ...unseen.flatMap((each) => (onDevice.unseen.includes(each) ? [each.edit] : [])),
+      ...ended.map(({ edit }) => edit),
     ]);
 
     return {
       saved,
-      unseen: unseen.filter((each) => onDevice.unseen.includes(each)),
+      unseen: ended,
       edits: [
         ...edits.filter(({ state }) => state === "saved"),
         ...onDevice.edits.filter(
@@ -606,6 +655,16 @@ export async function openClient(
     };
   }
 
+  function hearFailure(isNow: boolean): void {
+    const isOther = isNow !== isHeldUp;
+
+    isHeldUp = isNow;
+
+    if (isKeepingLater && isOther) {
+      announce();
+    }
+  }
+
   async function keepIfPossible(): Promise<boolean> {
     try {
       await keep();
@@ -613,6 +672,8 @@ export async function openClient(
 
       return true;
     } catch (error) {
+      hearFailure(isBlocked(error));
+
       if (!isKeepingLater) {
         report(
           new Broken("the device did not take a note, and the next one brings it", {
@@ -624,6 +685,10 @@ export async function openClient(
       if (isCovered()) {
         recorded = { edits, unseen, saved };
         lacksRoom = false;
+
+        if (isHeldUp) {
+          void keepLater();
+        }
 
         return true;
       }
@@ -654,7 +719,7 @@ export async function openClient(
         showKept();
         await sendNow();
 
-        if (!lacksRoom) {
+        if (!lacksRoom && written !== undefined) {
           isKeepingLater = false;
           announce();
         }
@@ -1155,8 +1220,14 @@ export async function openClient(
     needsNewId = false;
 
     ({ clientId, historyId } = value);
-    copy.name(historyId);
+    const named = copy.name(historyId);
+
+    if (named !== undefined) {
+      await named;
+    }
+
     sender = value.you;
+    unreadUpTo = value.unreadUpTo;
     now.state = "live";
     holds.began();
     now.newest = value.position;
@@ -1314,6 +1385,7 @@ export async function openClient(
     } catch (error) {
       ({ edits, unseen, saved } = before);
       showKept();
+      hearFailure(isBlocked(error));
       void keepLater();
       lost.add(item);
       throw new Broken("the device did not keep the edit", { cause: error });
@@ -1404,6 +1476,7 @@ export async function openClient(
         break;
       case "found":
         await hearFound(now, kind.value);
+        await sendNext(now);
         break;
       case "drag":
       case "dragsOver":
@@ -1866,7 +1939,8 @@ export async function openClient(
           ? connection.whyLate
           : null,
       isPaused: pause !== undefined,
-      isDeviceFull: isKeepingLater,
+      noDevice: isKeepingLater ? (isHeldUp ? "blocked" : "full") : null,
+      unreadUpTo,
       you: sender,
       objects: copy.objects,
       list: listAll(),
@@ -1988,6 +2062,7 @@ export async function openClient(
 
       last?.socket?.close();
       await turns;
+      copy.close();
 
       const { length } = notKept.filter(({ isLost }) => isLost);
 

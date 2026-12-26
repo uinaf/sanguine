@@ -41,7 +41,7 @@ export type ChangesPage = Changed & Pick<Changes, "more">;
 
 type Batch = Extract<CoreOutputKind, { readonly case: "toStore" }>["value"];
 
-/** What a group stores. `decided` names each edit of the group, also one without an entry. */
+/** What a group stores. `decided` names each edit that the group took, also one without an entry. */
 export type ToStore = Entries & Pick<Batch, "decided">;
 
 export interface Output {
@@ -54,6 +54,12 @@ export interface Output {
   /** What another core or this one said to each part of a snapshot. */
   readonly compared: ReadonlyArray<PartVerdict> | null;
 }
+
+/** The edits that a `decide` took. The host sends the others again. */
+export const takenOf = <T>(
+  sent: ReadonlyArray<T>,
+  { toStore, answers }: Output,
+): ReadonlyArray<T> => sent.slice(0, (toStore ? toStore.decided : answers).length);
 
 /** Two correct cores can encode an entry in two ways, so its bytes are not part of the output. */
 export interface Reply {
@@ -272,18 +278,22 @@ const nameWriters = (
   objects: ReadonlyArray<CanvasObject>,
   writers: ReadonlyArray<Author>,
 ): ReadonlyArray<NamedObject> => {
+  const authorOf = (number: number): Author => {
+    const writer = writers[number - 1];
+
+    if (!writer) {
+      const rule = `pages.${where}: each writer is on the list of its page`;
+      throw new RuleBroken(rule, writers.length, number);
+    }
+
+    return writer;
+  };
+
   const named = objects.map((object) => ({
     ...object,
-    fields: object.fields.map((field) => {
-      const writer = writers[field.writer - 1];
-
-      if (!writer) {
-        const rule = `pages.${where}: each writer is on the list of its page`;
-        throw new RuleBroken(rule, writers.length, field.writer);
-      }
-
-      return { ...field, writer };
-    }),
+    fields: object.fields.map((field) => ({ ...field, writer: authorOf(field.writer) })),
+    placeWriter: authorOf(object.placeWriter),
+    pointWriter: authorOf(object.pointWriter),
   }));
 
   const right = new Writers();

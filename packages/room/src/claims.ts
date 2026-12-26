@@ -1,6 +1,6 @@
 import type { Claim, ClaimingJournal, Held, Owner, Why } from "@sanguine.build/journal";
 
-import { claims as times } from "./budget.ts";
+import { claims as times, clockMarginMs } from "./budget.ts";
 import { type Clock, withOwnSignals } from "./clock.ts";
 import { answerTo } from "./commit.ts";
 
@@ -12,15 +12,32 @@ export interface Kept {
    * until the promise ends. `false` means that somebody else has the canvas.
    */
   readonly mayShow: () => true | Promise<boolean>;
+  /** How long the claim is still sure. 0 or less when it is not. No hold lasts longer (H3). */
+  readonly leftMs: () => number;
+  /**
+   * How long agents and undo still wait, because an owner before this one may have given a person a
+   * hold (H5). 0 when they need not. The host knows it, because only the host can tell what a start is.
+   */
+  readonly agentsWaitMs: () => number;
+  /**
+   * Whether the next owner will know of a hold that begins now and lasts so long (H5). The room asks
+   * before each grant and each renewal. After a promise with `true` it asks again.
+   */
+  readonly mayHold: (ms: number) => true | Promise<boolean>;
+  /** So much earlier than the room, a page stops believing in its hold (H6). */
+  readonly marginMs: number;
+  /** Milliseconds with which the room counts its holds. They never go back where the host has such a clock. */
+  readonly steady: () => number;
   /** Call it before a commit, and what it returns when the journal has `stored` that. */
   readonly extending: () => () => void;
   /** Ends when somebody else has the canvas. */
   readonly lost: AbortSignal;
   /**
-   * After `give back`, nobody waits for this claim. After `reopen`, a next room of this server does not
+   * After `give back`, nobody waits for this claim. After `give back with holds`, the next server claims
+   * at once too, but its agents and undo wait (H5). After `reopen`, a next room of this server does not
    * wait (O9, case 1), but others do. After `leave`, everybody waits until it runs out.
    */
-  readonly end: (how: "give back" | "reopen" | "leave") => Promise<void>;
+  readonly end: (how: "give back" | "give back with holds" | "reopen" | "leave") => Promise<void>;
 }
 
 export interface Claims {
@@ -31,7 +48,8 @@ export interface Claims {
   ) => Promise<{ readonly claim: Claim; readonly kept: Kept }>;
   /**
    * The end of a planned stop, after the rooms. It gives back what no room gave back: a canvas whose
-   * room ended just before, or one that is still opening.
+   * room ended just before, or one that is still opening. Nobody knows here if a hold is left, so none
+   * of these is free.
    */
   readonly stop: () => Promise<void>;
 }
@@ -59,6 +77,13 @@ type Keeping = {
 /** For a server whose processes stay awake: one timer extends the claims of all its canvases (O2). */
 export function keepWithTimer(host: TimerHost): Claims {
   const { journal, steady, address, mayLiveAt, newId } = host;
+
+  if (address === "") {
+    throw new Error(
+      "a server needs an address, or the next one cannot tell that agents have to wait",
+    );
+  }
+
   const clock = withOwnSignals(host.clock);
   const kept = new Set<Keeping>();
   const left = new Map<string, { readonly owner: Owner; readonly at: Moment }>();
@@ -133,7 +158,7 @@ export function keepWithTimer(host: TimerHost): Claims {
     void tick();
   }
 
-  function keep(owner: Owner, first: Moment): Kept {
+  function keep(owner: Owner, first: Moment, agentsFrom: number): Kept {
     const lost = new AbortController();
     let last = first;
     let again: PromiseWithResolvers<boolean> | undefined;
@@ -161,11 +186,17 @@ export function keepWithTimer(host: TimerHost): Claims {
       },
     };
 
+    const agentsWaitMs = (): number => Math.max(0, agentsFrom - steady());
+
     kept.add(keeping);
     void tick();
 
     return {
-      lost: lost.signal,
+      ...{ lost: lost.signal, steady },
+      leftMs: () => (lost.signal.aborted ? 0 : times.lastsMs - since(last)),
+      agentsWaitMs,
+      mayHold: () => true,
+      marginMs: clockMarginMs,
       mayShow: () => {
         if (lost.signal.aborted) {
           return Promise.resolve(false);
@@ -192,8 +223,10 @@ export function keepWithTimer(host: TimerHost): Claims {
 
         if (how === "reopen" && !lost.signal.aborted) {
           remember(owner);
-        } else if (how === "give back" && !lost.signal.aborted) {
-          await answerTo(() => journal.giveBack(owner), clock, forever);
+        } else if (how !== "reopen" && how !== "leave" && !lost.signal.aborted) {
+          const isFree = how === "give back" && agentsWaitMs() === 0;
+
+          await answerTo(() => journal.giveBack(owner, isFree), clock, forever);
         }
       },
     };
@@ -203,7 +236,7 @@ export function keepWithTimer(host: TimerHost): Claims {
     const began = now();
     const before = left.get(canvas)?.owner;
     const mine = new Set<string>();
-    const found = Promise.withResolvers<{ claim: Claim; asked: Moment }>();
+    const found = Promise.withResolvers<{ claim: Claim; asked: Moment; heard: number }>();
     let state: "searching" | "found" | "gave up" = "searching";
     let attempt = newId();
     let why: Why | undefined = before && { tag: "again", owner: before };
@@ -224,13 +257,17 @@ export function keepWithTimer(host: TimerHost): Claims {
           return answer;
         }
 
-        const { history, fence, head, earlier } = answer;
+        const { history, fence, head, earlier, wasFree } = answer;
 
         if (state === "gave up") {
-          await journal.giveBack({ canvas, history, fence });
+          await journal.giveBack({ canvas, history, fence }, wasFree);
         } else {
           state = "found";
-          found.resolve({ claim: { history, fence, head, earlier }, asked });
+          found.resolve({
+            claim: { history, fence, head, earlier, wasFree },
+            asked,
+            heard: steady(),
+          });
         }
 
         return "claimed";
@@ -284,16 +321,19 @@ export function keepWithTimer(host: TimerHost): Claims {
       }
     };
 
-    const { claim, asked } = await Promise.race([
-      found.promise,
-      search().then(() => found.promise),
-    ]);
+    const {
+      claim,
+      asked,
+      heard: heardAt,
+    } = await Promise.race([found.promise, search().then(() => found.promise)]);
 
     left.delete(canvas);
 
     const owner = { canvas, history: claim.history, fence: claim.fence };
 
-    return { claim, kept: keep(owner, asked) };
+    const agentsFrom = claim.wasFree ? heardAt : heardAt + times.lastsMs + clockMarginMs;
+
+    return { claim, kept: keep(owner, asked, agentsFrom) };
   }
 
   async function stop(): Promise<void> {
@@ -303,7 +343,7 @@ export function keepWithTimer(host: TimerHost): Claims {
     kept.clear();
     pause.abort();
     await Promise.all(
-      owners.map((owner) => answerTo(() => journal.giveBack(owner), clock, forever)),
+      owners.map((owner) => answerTo(() => journal.giveBack(owner, false), clock, forever)),
     );
   }
 
