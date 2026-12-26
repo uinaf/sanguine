@@ -10,6 +10,7 @@ import type { Log, Weeks } from "./log.ts";
 import type { Way } from "./places.ts";
 
 const deadlineMs = 15_000;
+const frozenMs = 20_000;
 const mostTabs = 150;
 
 export type Tab = {
@@ -42,8 +43,13 @@ export type Tab = {
   readonly holds: () => Promise<string>;
   /** Tells the page that another tab covers it, or that it is back. No browser of a test hides one. */
   readonly turns: (sight: "hidden" | "visible") => Promise<void>;
-  /** No code of the page runs any more, and its connection stays. */
+  /**
+   * No code of the page runs for longer than any wait of a test. It stops inside a write to the
+   * records that all tabs share, and its connection stays.
+   */
   readonly freezes: () => Promise<void>;
+  /** No code of the page runs for this time. It writes nothing meanwhile, and then it goes on. */
+  readonly sleeps: (ms: number) => Promise<void>;
   /** The browser takes the page down at once, without a goodbye of its code. */
   readonly dies: () => Promise<void>;
   /** The line of the newest run without times, and the buttons beside it. */
@@ -256,11 +262,47 @@ export async function tabOf(page: Page): Promise<Tab> {
         document.dispatchEvent(new Event("visibilitychange"));
       }, sight),
     freezes: async () => {
-      const session = await page.context().newCDPSession(page);
+      await page.evaluate(async (ms) => {
+        const { promise, resolve, reject } = Promise.withResolvers<IDBDatabase>();
+        const request = indexedDB.open("sanguine street-party");
 
-      await session.send("Debugger.enable");
-      await session.send("Debugger.pause");
+        request.addEventListener("success", () => {
+          resolve(request.result);
+        });
+        request.addEventListener("error", () => {
+          reject(new Error("the page has no records", { cause: request.error }));
+        });
+
+        const store = await promise;
+
+        const freeze = () => {
+          const count = store.transaction("tabs", "readwrite").objectStore("tabs").count();
+
+          count.addEventListener("success", () => {
+            const end = performance.now() + ms;
+            let now = performance.now();
+
+            while (now < end) {
+              now = performance.now();
+            }
+          });
+        };
+
+        store.transaction("tabs", "readonly");
+        setTimeout(freeze);
+      }, frozenMs);
     },
+    sleeps: (ms) =>
+      page.evaluate((time) => {
+        setTimeout(() => {
+          const end = performance.now() + time;
+          let now = performance.now();
+
+          while (now < end) {
+            now = performance.now();
+          }
+        });
+      }, ms),
     dies: async () => {
       const session = await page.context().newCDPSession(page);
       const gone = page.waitForEvent("crash");

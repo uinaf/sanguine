@@ -27,7 +27,7 @@ import {
 import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
 
-import { type Access, openAccess } from "./access.ts";
+import { type Access, openLocalAccess } from "./access.ts";
 import { goodbyeMs, mostUnreadBytes, pageMs } from "./budget.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
@@ -324,7 +324,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     return {
       server,
       letIn: (port: number) => {
-        door.access = openAccess(port);
+        door.access = openLocalAccess(port);
 
         return { name: person.name, url: `http://localhost:${port}` };
       },
