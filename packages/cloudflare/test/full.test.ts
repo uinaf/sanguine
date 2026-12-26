@@ -37,7 +37,7 @@ test("an object that is nearly full stays up and can be read, and saves everythi
   const ann = await openTab(port);
   const reader = await openTab(port);
 
-  await sees(() => reader.picture().connection, "live");
+  await sees(() => [ann.picture().connection, reader.picture().connection], ["live", "live"]);
   await add(ann, "small");
   await sees(() => isSaved(ann), true);
   await ask({ port, path: "/fill?leave=100000" });
