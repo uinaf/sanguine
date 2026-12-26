@@ -350,7 +350,7 @@ test("connections that never open give their places back, also in a pool without
   expect(await heads(3)).toEqual(["entries", "entries", "entries"]);
 });
 
-test("a journal says once that a pool has no statement_timeout, or a late one", async () => {
+test("a journal says once which time of a pool has no limit, and changes no number of the host", async () => {
   const { store } = await opened();
 
   const saidWith = async (times: Partial<typeof poolTimes>): Promise<string> => {
@@ -367,7 +367,11 @@ test("a journal says once that a pool has no statement_timeout, or a late one", 
 
     await takes(journal, "canvas");
 
-    const names = said.map((message) => message.replace(/^The pool has (?:no|a) (\w+).*$/, "$1"));
+    const names = said.map((message) => message.replace(/^The pool has (?:a )?(\w+).*$/, "$1"));
+
+    expect(pool.options.connectionTimeoutMillis).toBe(
+      times.connectionTimeoutMillis ?? shipped.answerMs,
+    );
 
     return names.join(", ") || "nothing";
   };
@@ -376,6 +380,9 @@ test("a journal says once that a pool has no statement_timeout, or a late one", 
 
   expect(await saidWith(poolTimes), "both").toBe("nothing");
   expect(await saidWith({}), "none").toBe("statement_timeout");
+  expect(await saidWith({ ...poolTimes, connectionTimeoutMillis: 0 }), "no limit by choice").toBe(
+    "connectionTimeoutMillis",
+  );
   expect(await saidWith(late), "later than the journal gives up").toBe("statement_timeout");
 });
 

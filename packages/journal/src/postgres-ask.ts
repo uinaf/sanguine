@@ -52,7 +52,7 @@ export type PostgresPool = {
   connect: () => Promise<Client>;
   on: (event: "error", heard: (error: Error) => void) => void;
   /**
-   * The journal sets `connectionTimeoutMillis` when it is missing, and keeps the last of `max` connections for
+   * The journal sets `connectionTimeoutMillis` when it is `undefined`, and keeps the last of `max` connections for
    * reads. A pool of another kind may leave this out.
    */
   options?: { connectionTimeoutMillis?: number | undefined; max?: number | undefined };

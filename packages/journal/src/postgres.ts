@@ -42,7 +42,7 @@ import {
 import { riskOfCopies, Settings, settingsQuestion } from "./postgres-copies.ts";
 import { schema } from "./postgres-schema.ts";
 import { openSnapshots } from "./postgres-snapshots.ts";
-import { lateStatements } from "./postgres-times.ts";
+import { missingTimes } from "./postgres-times.ts";
 import { writesOf } from "./postgres-turns.ts";
 
 const Claimed = pipe(
@@ -209,10 +209,10 @@ export type { PostgresPool } from "./postgres-ask.ts";
  *
  * `report` hears once when the settings of this database alone do not stop an old primary from
  * confirming saves (J11). The journal opens all the same, because the host may take care of that.
- * It also hears once when Postgres does not end a question before the journal gives it up.
+ * It also hears once of each time of the pool that has no limit or a late one: see `missingTimes`.
  *
- * A pool without `connectionTimeoutMillis` gets 10 seconds. Without a limit, a connection that never
- * opens keeps its place in the pool for ever.
+ * A pool that says nothing of `connectionTimeoutMillis` gets 10 seconds. A number of the host stays,
+ * also 0, which means no limit.
  *
  * Refuses a pool with one connection, because a write keeps it while it waits for a standby.
  */
@@ -228,7 +228,7 @@ export async function openPostgresJournal(
   }
 
   if (pool.options !== undefined) {
-    pool.options.connectionTimeoutMillis ||= patience.answerMs;
+    pool.options.connectionTimeoutMillis ??= patience.answerMs;
   }
 
   pool.on("error", ignore);
@@ -241,7 +241,10 @@ export async function openPostgresJournal(
 
   const risk = riskOfCopies(settings.confirms, settings.names, settings.copies);
 
-  for (const problem of [risk ?? [], lateStatements(settings.statement_ms)].flat()) {
+  for (const problem of [
+    risk ?? [],
+    missingTimes(pool.options?.connectionTimeoutMillis, settings.statement_ms),
+  ].flat()) {
     report(new Error(problem));
   }
 
