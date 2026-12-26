@@ -5,26 +5,33 @@ import { type Made, MadeLine, StartLine } from "./load.ts";
 const linesOf = (said: string, word: string): Array<string> =>
   [...said.matchAll(new RegExp(`^${word} (\\{.*\\})$`, "gmu"))].map(([, line = ""]) => line);
 
-/** What the agents inside the server printed. An edit that began and never had an answer stays open. */
+/**
+ * What the agents inside the server printed, one row for each beginning. An edit that never had an answer
+ * stays open. Whatever is told twice gives a row of its own, so it hides nothing and the check finds it.
+ */
 export function readAgents(said: string): ReadonlyArray<Made> {
-  const made = new Map<number, Made>();
-
-  for (const line of linesOf(said, "START")) {
+  const begun = linesOf(said, "START").map((line): Made => {
     const start = parse(StartLine, JSON.parse(line));
 
-    made.set(start.mark, { ...start, who: "agent", end: "open", ms: null, sentMs: 0 });
-  }
+    return { ...start, who: "agent", end: "open", ms: null, sentMs: 0 };
+  });
+
+  const rows = Map.groupBy(begun, ({ mark }) => mark);
 
   for (const line of linesOf(said, "MADE")) {
     const { mark, end, ms } = parse(MadeLine, JSON.parse(line));
-    const start = made.get(mark);
+    const mine = rows.get(mark) ?? [];
+    const [first] = mine;
 
-    if (start === undefined) {
+    if (first === undefined) {
       throw new Error(`an agent told how the edit ${mark} ended, and never that it began`);
     }
 
-    made.set(mark, { ...start, end, ms });
+    const waiting = mine.findIndex((each) => each.ms === null);
+    const ended = { ...first, end, ms };
+
+    rows.set(mark, waiting < 0 ? [...mine, ended] : mine.with(waiting, ended));
   }
 
-  return [...made.values()];
+  return [...rows.values()].flat();
 }

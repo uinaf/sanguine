@@ -70,7 +70,7 @@ test.for<[string, Seen]>([
   ["tiny", small],
   ["full", full],
 ])("a %s run in which everything is right is good", ([, seen]) => {
-  expect(judge(seen)).toEqual({ broken: [], unsure: [], isSlow: false });
+  expect(judge(seen)).toEqual({ broken: [], unsure: [], slow: [] });
 });
 
 test.for<[string, Seen, string]>([
@@ -140,7 +140,19 @@ test.for<[string, Seen, boolean]>([
   ["2 of 100 were never made", hundred(2, () => []), true],
   ["2 of 100 began late", hundred(2, (each) => [{ ...each, at: each.at + 240 }]), true],
 ])("when %s, the run is judged right", ([, seen, isSlow]) => {
-  expect(judge(seen).isSlow).toBe(isSlow);
+  expect(judge(seen).slow.includes("timed people")).toBe(isSlow);
+});
+
+test("slow agents make a run slow, also when the timed people are not", () => {
+  const slowly = full.others.map((each) => (each.who === "agent" ? { ...each, ms: 400 } : each));
+
+  expect(judge({ ...full, others: slowly })).toMatchObject({ slow: ["everybody", "agents"] });
+});
+
+test("slow people without a time of their own make a run slow too", () => {
+  const slowly = full.others.map((each) => (each.who === "person" ? { ...each, ms: 400 } : each));
+
+  expect(judge({ ...full, others: slowly })).toMatchObject({ slow: ["everybody", "people"] });
 });
 
 const silentAgent = ofAgent(7, goal);
@@ -188,6 +200,42 @@ test.for<[string, Seen, RegExp]>([
     "a single edit of the agents was refused",
     ended(full, silentAgent.slice(0, 1), { end: "changed" }),
     /^the agents made (\d+) and saved \d+ of the \1 edits of the plan$/u,
+  ],
+  [
+    "a second row of one edit stands where another is missing",
+    {
+      ...full,
+      others: full.others.flatMap((each) =>
+        each.mark === silentAgent[1] ? [] : each.mark === silentAgent[0] ? [each, each] : [each],
+      ),
+      end: storedWithout(full, silentAgent.slice(1, 2)),
+    },
+    /^the agents made 26399 and saved 26399 of the 26400 edits of the plan$/u,
+  ],
+  [
+    "an edit was told twice",
+    { ...small, others: [...small.others, ...small.others.slice(-1)] },
+    /^1 edits were told more than once: \d+$/u,
+  ],
+  [
+    "somebody made an edit of somebody else",
+    {
+      ...small,
+      others: small.others.map((each) =>
+        each.mark === first ? { ...each, who: "person" as const } : each,
+      ),
+    },
+    /^1 edits are not in the plan of whoever made them: \d+$/u,
+  ],
+  [
+    "the last edits of an agent were saved only after the work",
+    {
+      ...full,
+      others: full.others.map((each) =>
+        lastMinuteOf7.includes(each.mark) ? { ...each, ms: 70_000 } : each,
+      ),
+    },
+    /^1 of them saved nothing in the last part of the work: agent 7$/u,
   ],
   [
     "an agent had too many open edits",

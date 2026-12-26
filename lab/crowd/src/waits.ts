@@ -16,10 +16,11 @@ const never = Number.POSITIVE_INFINITY;
 
 /** Every edit that had to be made, also one that nobody made. `from` is when the work began. */
 export function waitsOf(plan: Plan, from: number, all: ReadonlyArray<Made>): ReadonlyArray<Waited> {
-  const made = new Map(all.map((each) => [each.mark, each]));
+  const made = Map.groupBy(all, ({ mark }) => mark);
 
   return [...planOf(plan).values()].map((planned) => {
-    const mine = made.get(planned.mark);
+    const rows = made.get(planned.mark) ?? [];
+    const mine = rows.find(({ end }) => end !== "saved") ?? rows[0];
 
     if (mine === undefined) {
       return { planned, made: mine, whole: never, untilSent: never, untilSaved: never };

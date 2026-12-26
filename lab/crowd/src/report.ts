@@ -4,7 +4,7 @@ import {
   goalMs,
   type Seen,
   share,
-  timedWaits,
+  groupsOf,
   type Verdict,
 } from "./check.ts";
 import { flowOf } from "./flow.ts";
@@ -30,7 +30,8 @@ const cut = (all: ReadonlyArray<number>): string =>
     ? "no edits"
     : `half ${round(share(all, 0.5))}, 95% ${round(share(all, 0.95))}, 99% ${round(share(all, 0.99))}, slowest ${round(share(all, 1))} ms, from ${all.length} edits`;
 
-const line = (what: string, text: string): string => `${`${what}:`.padEnd(25)}${text}`;
+const line = (what: string, text: string): string =>
+  `${(what === "" ? "" : `${what}:`).padEnd(25)}${text}`;
 
 function ends(all: ReadonlyArray<Made>): string {
   const counts = [...Map.groupBy(all, ({ end }) => end)].map(
@@ -56,13 +57,25 @@ const row = (cells: ReadonlyArray<string | number>): string =>
 
 function actors(all: ReadonlyArray<Author>): Array<string> {
   return [
-    row(["", "planned", "made", "saved", "refused", "open", "half ms", "99% ms", "sent 99%"]),
-    ...all.map(({ name, planned, made, saved, open, waits }) => {
+    row([
+      "",
+      "planned",
+      "made",
+      "saved",
+      "after",
+      "refused",
+      "open",
+      "half ms",
+      "99% ms",
+      "sent 99%",
+    ]),
+    ...all.map(({ name, planned, made, saved, savedAfter, open, waits }) => {
       const whole = waits.map((each) => each.whole);
       const untilSent = waits.map((each) => each.untilSent);
 
       return row([
-        ...[name, planned, made, saved, made - saved - open, open],
+        ...[name, planned, made, saved, savedAfter],
+        ...[made - saved - savedAfter - open, open],
         ...[share(whole, 0.5), share(whole, 0.99), share(untilSent, 0.99)].map(round),
       ]);
     }),
@@ -91,13 +104,14 @@ function flowLines(
 }
 
 /** What a person reads. Every number says how many edits it rests on. */
-export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: Verdict): string {
+export function describe(seen: Seen, about: About, { broken, unsure, slow }: Verdict): string {
   const { plan, timed, others, crowd, end } = seen;
   const wanted = wantedOf(plan);
   const agents = others.filter(({ who }) => who === "agent");
   const people = others.filter(({ who }) => who === "person");
 
-  const waits = timedWaits(seen);
+  const groups = groupsOf(seen);
+  const waits = groups.at(-1)?.waits ?? [];
 
   const [withAgent, alone] = [true, false].map((has) =>
     waits.flatMap(({ planned, whole }) =>
@@ -119,9 +133,9 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
   const judged = [
     ...broken.map((each) => `BROKEN: ${each}`),
     ...unsure.map((each) => `COULD NOT MEASURE: ${each}`),
-    ...(isSlow
-      ? [`TOO SLOW: fewer than 99 of 100 timed edits were saved within ${goalMs} ms`]
-      : []),
+    ...slow.map(
+      (who) => `TOO SLOW: fewer than 99 of 100 edits of ${who} were saved within ${goalMs} ms`,
+    ),
   ];
 
   return [
@@ -134,7 +148,12 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
     line("Processors", about.cores || "not divided"),
     line("NOT in this run", missing.join(", ")),
     "",
-    line("Timed edits", cut(waits.map(({ whole }) => whole))),
+    ...groups.flatMap(({ name, waits: mine, fast }) => [
+      line(`Edits of ${name}`, `${fast} of ${mine.length} saved within ${goalMs} ms`),
+      line("", cut(mine.map(({ whole }) => whole))),
+    ]),
+    "",
+    line("Timed people", cut(waits.map(({ whole }) => whole))),
     line("  with an agent", cut(withAgent ?? [])),
     line("  without one", cut(alone ?? [])),
     line("  planned until sent", cut(waits.map(({ untilSent }) => untilSent))),

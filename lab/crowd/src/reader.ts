@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import {
   type Change,
   type ClientMessageKind,
@@ -38,6 +40,8 @@ const reasons = new Map<number, string>(
 );
 
 const askMs = 15_000;
+
+const deafMs = 30_000;
 const againMs = 1000;
 
 const digest = async (content: Uint8Array) =>
@@ -212,7 +216,7 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
 
       asked.push(resolve);
       say({ case: "ping", value: {} });
-      await promise;
+      await Promise.race([promise, sleep(deafMs, undefined, { ref: false })]);
 
       return performance.now() - began;
     },

@@ -12,10 +12,12 @@ import {
   unknown,
 } from "valibot";
 
+import { CouldNotRun } from "../../../tools/exit.ts";
 import { Call, type Given } from "./told.ts";
 
 const Answer = object({ id: number(), problem: optional(string()), given: optional(unknown()) });
 
+const patienceMs = 180_000;
 const options = ["--no-warnings", "--max-old-space-size=8000"];
 
 type Handlers = Readonly<Record<string, (given: Given) => Promise<object | void>>>;
@@ -51,6 +53,7 @@ export type Part = AsyncDisposable & {
     name: string,
     schema: S,
     given?: Given,
+    ms?: number,
   ) => Promise<InferOutput<S>>;
 };
 
@@ -88,14 +91,22 @@ export function startPart(file: string, core: number | undefined): Part {
   });
 
   return {
-    ask: async (name, schema, given) => {
+    ask: async (name, schema, given, ms = patienceMs) => {
       const waiting = Promise.withResolvers<unknown>();
 
       last += 1;
       asked.set(last, waiting);
       child.send({ id: last, name, given });
 
-      return parse(schema, await waiting.promise);
+      const timer = setTimeout(() => {
+        waiting.reject(new CouldNotRun(`${file} had no answer to "${name}" for ${ms / 1000} s`));
+      }, ms);
+
+      try {
+        return parse(schema, await waiting.promise);
+      } finally {
+        clearTimeout(timer);
+      }
     },
     [Symbol.asyncDispose]: async () => {
       child.kill("SIGKILL");

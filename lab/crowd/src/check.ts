@@ -1,5 +1,5 @@
 import { type Owned, planOf } from "./edits.ts";
-import { type Made, type Plan, wantedOf } from "./load.ts";
+import type { Made, Plan, Who } from "./load.ts";
 import { type Waited, waitsOf } from "./waits.ts";
 import type { CrowdSeen, TimedSeen, TimedWork } from "./told.ts";
 
@@ -19,7 +19,8 @@ export type Verdict = {
   readonly broken: ReadonlyArray<string>;
   /** Why this run proves nothing. */
   readonly unsure: ReadonlyArray<string>;
-  readonly isSlow: boolean;
+  /** The groups in which fewer than 99 of 100 planned edits were saved in time. */
+  readonly slow: ReadonlyArray<string>;
 };
 
 /** One person or agent: what they had to do, did, and got saved. */
@@ -27,9 +28,12 @@ export type Author = {
   readonly name: string;
   readonly planned: number;
   readonly made: number;
+  /** While everybody had to work. */
   readonly saved: number;
-  /** Of the last part of the work. */
+  /** Of these, in the last part of the work. */
   readonly savedLate: number;
+  /** Made in time, and saved only after the work was over. */
+  readonly savedAfter: number;
   readonly open: number;
   /** One for each planned edit. */
   readonly waits: ReadonlyArray<Waited>;
@@ -118,35 +122,33 @@ export const inTime = ({ from, plan }: Seen, { at }: Made): boolean =>
 
 const lastPartMs = ({ seconds }: Plan): number => Math.min(minuteMs, (seconds * 1000) / 2);
 
+const answeredAt = ({ at, ms }: Made): number => at + (ms ?? Number.POSITIVE_INFINITY);
+
+/** Counts only the edits of the plan, each once. So nothing else can stand for one that is missing. */
 export function authorsOf(seen: Seen): ReadonlyArray<Author> {
-  const planned = planOf(seen.plan);
+  const { plan, from } = seen;
+  const till = from + plan.seconds * 1000;
+  const all = waitsOf(plan, from, allOf(seen));
 
-  const waits = Map.groupBy(waitsOf(seen.plan, seen.from, allOf(seen)), (each) =>
-    nameOf(each.planned),
-  );
+  return [...Map.groupBy(all, ({ planned }) => nameOf(planned))].map(([name, waits]) => {
+    const made = waits.flatMap((each) =>
+      each.made !== undefined && inTime(seen, each.made) ? [each.made] : [],
+    );
 
-  const till = seen.from + seen.plan.seconds * 1000;
-
-  const mine = Map.groupBy(
-    allOf(seen).filter((each) => inTime(seen, each)),
-    ({ mark }) => {
-      const owned = planned.get(mark);
-
-      return owned === undefined ? "nobody" : nameOf(owned);
-    },
-  );
-
-  return [...Map.groupBy(planned.values(), nameOf)].map(([name, wanted]) => {
-    const made = mine.get(name) ?? [];
     const saved = made.filter(({ end }) => end === "saved");
+    const during = saved.filter((each) => answeredAt(each) <= till);
 
     return {
-      ...{ name, planned: wanted.length, made: made.length, saved: saved.length },
-      savedLate: saved.filter(({ at }) => at > till - lastPartMs(seen.plan)).length,
-      ...{ open: made.filter(isOpen).length, waits: waits.get(name) ?? [] },
+      ...{ name, waits, planned: waits.length, made: made.length, saved: during.length },
+      savedLate: during.filter((each) => answeredAt(each) > till - lastPartMs(plan)).length,
+      savedAfter: saved.length - during.length,
+      open: made.filter(isOpen).length,
     };
   });
 }
+
+const whoMakes = ({ kind, author }: Owned, { timed }: Plan): Who =>
+  kind === "agent" ? "agent" : author < timed ? "timed" : "person";
 
 function askTheActors(seen: Seen): Array<string> {
   const planned = planOf(seen.plan);
@@ -156,6 +158,22 @@ function askTheActors(seen: Seen): Array<string> {
     ...say(
       authorsOf(seen).flatMap(({ name, savedLate }) => (savedLate === 0 ? [name] : [])),
       "of them saved nothing in the last part of the work",
+    ),
+    ...say(
+      [...Map.groupBy(made, ({ mark }) => mark)].flatMap(([mark, rows]) =>
+        rows.length > 1 ? [mark] : [],
+      ),
+      "edits were told more than once",
+    ),
+    ...say(
+      marksOf(
+        made.filter(({ mark, who }) => {
+          const mine = planned.get(mark);
+
+          return mine === undefined || whoMakes(mine, seen.plan) !== who;
+        }),
+      ),
+      "edits are not in the plan of whoever made them",
     ),
     ...say(
       marksOf(made.filter(({ mark, cards }) => planned.get(mark)?.cards.length !== cards)),
@@ -175,23 +193,22 @@ function askTheActors(seen: Seen): Array<string> {
 }
 
 function askTheRate(seen: Seen): Array<string> {
-  const { plan } = seen;
-  const made = allOf(seen).filter((each) => inTime(seen, each));
-  const wanted = wantedOf(plan);
+  return Map.groupBy(authorsOf(seen), ({ name }) =>
+    name.startsWith("agent") ? "agents" : "people",
+  )
+    .entries()
+    .flatMap(([who, all]) => {
+      const sum = (of: (each: Author) => number) =>
+        all.reduce((total, each) => total + of(each), 0);
 
-  const shortfall = (who: string, isOne: (each: Made) => boolean, all: number): Array<string> => {
-    const mine = made.filter(isOne);
-    const saved = mine.filter(({ end }) => end === "saved").length;
+      const [planned, made] = [sum((each) => each.planned), sum((each) => each.made)];
+      const saved = sum((each) => each.saved + each.savedAfter);
 
-    return saved < all
-      ? [`the ${who} made ${mine.length} and saved ${saved} of the ${all} edits of the plan`]
-      : [];
-  };
-
-  return [
-    ...shortfall("people", isPerson, wanted.people),
-    ...shortfall("agents", ({ who }) => who === "agent", wanted.agents),
-  ];
+      return saved < planned
+        ? [`the ${who} made ${made} and saved ${saved} of the ${planned} edits of the plan`]
+        : [];
+    })
+    .toArray();
 }
 
 function askTheClock({ plan, timed }: Seen): Array<string> {
@@ -209,17 +226,38 @@ function askTheClock({ plan, timed }: Seen): Array<string> {
   ];
 }
 
-/** Of the people whose edits are timed. A planned edit that was never made is one of them. */
-export const timedWaits = ({ plan, from, timed }: Seen): ReadonlyArray<Waited> =>
-  waitsOf(plan, from, timed.made).filter(
-    ({ planned: { kind, author } }) => kind === "person" && author < plan.timed,
-  );
+export type Group = {
+  readonly name: string;
+  readonly waits: ReadonlyArray<Waited>;
+  /** How many were saved within `goalMs`. */
+  readonly fast: number;
+};
+
+/**
+ * The planned edits of all, of the people, of the agents and of the timed people. An edit that was never
+ * made is one of them. Only the timed people run the shipped client in a process of their own.
+ */
+export function groupsOf(seen: Seen): ReadonlyArray<Group> {
+  const { plan, from } = seen;
+  const all = waitsOf(plan, from, allOf(seen));
+
+  const group = (name: string, isIn: (planned: Owned) => boolean): Group => {
+    const waits = all.filter(({ planned }) => isIn(planned));
+
+    return { name, waits, fast: waits.filter(({ whole }) => whole <= goalMs).length };
+  };
+
+  return [
+    group("everybody", () => true),
+    group("people", ({ kind }) => kind === "person"),
+    group("agents", ({ kind }) => kind === "agent"),
+    group("timed people", (planned) => whoMakes(planned, plan) === "timed"),
+  ];
+}
 
 export function judge(seen: Seen): Verdict {
   const { broken, unsure } = compare(seen);
   const { plan } = seen;
-  const mine = timedWaits(seen);
-  const fast = mine.filter(({ whole }) => whole <= goalMs).length;
 
   return {
     broken,
@@ -228,6 +266,10 @@ export function judge(seen: Seen): Verdict {
       ...askTheActors(seen),
       ...(plan.isTiny ? [] : [...askTheRate(seen), ...askTheClock(seen)]),
     ],
-    isSlow: !plan.isTiny && fast * 100 < mine.length * 99,
+    slow: plan.isTiny
+      ? []
+      : groupsOf(seen).flatMap(({ name, waits, fast }) =>
+          fast * 100 < waits.length * 99 ? [name] : [],
+        ),
   };
 }

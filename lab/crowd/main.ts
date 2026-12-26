@@ -147,13 +147,14 @@ async function run(): Promise<number> {
   }
 
   const from = Date.now() + settleMs;
+  const workMs = plan.seconds * 1000 + patienceMs;
 
   await timed.ask("sign", Nothing, `work ${from}`);
   say(`everybody works for ${plan.seconds} seconds`);
 
   const [timedWork, crowdWork] = await Promise.all([
-    timed.ask("work", TimedWork, { from }),
-    crowd.ask("work", CrowdWork, { from }),
+    timed.ask("work", TimedWork, { from }, workMs),
+    crowd.ask("work", CrowdWork, { from }, workMs),
   ]);
 
   const patience = Date.now() + patienceMs;
@@ -206,7 +207,7 @@ async function run(): Promise<number> {
     return exit.couldNotRun;
   }
 
-  return verdict.isSlow ? exit.failed : exit.ok;
+  return verdict.slow.length > 0 ? exit.failed : exit.ok;
 }
 
 await runMain(run);

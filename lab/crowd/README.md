@@ -34,6 +34,8 @@ A run counts only when everybody did all of it:
 - Everybody made each edit of the list, with as many cards as the list says, and all were saved. Only what began while everybody had to work counts.
 - A timed edit is in time when it was saved within 250 ms after its planned moment. So whatever holds it back counts, a busy crowd too. A refused edit, one without an answer and one that nobody made are not in time.
 
+The report says how many planned edits of everybody, of the people, of the agents and of the timed people were saved within 250 ms, and each of these four needs 99 of 100.
+
 An agent inside the server prints when an edit begins and when it has an answer. So an edit that never gets one is found too.
 
 `--fault` plants a mistake that the crowd has to find, and the tests play all of them: `drop` and `refuse` in the server on Node, `silent`, `idle` and `small` in an agent.
@@ -42,7 +44,7 @@ An agent inside the server prints when an edit begins and when it has an answer.
 
 | Code | It means                                                                                  |
 | ---- | ----------------------------------------------------------------------------------------- |
-| 0    | Nothing was lost, and 99 of 100 timed edits were saved within 250 ms                      |
+| 0    | Nothing was lost, and 99 of 100 edits were saved within 250 ms                            |
 | 1    | Nothing was lost, but it was too slow                                                     |
 | 2    | It proves nothing: the crowd itself was too slow, or somebody did less than the list says |
 | 20   | An edit was lost, doubled or changed, or two pages show another canvas                    |
