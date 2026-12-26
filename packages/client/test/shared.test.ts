@@ -97,7 +97,7 @@ function newProcess() {
       return line;
     };
 
-    const agent = { ...wires, client, shows, greet };
+    const agent = { ...wires, wires, client, shows, greet };
 
     return { ...agent, server: await greet(0) };
   }
@@ -238,16 +238,20 @@ test("an edit that stops the core is refused, and costs the others one new start
   expect([isLive(b), isLive(c)]).toEqual(["live", "live"]);
 });
 
-test("an edit that the core never got disturbs nobody", async () => {
+test("an edit that does not fit beside the open ones disturbs nobody", async () => {
   const { process, join } = newProcess();
   const [a, b] = [await join("A"), await join("B")];
-  const tooLarge = Array.from({ length: 200_000 }, () => set("card", "x", 1));
+  const large = work(Array.from({ length: 4000 }, (_, index) => set("card", "x", index)));
 
-  await expect(a.client.add(work(tooLarge))).rejects.toThrow();
+  for (let edit = 1; edit <= 24; edit += 1) {
+    await a.client.add(large);
+  }
+
+  await expect(a.client.add(large)).rejects.toThrow("does not take the edit");
   await b.client.add(work([set("card", "x", 9)]));
   expect(b.shows()).toEqual({ card: { x: 9 } });
   expect([isLive(a), isLive(b), process.cores]).toEqual(["live", "live", 1]);
-});
+}, 30_000);
 
 test("after a restore, each agent changes over when its own connection says so", async () => {
   const { process, join } = newProcess();
@@ -266,6 +270,56 @@ test("after a restore, each agent changes over when its own connection says so",
   await b.greet(1, [old], "restored");
   expect(b.shows()).toEqual({ card: { x: 40 } });
   expect(process.cores).toBe(2);
+});
+
+test("after a crash, nobody goes back behind what they have seen", async () => {
+  const { process, join } = newProcess();
+  const [a, b] = [await join("A"), await join("B")];
+  const all = [card, moved(2, 5, 0), moved(3, 6, 5)];
+
+  a.server.tell(entries(1, ...all.slice(1)));
+  await sees(() => a.shows(), { card: { x: 6 } });
+  await b.client.add(work([create("pin", { x: 1 })]));
+  expect(b.shows(), "B sees what A brought").toEqual({ card: { x: 6 }, pin: { x: 1 } });
+  process.stops = true;
+  await expect(a.client.add(work([set("card", "x", 8)]))).rejects.toThrow("does not take the edit");
+  b.server.tell(entries(1, ...all.slice(1), moved(4, 7, 6)));
+  await sees(() => isLive(b), "offline");
+  await passes(b, patience.longestPauseMs);
+
+  const again = await b.wires.line(1);
+
+  again.tell(welcome(4, "B", "history", "B"));
+  again.tell(entries(0, ...all.slice(0, 2)));
+  await taken(b);
+  expect(b.shows()).toEqual({ card: { x: 6 }, pin: { x: 1 } });
+  again.tell(entries(2, moved(3, 6, 5), moved(4, 7, 6)));
+  await sees(() => b.shows(), { card: { x: 7 }, pin: { x: 1 } });
+});
+
+test("an object that stays equal stays the same value, also when it is saved or loaded again", async () => {
+  const { join } = newProcess();
+  const a = await join("A");
+  const cardOf = () => a.client.picture().objects.get("card");
+
+  await a.client.add(work([set("card", "x", 7)]));
+  await sees(() => wordsOf(a.server), ["hello", "edit 1"]);
+
+  const open = cardOf();
+
+  const saved = bytesOf(
+    withEdit(entry("A1/x", "A", [fieldSet("card", "x", 7, 0, "ann")]), {
+      digest: digestIn(a.server),
+    }),
+  );
+
+  a.server.tell(entries(1, saved));
+  await sees(() => listOf(a), ["A/1 saved"]);
+  expect(cardOf()).toBe(open);
+  a.server.cut();
+  await passes(a, patience.longestPauseMs);
+  await a.greet(1, [card, saved], "restored");
+  expect(cardOf()).toBe(open);
 });
 
 test("a refused edit goes from the picture of its agent", async () => {
@@ -320,8 +374,11 @@ test("agents get the same nodes and lists, and none can write into them", async 
   expect(a.list(Task)).toBe(b.list(Task));
   expect(Object.isFrozen(one)).toBe(true);
   expect(Object.isFrozen(a.list(Task))).toBe(true);
-  void a.edit([Task.update(one ?? expect.fail("there is no node"), { week: 9 })]);
-  await sees(() => a.get(Task, "one")?.week, 9);
+
+  const node = one ?? expect.fail("there is no node");
+
+  void a.edit([Task.update(node, { week: 9 })]);
+  await sees(() => a.get(Task, node.id)?.week, 9);
   expect(a.list(Task).map(({ week }) => week)).toEqual([9, 1]);
   expect(b.list(Task).map(({ week }) => week)).toEqual([1, 1]);
 });
