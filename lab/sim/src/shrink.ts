@@ -141,7 +141,7 @@ export const withoutTab = (story: Story, gone: number): Story => ({
       return [step];
     }
 
-    if (step.tab === gone || (step.do === "run" && step.of === gone)) {
+    if (step.tab === gone || ((step.do === "run" || step.do === "copy") && step.of === gone)) {
       return [];
     }
 
@@ -149,7 +149,7 @@ export const withoutTab = (story: Story, gone: number): Story => ({
       {
         ...step,
         tab: moved(step.tab, gone),
-        ...(step.do === "run" && { of: moved(step.of, gone) }),
+        ...((step.do === "run" || step.do === "copy") && { of: moved(step.of, gone) }),
       },
     ];
   }),

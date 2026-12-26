@@ -931,6 +931,109 @@ export const fixed: ReadonlyArray<Fixed> = [
     },
   },
   {
+    name: "a canvas goes back, and its pages and servers go on in the new history",
+    rule: "E11, J10",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1500, "Bo", 2, "create", 2),
+      { do: "restore", at: 3000, canvas: undefined, by: 1 },
+      edit(5000, "Ann", 3, "move", 1),
+    ]),
+  },
+  {
+    name: "a second restore takes the canvas back again",
+    rule: "E11, J10",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "restore", at: 3000, canvas: undefined, by: 0 },
+      edit(4000, "Bo", 2, "create", 2),
+      { do: "restore", at: 6000, canvas: undefined, by: 1 },
+      edit(8000, "Ann", 3, "move", 1),
+    ]),
+  },
+  {
+    name: "a device becomes a copy of another, and both pages go on",
+    rule: "E7",
+    story: {
+      ...calm(1, 1, [
+        { do: "copy", at: 1000, tab: 2, of: 1 },
+        edit(2000, "Ann", 1, "create", 1),
+        edit(3000, "Ann", 2, "move", 1),
+      ]),
+      authors: [1, 1],
+    },
+  },
+  {
+    name: "a device becomes a copy of another while an edit of it is open",
+    rule: "E7, E5",
+    story: {
+      ...calm(1, 1, [
+        { do: "still", at: 500, server: 1, lasts: 3000 },
+        edit(1000, "Ann", 1, "create", 1),
+        { do: "copy", at: 1500, tab: 2, of: 1 },
+        edit(4500, "Ann", 2, "move", 1),
+        edit(6000, "Ann", 3, "move", 1),
+      ]),
+      authors: [1, 1],
+    },
+  },
+  {
+    name: "a run of an agent ends when a restore comes, and the page goes on",
+    rule: "E11",
+    story: {
+      ...calm(1, 1, [
+        { do: "run", at: 500, tab: 2, how: "start", of: 2, id: 10 },
+        edit(1000, "Bo", 11, "create", 1),
+        { do: "restore", at: 3000, canvas: undefined, by: 0 },
+        edit(5000, "Bo", 12, "move", 1),
+      ]),
+      agents: [0, 1],
+    },
+  },
+  {
+    name: "an answer about the canvas before a restore comes after it",
+    rule: "J10",
+    story: calm(1, 1, [
+      { do: "journal", at: 500, server: 1, how: "stored, answer late", times: 1 },
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "restore", at: 1500, canvas: undefined, by: 0 },
+      edit(5000, "Bo", 2, "create", 2),
+    ]),
+  },
+  {
+    name: "a page is offline during a restore, and comes back in the new history",
+    rule: "E11, J10",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 2, "create", 1),
+      { do: "cut", at: 2500, tab: 1, how: "clean" },
+      { do: "restore", at: 3000, canvas: undefined, by: 0 },
+      edit(5000, "Ann", 3, "move", 1),
+      edit(7000, "Bo", 4, "create", 2),
+    ]),
+  },
+  {
+    name: "a server stands still during a restore, and the pages go on",
+    rule: "E11, J10",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "still", at: 2500, server: 1, lasts: 1400 },
+      { do: "restore", at: 3000, canvas: undefined, by: 0 },
+      edit(6000, "Ann", 2, "move", 1),
+      edit(7000, "Bo", 3, "create", 2),
+    ]),
+  },
+  {
+    name: "a batch of the old history lands late after a restore",
+    rule: "E11, J10",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "journal", at: 2500, server: 1, how: "lands late", times: 1 },
+      edit(2600, "Bo", 2, "create", 2),
+      { do: "restore", at: 3000, canvas: undefined, by: 0 },
+      edit(6000, "Ann", 3, "move", 1),
+    ]),
+  },
+  {
     name: "an edit that a server without its canvas refused and never answered is stored after the undo",
     rule: "E14",
     story: {
