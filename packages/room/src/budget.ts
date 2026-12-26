@@ -32,9 +32,19 @@ export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000
  * and one of 8 MiB took 128. The largest edit alone took 9, and the largest undo 4.
  *
  * These numbers do not bound what a group makes the core open and store, because a small delete stores
- * a whole object. The core bounds that itself, and ends the group early.
+ * a whole object. The core bounds that itself, and ends the group early. The next group then has at most
+ * `growth` times as many edits as the core took, because the room sends the others again.
+ *
+ * Refusals of several groups wait for one question about the claim, but the room begins no further group
+ * after `roundMs`. A page hangs up after 10 seconds without a word.
  */
-export const limits = { proposals: 256, items: 32_000, bytes: 2 * 1024 * 1024 };
+export const limits = {
+  proposals: 256,
+  items: 32_000,
+  bytes: 2 * 1024 * 1024,
+  growth: 4,
+  roundMs: 1000,
+};
 
 /** S17. After this, every pass from before the call has ended, also one from a clock that is ahead. */
 export const out = { keptMs: (seconds.longest + seconds.ahead) * 1000 };
@@ -290,6 +300,12 @@ export const logPageBytes = 1024 * 1024;
  * pages come again.
  */
 export const openingAnswerMs = 30_000;
+
+/**
+ * How long a page waits for the list of client ids, for all its questions together. It hangs up by itself
+ * after 10 s without a message.
+ */
+export const joinAnswerMs = 5000;
 
 /** How often a snapshot may go away while a canvas opens from it. */
 export const openingTries = 5;

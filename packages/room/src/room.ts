@@ -34,16 +34,18 @@ import {
   eachBytes,
   heldPeople,
   leastMessageBytes,
+  limits,
+  logPageBytes,
   openEdits,
-  type Memory,
   openNumbers,
   quiet as quietTimes,
   rate,
   silenceMs,
+  type Memory,
   type Windows,
-  logPageBytes,
+  joinAnswerMs,
 } from "./budget.ts";
-import { type Clock, later, withOwnSignals } from "./clock.ts";
+import { type Clock, deadline, later, withOwnSignals } from "./clock.ts";
 import type { Claims, Kept } from "./claims.ts";
 import { answerTo, type BatchState, pauseAfter, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
@@ -83,6 +85,9 @@ export type RoomState = "serving" | BatchState | "stepped down";
 /**
  * Which client ids the server gave out, and to whom. An id is stored before anyone hears it. An
  * agent keeps its id over its runs, and for anybody else the id is unknown.
+ *
+ * Every call has to end, also when the database is away. After 5 seconds the room sends the page away,
+ * and it comes again, but nobody takes back what an open call holds, such as a place in a pool.
  */
 export interface Clients {
   readonly remember: (canvas: string, client: string, sender: Sender) => Promise<void>;
@@ -449,6 +454,8 @@ function runRoom(start: Start): Room {
 
   let state: RoomState = "serving";
   let isDeciding = false;
+  let mostEdits = limits.proposals;
+  let needsTurn = false;
   let hasNews = false;
   let deciding: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
@@ -1118,6 +1125,9 @@ function runRoom(start: Start): Room {
 
   function keepOnly(group: Array<Submission>, count: number): void {
     const others = group.splice(count);
+    const most = others.length > 0 ? 0 : mostEdits;
+
+    mostEdits = Math.min(Math.max(most, count * limits.growth), limits.proposals);
 
     if (others.length > 0) {
       putBack(others);
@@ -1362,18 +1372,29 @@ function runRoom(start: Start): Room {
       positions: ReadonlyArray<number>;
     }> = [];
 
+    const startedAt = clock.now();
+    const isOver = () => Math.abs(clock.now() - startedAt) >= limits.roundMs;
     let isConfirmed = false;
+    let hasGroup = false;
 
-    while (!isConfirmed && stopping === undefined) {
+    while (!isConfirmed && stopping === undefined && !(hasGroup && isOver())) {
+      if (needsTurn && waiting.length > 0) {
+        await host.nextTurn();
+        needsTurn = false;
+
+        continue;
+      }
+
       endOldPasses();
 
-      const taken = takeGroup(waiting, isReady);
+      const taken = takeGroup(waiting, isReady, mostEdits);
 
       if (taken.length === 0) {
         break;
       }
 
       hasDecided = true;
+      hasGroup = true;
 
       for (const each of taken) {
         if (waitingByName.get(each.name) === each) {
@@ -1396,7 +1417,7 @@ function runRoom(start: Start): Room {
       const { released, isOwner, positions } = await decide(group);
 
       holds.closed();
-
+      needsTurn = true;
       isConfirmed = isOwner;
 
       if (released !== undefined && decided.length === 0 && released.answers.every(needsNoClaim)) {
@@ -1465,6 +1486,7 @@ function runRoom(start: Start): Room {
 
   async function decideAll(): Promise<void> {
     gaps.begin();
+    needsTurn = false;
 
     try {
       while (hasNews && stopping === undefined) {
@@ -1533,15 +1555,21 @@ function runRoom(start: Start): Room {
     const { sender, pass } = connection.peer;
     const page = JSON.stringify([sender.id, sender.agent?.personId, hello.page.join()]);
 
-    const isKnown =
-      hello.clientId !== "" &&
-      (await clients.knows(canvas, hello.clientId, sender)) &&
-      !isOpenElsewhere(hello.clientId, page);
+    const limit = deadline(clock, joinAnswerMs, "the list of client ids");
+    let client = hello.clientId;
 
-    const client = isKnown ? hello.clientId : newId();
+    try {
+      const isKnown =
+        client !== "" &&
+        (await limit.answer(clients.knows(canvas, client, sender))) &&
+        !isOpenElsewhere(client, page);
 
-    if (!isKnown) {
-      await clients.remember(canvas, client, sender);
+      if (!isKnown) {
+        client = newId();
+        await limit.answer(clients.remember(canvas, client, sender));
+      }
+    } finally {
+      limit.stop();
     }
 
     if (connection.state !== "joining") {
@@ -1835,7 +1863,12 @@ function runRoom(start: Start): Room {
       connection.state = "joining";
       connection.stopWaiting();
       admit(connection, kind.value, oldestOpenEdit).catch((error: unknown) => {
-        report(new Broken("a client could not join", { cause: error }));
+        const isLate = Error.isError(error) && error.name === "NoAnswer";
+
+        if (connection.state === "joining" || !isLate) {
+          report(new Broken("a client could not join", { cause: error }));
+        }
+
         drop(connection);
       });
     } else if (

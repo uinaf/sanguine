@@ -13,7 +13,7 @@ import {
   welcome,
   keyFor,
 } from "../../client/test/harness.ts";
-import { stored, task } from "../../client/test/plan.ts";
+import { note, stored, task } from "../../client/test/plan.ts";
 import {
   bytesOf,
   ended,
@@ -80,6 +80,17 @@ describe.each(sdks)("$name", ({ Task, open, runAgent }) => {
       { id: "one", type: "task", title: "one", week: 1, x: 1, y: -0.5, width: 180, height: 80 },
     ]);
     expect(await page.leftOut()).toBe(1);
+  });
+
+  test("counts what does not fit for one type, and for all", async () => {
+    const { page } = await openPlan(
+      ...[task("one"), task("late", { week: 54 })],
+      ...[note("odd", { text: 1 }), note("other", { text: 2 })],
+    );
+
+    const counted = [await page.leftOut("task"), await page.leftOut("note"), await page.leftOut()];
+
+    expect(counted).toEqual([1, 2, 3]);
   });
 
   test("shows an edit at once, and answers when the server has it", async () => {
