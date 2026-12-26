@@ -1,3 +1,4 @@
+import { request } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { openOn } from "@sanguine.build/client/inside";
@@ -5,6 +6,7 @@ import { type AnyCanvas, defineCanvas, defineNode, field } from "@sanguine.build
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { newTab } from "../../testing/src/tab.ts";
+import { call as limits } from "../src/budget.ts";
 import { newCopies } from "../src/copies.ts";
 import { openOutsideRuns } from "../src/outside/work.ts";
 import { newAgentTabs, newDevice, open, readLog, sees } from "./harness.ts";
@@ -461,4 +463,26 @@ test("a run without a call ends as failed, and each call gives it more time", as
   });
   await runs[Symbol.asyncDispose]();
   expect((await read()).at(-1)).toBe("2: Claude 1 for ann ends 1, failed");
+});
+
+test("too many open calls are refused, and there is room again when they end", async () => {
+  const { port, call } = await openWeeks();
+  const ends: Array<() => void> = [];
+
+  for (let count = 0; count < limits.open; count += 1) {
+    const slow = request({
+      ...{ port, method: "POST", path: "/sanguine/canvas/weeks/tools/start" },
+      headers: { "content-type": "application/json", "content-length": 10 },
+    });
+
+    slow.on("error", () => {});
+    slow.write("{");
+    ends.push(() => slow.destroy());
+  }
+
+  await expect.poll(async () => (await call("start", {})).status, { timeout: 5000 }).toBe(503);
+  ends.forEach((end) => {
+    end();
+  });
+  await expect.poll(async () => (await call("start", {})).status, { timeout: 5000 }).toBe(400);
 });

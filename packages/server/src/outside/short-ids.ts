@@ -11,6 +11,8 @@ export type Known = {
 };
 
 export type ShortIds = {
+  /** How many more nodes this run can meet. */
+  readonly left: () => number;
   /** `undefined` when this run has met too many nodes. */
   readonly add: (type: AnyNode, id: NodeId) => Known | undefined;
   readonly find: (short: string) => Known | undefined;
@@ -22,6 +24,7 @@ export function newShortIds(most = call.runNodes): ShortIds {
   const byShort = new Map<string, Known>();
 
   return {
+    left: () => most - byId.size,
     find: (short) => byShort.get(short),
     add: (type, id) => {
       const before = byId.get(id);

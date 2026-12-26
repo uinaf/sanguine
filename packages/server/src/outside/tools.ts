@@ -23,7 +23,7 @@ import {
 
 import { call, nameBytes, outside, taskBytes } from "../budget.ts";
 import { endsWithin } from "../host.ts";
-import { nodeOf, typeOf, type Written, writeAll, WrongCall } from "./changes.ts";
+import { nodeOf, TooManyNodes, typeOf, type Written, writeAll, WrongCall } from "./changes.ts";
 import {
   type Answer,
   asData,
@@ -42,7 +42,8 @@ const Value = union(
   "must be a text, a number, true, false or null",
 );
 
-const Values = record(string(), Value);
+const Word = pipe(string(), maxLength(call.wordChars));
+const Values = record(Word, Value);
 const Name = pipe(string(), maxLength(40));
 const name = (most: number) => pipe(string(), minLength(1), maxBytes(most));
 
@@ -54,10 +55,10 @@ export const inputs = {
   }),
   read: strictObject({
     run: Name,
-    type: string(),
+    type: Word,
     where: optional(Values, {}),
-    nodes: optional(pipe(array(string()), maxLength(call.nodes))),
-    after: optional(string()),
+    nodes: optional(pipe(array(Word), maxLength(call.nodes))),
+    after: optional(Word),
     place: optional(boolean(), false),
   }),
   edit: strictObject({
@@ -65,9 +66,9 @@ export const inputs = {
     changes: pipe(
       array(
         union([
-          strictObject({ create: string(), as: name(nameBytes), set: Values }),
-          strictObject({ update: string(), set: Values }),
-          strictObject({ remove: string() }),
+          strictObject({ create: Word, as: name(nameBytes), set: Values }),
+          strictObject({ update: Word, set: Values }),
+          strictObject({ remove: Word }),
         ]),
       ),
       minLength(1),
@@ -79,7 +80,12 @@ export const inputs = {
 
 type Input<Tool extends keyof typeof inputs> = InferOutput<(typeof inputs)[Tool]>;
 
-type At = { readonly runs: OutsideRuns; readonly canvas: AnyCanvas; readonly person: string };
+type At = {
+  readonly runs: OutsideRuns;
+  readonly canvas: AnyCanvas;
+  readonly person: string;
+  readonly editMs?: number;
+};
 
 const Made = object({ id: string() });
 const isId = (id: string): id is NodeId => id !== "";
@@ -126,7 +132,7 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
       );
     case "late":
       return refused(
-        "Not started: unavailable. The canvas did not answer in time. No work of yours is open.",
+        "Not started: unavailable. The canvas did not answer in time. If your run still begins, the server ends it.",
         "Now: Wait a minute, then call start once more. After that, tell the person you work for.",
       );
     case "failed":
@@ -308,10 +314,17 @@ const stillWaits = refused(
   "Now: Do not send it again. Wait a minute, then read these nodes to see if it is saved.",
 );
 
-async function editNodes(work: Work, { changes: asked }: Input<"edit">): Promise<Answer> {
+async function editNodes(
+  work: Work,
+  { changes: asked }: Input<"edit">,
+  editMs: number = outside.editMs,
+): Promise<Answer> {
   while (work.saving !== undefined) {
-    if (!(await endsWithin(outside.editMs, work.saving))) {
-      return stillWaits;
+    if (!(await endsWithin(editMs, work.saving))) {
+      return refused(
+        "Not done: busy. The server has not answered your edit before this one. This call did nothing.",
+        "Now: Wait a minute, then read again and call edit again.",
+      );
     }
   }
 
@@ -341,7 +354,7 @@ async function editNodes(work: Work, { changes: asked }: Input<"edit">): Promise
     work.saving = undefined;
   });
 
-  return (await endsWithin(outside.editMs, answered)) ? answered : stillWaits;
+  return (await endsWithin(editMs, answered)) ? answered : stillWaits;
 }
 
 function withRun(
@@ -365,7 +378,7 @@ export const read = (at: At, input: Input<"read">) =>
   withRun(at, input.run, (work) => readNodes(work, input));
 
 export const edit = (at: At, input: Input<"edit">) =>
-  withRun(at, input.run, (work) => editNodes(work, input));
+  withRun(at, input.run, (work) => editNodes(work, input, at.editMs));
 
 export const finish = (at: At, input: Input<"finish">) =>
   withRun(at, input.run, async (work) => {
@@ -386,6 +399,13 @@ export async function answered(work: () => Answer | Promise<Answer>): Promise<An
   try {
     return await work();
   } catch (error) {
+    if (is(instance(TooManyNodes), error)) {
+      return refused(
+        `Not done: too_many_nodes. This run can meet ${call.runNodes} nodes, and this call did nothing.`,
+        "Now: Finish, start again, and go on from there.",
+      );
+    }
+
     if (!is(instance(WrongCall), error)) {
       throw error;
     }

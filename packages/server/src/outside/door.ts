@@ -73,6 +73,8 @@ async function readBody(request: IncomingMessage): Promise<string | undefined> {
   return Buffer.concat(parts).toString();
 }
 
+let open = 0;
+
 /** `POST …/tools/edit` for one canvas. Whoever calls it is already checked. */
 export async function answerCall(
   at: At,
@@ -97,15 +99,26 @@ export async function answerCall(
     say(405, "Send a POST with JSON.");
   } else if (!/^application\/json(?:;|$)/iu.test(request.headers["content-type"] ?? "")) {
     say(415, 'Send JSON, with "content-type: application/json".');
+  } else if (open >= call.open) {
+    say(503, `This server has ${call.open} calls open, and this one did nothing. Try again later.`);
   } else {
-    const body = await readBody(request);
+    open += 1;
 
-    if (body === undefined) {
-      say(413, `One call has at most ${call.bodyBytes} bytes. Send your changes in several calls.`);
-    } else {
-      const { tag, text } = await tool(at, body);
+    try {
+      const body = await readBody(request);
 
-      say(statuses[tag], text);
+      if (body === undefined) {
+        say(
+          413,
+          `One call has at most ${call.bodyBytes} bytes. Send your changes in several calls.`,
+        );
+      } else {
+        const { tag, text } = await tool(at, body);
+
+        say(statuses[tag], text);
+      }
+    } finally {
+      open -= 1;
     }
   }
 }

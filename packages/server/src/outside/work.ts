@@ -59,6 +59,7 @@ type Parts = {
   readonly note: (line: string) => void;
   readonly report: (problem: Error) => void;
   readonly quietMs?: number;
+  readonly startMs?: number;
 };
 
 export interface OutsideRuns extends AsyncDisposable {
@@ -102,6 +103,7 @@ export function openOutsideRuns({
   note,
   report,
   quietMs = outside.quietMs,
+  startMs = outside.startMs,
 }: Parts): OutsideRuns {
   const open = new Map<string, Kept>();
   const closed = new Map<string, Over & { readonly person: string }>();
@@ -204,13 +206,28 @@ export function openOutsideRuns({
   async function begin(
     definition: AnyCanvas,
     { agent, person, task, afterStop }: Parameters<OutsideRuns["start"]>[1],
-    isLate: () => boolean,
+    late: AbortSignal,
   ): Promise<Started> {
     const live = await openCanvas(definition, { id: agent, agent: { personId: person } });
+    const isLate = () => late.aborted || isClosing;
     let isKept = false;
 
     try {
-      await live.loaded;
+      const gaveUp = Promise.withResolvers<false>();
+
+      const giveUp = () => {
+        gaveUp.resolve(false);
+      };
+
+      late.addEventListener("abort", giveUp, { once: true });
+
+      if (late.aborted) {
+        giveUp();
+      }
+
+      if (!(await Promise.race([live.loaded.then(() => true), gaveUp.promise]))) {
+        return { tag: "late" };
+      }
 
       const { now: history, shown } = historyOf(live);
 
@@ -312,23 +329,21 @@ export function openOutsideRuns({
         return { tag: "too_many" };
       }
 
-      let isLate = false;
+      const late = new AbortController();
 
-      const began = begin(definition, asked, () => isLate || isClosing).catch(
-        (error: unknown): Started => ({
-          tag: "failed",
-          message: Error.isError(error) ? error.message : "The canvas did not open.",
-        }),
-      );
+      const began = begin(definition, asked, late.signal).catch((error: unknown): Started => ({
+        tag: "failed",
+        message: Error.isError(error) ? error.message : "The canvas did not open.",
+      }));
 
       starting.add(began);
       void began.then(() => starting.delete(began));
 
-      if (await endsWithin(outside.startMs, began)) {
+      if (await endsWithin(startMs, began)) {
         return began;
       }
 
-      isLate = true;
+      late.abort();
 
       return { tag: "late" };
     },

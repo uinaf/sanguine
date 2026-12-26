@@ -1,11 +1,16 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { Tab } from "@sanguine.build/client";
 import { openOn, startRun } from "@sanguine.build/client/inside";
 import { decodeClientMessage } from "@sanguine.build/proto/v1";
+import { safeParse } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
+import { call, outside } from "../src/budget.ts";
 import { newCopies } from "../src/copies.ts";
+import { newShortIds } from "../src/outside/short-ids.ts";
 import { nameRun, nameStop } from "../src/outside/stops.ts";
-import { answered as toAnswer, edit, finish, read, start } from "../src/outside/tools.ts";
+import { answered as toAnswer, edit, finish, inputs, read, start } from "../src/outside/tools.ts";
 import { openOutsideRuns } from "../src/outside/work.ts";
 import { newAgentTabs, sees } from "./harness.ts";
 import { Task, Weeks } from "./planner.ts";
@@ -376,4 +381,112 @@ test("a restore alone, without another time, gives a run another name", () => {
 
   expect(nameRun("one", { ...run })).toBe(nameRun("one", run));
   expect(nameRun("two", run)).not.toBe(nameRun("one", run));
+});
+
+test("a start that is late leaves no open canvas and no place taken, and says that a run can still come", async () => {
+  const { openTab, openProcess } = await openHost();
+  const { at } = openProcess();
+  let closed = 0;
+
+  await using runs = openOutsideRuns({
+    ...{ startMs: 50, note: () => {}, report: () => {} },
+    openCanvas: async (canvas, sender) => {
+      const tab = openTab(canvas.name, sender);
+
+      const live = await openOn(canvas, canvas.name, {
+        ...tab,
+        connect: () => ({ send: () => {}, close: () => {} }),
+      });
+
+      const close = live[Symbol.asyncDispose];
+
+      return Object.assign(live, {
+        [Symbol.asyncDispose]: async () => {
+          closed += 1;
+          await close();
+        },
+      });
+    },
+  });
+
+  for (let count = 0; count <= outside.open; count += 1) {
+    const { text } = await start({ ...at, runs }, claude);
+
+    expect(text).toContain("unavailable");
+    expect(text).toContain("If your run still begins, the server ends it.");
+    await sees(() => closed, count + 1);
+  }
+});
+
+test("an edit behind one without an answer says that it did nothing", async () => {
+  const { openProcess } = await openHost();
+  const { at, begin } = openProcess();
+  const work = await begin();
+
+  Object.assign(work, { saving: sleep(60_000, undefined, { ref: false }) });
+  expect((await edit({ ...at, editMs: 50 }, make(work.name))).text).toMatch(
+    /^Not done: busy\. .* This call did nothing\./u,
+  );
+});
+
+test("a run that has met too many nodes makes no more, and remembers no more names", async () => {
+  const { ann, openProcess } = await openHost();
+  const { at, begin } = openProcess();
+  const work = await begin();
+
+  Object.assign(work, { nodes: newShortIds(1) });
+
+  const two = [
+    { create: "task", as: "one", set: { title: "One", week: 1 } },
+    { create: "task", as: "two", set: { title: "Two", week: 1 } },
+  ];
+
+  expect((await toAnswer(() => edit(at, { run: work.name, changes: two }))).text).toContain(
+    "too_many_nodes",
+  );
+  expect(work.made.size).toBe(0);
+  expect(ann.list(Task)).toHaveLength(1);
+  expect(await edit(at, { run: work.name, changes: two.slice(0, 1) })).toMatchObject({
+    tag: "done",
+  });
+  expect(
+    (await toAnswer(() => edit(at, { run: work.name, changes: two.slice(1) }))).text,
+  ).toContain("too_many_nodes");
+});
+
+test("an undo of a stopped run is a new Stop, so the answer to the first one is not enough", async () => {
+  const { ann, openProcess } = await openHost();
+  const { at, start: begins, begin } = openProcess();
+  const { name: run } = await begin();
+  const [{ id } = expect.fail("there is no task")] = ann.list(Task);
+
+  await edit(at, { run, changes: [{ update: "n1", set: { week: 4 } }] });
+  await sees(() => ann.get(Task, id)?.week, 4);
+  await ann.stop(numberOf(run));
+
+  const first = stopIn(await begins());
+
+  expect(await ann.undo(numberOf(run))).toMatchObject({ status: "saved" });
+
+  const second = stopIn(await begins(first));
+
+  expect(second).not.toBe(first);
+  expect(await begins(second)).toMatchObject({ tag: "done" });
+});
+
+test("no text of a call comes back at full length", () => {
+  const long = "x".repeat(call.wordChars + 1);
+
+  for (const [schema, input] of [
+    [inputs.read, { run: "1", type: long }],
+    [inputs.read, { run: "1", type: "task", after: long }],
+    [inputs.read, { run: "1", type: "task", nodes: [long] }],
+    [inputs.read, { run: "1", type: "task", where: { [long]: 1 } }],
+    [inputs.edit, { run: "1", changes: [{ update: long, set: {} }] }],
+    [inputs.edit, { run: "1", changes: [{ update: "n1", set: { [long]: 1 } }] }],
+    [inputs.edit, { run: "1", changes: [{ remove: long }] }],
+    [inputs.edit, { run: "1", changes: [{ create: long, as: "a", set: {} }] }],
+  ] as const) {
+    expect(safeParse(schema, input).success, JSON.stringify(input).slice(0, 60)).toBe(false);
+  }
 });

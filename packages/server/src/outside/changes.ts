@@ -29,6 +29,10 @@ export class WrongCall extends Error {
   }
 }
 
+export class TooManyNodes extends Error {
+  override readonly name = "TooManyNodes";
+}
+
 function split(set: Values) {
   const place: Partial<Record<Part, number>> = {};
   const fields: Record<string, StoredValue> = {};
@@ -154,6 +158,10 @@ export function writeAll(work: Work, all: ReadonlyArray<Asked>): Written {
         throw new WrongCall(
           `Nobody knows if an earlier call made ${JSON.stringify(asked.as)}. Read first. When it is not there, make it under another name.`,
         );
+      }
+
+      if (work.nodes.left() - work.unsure.size <= news.length) {
+        throw new TooManyNodes();
       }
 
       news.push({ as: asked.as, at: changes.length, type: asked.create });

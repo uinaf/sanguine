@@ -48,9 +48,11 @@ export const outside = {
 /**
  * One call of an outside agent. `runNodes`: how many nodes one run can read or make. Each takes about
  * 200 bytes until the run ends, so 20 full runs have 80 MB. `answerBytes` is about 16,000 tokens. One
- * node that is larger still goes out alone.
+ * node that is larger still goes out alone. `wordChars`: the longest name of a type, a field or a node.
+ * `open`: calls at one time, so their bodies take 64 MB at most.
  */
 export const call = {
   ...{ bodyBytes: 1024 * 1024, answerBytes: 64 * 1024, nodes: 200, changes: 200 },
+  ...{ wordChars: 256, open: 64 },
   runNodes: 20_000,
 };
