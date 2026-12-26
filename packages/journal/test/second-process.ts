@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   array,
   boolean,
+  exactOptional,
   instance,
   literal,
   nullable,
@@ -31,8 +32,8 @@ export const Answers = array(
     object({ tag: literal("fenced"), fence: number() }),
     object({ tag: literal("conflict"), head: number() }),
     object({ tag: literal("known"), edits: array(optional(Place)) }),
-    object({ tag: literal("failed"), reason: picklist(["unavailable", "too_large"]) }),
-    object({ tag: literal("unknown") }),
+    object({ tag: literal("failed"), reason: picklist(["unavailable", "too_large", "full"]) }),
+    object({ tag: literal("unknown"), reason: exactOptional(literal("full")) }),
   ]),
 );
 
