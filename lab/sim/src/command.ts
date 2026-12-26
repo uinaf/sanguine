@@ -232,6 +232,11 @@ async function playStories(options: Options, values: Values): Promise<number> {
   });
 
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
+
+  if (found.length > 0) {
+    console.error(`played ${stories} stories from seed ${from}, with trouble: ${found.length}`);
+  }
+
   const seen = found.flatMap((each) => each.troubles.map((trouble) => ({ each, trouble })));
   const kinds = Map.groupBy(seen, ({ trouble }) => kindOf(trouble));
 
