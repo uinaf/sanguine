@@ -1,0 +1,18 @@
+--- a/packages/room/src/groups.ts
++++ b/packages/room/src/groups.ts
+@@ -25,6 +25,15 @@ export function takeGroup<T extends Waiting>(
+ 
+   for (const next of waiting) {
+     const { clientId } = next.proposal.edit;
++    const isUndo = (each: T) => each.proposal.edit.request?.kind.case === "undoRun";
++
++    if (
++      !isUndo(next) &&
++      waiting.some((each) => isUndo(each) && each.proposal.edit.clientId === clientId)
++    ) {
++      left.push(next);
++      continue;
++    }
+ 
+     if (late.has(clientId) || !isReady(next)) {
+       late.add(clientId);

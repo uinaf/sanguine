@@ -13,7 +13,7 @@ export type Judge = Omit<
   People,
   ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs") | ("recordsOf" | "isWelcome")
 > &
-  Pick<Devices, "keeps" | "goesBack"> &
+  Pick<Devices, "keeps" | "tries" | "goesBack"> &
   Pick<Talks, "hears"> &
   Omit<Owners, "arrived"> & {
     /** `replaces` is the key of the item that the person sends again. */
@@ -56,7 +56,7 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
   return {
     ...people,
     ...owners,
-    ...{ keeps: devices.keeps, goesBack: devices.goesBack },
+    ...{ keeps: devices.keeps, tries: devices.tries, goesBack: devices.goesBack },
     hears: talks.hears,
     opens: (tab) => {
       people.opens(tab);
