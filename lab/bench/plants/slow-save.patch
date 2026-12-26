@@ -17,9 +17,9 @@ index de6a0b4b..32f1bb90 100644
      }),
 -    commit: async (batch) => commit(batch),
 +    commit: async (batch) => {
-+      const end = performance.now() + 10;
++      const end = process.hrtime.bigint() + 10_000_000n;
 +
-+      while (performance.now() < end) {}
++      while (process.hrtime.bigint() < end) {}
 +
 +      return commitNow(batch);
 +    },

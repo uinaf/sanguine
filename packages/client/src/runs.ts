@@ -1,50 +1,9 @@
-import { withWriters, type WrittenObject } from "@sanguine.build/core";
-import {
-  type Author,
-  type Entry,
-  KeptReason,
-  isKnownRunEnd,
-  RunEnd,
-  type StoredChange,
-  type Undo,
-  type Value,
-} from "@sanguine.build/proto/v1";
+import type { WrittenObject } from "@sanguine.build/core";
+import { type Entry, isKnownRunEnd, RunEnd } from "@sanguine.build/proto/v1";
 
-/** `gone` is the object as it was when somebody deleted it. It is there also when that was later. */
-export type KeptPart = { readonly object: string; readonly gone: WrittenObject | undefined } & (
-  | { readonly why: "deleted" }
-  | {
-      readonly why: "changed";
-      readonly field: string;
-      /** What the undo kept. The field can have another value by now. */
-      readonly value: Value;
-      readonly writer: Author;
-    }
-);
+import { type Ledger, newLedger, objectIn, type Run, type Touched, touch } from "./ledger.ts";
 
-type Closing = { readonly position: number; readonly by: Author; readonly at: number };
-
-/** One piece of work of an agent. An open one can still go on, or its agent is gone: nobody knows. */
-export type Run = {
-  readonly number: number;
-  readonly name: string;
-  readonly agent: string;
-  /** Who is responsible for the agent. */
-  readonly person: string;
-  readonly startedAt: number;
-  /** 0 when the agent did not know it. */
-  readonly plannedObjects: number;
-  readonly changedObjects: number;
-  readonly state:
-    | { readonly case: "open" }
-    | (Closing & { readonly case: "ended"; readonly reason: "finished" | "stopped" | "failed" })
-    | (Closing & {
-        readonly case: "undone";
-        /** How many fields got their earlier value. */
-        readonly back: number;
-        readonly kept: ReadonlyArray<KeptPart>;
-      });
-};
+export type { KeptPart, Run } from "./ledger.ts";
 
 export type Runs = {
   /** Takes the entries of the log in their order. */
@@ -70,33 +29,30 @@ function endOf(reason: RunEnd): (typeof ends)[KnownEnd] {
   return ends[reason];
 }
 
-type Written = { readonly value: Value; readonly writer: Author };
-
-export function newRuns(): Runs {
+/** The runs as one reader has seen them. What is large or grows with the log is in the ledger. */
+export function newRuns(ledger: Ledger = newLedger()): Runs {
   const runs = new Map<number, Run>();
-  const touched = new Map<number, Set<string>>();
-  const written = new Map<string, Map<string, Written>>();
-  const gone = new Map<string, WrittenObject>();
+  const touched = new Map<number, Touched>();
+  const news = new Set<number>();
   let list: ReadonlyArray<Run> | undefined;
 
-  function change(number: number, news: Partial<Run>): void {
+  function put(run: Run): void {
+    runs.set(run.number, run);
+    news.add(run.number);
+    list = undefined;
+  }
+
+  function change(number: number, what: Partial<Run>): void {
     const run = runs.get(number);
 
     if (run === undefined) {
       throw new RangeError(`the log has no start of run ${number}`);
     }
 
-    runs.set(number, { ...run, ...news });
-    list = undefined;
+    put({ ...run, ...what });
   }
 
   function remove(object: WrittenObject): void {
-    if (!written.delete(object.id)) {
-      return;
-    }
-
-    gone.set(object.id, object);
-
     for (const { number, state } of runs.values()) {
       if (state.case === "undone" && state.kept.some((part) => part.object === object.id)) {
         const kept = state.kept.map((part) =>
@@ -108,75 +64,12 @@ export function newRuns(): Runs {
     }
   }
 
-  function readChange({ kind }: StoredChange, { writers }: Entry, writer: Author): string {
-    switch (kind.case) {
-      case "created":
-      case "moved":
-      case "pointSet":
-      case "orderSet":
-        return kind.value.objectId;
-      case "fieldSet": {
-        const { objectId, field } = kind.value;
-        const fields = written.get(objectId) ?? new Map<string, Written>();
-
-        if (writer.agent !== undefined || fields.has(field.name)) {
-          fields.set(field.name, { value: field.value, writer });
-          written.set(objectId, fields);
-        }
-
-        return objectId;
-      }
-
-      case "deleted": {
-        const { object } = kind.value;
-
-        withWriters({ objects: [object], writers }).forEach(remove);
-
-        return object.id;
-      }
-
-      case "unknown":
-        throw new RangeError("the log has a change that nobody knows");
-    }
-  }
-
-  function readUndo({ objects }: Undo, writers: ReadonlyArray<Author>): Array<KeptPart> {
-    const kept: Array<KeptPart> = [];
-
-    for (const { objectId, back, keptParts } of objects) {
-      const fields = written.get(objectId);
-
-      for (const { name, value, writer: place } of back) {
-        const writer = writers[place - 1];
-
-        if (value === undefined || writer === undefined) {
-          fields?.delete(name);
-        } else {
-          fields?.set(name, { value, writer });
-        }
-      }
-
-      for (const { field, reason } of keptParts) {
-        const part = { object: objectId, gone: gone.get(objectId) };
-        const now = fields?.get(field);
-
-        if (reason === KeptReason.deleted) {
-          kept.push({ ...part, why: "deleted" });
-        } else if (now === undefined) {
-          throw new RangeError(`an undo kept ${field} of ${objectId}, and no run wrote it`);
-        } else {
-          kept.push({ ...part, why: "changed", field, ...now });
-        }
-      }
-    }
-
-    return kept;
-  }
-
   return {
     read: (entry, position) => {
       const { kind, writers, savedAt: at } = entry;
       const [by] = writers;
+
+      ledger.read(entry, position);
 
       if (by === undefined) {
         throw new RangeError(`nobody made the entry at ${position}`);
@@ -184,16 +77,21 @@ export function newRuns(): Runs {
 
       switch (kind.case) {
         case "edit": {
-          const ids = kind.value.changes.map((each) => readChange(each, entry, by));
+          const { changes } = kind.value;
           const objects = by.agent && touched.get(by.agent.run);
 
+          ledger.goneAt(position).forEach(remove);
+
           if (by.agent !== undefined && objects !== undefined) {
-            const before = objects.size;
+            touch(objects, changes, position);
 
-            ids.forEach((id) => objects.add(id));
+            const ids = new Set(changes.map(objectIn));
+            const more = [...ids].filter((id) => objects.get(id) === position).length;
 
-            if (objects.size > before) {
-              change(by.agent.run, { changedObjects: objects.size });
+            if (more > 0) {
+              const before = runs.get(by.agent.run)?.changedObjects ?? 0;
+
+              change(by.agent.run, { changedObjects: before + more });
             }
           }
 
@@ -203,12 +101,11 @@ export function newRuns(): Runs {
         case "runStarted": {
           const { name, plannedObjects } = kind.value;
 
-          touched.set(position, new Set());
-          runs.set(position, {
+          touched.set(position, ledger.touchedBy(position) ?? new Map());
+          put({
             ...{ number: position, name, agent: by.id, person: by.agent?.personId ?? "" },
             ...{ startedAt: at, plannedObjects, changedObjects: 0, state: { case: "open" } },
           });
-          list = undefined;
           break;
         }
 
@@ -228,7 +125,7 @@ export function newRuns(): Runs {
         case "undo": {
           const { run, objects } = kind.value;
           const back = objects.reduce((sum, each) => sum + each.back.length, 0);
-          const kept = readUndo(kind.value, writers);
+          const kept = ledger.keptAt(position);
 
           touched.delete(run);
           change(run, { state: { case: "undone", position, by, at, back, kept } });
@@ -239,6 +136,16 @@ export function newRuns(): Runs {
         case "unknown":
           break;
       }
+
+      for (const number of news) {
+        const run = runs.get(number);
+
+        if (run !== undefined) {
+          runs.set(number, ledger.share(run, position));
+        }
+      }
+
+      news.clear();
     },
     get: (number) => runs.get(number),
     list: () => (list ??= [...runs.values()].toReversed()),
