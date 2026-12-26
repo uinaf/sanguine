@@ -442,6 +442,7 @@ export async function openClient(
   let saved: ReadonlyArray<Saved> = [];
   let recorded = { edits, unseen, saved };
   let onDevice = { clientId, historyId, nextNumber, edits, unseen };
+  let dismissed: ReadonlySet<string> = new Set();
   let visible = { ...recorded, position: 0, runs: shown.runs.list(), historyId };
   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
   let notKept: ReadonlyArray<{ key: string; work: Work; historyId: string; isLost: boolean }> = [];
@@ -507,6 +508,7 @@ export async function openClient(
     );
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
+    dismissed = new Set();
   }
 
   function isCovered(): boolean {
@@ -543,7 +545,9 @@ export async function openClient(
       unseen: unseen.filter((each) => onDevice.unseen.includes(each)),
       edits: [
         ...edits.filter(({ state }) => state === "saved"),
-        ...onDevice.edits.filter(({ edit }) => !over.has(edit) && !over.has(keyOf(edit))),
+        ...onDevice.edits.filter(
+          ({ edit }) => !over.has(edit) && !over.has(keyOf(edit)) && !dismissed.has(keyOf(edit)),
+        ),
       ].toSorted((one, other) => one.edit.number - other.edit.number),
     };
   }
@@ -973,6 +977,7 @@ export async function openClient(
     keeping = [];
     [person, clientId, nextNumber] = [undefined, "", 1];
     [edits, unseen, saved, notKept] = [[], [], [], []];
+    pause = undefined;
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
     sender = newcomer;
@@ -1004,6 +1009,10 @@ export async function openClient(
 
     if (isOtherClient || isOtherHistory) {
       endAll();
+    }
+
+    if (isOtherClient) {
+      pause = undefined;
     }
 
     ({ clientId, historyId } = value);
@@ -1122,7 +1131,16 @@ export async function openClient(
   ): Promise<void> {
     const mine = edits.find(({ edit }) => edit.number === editNumber);
 
-    if (to !== clientId || mine === undefined) {
+    if (to !== clientId) {
+      return;
+    }
+
+    if (outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped) {
+      void pauseSending();
+      announce();
+    }
+
+    if (mine === undefined) {
       return;
     }
 
@@ -1135,10 +1153,6 @@ export async function openClient(
       end(mine, { state: "refused", reason: outcome.value.reason, ...(held && { held }) });
     } else {
       end(mine, { state: "unknown" });
-    }
-
-    if (outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped) {
-      void pauseSending();
     }
 
     const ready = await keepMarked(now, markNext(now));
@@ -1467,6 +1481,10 @@ export async function openClient(
 
   async function forget(key: string): Promise<void> {
     const isOther = isNot(key);
+
+    if (saved.some((item) => item.key === key)) {
+      dismissed = new Set([...dismissed, key]);
+    }
 
     notKept = notKept.filter((item) => item.key !== key);
     saved = saved.filter((item) => item.key !== key);
