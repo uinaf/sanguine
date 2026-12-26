@@ -260,8 +260,8 @@ const takesSnapshot = (
   const { snapshots } = state.journal;
   const newest = checkedOf(state.journal).at(-1)?.position ?? 0;
 
-  const isWaiting =
-    rules.has("a snapshot waits for no other one") && snapshots.some(({ tag }) => tag === "stored");
+  const mostWaiting = rules.has("a snapshot waits for no other one") ? 1 : 3;
+  const isWaiting = snapshots.filter(({ tag }) => tag === "stored").length >= mostWaiting;
 
   const isOld =
     position < newest ||
