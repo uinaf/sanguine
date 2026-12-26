@@ -918,12 +918,12 @@ const withoutOldRefusals = (copy: Copy): Copy => {
     return copy;
   }
 
-  const clients = [...copy.clients].map(([clientId, { floor, settled }]) => {
-    const kept = [...settled].filter(
+  const clients = [...copy.clients].map(([clientId, client]) => {
+    const kept = [...client.settled].filter(
       ([, { outcome, turn }]) => outcome.case === "saved" || turn >= oldestKept,
     );
 
-    return [clientId, { floor, settled: new Map(kept) }] as const;
+    return [clientId, { ...client, settled: new Map(kept) }] as const;
   });
 
   return { ...copy, clients: new Map(clients.filter(([, { settled }]) => settled.size > 0)) };

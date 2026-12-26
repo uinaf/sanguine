@@ -1157,7 +1157,11 @@ export class Coverage implements Watcher {
 
     const { kind } = entry.value;
 
-    if (kind.case === "unknown" || kind.case === "accessEnded") {
+    if (
+      kind.case === "unknown" ||
+      kind.case === "accessEnded" ||
+      kind.case === "clientsForgotten"
+    ) {
       return false;
     }
 
@@ -2126,6 +2130,7 @@ export class Coverage implements Watcher {
       }
 
       case "accessEnded":
+      case "clientsForgotten":
         break;
       case "undo": {
         const { run } = kind.value;

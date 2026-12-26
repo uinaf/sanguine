@@ -170,7 +170,11 @@ const isAlone = ({ changed }: Read, id: string, run: number, from: number): bool
 };
 
 const noteNumber = ({ clients, position }: Read, { kind }: Entry): Read["clients"] => {
-  if (kind.case === "unknown" || kind.case === "accessEnded") {
+  if (
+    kind.case === "unknown" ||
+    kind.case === "accessEnded" ||
+    kind.case === "clientsForgotten"
+  ) {
     return clients;
   }
 
@@ -237,7 +241,12 @@ const noteStop = ({ stops, runs, position }: Read, { kind }: Entry): Read["stops
 const followKind = (read: Read, { writers, kind: entry }: Entry): Canvas => {
   const [author] = writers;
 
-  if (entry.case === "unknown" || entry.case === "accessEnded" || !author) {
+  if (
+    entry.case === "unknown" ||
+    entry.case === "accessEnded" ||
+    entry.case === "clientsForgotten" ||
+    !author
+  ) {
     throw new Error("a core loaded an entry of no kind or without an author");
   }
 
@@ -1196,6 +1205,7 @@ const entryOf = (bytes: Uint8Array, { edit }: Proposal): Entry | null => {
   return entry.ok &&
     entry.value.kind.case !== "unknown" &&
     entry.value.kind.case !== "accessEnded" &&
+    entry.value.kind.case !== "clientsForgotten" &&
     entry.value.kind.value.clientId === edit.clientId &&
     entry.value.kind.value.number === edit.number
     ? entry.value
@@ -1274,6 +1284,7 @@ const sizeOfEntry = ({ kind }: Entry): number => {
       return 0;
     case "runEnded":
     case "accessEnded":
+    case "clientsForgotten":
     case "unknown":
       return 1024;
   }
