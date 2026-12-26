@@ -91,6 +91,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   const unreadable = new Set<string>();
   let ids = 0;
   let marks = 0;
+  let restores = 0;
 
   const homes = new Map(canvases.map((canvas) => [canvas, new Map<number, Tab>()]));
 
@@ -252,6 +253,21 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
         if (tab !== undefined) {
           stage.after(step.lasts, `${tab.name} opens the page again`, tab.open);
+        }
+
+        break;
+      }
+
+      case "restore": {
+        const canvas = nameOfCanvas(step.canvas);
+
+        if (canvases.includes(canvas)) {
+          const backTo = Math.max(0, disk.read(canvas, 0).length - step.by);
+          const history = `history ${(restores += 1) + 1}`;
+
+          judgeOf(canvas).restores(history, backTo, () => {
+            disk.restore(canvas, history, backTo);
+          });
         }
 
         break;

@@ -357,10 +357,18 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
       if (kind.case === "welcome") {
         speaker.clientId = kind.value.clientId;
+
+        if (speaker.history !== "" && speaker.history !== kind.value.historyId) {
+          stage.saw("a client hears of a restore");
+          speaker.position = 0;
+          speaker.reached.clear();
+          speaker.reached.add(0);
+        }
+
         speaker.history = kind.value.historyId;
 
         if (client === 1) {
-          people.isWelcome(tab, kind.value.position);
+          people.isWelcome(tab, kind.value.historyId, kind.value.position);
         }
       } else if (kind.case === "entries") {
         hearsEntries({ tab, client }, speaker, kind.value);

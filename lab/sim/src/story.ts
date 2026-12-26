@@ -51,7 +51,7 @@ export const acts = [
 /** The name of the field that stops the core of a server. */
 export const poison = "poison";
 
-/** No story restores a canvas, so there is only this history. */
+/** The history that a canvas has before its first restore. */
 export const presentHistory = "history";
 
 /** What happens to a run. An agent starts and finishes its own, and a person stops or undoes it. */
@@ -220,6 +220,7 @@ const Step = variant("do", [
     forGood: optional(boolean(), false),
   }),
   object({ do: literal("old copy"), at: whole, tab: place, lasts: whole }),
+  object({ do: literal("restore"), at: whole, canvas: optional(place), by: whole }),
   object({ do: literal("copy"), at: whole, tab: place, of: place }),
   object({
     do: literal("decide"),
@@ -389,6 +390,8 @@ export function inWords(step: Step): string {
       return `${nameOf(step.tab)}'s page ${step.crashes ? "crashes" : "closes"} and opens again after ${seconds(step.lasts)}${step.forGood ? ", in a new tab" : ""}`;
     case "copy":
       return `the device of ${nameOf(step.tab)} becomes a copy of the one of ${nameOf(step.of)}, and both go on`;
+    case "restore":
+      return `the operator takes "${nameOfCanvas(step.canvas)}" back by ${step.by} entries`;
     case "old copy":
       return `after ${seconds(step.lasts)}, the device of ${nameOf(step.tab)} is again as it is now`;
     case "decide":

@@ -101,6 +101,9 @@ export type Owners = {
   /** An entry stops every core, so the server can only read up to the one before it (R4). */
   readonly canOnlyRead: (server: string, position: number, unreadable: ReadonlySet<string>) => void;
   readonly stops: (server: string) => void;
+  /** The canvas went back, and no server has it now. */
+  readonly restored: (history: string, backTo: number) => void;
+  readonly historyOf: (server: string) => string;
   /** A side of the connection knows that it is over. */
   readonly losesHolds: (tab: number) => void;
   /** A core stopped while it decided these edits. */
@@ -129,6 +132,8 @@ const arrivalOf = (
   [...(owner?.arrivals ?? [])].findLast(([key]) => key.startsWith(`${digest} `))?.[1];
 
 const patienceMs = 1000;
+
+const claimLastsMs = 5000;
 
 const turnBytes = 16 * 1024;
 
@@ -194,6 +199,7 @@ export function watchOwners(
   const trapped = new Set<string>();
   const refusedBy = new Map<string, Map<string, { digest: string; hasTrapped: boolean }>>();
   let newest: Claim | undefined;
+  let restoredAt = -Infinity;
   let steps = 0;
   let lastStored: string | undefined;
 
@@ -712,7 +718,14 @@ export function watchOwners(
 
     const mine = owners.get(server)?.claim.fence ?? 0;
 
-    if (isAboutCanvas && newest !== undefined && mine < newest.fence) {
+    const isLeftBehind =
+      owners.get(server)?.claim.history !== newest?.history && time() - restoredAt <= claimLastsMs;
+
+    if (isLeftBehind) {
+      saw("a server speaks about the history before a restore");
+    }
+
+    if (isAboutCanvas && newest !== undefined && mine < newest.fence && !isLeftBehind) {
       fail(
         "spoke about the canvas of another server",
         `${server} says ${kind.case} to ${nameOf(tab)}, and another server has "${canvas}"`,
@@ -962,7 +975,7 @@ export function watchOwners(
       newest = claim;
 
       const known = [...(refusedBy.get(server) ?? [])];
-      const read = lastRead.get(server) ?? 0;
+      const read = Math.min(lastRead.get(server) ?? 0, entries.length);
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
@@ -1259,6 +1272,18 @@ export function watchOwners(
         owner.surely = position;
       }
     },
+    historyOf: (server) => owners.get(server)?.claim.history ?? "",
+    restored: (history, backTo) => {
+      restoredAt = time();
+      newest = newest && { ...newest, history };
+      named = Math.min(named, backTo);
+
+      for (const [id, place] of placeOfId) {
+        if (place > backTo) {
+          placeOfId.delete(id);
+        }
+      }
+    },
     stops: (server) => {
       stopped.add(server);
     },
@@ -1286,7 +1311,7 @@ export function watchOwners(
       if (message.ok && message.value.kind.case === "hello") {
         const { historyId, position } = message.value.kind.value;
 
-        reachOf.set(line, historyId === newest?.history ? position : 0);
+        reachOf.set(line, historyId === owners.get(server)?.claim.history ? position : 0);
         partOf.delete(line);
         marksOn.delete(line);
       }

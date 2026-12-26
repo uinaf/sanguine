@@ -24,7 +24,7 @@ import {
   type Task,
 } from "./canvas.ts";
 import type { Stage } from "./stage.ts";
-import { nameOf, poison, senderOf } from "./story.ts";
+import { nameOf, poison, presentHistory, senderOf } from "./story.ts";
 
 type State = "asking" | "not taken" | "waiting" | "saved" | "refused" | "unknown" | "left" | "gone";
 
@@ -32,6 +32,7 @@ export type Said = {
   readonly state: "keeping" | "kept" | "sent" | "saved" | "refused" | "unknown" | "left";
   readonly position?: number | undefined;
   readonly reason?: string | undefined;
+  readonly isFromBefore?: boolean;
 };
 
 export type Edit = {
@@ -107,6 +108,18 @@ export type Books = {
   readonly readNew: (fence?: number) => void;
   /** Reads everything again. */
   readonly checkAll: () => void;
+  /** The newest history id. */
+  readonly present: () => string;
+  /** The operator took the canvas back. Read everything new before that. */
+  readonly restored: (history: string, backTo: number) => void;
+  /** Whoever is still in an older history sees its log here. It gets no more entries. */
+  readonly within: <T>(history: string, work: () => T) => T;
+};
+
+type Log = {
+  readonly entries: ReadonlyArray<{ readonly entry: Stored; readonly bytes: Uint8Array }>;
+  readonly canvases: ReadonlyArray<Canvas>;
+  readonly places: ReadonlyMap<number, number>;
 };
 
 export const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
@@ -153,9 +166,67 @@ export function openBooks(
   const canvases: Array<Canvas> = [empty];
   const places = new Map<number, number>();
   const devices = new Map<string, Set<number>>();
+  const logs = new Map<string, Log>();
+  let present = presentHistory;
+  let view = present;
   const numbers = new Map<string, { position: number; digest: string }>();
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
   const order = ({ id }: Edit): number => [...edits.keys()].indexOf(id);
+
+  const log = (): Log => ({
+    ...{ entries: [...entries], canvases: [...canvases], places: new Map(places) },
+  });
+
+  function show(history: string, next: Log): void {
+    view = history;
+    entries.splice(0, Infinity, ...next.entries);
+    canvases.splice(0, Infinity, ...next.canvases);
+    places.clear();
+
+    for (const [id, place] of next.places) {
+      places.set(id, place);
+    }
+  }
+
+  function within<T>(history: string, work: () => T): T {
+    const wanted = logs.get(history);
+
+    if (history === view || (wanted === undefined && history !== present)) {
+      return work();
+    }
+
+    const [before, was] = [view, log()];
+
+    logs.set(before, was);
+    show(history, wanted ?? was);
+
+    try {
+      return work();
+    } finally {
+      logs.set(history, log());
+      show(before, logs.get(before) ?? was);
+    }
+  }
+
+  function restored(history: string, backTo: number): void {
+    const last = canvases.at(-1) ?? empty;
+    const restores = [...last.restores, { history: present, backTo }];
+
+    logs.set(present, log());
+
+    for (const [key, { position }] of numbers) {
+      if (position > backTo) {
+        numbers.delete(key);
+      }
+    }
+
+    present = history;
+    show(history, {
+      entries: entries.slice(0, backTo),
+      canvases: canvases.slice(0, backTo + 1).map((each) => ({ ...each, history, restores })),
+      places: new Map([...places].filter(([, position]) => position <= backTo)),
+    });
+  }
 
   function check(edit: Edit, entry: Stored, position: number, fence: number): void {
     const { tab, id, sender, task } = edit;
@@ -335,7 +406,13 @@ export function openBooks(
         : entries.flatMap(({ entry }, index) =>
             isDoneBy(task, entry, canvases.at(-1) ?? empty) ? [index + 1] : [],
           ),
+    present: () => present,
+    ...{ restored, within },
     readNew: (fence = 0) => {
+      if (view !== present) {
+        return;
+      }
+
       for (const bytes of read(entries.length)) {
         const position = entries.length + 1;
         const entry = readStored(bytes);

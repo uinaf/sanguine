@@ -11,11 +11,14 @@ import { type Talks, watchTalks } from "./talks.ts";
 /** One for each canvas. Knows what was asked for, stored, sent and shown, from its own copies. */
 export type Judge = Omit<
   People,
-  ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs" | "isOwn") | ("recordsOf" | "isWelcome")
+  | ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs" | "isOwn" | "historyOf")
+  | ("recordsOf" | "isWelcome")
 > &
   Pick<Devices, "keeps" | "tries" | "goesBack" | "copies"> &
   Pick<Talks, "hears"> &
-  Omit<Owners, "arrived"> & {
+  Omit<Owners, "arrived" | "restored" | "historyOf"> & {
+    /** The operator takes the canvas back. `goBack` does it on the disk. */
+    readonly restores: (history: string, backTo: number, goBack: () => void) => void;
     /** `replaces` is the key of the item that the person sends again. */
     readonly asks: (tab: number, id: number, task: Task, replaces?: string) => void;
     /** The person sends an item again as it is. Gives the edit, which stays the same one. */
@@ -66,16 +69,69 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
 
   const early = new Set<number>();
 
+  const inPage = <T>(tab: number, work: () => T): T => books.within(people.historyOf(tab), work);
+
+  const inServer = <T>(server: string, work: () => T): T =>
+    books.within(owners.historyOf(server), work);
+
+  const shownBy = (tab: number): string =>
+    tabs.get(tab)?.page()?.confirmed?.().historyId ?? books.present();
+
   return {
     ...people,
     ...owners,
-    ...{
-      keeps: devices.keeps,
-      tries: devices.tries,
-      goesBack: devices.goesBack,
-      copies: devices.copies,
+    finds: (tab, own, records) => {
+      inPage(tab, () => {
+        people.finds(tab, own, records);
+      });
     },
+    closes: (tab) => {
+      inPage(tab, () => {
+        people.closes(tab);
+      });
+    },
+    takes: (id, key) => {
+      inPage(books.edits.get(id)?.tab ?? 0, () => {
+        people.takes(id, key);
+      });
+    },
+    keeps: (tab, records) => {
+      inPage(tab, () => {
+        devices.keeps(tab, records);
+      });
+    },
+    tries: (tab, record, isKept) => {
+      inPage(tab, () => {
+        devices.tries(tab, record, isKept);
+      });
+    },
+    goesBack: (tab, records) => {
+      inPage(tab, () => {
+        devices.goesBack(tab, records);
+      });
+    },
+    copies: devices.copies,
     hears: talks.hears,
+    left: (mail) => {
+      books.readNew();
+      inServer(mail.server, () => {
+        owners.left(mail);
+      });
+    },
+    sends: (server, batch) => inServer(server, () => owners.sends(server, batch)),
+    canOnlyRead: (server, position, digests) => {
+      inServer(server, () => {
+        owners.canOnlyRead(server, position, digests);
+      });
+    },
+    restores: (history, backTo, goBack) => {
+      books.checkAll();
+      books.readNew();
+      goBack();
+      books.restored(history, backTo);
+      owners.restored(history, backTo);
+      saw("canvas restored");
+    },
     opens: (tab) => {
       people.opens(tab);
       talks.opens(tab);
@@ -124,7 +180,11 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
     holds: () => {},
     letsGo: () => {},
     leavesPage: talks.sends,
-    arrives: owners.arrived,
+    arrives: (mail) => {
+      inServer(mail.server, () => {
+        owners.arrived(mail);
+      });
+    },
     reported: (name, problem, from) => {
       saw(from === undefined ? "server reported a problem" : "page reported a problem");
       stage.note(`${name} reports: ${sayError(problem)}`);
@@ -137,7 +197,11 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       books.readNew();
 
       for (const [tab, watched] of tabs) {
-        people.look(tab, watched);
+        const history = shownBy(tab);
+
+        books.within(history, () => {
+          people.look(tab, watched, history);
+        });
       }
     },
     mustBeLive: (tab) => {

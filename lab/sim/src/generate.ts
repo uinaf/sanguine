@@ -25,6 +25,7 @@ type Fault = Exclude<
   | "edit"
   | "run"
   | "old copy"
+  | "restore"
   | "copy"
   | "decide"
   | "still"
@@ -73,6 +74,8 @@ const changing = ["adds an edit", "marks an edit", "removes an edit"] as const;
 type Moment = Extract<Step, { do: "moment" }>;
 
 const firstCopiedId = 900;
+
+const firstRestoredId = 950;
 
 function newMoment(
   { between, pick }: Random,
@@ -382,6 +385,45 @@ function newCopies(
   ];
 }
 
+function newRestores(seed: number, tabs: number, lengthMs: number, servers: number): Array<Step> {
+  if (luckOf(seed, "restore") >= 0.15) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `restore ${name}`) * most);
+  const at = 1000 + upTo(lengthMs, "at");
+  const tab = 1 + upTo(tabs, "tab");
+  const server = 1 + upTo(servers, "server");
+  const lasts = 500 + upTo(5000, "lasts");
+
+  const edit = (index: number, when: number): Step => ({
+    ...{ do: "edit", at: when, tab: 1 + upTo(tabs, `by ${index}`), id: firstRestoredId + index },
+    act: luckOf(seed, `restore act ${index}`) < 0.4 ? "create" : "move",
+    card: 1 + upTo(5, `card ${index}`),
+  });
+
+  const around: ReadonlyArray<Step> = [
+    { do: "cut", at: at - 100, tab, how: cuts[upTo(cuts.length, "cut")] ?? "clean" },
+    { do: "slow", at: at - 200, tab, ms: 300 + upTo(3000, "slow"), lasts: 3000 },
+    { do: "journal", at: at - 400, server, how: "stored, answer late", times: 1 },
+    { do: "journal", at: at - 400, server, how: "lands late", times: 1 },
+    { do: "still", at: at - 100, server, lasts },
+    { do: "close", at: at - 100, tab, lasts, crashes: true, forGood: false },
+  ];
+
+  const back = (when: number, name: string): Step => ({
+    ...{ do: "restore", at: when, canvas: undefined, by: upTo(5, name) },
+  });
+
+  return [
+    ...around.filter((_, index) => luckOf(seed, `restore around ${index}`) < 0.35),
+    ...[0, 1, 2, 3].map((index) => edit(index, at - upTo(350, `before ${index}`))),
+    back(at, "by"),
+    ...[4, 5, 6, 7].map((index) => edit(index, at + upTo(6000, `after ${index}`))),
+    ...(luckOf(seed, "restore again") < 0.3 ? [back(at + 200 + upTo(6000, "second"), "by2")] : []),
+  ];
+}
+
 type Around = {
   readonly tabs: number;
   readonly authors: ReadonlyArray<number> | undefined;
@@ -630,6 +672,7 @@ export function newStory(seed: number, servers: number): Story {
     Math.max(lengthMs, ...[...steps, ...claimFaults].map(({ at }) => at)) + between(1, 3000);
 
   const copies = newCopies(seed, authors, lengthMs, firstCopiedId);
+  const restores = homes === undefined ? newRestores(seed, tabs, lengthMs, servers) : [];
 
   const agent = newAgent(seed, { tabs, authors, lengthMs, firstId: editCount + steps.length + 1 });
 
@@ -650,7 +693,10 @@ export function newStory(seed: number, servers: number): Story {
     ...(homes && { homes }),
     ...(authors && { authors }),
     ...(agent && { agents: agent.agents }),
-    lasts: Math.max(lasts, ...[...copies, ...(agent?.steps ?? [])].map(({ at }) => at + 1)),
+    lasts: Math.max(
+      lasts,
+      ...[...copies, ...restores, ...(agent?.steps ?? [])].map(({ at }) => at + 1),
+    ),
     steps: [
       ...edits.map(spoil),
       ...decided,
@@ -660,6 +706,7 @@ export function newStory(seed: number, servers: number): Story {
       ...claimFaults,
       ...newLogFaults(seed, lengthMs, servers, homes !== undefined),
       ...copies,
+      ...restores,
       ...(agent?.steps ?? []),
     ].toSorted((one, other) => one.at - other.at),
   };

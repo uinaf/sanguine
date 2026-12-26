@@ -20,7 +20,7 @@ import { nameOf } from "./story.ts";
 import { idIn } from "./texts.ts";
 
 export type Watched = {
-  readonly page: () => Pick<Client, "picture"> | undefined;
+  readonly page: () => (Pick<Client, "picture"> & Partial<Pick<Client, "confirmed">>) | undefined;
   /** Does the page still write, or load a core? Then its next picture is on its way. */
   readonly isBusy: () => boolean;
   /** Its core stopped, and it was not live with a new one since. Until then it draws nothing new. */
@@ -31,6 +31,8 @@ export type Watched = {
 
 type Page = {
   own: string;
+  history: string;
+  goalIn: string;
   listed: ReadonlyMap<string, Edit>;
   position: number;
   goal: number;
@@ -60,7 +62,8 @@ export type People = {
   /** The core of a page, or of a closed tab in it, says what changed since the last time. */
   readonly readsNews: (tab: number, news: { isFirst: boolean; isWhole: boolean }) => void;
   /** The page is told how many entries it needs to be live. */
-  readonly isWelcome: (tab: number, position: number) => void;
+  readonly isWelcome: (tab: number, history: string, position: number) => void;
+  readonly historyOf: (tab: number) => string;
   /** What the device has: the record of this page, and those of closed tabs. */
   readonly recordsOf: (tab: number) => {
     readonly own: Kept | undefined;
@@ -76,7 +79,8 @@ export type People = {
   readonly listedAs: (tab: number, key: string | undefined) => Edit | undefined;
   /** The page has not drawn this try of an edit yet. */
   readonly triesAgain: (tab: number, edit: Edit) => void;
-  readonly look: (tab: number, watched: Watched) => void;
+  /** `history` is the one that the page shows. */
+  readonly look: (tab: number, watched: Watched, history: string) => void;
   /** The server and the network are well, and this page had time enough. */
   readonly mustBeLive: (tab: number, watched: Watched) => void;
   readonly finish: (tab: number, watched: Watched) => void;
@@ -100,6 +104,8 @@ const saidIn = (item: Item): Said => {
       return { state: item.state, position: item.position };
     case "refused":
       return { state: item.state, reason: nameOfReason(item.reason) };
+    case "left":
+      return { state: item.state, isFromBefore: item.isFromBefore };
     default:
       return { state: item.state };
   }
@@ -122,7 +128,7 @@ const isSameRequest = (other: Edit, edit: Edit): boolean =>
   other.number !== undefined &&
   sayTask({ ...other.task, run: 0 }) === sayTask({ ...edit.task, run: 0 });
 
-function lieAbout(edit: Edit, { state, reason }: Said): string | undefined {
+function lieAbout(edit: Edit, { state, reason, isFromBefore }: Said): string | undefined {
   if (state === "refused" && reason === "not saved") {
     return edit.isDenied ? undefined : "no server said that the log does not have it";
   }
@@ -135,7 +141,7 @@ function lieAbout(edit: Edit, { state, reason }: Said): string | undefined {
   }
 
   if (state === "left") {
-    return edit.wasLeft && (!edit.wasSent || edit.isRestored)
+    return isFromBefore === true || (edit.wasLeft && (!edit.wasSent || edit.isRestored))
       ? undefined
       : "no tab closed before it was sent";
   }
@@ -157,7 +163,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     }
 
     const next: Page = {
-      ...{ own: "", listed: new Map() },
+      ...{ own: "", history: "", goalIn: "", listed: new Map() },
       ...{ position: 0, goal: 0, isBlank: true, wasLive: false, isAnnounced: false },
       ...{ copy: new Map(), unread: [] },
       ...{
@@ -553,7 +559,17 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       return undefined;
     };
 
-    const least = Math.max(page.position, connection === "live" ? page.goal : 0);
+    const isBehind = page.goalIn !== page.history;
+
+    if (connection === "live" && isBehind) {
+      fail(
+        "went back",
+        `${nameOf(tab)} is live in "${page.history}", and its server is in "${page.goalIn}"`,
+        { tab },
+      );
+    }
+
+    const least = Math.max(page.position, connection === "live" && !isBehind ? page.goal : 0);
     const found = find(least, entries.length);
 
     if (found !== undefined) {
@@ -683,6 +699,29 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     }
   }
 
+  function goesTo(tab: number, page: Page, history: string): void {
+    if (history === page.history) {
+      return;
+    }
+
+    if (page.history !== "") {
+      saw("a page follows a restore");
+      page.position = 0;
+      page.shown.clear();
+      devices.of(tab).readUpTo = 0;
+
+      for (const edit of editsOf(tab)) {
+        if (edit.state === "saved" && placeOf(edit) === undefined && !donePlacesOf(edit).length) {
+          saw("a restore took a saved edit");
+          edit.state = "gone";
+          page.saved.delete(edit);
+        }
+      }
+    }
+
+    page.history = history;
+  }
+
   return {
     readsNews: (tab, { isFirst, isWhole }) => {
       saw(isWhole ? "a page reads everything" : "a page reads what changed");
@@ -706,6 +745,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       const page = pageOf(tab);
 
       page.listed = new Map();
+      page.history = "";
       page.position = 0;
       page.goal = 0;
       page.wasLive = false;
@@ -863,11 +903,13 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         followNews(tab, page, picture);
       }
     },
-    isWelcome: (tab, position) => {
+    isWelcome: (tab, history, position) => {
       const page = pageOf(tab);
 
+      page.goalIn = history;
       page.goal = position;
     },
+    historyOf: (tab) => pageOf(tab).history,
     wasLive: (tab) => pageOf(tab).wasLive,
     editAt: (tab, client, number) => devices.of(tab).tried.get(keyOf(client, number)),
     editNamed: (tab, name) => devices.of(tab).mine.get(name),
@@ -884,13 +926,15 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
       return edit;
     },
-    look: (tab, { page: pageNow, isBusy, isWithoutCore, failedCores }) => {
+    look: (tab, { page: pageNow, isBusy, isWithoutCore, failedCores }, history) => {
       const page = pageOf(tab);
       const picture = pageNow()?.picture();
 
       if (picture === undefined) {
         return;
       }
+
+      goesTo(tab, page, history);
 
       const text = [
         `${picture.connection} ${picture.isStuck} ${picture.hasMore}`,
@@ -925,7 +969,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       }
 
       const known = [
-        ...[text, entries.length, page.goal, page.drawn === text],
+        ...[text, entries.length, page.history, page.goal, page.drawn === text],
         ...[isBusy(), isWithoutCore(), failedCores()],
         ...editsOf(tab).map(
           ({ state, number, choice }) => `${number} ${state} ${choice === "done"}`,
