@@ -38,7 +38,8 @@ export type SaveState = {
    * edits and does not know if the canvas is still its own, so it saves them later or another server
    * does. `read_only`: a saved change cannot be read, so nobody can save until the operator has
    * repaired the canvas. `device_full`: the browser takes
-   * nothing more, so what it lacks waits on this page. The page tries again by itself. `no_pass`: the app
+   * nothing more, so what it lacks waits on this page. The page tries again by itself. `device_blocked`:
+   * the same, because another tab of the canvas stands still and keeps this one out. `no_pass`: the app
    * gives no pass now, and the page asks again by itself. `no_access`: the app says that this person may
    * not come in, and only a reload asks again. `view_only`: the server saves nothing of this person. Only
    * the first of these reasons that holds is given: no connection, then the rights, then the device, then
@@ -58,6 +59,7 @@ export type SaveState = {
     | "server_quiet"
     | "read_only"
     | "device_full"
+    | "device_blocked"
     | null;
   /**
    * A closed tab left changes that this version cannot read. They stay on the device as they are and
@@ -255,9 +257,9 @@ function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const whyLittle = isViewOnly ? "view_only" : null;
   const unready = stopped ?? (connection === "live" ? whyLittle : "loading");
   const isTooMuch = isClosedTabTooLarge === true || isFull;
-  const isFullDevice = now.isDeviceFull ? "device_full" : null;
-  const why = unready ?? isFullDevice ?? (isTooMuch ? "too_many_unsaved" : now.whyLate);
-  const isUnsent = now.isDeviceFull && steps.every((step) => step !== "sent");
+  const whyNoDevice = now.noDevice && (`device_${now.noDevice}` as const);
+  const why = unready ?? whyNoDevice ?? (isTooMuch ? "too_many_unsaved" : now.whyLate);
+  const isUnsent = now.noDevice !== null && steps.every((step) => step !== "sent");
 
   const isHeldBack =
     stopped !== null || isUnsent || (isClosedTabTooLarge === true && steps.length === 0);

@@ -22,6 +22,7 @@ const reasons = {
   paused: "Some changes wait for a minute",
   too_many_unsaved: "Too many changes are not saved yet",
   device_full: "This browser has no room left for your changes",
+  device_blocked: "Another tab of this page holds up this browser. Close it, or open it again",
   too_fast: "You write faster than this canvas can save. Your changes wait",
   server_quiet: "This canvas cannot save right now. Your changes wait",
   read_only: "This canvas can only be read right now. Your changes wait",

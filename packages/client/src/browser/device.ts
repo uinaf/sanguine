@@ -18,8 +18,8 @@ import {
   variant,
 } from "valibot";
 
-import type { Device, Kept } from "../client.ts";
-import type { ClosedTabs } from "../page.ts";
+import { type Device, DeviceBlocked, isBlocked, type Kept } from "../client.ts";
+import type { ClosedTab, ClosedTabs } from "../page.ts";
 import { answerMs, reloadMs } from "./budget.ts";
 import { type Leave, newDoor } from "./door.ts";
 
@@ -129,7 +129,7 @@ const lockOf = (name: string): string => `sanguine tab ${name}`;
 const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
     setTimeout(() => {
-      reject(new Error("the device takes too long to answer"));
+      reject(new DeviceBlocked("the device takes too long to answer"));
     }, answerMs);
     request.addEventListener("success", () => {
       resolve(request.result);
@@ -151,6 +151,32 @@ function openStore(name: string): Promise<IDBDatabase> {
 
 const reading = (store: IDBDatabase): IDBObjectStore =>
   store.transaction("tabs", "readonly").objectStore("tabs");
+
+type Gate = { readonly isShut: () => boolean; readonly shut: () => void };
+
+function newGate(store: IDBDatabase): Gate {
+  let isShut = false;
+
+  const open = () => {
+    isShut = false;
+  };
+
+  return {
+    isShut: () => isShut,
+    shut: () => {
+      if (isShut) {
+        return;
+      }
+
+      const next = store.transaction("tabs", "readwrite");
+
+      isShut = true;
+      next.objectStore("tabs").count();
+      next.addEventListener("complete", open);
+      next.addEventListener("abort", open);
+    },
+  };
+}
 
 type Free = () => Promise<void>;
 
@@ -225,7 +251,11 @@ async function readLeft(store: IDBDatabase, name: string): Promise<Left> {
 
 type Written = { id: string; kept?: Kept };
 
-const deviceOf = (store: IDBDatabase, name: string, written: Map<string, Written>): Device => ({
+const deviceOf = (
+  { store, gate }: { readonly store: IDBDatabase; readonly gate: Gate },
+  name: string,
+  written: Map<string, Written>,
+): Device => ({
   load: async () => {
     const before = written.get(name);
     const { id = "", kept, problem } = await readLeft(store, name);
@@ -242,6 +272,10 @@ const deviceOf = (store: IDBDatabase, name: string, written: Map<string, Written
   },
   keep: (kept, closed) =>
     new Promise((resolve, reject) => {
+      if (gate.isShut()) {
+        throw new DeviceBlocked("another tab holds up the device");
+      }
+
       const writing = store.transaction("tabs", "readwrite", { durability: "strict" });
       const tabs = writing.objectStore("tabs");
       const { id = "", kept: last } = written.get(name) ?? {};
@@ -250,22 +284,41 @@ const deviceOf = (store: IDBDatabase, name: string, written: Map<string, Written
 
       written.set(name, mine);
 
+      const forget = () => {
+        if (last !== undefined) {
+          Object.assign(mine, { id, kept: last });
+        }
+      };
+
+      const timer = setTimeout(() => {
+        writing.abort();
+        forget();
+        gate.shut();
+        reject(new DeviceBlocked("another tab holds up the device"));
+      }, answerMs);
+
+      const stays = (request: IDBRequest) => {
+        for (const end of ["success", "error"]) {
+          request.addEventListener(end, () => {
+            clearTimeout(timer);
+          });
+        }
+      };
+
       writing.addEventListener("complete", () => {
         mine.kept = kept;
         resolve();
       });
       writing.addEventListener("abort", () => {
-        if (last !== undefined) {
-          Object.assign(mine, { id, kept: last });
-        }
-
+        clearTimeout(timer);
+        forget();
         reject(new Error("the device did not keep the record", { cause: writing.error }));
       });
 
       if (areSteps) {
-        tabs.put({ of: id, states: kept.edits.map(({ state }) => state) }, stepsOf(name));
+        stays(tabs.put({ of: id, states: kept.edits.map(({ state }) => state) }, stepsOf(name)));
       } else {
-        tabs.put(write(kept, mine.id), name);
+        stays(tabs.put(write(kept, mine.id), name));
         tabs.delete(stepsOf(name));
       }
 
@@ -287,7 +340,7 @@ const namesIn = async (store: IDBDatabase): Promise<Array<string>> =>
     (key) => !key.startsWith(stepsOf("")),
   );
 
-type Own = { readonly name: string; readonly free: Free };
+type Own = { readonly name: string; readonly free: Free; readonly isNew: boolean };
 
 async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
   const last = sessionStorage.getItem(key);
@@ -298,7 +351,7 @@ async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
     const free = await hold(last, { signal: AbortSignal.timeout(reloadMs) });
 
     if (free !== undefined) {
-      return { name: last, free };
+      return { name: last, free, isNew: false };
     }
   }
 
@@ -316,7 +369,7 @@ async function claimNew(key: string): Promise<Own> {
     throw new Error("this page cannot hold its record alone");
   }
 
-  return { name, free };
+  return { name, free, isNew: true };
 }
 
 const hasWork = ({ edits, unseen }: Kept): boolean => edits.length + unseen.length > 0;
@@ -342,6 +395,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
   ): Promise<Opened> {
     const place = `sanguine ${id}`;
     const store = await openStore(place);
+    const tabs = { store, gate: newGate(store) };
 
     let own = await claimOwn(place, wereOpen.has(id)).catch((error: unknown) => {
       store.close();
@@ -354,6 +408,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     const written = new Map<string, Written>();
     const withoutPerson = new Set<string>();
     let unreadableOf: ReadonlySet<string> = new Set();
+    let wereWaiting = false;
 
     wereOpen.add(id);
 
@@ -376,6 +431,45 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
       await last.free();
     }
 
+    async function loadOwn(): Promise<Kept | undefined> {
+      if (own.isNew) {
+        return undefined;
+      }
+
+      try {
+        return await deviceOf(tabs, own.name, written).load();
+      } catch (error) {
+        if (!isBlocked(error)) {
+          throw error;
+        }
+
+        tabs.gate.shut();
+        report(error);
+        await startAnew();
+
+        return undefined;
+      }
+    }
+
+    async function unlessBlocked<T>(read: () => Promise<T>, otherwise: () => T): Promise<T> {
+      if (tabs.gate.isShut()) {
+        return otherwise();
+      }
+
+      try {
+        return await read();
+      } catch (error) {
+        if (!isBlocked(error)) {
+          throw error;
+        }
+
+        tabs.gate.shut();
+        report(error);
+
+        return otherwise();
+      }
+    }
+
     const guarded = ({ load, keep }: Device): Device => ({
       load,
       keep: async (...record) => {
@@ -395,6 +489,61 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
       },
     });
 
+    async function areWaiting(person?: string): Promise<boolean> {
+      const { held: locks = [] } = await navigator.locks.query();
+      const taken = new Set(locks.map(({ name }) => name));
+
+      const closed = (await namesIn(store)).filter((name) => !taken.has(lockOf(name)));
+      const unreadable = new Set<string>();
+      let areOurs = false;
+
+      for (const name of closed) {
+        const left = await readLeft(store, name);
+        const isWork = left.kept !== undefined && hasWork(left.kept);
+
+        areOurs ||= isWork && (person === undefined || left.person === person);
+
+        if (left.problem !== undefined) {
+          unreadable.add(left.person);
+        }
+
+        if (left.person === "" && (isWork || left.problem !== undefined)) {
+          reportUnknown(name);
+        }
+      }
+
+      unreadableOf = unreadable;
+
+      return areOurs;
+    }
+
+    async function take(person: string): Promise<ClosedTab | undefined> {
+      for (const name of await namesIn(store)) {
+        const free = await hold(name, { ifAvailable: true });
+
+        if (free === undefined) {
+          continue;
+        }
+
+        written.delete(name);
+
+        const { kept } = await readLeft(store, name).catch(async (error: unknown) => {
+          await free();
+          throw error;
+        });
+
+        if (kept === undefined || (kept.person !== person && hasWork(kept))) {
+          await free();
+        } else {
+          held.push(free);
+
+          return { name, device: guarded(deviceOf(tabs, name, written)), free };
+        }
+      }
+
+      return undefined;
+    }
+
     async function freeAll(written: Promise<void>): Promise<void> {
       await Promise.allSettled([written]);
       isOver = true;
@@ -406,66 +555,26 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     return {
       device: {
         ...guarded({
-          load: () => deviceOf(store, own.name, written).load(),
-          keep: (...record) => deviceOf(store, own.name, written).keep(...record),
+          load: loadOwn,
+          keep: (...record) => deviceOf(tabs, own.name, written).keep(...record),
         }),
         startAnew,
       },
       closedTabs: {
         areWaiting: async (person) => {
-          const { held: locks = [] } = await navigator.locks.query();
-          const taken = new Set(locks.map(({ name }) => name));
+          wereWaiting = await unlessBlocked(
+            () => areWaiting(person),
+            () => wereWaiting,
+          );
 
-          const closed = (await namesIn(store)).filter((name) => !taken.has(lockOf(name)));
-          const unreadable = new Set<string>();
-          let areOurs = false;
-
-          for (const name of closed) {
-            const left = await readLeft(store, name);
-            const isWork = left.kept !== undefined && hasWork(left.kept);
-
-            areOurs ||= isWork && (person === undefined || left.person === person);
-
-            if (left.problem !== undefined) {
-              unreadable.add(left.person);
-            }
-
-            if (left.person === "" && (isWork || left.problem !== undefined)) {
-              reportUnknown(name);
-            }
-          }
-
-          unreadableOf = unreadable;
-
-          return areOurs;
+          return wereWaiting;
         },
         areUnreadable: (person) => unreadableOf.has(person),
-        take: async (person) => {
-          for (const name of await namesIn(store)) {
-            const free = await hold(name, { ifAvailable: true });
-
-            if (free === undefined) {
-              continue;
-            }
-
-            written.delete(name);
-
-            const { kept } = await readLeft(store, name).catch(async (error: unknown) => {
-              await free();
-              throw error;
-            });
-
-            if (kept === undefined || (kept.person !== person && hasWork(kept))) {
-              await free();
-            } else {
-              held.push(free);
-
-              return { name, device: guarded(deviceOf(store, name, written)), free };
-            }
-          }
-
-          return undefined;
-        },
+        take: (person) =>
+          unlessBlocked(
+            () => take(person),
+            () => undefined,
+          ),
         free: (written) => leave(freeAll(written)),
       },
     };

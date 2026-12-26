@@ -206,6 +206,28 @@ const whys: Record<Why, Row> = {
     says: ["Kept on this device. This browser has no room left for your changes"],
     proof: lab("leave.test.ts", "in Chromium, a really full disk refuses one edit"),
   },
+  device_blocked: {
+    server: servers.cards,
+    setup: { device: "blocked", change: "move", changesOnce: null },
+    says: [
+      "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
+      "Another tab of this page holds up this browser. Close it, or open it again",
+    ],
+    buttons: [
+      {
+        name: "Send again",
+        then: [
+          "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
+          "Another tab of this page holds up this browser. Close it, or open it again",
+        ],
+      },
+      {
+        name: "Drop it",
+        then: ["Another tab of this page holds up this browser. Close it, or open it again"],
+      },
+    ],
+    proof: demo("demo.test.ts", "a tab beside one that is frozen shows everything"),
+  },
 };
 
 const groups = {

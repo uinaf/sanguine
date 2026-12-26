@@ -183,7 +183,7 @@ function court(authors?: Array<number>) {
     ...{ connection: "live", isWelcome: true, isStuck: false, isPaused: false, hasMore: false },
     ...{ runs: [], mayUndo: "yes" },
     ...{ isClosedTabPaused: false, isClosedTabTooLarge: false, isClosedTabUnreadable: false },
-    ...{ whyLate: null, isDeviceFull: false, you: Ann, objects: new Map(), list: [] },
+    ...{ whyLate: null, noDevice: null, you: Ann, objects: new Map(), list: [] },
   };
 
   let isWithoutCore = false;
