@@ -471,7 +471,9 @@ const checkNames = (step: Step): Failure | null => {
   }
 
   const makers = toStore.entries.map(({ kind }) =>
-    kind.case === "unknown" ? "" : JSON.stringify([kind.value.clientId, kind.value.number]),
+    kind.case === "unknown" || kind.case === "accessEnded"
+      ? ""
+      : JSON.stringify([kind.value.clientId, kind.value.number]),
   );
 
   const isNamed = new Set<string>();
@@ -544,7 +546,7 @@ const checkLog = ({ steps, log }: Played): Failure | null => {
   const created = new Set<string>();
 
   for (const [at, { kind: entry }] of entriesOf(log).entries()) {
-    if (entry.case === "unknown") {
+    if (entry.case === "unknown" || entry.case === "accessEnded") {
       return broken(last, invariants.reload, "a known entry", entry.case);
     }
 
