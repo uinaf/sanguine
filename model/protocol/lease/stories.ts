@@ -387,4 +387,12 @@ export const leaseStories: SavedStories = {
       "A sends an agent's edit",
     ],
   },
+  "a planned stop while Ann holds the card": {
+    promise: "an agent overwrites a held card",
+    story: ["?"],
+  },
+  "a planned stop while the server still waits": {
+    promise: "an agent overwrites a held card",
+    story: ["?"],
+  },
 };

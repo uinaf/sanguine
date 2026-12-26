@@ -19,6 +19,7 @@ type Canvas = {
   attempt: string;
   isForStop: boolean;
   isGivenBack: boolean;
+  isFree: boolean;
   extendedAt: number;
   readonly logs: Map<string, Log>;
 };
@@ -42,13 +43,13 @@ export const openMemoryJournal = (): ClaimingJournal =>
 
         const canvas: Canvas = {
           ...{ history: before?.history ?? newHistory(), fence: (before?.fence ?? 0) + 1 },
-          ...{ address, attempt, isForStop, isGivenBack: false, extendedAt: Date.now() },
+          ...{ address, attempt, isForStop, isGivenBack: false, isFree: false, extendedAt: Date.now() },
           logs: before?.logs ?? new Map<string, Log>(),
         };
 
         canvases.set(id, canvas);
 
-        return claimOf(canvas, before?.isGivenBack ?? true);
+        return claimOf(canvas, before?.isFree ?? true);
       }
 
       const claimOf = ({ history, fence, logs }: Canvas, wasFree: boolean) => ({
@@ -178,13 +179,14 @@ export const openMemoryJournal = (): ClaimingJournal =>
             : { tag: "held", address: canvas.address, attempt: canvas.attempt, leftMs };
         },
         extend: async (owners) => owners.map(extendOne),
-        giveBack: async (owner) => {
+        giveBack: async (owner, isFree) => {
           const canvas = ownedBy(owner);
 
           if (canvas !== undefined) {
             canvas.fence += 1;
             canvas.isForStop = false;
             canvas.isGivenBack = true;
+            canvas.isFree = isFree;
           }
         },
       };

@@ -10,6 +10,7 @@ const configOf = (input: Input, without: ReadonlyArray<Guard>): Config => {
   const { claim = 2, hold = 2, margin = 0, missedTicks = 0, wait = claim + margin } = input;
   const { ann = true, vic = false, news = false, relay = false } = input;
   const { undo = false, storedHolds = false, drop = false, queue = false } = input;
+  const { stops = false } = input;
 
   return {
     claim,
@@ -17,7 +18,7 @@ const configOf = (input: Input, without: ReadonlyArray<Guard>): Config => {
     margin,
     missedTicks,
     wait,
-    has: { ann, vic, news, relay, undo, storedHolds, drop, queue },
+    has: { ann, vic, news, relay, undo, storedHolds, drop, queue, stops },
     without: new Set(without),
   };
 };
@@ -72,6 +73,7 @@ const stored: Input = { storedHolds: true };
 
 const drop: Input = { drop: true };
 const queue: Input = { queue: true };
+const stops: Input = { stops: true };
 
 const allGuards: ReadonlyArray<Case> = [
   holds("holds", {}, [50_210, 471_950]),
@@ -133,6 +135,10 @@ const allGuards: ReadonlyArray<Case> = [
     [175_012, 1_602_014],
     wide,
   ),
+  holds("a planned stop", stops, [0, 0]),
+  holds("a planned stop and a removal", { ...removal, ...stops }, [0, 0]),
+  holds("a planned stop and an undo", { ...stops, undo: true }, [0, 0], wide),
+  holds("a planned stop and slow clocks", { ...stops, missedTicks: 1, margin: 2 }, [0, 0], wide),
 ];
 
 const notNeeded: ReadonlyArray<Case> = [
@@ -224,6 +230,16 @@ const withoutGuards: ReadonlyArray<Case> = [
     "a hold that waits behind every edit",
     ["a hold that waits goes before the next group"],
     queue,
+  ),
+  breaks(
+    "a planned stop while Ann holds the card",
+    ["a canvas with a hold is not given back as free"],
+    stops,
+  ),
+  breaks(
+    "a planned stop while the server still waits",
+    ["a server that still waits gives nothing back as free"],
+    stops,
   ),
 ];
 

@@ -241,13 +241,14 @@ BEGIN
   );
 END $$;
 
-CREATE OR REPLACE FUNCTION sanguine.give_back(in_canvas text, in_history text, in_fence bigint)
-RETURNS void LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION sanguine.give_back(
+  in_canvas text, in_history text, in_fence bigint, in_free boolean
+) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM sanguine.require_safe();
 
   UPDATE sanguine.canvas c SET fence = c.fence + 1, for_stop = false, extended = NULL,
-    address = ''
+    address = CASE WHEN in_free THEN '' ELSE c.address END
   WHERE c.id = in_canvas AND c.history = in_history AND c.fence = in_fence;
 END $$;
 

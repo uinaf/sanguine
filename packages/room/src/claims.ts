@@ -26,10 +26,11 @@ export interface Kept {
   /** Ends when somebody else has the canvas. */
   readonly lost: AbortSignal;
   /**
-   * After `give back`, nobody waits for this claim. After `reopen`, a next room of this server does not
+   * After `give back`, nobody waits for this claim. After `give back with holds`, the next server claims
+   * at once too, but its agents and undo wait (H5). After `reopen`, a next room of this server does not
    * wait (O9, case 1), but others do. After `leave`, everybody waits until it runs out.
    */
-  readonly end: (how: "give back" | "reopen" | "leave") => Promise<void>;
+  readonly end: (how: "give back" | "give back with holds" | "reopen" | "leave") => Promise<void>;
 }
 
 export interface Claims {
@@ -40,7 +41,8 @@ export interface Claims {
   ) => Promise<{ readonly claim: Claim; readonly kept: Kept }>;
   /**
    * The end of a planned stop, after the rooms. It gives back what no room gave back: a canvas whose
-   * room ended just before, or one that is still opening.
+   * room ended just before, or one that is still opening. Nobody knows here if a hold is left, so none
+   * of these is free.
    */
   readonly stop: () => Promise<void>;
 }
@@ -170,13 +172,15 @@ export function keepWithTimer(host: TimerHost): Claims {
       },
     };
 
+    const agentsWaitMs = (): number => Math.max(0, agentsFrom - steady());
+
     kept.add(keeping);
     void tick();
 
     return {
       ...{ lost: lost.signal, steady },
       leftMs: () => (lost.signal.aborted ? 0 : times.lastsMs - since(last)),
-      agentsWaitMs: () => Math.max(0, agentsFrom - steady()),
+      agentsWaitMs,
       mayShow: () => {
         if (lost.signal.aborted) {
           return Promise.resolve(false);
@@ -203,8 +207,10 @@ export function keepWithTimer(host: TimerHost): Claims {
 
         if (how === "reopen" && !lost.signal.aborted) {
           remember(owner);
-        } else if (how === "give back" && !lost.signal.aborted) {
-          await answerTo(() => journal.giveBack(owner), clock, forever);
+        } else if (how !== "reopen" && how !== "leave" && !lost.signal.aborted) {
+          const isFree = how === "give back" && agentsWaitMs() === 0;
+
+          await answerTo(() => journal.giveBack(owner, isFree), clock, forever);
         }
       },
     };
@@ -238,7 +244,7 @@ export function keepWithTimer(host: TimerHost): Claims {
         const { history, fence, head, earlier, wasFree } = answer;
 
         if (state === "gave up") {
-          await journal.giveBack({ canvas, history, fence });
+          await journal.giveBack({ canvas, history, fence }, wasFree);
         } else {
           state = "found";
           found.resolve({
@@ -321,7 +327,7 @@ export function keepWithTimer(host: TimerHost): Claims {
     kept.clear();
     pause.abort();
     await Promise.all(
-      owners.map((owner) => answerTo(() => journal.giveBack(owner), clock, forever)),
+      owners.map((owner) => answerTo(() => journal.giveBack(owner, false), clock, forever)),
     );
   }
 

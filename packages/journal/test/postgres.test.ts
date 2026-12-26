@@ -839,7 +839,7 @@ test("after a restart a save is there without a standby, and no call that writes
       journal.claim("canvas", "a", "1", { tag: "stop" }).then(({ tag }) => tag),
     ),
     return: await without(() =>
-      journal.giveBack({ ...batch, fence: batch.fence + 1 }).then(() => "given back"),
+      journal.giveBack({ ...batch, fence: batch.fence + 1 }, true).then(() => "given back"),
     ),
   };
 

@@ -61,7 +61,7 @@ async function fill(lab: Lab, log: ReadonlyArray<Uint8Array>): Promise<void> {
     ).toMatchObject({ tag: "stored" });
   }
 
-  await journal.giveBack({ canvas: "lab", history, fence });
+  await journal.giveBack({ canvas: "lab", history, fence }, true);
   close();
 }
 

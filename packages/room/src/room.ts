@@ -585,7 +585,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     const work = Promise.all([deciding, ...saving]);
     const isDone = await answerTo(() => work.then(() => true), clock, stopped.signal);
 
-    await stepDown(isDone === true ? "give back" : "leave");
+    const given = holds.areLeft() ? "give back with holds" : "give back";
+
+    await stepDown(isDone === true ? given : "leave");
   }
 
   function mayShow(): boolean {

@@ -432,7 +432,7 @@ export function newWorld(
       const owner = { canvas: "canvas", history, fence };
 
       await work?.(owner);
-      await journal.giveBack(owner);
+      await journal.giveBack(owner, true);
     },
     answer: (next) => {
       commit = next;
