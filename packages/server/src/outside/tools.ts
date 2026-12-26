@@ -353,15 +353,10 @@ async function finishEdit(
       return changed(work, asked);
     }
 
-    const again =
-      answer.code === "held"
-        ? "Call edit again without the nodes that a person holds. Try those once more at the end."
-        : answer.next;
-
     return refused(
       `Not saved: ${answer.code}. Nothing of this call was saved.`,
       asData([JSON.stringify(answer.message)]),
-      `Now: ${again}`,
+      `Now: ${answer.next}`,
     );
   }
 
@@ -411,10 +406,31 @@ const waitForHold = (signal: AbortSignal) =>
     }
   });
 
+function stale(short: string): Answer {
+  return refused(
+    `Not saved: stale_observation. Read ${short} again before updating or removing it.`,
+    "Nothing of this call was saved. Decide again with the new values and use the latest ref.",
+  );
+}
+
+function heldReply(blockers: ReadonlyArray<string>): Answer {
+  return refused(
+    "Not saved: held. Nothing of this call was saved.",
+    ...(blockers.length === 0
+      ? ["The refusal did not identify a submitted node."]
+      : [
+          "These nodes were held when the edit was refused. Others may have been held too.",
+          isData,
+          asData([JSON.stringify(blockers)]),
+        ]),
+    "Now: Read each node you still want to edit with its type. Reconsider the task and use the new refs.",
+  );
+}
+
 function send(
   work: Work,
   asked: Input<"edit">["changes"],
-  wait?: At["waitForHold"],
+  wait: typeof waitForHold,
 ): Promise<Answer> {
   const written = writeAll(work, asked);
 
@@ -461,16 +477,32 @@ function send(
         retire();
       }
 
-      if (wait && answer.status === "refused" && answer.code === "held") {
+      if (answer.status === "refused" && answer.code === "held") {
+        retire();
+        const held = new Set<string>(answer.held?.map(({ node }) => node));
+        const blockers = new Set<string>();
+
+        for (const { target } of targets) {
+          if (held.has(target.id)) {
+            blockers.add(target.short);
+          }
+        }
+
         if (answer.id !== null && work.over === undefined) {
           await work.drop(answer.id);
         }
 
         await wait(work.ending.signal);
 
-        return work.over === undefined
-          ? answered(() => send(work, asked))
-          : runEnded({ why: work.over, tally: work.tally });
+        if (work.over !== undefined) {
+          return runEnded({ why: work.over, tally: work.tally });
+        }
+
+        const newer = targets.find(({ target }) => target.observation !== undefined);
+
+        return newer === undefined
+          ? heldReply([...blockers].slice(0, outside.heldNodes))
+          : stale(newer.target.short);
       }
 
       return finishEdit(work, written, asked, answer);
@@ -555,10 +587,7 @@ export async function answered(work: () => Answer | Promise<Answer>): Promise<An
     return await work();
   } catch (error) {
     if (is(instance(StaleObservation), error)) {
-      return refused(
-        `Not saved: stale_observation. Read ${error.message} again before updating or removing it.`,
-        "Nothing of this call was saved. Decide again with the new values and use the latest ref.",
-      );
+      return stale(error.message);
     }
 
     if (is(instance(TooManyNodes), error)) {

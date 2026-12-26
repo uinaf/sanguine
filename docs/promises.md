@@ -180,6 +180,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
   - Caught this mistake: [A server gives a canvas back as free while a hold still runs](../lab/guard/breaks/a-canvas-with-a-hold-is-given-back-as-free.patch)
 - Checked by: [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts)
   - Caught this mistake: [The holds of a closed connection go before the room has decided its last edits](../lab/guard/breaks/a-closed-connection-lets-go-at-once.patch)
+- Checked by: [H9: releasing a hold during the wait cannot save either queued copy](../packages/server/test/outside-ends.test.ts)
+  - Caught this mistake: [An outside agent repeats a refused edit after a hold without reading again](../lab/guard/breaks/a-held-edit-repeats.patch)
 - Checked by: [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts)
   - Caught this mistake: [A page counts its hold from the answer, so it believes in a hold that the server has ended](../lab/guard/breaks/a-page-counts-its-hold-from-the-answer.patch)
 - Checked by: [while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts)
@@ -526,7 +528,7 @@ What an app can expect of our packages, and what an operator can.
 | H6 | [a page with a slow clock stops believing in its hold before an agent gets the card](../packages/room/test/holds.test.ts) (kept) |
 | H7 | [a hold covers what the group itself moved into it, and no longer what left it](../packages/core/test/tree.test.ts)<br>Partly built: [#60](https://github.com/uinaf/sanguine/issues/60) |
 | H8 | [a hold ends after 4 seconds, unless its page renews it](../packages/room/test/holds.test.ts) |
-| H9 | [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
+| H9 | [H9: releasing a hold during the wait cannot save either queued copy](../packages/server/test/outside-ends.test.ts) (kept)<br>[nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
 | H10 | [an undo puts back what nobody holds, whoever asks for it](../packages/core/test/holds.test.ts) |
 | H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept) |
 | H12 | [a hold that waits goes before the next group, also when an agent never stops](../packages/room/test/holds.test.ts) |

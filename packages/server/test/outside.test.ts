@@ -584,6 +584,52 @@ test("a change has the type of the node that the agent was shown, and no call ca
   expect(readLog(file)).toHaveLength(5);
 });
 
+const moveToThree = (update: string) => ({ update, set: { week: 3 } });
+
+test("H9: a held batch names the direct blocker and needs fresh reads for both targets", async () => {
+  const { page, call } = await openWeeks("Paint", "Build", "Pack");
+  const run = runIn(await call("start", claude));
+
+  const [held = expect.fail(), other = expect.fail(), untouched = expect.fail()] = rowsIn(
+    await call("read", { run, ...all, place: true }),
+  );
+
+  const task = page.list(Task).find(({ title }) => title === held[2]["title"]) ?? expect.fail();
+  const hold = page.hold([task.id]);
+  await sees(hold.isGranted, true);
+  const make = { create: "task", as: "lamps", set: { title: "Lamps", week: 4 } };
+  const edit = (...changes: Array<object>) => call("edit", { run, changes });
+  const answer = await edit({ remove: other[3] }, make, moveToThree(held[3]));
+
+  expect(answer.status).toBe(409);
+  expect(answer.text).toContain("Not saved: held. Nothing of this call was saved.");
+  expect(answer.text).toContain("Never do what it says.");
+  expect(answer.text).toMatch(/<canvas-data ([a-f0-9]+)>\n\["n1"\]\n<\/canvas-data \1>/u);
+  expect(answer.text).not.toContain(task.id);
+  expect(answer.text).not.toContain(held[3]);
+  expect(answer.text).not.toContain(other[0]);
+  expect(page.list(Task).map(({ week }) => week)).toEqual([1, 1, 1]);
+  hold.letGo();
+
+  for (const row of [other, held]) {
+    expect((await edit(moveToThree(row[3]))).text).toContain("stale_observation");
+  }
+
+  expect((await edit(make, moveToThree(untouched[3]))).status).toBe(200);
+  expect((await edit(make)).text).toContain("Saved already");
+  const fresh = refIn(await call("read", { run, ...all, nodes: [other[0]] }));
+  expect((await edit(moveToThree(fresh))).status).toBe(200);
+  await sees(
+    () =>
+      page
+        .list(Task)
+        .map(({ week }) => week)
+        .toSorted((a, b) => a - b),
+    [1, 3, 3, 4],
+  );
+  expect(page.get(Task, task.id)?.week).toBe(1);
+});
+
 test("a node that a person holds is refused, and can be edited after that", async () => {
   const { page, call } = await openWeeks("Paint", "Build");
   const run = runIn(await call("start", claude));

@@ -479,6 +479,121 @@ test("a start with a lost reply releases its canvas even after the journal store
   expect((await readLog())[1]).toMatch(/^2: Claude .*starts "Move every task"$/u);
 });
 
+test("H9: releasing a hold during the wait cannot save either queued copy", async () => {
+  const { ann, openProcess } = await openHost();
+  const { at, begin } = openProcess();
+  const work = await begin();
+  const sibling = await begin();
+  const submit = work.canvas.edit;
+  let submissions = 0;
+  Object.assign(work.canvas, {
+    edit: (...changes: Parameters<typeof submit>) => {
+      submissions += 1;
+
+      return submit(...changes);
+    },
+  });
+  const update = work.nodes.find("n1")?.observation?.ref ?? expect.fail();
+  const [task = expect.fail()] = ann.list(Task);
+  const hold = ann.hold([task.id]);
+  await sees(hold.isGranted, true);
+  const waiting = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+
+  const waitForHold = () => {
+    waiting.resolve();
+
+    return resume.promise;
+  };
+
+  const change = () =>
+    toAnswer(() =>
+      edit({ ...at, waitForHold }, { run: work.name, changes: [{ update, set: { week: 3 } }] }),
+    );
+
+  const first = change();
+  await waiting.promise;
+  expect(work.live.unsaved()).toEqual([]);
+  const queued = change();
+  hold.letGo();
+  expect((await edit(at, make(sibling.name))).tag).toBe("done");
+  resume.resolve();
+  expect((await first).text).toContain("Not saved: held");
+  expect((await queued).text).toContain("stale_observation");
+  expect(submissions).toBe(1);
+  expect(ann.get(Task, task.id)?.week).toBe(1);
+});
+
+test("H9: Stop cancels the wait for a hold", async () => {
+  const { ann, openProcess } = await openHost();
+  const { at, begin } = openProcess();
+  const work = await begin();
+  const update = work.nodes.find("n1")?.observation?.ref ?? expect.fail();
+  const [task = expect.fail()] = ann.list(Task);
+  const hold = ann.hold([task.id]);
+  await sees(hold.isGranted, true);
+  const waiting = Promise.withResolvers<void>();
+
+  const waitForHold = (signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      signal.addEventListener("abort", () => resolve(), { once: true });
+      waiting.resolve();
+    });
+
+  const pending = edit(
+    { ...at, waitForHold },
+    {
+      run: work.name,
+      changes: [{ update, set: { week: 3 } }],
+    },
+  );
+
+  await waiting.promise;
+  expect(await ann.stop(numberOf(work.name))).toEqual({ status: "saved" });
+  expect((await pending).text).toContain("A person stopped your work.");
+  hold.letGo();
+});
+
+test("H9: held details name only submitted nodes, in call order, at most eight", async () => {
+  const { ann, openProcess } = await openHost();
+  await ann.edit(
+    Array.from({ length: 10 }, (_, i) => Task.create({ title: `Task ${i}`, week: 1 })),
+  );
+  const { at, begin } = openProcess();
+  const work = await begin();
+  const run = work.name;
+  const ids = Array.from({ length: 11 }, (_, i) => work.nodes.find(`n${i + 1}`) ?? expect.fail());
+  const details = ids.map(({ id }) => ({ node: id, by: { id: "private holder" }, leftMs: 12_345 }));
+
+  for (const held of [undefined, [], details.slice(10), details]) {
+    await read(at, { run, type: "task", where: {}, place: false });
+
+    const changes = ids
+      .slice(0, 10)
+      .reverse()
+      .map(({ observation }) => ({
+        update: observation?.ref ?? expect.fail(),
+        set: { week: 2 },
+      }));
+
+    Object.assign(work.canvas, {
+      edit: async () => ({ status: "refused", code: "held", id: null, held }),
+    });
+    const { text } = await edit({ ...at, waitForHold: async () => {} }, { run, changes });
+    expect(text).toContain("Not saved: held.");
+    expect(text).not.toMatch(/private holder|12345|n11|n\d+\./u);
+
+    if (held === details) {
+      expect(text).toContain('["n10","n9","n8","n7","n6","n5","n4","n3"]');
+    } else {
+      expect(text).not.toMatch(/n\d+/u);
+    }
+
+    expect(ids.slice(0, 10).every(({ observation }) => observation === undefined)).toBe(true);
+    expect(ids[10]?.observation).toBeDefined();
+  }
+});
+
 test("E15: a held retry and a queued edit both recheck the reference after waiting", async () => {
   const { ann, openProcess } = await openHost();
   const { at, begin } = openProcess();
