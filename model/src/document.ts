@@ -45,7 +45,7 @@ export interface Document {
 
 export const emptyDocument: Document = { objects: new Map(), deleted: new Set() };
 
-interface Draft extends Document {
+export interface Draft extends Document {
   readonly objects: Map<string, HeldObject>;
   readonly deleted: Set<string>;
   readonly children: Map<string, Set<string>>;
@@ -72,6 +72,18 @@ interface ChangedAll {
 /** An entry does not store what the person saw, so its changes have no `from` to compare. */
 export type Seen = "from" | "anything";
 
+/** A copy that `applyTo` changes. */
+export const draftOf = (before: Document): Draft => ({
+  objects: new Map(before.objects),
+  deleted: new Set(before.deleted),
+  children: childrenIn(before),
+  own: new Map(),
+});
+
+/** Makes one change in the draft and says if it fits. After a refusal the draft is of no use. */
+export const applyTo = (document: Draft, change: Change, author: Author): boolean =>
+  applyChange(document, change, { author, position: 1 }, new Writers(), "from").tag === "changed";
+
 export const applyChanges = (
   before: Document,
   changes: ReadonlyArray<Change>,
@@ -79,13 +91,7 @@ export const applyChanges = (
   position: number,
   seen: Seen = "from",
 ): ChangedAll | RefusedChange => {
-  const document: Draft = {
-    objects: new Map(before.objects),
-    deleted: new Set(before.deleted),
-    children: childrenIn(before),
-    own: new Map(),
-  };
-
+  const document = draftOf(before);
   const stored: Array<StoredChange> = [];
   const author = plainAuthor(by);
   const writers = new Writers();

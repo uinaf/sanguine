@@ -242,9 +242,9 @@ class Undoing {
         continue;
       }
 
-      const tried = new Map(fields).set(name, { ...earlier, at });
+      const tried = (): ReadonlyMap<string, Held> => new Map(fields).set(name, { ...earlier, at });
 
-      if (grows(name) && isAbove(id, object.type, tried)) {
+      if (grows(name) && isAbove(id, object.type, tried())) {
         marks.set(name, this.#mark(KeptReason.objectFull));
         continue;
       }

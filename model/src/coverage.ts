@@ -3,6 +3,8 @@ import { takenOf } from "./core.ts";
 import { damages, runsAsStored } from "./damage.ts";
 import {
   applyChanges,
+  applyTo,
+  draftOf,
   changesSize,
   entrySize,
   objectSize,
@@ -1212,7 +1214,7 @@ export class Coverage implements Watcher {
       this.#saw("no early end: an object twice in a group", isTwice);
       const isMade = ids.some((id) => document.objects.has(id) && !start.document.objects.has(id));
       this.#saw("no early end: an object that the group made", isMade);
-      const isLarge = run && before + sizeOf(start, [...(run.wrote?.keys() ?? [])]) > mostWork;
+      const isLarge = sizeOf(start, [...start.document.objects.keys()]) > mostWork;
       const isUndone = run && run.state.tag === "undone";
       this.#saw("no early end: another undo of a run", isLarge && isUndone && !isLast);
 
@@ -1505,30 +1507,34 @@ export class Coverage implements Watcher {
   }
 
   #sawTree(start: Document, author: Author, changes: ReadonlyArray<Change>): void {
-    let document = start;
+    const document = draftOf(start);
     const created = new Set<string>();
     const moved = new Set<string>();
 
     for (const change of changes) {
       const { kind } = change;
-      const next = applyChanges(document, [change], author, 1);
 
-      if (next.tag === "refused" || kind.case === "unknown") {
+      if (kind.case === "unknown") {
         return;
-      }
-
-      if (kind.case === "setField") {
-        ({ document } = next);
-        continue;
       }
 
       const { objectId } = kind.value;
       const before = document.objects.get(objectId);
+      const hasChild = (document.children.get(objectId)?.size ?? 0) > 0;
+      const level = kind.case === "delete" ? levelOf(document, objectId) : 0;
+
+      if (!applyTo(document, change, author)) {
+        return;
+      }
+
+      if (kind.case === "setField") {
+        continue;
+      }
 
       if (kind.case === "create" || kind.case === "move") {
         const { place, point } = kind.value;
         const isIn = place.parentId !== "";
-        this.#sawPlace(next.document, objectId, place);
+        this.#sawPlace(document, objectId, place);
         this.#sawPoint(point);
         this.#saw("create in a parent", kind.case === "create" && isIn);
         const isNew = kind.case === "create" && created.has(place.parentId);
@@ -1549,10 +1555,6 @@ export class Coverage implements Watcher {
         this.#saw("move to the top", isOther && place.parentId === "");
         this.#saw("move without from", kind.value.from === undefined);
 
-        const hasChild = [...document.objects.values()].some(
-          (one) => one.place.parentId === objectId,
-        );
-
         this.#saw("move with something inside", hasChild);
         this.#saw("the same place again", same(place, before.place) && same(point, before.point));
         moved.add(objectId);
@@ -1567,21 +1569,18 @@ export class Coverage implements Watcher {
       if (kind.case === "setOrder") {
         this.#saw("set order");
         this.#saw("the same order key again", same(kind.value.order, before?.place.order));
-        const place = next.document.objects.get(objectId)?.place;
+        const place = document.objects.get(objectId)?.place;
 
         if (place) {
-          this.#sawPlace(next.document, objectId, place);
+          this.#sawPlace(document, objectId, place);
         }
       }
 
       if (kind.case === "delete") {
-        const level = levelOf(document, objectId);
         this.#saw("delete with no ancestor", level === 1);
         this.#saw("delete with 1 ancestor", level === 2);
         this.#saw("delete with 63 ancestors", level === 64);
       }
-
-      ({ document } = next);
     }
   }
 
