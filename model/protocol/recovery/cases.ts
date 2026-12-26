@@ -71,13 +71,18 @@ const allGuards: ReadonlyArray<Case> = [
 ];
 
 const enough: ReadonlyArray<Case> = [
-  holds("the head and the history keep an old instance out of the log", old, [5221, 17_829], {
-    without: [before, after],
-    watched: [
-      "an edit is stored behind entries that it does not know",
-      "an edit from before the restore is stored after it",
-    ],
-  }),
+  holds(
+    "an old instance saves neither behind lost entries nor in the new history",
+    old,
+    [5221, 17_829],
+    {
+      without: [before, after],
+      watched: [
+        "an edit is stored behind entries that it does not know",
+        "an edit from before the restore is stored after it",
+      ],
+    },
+  ),
 ];
 
 const withoutGuards: ReadonlyArray<Case> = [
