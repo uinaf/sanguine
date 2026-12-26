@@ -232,7 +232,7 @@ test.for([
 
 test("a canvas that nobody uses stays while an edit of a page that left waits for the look", async () => {
   const { here, ann } = await withCard();
-  const move = madeAt(named(edit("A2/x", "ann", [set("card", "x", 1)]).edit), 1);
+  const move = named(edit("A2/x", "ann", [set("card", "x", 1)]).edit);
 
   await takeOver(here, ann);
 
