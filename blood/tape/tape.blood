@@ -1,0 +1,90 @@
+namespace tape
+
+struct Cut { why: str }
+struct Bad { why: str }
+struct Different { why: str }
+
+struct Count { stories: u64, sent_edits: u64, steps: u64, seed: u64, cores: u64, step: u64 }
+
+priv fn number(tape: [u8], at: u64) -> u64 fails { Cut } {
+    if at + 4 > tape.len() { fail Cut { why: "the tape is cut short" } }
+    tape[at].to_u64() + tape[at + 1].to_u64() * 256 + tape[at + 2].to_u64() * 65536 + tape[at + 3].to_u64() * 16777216
+}
+
+priv fn step(mut canvas: core.Core, input: [u8], wanted: [u8], mut got: std.bytes.Bytes) fails { Different } {
+    let length = canvas.step(input)
+    if length != wanted.len() { fail Different { why: "$length bytes in place of ${wanted.len()}" } }
+    if got.len() < length { got = std.bytes.Bytes.zeroed(length) }
+    let out = got.slice_mut(0, length)
+    canvas.take_output(mut out)
+    for i in 0..length {
+        if out[i] != wanted[i] { fail Different { why: "byte $i is ${out[i].to_u64()} and not ${wanted[i].to_u64()}" } }
+    }
+}
+
+fn play(tape: [u8], mut count: Count) fails { Cut, Bad, Different } {
+    if tape.len() < 4 { fail Cut { why: "the tape is cut short" } }
+    if tape[0] != 83 || tape[1] != 71 || tape[2] != 84 || tape[3] != 50 { fail Bad { why: "this is no tape" } }
+    let canvas = core.Core.new()
+    let got = std.bytes.Bytes.new()
+    let pieces: Vec<(u64, u64)> = []
+    let at: u64 = 4
+    while at < tape.len() {
+        let kind = tape[at]
+        at += 1
+        if kind == 1 {
+            count.seed = number(tape, at)?
+            count.sent_edits += number(tape, at + 4)?
+            count.stories += 1
+            count.cores = 0
+            count.step = 0
+            pieces.clear()
+            at += 8
+        } else if kind == 2 || kind == 5 {
+            if count.stories == 0 { fail Bad { why: "a core comes before a story" } }
+            canvas = core.Core.new()
+            count.cores += 1
+            count.step = 0
+        } else if kind == 3 {
+            if count.cores == 0 { fail Bad { why: "a step comes before a core" } }
+            let input = number(tape, at)?
+            let output = number(tape, at + 4)?
+            if input >= pieces.len() || output >= pieces.len() { fail Cut { why: "a step names a piece that is not there" } }
+            let (from, to) = pieces[input]
+            let (first, last) = pieces[output]
+            count.step += 1
+            count.steps += 1
+            step(mut canvas, tape[from..to], tape[first..last], mut got)?
+            at += 8
+        } else if kind == 4 {
+            let length = number(tape, at)?
+            if at + 4 + length > tape.len() { fail Cut { why: "the tape is cut short" } }
+            pieces.push((at + 4, at + 4 + length))
+            at += 4 + length
+        } else { fail Bad { why: "no record begins with that kind" } }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let failed: u8 = 0
+    let index: u64 = 0
+    for file in std.os.args() {
+        let tape = try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => return 2 }
+        let count = Count { stories: 0, sent_edits: 0, steps: 0, seed: 0, cores: 0, step: 0 }
+        let wrong = try {
+            play(tape, mut count)?
+            if count.stories == 0 {
+                "{\"seed\":0,\"core\":0,\"step\":0,\"why\":\"there is no story\"}"
+            } else { "null" }
+        } catch {
+            Cut { why } => "{\"seed\":${count.seed},\"core\":${count.cores},\"step\":${count.step},\"why\":\"$why\"}",
+            Bad { why } => "{\"seed\":${count.seed},\"core\":${count.cores},\"step\":${count.step},\"why\":\"$why\"}",
+            Different { why } => "{\"seed\":${count.seed},\"core\":${count.cores},\"step\":${count.step},\"why\":\"$why\"}",
+        }
+        if wrong != "null" { failed = 1 }
+        let _ = try std.sys.Stdio.write_out("{\"host\":\"native\",\"index\":$index,\"stories\":${count.stories},\"sentEdits\":${count.sent_edits},\"steps\":${count.steps},\"wrong\":$wrong}\n")
+        index += 1
+        if failed == 1 { return failed }
+    }
+    failed
+}
