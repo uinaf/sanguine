@@ -1,14 +1,8 @@
 import type { Proposal } from "@sanguine.build/core";
 import type { Edit, Held, Hold, HoldGranted, Sender } from "@sanguine.build/proto/v1";
 
-import {
-  clockMarginMs,
-  holdMs,
-  holdObjects,
-  mostHeldObjects,
-  releasedMs,
-  toldHolds,
-} from "./budget.ts";
+import { holdMs, holdObjects, mostHeldObjects, releasedMs, toldHolds } from "./budget.ts";
+import type { Kept } from "./claims.ts";
 import type { Pending } from "./pending.ts";
 
 type Grab = {
@@ -19,17 +13,16 @@ type Grab = {
   readonly tell: (granted: HoldGranted) => void;
   until: number | undefined;
   after: ReadonlyArray<number> | undefined;
+  isToRenew: boolean;
 };
-
-type Open = "every object" | ReadonlySet<string>;
 
 export type Holds = {
   /** Asks for a hold, renews it or releases it. `connection` is any value that stands for it. */
   readonly ask: (connection: object, who: Holder, hold: Hold) => void;
   readonly leaves: (connection: object) => void;
   /**
-   * Call it right before the core decides this group. Gives what is held then. Until `closed`, nobody
-   * gets a new hold on what an agent or an undo of the group touches (H2).
+   * Call it right before the core decides this group. Gives what is held then. While a change of an agent
+   * or an undo is in the open group, nobody gets a new hold (H2). `tookOnly` and `closed` can end that.
    */
   readonly opened: (group: ReadonlyArray<Proposal>) => HeldNow;
   /** The core took only these of the group. The others keep nobody away any more. */
@@ -83,29 +76,24 @@ export function compareBytes(one: string, other: string): number {
 const sizeOf = (grabs: ReadonlyArray<Grab>): number =>
   grabs.reduce((sum, { objects }) => sum + objects.size, 0);
 
-const isUndo = ({ edit }: Proposal): boolean => edit.request?.kind.case === "undoRun";
-
-const changedByAgents = (group: ReadonlyArray<Proposal>): ReadonlyArray<Edit> =>
-  group.flatMap(({ sender, edit }) =>
-    sender.agent === undefined || edit.changes.length === 0 ? [] : [edit],
-  );
-
-const openedBy = (group: ReadonlyArray<Proposal>): Open =>
-  group.some(isUndo) ? "every object" : new Set(changedByAgents(group).flatMap(objectsOf));
-
 /** H2, H5. A person never waits for a hold, and an undo and what an agent changes do. */
 export const mayMeetHold = ({ sender, edit }: Proposal): boolean =>
   (sender.agent !== undefined && edit.changes.length > 0) || edit.request?.kind.case === "undoRun";
 
 /**
  * Nothing here sets a timer. A hold that ran out is gone when somebody looks (H8). None lasts longer
- * than `claimMs` at the moment of its grant (H3).
+ * than the claim at the moment of its grant (H3).
  */
-export function newHolds(now: () => number, claimMs: () => number, pending: Pending): Holds {
+export function newHolds(
+  kept: Pick<Kept, "steady" | "leftMs" | "mayHold" | "marginMs">,
+  pending: Pending,
+): Holds {
+  const { steady: now, leftMs: claimMs, marginMs } = kept;
   const connections = new Map<object, Array<Grab>>();
   let released: Array<Grab> = [];
-  let open: Open = new Set();
+  let isOpen = false;
   let closedUntil = -Infinity;
+  let isAsking = false;
 
   const isLive = ({ client, until, after }: Grab): boolean =>
     after === undefined
@@ -129,23 +117,51 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
   const granted = (): ReadonlyArray<Grab> =>
     [...connections.values(), released].flat().filter(({ until }) => until !== undefined);
 
-  const isBusy = ({ objects }: Grab): boolean => {
-    const busy = open;
+  function mayHold(): boolean {
+    if (isAsking) {
+      return false;
+    }
 
-    return busy === "every object" || [...objects].some((id) => busy.has(id));
-  };
+    const answer = kept.mayHold(holdMs);
 
-  function renew(grab: Grab): void {
+    if (answer === true) {
+      return true;
+    }
+
+    isAsking = true;
+    void answer.then((isSure) => {
+      isAsking = false;
+
+      if (isSure) {
+        renewAsked();
+        grant();
+      }
+    });
+
+    return false;
+  }
+
+  function begin(grab: Grab): void {
     const ms = Math.floor(Math.min(holdMs, claimMs()));
 
-    if (ms > clockMarginMs) {
+    grab.isToRenew = false;
+
+    if (ms > marginMs) {
       grab.until = now() + ms;
-      grab.tell({ grab: grab.number, lifeMs: ms - clockMarginMs });
+      grab.tell({ grab: grab.number, lifeMs: ms - marginMs });
+    }
+  }
+
+  function renewAsked(): void {
+    for (const grab of [...connections.values()].flat()) {
+      if (grab.isToRenew && isLive(grab) && mayHold()) {
+        begin(grab);
+      }
     }
   }
 
   function grant(): void {
-    if (connections.size === 0) {
+    if (isOpen || connections.size === 0) {
       return;
     }
 
@@ -172,9 +188,9 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
       const isRoom = count + size <= mostHeldObjects;
       const isIts = (counts.get(grab.client) ?? 0) + size <= holdObjects;
 
-      if (isRoom && isIts && !isBusy(grab)) {
+      if (isRoom && isIts && mayHold()) {
         add(grab);
-        renew(grab);
+        begin(grab);
       }
     }
   }
@@ -212,7 +228,8 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
       const known = mine.find((grab) => grab.number === number);
 
       if (known?.until !== undefined) {
-        renew(known);
+        known.isToRenew = true;
+        renewAsked();
 
         return;
       }
@@ -222,7 +239,10 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
       if (known === undefined && objects.size > 0 && sizeOf(mine) + objects.size <= holdObjects) {
         const grab = { number, client, holder: sender, objects, tell };
 
-        connections.set(connection, [...mine, { ...grab, until: undefined, after: undefined }]);
+        connections.set(connection, [
+          ...mine,
+          { ...grab, until: undefined, after: undefined, isToRenew: false },
+        ]);
       }
 
       grant();
@@ -235,9 +255,9 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
       release(connection, () => true);
     },
     opened: (group) => {
-      open = openedBy(group);
+      isOpen = group.some(mayMeetHold);
 
-      if (changedByAgents(group).length === 0 && !group.some(isUndo)) {
+      if (!isOpen) {
         return nothingHeld;
       }
 
@@ -263,12 +283,12 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
       };
     },
     tookOnly: (group) => {
-      open = openedBy(group);
+      isOpen = group.some(mayMeetHold);
     },
     areLeft: () => granted().some(isLive) || closedUntil > now(),
     goOn: grant,
     closed: () => {
-      open = new Set();
+      isOpen = false;
       grant();
     },
   };

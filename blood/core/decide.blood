@@ -8,7 +8,8 @@ pub struct Decided {
 }
 
 /// What the log stores about an edit, and everybody whom it names. The first one made it.
-pub struct Saved { pub kind: schema.v1.EntryKind, pub writers: core.writers.Listing }
+/// `size` is that of the entry.
+pub struct Saved { pub kind: schema.v1.EntryKind, pub writers: core.writers.Listing, pub size: u64 }
 
 /// Makes one change in the draft and says what the log stores about it.
 priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, author: core.writers.Writer, asked: schema.v1.Change, mut writers: core.writers.Listing) -> schema.v1.StoredChangeKind fails { core.document.Refusal } {
@@ -97,6 +98,13 @@ priv fn may_act(base: core.state.State, top: core.state.Layer, asked: schema.v1.
     asked.edit.run != 0 && core.runs.is_open(base, top, author)
 }
 
+/// The object that a change creates, writes or deletes.
+pub fn object_of(kind: schema.v1.ChangeKind) -> Option<str> {
+    if kind is .Create(create) { return .Some(create.object_id.clone()) }
+    let (object, _) = names_of(kind)
+    object
+}
+
 /// The object that a change needs, and the new parent that it names. A create needs none.
 priv fn names_of(kind: schema.v1.ChangeKind) -> (Option<str>, Option<str>) {
     match kind {
@@ -151,7 +159,10 @@ priv fn answer_request(mut d: core.document.Draft, base: core.state.State, mut t
     let number = edit.number
     let digest = edit.digest.clone()
     match request.kind {
-        .StartRun(start) => .RunStarted(schema.v1.RunStarted { client_id: move client_id, number, digest: move digest, oldest_open_edit, name: start.name.clone(), planned_objects: start.planned_objects })
+        .StartRun(start) => {
+            d.size += start.name.len()
+            .RunStarted(schema.v1.RunStarted { client_id: move client_id, number, digest: move digest, oldest_open_edit, name: start.name.clone(), planned_objects: start.planned_objects })
+        }
         .EndRun(end) => {
             if core.runs.stage_of(base, top, end.run) != .Some(core.runs.Stage.Open) { fail core.document.Refusal { reason: .RunEnded } }
             .RunEnded(schema.v1.RunEnded { client_id: move client_id, number, digest: move digest, oldest_open_edit, run: end.run, reason: end.reason })
@@ -199,7 +210,7 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
         .Edit(schema.v1.SavedEdit { client_id: edit.client_id.clone(), number: edit.number, digest: edit.digest.clone(), oldest_open_edit: floor, changes: move changes })
     }
     top.head += 1
-    Decided { outcome: .Saved(top.head), saved: .Some(Saved { kind: move kind, writers: move writers }) }
+    Decided { outcome: .Saved(top.head), saved: .Some(Saved { kind: move kind, writers: move writers, size: d.size }) }
 }
 
 /// Steps 1 and 2: the answer that a copy already has. Nothing means that the edit is new.

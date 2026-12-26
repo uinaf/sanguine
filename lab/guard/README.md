@@ -6,6 +6,7 @@ Each file in [`breaks`](breaks) is a deliberate mistake in our code. The guard p
 pnpm guard                                # everything
 pnpm guard lab/guard/breaks/NAME.patch    # one or more breaks
 pnpm guard --list                         # every promise with its breaks
+pnpm guard --page                         # writes docs/promises.md
 ```
 
 ## Add a break
@@ -20,6 +21,8 @@ Test: packages/core/test/refusals.test.ts > the floor forgets every number below
 ```
 
 - `Promise` is an id from [`promises.ts`](promises.ts). Each promise there needs a break.
+- Run `pnpm guard --page` afterwards. A test fails while [the page](../../docs/promises.md) is old.
+- A rule without a kept break needs a line in [`seen.ts`](seen.ts). Take the rule out, and name a test that fails.
 - `Rule` is a rule (`E4`), a section (`rules 1`, `SPEC 4`) or an issue (`#20`).
 - `Script: FILE OPTIONS` can replace `Test`. The script calls `reportResult` from [`result.ts`](result.ts) once and ends with its code.
 - A break changes only code that we ship, or what its promise names in `alsoIn`.

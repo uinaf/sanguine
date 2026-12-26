@@ -34,7 +34,7 @@ const writersOf = ({ client }: Pick<LiveTab, "client">): Record<string, string> 
 
 const greeting = (name: string, position: number): ServerMessageKind => ({
   case: "welcome",
-  value: { you: { id: name }, clientId: "A", historyId: "history", position },
+  value: { you: { id: name }, clientId: "A", historyId: "history", position, unreadUpTo: 0 },
 });
 
 test("a person sees their own open edit with their name, as the server gave it", async () => {
@@ -90,7 +90,7 @@ test("an agent acts in the run that it started, and ends it", async () => {
 
   server.tell({
     case: "welcome",
-    value: { you, clientId: "A", historyId: "history", position: 1 },
+    value: { you, clientId: "A", historyId: "history", position: 1, unreadUpTo: 0 },
   });
   server.tell(entries(0, card));
   await taken(tab);
@@ -147,7 +147,10 @@ test("an agent acts in the run that it started, and ends it", async () => {
 const bot = (personId: string): Sender => ({ id: "bot", agent: { personId } });
 
 const greets = (server: Line, you: Sender, clientId: string) => {
-  server.tell({ case: "welcome", value: { you, clientId, historyId: "history", position: 2 } });
+  server.tell({
+    case: "welcome",
+    value: { you, clientId, historyId: "history", position: 2, unreadUpTo: 0 },
+  });
 };
 
 const runOfAnn: EntryKind = {

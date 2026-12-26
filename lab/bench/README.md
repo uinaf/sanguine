@@ -98,6 +98,17 @@ Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A sma
 3. The builds take turns in 16 blocks: old, new, new, old, and then new, old, old, new. So a machine that gets slower and slower favours neither.
 4. It takes the workloads and steps from [`budget.json`](budget.json) of both revisions. When a block or a reading is missing, there is no answer.
 
+### When the bench itself changes
+
+A change of what the bench measures looks like a faster or slower product. So whoever makes one raises the number in [`measures.json`](measures.json) in the same commit. Never use a number twice, and keep the file, also when you revert. Two builds with different numbers are not compared: the run says so and ends with 2.
+
+On that day, the daily run compares two parts: the commits before the one that raised the number, and the commits after it. So no report calls such a change "better". What that one commit changes is not timed, so change nothing in the product with it.
+
+| Number | The server of the bench                                                                                                                                                                       |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1      | The whole server of the lab. It also builds the pages of the lab with Vite, writes down slow calls of the storage, and loads the client of Postgres                                           |
+| 2      | Without these three, because users do not get them. The start needs about a third less processor work. The kept memory is about 9 MiB less and the peak about 68 MiB. The product is the same |
+
 ### How it answers
 
 Each reading of each step and of each whole workload gets one of three answers. A block compares the two builds inside itself. A whole workload adds up the time and CPU of its steps, and takes the highest memory of them. So a restart can hide a leak in a whole workload, and then only the steps before it show the leak.

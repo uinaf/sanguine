@@ -84,6 +84,7 @@ export const runRules = {
   seenParent: "a saved change found its object where the person saw it",
   held: "no agent and no undo changes what somebody holds",
   free: "only a hold stops an agent or an undo with the reason held",
+  end: "a group ends where its work gets too large, and nowhere else",
 } as const;
 
 const inOrder = <T>(notes: ReadonlyMap<string, T>): ReadonlyArray<readonly [string, T]> =>
@@ -454,6 +455,43 @@ export class SecondReader {
     }));
   }
 
+  /** `taken` is how many of the edits the core decided. `confirmed` is the copy before the group. */
+  checkEnd(
+    open: ReadonlyArray<Uint8Array>,
+    proposals: ReadonlyArray<Proposal>,
+    taken: number,
+    { objects }: Pick<CopyView, "objects">,
+  ): void {
+    const unopened = new Map(objects.map((object) => [object.id, sizeOfObject(object)]));
+    let read = this.#read;
+    let left = open;
+    let work = 0;
+
+    for (const [at, proposal] of proposals.entries()) {
+      for (const id of objectsOf(read, proposal)) {
+        work += unopened.get(id) ?? 0;
+        unopened.delete(id);
+      }
+
+      if (at > 0 && work > mostWork) {
+        expect(runRules.end, at, taken);
+
+        return;
+      }
+
+      const [next] = left;
+      const entry = next && entryOf(next, proposal);
+
+      if (next && entry) {
+        work += sizeOfEntry(entry);
+        read = after(read, [next]);
+        left = left.slice(1);
+      }
+    }
+
+    expect(runRules.end, proposals.length, taken);
+  }
+
   /**
    * Holds each answer of a group to what somebody held and what the agent had seen when its edit was
    * decided. An edit is saved when it has the next entry of the group. `refusedNow` gives the reason
@@ -524,6 +562,94 @@ const entryOf = (bytes: Uint8Array, { edit }: Proposal): Entry | null => {
     entry.value.kind.value.number === edit.number
     ? entry.value
     : null;
+};
+
+const mostWork = 8_388_608;
+
+const objectsOf = ({ runs }: Read, { edit }: Proposal): ReadonlySet<string> => {
+  const named = edit.changes.flatMap(({ kind }) =>
+    kind.case === "unknown" ? [] : [kind.value.objectId],
+  );
+
+  const run = edit.request?.kind.case === "undoRun" && runs.get(edit.request.kind.value.run);
+  const wrote = run && run.isUndoable && run.state !== "undone" ? [...run.wrote.keys()] : [];
+
+  return new Set([...named, ...wrote]);
+};
+
+const bytesIn = (...texts: ReadonlyArray<string>): number => Buffer.byteLength(texts.join(""));
+
+const sizeOfValue = ({ kind }: Value): number => {
+  if (kind.case === "text") {
+    return bytesIn(kind.value);
+  }
+
+  return kind.case === "data" ? kind.value.length : 0;
+};
+
+const total = (sizes: ReadonlyArray<number>): number => sizes.reduce((sum, size) => sum + size, 0);
+
+const sizeOfObject = ({
+  id,
+  type,
+  fields,
+}: {
+  readonly id: string;
+  readonly type: string;
+  readonly fields: ReadonlyArray<{ readonly name: string; readonly value: Value }>;
+}): number =>
+  512 +
+  bytesIn(id, type) +
+  total(fields.map(({ name, value }) => 256 + bytesIn(name) + sizeOfValue(value)));
+
+const sizeOfChange = ({ kind }: StoredChange): number => {
+  switch (kind.case) {
+    case "created":
+      return sizeOfObject({ ...kind.value, id: kind.value.objectId });
+    case "deleted":
+      return sizeOfObject(kind.value.object) + 256 * kind.value.ancestors.length;
+    case "fieldSet": {
+      const { objectId, field, replaced } = kind.value;
+
+      return 256 + bytesIn(objectId, field.name) + sizeOfValue(field.value) + sizeOfValue(replaced);
+    }
+
+    case "pointSet":
+    case "orderSet":
+    case "moved":
+      return { pointSet: 256, orderSet: 512, moved: 768 }[kind.case] + bytesIn(kind.value.objectId);
+    case "unknown":
+      return 0;
+  }
+};
+
+const sizeOfLine = ({ objectId, back, keptParts }: Undo["objects"][number]): number =>
+  256 +
+  bytesIn(objectId) +
+  total(
+    back.map(
+      ({ name, value, replaced }) =>
+        256 + bytesIn(name) + (value ? sizeOfValue(value) : 0) + sizeOfValue(replaced),
+    ),
+  ) +
+  total(
+    keptParts.map(({ field, reason }) =>
+      reason === KeptReason.deleted ? 0 : 256 + bytesIn(field),
+    ),
+  );
+
+const sizeOfEntry = ({ kind }: Entry): number => {
+  switch (kind.case) {
+    case "edit":
+      return 1024 + total(kind.value.changes.map(sizeOfChange));
+    case "undo":
+      return 1024 + total(kind.value.objects.map(sizeOfLine));
+    case "runStarted":
+      return 1024 + bytesIn(kind.value.name);
+    case "runEnded":
+    case "unknown":
+      return 1024;
+  }
 };
 
 const treeOf = (tree: Tree | undefined) =>

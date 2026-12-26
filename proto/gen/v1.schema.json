@@ -3342,6 +3342,12 @@
           "maximum": 9007199254740991,
           "description": "Newest confirmed entry. The client is live once it has it."
         },
+        "unreadUpTo": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot read all of them, so a client below it shows an older state."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -3353,7 +3359,8 @@
         "you",
         "clientId",
         "historyId",
-        "position"
+        "position",
+        "unreadUpTo"
       ],
       "additionalProperties": false
     },
