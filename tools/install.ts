@@ -4,9 +4,9 @@ import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { Writable } from "node:stream";
 import { promisify } from "node:util";
-import { createGunzip } from "node:zlib";
+
+import { is, number, object } from "valibot";
 
 import { keptArchive } from "./archives.ts";
 import { bloodSource, hasSource, sourceFolder } from "./blood-source.ts";
@@ -19,6 +19,7 @@ const downloadAttempts = 3;
 const downloadTimeoutMs = 900_000;
 const downloadSilenceMs = 60_000;
 const abandonedMs = 86_400_000;
+const listingBytes = 100_000_000;
 
 async function downloadOnce(url: string, file: string, silenceMs: number): Promise<string> {
   const silent = new AbortController();
@@ -91,19 +92,15 @@ class WrongArchive extends Error {
   }
 }
 
-async function requireWhole(file: string, url: string): Promise<void> {
-  const nowhere = new Writable({ write: (_chunk, _encoding, done) => done() });
-  const gunzip = createGunzip();
-  let isDamaged = false;
+const Exited = object({ code: number() });
 
-  gunzip.once("error", () => {
-    isDamaged = true;
-  });
-
+async function requireMembers(file: string, url: string, members: Array<string>): Promise<void> {
   try {
-    await pipeline(createReadStream(file), gunzip, nowhere);
+    await run("tar", ["-tzf", file, ...members], { maxBuffer: listingBytes });
   } catch (cause) {
-    throw isDamaged ? new WrongArchive(`${url} is damaged or not complete`, { cause }) : cause;
+    throw is(Exited, cause)
+      ? new WrongArchive(`${url} is damaged or not complete`, { cause })
+      : cause;
   }
 }
 
@@ -220,13 +217,14 @@ export async function installSource(
 ): Promise<void> {
   const { version, commit, url, folders } = source;
   const target = sourceFolder(root, source);
+  const members = Object.keys(folders).map((folder) => `blood-${commit}/${folder}`);
 
   const wanted: Download = {
     ...{ name: `the source of blood ${version}`, url, target },
     key: `blood-source-${commit}`,
-    ...{ strip: 1, members: Object.keys(folders).map((folder) => `blood-${commit}/${folder}`) },
+    ...{ strip: 1, members },
     isComplete: () => hasSource(root, source),
-    checkArchive: (_digest, file) => requireWhole(file, url),
+    checkArchive: (_digest, file) => requireMembers(file, url, members),
     checkFiles: async (unpacked) => {
       for (const [folder, expected] of Object.entries(folders)) {
         const id = await treeId(join(unpacked, folder));
