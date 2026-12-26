@@ -4,12 +4,15 @@ import { type Bindings, cloudflareServer } from "../src/server.ts";
 
 const app = cloudflareServer<Bindings>({ ...hosted, person: () => ({ id: "you" }) });
 
-/** The shipped object on a disk that can keep it waiting for its proof, or refuse it. */
+const notCurrent = () => new Error("this object is not current any more");
+
+/** The shipped object on a disk that can keep it waiting for its proof, or refuse every write. */
 export class Canvas {
   readonly #canvas: InstanceType<typeof app.Canvas>;
   #gate = Promise.resolve();
   #open = (_isRefused: boolean): void => {};
   #isAsked = false;
+  #isRefused = false;
 
   constructor({ storage }: ObjectState) {
     this.#canvas = new app.Canvas({
@@ -17,7 +20,13 @@ export class Canvas {
         sql: storage.sql,
         transactionSync: (work) => storage.transactionSync(work),
         get: (key) => storage.get(key),
-        sync: () => storage.sync(),
+        sync: async () => {
+          if (this.#isRefused) {
+            throw notCurrent();
+          }
+
+          await storage.sync();
+        },
         put: async (key, value) => {
           this.#isAsked = true;
           await this.#gate;
@@ -35,14 +44,15 @@ export class Canvas {
       this.#gate = new Promise((resolve, reject) => {
         this.#open = (isRefused) => {
           if (isRefused) {
-            reject(new Error("this object is not current any more"));
+            reject(notCurrent());
           } else {
             resolve();
           }
         };
       });
     } else if (pathname === "/disk/works" || pathname === "/disk/refuses") {
-      this.#open(pathname === "/disk/refuses");
+      this.#isRefused = pathname === "/disk/refuses";
+      this.#open(this.#isRefused);
     } else if (pathname !== "/disk") {
       return this.#canvas.fetch(request);
     }

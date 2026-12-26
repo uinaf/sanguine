@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 
 import { ask, freePort, sees } from "../../server/test/harness.ts";
 import { provenMs } from "../src/budget.ts";
-import { openPage, startCloudflare } from "./harness.ts";
+import { comeToCanvas, openPage, startCloudflare } from "./harness.ts";
 
 const longerThanARoundMs = 500;
 
@@ -71,7 +71,7 @@ test("an object that waits for its proof shows nothing, and then everything", as
   expect((await late).cases()).toContain("welcome");
 });
 
-test("an object that cannot prove itself shows nothing more and sends its pages away", async () => {
+test("an object that cannot prove itself shows nothing more, and lets nobody in", async () => {
   const { port, disk, ann, bob, since } = await openQuiet();
 
   await sleep(longerThanARoundMs);
@@ -81,5 +81,9 @@ test("an object that cannot prove itself shows nothing more and sends its pages 
     [ann, bob].map(({ socket }) => socket.CLOSED),
   );
   expect(since()).toEqual([]);
-  expect((await openPage(port)).cases()).toContain("welcome");
+
+  const late = await comeToCanvas(port);
+
+  await sees(() => late.socket.readyState, late.socket.CLOSED);
+  expect(late.cases()).not.toContain("welcome");
 });

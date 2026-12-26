@@ -87,8 +87,8 @@ export async function startCloudflare(port: number, file = "worker.ts"): Promise
   };
 }
 
-/** A page that has said hello and heard the first answer. */
-export async function openPage(port: number) {
+/** A page that has said hello. */
+export async function comeToCanvas(port: number) {
   const socket = knock({ port, origin: `http://localhost:${port}` });
   const heard: Array<ServerMessageKind> = [];
 
@@ -112,7 +112,15 @@ export async function openPage(port: number) {
     case: "hello",
     value: { protocol: 5, clientId: "", historyId: "", position: 0, pass: "", page },
   });
-  await sees(() => heard.length > 0, true);
 
   return { socket, say, heard, cases: () => heard.map((kind) => kind.case) };
+}
+
+/** A page that has said hello and heard the first answer. */
+export async function openPage(port: number) {
+  const page = await comeToCanvas(port);
+
+  await sees(() => page.heard.length > 0, true);
+
+  return page;
 }
