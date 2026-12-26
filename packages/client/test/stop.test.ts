@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import type { Entry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -273,7 +274,14 @@ const closedTab: Kept = {
     {
       state: "sent",
       edit: {
-        ...{ clientId: "C", number: 1, digest: new Uint8Array(32).fill(1), run: 0, countsIn: "" },
+        ...{
+          clientId: "C",
+          number: 1,
+          digest: new Uint8Array(32).fill(1),
+          run: 0,
+          countsIn: "",
+          ...largestName,
+        },
         changes: [],
       },
     },

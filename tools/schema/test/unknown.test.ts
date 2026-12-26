@@ -26,6 +26,7 @@ import { camel } from "../src/names.ts";
 import { below, seeded } from "./random.ts";
 import { rootOf, roots } from "./roots.ts";
 import {
+  editName,
   asItems,
   asPlain,
   makeMessage,
@@ -50,6 +51,7 @@ const editWith = (change: Change, unknown?: Uint8Array): Edit => ({
   changes: [change],
   run: 0,
   countsIn: "",
+  ...editName,
   unknown,
 });
 

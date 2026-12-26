@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import {
   askAllParts,
   comparePart,
@@ -638,6 +639,7 @@ const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArra
     changes: [],
     run: 0,
     countsIn: "",
+    ...largestName,
   };
 
   const nowhere = {

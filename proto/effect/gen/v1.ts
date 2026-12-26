@@ -66,10 +66,15 @@ import type {
   SnapshotPartJson,
   SavedJson,
   ForgottenJson,
+  CannotTellJson,
   RefusedJson,
   UndoneJson,
   AnswerJson,
+  QuestionJson,
+  NotInLogJson,
+  FoundJson,
   HelloJson,
+  NewPassJson,
   DragPreviewJson,
   MarkJson,
   PingJson,
@@ -81,6 +86,8 @@ import type {
   EntryPartJson,
   ReconnectJson,
   HoldGrantedJson,
+  PassWantedJson,
+  RightsJson,
   RefusedHeldJson,
   HeldJson,
   PongJson,
@@ -145,11 +152,17 @@ export type {
   SnapshotPartJson,
   SavedJson,
   ForgottenJson,
+  CannotTellJson,
   RefusedJson,
   UndoneJson,
   AnswerOutcomeJson,
   AnswerJson,
+  QuestionJson,
+  NotInLogJson,
+  FoundOutcomeJson,
+  FoundJson,
   HelloJson,
+  NewPassJson,
   DragPreviewJson,
   MarkJson,
   PingJson,
@@ -162,6 +175,8 @@ export type {
   EntryPartJson,
   ReconnectJson,
   HoldGrantedJson,
+  PassWantedJson,
+  RightsJson,
   RefusedHeldJson,
   HeldJson,
   PongJson,
@@ -385,14 +400,20 @@ export const Edit: Schema.Codec<v1.Edit, EditJson> = message("Edit", {
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
   countsIn: text(0, 64),
+  madeIn: text(1, 64),
+  madeAt: whole(0, 281474976710655),
+  random: bytes(16, 16),
 }).check(fits(v1.encodeEdit));
 
-/** What the client hashes for the digest of an edit. It is never sent. */
+/** What the digest of an edit covers: everything but the client id and the number, because these can change when the same edit is sent again. It is never sent. */
 export type EditContent = v1.EditContent;
 
-/** What the client hashes for the digest of an edit. It is never sent. */
+/** What the digest of an edit covers: everything but the client id and the number, because these can change when the same edit is sent again. It is never sent. */
 export const EditContent: Schema.Codec<v1.EditContent, EditContentJson> = message("EditContent", {
   changes: list(Change, 4076),
+  madeIn: text(1, 64),
+  madeAt: whole(0, 281474976710655),
+  random: bytes(16, 16),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
   countsIn: text(0, 64),
@@ -652,11 +673,19 @@ export const Saved: Schema.Codec<v1.Saved, SavedJson> = message("Saved", {
   position: whole(1, 9007199254740991),
 });
 
-/** The number is below the client's floor, so its first answer is gone. */
+/** The number is below the client's floor, so its first answer is gone. The server has looked into the log: up to this position it does not have the edit. The core does not look, and says 0. */
 export type Forgotten = v1.Forgotten;
 
-/** The number is below the client's floor, so its first answer is gone. */
-export const Forgotten: Schema.Codec<v1.Forgotten, ForgottenJson> = message("Forgotten", {});
+/** The number is below the client's floor, so its first answer is gone. The server has looked into the log: up to this position it does not have the edit. The core does not look, and says 0. */
+export const Forgotten: Schema.Codec<v1.Forgotten, ForgottenJson> = message("Forgotten", {
+  upTo: whole(0, 9007199254740991),
+});
+
+/** The edit can be in a part of the log that is deleted, or from a history that the server does not know. */
+export type CannotTell = v1.CannotTell;
+
+/** The edit can be in a part of the log that is deleted, or from a history that the server does not know. */
+export const CannotTell: Schema.Codec<v1.CannotTell, CannotTellJson> = message("CannotTell", {});
 
 export type Refused = v1.Refused;
 
@@ -682,6 +711,39 @@ export const Answer: Schema.Codec<v1.Answer, AnswerJson> = message("Answer", {
     option("refused", Refused),
     option("forgotten", Forgotten),
     option("undone", Undone),
+    option("cannotTell", CannotTell),
+    noOption,
+  ]),
+});
+
+/** Asks if an edit was saved, and does not send it (E12). It takes a place as an edit does (W4). */
+export type Question = v1.Question;
+
+/** Asks if an edit was saved, and does not send it (E12). It takes a place as an edit does (W4). */
+export const Question: Schema.Codec<v1.Question, QuestionJson> = message("Question", {
+  editNumber: whole(1, 9007199254740991),
+  digest: bytes(32, 32),
+  madeIn: text(1, 64),
+  madeAt: whole(0, 281474976710655),
+  random: bytes(16, 16),
+});
+
+export type NotInLog = v1.NotInLog;
+
+export const NotInLog: Schema.Codec<v1.NotInLog, NotInLogJson> = message("NotInLog", {
+  upTo: whole(0, 9007199254740991),
+});
+
+export type Found = v1.Found;
+
+export const Found: Schema.Codec<v1.Found, FoundJson> = message("Found", {
+  editNumber: whole(1, 9007199254740991),
+  random: bytes(16, 16),
+  outcome: Schema.Union([
+    option("saved", Saved),
+    option("notInLog", NotInLog),
+    option("cannotTell", CannotTell),
+    option("refused", Refused),
     noOption,
   ]),
 });
@@ -693,6 +755,16 @@ export const Hello: Schema.Codec<v1.Hello, HelloJson> = message("Hello", {
   clientId: text(0, 64),
   historyId: text(0, 64),
   position: whole(0, 9007199254740991),
+  page: bytes(0, 16),
+  pass: text(0, 4096),
+});
+
+/** A pass for the same person and agent, on the connection that is open (S10). It takes the place of the old one, also when it allows less. One that is not good ends the connection with PASS_NEEDED. */
+export type NewPass = v1.NewPass;
+
+/** A pass for the same person and agent, on the connection that is open (S10). It takes the place of the old one, also when it allows less. One that is not good ends the connection with PASS_NEEDED. */
+export const NewPass: Schema.Codec<v1.NewPass, NewPassJson> = message("NewPass", {
+  pass: text(1, 4096),
 });
 
 /** What a drag shows before it is an edit. It is never stored. */
@@ -740,6 +812,8 @@ export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = 
     option("ping", Ping),
     option("mark", Mark),
     option("hold", Hold),
+    option("question", Question),
+    option("newPass", NewPass),
     noOption,
   ]),
 }).check(fits(v1.encodeClientMessage));
@@ -789,6 +863,26 @@ export type HoldGranted = v1.HoldGranted;
 export const HoldGranted: Schema.Codec<v1.HoldGranted, HoldGrantedJson> = message("HoldGranted", {
   grab: whole(1, 9007199254740991),
   lifeMs: whole(1, 4294967295),
+});
+
+/** The pass ends soon: one minute before its end, or after half of a shorter one. The page asks its app for a new one and sends it as NewPass. The server says it once for each pass. */
+export type PassWanted = v1.PassWanted;
+
+/** The pass ends soon: one minute before its end, or after half of a shorter one. The page asks its app for a new one and sends it as NewPass. The server says it once for each pass. */
+export const PassWanted: Schema.Codec<v1.PassWanted, PassWantedJson> = message("PassWanted", {});
+
+/** What the pass of this connection allows. It comes after Welcome, and after each NewPass that the server took. The page shows its buttons by it. What is not there is not allowed. */
+export type Rights = v1.Rights;
+
+/** What the pass of this connection allows. It comes after Welcome, and after each NewPass that the server took. The page shows its buttons by it. What is not there is not allowed. */
+export const Rights: Schema.Codec<v1.Rights, RightsJson> = message("Rights", {
+  canView: flag,
+  canComment: flag,
+  canSuggest: flag,
+  canEdit: flag,
+  canApprove: flag,
+  canExport: flag,
+  canAdmin: flag,
 });
 
 export type Held = v1.Held;
@@ -850,6 +944,9 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("mark", Mark),
     option("holdGranted", HoldGranted),
     option("refusedHeld", RefusedHeld),
+    option("found", Found),
+    option("passWanted", PassWanted),
+    option("rights", Rights),
     noOption,
   ]),
 }).check(fits(v1.encodeServerMessage));

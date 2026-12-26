@@ -5,16 +5,16 @@ Test: packages/room/test/room.test.ts > nobody hears anything before the batch i
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -621,6 +621,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       return setAside(group, wrong);
-     }
+@@ -769,6 +769,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       return position === 0 ? [] : [{ madeAt, random, digest, position }];
+     });
  
 +    release(releasedFrom(ask(core, { case: "stored", value: { head } })), group, []);
 +
      const outcome = await store(
        journal,
-       { ...owner, log: "", expectedHead, batchId: newId(), entries },
-@@ -640,13 +642,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       { ...owner, log: "", expectedHead, batchId: newId(), entries, edits },
+@@ -788,13 +790,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      state = "serving";
  
      if (outcome.tag === "stored") {
@@ -28,4 +28,4 @@ Test: packages/room/test/room.test.ts > nobody hears anything before the batch i
 +      return nothing;
      }
  
-     if (group.length > 1) {
+     if (outcome.tag === "known") {

@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import {
   frameDamages,
   generatedDamages,
@@ -720,6 +721,7 @@ class World {
       digest: this.#digest(),
       run,
       countsIn: "",
+      ...largestName,
       ...work,
     };
 
@@ -1476,7 +1478,7 @@ const withChanges = (
   ...proposal,
   sender,
   oldestOpenEdit: 1,
-  edit: { clientId, number, digest, changes, run, countsIn: "" },
+  edit: { clientId, number, digest, changes, run, countsIn: "", ...largestName },
 });
 
 const cheapInputs = strangeInputs.filter(
