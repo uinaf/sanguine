@@ -7,13 +7,13 @@ import { newClock, settle, type TestClock } from "./clock.ts";
 const second = 1000;
 const planner = { sub: "planner", name: "Planner" };
 
-function hold(clock: TestClock = newClock()) {
+function hold(clock: TestClock = newClock(), watches = true) {
   const heard: Array<string> = [];
   const ended = { at: 0 };
 
   const held = holdPass({
-    ...{ clock, endedAt: () => ended.at },
-    at: { secrets: [secret], canvas: "plan", history: "h1" },
+    ...{ clock, watches, endedAt: () => ended.at },
+    at: { secrets: [secret], canvas: "plan" },
     ask: () => {
       heard.push("ask");
     },
@@ -27,6 +27,8 @@ function hold(clock: TestClock = newClock()) {
 
   return { clock, heard, ended, held };
 }
+
+const open = (position = 7) => ({ history: "h1", position: () => position });
 
 const passAt = (
   { now }: TestClock,
@@ -108,8 +110,36 @@ test.each([
   const { clock, heard, held } = hold();
 
   await held.take(passAt(clock, 600));
+  held.enter(open());
   expect(await held.take(passAt(clock, 600, claims))).toBeUndefined();
   expect([held.may("read"), ...heard, clock.sleeping()]).toEqual(["pass_needed", why, 0]);
+});
+
+test.each([
+  ["of an earlier history", { history: "h0" }, "other_history"],
+  ["from a position that the canvas has not reached", { position: 8 }, "ahead"],
+])("a pass %s ends as soon as the canvas is open", async (_name, claims, why) => {
+  const { clock, heard, held } = hold();
+
+  expect(await held.take(passAt(clock, 600, claims))).toBeDefined();
+  expect(held.enter(open())).toBe(false);
+  expect([held.may("read"), ...heard]).toEqual(["pass_needed", why]);
+});
+
+test("without a timer the pass ends as punctually, and the page is asked at the next message", async () => {
+  const { clock, heard, held } = hold(newClock(), false);
+
+  await held.take(passAt(clock, 600));
+  expect(held.enter(open())).toBe(true);
+  expect(clock.sleeping()).toBe(0);
+  await clock.pass(540 * second);
+  expect(heard).toEqual([]);
+  expect([held.may("read"), held.may("read"), ...heard]).toEqual(["yes", "yes", "ask"]);
+  await clock.pass(60 * second);
+  expect([held.may("read"), held.may("read"), ...heard]).toEqual([
+    ...["pass_needed", "pass_needed"],
+    ...["ask", "ended"],
+  ]);
 });
 
 test("a pass that somebody else signed is never taken, and neither is a good one after it", async () => {
@@ -227,8 +257,8 @@ test("a server that fails to ask or to end is reported, and the pass still ends"
   const heard: Array<string> = [];
 
   const held = holdPass({
-    ...{ clock, endedAt: () => 0, ask: fail, end: fail },
-    at: { secrets: [secret], canvas: "plan", history: "h1" },
+    ...{ clock, watches: true, endedAt: () => 0, ask: fail, end: fail },
+    at: { secrets: [secret], canvas: "plan" },
     report: ({ cause }) => {
       heard.push(String(cause));
     },

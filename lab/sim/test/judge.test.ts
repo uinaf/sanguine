@@ -1407,6 +1407,20 @@ test("an object that went may not count as changed", () => {
   expect(whats(now)).toContain("hears of other changes");
 });
 
+test.each([
+  ["who placed it", { placeWriter: Bo }],
+  ["who moved it", { pointWriter: Bo }],
+  ["its point", { point: { x: 1, y: 0 } }],
+  ["its order", { place: { parentId: "", order: Uint8Array.of(129) } }],
+])("a page may hear of a card when only %s changed", (_, change) => {
+  const now = court();
+
+  savesOne(now);
+  now.draws({ objects: mapOf([{ ...card("card 1", "edit 1"), ...change }]) });
+
+  expect(whats(now)).toEqual([]);
+});
+
 test("a drop that worked counts, also when sending the same edit again failed", () => {
   const now = court();
   const { judge } = now;

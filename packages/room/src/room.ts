@@ -30,6 +30,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import {
+  dragBytes,
   eachBytes,
   heldPeople,
   leastMessageBytes,
@@ -60,9 +61,11 @@ import type { Place } from "./place.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
 import { memoryOf, newShares } from "./shares.ts";
+import { newWaiters } from "./read-only.ts";
 import { keepSnapshots, type SnapshotHost } from "./snapshots.ts";
 import { newTimes } from "./times.ts";
 import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
+import type { Passes, PeerPass, Reached } from "./gate.ts";
 import { type Line, newTurns } from "./turns.ts";
 import { openReader, type Reader, windowsOf } from "./window.ts";
 
@@ -109,6 +112,8 @@ export type Host = {
    */
   readonly nextTurn: () => Promise<void>;
   readonly report: (problem: Problem) => void;
+  /** With it, somebody without a `sender` can join with a signed pass. */
+  readonly passes?: Passes | undefined;
   /**
    * `false` on a host that forgets its holds at a start and does not wait after it (H5). Then nobody
    * gets a hold, and an agent can change what a person drags.
@@ -125,6 +130,8 @@ export type Peer = {
    * agent says in each edit in which run it acts, and the core checks that.
    */
   readonly sender: Sender;
+  /** Without it, the host answers for this person, and they may do everything. */
+  readonly pass?: PeerPass;
   /** Several peers get the same bytes, so nobody may change them. */
   readonly send: (message: Uint8Array) => void;
   readonly close: () => void;
@@ -138,6 +145,7 @@ export type Seat = {
 export interface Room {
   readonly state: () => RoomState;
   readonly join: (peer: Peer) => Seat;
+  readonly reached: () => Reached;
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
   readonly stepDown: () => void;
   /**
@@ -196,6 +204,8 @@ type Connection = {
   stopWaiting: () => void;
   line: Line | undefined;
   debtor: Debtor | undefined;
+  isPassWanted: boolean;
+  countsUntil: number;
 };
 
 type Submission = Waiting &
@@ -219,6 +229,10 @@ type Decision = {
 const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
 
 const nothing: Decision = { released: undefined, isOwner: false, positions: [] };
+
+const rightsOf =
+  ({ rights }: PeerPass) =>
+  (): ServerMessageKind => ({ case: "rights", value: rights() });
 
 function hasOwnDigest(edit: Edit, digest: Host["digest"]): boolean {
   const content = encodeEditContent(edit);
@@ -289,6 +303,18 @@ function releasedFrom(output: CoreOutputKind): Released {
 
 type Shared = { readonly traps: Traps; readonly place: Place };
 
+function isDragPlace(bytes: Uint8Array): boolean {
+  if (bytes.length > dragBytes) {
+    return false;
+  }
+
+  const message = decodeClientMessage(bytes);
+
+  return (
+    message.ok && message.value.kind.case === "drag" && message.value.kind.value.fields.length > 0
+  );
+}
+
 /** Compares the versions of our packages before it takes the canvas. Claims first and reads second (O1). */
 export async function openRoom(
   canvas: string,
@@ -326,7 +352,13 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
 
   const room = runRoom({
     ...opening,
-    opened: opened ?? { core, log: newLog(), newest: undefined, damaged: new Set() },
+    opened: opened ?? {
+      core,
+      log: newLog(),
+      newest: undefined,
+      damaged: new Set(),
+      unreadUpTo: undefined,
+    },
   });
 
   if (opened === undefined) {
@@ -351,6 +383,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   const clock = withOwnSignals(host.clock);
   const nextTime = newTimes(clock.now, opened.newest);
   const connections = new Set<Connection>();
+  const waiters = newWaiters<Connection>(clock);
   const waiting: Array<Submission> = [];
   const waitingByName = new Map<string, Submission>();
   const refusals = new Map<string, Refusal>();
@@ -442,7 +475,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       void stepDown();
     },
     nextTurn: host.nextTurn,
-    head: () => log.head(),
+    head: () => Math.max(log.head(), opened.unreadUpTo ?? 0),
     goOn: () => {
       questions.goOn();
       answerAll();
@@ -506,12 +539,14 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       holds.leaves(connection);
     }
 
+    connection.countsUntil = peer.pass?.endsAt() ?? Infinity;
     connection.state = "offline";
     connection.peer = nobody;
     connection.stopWaiting();
     connection.line?.close();
     connection.debtor?.close();
     connections.delete(connection);
+    waiters.leave(connection);
     forgetRefusals(connection);
 
     for (const { free, cost } of connection.held.splice(0)) {
@@ -523,6 +558,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     forgetAway(connection, Infinity);
     questions.leaves(connection);
     connection.reader?.close();
+    peer.pass?.leave();
     peer.close();
   }
 
@@ -530,7 +566,61 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     sendBytes(connection, encode(kind));
   }
 
+  const isWelcome = ({ peer }: Connection): boolean =>
+    peer.pass === undefined || peer.pass.may("read") === "yes";
+
+  function forgetAndGoOn(isIts: (submission: Submission) => boolean): void {
+    if (waiting.some(isIts)) {
+      forgetWaiting(isIts);
+      answerAll();
+    }
+  }
+
+  function endOfPass(connection: Connection): void {
+    forgetAndGoOn(({ from }) => from === connection);
+    drop(connection);
+  }
+
+  function endOldPasses(): void {
+    [...connections].forEach(isWelcome);
+
+    forgetAndGoOn(({ from }) => clock.now() >= from.countsUntil);
+  }
+
+  async function renew(connection: Connection, pass: PeerPass, signed: string): Promise<void> {
+    if ((await pass.renew(signed)) && connection.state === "live") {
+      if (pass.may("hold") !== "yes") {
+        holds.leaves(connection);
+      }
+
+      if (pass.may("drag") !== "yes") {
+        drags.leaves(connection.client);
+      }
+
+      connection.reader?.note("rights", rightsOf(pass));
+    }
+  }
+
+  function askForPass(connection: Connection): void {
+    connection.isPassWanted = connection.reader === undefined;
+    connection.reader?.note("passWanted", () => ({ case: "passWanted", value: {} }));
+  }
+
+  const reached = (): Reached => ({ history: claim.history, position: log.head() });
+
+  async function signAgain(
+    connection: Connection,
+    pass: PeerPass,
+    sign: NonNullable<PeerPass["sign"]>,
+  ): Promise<void> {
+    await renew(connection, pass, await sign(reached()));
+  }
+
   function sendBytes(connection: Connection, message: Uint8Array): void {
+    if (!isWelcome(connection)) {
+      return;
+    }
+
     try {
       connection.peer.send(message);
     } catch (error) {
@@ -832,16 +922,17 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     void stepDown();
   }
 
-  function forgetWaiting(isGone: (submission: Submission) => boolean): void {
-    const others = waiting.filter((each) => !isGone(each));
+  function forgetWaiting(isIts: (submission: Submission) => boolean): void {
+    const [gone, others] = [waiting.filter(isIts), waiting.filter((each) => !isIts(each))];
 
-    for (const each of waiting) {
-      if (isGone(each)) {
+    for (const each of gone) {
+      if (waitingByName.get(each.name) === each) {
         waitingByName.delete(each.name);
-        look.forget(each);
-        forget(each);
-        each.cost(0);
       }
+
+      look.forget(each);
+      forget(each);
+      each.cost(0);
     }
 
     waiting.length = 0;
@@ -877,6 +968,19 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
     if (traps.heldBy.size >= heldPeople) {
       closeCanvas();
+    }
+  }
+
+  function keepWaiting(submission: Submission): void {
+    const { from, proposal, cost } = submission;
+
+    forget(submission);
+    cost(0);
+
+    if (from.state === "live") {
+      waiters.wait(from, proposal.edit.number, (number) => {
+        from.reader?.later(number, LaterReason.readOnly);
+      });
     }
   }
 
@@ -1096,7 +1200,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       throw new Error("a save names no artifact, and the log without a name is the canvas");
     }
 
-    if (stopping !== undefined) {
+    if (stopping !== undefined || opened.unreadUpTo !== undefined) {
       return "stepped down";
     }
 
@@ -1140,6 +1244,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     let isConfirmed = false;
 
     while (!isConfirmed && stopping === undefined) {
+      endOldPasses();
+
       const taken = takeGroup(waiting, isReady);
 
       if (taken.length === 0) {
@@ -1156,7 +1262,13 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
       const group = answerKnown(taken);
 
-      if (group.length === 0) {
+      if (opened.unreadUpTo !== undefined) {
+        for (const each of group) {
+          keepWaiting(each);
+        }
+      }
+
+      if (group.length === 0 || opened.unreadUpTo !== undefined) {
         continue;
       }
 
@@ -1252,10 +1364,13 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     clock,
     stopped.signal,
     report,
-    () =>
-      [...connections].flatMap(({ state: isAt, client, reader }) =>
+    () => {
+      endOldPasses();
+
+      return [...connections].flatMap(({ state: isAt, client, reader }) =>
         isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
-      ),
+      );
+    },
     pending,
     mayShow,
     shares.left,
@@ -1289,7 +1404,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       }
     }
 
-    const { sender } = connection.peer;
+    const { sender, pass } = connection.peer;
     const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId, sender));
     const client = isKnown ? hello.clientId : newId();
 
@@ -1304,7 +1419,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     const after = hello.historyId === claim.history ? hello.position : 0;
     const page = hello.page.join();
 
-    if (after > log.head()) {
+    const head = Math.max(log.head(), Math.min(after, opened.unreadUpTo ?? 0));
+
+    if (after > head) {
       drop(connection);
 
       return;
@@ -1349,13 +1466,20 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
         turnAway(connection, ReconnectReason.tooSlow);
       },
     });
-    connection.reader.begin({
-      case: "welcome",
-      value: {
-        ...{ you: sender, clientId: client },
-        ...{ historyId: claim.history, position: log.head() },
+    connection.reader.begin(
+      {
+        case: "welcome",
+        value: {
+          ...{ you: sender, clientId: client },
+          ...{ historyId: claim.history, position: head },
+        },
       },
-    });
+      pass === undefined ? undefined : rightsOf(pass),
+    );
+
+    if (connection.isPassWanted) {
+      askForPass(connection);
+    }
   }
 
   function payAndTake(connection: Connection, { proposal, bytes }: Arrived): void {
@@ -1561,6 +1685,11 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   function take(connection: Connection, message: ClientMessage, bytes: number): void {
     const { kind, oldestOpenEdit } = message;
+    const { pass } = connection.peer;
+
+    if (!isWelcome(connection)) {
+      return;
+    }
 
     forgetAway(connection, oldestOpenEdit);
 
@@ -1586,6 +1715,17 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
       send(connection, { case: "reconnect", value: { reason } });
       drop(connection);
+    } else if (kind.case === "newPass" && connection.state === "live" && pass !== undefined) {
+      renew(connection, pass, kind.value.pass).catch((cause: unknown) => {
+        report(new Broken("a new pass could not be read", { cause }));
+        turnAway(connection, ReconnectReason.passNeeded);
+      });
+    } else if (
+      pass !== undefined &&
+      ((kind.case === "drag" && pass.may("drag") !== "yes") ||
+        (kind.case === "hold" && !kind.value.over && pass.may("hold") !== "yes"))
+    ) {
+      return;
     } else if (kind.case === "drag" && connection.state === "live") {
       const [sender, clientId] = [connection.peer.sender, connection.client];
 
@@ -1636,7 +1776,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   }
 
   const keeper =
-    host.snapshots === undefined || traps.hasLostSnapshots
+    host.snapshots === undefined || traps.hasLostSnapshots || opened.unreadUpTo !== undefined
       ? undefined
       : keepSnapshots({
           ...{
@@ -1663,20 +1803,22 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   return {
     state: () => state,
-    ended,
+    ...{ ended, reached },
     stepDown: () => {
       void stepDown();
     },
     stop: () => (stopping ??= stop()),
     door: {
       ...{ owner, ended: stopped.signal, renew: confirmClaim, send: sendSave },
-      isOpen: () => stopping === undefined && !stopped.signal.aborted,
+      isOpen: () =>
+        stopping === undefined && opened.unreadUpTo === undefined && !stopped.signal.aborted,
     },
     join: (peer) => {
       const connection: Connection = {
         ...{ peer, state: "hello", client: "", reader: undefined, line: undefined, held: [] },
         ...{ page: "", questions: [], away: new Set() },
         ...{ hasDropped: false, isFull: false, isHeld: false, newest: 0, debtor: undefined },
+        ...{ isPassWanted: false, countsUntil: Infinity },
         stopWaiting: () => {},
       };
 
@@ -1717,9 +1859,33 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
             drop(connection);
           }
         },
+        isDragPlace,
       );
 
       connection.line = line;
+
+      peer.pass?.enter(
+        { history: claim.history, position: log.head },
+        {
+          wanted: () => {
+            const { pass } = connection.peer;
+
+            if (pass?.sign === undefined) {
+              queueMicrotask(() => {
+                askForPass(connection);
+              });
+            } else {
+              signAgain(connection, pass, pass.sign).catch((cause: unknown) => {
+                report(new Broken("the host signed no new pass, so this one ends", { cause }));
+              });
+            }
+          },
+          ended: () => {
+            endOfPass(connection);
+          },
+        },
+      );
+
       connection.debtor = debts.open(
         peer.sender,
         () => connection.client,

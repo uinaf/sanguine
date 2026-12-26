@@ -190,6 +190,11 @@ export const promises: Array<Promised> = [
       "A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop. Who saw it also hears its end. One client cannot fill a round",
   },
   {
+    id: "a-stranger-opens-nothing",
+    promise:
+      "Nobody makes the server open or load a canvas without a good pass. A stranger costs it one check of a signature",
+  },
+  {
     id: "a-hand-keeps-its-card",
     promise:
       "No agent takes a card out of your hand. When you let go or your connection ends, the card is free only after your last edits are decided",
