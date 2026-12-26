@@ -132,8 +132,8 @@ function gatesOf(storage: ObjectStorage) {
  * only a write proves that this instance is still the object (J8). SQLite can skip one that changes
  * nothing. A question asks the platform with `get`, which may answer from memory.
  *
- * `limitBytes` is what Cloudflare gives one object: 10 GB, or 1 GB on the Free plan. The object cannot
- * ask for it. A little before it, a save and a part of a snapshot are `failed` with `full`.
+ * `limitBytes` is what Cloudflare gives one object: 1 GB on the Free plan, which is the default, and
+ * 10 GB on a paid one. The object cannot ask for it. A little before it, a save and a part of a snapshot are `failed` with `full`.
  */
 export function openObjectJournal(
   storage: ObjectStorage,

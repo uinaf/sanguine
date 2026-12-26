@@ -21,8 +21,8 @@ export type CloudflareServerOptions<Env extends Bindings> = {
   /** Each begins only when a person asks for it on the page, and works in the object of its canvas. */
   readonly agents?: ReadonlyArray<AnyAgent>;
   /**
-   * What Cloudflare gives one object: 10 GB, which is the default, or 1 GB on the Free plan. An object
-   * cannot ask for it. Saving stops a little before, and the canvas can still be read.
+   * What Cloudflare gives one object: 1 GB on the Free plan, which is the default. On a paid plan, set
+   * `10_000_000_000`. An object cannot ask for it. Saving stops a little before, and the canvas can still be read.
    */
   readonly objectBytes?: number;
   /**

@@ -265,6 +265,18 @@ test("a page can still get a client id when edits do not fit, until half of the 
   expect(await clients.knows("canvas", "1", { id: "ann" })).toBe(true);
 });
 
+test("a host that does not name its limit gets the one of the Free plan", async () => {
+  const { storage, state } = newStorage();
+  const journal = openObjectJournal(storage, () => "history");
+  const { batch } = await claimed(journal);
+
+  state.size = 1_000_000_000;
+  expect(await journal.commit(batch)).toEqual({ tag: "failed", reason: "full" });
+  expect(await isTaken(openObjectClients(storage).remember("canvas", "1", { id: "ann" }))).toBe(
+    false,
+  );
+});
+
 test.each([0, reserve, Number.NaN])(
   "an object of %d bytes is refused at the start",
   (bytesOfOne) => {
