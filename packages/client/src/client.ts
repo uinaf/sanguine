@@ -37,7 +37,7 @@ import { Broken, type Copy, type CopyOptions, type KnownKind, newCopy, newReader
 import { type Hold, newHolds } from "./holds.ts";
 import { type Difference, isSame } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
-import { nextToSend } from "./places.ts";
+import { isStop, nextToSend } from "./places.ts";
 import type { Run } from "./runs.ts";
 import type { Grant, Passes } from "./passes.ts";
 import type { Confirmed } from "./seen.ts";
@@ -834,10 +834,11 @@ export async function openClient(
   const isHolding = (): boolean => unseen.some(isUnresolved);
   const mustWait = (): boolean => isHolding() || holdBack() === "for an unresolved undo";
 
+  const waitsForUndo = (now: Connection) => (each: OpenEdit) =>
+    isStartOrUndo(each) && each.state !== "saved" && !now.onWay.has(each.edit.number);
+
   function holdWaiters(now: Connection): void {
-    const held = edits.filter(
-      (each) => isStartOrUndo(each) && each.state !== "saved" && !now.onWay.has(each.edit.number),
-    );
+    const held = edits.filter(waitsForUndo(now));
 
     if (held.length === 0) {
       return;
@@ -920,9 +921,16 @@ export async function openClient(
       return [];
     }
 
+    const firstHeld = mustWait() || holdBack() !== "no" ? edits.findIndex(waitsForUndo(now)) : -1;
+
     const mayGo =
-      mustWait() || holdBack() !== "no"
-        ? edits.filter((each) => !isStartOrUndo(each) || now.onWay.has(each.edit.number))
+      firstHeld >= 0
+        ? edits.filter(
+            ({ edit }, index) =>
+              index < firstHeld ||
+              now.onWay.has(edit.number) ||
+              (sender?.agent === undefined && isStop(edit)),
+          )
         : edits;
 
     const next = nextToSend(mayGo, now.onWay, sender?.agent !== undefined, now.questions.size);

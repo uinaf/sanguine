@@ -5,8 +5,8 @@ Test: packages/client/test/client.test.ts > a lost connection sends the same edi
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -902,7 +902,7 @@
-         ? edits.filter((each) => !isStartOrUndo(each) || now.onWay.has(each.edit.number))
+@@ -933,7 +933,7 @@
+           )
          : edits;
  
 -    const next = nextToSend(mayGo, now.onWay, sender?.agent !== undefined, now.questions.size);
