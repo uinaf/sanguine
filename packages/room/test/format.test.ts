@@ -52,6 +52,7 @@ test("a log of an older format does not open, says why, and keeps every byte", a
       clientId: "A",
       historyId: "history",
       position: 0,
+      pass: "",
       page: new Uint8Array(16),
     },
   });

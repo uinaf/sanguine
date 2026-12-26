@@ -289,6 +289,7 @@ function court(authors?: Array<number>) {
       clientId: "id",
       historyId: "history",
       position: 0,
+      pass: "",
       page: editName.random,
       ...hello,
     };
@@ -754,6 +755,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
               clientId: "id",
               historyId: "history",
               position: 0,
+              pass: "",
               page: editName.random,
             },
           },

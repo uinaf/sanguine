@@ -450,7 +450,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   ["Refused", {
     kinds: [],
     fields: new Map([
-      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,23,24,25,26,27,28]}],
+      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28]}],
     ]),
   }],
   ["Undone", {
@@ -506,6 +506,13 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"historyId","wire":2}],
       [4, {"name":"position","wire":0}],
       [5, {"name":"page","wire":2}],
+      [6, {"name":"pass","wire":2}],
+    ]),
+  }],
+  ["NewPass", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"pass","wire":2}],
     ]),
   }],
   ["DragPreview", {
@@ -535,7 +542,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["ClientMessage", {
-    kinds: [{"name":"kind","fields":[2,3,4,5,6,7,8]}],
+    kinds: [{"name":"kind","fields":[2,3,4,5,6,7,8,9]}],
     fields: new Map([
       [1, {"name":"oldestOpenEdit","wire":0}],
       [2, {"name":"hello","wire":2,"message":"Hello"}],
@@ -545,6 +552,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [6, {"name":"mark","wire":2,"message":"Mark"}],
       [7, {"name":"hold","wire":2,"message":"Hold"}],
       [8, {"name":"question","wire":2,"message":"Question"}],
+      [9, {"name":"newPass","wire":2,"message":"NewPass"}],
     ]),
   }],
   ["Welcome", {
@@ -580,7 +588,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   ["Reconnect", {
     kinds: [],
     fields: new Map([
-      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5]}],
+      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6]}],
     ]),
   }],
   ["HoldGranted", {
@@ -588,6 +596,22 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"grab","wire":0}],
       [2, {"name":"lifeMs","wire":0}],
+    ]),
+  }],
+  ["PassWanted", {
+    kinds: [],
+    fields: new Map(),
+  }],
+  ["Rights", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"canView","wire":0}],
+      [2, {"name":"canComment","wire":0}],
+      [3, {"name":"canSuggest","wire":0}],
+      [4, {"name":"canEdit","wire":0}],
+      [5, {"name":"canApprove","wire":0}],
+      [6, {"name":"canExport","wire":0}],
+      [7, {"name":"canAdmin","wire":0}],
     ]),
   }],
   ["RefusedHeld", {
@@ -625,7 +649,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["ServerMessage", {
-    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7,8,9,10,11,12,13,14]}],
+    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]}],
     fields: new Map([
       [1, {"name":"welcome","wire":2,"message":"Welcome"}],
       [2, {"name":"entries","wire":2,"message":"Entries"}],
@@ -641,6 +665,8 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [12, {"name":"holdGranted","wire":2,"message":"HoldGranted"}],
       [13, {"name":"refusedHeld","wire":2,"message":"RefusedHeld"}],
       [14, {"name":"found","wire":2,"message":"Found"}],
+      [15, {"name":"passWanted","wire":2,"message":"PassWanted"}],
+      [16, {"name":"rights","wire":2,"message":"Rights"}],
     ]),
   }],
 ]);

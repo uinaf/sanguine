@@ -1299,6 +1299,8 @@ export async function openClient(
       case "drag":
       case "dragsOver":
       case "found":
+      case "passWanted":
+      case "rights":
       case "unknown":
         break;
     }
@@ -1398,7 +1400,10 @@ export async function openClient(
     const history = position === 0 ? "" : historyId;
 
     try {
-      send({ case: "hello", value: { protocol, clientId, historyId: history, position, page } });
+      send({
+        case: "hello",
+        value: { protocol, clientId, historyId: history, position, pass: "", page },
+      });
     } catch (error) {
       report(new Broken("the tab cannot say hello", { cause: error }));
       now.socket?.close();

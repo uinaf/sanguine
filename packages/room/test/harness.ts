@@ -713,6 +713,7 @@ async function arrives(
       clientId,
       historyId: position === 0 ? "" : "history",
       position,
+      pass: "",
       page: new Uint8Array(16).fill(page),
     },
   });

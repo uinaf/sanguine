@@ -10,7 +10,7 @@ const { windows, memory, coreBytes } = smallHost;
 
 const limit = 128_000_000;
 
-test("the numbers of a small host leave 27 MiB of 128 MB for the log, drags and JavaScript", () => {
+test("the numbers of a small host leave 27 MiB of 128 MB for the log and JavaScript", () => {
   const most = {
     core: coreBytes,
     "edits without an answer": memory.connections * memory.placeBytes + memory.sharedBytes,
@@ -68,7 +68,14 @@ test("a small host turns away the page above its number of connections", async (
 
   late.say({
     case: "hello",
-    value: { protocol: 6, clientId: "", historyId: "", position: 0, page: new Uint8Array(16) },
+    value: {
+      protocol: 6,
+      clientId: "",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   });
   await becomes(late.connection, "closed");
   expect(late.reason()).toBe(ReconnectReason.full);

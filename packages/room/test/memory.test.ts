@@ -60,7 +60,14 @@ test.each<[string, Step]>([
       await setImmediate();
       tab.say({
         case: "hello",
-        value: { protocol: 6, clientId: "A", historyId: "", position: 0, page: new Uint8Array(16) },
+        value: {
+          protocol: 6,
+          clientId: "A",
+          historyId: "",
+          position: 0,
+          pass: "",
+          page: new Uint8Array(16),
+        },
       });
       tab.leaves();
     },
@@ -124,6 +131,7 @@ test.each<[string, Step]>([
           clientId: `P${time}`,
           historyId: "",
           position: 0,
+          pass: "",
           page: new Uint8Array(16),
         },
       });
@@ -156,7 +164,14 @@ test.each<[string, Step]>([
       tab.breaks();
       tab.say({
         case: "hello",
-        value: { protocol: 6, clientId: "", historyId: "", position: 0, page: new Uint8Array(16) },
+        value: {
+          protocol: 6,
+          clientId: "",
+          historyId: "",
+          position: 0,
+          pass: "",
+          page: new Uint8Array(16),
+        },
       });
       await reacts(tab);
     },
@@ -226,6 +241,7 @@ test("while the journal says nothing, an open room forgets the connection of eac
         clientId: client,
         historyId: "history",
         position: 0,
+        pass: "",
         page: new Uint8Array(16),
       },
     });

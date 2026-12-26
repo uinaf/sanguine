@@ -80,6 +80,10 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   placeAboveHead: {
     never: "no page names a position that it has not read. The tests of the room do",
   },
+  ...{
+    notAllowed: { never: "the core checks no pass yet (#47)" },
+    startNeedsNewPass: { never: "the core checks no pass yet (#47)" },
+  },
   ...{ parentDeleted: noGroups, parentMissing: noGroups, wouldLoop: noGroups },
   ...{ tooDeep: noGroups, moved: noGroups, hasChildren: noGroups },
   unknownKind: { never: "the page and the server have the same version" },
