@@ -69,7 +69,6 @@ test.skipIf(!hasSmallVolumes)(
 
     expect(await Promise.race([isReady, second.ended])).toBe("it starts");
     await sees(() => said(second, "The disk is full."), 1);
-    await sees(() => tab.picture().whyLate, "storage_full");
     await sleep(5000);
     expect([said(second, "The disk is full."), second.texts.problems.split("\n").length]).toEqual([
       1, 2,
@@ -103,8 +102,9 @@ test.skipIf(!hasSmallVolumes)(
 
     await sees(() => tab.picture().connection, "live");
     await volume.fill();
-    await Promise.all(["one", "two", "three"].map((id) => addTask(tab, id, "x".repeat(30_000))));
+    await Promise.all(large.map((id) => addTask(tab, id, "x".repeat(30_000))));
     await sees(() => said(app, "The disk is full. Nothing is saved until there is space."), 1);
+    await sees(() => tab.picture().whyLate, "storage_full");
     await sleep(3000);
     expect(said(app, "The disk is full"), "after many tries").toBe(1);
     expect([isSaved(tab), said(app, "There is space again")]).toEqual([false, 0]);
