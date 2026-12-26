@@ -64,6 +64,7 @@ type Owner = {
   open: Open | undefined;
   knows: number;
   surely: number;
+  before?: { readonly at: number; readonly surely: number };
 };
 
 export type Owners = {
@@ -590,6 +591,12 @@ export function watchOwners(
       ...["reconnect", "later", "pong", "mark", "rights", "passWanted"],
     ].includes(kind.case);
 
+    const surelyBefore = (): number => {
+      const before = owners.get(server)?.before;
+
+      return before?.at === time() ? before.surely : surely;
+    };
+
     const mine = owners.get(server)?.claim.fence ?? 0;
 
     if (isAboutCanvas && newest !== undefined && mine < newest.fence) {
@@ -621,7 +628,7 @@ export function watchOwners(
             `${server} names position ${kind.value.position}, and it knows of ${knows} stored entries`,
             kind.value.position,
           );
-        } else if (kind.value.position < surely) {
+        } else if (kind.value.position < surelyBefore()) {
           fail(
             "welcomed to an older canvas",
             `${server} names position ${kind.value.position} to ${nameOf(tab)}, and it knows of ${surely} stored entries`,
@@ -1011,6 +1018,7 @@ export function watchOwners(
             const head = batch.expectedHead + batch.entries.length;
 
             owner.knows = Math.max(owner.knows, head);
+            owner.before = { at: time(), surely: owner.surely };
             owner.surely =
               time() - sentAt > patienceMs ? owner.surely : Math.max(owner.surely, head);
           }

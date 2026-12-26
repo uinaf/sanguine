@@ -655,6 +655,7 @@ export function newServer(number: number, setting: Setting): Server {
 
       if (trouble === "snapshot answer lost") {
         isAnswerLost = true;
+        answer.catch(() => {});
 
         return new Promise(() => {});
       }
@@ -757,6 +758,12 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw("canvas not opened, the journal gave no answer");
         } else if (isExplained && sayError(error).includes("nobody answers who has the canvas")) {
           stage.saw("canvas not opened, no answer to the claim");
+        } else if (
+          question !== undefined &&
+          question.standstills < standstills &&
+          sayError(error).includes("another server has the canvas")
+        ) {
+          stage.saw("canvas not opened, the server stood still too long");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
