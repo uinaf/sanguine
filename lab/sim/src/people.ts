@@ -190,7 +190,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       : donePlacesOf(edit).includes(position));
 
   function hearSaved(page: Page, edit: Edit, said: Said): void {
-    const place = placeOf(edit);
+    const place = books.within(page.goalIn, () => placeOf(edit)) ?? placeOf(edit);
 
     page.saved.add(edit);
 
