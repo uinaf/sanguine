@@ -380,9 +380,9 @@ export function newServer(number: number, setting: Setting): Server {
       claim: (wanted, ...question) => {
         dieIf("at the claim");
 
-        const question = { inOutage: isCutOff(), standstills };
+        const open = { inOutage: isCutOff(), standstills };
 
-        unheard.set(wanted, question);
+        unheard.set(wanted, open);
 
         const answered = ask("claim", "claim fails", async () => {
           const answer = await journal.claim(wanted, ...question);
@@ -403,7 +403,7 @@ export function newServer(number: number, setting: Setting): Server {
         });
 
         return answered.then((answer) => {
-          if (unheard.get(wanted) === question) {
+          if (unheard.get(wanted) === open) {
             unheard.delete(wanted);
           }
 
