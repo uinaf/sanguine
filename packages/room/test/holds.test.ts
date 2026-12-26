@@ -87,6 +87,28 @@ test("nobody takes a card out of a hand but a person, and an agent hears who hol
   await hears(bot, "B4 saved");
 });
 
+test("an agent hears of 8 held objects at most", async () => {
+  const ids = Array.from({ length: 9 }, (_, index) => `card ${index + 1}`);
+  const { ann, bot } = await working(undefined, ids);
+
+  hold(ann, 1, ...ids);
+  await hears(ann, `hold 1 for ${toldMs}`);
+
+  const before = bot.heard.length;
+
+  bot.edit(
+    edit(
+      "B2/x",
+      "bot 2/ann",
+      ids.map((id) => set(id, "x", 2)),
+    ),
+  );
+  await settle();
+  expect(bot.heard.slice(before).map((line) => line.replaceAll(/ by ann for \d+/gu, ""))).toEqual([
+    `B2 refused held: ${ids.slice(0, 8).join(", ")}`,
+  ]);
+});
+
 test("a hold ends after 4 seconds, unless its page renews it", async () => {
   const { here, ann, bot } = await working();
 

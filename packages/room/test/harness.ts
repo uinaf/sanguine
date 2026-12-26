@@ -44,6 +44,7 @@ import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
+import { newOut, type Out } from "../src/out.ts";
 import {
   type Claims,
   type Clock,
@@ -262,6 +263,8 @@ type Find = (really: () => Promise<Finding>) => Promise<Finding>;
 
 export type World = {
   rooms: Rooms;
+  /** Who is shut out of a canvas. */
+  out: Out;
   /** For a second server on the same journal and the same clocks. */
   host: (address: string) => Host;
   /** The timer that keeps the claims has a clock of its own, which goes with this one. */
@@ -407,7 +410,8 @@ export function newWorld(
     ...changed,
   });
 
-  const rooms = openRooms(host("this server"));
+  const out = newOut(clock);
+  const rooms = openRooms(host("this server"), out);
 
   const stops = async (): Promise<void> => {
     let isOver = false;
@@ -427,7 +431,7 @@ export function newWorld(
   };
 
   return {
-    ...{ rooms, host, clock, journal, database, batches, problems, clients, stops, looks },
+    ...{ rooms, out, host, clock, journal, database, batches, problems, clients, stops, looks },
     another: async (work) => {
       const { history, fence } = await takes(journal, "canvas");
       const owner = { canvas: "canvas", history, fence };
