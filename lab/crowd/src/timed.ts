@@ -3,15 +3,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { NodeId } from "@sanguine.build/core/define";
 import { parse, string } from "valibot";
 
-import { Card, partsOfAPixel, Sign } from "./board.ts";
+import { Card, inOrder, partsOfAPixel, placeAtFirst, Sign } from "./board.ts";
 import { share } from "./check.ts";
-import { markOf } from "./load.ts";
+import { editsOf, type Planned } from "./edits.ts";
 import { readLog } from "./log.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
 import { openReader, type Reader } from "./reader.ts";
 import { Setting, type TimedMade } from "./told.ts";
-import { inGroups, pace, pick, until } from "./work.ts";
+import { inGroups, pace, until } from "./work.ts";
 
 type CardId = NodeId<"card">;
 
@@ -20,6 +20,7 @@ const tickMs = 10;
 const askMs = 50;
 const pages: Array<ShippedPage> = [];
 const heard: Array<Uint8Array> = [];
+let ids: ReadonlyArray<CardId> = [];
 let setting: Setting | undefined;
 let witness: Reader | undefined;
 
@@ -92,10 +93,10 @@ function askTheRoom() {
   };
 }
 
-async function edit(at: number, turn: number, ids: ReadonlyArray<CardId>): Promise<TimedMade> {
+async function edit(at: number, { mark, cards, y }: Planned): Promise<TimedMade> {
   const { canvas, wire } = pageOf(at);
-  const mark = markOf("person", at, turn);
-  const card = canvas.get(Card, pick(ids));
+  const id = ids[cards[0] ?? 0];
+  const card = id === undefined ? undefined : canvas.get(Card, id);
 
   if (card === undefined) {
     throw new Error("a card is gone");
@@ -107,7 +108,7 @@ async function edit(at: number, turn: number, ids: ReadonlyArray<CardId>): Promi
   wire.sent = 0;
 
   const answer = await canvas.edit(
-    Card.move(card, { x: mark / partsOfAPixel, y: Math.floor(Math.random() * 9000) }),
+    Card.move(card, { x: mark / partsOfAPixel, y: y / partsOfAPixel }),
   );
 
   const over = performance.now();
@@ -141,7 +142,7 @@ serve({
         (_, at) =>
           Card.create(
             { title: `Ask the neighbours ${from + at} `.padEnd(cardBytes, "and again ") },
-            { x: -(from + at + 1), y: 0 },
+            placeAtFirst(from + at),
           ),
       );
 
@@ -150,7 +151,9 @@ serve({
       }
     }
 
-    return { ids: canvas.list(Card).map(({ id }) => id), sign: canvas.list(Sign)[0]?.id ?? "" };
+    ids = inOrder(canvas.list(Card)).map(({ id }) => id);
+
+    return { ids, sign: canvas.list(Sign)[0]?.id ?? "" };
   },
 
   enter: async () => {
@@ -174,10 +177,6 @@ serve({
   work: async () => {
     const { plan } = known();
 
-    const ids = pageOf(0)
-      .canvas.list(Card)
-      .map(({ id }) => id);
-
     const made = new Map<number, TimedMade>();
     const stop = watchTicks();
     const from = Date.now();
@@ -185,14 +184,12 @@ serve({
 
     await Promise.all(
       pages.map((_, at) =>
-        pace({ from, seconds: plan.seconds, everyMs: plan.personEveryMs }, async (turn) => {
-          const mark = markOf("person", at, turn);
-
-          made.set(mark, {
-            ...{ mark, cards: 1, who: "timed", at: Date.now(), ms: null, end: "open" },
+        pace({ from, seconds: plan.seconds, edits: editsOf(plan, "person", at) }, async (next) => {
+          made.set(next.mark, {
+            ...{ mark: next.mark, cards: 1, who: "timed", at: Date.now(), ms: null, end: "open" },
             ...{ hasAgent: at < plan.timedWithAgent, before: 0, way: 0, after: 0 },
           });
-          made.set(mark, await edit(at, turn, ids));
+          made.set(next.mark, await edit(at, next));
         }),
       ),
     );

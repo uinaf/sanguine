@@ -1,7 +1,8 @@
 import type { Change } from "@sanguine.build/proto/v1";
 import { object, parse } from "valibot";
 
-import { type Made, markOf, ownersOf, sizeOf, type Who } from "./load.ts";
+import { editsOf } from "./edits.ts";
+import { type Made, ownersOf, type Who } from "./load.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
 import { openReader, type Reader } from "./reader.ts";
@@ -27,13 +28,13 @@ const about = () => {
 const upTo = (count: number, from = 0) =>
   Array.from({ length: count - from }, (_, at) => from + at);
 
-const moveTo = (objectId: string, mark: number): Change => ({
+const moveTo = (objectId: string, x: number, y: number): Change => ({
   seenUpTo: 0,
   kind: {
     case: "setPoint",
     value: {
       ...{ objectId, from: { parentId: "" } },
-      point: { x: mark, y: Math.floor(Math.random() * 600_000) },
+      point: { x, y },
     },
   },
 });
@@ -44,29 +45,23 @@ async function work(
 ): Promise<Array<Made>> {
   const { plan, ids } = about();
   const kind = who === "agent" ? "agent" : "person";
-  const everyMs = who === "agent" ? plan.agentEveryMs : plan.personEveryMs;
   const made = new Map<number, Made>();
 
   await Promise.all(
-    readers.map((reader, at) =>
-      pace({ from, seconds: plan.seconds, everyMs }, async (turn) => {
-        const mark = markOf(kind, who === "agent" ? at : plan.timed + at, turn);
-        const first = Math.floor(Math.random() * ids.length);
+    readers.map((reader, at) => {
+      const edits = editsOf(plan, kind, who === "agent" ? at : plan.timed + at);
 
-        const changes = upTo(sizeOf(kind, plan, Math.random())).map((next) =>
-          moveTo(ids[(first + next) % ids.length] ?? "", mark),
-        );
-
-        const mine = { mark, cards: changes.length, who, at: Date.now() };
+      return pace({ from, seconds: plan.seconds, edits }, async ({ mark, cards, y }) => {
+        const mine = { mark, cards: cards.length, who, at: Date.now() };
         const began = performance.now();
 
         made.set(mark, { ...mine, end: "open", ms: null });
 
-        const { end } = await reader.edit(changes);
+        const { end } = await reader.edit(cards.map((card) => moveTo(ids[card] ?? "", mark, y)));
 
         made.set(mark, { ...mine, end, ms: performance.now() - began });
-      }),
-    ),
+      });
+    }),
   );
 
   return [...made.values()];

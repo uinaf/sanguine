@@ -20,6 +20,7 @@ const PlanGiven = object({
   cards: number(),
   cardBytes: number(),
   seconds: number(),
+  seed: number(),
   people: number(),
   timed: number(),
   timedWithAgent: number(),

@@ -8,7 +8,7 @@ node lab/crowd/main.ts workerd               # a Durable Object in the server th
 node lab/crowd/main.ts node --tiny           # a few seconds, only to see that it works
 ```
 
-`--cards`, `--card-bytes`, `--seconds` and `--agents outside` change the crowd. Ten minutes is the default. Take a Linux machine with 4 processors or more, and run nothing else there.
+`--cards`, `--card-bytes`, `--seconds`, `--seed` and `--agents outside` change the crowd. The seed decides who moves which cards where and when, before anybody connects. Ten minutes is the default. Take a Linux machine with 4 processors or more, and run nothing else there.
 
 ## Who is there
 

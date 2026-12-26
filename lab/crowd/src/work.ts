@@ -1,20 +1,19 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { movesAt, turnsOf } from "./load.ts";
+import type { Planned } from "./edits.ts";
 
 const patienceMs = 30_000;
 
-/** Calls `act` once in each turn, whatever happened to the edit before. So a slow server gets no rest. */
+/** Makes each edit at its moment, whatever happened to the one before. So a slow server gets no rest. */
 export async function pace(
-  { from, seconds, everyMs }: { from: number; seconds: number; everyMs: number },
-  act: (turn: number) => Promise<void>,
+  { from, seconds, edits }: { from: number; seconds: number; edits: ReadonlyArray<Planned> },
+  act: (edit: Planned) => Promise<void>,
 ): Promise<void> {
   const open = new Set<Promise<void>>();
   const till = from + seconds * 1000;
-  const turns = turnsOf(everyMs, { seconds });
 
-  for (let turn = 0; turn < turns; turn += 1) {
-    const wait = from + movesAt(everyMs, turn, Math.random()) - Date.now();
+  for (const planned of edits) {
+    const wait = from + planned.at - Date.now();
 
     if (wait > 0) {
       await sleep(wait);
@@ -24,7 +23,7 @@ export async function pace(
       break;
     }
 
-    const edit = act(turn).finally(() => open.delete(edit));
+    const edit = act(planned).finally(() => open.delete(edit));
 
     open.add(edit);
   }
@@ -60,13 +59,3 @@ export async function inGroups<T, R>(
 
   return done;
 }
-
-export const pick = <T>(all: ReadonlyArray<T>): T => {
-  const one = all[Math.floor(Math.random() * all.length)];
-
-  if (one === undefined) {
-    throw new Error("there is nothing to pick from");
-  }
-
-  return one;
-};

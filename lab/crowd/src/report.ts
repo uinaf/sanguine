@@ -64,7 +64,7 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
   ];
 
   return [
-    line("Run", `${about.host}, commit ${about.commit}, ${plan.seconds} s`),
+    line("Run", `${about.host}, commit ${about.commit}, ${plan.seconds} s, seed ${plan.seed}`),
     line("Canvas", `${plan.cards} cards, ${end.kept} entries at the end`),
     line(
       "There",

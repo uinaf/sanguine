@@ -1,7 +1,8 @@
 import { defineAgent } from "@sanguine.build/client/agent";
 import { defineCanvas, defineNode, field } from "@sanguine.build/core/define";
 
-import { agentName, type Made, markOf, movesAt, type Plan, sizeOf, turnsOf } from "./load.ts";
+import { editsOf } from "./edits.ts";
+import { agentName, type Made, type Plan } from "./load.ts";
 
 export const Card = defineNode("card", {
   fields: { title: field.string() },
@@ -20,6 +21,12 @@ export const Board = defineCanvas("crowd", { nodes: [Card, Sign] });
 
 /** The server stores 64 parts of a pixel, so each mark is a place of its own. */
 export const partsOfAPixel = 64;
+
+/** Each card stands left of the one before it until the work begins. So the order needs no list. */
+export const placeAtFirst = (number: number) => ({ x: -(number + 1), y: 0 });
+
+export const inOrder = <Placed extends { readonly x: number }>(cards: ReadonlyArray<Placed>) =>
+  cards.toSorted((a, b) => b.x - a.x);
 
 const pause = (ms: number, stopped: AbortSignal): Promise<void> => {
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -44,17 +51,16 @@ export const agentsOf = (count: number, plan: Plan) =>
       ...{ name: agentName(at), task: "Move cards" },
       run: async (canvas, stopped) => {
         const says = () => canvas.list(Sign)[0]?.says;
-        const ids = canvas.list(Card).map(({ id }) => id);
+        const ids = inOrder(canvas.list(Card)).map(({ id }) => id);
 
         while (says() !== "work" && !stopped.aborted) {
           await pause(20, stopped);
         }
 
         const began = Date.now();
-        const turns = turnsOf(plan.agentEveryMs, plan);
 
-        for (let turn = 0; turn < turns; turn += 1) {
-          const wait = began + movesAt(plan.agentEveryMs, turn, Math.random()) - Date.now();
+        for (const { mark, at: when, cards, y } of editsOf(plan, "agent", at)) {
+          const wait = began + when - Date.now();
 
           if (wait > 0) {
             await pause(wait, stopped);
@@ -64,21 +70,13 @@ export const agentsOf = (count: number, plan: Plan) =>
             break;
           }
 
-          const mark = markOf("agent", at, turn);
-          const size = sizeOf("agent", plan, Math.random());
-          const from = Math.floor(Math.random() * ids.length);
-
-          const chosen = Array.from(
-            { length: size },
-            (_each, next) => ids[(from + next) % ids.length],
-          );
-
-          const moves = chosen.flatMap((id) => {
+          const moves = cards.flatMap((number) => {
+            const id = ids[number];
             const card = id === undefined ? undefined : canvas.get(Card, id);
 
             return card === undefined
               ? []
-              : [Card.move(card, { x: mark / partsOfAPixel, y: Math.floor(Math.random() * 9000) })];
+              : [Card.move(card, { x: mark / partsOfAPixel, y: y / partsOfAPixel })];
           });
 
           const [first, ...others] = moves;

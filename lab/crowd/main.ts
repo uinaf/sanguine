@@ -27,6 +27,7 @@ const usage = `node lab/crowd/main.ts node|workerd [options]
   --cards 10000        how many cards the canvas has
   --card-bytes 24      how long the text of each is
   --seconds 600        how long everybody works. A shorter run says less about the slowest edits
+  --seed 42            which list of edits. The same number gives the same edits
   --agents inside      or outside: whether the 20 agents work in the server or come in like a page
   --tiny               3 people, 1 agent and 3 viewers for 5 seconds. It judges no time`;
 
@@ -50,6 +51,7 @@ function readCommand(): Plan {
       cards: { type: "string" },
       "card-bytes": { type: "string" },
       seconds: { type: "string" },
+      seed: { type: "string" },
       agents: { type: "string" },
       tiny: { type: "boolean", default: false },
     },
@@ -72,6 +74,7 @@ function readCommand(): Plan {
     cards: count(values.cards, plan.cards),
     cardBytes: count(values["card-bytes"], plan.cardBytes),
     seconds: count(values.seconds, plan.seconds),
+    seed: count(values.seed, plan.seed),
   };
 }
 
