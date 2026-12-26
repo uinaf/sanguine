@@ -21,10 +21,16 @@ for await (const file of glob("examples/*/package.json", { cwd: root })) {
   apps.push(dirname(file));
 }
 
-const namedIn = (source: string): Array<string> => [
-  ...(source.match(/@sanguine\.build\/[\w./-]+/gu) ?? []),
-  ...(source.match(/(?:[\w.@-]+\/)*\.\.\/[^\s"'`()<>]*/gu) ?? []),
-];
+const namedIn = (file: string, source: string): Array<string> => {
+  const isPackage = basename(file) === "package.json";
+  const text = isPackage ? source.replaceAll(/"@sanguine\.build\/[\w-]+"\s*:/gu, "") : source;
+
+  return [
+    ...(text.match(/@sanguine\.build\/[\w./-]+/gu) ?? []),
+    ...(text.match(/(?:[\w.@-]+\/)*\.\.\/[^\s"'`()<>]*/gu) ?? []),
+    ...(text.match(/\/[^\s"'`()<>]*\/packages\/[^\s"'`()<>]*/gu) ?? []),
+  ];
+};
 
 function problemOf(app: string, file: string, from: string | null): Array<string> {
   if (from === null) {
@@ -33,15 +39,15 @@ function problemOf(app: string, file: string, from: string | null): Array<string
 
   if (from.startsWith(own)) {
     const [entry = ""] = from.slice(own.length).split("?", 1);
-    const isDependency = basename(file) === "package.json" && !entry.includes("/");
 
-    return forApps.has(entry) || isDependency
-      ? []
-      : [`${file} names ${from}, which is not for apps`];
+    return forApps.has(entry) ? [] : [`${file} names ${from}, which is not for apps`];
   }
 
-  const isOutside =
-    /^\.{1,2}\/|\/\.\.\//u.test(from) && relative(app, join(dirname(file), from)).startsWith("..");
+  const isPath = /^\.{1,2}\/|\/\.\.\//u.test(from);
+
+  const isOutside = from.startsWith("/")
+    ? from.includes("/packages/")
+    : isPath && relative(app, join(dirname(file), from)).startsWith("..");
 
   return isOutside ? [`${file} names ${from}, which a copy of ${app} does not have`] : [];
 }
@@ -50,7 +56,9 @@ const problemsIn = (app: string, file: string, source: string): Array<string> =>
   const imports = scripts.has(extname(file)) ? importsIn(file, source) : [];
 
   return [
-    ...new Set([...imports, ...namedIn(source)].flatMap((from) => problemOf(app, file, from))),
+    ...new Set(
+      [...imports, ...namedIn(file, source)].flatMap((from) => problemOf(app, file, from)),
+    ),
   ];
 };
 
@@ -80,6 +88,11 @@ const unknown = "imports something that nobody can read before it runs";
 const notForApps = `names ${inside}, which is not for apps`;
 const notThere = `names ${outside}, which a copy of examples/starter does not have`;
 
+const notADependency = "names @sanguine.build/proto, which is not for apps";
+
+const notHere =
+  "names /work/packages/room/src/room.ts, which a copy of examples/starter does not have";
+
 test.each([
   ["page/bad.ts", `import { openOn } from "${inside}";`, notForApps],
   ["page/bad.ts", `import type { Run } from "${inside}";`, notForApps],
@@ -104,6 +117,9 @@ test.each([
   ["page/tsconfig.json", `{ "compilerOptions": { "paths": { "x": ["${outside}"] } } }`, notThere],
   ["page/tsconfig.json", `{ "extends": "${outside}" }`, notThere],
   ["page/package.json", `{ "imports": { "#x": "${inside}" } }`, notForApps],
+  ["page/package.json", `{ "imports": { "#x": "@sanguine.build/proto" } }`, notADependency],
+  ["page/bad.ts", `import "/work/packages/room/src/room.ts";`, notHere],
+  ["page/vite.config.ts", `export default { x: "/work/packages/room/src/room.ts" };`, notHere],
   ["page/package.json", `{ "dependencies": { "x": "file:${outside}" } }`, notThere],
   ["page/index.html", `<script type="module" src="${outside}"></script>`, notThere],
   ["page/style.css", `@import url(${outside});`, notThere],
@@ -117,6 +133,7 @@ test.each([
   ["page/good.ts", `import { Plan } from "../plan.ts";`],
   ["page/good.ts", `import { join } from "node:path"; await import("./late.ts");`],
   ["page/good.ts", `import coreUrl from "@sanguine.build/core/core.wasm?url";`],
+  ["page/index.html", `<script type="module" src="/page/main.tsx"></script>`],
   ["package.json", `{ "dependencies": { "@sanguine.build/client": "workspace:*" } }`],
 ])("%s with %s is right", (name, source) => {
   expect(problemsIn("examples/starter", `examples/starter/${name}`, source)).toEqual([]);
