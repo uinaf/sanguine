@@ -84,8 +84,11 @@ beforeAll(async () => {
   effectProject = join(folder, "my-effect-canvas");
 
   const { output } = await run("git", ["ls-files", "."], starter);
+  const files = output.trim().split("\n");
 
-  for (const file of output.trim().split("\n")) {
+  expect(files.filter((file) => file.endsWith("tsconfig.json"))).toEqual(["tsconfig.json"]);
+
+  for (const file of files) {
     await cp(join(starter, file), join(project, file));
   }
 
@@ -318,6 +321,8 @@ test.each(["Promise", "Effect"])("a copy of the %s starter runs with npm start",
 
 test.each(["Promise", "Effect"])("the types of the copied %s starter fit", async (sdk) => {
   const cwd = sdk === "Promise" ? project : effectProject;
+
+  expect(await readFile(join(cwd, "tsconfig.json"), "utf8")).not.toContain("../");
   expect(await run(join(root, "node_modules/.bin/tsc"), ["-p", "."], cwd)).toEqual({
     ...{ code: 0, output: "", problems: "" },
   });
