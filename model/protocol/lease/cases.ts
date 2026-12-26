@@ -138,7 +138,12 @@ const allGuards: ReadonlyArray<Case> = [
   holds("a planned stop", stops, [50_490, 514_276]),
   holds("a planned stop and a removal", { ...removal, ...stops }, [380, 2412]),
   holds("a planned stop and an undo", { ...stops, undo: true }, [101_064, 1_015_104], wide),
-  holds("a planned stop and slow clocks", { ...stops, missedTicks: 1, margin: 2 }, [1_072_588, 12_225_720], wide),
+  holds(
+    "a planned stop and slow clocks",
+    { ...stops, missedTicks: 1, margin: 2 },
+    [1_072_588, 12_225_720],
+    wide,
+  ),
 ];
 
 const notNeeded: ReadonlyArray<Case> = [
