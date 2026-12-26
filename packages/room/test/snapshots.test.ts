@@ -336,9 +336,9 @@ test.for(steps)("a server that dies after %s does not stop the next one", async 
   let isDead = false;
 
   const here = openWith({
-    journal: after(step, async ({ claim }) => {
+    journal: after(step, async () => {
       isDead = true;
-      await claim("canvas");
+      await here.another();
     }),
   });
 
@@ -635,7 +635,7 @@ test("one canvas of a server takes and checks at a time, and one that closes let
   await fills(here, [1, 2], "other");
   await settle();
   expect(begun).toEqual(["canvas"]);
-  await here.journal.claim("canvas");
+  await here.another();
   ann.edit(smallOf(1));
   await eventually("the second snapshot", () => begun.includes("other"));
 });
@@ -681,7 +681,7 @@ test("an opening asks nothing about snapshots, and the first edit after it does"
 
   await filled(here);
   await eventually("a first look", () => calls.length > 0);
-  await here.journal.claim("canvas");
+  await here.another();
   isOn = true;
   calls.length = 0;
 
@@ -745,7 +745,7 @@ test("a part that finds no place any more, because another server has the canvas
   const here = openWith({
     journal: () => ({
       writePart: async () => {
-        await here.journal.claim("canvas");
+        await here.another();
 
         return { tag: "not_now" };
       },

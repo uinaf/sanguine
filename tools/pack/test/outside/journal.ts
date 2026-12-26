@@ -37,7 +37,7 @@ export const openMemoryJournal = (): ClaimingJournal =>
     (newHistory) => {
       const canvases = new Map<string, Canvas>();
 
-      function take(id: string, address = "", attempt = "", isForStop = false) {
+      function take(id: string, address: string, attempt: string, isForStop: boolean) {
         const before = canvases.get(id);
 
         const canvas: Canvas = {
@@ -132,7 +132,6 @@ export const openMemoryJournal = (): ClaimingJournal =>
       }
 
       return {
-        claim: async (canvas) => take(canvas),
         commit: async (batch) => commit(batch),
         read: async (from, after) =>
           look(from, ({ entries }) => ({
@@ -147,7 +146,7 @@ export const openMemoryJournal = (): ClaimingJournal =>
             edits: ids.map((id) => edits.get(keyOf(id))),
           })),
         renew: async (owner) => (ownedBy(owner) === undefined ? "lost" : "held"),
-        claimFor: async (id, address, attempt, why) => {
+        claim: async (id, address, attempt, why) => {
           const canvas = canvases.get(id);
 
           if (canvas === undefined) {

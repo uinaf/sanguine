@@ -20,6 +20,7 @@ import {
   testJournal,
   whatItReads,
 } from "../../testing/src/suite.ts";
+import { takes } from "../../testing/src/takes.ts";
 
 const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
 
@@ -111,7 +112,7 @@ test("another process that holds the database makes a commit fail, not vanish", 
   const open = newFile();
   const [ours, theirs] = [open(), open()];
   const journal = openSqliteJournal(ours, () => "history");
-  const { history, fence } = await journal.claim("canvas");
+  const { history, fence } = await takes(journal, "canvas");
 
   const batch = {
     ...{ canvas: "canvas", log: "", history, fence, expectedHead: 0 },
@@ -370,7 +371,7 @@ function startWith(database: DatabaseSync, platform?: string): string {
 test("a new history id that a database cannot keep is refused", async () => {
   const journal = openSqliteJournal(newFile()(), () => "a\ud800");
 
-  expect((await isTaken(journal.claim("canvas"))) ? "taken" : "refused").toBe("refused");
+  expect((await isTaken(journal.claim("canvas", "a", "1"))) ? "taken" : "refused").toBe("refused");
 });
 
 test.for(["WAL", "DELETE", "TRUNCATE", "PERSIST"])("a journal in mode %s starts", (mode) => {
@@ -421,7 +422,7 @@ test("a journal starts only when the largest entry fits in a row", async () => {
   database.limits.length = maxBytes.entry + 1024;
 
   const journal = openSqliteJournal(database, () => "history");
-  const { history, fence, head } = await journal.claim("canvas");
+  const { history, fence, head } = await takes(journal, "canvas");
 
   expect(
     await journal.commit({
