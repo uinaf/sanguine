@@ -213,11 +213,11 @@ test("a field that a core adds to a new entry is seen, though decodeEntry drops 
 
   assert.deepEqual(findUnknown("CoreOutput", store(entry.bytes)), []);
 
-  const added = joined(entry.bytes, Uint8Array.of(0x48, 1));
+  const added = joined(entry.bytes, Uint8Array.of(0x78, 1));
   assert.deepEqual(rootOf("Entry").recode(added), rootOf("Entry").recode(entry.bytes));
 
   assert.deepEqual(findUnknown("CoreOutput", store(added)), [
-    { path: "CoreOutput.toStore.entries[0]", what: "field", number: 9 },
+    { path: "CoreOutput.toStore.entries[0]", what: "field", number: 15 },
   ]);
 });
 

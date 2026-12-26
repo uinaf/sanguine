@@ -374,7 +374,7 @@ const wrongOnesOfNothing = told(({ edit }) => [
   ),
 ]);
 
-const thingsInAll = 420;
+const thingsInAll = 470;
 
 const eachThing = told((story) => [
   everything(story),
