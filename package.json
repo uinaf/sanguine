@@ -21,7 +21,7 @@
     "verify:browser": "vp run test-browser && vp run test-packed",
     "verify:model": "vp run test-model && vp run @sanguine.build/model#verify",
     "verify:programs": "vp run ready-without-tests && vp run --filter \"!sanguine-workspace\" --filter \"!@sanguine.build/model\" verify",
-    "verify:tests": "vp run test-rest",
+    "verify:tests": "vp run test-rest && vp run test-disk",
     "verify:tools": "vp run test-tools"
   },
   "devDependencies": {
