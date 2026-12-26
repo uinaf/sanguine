@@ -7,9 +7,9 @@ const LEVELS: u64 = schema.v1.MAX_CANVAS_OBJECT_LEVELS
 /// The bytes of one number of children. The first one is for children of height 1.
 const COUNT: u64 = 4
 
-/// What people hold during one group. `inside` counts for each object the held ones among itself and all
-/// that lies inside it. Blood makes the whole code of a map again for each type of value, so the count is
-/// in the `size` of a type that the core has anyway.
+/// What people hold during one group. `inside` counts for each object the held ones that lie inside it.
+/// Blood makes the whole code of a map again for each type of value, so the count is in the `size` of a
+/// type that the core has anyway.
 pub struct Cover { priv held: Vec<str>, priv inside: std.BTreeMap<str, core.pack.Packed>, priv is_ready: bool }
 
 pub fn Cover.new(held: Vec<str>) -> Cover { Cover { held: held.clone(), inside: std.BTreeMap.new(), is_ready: false } }
@@ -130,7 +130,7 @@ priv fn Cover.put(mut cover: Cover, id: str, count: u64) {
 
 /// Counts held objects that come into this parent or leave it, up to the top.
 priv fn count_held(base: core.document.Document, mut top: core.document.Layer, parent: str, less: u64, more: u64) {
-    if less == more { return }
+    if !top.cover.is_ready || less == more { return }
     let at = parent.clone()
     while at != "" {
         let count = top.cover.count(at) + more - less
@@ -139,58 +139,82 @@ priv fn count_held(base: core.document.Document, mut top: core.document.Layer, p
     }
 }
 
+/// How many held objects go with this one when it moves.
+priv fn Cover.held_with(cover: Cover, id: str) -> u64 {
+    if !cover.is_ready { return 0 }
+    let own: u64 = if core.holds.has(cover.held, id) { 1 } else { 0 }
+    cover.count(id) + own
+}
+
 /// The object is in this parent now.
 pub fn attach(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
     let height = below(base, top, id) + 1
     count_child(base, mut top, parent, 0, height)
-    let held = top.cover.count(id)
+    let held = top.cover.held_with(id)
     count_held(base, mut top, parent, 0, held)
 }
 
 pub fn detach(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
     let height = below(base, top, id) + 1
     count_child(base, mut top, parent, height, 0)
-    let held = top.cover.count(id)
+    let held = top.cover.held_with(id)
     count_held(base, mut top, parent, held, 0)
 }
 
 /// The object is there now, and has no children.
 pub fn add(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
-    if top.cover.is_ready && core.holds.has(top.cover.held, id) { top.cover.put(id, 1) }
     attach(base, mut top, id, parent)
 }
 
 /// The object goes away, and has no children.
 pub fn remove(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
     detach(base, mut top, id, parent)
-    top.cover.put(id, 0)
+}
+
+/// The parent of an object, or nothing at the top and for one that is not there.
+priv fn parent_if_there(base: core.document.Document, top: core.document.Layer, id: str) -> str {
+    if top.objects.get_view(id) is .Some(object) { return object.place.parent.clone() }
+    if top.deleted.contains(id) { return "" }
+    let .Some(packed) = base.objects.get_view(id) else { return "" }
+    packed.parent()
 }
 
 /// Counts what is held, once for each group. Later changes in the group keep the counts right.
-pub fn prepare(base: core.document.Document, mut top: core.document.Layer) {
+priv fn prepare(base: core.document.Document, mut top: core.document.Layer) {
     if top.cover.is_ready { return }
     top.cover.is_ready = true
     let found: Vec<str> = []
     let ways: Vec<u64> = []
     let held = top.cover.held.clone()
-    for id in held {
-        if !core.document.exists(base, top, id) { continue }
-        ways.push(found.len())
-        let at = id.clone()
-        while at != "" && !top.cover.inside.contains(at) {
-            top.cover.inside.insert(at.clone(), core.pack.Packed { bytes: [], size: 0 })
-            found.push(at.clone())
-            at = parent_of(base, top, at)
+    let next: u64 = 0
+    while next < held.len() {
+        let parent = parent_if_there(base, top, held[next])
+        next += 1
+        if parent == "" { continue }
+        let together: u64 = 1
+        while next < held.len() {
+            let other = parent_if_there(base, top, held[next])
+            if other != parent { break }
+            together += 1
+            next += 1
         }
+        if !top.cover.inside.contains(parent) {
+            ways.push(found.len())
+            let at = parent.clone()
+            while at != "" && !top.cover.inside.contains(at) {
+                top.cover.inside.insert(at.clone(), core.pack.Packed { bytes: [], size: 0 })
+                found.push(at.clone())
+                at = parent_of(base, top, at)
+            }
+        }
+        let count = top.cover.count(parent) + together
+        top.cover.put(parent, count)
     }
     let end = found.len()
     while ways.try_pop() is .Some(start) {
         for index in start..end {
-            let id = found[index].clone()
-            let own: u64 = if core.holds.has(held, id) { 1 } else { 0 }
-            let count = top.cover.count(id) + own
-            top.cover.put(id, count)
-            let parent = parent_of(base, top, id)
+            let count = top.cover.count(found[index])
+            let parent = parent_of(base, top, found[index])
             if parent != "" {
                 let more = top.cover.count(parent) + count
                 top.cover.put(parent, more)
@@ -210,10 +234,13 @@ pub fn is_under(base: core.document.Document, top: core.document.Layer, id: str)
     false
 }
 
-/// Whether a hold covers this object, which is there. The caller has prepared the counts.
-pub fn is_covered(base: core.document.Document, top: core.document.Layer, id: str) -> bool {
+/// Whether a hold covers this object, which is there. Only one with children needs the counts.
+pub fn is_covered(base: core.document.Document, mut top: core.document.Layer, id: str) -> bool {
     if top.cover.is_empty() { return false }
-    top.cover.count(id) > 0 || is_under(base, top, id)
+    if is_under(base, top, id) { return true }
+    if !has_children(base, top, id) { return false }
+    prepare(base, mut top)
+    top.cover.count(id) > 0
 }
 
 /// Counts the children of a whole copy, which comes from a snapshot. False means that it is no tree.

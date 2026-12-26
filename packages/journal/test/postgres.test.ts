@@ -484,7 +484,7 @@ test("a database with tables of another version is refused, and stays as it was"
     const before = await whatIsThere();
 
     expect(await start()).toBe(
-      `the tables of the journal in this database have the version ${version}, and this server needs 7. Nothing was changed`,
+      `the tables of the journal in this database have the version ${version}, and this server needs 8. Nothing was changed`,
     );
     expect(await whatIsThere(), change).toEqual(before);
   }
@@ -510,7 +510,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("7: f861d32fcdc75f76");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("8: a77fdc631b6f90d1");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
@@ -730,7 +730,7 @@ test("a claim that waits for a batch names the head after it", async () => {
   await client.query("SELECT pg_advisory_unlock_all()");
   expect(await answer).toEqual({ tag: "stored", head: 2 });
   expect(await claim).toEqual({
-    ...{ history: "history", fence: batch.fence + 1, head: 2, earlier: [] },
+    ...{ history: "history", fence: batch.fence + 1, head: 2, earlier: [], wasFree: false },
   });
 });
 
@@ -839,7 +839,7 @@ test("after a restart a save is there without a standby, and no call that writes
       journal.claim("canvas", "a", "1", { tag: "stop" }).then(({ tag }) => tag),
     ),
     return: await without(() =>
-      journal.giveBack({ ...batch, fence: batch.fence + 1 }).then(() => "given back"),
+      journal.giveBack({ ...batch, fence: batch.fence + 1 }, true).then(() => "given back"),
     ),
   };
 

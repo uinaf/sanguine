@@ -49,7 +49,7 @@ import { relayDrags } from "./drags.ts";
 import { newLog, type Log } from "./log.ts";
 import { newOlder } from "./older.ts";
 import { type Opened, openCanvas } from "./opening.ts";
-import { newHolds } from "./holds.ts";
+import { mayMeetHold, newHolds } from "./holds.ts";
 import { newPending } from "./pending.ts";
 import { type Inquiry, openQuestions, type Settled } from "./questions.ts";
 import { newGaps } from "./gaps.ts";
@@ -434,10 +434,11 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   let borrowed = 0;
   let quiet: AbortController | undefined;
   let isConfirming = false;
+  let isWaitingForHolds = false;
   const unsure: Array<() => void> = [];
   const windows = windowsOf(host.windows);
   const pending = newPending();
-  const holds = newHolds(clock.now, pending);
+  const holds = newHolds(kept.steady, kept.leftMs, pending);
 
   function answered(edit: Edit, isSaved: boolean): void {
     pending.answered(edit);
@@ -516,8 +517,26 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     isConfirming = false;
   }
 
+  async function decideAfterWait(): Promise<void> {
+    isWaitingForHolds = true;
+    await clock.sleep(kept.agentsWaitMs(), stopped.signal);
+    isWaitingForHolds = false;
+
+    if (!stopped.signal.aborted) {
+      answerAll();
+    }
+  }
+
   function isReady(submission: Submission): boolean {
     if (submission.isAway) {
+      return false;
+    }
+
+    if (mayMeetHold(submission.proposal) && kept.agentsWaitMs() > 0) {
+      if (!isWaitingForHolds) {
+        void decideAfterWait();
+      }
+
       return false;
     }
 
@@ -566,8 +585,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     sendBytes(connection, encode(kind));
   }
 
-  const isWelcome = ({ peer }: Connection): boolean =>
-    peer.pass === undefined || peer.pass.may("read") === "yes";
+  const isWelcome = ({ peer: { pass } }: Connection, now = clock.now()): boolean =>
+    pass === undefined || pass.isGood(now);
 
   function forgetAndGoOn(isIts: (submission: Submission) => boolean): void {
     if (waiting.some(isIts)) {
@@ -582,9 +601,13 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   }
 
   function endOldPasses(): void {
-    [...connections].forEach(isWelcome);
+    const now = clock.now();
 
-    forgetAndGoOn(({ from }) => clock.now() >= from.countsUntil);
+    for (const connection of connections) {
+      isWelcome(connection, now);
+    }
+
+    forgetAndGoOn(({ from }) => now >= from.countsUntil);
   }
 
   async function renew(connection: Connection, pass: PeerPass, signed: string): Promise<void> {
@@ -656,7 +679,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     const work = Promise.all([deciding, ...saving]);
     const isDone = await answerTo(() => work.then(() => true), clock, stopped.signal);
 
-    await stepDown(isDone === true ? "give back" : "leave");
+    const given = holds.areLeft() ? "give back with holds" : "give back";
+
+    await stepDown(isDone === true ? given : "leave");
   }
 
   function mayShow(): boolean {
@@ -704,6 +729,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     }
 
     drags.goOn();
+    holds.goOn();
   }
 
   async function sayQuiet(over: AbortSignal): Promise<void> {
@@ -1734,6 +1760,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       if (!host.grantsHolds) {
         return;
       }
+
+      mayShow();
 
       const { client, reader } = connection;
       const tell = (granted: HoldGranted) => reader?.granted(granted);

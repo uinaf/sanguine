@@ -42,6 +42,7 @@ function newStorage() {
     isDiskGone: false,
     getsFromMemory: false,
     isPutRefused: false,
+    size: 0,
   };
 
   const written: Array<string> = [];
@@ -54,6 +55,9 @@ function newStorage() {
 
   const storage: ObjectStorage = {
     sql: {
+      get databaseSize() {
+        return state.size;
+      },
       exec: (sql, ...values) => {
         if (sql.includes("CREATE TABLE")) {
           database.exec(sql);
@@ -168,7 +172,7 @@ test("what the disk did not take is unknown, and no claim and no client id count
   }
 
   expect(await isTaken(journal.extend([batch])), "extend").toBe(false);
-  expect(await isTaken(journal.giveBack(batch)), "giveBack").toBe(false);
+  expect(await isTaken(journal.giveBack(batch, true)), "giveBack").toBe(false);
   expect(await isTaken(journal.claim("other", "a", "1"))).toBe(false);
   expect(await isTaken(journal.read(batch, 0)), "an entry that is not on the disk").toBe(false);
   expect(await isTaken(openObjectClients(storage).remember("canvas", "1", { id: "ann" }))).toBe(
@@ -188,3 +192,100 @@ test("a row above the limit of the platform is too large, and the object goes on
   expect(await journal.read(batch, 0)).toEqual({ tag: "entries", head: 0, entries: [] });
   expect(await journal.commit(batch)).toMatchObject({ tag: "stored" });
 });
+
+const limit = 100 * 1024 * 1024;
+const reserve = 8 * 1024 * 1024;
+
+test("before an object is full, it takes nothing that grows, and everything else", async () => {
+  const { storage, state } = newStorage();
+  const journal = openObjectJournal(storage, () => "history", limit);
+  const { batch } = await claimed(journal);
+  const full = { tag: "failed", reason: "full" };
+  const part = { canvas: "canvas", name: "a", number: 0, bytes: bytes(1, 2) };
+  const next = { ...batch, expectedHead: 2, batchId: "next", entries: [bytes(1, 2, 3)] };
+
+  expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
+  expect(await journal.beginSnapshot(batch, "a", 2)).toEqual({ tag: "done" });
+  state.size = limit - reserve - 2;
+  expect(await journal.commit(next), "one byte too much").toEqual(full);
+  expect(await journal.read(batch, 2), "nothing of it").toMatchObject({ head: 2, entries: [] });
+  expect(await journal.writePart(part), "exactly full").toEqual({ tag: "done" });
+
+  state.size = limit;
+  expect(await journal.writePart(part), "a part that is there").toEqual({ tag: "done" });
+  expect(await journal.writePart({ ...part, number: 1 })).toEqual(full);
+  expect(await journal.writePart({ ...part, bytes: bytes(1, 2, 3) }), "larger").toEqual(full);
+  expect(await journal.commit(batch), "a batch that is there").toEqual({ tag: "stored", head: 2 });
+  expect(await journal.commit({ ...next, fence: 0 })).toMatchObject({ tag: "fenced" });
+  expect(await journal.commit({ ...next, expectedHead: 1 })).toMatchObject({ tag: "conflict" });
+  expect(await journal.renew(batch)).toBe("held");
+  expect(await journal.extend([batch])).toEqual(["held"]);
+  expect(await journal.publishSnapshot(batch, "a", 1)).toEqual({ tag: "done" });
+  expect(await journal.removeSnapshot(batch, "a", "damaged")).toEqual({ tag: "done" });
+  expect(await journal.deleteLeftover("canvas")).toEqual({ tag: "deleted" });
+
+  state.size = limit - reserve - 3;
+  expect(await journal.commit(next), "with space again").toEqual({ tag: "stored", head: 3 });
+});
+
+test("a Stop is stored in the reserve, and only the first batch of its claim", async () => {
+  const { storage, state } = newStorage();
+  const journal = openObjectJournal(storage, () => "history", limit);
+
+  state.size = limit - reserve / 4 - 1;
+
+  const claim = await journal.claim("canvas", "a", "1", { tag: "stop" });
+
+  if (claim.tag !== "claimed") {
+    throw new Error("the claim is not free");
+  }
+
+  const batch = {
+    ...{ canvas: "canvas", history: claim.history, fence: claim.fence, log: "" },
+    ...{ expectedHead: 0, batchId: "stop", entries: [bytes(1)] },
+  };
+
+  const full = { tag: "failed", reason: "full" };
+
+  expect(await journal.commit({ ...batch, log: "artifact" }), "another log").toEqual(full);
+  expect(await journal.commit({ ...batch, entries: [bytes(1, 2)] }), "too much").toEqual(full);
+  expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 1 });
+  expect(await journal.commit({ ...batch, expectedHead: 1, batchId: "edit" })).toEqual(full);
+});
+
+test("a page can still get a client id when edits do not fit, until half of the reserve is gone", async () => {
+  const { storage, state } = newStorage();
+
+  openObjectJournal(storage, () => "history", limit);
+
+  const clients = openObjectClients(storage, limit);
+
+  state.size = limit - reserve;
+  expect(await isTaken(clients.remember("canvas", "1", { id: "ann" }))).toBe(true);
+  state.size = limit - reserve / 2;
+  expect(await isTaken(clients.remember("canvas", "2", { id: "ann" }))).toBe(false);
+  expect(await clients.knows("canvas", "1", { id: "ann" })).toBe(true);
+});
+
+test("a host that does not name its limit gets the one of the Free plan", async () => {
+  const { storage, state } = newStorage();
+  const journal = openObjectJournal(storage, () => "history");
+  const { batch } = await claimed(journal);
+
+  state.size = 1_000_000_000;
+  expect(await journal.commit(batch)).toEqual({ tag: "failed", reason: "full" });
+  expect(await isTaken(openObjectClients(storage).remember("canvas", "1", { id: "ann" }))).toBe(
+    false,
+  );
+});
+
+test.each([0, reserve, Number.NaN, Number.POSITIVE_INFINITY, limit + 0.5])(
+  "an object of %d bytes is refused at the start",
+  (bytesOfOne) => {
+    const { storage } = newStorage();
+
+    expect(() => openObjectJournal(storage, () => "history", bytesOfOne)).toThrow(
+      "an object needs a whole number above 8388608 bytes",
+    );
+  },
+);

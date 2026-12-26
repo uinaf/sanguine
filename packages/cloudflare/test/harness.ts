@@ -1,16 +1,27 @@
+import { once } from "node:events";
 import { join } from "node:path";
 
-import { array, object, parse, string } from "valibot";
+import {
+  type ClientMessageKind,
+  decodeServerMessage,
+  encodeClientMessage,
+  type ServerMessageKind,
+} from "@sanguine.build/proto/v1";
+import { array, instance, object, parse, string } from "valibot";
 import { build } from "vite";
-import { onTestFinished } from "vite-plus/test";
+import { expect, onTestFinished } from "vite-plus/test";
 
 import { readBuilt } from "../../../tools/built.ts";
 import { startWorkerd } from "../../../tools/workerd.ts";
+import { knock, sees } from "../../server/test/harness.ts";
 import type { Hosted } from "../../server/test/host-suite.ts";
 
 const Built = array(object({ output: array(object({ code: string() })) }));
 
-const configFor = (port: number) => `using Workerd = import "/workerd/workerd.capnp";
+const configFor = (
+  port: number,
+  flags: ReadonlyArray<string>,
+) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [(name = "main", worker = .main), (name = "disk", disk = (path = "disk", writable = true))],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
@@ -21,6 +32,7 @@ const main :Workerd.Worker = (
     (name = "core.wasm", wasm = embed "core.wasm"),
   ],
   compatibilityDate = "2026-12-01",
+  compatibilityFlags = ${JSON.stringify(flags)},
   bindings = [(name = "CANVAS", durableObjectNamespace = "Canvas")],
   durableObjectNamespaces = [(className = "Canvas", uniqueKey = "canvas", enableSql = true)],
   durableObjectStorage = (localDisk = "disk"),
@@ -46,14 +58,18 @@ async function bundle(file: string): Promise<string> {
 const workers = new Map<string, Promise<string>>();
 
 /** Our Worker in the server that Cloudflare publishes. It ends with the test. */
-export async function startCloudflare(port: number, file = "worker.ts"): Promise<Hosted> {
+export async function startCloudflare(
+  port: number,
+  file = "worker.ts",
+  flags: ReadonlyArray<string> = [],
+): Promise<Hosted> {
   const worker = workers.get(file) ?? bundle(file);
 
   workers.set(file, worker);
 
   const server = await startWorkerd({
     ...{ "worker.js": await worker, "core.wasm": await readBuilt("core") },
-    "config.capnp": configFor(port),
+    "config.capnp": configFor(port, flags),
   });
 
   onTestFinished(server.stop);
@@ -77,4 +93,42 @@ export async function startCloudflare(port: number, file = "worker.ts"): Promise
       listen();
     },
   };
+}
+
+/** A page that has said hello. */
+export async function comeToCanvas(port: number) {
+  const socket = knock({ port, origin: `http://localhost:${port}` });
+  const heard: Array<ServerMessageKind> = [];
+
+  const say = (kind: ClientMessageKind) => {
+    const message = encodeClientMessage({ oldestOpenEdit: 1, kind });
+
+    socket.send(message.ok ? message.bytes : expect.fail("the schema refuses it"));
+  };
+
+  socket.binaryType = "arraybuffer";
+  socket.on("message", (data) => {
+    const message = decodeServerMessage(new Uint8Array(parse(instance(ArrayBuffer), data)));
+
+    heard.push(message.ok ? message.value.kind : expect.fail("the page cannot read it"));
+  });
+  await once(socket, "open");
+
+  const page = crypto.getRandomValues(new Uint8Array(16));
+
+  say({
+    case: "hello",
+    value: { protocol: 6, clientId: "", historyId: "", position: 0, pass: "", page },
+  });
+
+  return { socket, say, heard, cases: () => heard.map((kind) => kind.case) };
+}
+
+/** A page that has said hello and heard the first answer. */
+export async function openPage(port: number) {
+  const page = await comeToCanvas(port);
+
+  await sees(() => page.heard.length > 0, true);
+
+  return page;
 }

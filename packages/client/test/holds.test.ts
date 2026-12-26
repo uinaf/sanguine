@@ -290,7 +290,7 @@ function newSlowRoom(
   trip: number,
   look: (ids: ReadonlyArray<string>) => void,
 ) {
-  const room = newRoomHolds(tab.clock.now, newPending());
+  const room = newRoomHolds(tab.clock.now, () => Infinity, newPending());
   const grants = new Map<number, HoldGranted>();
   const connection = {};
   let onWay: Array<{ at: number; arrive: () => void }> = [];
