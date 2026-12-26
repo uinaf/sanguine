@@ -7,7 +7,7 @@ import {
   RefusalReason,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
 import {
   bytesOf,
@@ -416,6 +416,35 @@ test("the person can drop an edit only when the device takes that", async () => 
   await again.client.seen(keyFor("A/1"));
   expect(unseen(again.client)).toMatchObject([{ key: keyFor("A/2") }]);
   expect(again.device.kept?.unseen).toMatchObject([{ edit: { number: 2 } }]);
+});
+
+test("an edit that is dropped and sent again at once keeps its id", async () => {
+  const { client, device, server } = await liveTab();
+  const written = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    written.resolve();
+  });
+  await client.add(work([set("card", "x", 64)]));
+  server.tell(refused(1, "unavailable"));
+  await settle();
+  device.slow = written.promise;
+
+  const dropped = client.seen(keyFor("A/1"));
+
+  await settle();
+  expect(unseen(client), "the list has it until the device took the change").toHaveLength(1);
+
+  const again = client.add(work([set("card", "x", 64)]), keyFor("A/1"));
+
+  written.resolve();
+  await dropped;
+  expect(await again).toBe(keyFor("A/1"));
+  await settle();
+
+  const [one, other] = sentOn(server);
+
+  expect(other).toEqual({ ...one, number: 2 });
 });
 
 test("a device from a backup gets a new client id before it gives out a number again", async () => {

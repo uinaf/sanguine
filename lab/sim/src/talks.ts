@@ -36,6 +36,7 @@ type Speaker = {
   clientId: string;
   history: string;
   position: number;
+  hasSpoken: boolean;
   sent: ReadonlyArray<number>;
   readonly trapped: Map<string, Trapped>;
   isLost: boolean;
@@ -64,6 +65,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     const speaker = speakers.get(key) ?? {
       ...{ reached: new Set([0]), clientId: "", history: "", position: 0, sent: [] },
       ...{ isLost: false, unfinished: undefined, complaint: undefined, trapped: new Map() },
+      hasSpoken: false,
     };
 
     speakers.set(key, speaker);
@@ -86,7 +88,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
   function checkOldest(from: From, user: string | undefined, named: number): void {
     const { tab } = from;
     const mine = recordOf(from, user);
-    const isOther = user !== "" && mine?.clientId !== user;
+    const isOther = user === "" || mine?.clientId !== user;
 
     const oldest = Math.min(
       (isOther ? undefined : mine?.nextNumber) ?? 1,
@@ -112,7 +114,12 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     const named = (client === 1 ? [own] : closed).flatMap((record) => record?.clientId ?? []);
     const isNew = client === 1 && (clientId === "" || named.every((id) => id === ""));
 
-    if (!isNew && !named.includes(clientId)) {
+    if (
+      !isNew &&
+      !named.includes(clientId) &&
+      speaker.clientId !== clientId &&
+      !(clientId === "" && speaker.hasSpoken)
+    ) {
       object(
         "misused",
         `${nameOf(tab)} says hello as "${clientId}", and the device has nothing of that client (E6)`,
@@ -130,7 +137,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     }
 
     Object.assign(speaker, {
-      ...{ clientId, position, sent: [] },
+      ...{ clientId, position, sent: [], hasSpoken: true },
       ...{ isLost: false, unfinished: undefined, complaint: undefined },
     });
   }
