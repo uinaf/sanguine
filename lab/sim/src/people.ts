@@ -470,13 +470,14 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   const isAsked = (edit: Edit): boolean => {
     const held = devices.of(edit.tab).held.get(edit);
 
-    return (
-      (held?.state === "ended" && held.how.state === "asked") ||
-      (edit.state === "waiting" &&
-        edit.number !== undefined &&
-        pageOf(edit.tab).history !== "" &&
-        edit.madeIn !== pageOf(edit.tab).history)
-    );
+    return held?.state === "ended" && held.how.state === "asked";
+  };
+
+  const isFromBefore = (page: Page, edit: Edit): boolean => {
+    const { held, records } = devices.of(edit.tab);
+    const its = records.get(held.get(edit)?.tab ?? "")?.historyId;
+
+    return page.history !== "" && its !== undefined && its !== page.history;
   };
 
   function layersOf(
@@ -484,7 +485,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     page: Page,
     items: ReadonlyMap<Edit, Item>,
     isWithoutCore: boolean,
-    showsAsked: boolean,
+    isHidden: (edit: Edit) => boolean,
   ): ReadonlyArray<ReadonlyArray<Edit>> {
     const client = devices.of(tab).records.get(page.own)?.clientId;
 
@@ -495,7 +496,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         return (
           edit.number !== undefined &&
           edit.client === client &&
-          (showsAsked || !isAsked(edit)) &&
+          !isHidden(edit) &&
           (page.saved.has(edit) || (item?.state === "waiting" && item.step !== "keeping"))
         );
       })
@@ -561,10 +562,9 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     const own = devices.of(tab).records.get(page.own);
     const isBehind = page.goalIn !== page.history;
 
-    const layers = (isBehind ? [false, true] : [false]).flatMap((showsAsked) =>
-      layersOf(tab, page, items, isWithoutCore, showsAsked),
-    );
-
+    const mustHide = (edit: Edit) => isAsked(edit) || isFromBefore(page, edit);
+    const mayHide = isBehind ? [mustHide, isAsked, () => false] : [mustHide];
+    const layers = mayHide.flatMap((each) => layersOf(tab, page, items, isWithoutCore, each));
     const canKeep = devices.of(tab).behind.has(page.own) ? [true, false] : [true];
 
     const fitsAt = (position: number, layer: ReadonlyArray<Edit>): boolean =>

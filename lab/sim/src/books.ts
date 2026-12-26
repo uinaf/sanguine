@@ -49,8 +49,6 @@ export type Edit = {
   state: State;
   /** Its edit id, once the device has it. It stays the same on every try. */
   name: string;
-  /** The history in which the page made it, once the device has it. */
-  madeIn: string;
   /** Its newest client id and number, once the device has them. */
   client: string;
   number: number | undefined;
@@ -356,7 +354,6 @@ export function openBooks(
           digest: "",
           state: "asking",
           name: "",
-          madeIn: "",
           client: "",
         },
         ...{ number: undefined, wasSent: false, wasLeft: false, isRestored: false },
