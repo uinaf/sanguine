@@ -3,7 +3,11 @@ import { createHash } from "node:crypto";
 import { decodeEntry, type Point, type StoredChange } from "@sanguine.build/proto/v1";
 
 /** What the log says about one edit of the crowd. */
-export type Stored = { readonly mark: number; readonly position: number; readonly cards: number };
+export type Stored = {
+  readonly mark: number;
+  readonly position: number;
+  readonly ids: ReadonlyArray<string>;
+};
 
 export type ReadLog = {
   readonly stored: ReadonlyArray<Stored>;
@@ -56,7 +60,7 @@ export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
       continue;
     }
 
-    const marks = new Map<number, number>();
+    const marks = new Map<number, Array<string>>();
 
     for (const change of kind.value.changes) {
       const place = placeOf(change);
@@ -65,13 +69,13 @@ export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
         cards.set(place.id, place.point);
 
         if (!place.isNew) {
-          marks.set(place.point.x, (marks.get(place.point.x) ?? 0) + 1);
+          marks.set(place.point.x, [...(marks.get(place.point.x) ?? []), place.id]);
         }
       }
     }
 
-    for (const [mark, count] of marks) {
-      stored.push({ mark, position: at + 1, cards: count });
+    for (const [mark, ids] of marks) {
+      stored.push({ mark, position: at + 1, ids });
     }
   }
 

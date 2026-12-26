@@ -1,7 +1,16 @@
-import { number, object, picklist, string, union, null_ } from "valibot";
+import { number, object, string } from "valibot";
 
 /** Who made an edit: a person whose edits are timed, one of the others, or an agent. */
 export type Who = "timed" | "person" | "agent";
+
+export const faults = ["drop", "refuse", "silent", "idle", "small"] as const;
+
+/**
+ * `drop`: the server says that it saved an edit, and drops it. `refuse`: it refuses an edit of a person at
+ * once. `silent`: an agent never hears about one of its edits. `idle`: one agent does nothing. `small`: an
+ * agent leaves a card out.
+ */
+export type Fault = (typeof faults)[number];
 
 export type Plan = {
   readonly host: "node" | "workerd";
@@ -20,6 +29,8 @@ export type Plan = {
   readonly personEveryMs: number;
   readonly agentEveryMs: number;
   readonly agentCards: readonly [number, number];
+  /** A planted mistake, which the crowd must find. */
+  readonly fault?: Fault | undefined;
   /** A tiny crowd shows that the crowd works. It judges no time and no rate. */
   readonly isTiny: boolean;
 };
@@ -34,14 +45,10 @@ export type Made = {
   readonly ms: number | null;
 };
 
-export const MadeLine = object({
-  mark: number(),
-  cards: number(),
-  who: picklist(["timed", "person", "agent"]),
-  at: number(),
-  end: string(),
-  ms: union([number(), null_()]),
-});
+/** An agent inside the server prints this before it sends an edit, and `MadeLine` when it has its answer. */
+export const StartLine = object({ mark: number(), cards: number(), at: number() });
+
+export const MadeLine = object({ mark: number(), end: string(), ms: number() });
 
 const perSecond = { people: 38, agents: 44 };
 

@@ -1,161 +1,214 @@
 import { expect, test } from "vite-plus/test";
 
 import { judge, type Seen } from "../src/check.ts";
-import { goal, type Made, tiny, wantedOf } from "../src/load.ts";
+import { type Owned, planOf } from "../src/edits.ts";
+import { goal, type Made, type Plan, tiny } from "../src/load.ts";
 import type { TimedMade } from "../src/told.ts";
 
-const made = (mark: number, more: Partial<Made> = {}): Made => ({
-  ...{ mark, cards: 1, who: "person", at: 0, end: "saved", ms: 20 },
-  ...more,
+const from = 1_000_000;
+
+const madeOf = ({ mark, cards, at }: Owned, who: Made["who"]): Made => ({
+  ...{ mark, cards: cards.length, who, at: from + at, end: "saved", ms: 20 },
 });
 
-const timedMade = (mark: number, more: Partial<TimedMade> = {}): TimedMade => ({
-  ...{ mark, cards: 1, who: "timed", at: 0, end: "saved", ms: 20 },
-  ...{ hasAgent: false, before: 1, way: 18, after: 1 },
-  ...more,
+function perfect(plan: Plan): Seen {
+  const all = [...planOf(plan).values()];
+  const isTimed = ({ kind, author }: Owned) => kind === "person" && author < plan.timed;
+
+  return {
+    ...{ plan, from },
+    timed: {
+      made: all.flatMap((each) =>
+        isTimed(each)
+          ? [{ ...madeOf(each, "timed"), hasAgent: false, before: 1, way: 18, after: 1 }]
+          : [],
+      ),
+      ...{ late: { most99: 1, longest: 5 }, deaf: { half: 1, most99: 2, longest: 3 } },
+    },
+    others: all.flatMap((each) => (isTimed(each) ? [] : [madeOf(each, each.kind)])),
+    crowd: { pictures: ["same"], behind: 0, closes: 0, waits: 0, again: 0 },
+    end: {
+      ...{ pictures: ["same", "same"], picture: "same", freshPicture: "same" },
+      ...{ changedAt: 0, heard: all.length, kept: all.length },
+      stored: all.map(({ mark, cards }, at) => ({
+        ...{ mark, cards: cards.length, position: at + 1, isAsPlanned: true },
+      })),
+    },
+  };
+}
+
+const small = perfect(tiny);
+const full = perfect(goal);
+
+const ofAgent = (author: number, plan: Plan): ReadonlyArray<number> =>
+  [...planOf(plan).values()].flatMap((each) =>
+    each.kind === "agent" && each.author === author ? [each.mark] : [],
+  );
+
+const [first = 0, second = 0] = small.others.flatMap(({ who, mark }) =>
+  who === "agent" ? [mark] : [],
+);
+
+const storedWithout = (seen: Seen, marks: ReadonlyArray<number>): Seen["end"] => ({
+  ...seen.end,
+  stored: seen.end.stored.filter(({ mark }) => !marks.includes(mark)),
 });
 
-const deaf = { half: 1, most99: 2, longest: 3 };
+const ended = (seen: Seen, marks: ReadonlyArray<number>, more: Partial<Made>): Seen => ({
+  ...seen,
+  others: seen.others.map((each) => (marks.includes(each.mark) ? { ...each, ...more } : each)),
+  end: storedWithout(seen, marks),
+});
 
-const good: Seen = {
-  plan: tiny,
-  timed: { made: [timedMade(1), timedMade(2)], late: { most99: 1, longest: 5 }, deaf },
-  others: [made(3), made(4, { who: "agent", cards: 30 }), made(5, { end: "changed" })],
-  crowd: { pictures: ["same"], behind: 0, closes: 0, waits: 0, again: 0 },
+const storedAs = (more: Partial<Seen["end"]["stored"][number]>): Seen => ({
+  ...small,
   end: {
-    ...{ pictures: ["same", "same"], picture: "same", freshPicture: "same" },
-    ...{ changedAt: 0, heard: 5, kept: 5 },
-    stored: [
-      { mark: 1, position: 2, cards: 1 },
-      { mark: 2, position: 3, cards: 1 },
-      { mark: 3, position: 4, cards: 1 },
-      { mark: 4, position: 5, cards: 30 },
-    ],
+    ...small.end,
+    stored: small.end.stored.map((each) => (each.mark === first ? { ...each, ...more } : each)),
   },
-};
+});
 
-const without = (mark: number) => good.end.stored.filter((each) => each.mark !== mark);
-
-test("a run in which everything is right is good", () => {
-  expect(judge(good)).toEqual({ broken: [], unsure: [], isSlow: false });
+test.for<[string, Seen]>([
+  ["tiny", small],
+  ["full", full],
+])("a %s run in which everything is right is good", ([, seen]) => {
+  expect(judge(seen)).toEqual({ broken: [], unsure: [], isSlow: false });
 });
 
 test.for<[string, Seen, string]>([
   [
     "an edit that is not in the log",
-    { ...good, end: { ...good.end, stored: without(3) } },
-    "1 edits are lost: a page heard that they are saved, and the log does not have them: 3",
+    { ...small, end: storedWithout(small, [first]) },
+    `1 edits are lost: a page heard that they are saved, and the log does not have them: ${first}`,
   ],
   [
     "an edit that is there twice",
     {
-      ...good,
-      end: { ...good.end, stored: [...good.end.stored, { mark: 2, position: 6, cards: 1 }] },
+      ...small,
+      end: { ...small.end, stored: [...small.end.stored, ...small.end.stored.slice(-1)] },
     },
-    "1 edits are in the log twice: 2",
+    `1 edits are in the log twice: ${small.end.stored.at(-1)?.mark}`,
   ],
   [
     "an edit that lost some of its cards",
-    {
-      ...good,
-      end: { ...good.end, stored: [...without(4), { mark: 4, position: 5, cards: 29 }] },
-    },
-    "1 edits are in the log with other content: 4",
+    storedAs({ cards: 1, isAsPlanned: false }),
+    `1 edits are in the log with other content: ${first}`,
+  ],
+  [
+    "an edit that moved other cards than the plan says",
+    storedAs({ isAsPlanned: false }),
+    `1 edits are in the log with other content: ${first}`,
   ],
   [
     "a refused edit that is saved",
-    {
-      ...good,
-      end: { ...good.end, stored: [...good.end.stored, { mark: 5, position: 6, cards: 1 }] },
-    },
-    "1 edits are in the log, and their page heard that they are not: 5",
+    { ...ended(small, [first], { end: "changed" }), end: small.end },
+    `1 edits are in the log, and their page heard that they are not: ${first}`,
   ],
   [
     "an entry that a reader got in another form",
-    { ...good, end: { ...good.end, changedAt: 4 } },
+    { ...small, end: { ...small.end, changedAt: 4 } },
     "entry 4 is gone or changed since the readers got it",
   ],
   [
     "a page with another canvas",
-    { ...good, crowd: { ...good.crowd, pictures: ["other"] } },
+    { ...small, crowd: { ...small.crowd, pictures: ["other"] } },
     "1 pages show another canvas than the log gives: other",
   ],
 ])("finds %s", ([, seen, said]) => {
   expect(judge(seen)).toMatchObject({ broken: [said], unsure: [] });
 });
 
-const { people, agents } = wantedOf(goal);
-
-const full: Seen = {
-  ...good,
-  plan: goal,
-  timed: {
-    made: Array.from({ length: people / 10 }, (_, at) => timedMade(at)),
-    late: { most99: 1, longest: 5 },
-    deaf,
-  },
-  others: [
-    ...Array.from({ length: people * 0.9 }, (_, at) => made(people + at)),
-    ...Array.from({ length: agents }, (_, at) => made(2 * people + at, { who: "agent" })),
-  ],
-};
-
-const whole: Seen = {
+const hundred = (bad: number, more: Partial<TimedMade>): Seen => ({
   ...full,
-  end: {
-    ...full.end,
-    stored: [...full.timed.made, ...full.others].map(({ mark, cards }, at) => ({
-      ...{ mark, cards, position: at + 1 },
-    })),
+  timed: {
+    ...full.timed,
+    made: full.timed.made.slice(0, 100).map((each, at) => (at < bad ? { ...each, ...more } : each)),
   },
-};
-
-const timedWith = (more: Partial<TimedMade>, count: number) =>
-  whole.timed.made.map((each, at) => (at < count ? { ...each, ...more } : each));
-
-test("a full run is good when 99 of 100 edits are fast", () => {
-  const slow = Math.floor(whole.timed.made.length / 100) - 1;
-  const timed = { ...whole.timed, made: timedWith({ ms: 900 }, slow) };
-
-  expect(judge({ ...whole, timed })).toEqual({ broken: [], unsure: [], isSlow: false });
 });
 
-test("a full run is too slow when 2 of 100 edits are", () => {
-  const slow = Math.ceil(whole.timed.made.length / 50);
-  const timed = { ...whole.timed, made: timedWith({ ms: 251 }, slow) };
-
-  expect(judge({ ...whole, timed })).toEqual({ broken: [], unsure: [], isSlow: true });
+test.for<[string, Seen, boolean]>([
+  ["99 of 100 edits are in time", hundred(1, { ms: 251 }), false],
+  ["98 of 100 edits are in time", hundred(2, { ms: 251 }), true],
+  ["2 of 100 edits are refused at once", hundred(2, { ms: 3, end: "canvasFull" }), true],
+  ["2 of 100 edits never have an answer", hundred(2, { ms: null, end: "open" }), true],
+])("when %s, the run is judged right", ([, seen, isSlow]) => {
+  expect(judge(seen).isSlow).toBe(isSlow);
 });
+
+const silentAgent = ofAgent(7, goal);
+
+const lastMinuteOf7 = full.others.flatMap(({ mark, at }) =>
+  silentAgent.includes(mark) && at > from + (goal.seconds - 60) * 1000 ? [mark] : [],
+);
 
 test.for<[string, Seen, RegExp]>([
   [
     "the process that takes the times was late",
-    { ...whole, timed: { ...whole.timed, late: { most99: 1, longest: 200 } } },
+    { ...full, timed: { ...full.timed, late: { most99: 1, longest: 200 } } },
     /^the process that takes the times was late itself/u,
   ],
   [
-    "the crowd made only half of its edits",
-    { ...whole, others: whole.others.filter(({ who }, at) => who === "agent" || at % 2 === 0) },
-    /^the people made \d+ edits and not \d+$/u,
+    "an edit never had an answer",
+    ended(small, [first], { end: "open", ms: null }),
+    /^1 edits have no answer that says how they ended: \d+$/u,
   ],
   [
-    "an edit never had an answer",
-    { ...good, others: [...good.others, made(9, { end: "open", ms: null })] },
-    /^1 edits never had an answer: 9$/u,
+    "nobody knows of an edit in the log",
+    { ...small, others: small.others.filter(({ mark }) => mark !== first) },
+    /^1 edits are in the log, and nobody said that they made them: \d+$/u,
   ],
   [
     "a reader did not get to the end",
-    { ...good, crowd: { ...good.crowd, behind: 2, pictures: ["other"] } },
+    { ...small, crowd: { ...small.crowd, behind: 2, pictures: ["other"] } },
     /^2 readers did not get to the end$/u,
   ],
   [
-    "a whole group could not save",
+    "one of 20 agents did nothing",
     {
-      ...good,
-      others: [made(3), made(4, { who: "agent", end: "changed" })],
-      end: { ...good.end, stored: without(4) },
+      ...full,
+      others: full.others.filter(({ mark }) => !silentAgent.includes(mark)),
+      end: storedWithout(full, silentAgent),
     },
-    /^only 0 of 1 edits were saved in the group "agent"$/u,
+    /^1 of them saved nothing in the last part of the work: agent 7$/u,
+  ],
+  [
+    "one of 20 agents saved nothing in the last minute",
+    ended(full, lastMinuteOf7, { end: "changed" }),
+    /^1 of them saved nothing in the last part of the work: agent 7$/u,
+  ],
+  [
+    "a single edit of the agents was refused",
+    ended(full, silentAgent.slice(0, 1), { end: "changed" }),
+    /^the agents made (\d+) and saved \d+ of the \1 edits of the plan$/u,
+  ],
+  [
+    "an agent had too many open edits",
+    ended(small, [first], { end: "too_many_unsaved" }),
+    /^1 edits were not taken, because too many of that agent were open: \d+$/u,
+  ],
+  [
+    "an agent moved fewer cards than the plan says",
+    {
+      ...small,
+      others: small.others.map((each) => (each.mark === second ? { ...each, cards: 1 } : each)),
+      end: {
+        ...small.end,
+        stored: small.end.stored.map((each) =>
+          each.mark === second ? { ...each, cards: 1, isAsPlanned: false } : each,
+        ),
+      },
+    },
+    /^1 edits had another number of cards than the plan: \d+$/u,
+  ],
+  [
+    "edits began after the end of the work",
+    {
+      ...full,
+      others: full.others.map((each) =>
+        each.mark === silentAgent[0] ? { ...each, at: from + goal.seconds * 1000 + 500 } : each,
+      ),
+    },
+    /^the agents made \d+ and saved \d+ of the \d+ edits of the plan$/u,
   ],
 ])("measures nothing when %s", ([, seen, said]) => {
   const { broken, unsure } = judge(seen);

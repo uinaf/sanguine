@@ -5,11 +5,11 @@ import { expect, test } from "vite-plus/test";
 
 import { exit } from "../../../tools/exit.ts";
 
-const run = (host: string, env: Readonly<Record<string, string>> = {}) => {
+const run = (host: string, ...more: ReadonlyArray<string>) => {
   const { status, stdout, stderr } = spawnSync(
     process.execPath,
-    ["--no-warnings", join(import.meta.dirname, "../main.ts"), host, "--tiny"],
-    { encoding: "utf8", env: { ...process.env, ...env } },
+    ["--no-warnings", join(import.meta.dirname, "../main.ts"), host, "--tiny", ...more],
+    { encoding: "utf8" },
   );
 
   return { status, said: `${stdout}${stderr}` };
@@ -19,9 +19,12 @@ test.for(["node", "workerd"])("a tiny crowd on %s loses nothing", (host) => {
   expect(run(host)).toEqual({ status: exit.ok, said: expect.stringContaining("GOOD: ") });
 });
 
-test("a server that says `saved` for an edit that it dropped is found", () => {
-  expect(run("node", { SANGUINE_CROWD_FAULT: "drop" })).toEqual({
-    status: exit.promiseBroken,
-    said: expect.stringContaining("BROKEN: 1 edits are lost"),
-  });
+test.for<[string, number, string]>([
+  ["drop", exit.promiseBroken, "BROKEN: 1 edits are lost"],
+  ["refuse", exit.couldNotRun, "COULD NOT MEASURE: 1 edits of people were refused"],
+  ["silent", exit.couldNotRun, "COULD NOT MEASURE: 1 edits have no answer"],
+  ["idle", exit.couldNotRun, "of them saved nothing in the last part of the work: agent 0"],
+  ["small", exit.couldNotRun, "COULD NOT MEASURE: 1 edits had another number of cards"],
+])("the planted mistake `%s` is found", ([fault, status, said]) => {
+  expect(run("node", "--fault", fault)).toEqual({ status, said: expect.stringContaining(said) });
 });

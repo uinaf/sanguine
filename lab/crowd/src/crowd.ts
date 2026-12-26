@@ -6,7 +6,7 @@ import { type Made, ownersOf, type Who } from "./load.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
 import { openReader, type Reader } from "./reader.ts";
-import { Filled, Head, Setting } from "./told.ts";
+import { Filled, Head, Setting, Start } from "./told.ts";
 import { inGroups, pace, until } from "./work.ts";
 
 const withACore = 3;
@@ -94,8 +94,8 @@ serve({
     pages.push(...(await inGroups(shown, 1, (at) => openShippedPage(doorOf(at)))));
   },
 
-  work: async () => {
-    const from = Date.now();
+  work: async (given) => {
+    const { from } = parse(Start, given);
 
     const made = await Promise.all([
       work(from, { who: "person", readers: people }),

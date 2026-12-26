@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { Planned } from "./edits.ts";
+import { graceMs, type Planned } from "./edits.ts";
 
 const patienceMs = 30_000;
 
@@ -10,7 +10,7 @@ export async function pace(
   act: (edit: Planned) => Promise<void>,
 ): Promise<void> {
   const open = new Set<Promise<void>>();
-  const till = from + seconds * 1000;
+  const till = from + seconds * 1000 + graceMs;
 
   for (const planned of edits) {
     const wait = from + planned.at - Date.now();

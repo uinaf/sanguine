@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { availableParallelism } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
 import { any, array, boolean, object, parse } from "valibot";
@@ -8,9 +9,10 @@ import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
 import { judge } from "./src/check.ts";
 import { askToWork } from "./src/door.ts";
 import { type Host, openNode, openWorkerd } from "./src/hosts.ts";
-import { agentName, goal, MadeLine, ownersOf, type Plan, tiny } from "./src/load.ts";
+import { agentName, faults, goal, ownersOf, type Plan, tiny } from "./src/load.ts";
 import { startPart } from "./src/part.ts";
 import { describe } from "./src/report.ts";
+import { readAgents } from "./src/said.ts";
 import {
   CrowdSeen,
   CrowdWork,
@@ -20,7 +22,6 @@ import {
   TimedSeen,
   TimedWork,
 } from "./src/told.ts";
-import { until } from "./src/work.ts";
 
 const usage = `node lab/crowd/main.ts node|workerd [options]
 
@@ -29,10 +30,16 @@ const usage = `node lab/crowd/main.ts node|workerd [options]
   --seconds 600        how long everybody works. A shorter run says less about the slowest edits
   --seed 42            which list of edits. The same number gives the same edits
   --agents inside      or outside: whether the 20 agents work in the server or come in like a page
-  --tiny               3 people, 1 agent and 3 viewers for 5 seconds. It judges no time`;
+  --tiny               3 people, 1 agent and 3 viewers for 5 seconds. It judges no time
+  --fault silent       plants a mistake that the crowd has to find: silent, idle or small in an agent,
+                       drop or refuse in the server on node`;
 
 const Agents = array(object({ isWorking: boolean() }));
 const Nothing = any();
+
+const settleMs = 1500;
+
+const patienceMs = 180_000;
 
 const count = (text: string | undefined, other: number): number => {
   const value = text === undefined ? other : Number(text);
@@ -54,23 +61,27 @@ function readCommand(): Plan {
       seed: { type: "string" },
       agents: { type: "string" },
       tiny: { type: "boolean", default: false },
+      fault: { type: "string" },
     },
   });
 
   const [host] = positionals;
   const { agents = "inside" } = values;
   const plan = values.tiny ? tiny : goal;
+  const fault = faults.find((each) => each === values.fault);
 
   if (
     (host !== "node" && host !== "workerd") ||
     (agents !== "inside" && agents !== "outside") ||
+    fault !== values.fault ||
+    (host === "workerd" && (fault === "drop" || fault === "refuse")) ||
     positionals.length !== 1
   ) {
     throw new CouldNotRun(usage);
   }
 
   return {
-    ...{ ...plan, host, agentsAre: agents },
+    ...{ ...plan, host, agentsAre: agents, fault },
     cards: count(values.cards, plan.cards),
     cardBytes: count(values["card-bytes"], plan.cardBytes),
     seconds: count(values.seconds, plan.seconds),
@@ -94,11 +105,6 @@ async function isAnyoneWorking({ doors }: Host): Promise<boolean> {
 
   return parse(Agents, await answer.json()).some(({ isWorking }) => isWorking);
 }
-
-const linesOf = (said: string) =>
-  [...said.matchAll(/^MADE (\{.*\})$/gmu)].map(([, line = ""]) =>
-    parse(MadeLine, JSON.parse(line)),
-  );
 
 const say = (what: string) => {
   console.error(`${new Date().toISOString().slice(11, 19)} ${what}`);
@@ -140,18 +146,20 @@ async function run(): Promise<number> {
     }
   }
 
-  await timed.ask("sign", Nothing, "work");
+  const from = Date.now() + settleMs;
+
+  await timed.ask("sign", Nothing, `work ${from}`);
   say(`everybody works for ${plan.seconds} seconds`);
 
   const [timedWork, crowdWork] = await Promise.all([
-    timed.ask("work", TimedWork),
-    crowd.ask("work", CrowdWork),
+    timed.ask("work", TimedWork, { from }),
+    crowd.ask("work", CrowdWork, { from }),
   ]);
 
-  await timed.ask("sign", Nothing, "over");
+  const patience = Date.now() + patienceMs;
 
-  for (let isBusy = true; isBusy; isBusy = await isAnyoneWorking(host)) {
-    await until(() => true);
+  while ((await isAnyoneWorking(host)) && Date.now() < patience) {
+    await sleep(200);
   }
 
   const head = await timed.ask("head", Head);
@@ -159,14 +167,14 @@ async function run(): Promise<number> {
   say("compares what everybody has");
 
   const crowdSeen = await crowd.ask("look", CrowdSeen, head);
-  const others = [...crowdWork.made, ...linesOf(host.said())];
+  const others = [...crowdWork.made, ...readAgents(host.said())];
 
   await crowd[Symbol.asyncDispose]();
   say("kills the server and looks again");
   await host.restart();
 
   const end = await timed.ask("look", TimedSeen);
-  const seen = { plan, timed: timedWork, others, crowd: crowdSeen, end };
+  const seen = { plan, from, timed: timedWork, others, crowd: crowdSeen, end };
   const verdict = judge(seen);
 
   const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {

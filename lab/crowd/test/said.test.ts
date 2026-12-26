@@ -1,0 +1,16 @@
+import { expect, test } from "vite-plus/test";
+
+import { readAgents } from "../src/said.ts";
+
+test("an edit of an agent that never had an answer stays open", () => {
+  const said = [
+    'START {"mark":1500,"cards":20,"at":10}',
+    'START {"mark":1501,"cards":21,"at":11}',
+    'MADE {"mark":1501,"end":"changed","ms":4}',
+  ].join("\n");
+
+  expect(readAgents(said)).toEqual([
+    { mark: 1500, cards: 20, at: 10, who: "agent", end: "open", ms: null },
+    { mark: 1501, cards: 21, at: 11, who: "agent", end: "changed", ms: 4 },
+  ]);
+});

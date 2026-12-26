@@ -12,6 +12,9 @@ export type Planned = {
   readonly y: number;
 };
 
+/** An edit that begins later than this after the end of the work is not made any more. */
+export const graceMs = 1000;
+
 const authors = 1000;
 const kinds = { person: 0, agent: 500 };
 const height = 600_000;
@@ -51,4 +54,16 @@ export function editsOf(plan: Plan, kind: Kind, author: number): ReadonlyArray<P
       y: below(height),
     };
   });
+}
+
+export type Owned = Planned & { readonly kind: Kind; readonly author: number };
+
+/** Every edit that has to be made, by its mark. */
+export function planOf(plan: Plan): ReadonlyMap<number, Owned> {
+  const of = (kind: Kind, count: number) =>
+    Array.from({ length: count }, (_, author) =>
+      editsOf(plan, kind, author).map((edit) => [edit.mark, { ...edit, kind, author }] as const),
+    ).flat();
+
+  return new Map([...of("person", plan.people), ...of("agent", plan.agents)]);
 }

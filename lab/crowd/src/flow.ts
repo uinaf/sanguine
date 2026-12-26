@@ -18,7 +18,7 @@ export function flowOf(
 ): Flow {
   const till = from + seconds * 1000;
   const answeredAt = ({ at, ms }: Made): number => at + (ms ?? Number.POSITIVE_INFINITY);
-  const inTime = all.filter(({ at }) => at <= till);
+  const inTime = all.filter(({ at }) => at >= from && at <= till);
 
   const steps = [
     ...all.map((each) => ({ at: each.at, by: 1 })),

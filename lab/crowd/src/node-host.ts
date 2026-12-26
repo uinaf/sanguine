@@ -12,8 +12,10 @@ const [first = { name: personName(0) }, ...others] = Array.from(
   (_, at) => ({ name: personName(at) }),
 );
 
-if (process.env["SANGUINE_CROWD_FAULT"] === "drop") {
-  await import("./fault.ts");
+if (plan.fault === "drop" || plan.fault === "refuse") {
+  const { plant } = await import("./fault.ts");
+
+  plant(plan.fault);
 }
 
 await startLocalServer({

@@ -5,12 +5,12 @@ import { parse, string } from "valibot";
 
 import { Card, inOrder, partsOfAPixel, placeAtFirst, Sign } from "./board.ts";
 import { share } from "./check.ts";
-import { editsOf, type Planned } from "./edits.ts";
-import { readLog } from "./log.ts";
+import { editsOf, planOf, type Planned } from "./edits.ts";
+import { readLog, type Stored } from "./log.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
 import { openReader, type Reader } from "./reader.ts";
-import { Setting, type TimedMade } from "./told.ts";
+import { Setting, Start, type TimedMade } from "./told.ts";
 import { inGroups, pace, until } from "./work.ts";
 
 type CardId = NodeId<"card">;
@@ -21,6 +21,7 @@ const askMs = 50;
 const pages: Array<ShippedPage> = [];
 const heard: Array<Uint8Array> = [];
 let ids: ReadonlyArray<CardId> = [];
+let planned: ReturnType<typeof planOf> | undefined;
 let setting: Setting | undefined;
 let witness: Reader | undefined;
 
@@ -46,6 +47,14 @@ const doorOf = (at: number) => {
 
   return door;
 };
+
+function isAsPlanned({ mark, ids: moved }: Stored): boolean {
+  planned ??= planOf(known().plan);
+
+  const wanted = new Set<string | undefined>(planned.get(mark)?.cards.map((card) => ids[card]));
+
+  return moved.length === wanted.size && moved.every((id) => wanted.has(id));
+}
 
 async function save(edited: Promise<{ readonly status: string }>): Promise<void> {
   const answer = await edited;
@@ -174,12 +183,12 @@ serve({
     await save(canvas.edit(Sign.update(sign, { says: parse(string(), given) })));
   },
 
-  work: async () => {
+  work: async (given) => {
     const { plan } = known();
 
     const made = new Map<number, TimedMade>();
     const stop = watchTicks();
-    const from = Date.now();
+    const { from } = parse(Start, given);
     const stopAsking = askTheRoom();
 
     await Promise.all(
@@ -237,7 +246,11 @@ serve({
     const changedAt = live.findIndex((print, at) => print !== stored.prints[at]) + 1;
 
     return {
-      ...{ stored: stored.stored, picture: stored.picture, freshPicture: fresh.picture() },
+      stored: stored.stored.map((each) => ({
+        ...{ mark: each.mark, position: each.position, cards: each.ids.length },
+        isAsPlanned: isAsPlanned(each),
+      })),
+      ...{ picture: stored.picture, freshPicture: fresh.picture() },
       pictures: pages.map((page) => page.picture()),
       ...{ changedAt, heard: heard.length, kept: kept.length },
     };

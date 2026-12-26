@@ -1,4 +1,4 @@
-import { goalMs, type Seen, share, tookOf, type Verdict } from "./check.ts";
+import { type Author, authorsOf, goalMs, type Seen, share, tookOf, type Verdict } from "./check.ts";
 import { flowOf } from "./flow.ts";
 import { type Made, wantedOf } from "./load.ts";
 import type { TimedMade } from "./told.ts";
@@ -62,6 +62,16 @@ function flowLines(
   ];
 }
 
+function worst(all: ReadonlyArray<Author>): string {
+  const [last] = all.toSorted(
+    (one, other) => one.saved / one.planned - other.saved / other.planned,
+  );
+
+  return last === undefined
+    ? "nobody"
+    : `${last.name}: ${last.saved} saved of ${last.made} made and ${last.planned} planned`;
+}
+
 /** What a person reads. Every number says how many edits it rests on. */
 export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: Verdict): string {
   const { plan, timed, others, crowd, end } = seen;
@@ -73,9 +83,8 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
     timed.made.filter(({ hasAgent }) => hasAgent === has).map(tookOf),
   );
 
-  const all = [...timed.made, ...others];
-  const from = all.reduce((first, { at }) => Math.min(first, at), Number.POSITIVE_INFINITY);
-  const work = { from, seconds: plan.seconds };
+  const work = { from: seen.from, seconds: plan.seconds };
+  const authors = authorsOf(seen);
 
   const missing = [
     "no slow link",
@@ -88,7 +97,9 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
   const judged = [
     ...broken.map((each) => `BROKEN: ${each}`),
     ...unsure.map((each) => `COULD NOT MEASURE: ${each}`),
-    ...(isSlow ? [`TOO SLOW: more than 1 of 100 edits took over ${goalMs} ms`] : []),
+    ...(isSlow
+      ? [`TOO SLOW: fewer than 99 of 100 timed edits were saved within ${goalMs} ms`]
+      : []),
   ];
 
   return [
@@ -117,6 +128,12 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
     line("  timed", ends(timed.made)),
     line("  others", ends(people)),
     line("Agents made", `${agents.length} of ${wanted.agents} edits: ${ends(agents)}`),
+    line("Least saved", worst(authors.filter(({ name }) => name.startsWith("person")))),
+    line("  of the agents", worst(authors.filter(({ name }) => name.startsWith("agent")))),
+    line(
+      "  each agent",
+      authors.flatMap((one) => (one.name.startsWith("agent") ? [one.saved] : [])).join(" "),
+    ),
     ...flowLines("People", [...timed.made, ...people], work, wanted.people),
     ...flowLines("Agents", agents, work, wanted.agents),
     line(
@@ -132,6 +149,7 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
       `${about.again} edits${plan.agentsAre === "inside" ? ". What agents inside send again, nobody sees" : ""}`,
     ),
     line("Lost connections", String(about.closes)),
+    line("Made anew", "never: whoever is refused goes on with the next edit of the list"),
     line("Snapshots", about.snapshots),
     "",
     ...(judged.length === 0

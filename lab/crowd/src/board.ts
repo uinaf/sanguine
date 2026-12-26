@@ -1,8 +1,8 @@
 import { defineAgent } from "@sanguine.build/client/agent";
 import { defineCanvas, defineNode, field } from "@sanguine.build/core/define";
 
-import { editsOf } from "./edits.ts";
-import { agentName, type Made, type Plan } from "./load.ts";
+import { editsOf, graceMs } from "./edits.ts";
+import { agentName, type Plan } from "./load.ts";
 
 export const Card = defineNode("card", {
   fields: { title: field.string() },
@@ -30,7 +30,7 @@ export const inOrder = <Placed extends { readonly x: number }>(cards: ReadonlyAr
 
 const pause = (ms: number, stopped: AbortSignal): Promise<void> => {
   const { promise, resolve } = Promise.withResolvers<void>();
-  const timer = setTimeout(resolve, ms);
+  const timer = setTimeout(resolve, Math.max(0, ms));
 
   stopped.addEventListener(
     "abort",
@@ -50,27 +50,34 @@ export const agentsOf = (count: number, plan: Plan) =>
     defineAgent(Board, {
       ...{ name: agentName(at), task: "Move cards" },
       run: async (canvas, stopped) => {
-        const says = () => canvas.list(Sign)[0]?.says;
         const ids = inOrder(canvas.list(Card)).map(({ id }) => id);
+        const sign = canvas.list(Sign)[0]?.id;
+        let from = Number.NaN;
 
-        while (says() !== "work" && !stopped.aborted) {
+        while (Number.isNaN(from) && !stopped.aborted) {
+          const says = sign === undefined ? undefined : canvas.get(Sign, sign)?.says;
+
+          from = Number(/^work (\d+)$/u.exec(says ?? "")?.[1]);
           await pause(20, stopped);
         }
 
-        const began = Date.now();
+        const isFaulty = at === 0;
+        const till = from + plan.seconds * 1000 + graceMs;
 
-        for (const { mark, at: when, cards, y } of editsOf(plan, "agent", at)) {
-          const wait = began + when - Date.now();
+        if (isFaulty && plan.fault === "idle") {
+          return;
+        }
 
-          if (wait > 0) {
-            await pause(wait, stopped);
-          }
+        for (const [turn, { mark, at: when, cards, y }] of editsOf(plan, "agent", at).entries()) {
+          await pause(from + when - Date.now(), stopped);
 
-          if (says() !== "work" || stopped.aborted) {
+          if (Date.now() > till || stopped.aborted) {
             break;
           }
 
-          const moves = cards.flatMap((number) => {
+          const isSmall = isFaulty && plan.fault === "small" && turn === 1;
+
+          const moves = (isSmall ? cards.slice(1) : cards).flatMap((number) => {
             const id = ids[number];
             const card = id === undefined ? undefined : canvas.get(Card, id);
 
@@ -85,12 +92,16 @@ export const agentsOf = (count: number, plan: Plan) =>
             continue;
           }
 
-          const made = { mark, cards: moves.length, who: "agent", at: Date.now() } as const;
+          const start = { mark, cards: moves.length, at: Date.now() };
+
+          console.log(`START ${JSON.stringify(start)}`);
+
+          if (isFaulty && plan.fault === "silent" && turn === 1) {
+            continue;
+          }
 
           const tell = (end: string) => {
-            const line: Made = { ...made, end, ms: Date.now() - made.at };
-
-            console.log(`MADE ${JSON.stringify(line)}`);
+            console.log(`MADE ${JSON.stringify({ mark, end, ms: Date.now() - start.at })}`);
           };
 
           canvas.edit([first, ...others]).then(

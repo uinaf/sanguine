@@ -11,9 +11,19 @@ import {
   string,
   tuple,
   union,
+  nullable,
 } from "valibot";
 
-import { MadeLine } from "./load.ts";
+import { faults } from "./load.ts";
+
+const MadeGiven = object({
+  mark: number(),
+  cards: number(),
+  who: picklist(["timed", "person", "agent"]),
+  at: number(),
+  end: string(),
+  ms: nullable(number()),
+});
 
 const PlanGiven = object({
   host: picklist(["node", "workerd"]),
@@ -31,6 +41,7 @@ const PlanGiven = object({
   agentEveryMs: number(),
   agentCards: tuple([number(), number()]),
   isTiny: boolean(),
+  fault: optional(picklist(faults)),
 });
 
 export const HostGiven = object({ plan: PlanGiven, port: number() });
@@ -44,7 +55,7 @@ export const Setting = object({
 export const Filled = object({ ids: array(string()), sign: string() });
 
 export const TimedMade = object({
-  ...MadeLine.entries,
+  ...MadeGiven.entries,
   hasAgent: boolean(),
   before: number(),
   way: number(),
@@ -57,9 +68,12 @@ export const TimedWork = object({
   deaf: object({ half: number(), most99: number(), longest: number() }),
 });
 
+/** When everybody begins, in milliseconds since 1970. */
+export const Start = object({ from: number() });
+
 export const Head = object({ position: number(), closes: number(), again: number() });
 
-export const CrowdWork = object({ made: array(MadeLine) });
+export const CrowdWork = object({ made: array(MadeGiven) });
 
 export const CrowdSeen = object({
   pictures: array(string()),
@@ -71,7 +85,14 @@ export const CrowdSeen = object({
 
 export const TimedSeen = object({
   pictures: array(string()),
-  stored: array(object({ mark: number(), position: number(), cards: number() })),
+  stored: array(
+    object({
+      mark: number(),
+      position: number(),
+      cards: number(),
+      isAsPlanned: boolean(),
+    }),
+  ),
   picture: string(),
   freshPicture: string(),
   changedAt: number(),
