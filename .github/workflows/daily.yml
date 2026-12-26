@@ -193,7 +193,7 @@ jobs:
         id: play
         shell: bash
         run: timeout 55m pnpm exec vp run "@sanguine.build/sim#daily" 2>&1 | tee simulator.txt
-        # 25 minutes of stories, and more when one hangs or a failure is made smaller
+        # 25 minutes of stories, and more when failures are made smaller
         timeout-minutes: 60
 
       - name: Keep the story that failed
