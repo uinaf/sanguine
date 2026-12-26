@@ -396,7 +396,7 @@ test("two servers: the one that stood still says nothing of a canvas that the ot
 
   here.clock.jump(here.clock.now() + 10_000);
 
-  const other = openRooms(here.host("the other server"));
+  const other = openRooms(here.host("the other server"), here.out);
   const cem = newTab({ ...here, rooms: other }, "cem");
 
   cem.say({ case: "hello", value: helloOf("", "") });
