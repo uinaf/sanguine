@@ -4,7 +4,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { strangeNames } from "../../access/test/names.ts";
 import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
-import { claims, clockMarginMs, holdMs, strangers, usualMemory } from "../src/budget.ts";
+import { claims, clockMarginMs, holdMs, strangers, usualMemory, joinAnswerMs } from "../src/budget.ts";
 import { endAccess, newOut } from "../src/out.ts";
 import { openRooms, type Passes, type Reached } from "../src/rooms.ts";
 import {
@@ -626,7 +626,7 @@ test("a page that still joins when its pass is half over is asked for a new one"
   const ann = visits(here, passOf(here, { iat, exp: iat + 8 }));
 
   await becomes(() => questions, 1);
-  here.clock.pass(5000);
+  here.clock.pass(joinAnswerMs - 1);
   await settle();
   known.resolve(true);
   await hears(ann, "passWanted");
