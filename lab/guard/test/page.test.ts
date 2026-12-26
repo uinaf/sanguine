@@ -17,6 +17,21 @@ test("docs/promises.md is what `pnpm guard --page` writes", () => {
   expect(page).toBe(writePage(breaks, read("docs/rules.md")));
 });
 
+test("a break that is there to be missed changes nothing on the page", () => {
+  const rules = read("docs/rules.md");
+  const [first] = breaks;
+
+  const missed = first && {
+    ...first,
+    name: "to-be-missed",
+    rules: ["O4"],
+    expect: "missed" as const,
+  };
+
+  expect(writePage(missed ? [missed, ...breaks] : [], rules)).toBe(page);
+  expect(findOdd(missed ? [missed, ...breaks] : [], readSections(rules))).toEqual([]);
+});
+
 test("every rule has a kept break or a line in seen.ts, and never an old one", () => {
   expect(findOdd(breaks, readSections(read("docs/rules.md")))).toEqual([]);
 });

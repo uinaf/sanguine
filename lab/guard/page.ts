@@ -62,12 +62,15 @@ function linkSeen({ test, open = [], why }: Seen, isKept: boolean): string {
   ].join("<br>");
 }
 
+const caughtOnes = (breaks: ReadonlyArray<Break>): Array<Break> =>
+  breaks.filter(({ expect }) => expect === undefined);
+
 /** A rule needs a kept break or a line in `seen.ts`, and a second word about it would grow old. */
 export function findOdd(
   breaks: ReadonlyArray<Break>,
   sections: ReadonlyArray<Section>,
 ): Array<string> {
-  const kept = new Set(breaks.flatMap(({ rules }) => rules));
+  const kept = new Set(caughtOnes(breaks).flatMap(({ rules }) => rules));
   const rules = sections.flatMap((section) => section.rules);
 
   return [
@@ -124,7 +127,8 @@ function describePromise(promise: string, id: string, breaks: ReadonlyArray<Brea
   ].join("\n\n");
 }
 
-export function writePage(breaks: ReadonlyArray<Break>, rules: string): string {
+export function writePage(all: ReadonlyArray<Break>, rules: string): string {
+  const breaks = caughtOnes(all);
   const sections = readSections(rules);
 
   return `${[
@@ -132,12 +136,12 @@ export function writePage(breaks: ReadonlyArray<Break>, rules: string): string {
     "<!-- `pnpm guard --page` writes this file. Do not edit it. -->",
     "When people and agents edit a canvas together, nobody should lose work. This page lists what we promise about that, and shows for each promise how you can check that we keep it.",
     '**A green test alone does not tell you much,** because a test can also pass when it checks nothing. So we test our tests. We make a mistake in a copy of our code on purpose, for example "say saved before anything is stored". Then the test for that promise has to fail. If it still passes, the test is no good, and we hear of it.',
-    `A machine does this again with every mistake on this page after each change of our code. [Here are its last runs](${runs}). To do it yourself, run \`pnpm guard\` in a checkout. It takes about 15 minutes.`,
+    `A machine does this again with every mistake on this page when our code changes. Changes that come soon after each other can share one run. [Here are its last runs](${runs}). To do it yourself, run \`pnpm guard\` in a checkout. It takes about 15 minutes.`,
     "Under each promise you find the test that checks it, and the mistakes that this test caught. Each link to a mistake shows the lines that we changed.",
     "## The promises",
     ...promises.map(({ id, promise }) => describePromise(promise, id, breaks)),
     "## The rules",
-    "[The rules](rules.md) say exactly how saving, reconnecting and undo have to work. A rule that is built has a test, and we have seen that test fail with the rule taken out. **Kept** means that the mistake is in the list above, so the machine makes it again after each change. For the others we did it once, by hand.",
+    "[The rules](rules.md) say exactly how saving, reconnecting and undo have to work. A rule that is built has a test, and we have seen that test fail with the rule taken out. **Kept** means that the mistake is in the list above, so the machine makes it again. For the others we did it once, by hand.",
     ...sections.map((section) =>
       [
         `### ${link(section.title, `rules.md#${anchor(section.title)}`)}`,

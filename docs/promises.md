@@ -6,7 +6,7 @@ When people and agents edit a canvas together, nobody should lose work. This pag
 
 **A green test alone does not tell you much,** because a test can also pass when it checks nothing. So we test our tests. We make a mistake in a copy of our code on purpose, for example "say saved before anything is stored". Then the test for that promise has to fail. If it still passes, the test is no good, and we hear of it.
 
-A machine does this again with every mistake on this page after each change of our code. [Here are its last runs](https://github.com/uinaf/sanguine/actions/workflows/after-merge.yml?query=branch%3Amain). To do it yourself, run `pnpm guard` in a checkout. It takes about 15 minutes.
+A machine does this again with every mistake on this page when our code changes. Changes that come soon after each other can share one run. [Here are its last runs](https://github.com/uinaf/sanguine/actions/workflows/after-merge.yml?query=branch%3Amain). To do it yourself, run `pnpm guard` in a checkout. It takes about 15 minutes.
 
 Under each promise you find the test that checks it, and the mistakes that this test caught. Each link to a mistake shows the lines that we changed.
 
@@ -365,7 +365,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 ## The rules
 
-[The rules](rules.md) say exactly how saving, reconnecting and undo have to work. A rule that is built has a test, and we have seen that test fail with the rule taken out. **Kept** means that the mistake is in the list above, so the machine makes it again after each change. For the others we did it once, by hand.
+[The rules](rules.md) say exactly how saving, reconnecting and undo have to work. A rule that is built has a test, and we have seen that test fail with the rule taken out. **Kept** means that the mistake is in the list above, so the machine makes it again. For the others we did it once, by hand.
 
 ### [1. Journal](rules.md#1-journal)
 

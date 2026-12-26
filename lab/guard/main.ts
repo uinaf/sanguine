@@ -97,13 +97,7 @@ async function renewPage(breaks: Array<Break>): Promise<number> {
     return exit.failed;
   }
 
-  await writeFile(
-    join(source, "docs/promises.md"),
-    writePage(
-      breaks.filter(({ expect }) => expect === undefined),
-      rules,
-    ),
-  );
+  await writeFile(join(source, "docs/promises.md"), writePage(breaks, rules));
 
   return exit.ok;
 }
