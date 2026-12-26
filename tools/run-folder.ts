@@ -7,7 +7,6 @@ const kind = "sanguine-run-";
 const ours = /^sanguine-(?:run|blood)-/u;
 const dayMs = 86_400_000;
 
-/** It hears the end of its input when this process is gone, also after a kill. */
 const cleanUp = `
   read -r _
   for wait in 0 1 5; do

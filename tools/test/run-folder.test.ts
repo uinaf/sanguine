@@ -14,7 +14,6 @@ beforeEach(async () => {
 
 afterEach(() => rm(parent, { recursive: true, force: true }));
 
-/** A run that makes a folder, starts a process that makes one too, and then does `last`. */
 async function startRun(last: string): Promise<ChildProcess> {
   const makes = `require("fs").mkdtempSync(require("os").tmpdir() + "/sanguine-room-")`;
 
