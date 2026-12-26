@@ -66,7 +66,7 @@ function arrives(here: World, position: number, clientId = "A"): Tab {
   tab.say({
     case: "hello",
     value: {
-      protocol: 5,
+      protocol: 6,
       clientId,
       historyId: "history",
       position,

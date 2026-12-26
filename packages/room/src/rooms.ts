@@ -1,10 +1,16 @@
 import { decodeClientMessage, type Hello, ReconnectReason } from "@sanguine.build/proto/v1";
 
-import { tellSeldom, type WhyEnded } from "@sanguine.build/access/inside";
-import { helloBytes, silenceMs } from "./budget.ts";
+import {
+  canBePlace,
+  checkSecrets,
+  strangeName,
+  tellSeldom,
+  type WhyEnded,
+} from "@sanguine.build/access/inside";
+import { helloBytes, silenceMs, strangers } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
-import { openGate, type PeerPass } from "./gate.ts";
+import { openGate, type PeerPass, type Reached } from "./gate.ts";
 import { newPlace } from "./place.ts";
 import {
   type Door,
@@ -59,6 +65,11 @@ export interface Rooms {
   readonly join: (canvas: string, visitor: Peer | Stranger) => Seat;
   /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
   readonly door: (canvas: string) => Promise<Door>;
+  /**
+   * The newest entry that is stored. A backend signs a pass for it. It opens the room, so check first who
+   * asks. It fails when the room does not open.
+   */
+  readonly reached: (canvas: string) => Promise<Reached>;
   readonly state: (canvas: string) => RoomState | "closed";
   /**
    * For the operator, after the repair of a canvas that could only be read (R4). The room ends as with
@@ -86,6 +97,7 @@ export function openRooms(host: Host): Rooms {
   const open = new Map<string, Room>();
   const traps = new Map<string, Traps>();
   const waiting = new Map<string, Set<Peer | Stranger>>();
+  const unknown = new Set<Peer | Stranger>();
   const reading = new Map<string, Set<() => void>>();
   const clock = withOwnSignals(host.clock);
   const closed = new AbortController();
@@ -99,13 +111,22 @@ export function openRooms(host: Host): Rooms {
     );
   }
 
+  if (host.passes !== undefined) {
+    checkSecrets(host.passes.secrets);
+  }
+
   let askedFor = "";
 
   const tellWhy = tellSeldom<WhyEnded>(clock, (why) => {
     host.report({ canvas: askedFor, error: new Error(`a page needs a new pass: ${why}`) });
   });
 
-  function openGateOf(canvas: string, { send, getPass }: Stranger, turnAway: () => void) {
+  function openGateOf(
+    canvas: string,
+    { send, getPass }: Stranger,
+    turnAway: () => void,
+    report: (error: Error) => void,
+  ) {
     const { passes } = host;
 
     if (passes === undefined) {
@@ -113,15 +134,12 @@ export function openRooms(host: Host): Rooms {
     }
 
     return openGate({
-      ...{ canvas, passes, clock, send, turnAway, sign: getPass },
+      ...{ canvas, passes, clock, send, turnAway, report, sign: getPass },
       tell: (why) => {
         if (why !== "ended") {
-          askedFor = canvas;
+          askedFor = strangeName(canvas);
           tellWhy(why);
         }
-      },
-      report: (error) => {
-        host.report({ canvas, error });
       },
     });
   }
@@ -220,34 +238,37 @@ export function openRooms(host: Host): Rooms {
     return next;
   }
 
+  async function openRoomOf(canvas: string): Promise<Room> {
+    if (!isShut(canvas)) {
+      const room = await roomOf(canvas);
+
+      if (!closed.signal.aborted && !room.door.ended.aborted) {
+        return room;
+      }
+    }
+
+    if (closed.signal.aborted) {
+      throw new Error("the server is closed");
+    }
+
+    throw new Error(
+      isShut(canvas)
+        ? `this server keeps the canvas "${canvas}" closed`
+        : `the room "${canvas}" ended while it opened`,
+    );
+  }
+
   return {
     door: async (canvas) => {
-      let hasEnded = true;
+      const { door } = await openRoomOf(canvas);
 
-      if (!isShut(canvas)) {
-        const { door } = await roomOf(canvas);
-
-        if (door.isOpen()) {
-          return door;
-        }
-
-        hasEnded = door.ended.aborted;
+      if (!door.isOpen()) {
+        throw new Error(`the canvas "${canvas}" can only be read (R4)`);
       }
 
-      if (closed.signal.aborted) {
-        throw new Error("the server is closed");
-      }
-
-      if (isShut(canvas)) {
-        throw new Error(`this server keeps the canvas "${canvas}" closed`);
-      }
-
-      throw new Error(
-        hasEnded
-          ? `the room "${canvas}" ended while it opened`
-          : `the canvas "${canvas}" can only be read (R4)`,
-      );
+      return door;
     },
+    reached: async (canvas) => (await openRoomOf(canvas)).reached(),
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     reopen: async (canvas) => {
       const room = await opening.get(canvas)?.catch(() => undefined);
@@ -282,6 +303,7 @@ export function openRooms(host: Host): Rooms {
         seat = "left";
         hello = undefined;
         waitsNoMore(canvas, visitor);
+        unknown.delete(visitor);
         stopWaiting?.();
         gate?.pass.leave();
         signed.resolve("");
@@ -292,25 +314,36 @@ export function openRooms(host: Host): Rooms {
         visitor.close();
       };
 
-      const gate = visitor.sender === undefined ? openGateOf(canvas, visitor, turnAway) : undefined;
+      let isKnown = visitor.sender !== undefined || visitor.getPass !== undefined;
 
-      const stepDown = () => {
-        if (hasLeft()) {
+      const report = (error: Error) => {
+        host.report({ canvas: isKnown ? canvas : strangeName(canvas), error });
+      };
+
+      const gate =
+        visitor.sender === undefined ? openGateOf(canvas, visitor, turnAway, report) : undefined;
+
+      const turnAwayWith = (reason: ReconnectReason) => {
+        try {
+          visitor.send(encode({ case: "reconnect", value: { reason } }));
+        } catch (cause) {
+          turnAway();
+          report(new Error("a connection did not take a message", { cause }));
+
           return;
         }
 
-        try {
-          visitor.send(
-            encode({ case: "reconnect", value: { reason: ReconnectReason.steppedDown } }),
-          );
-        } catch (cause) {
-          host.report({
-            canvas,
-            error: new Error("a connection did not take a message", { cause }),
-          });
-        }
-
         turnAway();
+      };
+
+      const stepDown = () => {
+        if (!hasLeft()) {
+          turnAwayWith(ReconnectReason.steppedDown);
+        }
+      };
+
+      const sayFull = () => {
+        turnAwayWith(ReconnectReason.full);
       };
 
       const readPass = async (given: Promise<string>): Promise<Peer | undefined> => {
@@ -329,23 +362,42 @@ export function openRooms(host: Host): Rooms {
           return;
         }
 
-        if (!waitsFor(canvas, visitor)) {
-          visitor.send(encode({ case: "reconnect", value: { reason: ReconnectReason.full } }));
+        const getPass = visitor.sender === undefined ? visitor.getPass : undefined;
+        const isStranger = visitor.sender === undefined && getPass === undefined;
+
+        if (isStranger && !canBePlace(canvas)) {
           turnAway();
 
           return;
         }
 
-        stopWaiting = later(clock, silenceMs, turnAway);
+        if (isStranger && unknown.size >= strangers.most) {
+          sayFull();
 
-        const getPass = visitor.sender === undefined ? visitor.getPass : undefined;
+          return;
+        }
 
-        const known =
-          visitor.sender === undefined && getPass === undefined
-            ? await whileReading(canvas, stepDown, () => readPass(signed.promise))
-            : visitor;
+        if (isStranger) {
+          unknown.add(visitor);
+        }
+
+        stopWaiting = later(clock, isStranger ? strangers.helloMs : silenceMs, turnAway);
+
+        const known = isStranger
+          ? await whileReading(canvas, stepDown, () => readPass(signed.promise))
+          : visitor;
+
+        unknown.delete(visitor);
 
         if (known === undefined) {
+          return;
+        }
+
+        isKnown = true;
+
+        if (!waitsFor(canvas, visitor)) {
+          sayFull();
+
           return;
         }
 
@@ -375,15 +427,14 @@ export function openRooms(host: Host): Rooms {
         }
       };
 
-      enter().catch((error: unknown) => {
-        if (!closed.signal.aborted) {
-          host.report({
-            canvas,
-            error: new Error(`the room "${canvas}" does not open`, { cause: error }),
-          });
-        }
-
+      enter().catch((cause: unknown) => {
         turnAway();
+
+        if (!closed.signal.aborted) {
+          const name = isKnown ? canvas : strangeName(canvas);
+
+          report(new Error(`the room "${name}" does not open`, { cause }));
+        }
       });
 
       return {

@@ -1,18 +1,22 @@
 import { encodeCoreOutput, encodeSnapshotPart, idLimit, maxBytes, maxSize } from "./messages.ts";
-import type { CanvasObject, Change, CoreOutput, SnapshotPart } from "./messages.ts";
+import type { CanvasObject, Change, CoreOutput, Field, SnapshotPart } from "./messages.ts";
 import type { Op } from "./run.ts";
 import { ann, bot, each, filled, make, set, Story, textOf } from "./story.ts";
 
 const last = "z";
+
+const withWriter = (fields: ReadonlyArray<Field>): CanvasObject["fields"] =>
+  fields.map((field) => ({ ...field, writer: 1 }));
 
 const objectOf = ({ kind }: Change): CanvasObject => {
   if (kind.case !== "create") {
     throw new Error("only a new object is on a full page");
   }
 
-  const { objectId: id, type, fields } = kind.value;
+  const { objectId: id, type, place, point, fields } = kind.value;
+  const byFirst = { placeWriter: 1, pointWriter: 1 };
 
-  return { id, type, fields: fields.map((field) => ({ ...field, writer: 1 })) };
+  return { id, type, place, point, ...byFirst, fields: withWriter(fields) };
 };
 
 const textThatFills = (most: number, bytesWith: (text: Change) => number): number => {
@@ -65,6 +69,8 @@ const partOf = (objects: ReadonlyArray<Change>, writer: string): SnapshotPart =>
   objects: objects.map(objectOf).map((object, at) => ({
     ...object,
     fields: object.fields.map((field) => ({ ...field, position: at + 1 })),
+    placePosition: at + 1,
+    pointPosition: at + 1,
     gonePosition: 0,
   })),
   ...{ deletedIds: [], clients: [], runs: [] },

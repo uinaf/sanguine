@@ -19,6 +19,7 @@ import {
   Fault,
   lastNumber,
   maxCount,
+  maxLevels,
   RefusalReason,
   RunEnd,
   usualTime,
@@ -49,13 +50,14 @@ export const invariants = {
   createdOnce: "an object id is created at most once",
   pageOrder: "a page out of turn is refused",
   deletable: "deleting one object is never refused for its size",
-  fields: "the entries alone say who wrote what in each field",
+  fields: "the entries alone say what each property is and who wrote it",
   sameRuns: "a new core gives the same answers about every run",
   lightSnapshot: "reading and comparing a snapshot changes nothing",
   sameSnapshot: "a replay finds each part of a snapshot equal",
   sameOpened: "a core from a snapshot has the same canvas as one from the log",
   wrongSnapshot: "a comparison finds each thing that is wrong",
   usableSnapshot: "a core opens from each snapshot that a comparison finds right",
+  tree: "the objects of each copy are a tree of at most 64 levels",
   ...runRules,
   lightTime: "a time changes nothing except the time of the entries",
 } as const;
@@ -401,6 +403,12 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
       return broken(step, invariants.shownResets, expected, seen.shown);
     }
 
+    const wrongTree = checkTree(step);
+
+    if (wrongTree) {
+      return wrongTree;
+    }
+
     const unnamed = checkNames(step);
 
     if (unnamed) {
@@ -414,6 +422,33 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
     }
 
     ({ confirmed, decided, shown } = seen);
+  }
+
+  return null;
+};
+
+const checkTree = (step: Step): Failure | null => {
+  const { confirmed, decided, shown } = step.seen;
+
+  for (const objects of new Set([confirmed.objects, decided.objects, shown])) {
+    const parents = new Map(objects.map(({ id, place }) => [id, place.parentId]));
+
+    for (const { id } of objects) {
+      let level = 1;
+
+      for (let at = parents.get(id); at !== ""; at = parents.get(at)) {
+        level += 1;
+
+        if (at === undefined || level > maxLevels.canvasObject) {
+          const got = at === undefined ? "no such parent" : "more levels, or a loop";
+
+          return {
+            ...{ step: step.op, op: null, how: "breaks a rule" },
+            ...{ where: `${invariants.tree}: ${id}`, expected: maxLevels.canvasObject, got },
+          };
+        }
+      }
+    }
   }
 
   return null;
@@ -608,7 +643,7 @@ const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArra
   };
 
   const nowhere = {
-    kind: { case: "delete", value: { objectId: "~nowhere" } },
+    kind: { case: "delete", value: { objectId: "~nowhere", from: { parentId: "" } } },
     seenUpTo: 0,
   } as const;
 

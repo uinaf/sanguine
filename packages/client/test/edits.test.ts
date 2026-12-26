@@ -249,8 +249,8 @@ test("the list shows a move that was refused and one that the device has in the 
   await sees(() => plan.canvas.unsaved().length, 2);
   expect(plan.canvas.unsaved().map(({ work }) => work.kind === "changes" && work.changes)).toEqual(
     expect.arrayContaining([
-      [{ kind: "update", node: "one", type: "task", fields: { x: 80, height: 0 } }],
-      [{ kind: "update", node: "one", type: "task", fields: { x: 80 } }],
+      [{ kind: "update", node: "one", type: "task", fields: { x: 80, y: -0.5, height: 0 } }],
+      [{ kind: "update", node: "one", type: "task", fields: { x: 80, y: -0.5 } }],
     ]),
   );
 });

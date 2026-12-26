@@ -23,7 +23,7 @@ import {
 const longest = 65_536;
 const text = (length: number): string => "a".repeat(length);
 
-const room = maxSize.canvasObject - 264 - 4 * 257 - 3 * longest;
+const room = maxSize.canvasObject - 520 - 4 * 257 - 3 * longest;
 
 const fields = (last: number) => ({
   a: text(longest),
@@ -66,7 +66,7 @@ test("an object may be as large as the limit, and no larger", async () => {
 test("a field that is added later counts with its name", async () => {
   const core = await newCore();
   const name = "n".repeat(64);
-  const rest = maxSize.canvasObject - 264 - 3 * 257 - 3 * longest - 256 - name.length;
+  const rest = maxSize.canvasObject - 520 - 3 * 257 - 3 * longest - 256 - name.length;
   const { a, b, c } = fields(0);
 
   tell(core, load(0, bytesOf(entry("S1/s", "ann", [created("card", { a, b, c })]))));

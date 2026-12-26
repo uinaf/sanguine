@@ -17,4 +17,4 @@ Test: packages/room/test/held.test.ts > an edit that reaches the core damaged is
 +      return setAside(group, wrong ?? "");
      }
  
-     const edits = group.flatMap(({ named }, index) => {
+     keepOnly(group, decidedEdits.length);

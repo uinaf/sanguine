@@ -91,7 +91,13 @@ await client.add({
       seenUpTo: 0,
       kind: {
         case: "create",
-        value: { objectId: `card-${before.length + 1}`, type: "card", fields: [] },
+        value: {
+          objectId: `card-${before.length + 1}`,
+          type: "card",
+          fields: [],
+          place: { parentId: "", order: Uint8Array.of(128) },
+          point: { x: 0, y: 0 },
+        },
       },
     },
   ],

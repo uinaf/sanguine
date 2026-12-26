@@ -256,7 +256,7 @@ test("a page that has nothing gets the older entries from the journal, and pages
     tab.say({
       case: "hello",
       value: {
-        protocol: 5,
+        protocol: 6,
         clientId: name,
         historyId: "",
         position: 0,
@@ -487,7 +487,7 @@ test("a canvas with a cut log and no snapshot that works does not open, and says
   tab.say({
     case: "hello",
     value: {
-      protocol: 5,
+      protocol: 6,
       clientId: "A",
       historyId: "history",
       position: 4,

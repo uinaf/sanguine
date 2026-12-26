@@ -22,6 +22,7 @@ import {
 } from "../../../proto/gen/v1.ts";
 import { instance, is, number, parse } from "valibot";
 import { fill, fullObjects, largestObject, objectSize } from "./entries.ts";
+import { atTop, heldAtTop } from "./tree.ts";
 import { editName, refusalOf } from "./values.ts";
 
 const digest = new Uint8Array(32).fill(7);
@@ -33,6 +34,7 @@ const create = (id: string): Change => ({
     value: {
       objectId: id,
       type: "card",
+      ...atTop,
       fields: [{ name: "body", value: { kind: { case: "text", value: longText } } }],
     },
   },
@@ -114,7 +116,7 @@ const [[, manyFields]] = fullObjects;
 
 for (const [what, object] of [
   ["bytes", largestObject()],
-  ["number of fields", { id: "o", type: "t", fields: fill(manyFields) }],
+  ["number of fields", { id: "o", type: "t", fields: fill(manyFields), ...heldAtTop }],
 ] as const) {
   test(`the largest object by ${what} fits in one page`, () => {
     const size = objectSize(object.id, object.type, object.fields);
@@ -228,7 +230,7 @@ const batch = (entries: () => ReadonlyArray<Uint8Array>): CoreOutput => ({
 
 test("a getter that encodes does not disturb the message around it", () => {
   const entry: Entry = {
-    format: 4,
+    format: 5,
     writers: [{ id: "ann" }],
     savedAt: 1,
     kind: {

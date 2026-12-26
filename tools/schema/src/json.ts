@@ -4,7 +4,6 @@ import {
   type Field,
   type FieldType,
   MAX_ENUM,
-  MAX_NUMBER,
   type Message,
   type Schema,
 } from "./model.ts";
@@ -97,7 +96,7 @@ const reading = (type: FieldType): string => {
     case "unsigned":
       return `(r, json) => r.whole(json, ${type.min}, ${type.max})`;
     case "signed":
-      return `(r, json) => r.whole(json, ${-MAX_NUMBER}, ${MAX_NUMBER})`;
+      return `(r, json) => r.whole(json, ${-type.max}, ${type.max})`;
     case "enum":
       return `(r, json) => r.whole(json, ${type.min}, ${MAX_ENUM})`;
     case "text":

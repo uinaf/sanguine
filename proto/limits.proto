@@ -22,6 +22,9 @@ message MessageLimits {
   // Only for a root. Its reader steps over unknown fields in it and in the messages inside it, and
   // does not keep them. An unknown kind is still found.
   bool drops_unknown = 7;
+  // Most levels of a tree of these messages, 1 for one at the top. The core checks this one, not the
+  // codec, because each message only names its parent.
+  uint32 max_levels = 8;
 }
 
 message FieldLimits {
@@ -30,7 +33,8 @@ message FieldLimits {
   uint32 max_bytes = 2;
   // Most items in a repeated field.
   uint32 max_count = 3;
-  // Smallest and largest number. Every number also stays within 2^53 - 1.
+  // Smallest and largest number. Every number also stays within 2^53 - 1. A signed number has only
+  // max, which is the largest distance from 0 in both directions.
   uint64 min = 4;
   uint64 max = 5;
   // A message without this field is refused.

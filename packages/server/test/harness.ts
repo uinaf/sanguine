@@ -262,7 +262,13 @@ export const addTask = async (tab: Page, id: string): Promise<void> => {
         seenUpTo: 0,
         kind: {
           case: "create",
-          value: { objectId: id, type: "task", fields: [{ name: "title", value: text(id) }] },
+          value: {
+            objectId: id,
+            type: "task",
+            fields: [{ name: "title", value: text(id) }],
+            place: { parentId: "", order: Uint8Array.of(128) },
+            point: { x: 0, y: 0 },
+          },
         },
       },
     ],

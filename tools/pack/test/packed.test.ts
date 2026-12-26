@@ -180,9 +180,17 @@ const lists = [
       "LICENSE",
       "README.md",
       "package.json",
-      ...["access", "held", "inside", "limits", "may", "pass", "question", "token"].flatMap(
-        (name) => module(`src/${name}`),
-      ),
+      ...[
+        "access",
+        "held",
+        "inside",
+        "limits",
+        "may",
+        "pass",
+        "printed",
+        "question",
+        "token",
+      ].flatMap((name) => module(`src/${name}`)),
     ],
   },
   {
