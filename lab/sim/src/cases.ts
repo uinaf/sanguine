@@ -71,6 +71,10 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   runEnded: "often",
   runMissing: { never: "a page asks only for a run that it shows. The tests of the core do" },
   fieldsOnly: "often",
+  ...{
+    notAllowed: { never: "the core checks no pass yet (#47)" },
+    startNeedsNewPass: { never: "the core checks no pass yet (#47)" },
+  },
   unknownKind: { never: "the page and the server have the same version" },
 };
 

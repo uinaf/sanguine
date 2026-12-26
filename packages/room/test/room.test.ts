@@ -45,7 +45,10 @@ test("a new client gets an id that is stored first, and everyone hears a saved e
   const here = world();
   const stranger = newTab(here);
 
-  stranger.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  stranger.say({
+    case: "hello",
+    value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+  });
   await until(stranger.heard, "welcome ann as id-1 at 0");
   expect(here.clients).toEqual(new Map([["id-1", "ann"]]));
 
@@ -76,7 +79,10 @@ test("a client id that the server never gave out is not used", async () => {
   const here = world();
   const tab = newTab(here);
 
-  tab.say({ case: "hello", value: { protocol: 4, clientId: "Z", historyId: "", position: 0 } });
+  tab.say({
+    case: "hello",
+    value: { protocol: 4, clientId: "Z", historyId: "", position: 0, pass: "" },
+  });
   await until(tab.heard, "welcome ann as id-1 at 0");
 });
 
@@ -87,7 +93,10 @@ test("nobody takes the connection of another person with the id of its client", 
   const says = async (author: string, clientId: string): Promise<string | undefined> => {
     const tab = newTab(here, author);
 
-    tab.say({ case: "hello", value: { protocol: 4, clientId, historyId: "", position: 0 } });
+    tab.say({
+      case: "hello",
+      value: { protocol: 4, clientId, historyId: "", position: 0, pass: "" },
+    });
     await eventually("a welcome", () => tab.heard.length > 0);
 
     return tab.heard[0];
@@ -871,7 +880,7 @@ test("a ping before the welcome closes its connection", async () => {
   early.say({ case: "ping", value: {} });
   joining.say({
     case: "hello",
-    value: { protocol: 4, clientId: "", historyId: "", position: 0 },
+    value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
   });
   joining.say({ case: "ping", value: {} });
   await becomes(
@@ -893,7 +902,7 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   });
 
   const early = newTab(here);
-  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" };
 
   early.say({ case: "hello", value: hello });
   await becomes(() => reads, 1);
@@ -957,7 +966,7 @@ test("a room that hears its log after the stop welcomes nobody, and leaves the c
 test("while a room opens, a connection can leave one hello there and no more", async () => {
   const here = world();
   const opened = Promise.withResolvers<void>();
-  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" };
 
   here.beforeClaim(() => opened.promise);
 
@@ -982,10 +991,28 @@ test("while a room opens, a connection can leave one hello there and no more", a
   expect([ann, large, second, other].map(({ heard }) => heard.length)).toEqual([1, 0, 0, 0]);
 });
 
+test("the longest pass fits into a hello that waits while the room opens", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+  const tab = newTab(here);
+  const pass = "p".repeat(4096);
+
+  here.beforeClaim(() => opened.promise);
+  here.clients.set("A", "ann");
+  tab.say({
+    case: "hello",
+    value: { protocol: 4, clientId: "A", historyId: "", position: 0, pass },
+  });
+  await settle();
+  expect(tab.connection()).toBe("open");
+  opened.resolve();
+  await hears(tab, "welcome ann as A at 0");
+});
+
 test("while a room opens, 512 connections wait for it, and one more hears that the canvas is full", async () => {
   const here = world();
   const opened = Promise.withResolvers<void>();
-  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" };
 
   here.beforeClaim(() => opened.promise);
 
@@ -1025,7 +1052,10 @@ test("while a room opens, a connection that says no hello for 10 seconds ends", 
 
   const [ann, silent] = [newTab(here), newTab(here)];
 
-  ann.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  ann.say({
+    case: "hello",
+    value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+  });
   await settle();
   here.clock.pass(silenceMs);
   await becomes(silent.connection, "closed");
@@ -1060,9 +1090,12 @@ test("a message that a client may not send closes its connection and changes not
   early.edit(card);
   ahead.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "history", position: 9 },
+    value: { protocol: 4, clientId: "A", historyId: "history", position: 9, pass: "" },
   });
-  newer.say({ case: "hello", value: { protocol: 1, clientId: "", historyId: "", position: 0 } });
+  newer.say({
+    case: "hello",
+    value: { protocol: 1, clientId: "", historyId: "", position: 0, pass: "" },
+  });
   await becomes(
     () => ({
       ...{ impostor: impostor.connection(), garbage: garbage.connection() },
