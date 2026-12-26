@@ -926,6 +926,48 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   expect(claims).toBe(1);
 });
 
+test("a room that hears its log after the stop welcomes nobody, and leaves the canvas to the next server", async () => {
+  const here = world();
+  const log = Promise.withResolvers<void>();
+  let reads = 0;
+
+  here.reads(async (from, after, really) => {
+    const reading = await really(from, after);
+
+    reads += 1;
+    await log.promise;
+
+    return reading;
+  });
+
+  const early = newTab(here);
+
+  early.say({
+    case: "hello",
+    value: { protocol: 4, clientId: "", historyId: "", position: 0 },
+  });
+  await becomes(() => reads, 1);
+  await here.stops();
+
+  const next = await here.journal.claim("canvas", "the next server", "next");
+
+  if (next.tag !== "claimed") {
+    throw new Error("the stop did not give the canvas back");
+  }
+
+  log.resolve();
+  await reacts(early);
+  await settle();
+  expect(early.heard).toEqual([]);
+  expect(early.connection()).toBe("closed");
+  expect(here.rooms.state("canvas")).toBe("closed");
+
+  const { history, fence } = next;
+
+  expect(await here.journal.renew({ canvas: "canvas", history, fence })).toBe("held");
+  expect(here.batches).toEqual([]);
+});
+
 test("while a room opens, a connection can leave one hello there and no more", async () => {
   const here = world();
   const opened = Promise.withResolvers<void>();
