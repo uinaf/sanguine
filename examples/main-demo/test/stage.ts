@@ -273,19 +273,21 @@ export async function tabOf(page: Page): Promise<Tab> {
 
         const store = await promise;
 
-        setTimeout(() => {
+        const freeze = () => {
           const count = store.transaction("tabs", "readwrite").objectStore("tabs").count();
 
           count.addEventListener("success", () => {
             const end = performance.now() + ms;
-
             let now = performance.now();
 
             while (now < end) {
               now = performance.now();
             }
           });
-        });
+        };
+
+        store.transaction("tabs", "readonly");
+        setTimeout(freeze);
       }, frozenMs);
     },
     dies: async () => {
