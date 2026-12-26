@@ -1,4 +1,5 @@
 import { printed } from "@sanguine.build/access/inside";
+import { fileSpace } from "@sanguine.build/journal/inside";
 import type { Problem } from "@sanguine.build/room";
 
 const inColumns = (rows: ReadonlyArray<readonly [string, string]>): string => {
@@ -35,7 +36,14 @@ export const describe = ({ canvases, people, file, agents }: Started): string =>
   ].join("\n");
 
 export const diskIsFull =
-  "The disk is full. Nothing is saved until there is space. Nothing that was saved is lost.";
+  "There is too little space on the disk. Nothing is saved until there is more. Nothing that was saved is lost.";
+
+const mebibytes = (bytes: number): string => `${Math.floor(bytes / 1024 / 1024)} MiB`;
+
+export const diskIsLow = (leftBytes: number): string =>
+  leftBytes < fileSpace.reserveBytes
+    ? `The disk has only ${mebibytes(leftBytes)} left, so nothing is saved. Delete something or make the disk larger until ${mebibytes(fileSpace.enoughBytes)} are free. Then saving goes on by itself.`
+    : `The disk has only ${mebibytes(leftBytes)} left. Below ${mebibytes(fileSpace.reserveBytes)} nothing is saved until there is space.`;
 
 export const hasSpaceAgain = "There is space again. Saving goes on.";
 
