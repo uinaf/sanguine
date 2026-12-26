@@ -605,16 +605,24 @@ test("without a timer, a hold and a drag end with the pass, also when their page
 
 test("a page that still joins when its pass is half over is asked for a new one", async () => {
   const known = Promise.withResolvers<boolean>();
+  let questions = 0;
 
   const here = openWorld({
     passes: usual,
-    clients: { knows: () => known.promise, remember: async () => {} },
+    clients: {
+      knows: () => {
+        questions += 1;
+
+        return known.promise;
+      },
+      remember: async () => {},
+    },
   });
 
   const iat = here.clock.now() / 1000;
   const ann = visits(here, passOf(here, { iat, exp: iat + 8 }));
 
-  await settle();
+  await becomes(() => questions, 1);
   here.clock.pass(5000);
   await settle();
   known.resolve(true);

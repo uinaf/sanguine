@@ -236,8 +236,13 @@ test.each([
 ])(
   "while the journal says nothing, an open room forgets the connection of each page that left, %s",
   async (_, who) => {
+    let messages = 0;
+
     class Page {
-      readonly send = () => {};
+      readonly send = () => {
+        messages += 1;
+      };
+
       readonly close = () => {};
     }
 
@@ -267,6 +272,8 @@ test.each([
         seat.receive(message.ok ? message.bytes : new Uint8Array());
       };
 
+      const before = messages;
+
       here.clients.set(client, "ann");
       say({
         case: "hello",
@@ -279,7 +286,7 @@ test.each([
           page: new Uint8Array(16),
         },
       });
-      await settle();
+      await becomes(() => messages > before, true);
       say({ case: "edit", value: named(proposal.edit) });
       await settle();
       seat.leave();
