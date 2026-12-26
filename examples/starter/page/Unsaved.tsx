@@ -16,13 +16,13 @@ function describe(work: UnsavedWork["work"]): string {
 }
 
 function click(button: HTMLElement, act: UnsavedWork["drop"] | UnsavedWork["sendAgain"]): void {
-  button.closest("section")?.focus();
+  button.closest<HTMLElement>('[role="group"]')?.focus();
   act().catch(reportError);
 }
 
 /** What the server refused, and what a closed tab could not send. You decide what happens to it. */
 export const Unsaved = () => (
-  <section aria-label="Changes that were not saved" tabIndex={-1}>
+  <div role="group" aria-label="Changes that were not saved" tabIndex={-1}>
     {useUnsaved().map(({ id, work, message, next, canSendAgain, drop, sendAgain }) => (
       <p key={id} className="unsaved" role="alert">
         Not saved: {describe(work)}. {message} {next}
@@ -46,5 +46,5 @@ export const Unsaved = () => (
         </button>
       </p>
     ))}
-  </section>
+  </div>
 );
