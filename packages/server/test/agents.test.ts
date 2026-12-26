@@ -139,7 +139,7 @@ test("an edit that throws is in the report, also when the agent catches it", asy
   const careless = defineAgent(Weeks, {
     ...{ name: "Careless", task: "Write what cannot be read" },
     run: async (canvas) => {
-      const made = await canvas.edit(Task.create({ week: 1 }));
+      const made = await canvas.edit(Task.create({ title: "one", week: 1 }));
       const [task] = made.status === "saved" ? made.nodes : [];
 
       await canvas
