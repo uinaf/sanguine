@@ -373,16 +373,22 @@ export function newServer(number: number, setting: Setting): Server {
     const address = `server ${number}`;
     const claimed = new Map<string, Claim>();
     const isElsewhere = new Set<string>();
+    const askedInOutage = new Set<string>();
 
     const guarded: ClaimingJournal = {
       claim: (wanted, ...question) => {
         dieIf("at the claim");
+
+        if (isCutOff()) {
+          askedInOutage.add(wanted);
+        }
 
         return ask("claim", "claim fails", async () => {
           const answer = await journal.claim(wanted, ...question);
 
           stage.saw(`claim: ${answer.tag}`);
           isElsewhere.delete(wanted);
+          askedInOutage.delete(wanted);
 
           if (answer.tag === "held" && !["", address].includes(answer.address)) {
             isElsewhere.add(wanted);
@@ -495,6 +501,11 @@ export function newServer(number: number, setting: Setting): Server {
       report: ({ canvas, error }) => {
         if (isElsewhere.has(canvas) && sayError(error).includes("another server has the canvas")) {
           stage.saw("canvas not opened, another server has it");
+        } else if (
+          askedInOutage.has(canvas) &&
+          sayError(error).includes("nobody answers who has the canvas")
+        ) {
+          stage.saw("canvas not opened, the journal is out of reach");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
