@@ -254,7 +254,7 @@ export const titles = (tab: Page): Array<string> =>
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
-export const addTask = async (tab: Page, id: string): Promise<void> => {
+export const addTask = async (tab: Page, id: string, title = id): Promise<void> => {
   await tab.add({
     kind: "changes",
     changes: [
@@ -265,7 +265,7 @@ export const addTask = async (tab: Page, id: string): Promise<void> => {
           value: {
             objectId: id,
             type: "task",
-            fields: [{ name: "title", value: text(id) }],
+            fields: [{ name: "title", value: text(title) }],
             place: { parentId: "", order: Uint8Array.of(128) },
             point: { x: 0, y: 0 },
           },

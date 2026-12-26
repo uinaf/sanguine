@@ -1,4 +1,5 @@
 import type { ObjectStorage } from "@sanguine.build/journal/object";
+import { instance, is } from "valibot";
 
 /** One end of a `WebSocketPair` of Cloudflare. */
 export type ServerSocket = WebSocket & { readonly accept: () => void };
@@ -12,8 +13,8 @@ export type ObjectState = {
   readonly abort: (reason: string) => void;
 };
 
-/** The binding of the class `Canvas`. */
-export type CanvasNamespace = {
+/** The binding of a class of Durable Objects. */
+export type ObjectNamespace = {
   readonly getByName: (name: string) => {
     readonly fetch: (request: Request) => Promise<Response>;
   };
@@ -25,4 +26,13 @@ export function openSocket(): { readonly answer: Response; readonly socket: Serv
   const upgrade = { status: 101, webSocket: theirs };
 
   return { answer: new Response(null, upgrade), socket };
+}
+
+const hasAccept = (socket: WebSocket): socket is ServerSocket => "accept" in socket;
+
+/** Our end of the socket that another object opened for us. Nothing when it opened none. */
+export function takeSocket(answer: Response): ServerSocket | undefined {
+  const socket = "webSocket" in answer ? answer.webSocket : undefined;
+
+  return is(instance(WebSocket), socket) && hasAccept(socket) ? socket : undefined;
 }

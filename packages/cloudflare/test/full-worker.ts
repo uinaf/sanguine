@@ -40,9 +40,9 @@ type Limited = ObjectState & {
 export class Canvas extends app.Canvas {
   readonly #storage: ObjectState["storage"];
 
-  constructor(state: Limited) {
+  constructor(state: Limited, env: Bindings) {
     state.storage.sql.setMaxPageCountForTest(objectBytes / 4096);
-    super(state);
+    super(state, env);
     this.#storage = state.storage;
     // oxlint-disable-next-line no-console -- The test counts the starts of the object.
     console.log("the object starts");
@@ -79,6 +79,8 @@ export class Canvas extends app.Canvas {
     return super.fetch(request);
   };
 }
+
+export { Checker } from "../src/checker.ts";
 
 export default {
   fetch: (request: Request, env: Bindings): Promise<Response> =>

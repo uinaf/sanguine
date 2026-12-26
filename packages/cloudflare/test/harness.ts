@@ -18,9 +18,14 @@ import type { Hosted } from "../../server/test/host-suite.ts";
 
 const Built = array(object({ output: array(object({ code: string() })) }));
 
+type Options = {
+  readonly flags?: ReadonlyArray<string>;
+  readonly memoryMb?: number;
+};
+
 const configFor = (
   port: number,
-  flags: ReadonlyArray<string>,
+  { flags = [], memoryMb }: Options,
 ) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [(name = "main", worker = .main), (name = "disk", disk = (path = "disk", writable = true))],
@@ -32,9 +37,20 @@ const main :Workerd.Worker = (
     (name = "core.wasm", wasm = embed "core.wasm"),
   ],
   compatibilityDate = "2026-12-01",
-  compatibilityFlags = ${JSON.stringify(flags)},
-  bindings = [(name = "CANVAS", durableObjectNamespace = "Canvas")],
-  durableObjectNamespaces = [(className = "Canvas", uniqueKey = "canvas", enableSql = true)],
+  compatibilityFlags = ${JSON.stringify(flags)},${
+    memoryMb === undefined
+      ? ""
+      : `
+  limits = (memoryMb = ${memoryMb}),`
+  }
+  bindings = [
+    (name = "CANVAS", durableObjectNamespace = "Canvas"),
+    (name = "CHECKER", durableObjectNamespace = "Checker"),
+  ],
+  durableObjectNamespaces = [
+    (className = "Canvas", uniqueKey = "canvas", enableSql = true),
+    (className = "Checker", uniqueKey = "checker", enableSql = true),
+  ],
   durableObjectStorage = (localDisk = "disk"),
 );
 `;
@@ -61,7 +77,7 @@ const workers = new Map<string, Promise<string>>();
 export async function startCloudflare(
   port: number,
   file = "worker.ts",
-  flags: ReadonlyArray<string> = [],
+  options: Options = {},
 ): Promise<Hosted> {
   const worker = workers.get(file) ?? bundle(file);
 
@@ -69,7 +85,7 @@ export async function startCloudflare(
 
   const server = await startWorkerd({
     ...{ "worker.js": await worker, "core.wasm": await readBuilt("core") },
-    "config.capnp": configFor(port, flags),
+    "config.capnp": configFor(port, options),
   });
 
   onTestFinished(server.stop);
