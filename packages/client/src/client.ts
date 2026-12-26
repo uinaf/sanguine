@@ -266,6 +266,8 @@ export interface Client {
   readonly add: (work: Work, replaces?: string, runOf?: string) => Promise<string>;
   /** The history of the canvas, in which new work goes out. Empty before the first welcome. */
   readonly history: () => string;
+  /** The history in which this saved item of the list was saved. */
+  readonly savedIn: (key: string) => string;
   /**
    * Keeps agents away from these objects while a person has them in the hand. It never waits and never
    * fails, and no edit of a person needs it.
@@ -309,7 +311,7 @@ type Connection = {
   over: AbortController;
 };
 
-type Saved = { key: string; work: Work; position: number };
+type Saved = { key: string; work: Work; position: number; historyId: string };
 
 type Request = Extract<Work, { target: number }>;
 
@@ -540,7 +542,7 @@ export async function openClient(
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<Saved> = [];
-  let recorded = { edits, unseen, saved };
+  let recorded = { edits, unseen, saved, editsIn: historyId };
   let written: Kept | undefined;
   let onDevice = { clientId, historyId, nextNumber, edits, unseen };
   let dismissed: ReadonlySet<string> = new Set();
@@ -610,7 +612,7 @@ export async function openClient(
     }
 
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
-    recorded = { edits, unseen, saved };
+    recorded = { edits, unseen, saved, editsIn: historyId };
     dismissed = new Set();
   }
 
@@ -648,6 +650,7 @@ export async function openClient(
 
     return {
       saved,
+      editsIn: historyId,
       unseen: ended,
       edits: [
         ...edits.filter(({ state }) => state === "saved"),
@@ -686,7 +689,7 @@ export async function openClient(
       }
 
       if (isCovered()) {
-        recorded = { edits, unseen, saved };
+        recorded = { edits, unseen, saved, editsIn: historyId };
         lacksRoom = false;
 
         if (isHeldUp) {
@@ -1034,7 +1037,7 @@ export async function openClient(
 
   function end({ edit }: OpenEdit, how: Problem | { state: "saved"; position: number }): void {
     if (how.state === "saved") {
-      saved = [...saved, { ...named(edit), position: how.position }];
+      saved = [...saved, { ...named(edit), position: how.position, historyId }];
     } else {
       unseen = [...unseen, { edit, how, historyId }];
     }
@@ -1047,7 +1050,7 @@ export async function openClient(
 
     unseen = unseen.filter((other) => other !== ended);
     notKept = notKept.filter((other) => other.key !== key);
-    saved = [...saved, { ...named(ended.edit), position }];
+    saved = [...saved, { ...named(ended.edit), position, historyId }];
   }
 
   function askForAll(): void {
@@ -1147,12 +1150,15 @@ export async function openClient(
     const isEnded = ({ work, historyId: its }: { work: Work; historyId: string }) =>
       its === historyId && isDoneBy(work, run);
 
-    const clicks = notKept.filter(isEnded).map(({ key, work }) => ({ key, work, position }));
+    const clicks = notKept
+      .filter(isEnded)
+      .map(({ key, work }) => ({ key, work, position, historyId }));
+
     const known = new Set(clicks.map(({ key }) => key));
 
     const sent = unseen
       .filter(({ edit, historyId: its }) => isEnded({ work: workOf(edit), historyId: its }))
-      .map(({ edit }) => ({ ...named(edit), position }));
+      .map(({ edit }) => ({ ...named(edit), position, historyId }));
 
     const keys = new Set([...known, ...sent.map(({ key }) => key)]);
 
@@ -1189,7 +1195,7 @@ export async function openClient(
     [edits, unseen, saved, notKept] = [[], [], [], []];
     pause = undefined;
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
-    recorded = { edits, unseen, saved };
+    recorded = { edits, unseen, saved, editsIn: historyId };
     sender = newcomer;
     show();
     sender = undefined;
@@ -1791,7 +1797,7 @@ export async function openClient(
           };
         }),
       ...visible.saved
-        .map((each): Item => ({ ...each, state: "saved" }))
+        .map(({ key, work, position }): Item => ({ key, work, state: "saved", position }))
         .filter(({ key }) => !hidden.has(key)),
       ...visible.edits.map(itemOf),
       ...keeping,
@@ -1838,7 +1844,7 @@ export async function openClient(
     keeping = keeping.filter(({ key }) => key !== item.key);
 
     if (position !== undefined) {
-      saved = [...saved, { key: item.key, work: item.work, position }];
+      saved = [...saved, { key: item.key, work: item.work, position, historyId }];
       recorded = { ...recorded, saved };
     }
 
@@ -1956,6 +1962,7 @@ export async function openClient(
     }),
     confirmed: copy.confirmed,
     history: () => historyId,
+    savedIn: (key) => visible.saved.find((item) => item.key === key)?.historyId ?? visible.editsIn,
     hold: holds.hold,
     add: async (work, replaces, runOf) => {
       const requireHistory = () => {

@@ -37,6 +37,7 @@ type From = {
   readonly clock: Clock;
   readonly keptLogBytes: number;
   readonly report: (error: Error) => void;
+  readonly restored: () => void;
 };
 
 class Elsewhere extends Error {
@@ -77,12 +78,8 @@ async function load(
   for (let number = 0; number < parts; number += 1) {
     const reading = await answered(clock, journal.readPart(place, name, number));
 
-    if (reading.tag === "other_fence") {
-      throw new Elsewhere();
-    }
-
-    if (reading.tag === "restored") {
-      throw new Broken(`the canvas "${place.canvas}" was restored while it opened`);
+    if (reading.tag === "other_fence" || reading.tag === "restored") {
+      throw new Elsewhere(reading.tag);
     }
 
     if (reading.tag !== "part") {
@@ -133,12 +130,8 @@ async function findStart(
   for (let gone = 0; snapshots !== undefined && gone < openingTries;) {
     const list = await answered(clock, snapshots.journal.listSnapshots(place));
 
-    if (list.tag === "other_fence") {
-      throw new Elsewhere();
-    }
-
-    if (list.tag === "restored") {
-      throw new Broken(`the canvas "${canvas}" was restored while it opened`);
+    if (list.tag === "other_fence" || list.tag === "restored") {
+      throw new Elsewhere(list.tag);
     }
 
     const snapshot = list.snapshots.find(
@@ -240,7 +233,7 @@ function findTrap(
 
 /**
  * Loads the newest snapshot that can be used and the entries after it into a core. Gives nothing when
- * another server has the canvas.
+ * another server has the canvas, or it was restored since the claim (J10).
  */
 export async function openCanvas(from: From): Promise<Opened | undefined> {
   const { canvas, claim, journal, clock, report } = from;
@@ -250,8 +243,8 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
   const readPage = async (after: number) => {
     const reading = await answered(clock, journal.read({ canvas, log: "", ...claim }, after));
 
-    if (reading.tag === "other_fence") {
-      throw new Elsewhere();
+    if (reading.tag === "other_fence" || reading.tag === "restored") {
+      throw new Elsewhere(reading.tag);
     }
 
     if (reading.tag !== "entries") {
@@ -352,6 +345,10 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
     }
   } catch (error) {
     if (Error.isError(error) && error.name === "Elsewhere") {
+      if (error.message === "restored") {
+        from.restored();
+      }
+
       return undefined;
     }
 

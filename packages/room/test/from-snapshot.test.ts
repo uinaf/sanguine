@@ -11,6 +11,7 @@ import {
   created,
   edit,
   entry,
+  from,
   newCore,
   readEntries,
   set,
@@ -27,6 +28,7 @@ import {
   named,
   newTab,
   reacts,
+  restore,
   settle,
   type Tab,
   type World,
@@ -339,6 +341,133 @@ test("a room that reads older entries and hears of another server ends", async (
   await eventually("a room that steps down", () => ann.connection() === "closed");
   expect(ann.heard.filter((line) => line.startsWith("entry"))).toEqual([]);
   expect(here.problems).toEqual([]);
+});
+
+test("a restore while the room reads older entries ends the room, and the next one goes on", async () => {
+  const here = await closed();
+
+  here.reads(async (from, after, really) => {
+    if (after === 0) {
+      here.reads((...asked) => really(asked[0], asked[1]));
+      restore(here, 4);
+    }
+
+    return really(from, after);
+  });
+
+  const ann = await comesBack(here, 0);
+
+  await eventually("a room that steps down", () => ann.connection() === "closed");
+  expect(ann.heard).toContain("reconnect");
+
+  const again = await comesBack(here, 0);
+
+  await hears(again, "entry 4 is A2");
+  again.edit(from("restored", move(3)));
+  await hears(again, "A3 saved");
+  expect(messagesIn(here)).toEqual([]);
+});
+
+test.each([
+  ["no entry", { tag: "entries", head: 4, entries: [] }],
+  ["a later start of the log", { tag: "starts_at", position: 3 }],
+] as const)("the operator hears of %s where older entries must be", async (_, answer) => {
+  const here = await closed();
+
+  here.reads(async (from, after, really) =>
+    after === 0 ? { ...answer, entries: [] } : really(from, after),
+  );
+
+  const ann = await comesBack(here, 0);
+
+  await eventually("a room that steps down", () => ann.connection() === "closed");
+  expect(messagesIn(here)).toEqual([expect.stringContaining("are gone from the journal")]);
+});
+
+test.each(["the list of snapshots", "a part of a snapshot", "the log"])(
+  "a restore before a new room reads %s only makes it claim again",
+  async (where) => {
+    let isNext = false;
+
+    const goesBack = (at: string) => {
+      if (isNext && at === where) {
+        isNext = false;
+        restore(here, 4);
+      }
+    };
+
+    const here: Awaited<ReturnType<typeof closed>> = await closed({
+      journal: (really) => ({
+        listSnapshots: (...asked) => {
+          goesBack("the list of snapshots");
+
+          return really.listSnapshots(...asked);
+        },
+        readPart: (...asked) => {
+          goesBack("a part of a snapshot");
+
+          return really.readPart(...asked);
+        },
+      }),
+    });
+
+    here.reads((from, after, really) => {
+      goesBack("the log");
+
+      return really(from, after);
+    });
+    isNext = true;
+
+    const ann = newTab(here);
+
+    await eventually("a room that steps down", () => ann.connection() === "closed");
+    expect(messagesIn(here)).toEqual([]);
+
+    const again = await comesBack(here, 4);
+
+    again.edit(from("restored", move(3)));
+    await hears(again, "A3 saved");
+    expect(messagesIn(here)).toEqual([]);
+  },
+);
+
+test("a room that hears restored twice at once counts once", async () => {
+  const here = await closed();
+  const alerts: Array<number> = [];
+
+  for (let round = 1; round <= 3; round += 1) {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const { length } = here.looks;
+    const restored = { tag: "restored", history: "new", earlier: ["history"] } as const;
+    let isReading = false;
+
+    here.reads(async (from_, after, really) => {
+      if (after > 0) {
+        return really(from_, after);
+      }
+
+      isReading = true;
+      await promise;
+
+      return { ...restored, earlier: [...restored.earlier] };
+    });
+    here.finds(async () => {
+      await promise;
+
+      return { ...restored, earlier: [...restored.earlier] };
+    });
+
+    const ann = await comesBack(here, 0);
+
+    ann.edit(move(7));
+    await eventually("two questions", () => isReading && here.looks.length > length);
+    resolve();
+    await eventually("a room that steps down", () => ann.connection() === "closed");
+    await settle();
+    alerts.push(here.problems.length);
+  }
+
+  expect(alerts).toEqual([0, 0, 1]);
 });
 
 test("the time of the next entry is not before the last one, also when the snapshot has them all", async () => {

@@ -6,6 +6,7 @@ import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
 import {
+  answer,
   card,
   entries,
   type Line,
@@ -417,6 +418,142 @@ test("a move that a closed tab sent says saved only when its entry is there", as
   expect(recordsIn(store)).toEqual({ own: "" });
   await page.client.seen(keyFor("A/1"));
   expect(listOf(page)).toEqual([]);
+});
+
+const savedMove = bytesOf(
+  withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), {
+    digest: move("A", 1, 1).digest,
+  }),
+);
+
+async function pageWithSavedMove(more: Partial<Kept> = {}) {
+  const edits = [{ edit: move("A", 1, 1), state: "sent" as const }];
+  const store = storeOf({ one: recordOf("A", { edits, ...more }) });
+  const page = await livePage(store);
+
+  return { ...page, store, other: await lineOf(page, "A") };
+}
+
+type SavedMove = Awaited<ReturnType<typeof pageWithSavedMove>>;
+
+async function comesBack(page: SavedMove, history: string, ...log: ReadonlyArray<Uint8Array>) {
+  const { length } = page.lines;
+
+  page.server.cut();
+  page.clock.pass(patience.longestPauseMs);
+
+  const again = await lineOf(page, "N", length);
+
+  again.tell(welcome(1 + log.length, "N", history));
+  again.tell(history === "history" ? entries(1, ...log) : entries(0, card, ...log));
+  await sees(() => page.client.confirmed(), { historyId: history, position: 1 + log.length });
+
+  return again;
+}
+
+test("a restore takes the note that a move of a closed tab is saved", async () => {
+  const page = await pageWithSavedMove();
+
+  greet(page.other, "A", savedMove);
+  await sees(() => listOf(page), ["A/1 saved"]);
+
+  const server = await comesBack(page, "history", savedMove);
+
+  expect(listOf(page), "after a cut").toEqual(["A/1 saved"]);
+  await comesBack({ ...page, server }, "restored");
+  expect(listOf(page), "after a restore").toEqual([]);
+});
+
+test("a closed tab that says saved only after the restore of its page is not believed", async () => {
+  const page = await pageWithSavedMove();
+
+  await comesBack(page, "restored");
+
+  const { length } = page.lines;
+
+  greet(page.other, "A", savedMove);
+  await settle();
+  expect(listOf(page), "while the closed tab is in the old history").toEqual(["A/1 waiting"]);
+  expect(page.client.picture().mayUndo, "the move has its entry in the old log").toBe("yes");
+  page.other.cut();
+  page.clock.pass(patience.longestPauseMs);
+
+  const again = await lineOf(page, "A", length);
+
+  again.tell(welcome(1, "A", "restored"));
+  again.tell(entries(0, card));
+  await sees(() => listOf(page), [], "once it is there too");
+  page.clock.pass(lookMs);
+  await sees(() => recordsIn(page.store), { own: "" });
+});
+
+test("a closed tab keeps its saved answer in the old history while the restore waits for a write", async () => {
+  const page = await pageWithSavedMove();
+
+  greet(page.other, "A");
+  await settle();
+  page.other.tell(answer(1, { case: "saved", value: { position: 2 } }));
+  await sees(() => listOf(page), ["A/1 saved"]);
+  await comesBack(page, "restored");
+  expect(listOf(page)).toEqual(["A/1 waiting"]);
+
+  const { length } = page.lines;
+
+  page.other.cut();
+  page.clock.pass(patience.longestPauseMs);
+
+  const again = await lineOf(page, "A", length);
+  const writing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  page.store.before = async (name, step) => {
+    if (name === "one" && step === "keep") {
+      writing.resolve();
+      await release.promise;
+    }
+  };
+
+  again.tell(welcome(1, "A", "restored"));
+  await writing.promise;
+
+  try {
+    expect(listOf(page)).toEqual(["A/1 waiting"]);
+  } finally {
+    release.resolve();
+  }
+});
+
+test("a closed tab that is in the restored canvas before its page says saved once both are", async () => {
+  const page = await pageWithSavedMove();
+
+  page.other.tell(welcome(2, "A", "restored"));
+  page.other.tell(entries(0, card, savedMove));
+  await settle();
+  expect(listOf(page)).toEqual(["A/1 waiting"]);
+  await comesBack(page, "restored", savedMove);
+  expect(listOf(page)).toEqual(["A/1 saved"]);
+});
+
+test("a move that a closed tab saved in the restored canvas stays on the list", async () => {
+  const page = await pageWithSavedMove();
+
+  await comesBack(page, "restored");
+  page.other.tell(welcome(2, "A", "restored"));
+  page.other.tell(entries(0, card, savedMove));
+  await sees(() => listOf(page), ["A/1 saved"]);
+  await sees(() => recordsIn(page.store), { own: "" });
+  expect(listOf(page), "once the page has taken it over").toEqual(["A/1 saved"]);
+});
+
+test("a restore keeps what a closed tab left without an answer", async () => {
+  const how = { state: "unknown" } as const;
+  const lost = { edit: move("A", 2, 2), how, historyId: "history" };
+  const page = await pageWithSavedMove({ unseen: [lost] });
+
+  greet(page.other, "A", savedMove);
+  await sees(() => listOf(page).toSorted(), ["A/1 saved", "A/2 unknown"]);
+  await comesBack(page, "restored");
+  expect(listOf(page)).toEqual(["A/2 unknown"]);
 });
 
 test("a saved move of a closed tab leaves the device once it has room", async () => {

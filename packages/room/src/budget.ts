@@ -24,6 +24,12 @@ export const claims = {
  */
 export const quiet = { tellAfterMs: 2000, tellMs: 5000, leaveMs: 30_000 };
 
+/**
+ * J10. So many rooms of one canvas that end with `restored` in this time are more than an operator who
+ * corrects a restore. The alert comes again after the same time, while it goes on. Both are guesses.
+ */
+export const setbacks = { times: 3, withinMs: 60_000 };
+
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**
