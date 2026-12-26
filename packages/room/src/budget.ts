@@ -14,6 +14,13 @@ export const claims = {
   most: 1000,
 };
 
+/**
+ * O3 and O7. A room that may not show anything says so after `tellAfterMs`, and then every `tellMs`. A page
+ * hangs up after 10 s without a word about its edit, and up to 6.3 s can pass before the room asks.
+ * A shorter pause is no news for anybody. After `leaveMs` the room sends its pages away.
+ */
+export const quiet = { tellAfterMs: 2000, tellMs: 5000, leaveMs: 30_000 };
+
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**

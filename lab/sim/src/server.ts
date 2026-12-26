@@ -6,7 +6,7 @@ import { decodeCoreInput } from "../../../packages/core/gen/core.ts";
 import { sayError } from "./errors.ts";
 import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
-import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
+import { answerLater, clockOf, type Process, type Stage, whenAwake } from "./stage.ts";
 import type { Disk } from "./storage.ts";
 import { poison, type Step } from "./story.ts";
 
@@ -26,6 +26,10 @@ export type Server = {
   readonly kill: (kill: Kill) => void;
   readonly trouble: (how: Trouble, times: number) => void;
   readonly trap: (how: Trap) => void;
+  /** The process stands still for so long, and then goes on where it was. */
+  readonly freeze: (ms: number) => void;
+  /** No question reaches the journal for so long. What is on its way still lands. */
+  readonly cutOff: (ms: number) => void;
   readonly visit: (canvas: string) => void;
   readonly heal: () => void;
   /** A planned stop, and it never comes back. */
@@ -74,6 +78,7 @@ export function newServer(number: number, setting: Setting): Server {
   let planned: Kill | undefined;
   let trap: Trap | undefined;
   let life = 0;
+  let cutOffUntil = 0;
   let isRetired = false;
   let wasOpen: ReadonlyArray<string> = [];
 
@@ -159,6 +164,8 @@ export function newServer(number: number, setting: Setting): Server {
     return at === -1 ? undefined : troubles.splice(at, 1)[0];
   };
 
+  const isCutOff = (): boolean => stage.now() < cutOffUntil;
+
   const isAboutQuestion = (trouble: Trouble): boolean => trouble.startsWith("question ");
 
   const isAboutCommit = (trouble: Trouble): boolean =>
@@ -191,9 +198,9 @@ export function newServer(number: number, setting: Setting): Server {
 
       const isGroup = batch.entries.length > 1;
 
-      const trouble = takeTrouble(
-        (each) => isAboutCommit(each) && (each !== "group too large" || isGroup),
-      );
+      const trouble = isCutOff()
+        ? "not stored, answer lost"
+        : takeTrouble((each) => isAboutCommit(each) && (each !== "group too large" || isGroup));
 
       if (trouble !== undefined) {
         stage.saw(`journal: ${trouble}`);
@@ -208,7 +215,7 @@ export function newServer(number: number, setting: Setting): Server {
           return;
         }
 
-        stage.after(ms, `${me.name}: hears about ${batch.batchId}`, () => {
+        const hear = () => {
           if (!me.isAlive) {
             return;
           }
@@ -226,6 +233,10 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw(`answer${isLate ? " late" : ""}: ${tagOf(heard)}`);
           attempt.hears(heard);
           resolve(heard);
+        };
+
+        stage.after(ms, `${me.name}: hears about ${batch.batchId}`, () => {
+          whenAwake(me, hear);
         });
       };
 
@@ -335,8 +346,18 @@ export function newServer(number: number, setting: Setting): Server {
     const me: Process = { name: `server ${number}.${(life += 1)}`, isAlive: true };
     const { journal, clients } = disk.open();
 
+    const toJournal = <T>(what: string, act: () => Promise<T>): Promise<T> => {
+      if (isCutOff()) {
+        stage.saw("journal out of reach");
+
+        return new Promise(() => {});
+      }
+
+      return answerLater(stage, me, stage.delay(what), what, act);
+    };
+
     const ask = <T>(what: string, trouble: Trouble, act: () => Promise<T>): Promise<T> =>
-      answerLater(stage, me, stage.delay(what), what, async () => {
+      toJournal(what, async () => {
         if (takeTrouble((each) => each === trouble) !== undefined) {
           stage.saw(`journal: ${trouble}`);
           throw new Planted(trouble);
@@ -372,7 +393,7 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       extend: (owners) =>
-        answerLater(stage, me, stage.delay("extend"), "extend", async () => {
+        toJournal("extend", async () => {
           const answers = await journal.extend(owners);
 
           for (const answer of answers) {
@@ -382,7 +403,7 @@ export function newServer(number: number, setting: Setting): Server {
           return answers;
         }),
       giveBack: (owner) =>
-        answerLater(stage, me, stage.delay("give back"), "give back", async () => {
+        toJournal("give back", async () => {
           await journal.giveBack(owner);
           stage.saw("a canvas was given back");
           judgeOf(owner.canvas).givesBack(owner.fence);
@@ -404,11 +425,10 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       commit: (batch) => commit(journal, me, batch),
-      find: (from, ids) =>
-        answerLater(stage, me, stage.delay("read"), "find", () => journal.find(from, ids)),
+      find: (from, ids) => toJournal("find", () => journal.find(from, ids)),
       renew: (owner) => {
         const hears = judgeOf(owner.canvas).asksIfOwner(me.name);
-        const trouble = takeTrouble(isAboutQuestion);
+        const trouble = isCutOff() ? "question unanswered" : takeTrouble(isAboutQuestion);
 
         if (trouble !== undefined) {
           stage.saw(`journal: ${trouble}`);
@@ -495,6 +515,28 @@ export function newServer(number: number, setting: Setting): Server {
     trap: (how) => {
       trap = how;
     },
+    freeze: (ms) => {
+      const frozen = process;
+
+      if (!frozen.isAlive || frozen.held !== undefined) {
+        return;
+      }
+
+      frozen.held = [];
+      stage.saw("server stood still");
+      stage.after(ms, `${frozen.name} goes on`, () => {
+        const { held = [] } = frozen;
+
+        frozen.held = undefined;
+
+        for (const act of held) {
+          act();
+        }
+      });
+    },
+    cutOff: (ms) => {
+      cutOffUntil = Math.max(cutOffUntil, stage.now() + ms);
+    },
     visit: (canvas) => {
       const seat = rooms?.join(canvas, {
         sender: { id: "stranger" },
@@ -511,6 +553,7 @@ export function newServer(number: number, setting: Setting): Server {
     },
     heal: () => {
       troubles.length = 0;
+      cutOffUntil = 0;
       planned = undefined;
       trap = undefined;
     },

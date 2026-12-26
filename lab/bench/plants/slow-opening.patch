@@ -10,5 +10,5 @@
 +    while (performance.now() < end) {}
 +
      connection.reader = openReader(after, {
-       ...{ pieces, clock, newMark: host.newMark, windows, borrow },
+       ...{ pieces, clock, newMark: host.newMark, windows, borrow, mayShow },
        write: (message) => {

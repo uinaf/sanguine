@@ -1,0 +1,265 @@
+import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import { create, edit, set } from "../../core/test/words.ts";
+import { quiet } from "../src/budget.ts";
+import { type Claims, openRooms } from "../src/rooms.ts";
+import {
+  becomes,
+  hears,
+  joined,
+  newTab,
+  openWorld,
+  passesMs,
+  settle,
+  type World,
+} from "./harness.ts";
+
+const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
+const move = edit("A2/x", "ann", [set("card", "x", 1)]);
+
+type Gate = {
+  readonly claims: (real: Claims) => Claims;
+  readonly shut: () => void;
+  readonly open: (isOwner?: boolean) => void;
+  readonly asked: () => number;
+};
+
+/** The host says when the room may show something. */
+function newGate(): Gate {
+  let answer: PromiseWithResolvers<boolean> | undefined;
+  let asked = 0;
+
+  return {
+    claims: (real) => ({
+      ...real,
+      open: async (...given) => {
+        const { claim, kept } = await real.open(...given);
+
+        return {
+          claim,
+          kept: {
+            ...kept,
+            mayShow: () => {
+              asked += 1;
+
+              return answer?.promise ?? true;
+            },
+          },
+        };
+      },
+    }),
+    shut: () => {
+      answer = Promise.withResolvers();
+    },
+    open: (isOwner = true) => {
+      answer?.resolve(isOwner);
+      answer = undefined;
+    },
+    asked: () => asked,
+  };
+}
+
+function openGated(): { here: World; gate: Gate } {
+  const gate = newGate();
+
+  return { here: openWorld({}, undefined, { claims: gate.claims }), gate };
+}
+
+const drag = (x: number) =>
+  ({
+    case: "drag",
+    value: {
+      objectId: "card",
+      fields: [{ name: "x", value: { kind: { case: "whole", value: x } } }],
+      nextEdit: 9,
+    },
+  }) as const;
+
+test("a quiet room sends nothing about its canvas, and then everything in order", async () => {
+  const { here, gate } = openGated();
+  const [ann, bo] = [await joined(here, "A"), await joined(here, "B", { author: "bo" })];
+
+  ann.edit(card);
+  await hears(bo, "entry 1 is A1");
+  await hears(ann, "A1 saved");
+  gate.shut();
+
+  const [annHad, boHad] = [ann.heard.length, bo.heard.length];
+
+  ann.edit(move);
+  ann.say(drag(7));
+  ann.edit(edit("A3/x", "ann", [create("card")]));
+  bo.say({ case: "ping", value: {} });
+  await becomes(() => here.batches.length, 2);
+  await settle();
+  expect(ann.heard.slice(annHad), "no entry and no answer").toEqual([]);
+  expect(bo.heard.slice(boHad), "an answer to its ping only").toEqual(["pong"]);
+
+  gate.open();
+  await hears(ann, "A3 refused objectExists");
+  expect(ann.heard.slice(annHad)).toEqual(["entry 2 is A2", "A2 saved", "A3 refused objectExists"]);
+  await hears(bo, "entry 2 is A2");
+  expect(bo.heard.slice(boHad)).toEqual(["pong", "entry 2 is A2", "dragsOver"]);
+  expect([ann.connection(), bo.connection()]).toEqual(["open", "open"]);
+});
+
+test("a page that comes to a quiet room waits for its welcome", async () => {
+  const { here, gate } = openGated();
+
+  await joined(here, "A");
+  gate.shut();
+
+  const bo = newTab(here, "bo");
+
+  bo.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  await settle();
+  expect(bo.heard).toEqual([]);
+  gate.open();
+  await becomes(() => bo.heard.length, 1);
+  expect(bo.heard[0]).toContain("welcome bo");
+});
+
+test("a room that is quiet for a moment says nothing about it", async () => {
+  const { here, gate } = openGated();
+  const ann = await joined(here, "A");
+
+  gate.shut();
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+  await passesMs(here, quiet.tellAfterMs - 1);
+  gate.open();
+  await hears(ann, "A1 saved");
+  await passesMs(here, 60_000);
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
+});
+
+test("a quiet room says why an edit waits, only to its page, and sends all away after 30 seconds", async () => {
+  const { here, gate } = openGated();
+  const [ann, bo] = [await joined(here, "A"), await joined(here, "B", { author: "bo" })];
+
+  gate.shut();
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+  await settle();
+  await passesMs(here, quiet.tellAfterMs);
+  expect(ann.heard.slice(1)).toEqual(["later 1"]);
+  expect(ann.whyLater()).toEqual([LaterReason.quiet]);
+  await passesMs(here, quiet.leaveMs - quiet.tellAfterMs - 1);
+  expect(ann.heard.slice(1)).toEqual(Array.from({ length: 6 }, () => "later 1"));
+  expect(bo.heard.slice(1)).toEqual([]);
+  await passesMs(here, 1);
+  expect([ann.heard.at(-1), bo.heard.at(-1)]).toEqual(["reconnect", "reconnect"]);
+  expect(ann.reason()).toBe(ReconnectReason.steppedDown);
+
+  const again = newTab(here);
+
+  again.say({
+    case: "hello",
+    value: { protocol: 4, clientId: "A", historyId: "history", position: 0 },
+  });
+  await passesMs(here, 60_000);
+  expect([again.connection(), again.heard.length], "no welcome, and no answer").toEqual(["open", 0]);
+  gate.open();
+  await hears(again, "entry 1 is A1");
+});
+
+test("a quiet room whose canvas somebody else has steps down", async () => {
+  const { here, gate } = openGated();
+  const ann = await joined(here, "A");
+
+  gate.shut();
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+  gate.open(false);
+  await hears(ann, "reconnect");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
+});
+
+test("a room at rest asks nothing and has no timer, also after it was quiet", async () => {
+  const { here, gate } = openGated();
+  const ann = await joined(here, "A");
+
+  gate.shut();
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+  await passesMs(here, quiet.tellAfterMs);
+  gate.open();
+  await hears(ann, "A1 saved");
+  await settle();
+
+  const asked = gate.asked();
+
+  expect(here.clock.sleeping()).toEqual([]);
+  await passesMs(here, 3_600_000);
+  expect(gate.asked()).toBe(asked);
+  expect(here.clock.sleeping()).toEqual([]);
+});
+
+test("a page hears of an outage before it gives up, however the journal fails", async () => {
+  for (const how of ["no answer", "an error"]) {
+    const { promise: over, resolve: end } = Promise.withResolvers<undefined>();
+    let isOut = false;
+
+    const here = openWorld({}, undefined, {
+      extend: (really) => async (owners) => {
+        if (isOut) {
+          await over;
+        }
+
+        return really(owners);
+      },
+    });
+
+    const ann = await joined(here, "A");
+
+    isOut = true;
+    here.answer(async () => {
+      if (how === "no answer") {
+        await over;
+      }
+
+      throw new Error("the database is away");
+    });
+    ann.edit(card);
+    await becomes(() => here.batches.length, 1);
+
+    for (let waited = 0; waited < 9500 && ann.heard.length === 1; waited += 100) {
+      here.clock.pass(100);
+      await settle();
+    }
+
+    expect(ann.heard.slice(1), how).toEqual(["later 1"]);
+    end(undefined);
+  }
+});
+
+test("two servers: the one that stood still says nothing of a canvas that the other one took", async () => {
+  const here = openWorld();
+  const [ann, bo] = [await joined(here, "A"), await joined(here, "B", { author: "bo" })];
+
+  ann.edit(card);
+  await hears(bo, "entry 1 is A1");
+  await hears(ann, "A1 saved");
+
+  const [annHad, boHad] = [ann.heard.length, bo.heard.length];
+
+  here.clock.jump(here.clock.now() + 10_000);
+
+  const other = openRooms(here.host("the other server"));
+  const cem = newTab({ ...here, rooms: other }, "cem");
+
+  cem.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  await hears(cem, "entry 1 is A1");
+  bo.say(drag(3));
+  ann.edit(move);
+  await passesMs(here, 1000);
+  await hears(ann, "reconnect");
+  expect(ann.heard.slice(annHad)).toEqual(["reconnect"]);
+  expect(bo.heard.slice(boHad)).toEqual(["reconnect"]);
+
+  const stopped = other.stop();
+
+  await passesMs(here, 1000);
+  await stopped;
+});

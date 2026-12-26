@@ -90,6 +90,7 @@ const answers: Cases<string> = {
 const others: Cases<string> = allOften([
   ...[
     "batch sent again",
+    ...["server stood still", "journal out of reach", "server says later"],
     "edit of a large group tried alone",
     "connection refused",
     "stranger",

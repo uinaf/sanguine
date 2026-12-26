@@ -601,6 +601,10 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.judge.stops("server");
     now.gives();
   },
+  "spoke about the canvas of another server": (now) => {
+    now.judge.claims("a newer server", { ...claim, fence: 2 });
+    now.hears({ case: "dragsOver", value: {} });
+  },
   "refused but stored": (now) => {
     now.asks(1, "create");
     now.sends(1);

@@ -189,7 +189,21 @@ export function newRun(
 }
 
 /** Something that can die. After that, nothing that it waits for ever answers. */
-export type Process = { readonly name: string; isAlive: boolean };
+export type Process = {
+  readonly name: string;
+  isAlive: boolean;
+  /** Everything that comes while the process stands still. It happens in this order when it goes on. */
+  held?: Array<() => void> | undefined;
+};
+
+/** A process that stands still hears nothing, and its timers do not wake. */
+export function whenAwake({ held }: Process, act: () => void): void {
+  if (held === undefined) {
+    act();
+  } else {
+    held.push(act);
+  }
+}
 
 export function answerLater<T>(
   stage: Stage,
@@ -208,14 +222,18 @@ export function answerLater<T>(
         stage.wait(
           act().then(
             (value) => {
-              if (process.isAlive) {
-                resolve(value);
-              }
+              whenAwake(process, () => {
+                if (process.isAlive) {
+                  resolve(value);
+                }
+              });
             },
             (error: unknown) => {
-              if (process.isAlive) {
-                reject(error);
-              }
+              whenAwake(process, () => {
+                if (process.isAlive) {
+                  reject(error);
+                }
+              });
             },
           ),
         );
@@ -232,9 +250,11 @@ export const clockOf = (stage: Stage, process: Process) => ({
         resolve();
       } else if (process.isAlive) {
         const forget = stage.after(ms, `${process.name}: slept ${ms} ms`, () => {
-          if (process.isAlive) {
-            resolve();
-          }
+          whenAwake(process, () => {
+            if (process.isAlive) {
+              resolve();
+            }
+          });
         });
 
         stopped.addEventListener(

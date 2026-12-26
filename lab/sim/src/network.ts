@@ -2,7 +2,7 @@ import type { Sender } from "@sanguine.build/proto/v1";
 import type { Listener, Socket } from "@sanguine.build/client";
 import type { Peer, Seat } from "@sanguine.build/room";
 
-import type { Process, Stage } from "./stage.ts";
+import { type Process, type Stage, whenAwake } from "./stage.ts";
 import type { Step } from "./story.ts";
 import type { End, Wire, Wires } from "./wire.ts";
 
@@ -144,9 +144,11 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         states.server = "closed";
         finish();
 
-        if (line.server.isAlive) {
-          seat?.leave();
-        }
+        whenAwake(line.server, () => {
+          if (line.server.isAlive) {
+            seat?.leave();
+          }
+        });
       }
     };
 
@@ -207,8 +209,16 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       const forget = stage.after(at - stage.now(), `${name}: ${way} arrives`, () => {
         pipe.items.delete(item);
 
-        if (!isDead) {
-          deliver(way, item);
+        const arrive = () => {
+          if (!isDead) {
+            deliver(way, item);
+          }
+        };
+
+        if (way === "up") {
+          whenAwake(line.server, arrive);
+        } else {
+          arrive();
         }
       });
 
@@ -429,8 +439,14 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
           return;
         }
 
-        states.server = "open";
-        seat = address.join(peer);
+        whenAwake(address.process, () => {
+          if (isDead || states.server === "closed" || !address.process.isAlive) {
+            return;
+          }
+
+          states.server = "open";
+          seat = address.join(peer);
+        });
         stage.after(stage.delay("dial"), `${name}: open`, () => {
           if (!isDead && states.tab === "opening" && process.isAlive) {
             states.tab = "open";

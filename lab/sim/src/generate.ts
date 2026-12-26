@@ -14,7 +14,10 @@ import {
   troubles,
 } from "./story.ts";
 
-type Fault = Exclude<Step["do"], "edit" | "run" | "old copy" | "decide">;
+type Fault = Exclude<
+  Step["do"],
+  "edit" | "run" | "old copy" | "decide" | "freeze" | "outage"
+>;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
   "cut",
@@ -184,6 +187,23 @@ function newQuestionFaults(seed: number, lengthMs: number, servers: number): Arr
       how: others[upTo(questionTroubles.length, "question how") - 1] ?? first,
     },
   ];
+}
+
+function newStandstills(seed: number, lengthMs: number, servers: number): Array<Step> {
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, name) * most);
+
+  const newOne = (what: "freeze" | "outage", longestMs: number): Array<Step> =>
+    luckOf(seed, what) < 0.1
+      ? [
+          {
+            ...{ do: what, at: upTo(lengthMs, `${what} at`) },
+            ...{ server: 1 + upTo(servers, `${what} server`) },
+            lasts: 1000 + upTo(longestMs, `${what} lasts`),
+          },
+        ]
+      : [];
+
+  return [...newOne("freeze", 12_000), ...newOne("outage", 45_000)];
 }
 
 type Around = {
@@ -426,6 +446,7 @@ export function newStory(seed: number, servers: number): Story {
       ...edits.map(spoil),
       ...decided,
       ...newQuestionFaults(seed, lengthMs, servers),
+      ...newStandstills(seed, lengthMs, servers),
       ...(agent?.steps ?? []),
     ].toSorted((one, other) => one.at - other.at),
   };
