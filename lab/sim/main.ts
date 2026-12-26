@@ -4,6 +4,7 @@ import { Worker } from "node:worker_threads";
 import { parse } from "valibot";
 
 import { CouldNotRun, runMain } from "../../tools/exit.ts";
+import useRunFolder from "../../tools/run-folder.ts";
 import { commandFor, usualPatience } from "./src/again.ts";
 import { Message, type Story, toToken } from "./src/story.ts";
 import { exitCodes, tellTrouble, type Trouble } from "./src/verdict.ts";
@@ -127,6 +128,8 @@ function watch(values: ReturnType<typeof readOptions>, patienceMs: number): Prom
 }
 
 await runMain(async () => {
+  useRunFolder();
+
   const values = readOptions();
 
   if (values.help) {

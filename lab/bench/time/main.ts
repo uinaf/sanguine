@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
+import useRunFolder from "../../../tools/run-folder.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
 import { type Attempt, keepAttempt } from "./attempts.ts";
 import { blocksUsage, readCommand, workInFolder } from "./command.ts";
@@ -82,6 +83,8 @@ async function measure({
 }
 
 await runMain(async () => {
+  useRunFolder();
+
   const { revisions, blocks, ...command } = readCommand(usage);
   const [oldName, newName = "HEAD", ...rest] = revisions;
 

@@ -1,0 +1,90 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readdir, rm, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+
+const helper = new URL("../run-folder.ts", import.meta.url).href;
+let parent = "";
+
+beforeEach(async () => {
+  parent = await mkdtemp(join(tmpdir(), "parent-"));
+});
+
+afterEach(() => rm(parent, { recursive: true, force: true }));
+
+/** A run that makes a folder, starts a process that makes one too, and then does `last`. */
+async function startRun(last: string): Promise<ChildProcess> {
+  const makes = `require("fs").mkdtempSync(require("os").tmpdir() + "/sanguine-room-")`;
+
+  const program = `
+    import { execFileSync } from "node:child_process";
+    import useRunFolder from ${JSON.stringify(helper)};
+    process.on("message", () => {});
+    useRunFolder();
+    useRunFolder();
+    for (const _ of [1, 2]) execFileSync(process.execPath, ["-e", ${JSON.stringify(makes)}]);
+    process.send("made");
+    await new Promise((resolve) => process.once("message", resolve));
+    process.disconnect();
+    ${last}
+  `;
+
+  const child = spawn(process.execPath, ["--input-type=module", "-e", program], {
+    env: { ...process.env, TMPDIR: parent },
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+
+  await once(child, "message");
+
+  return child;
+}
+
+test.each([
+  ["ends", "", undefined],
+  ["fails", "throw new Error('a test failed');", undefined],
+  ["gets SIGTERM", "setInterval(() => {}, 1000);", "SIGTERM"],
+  ["is killed", "setInterval(() => {}, 1000);", "SIGKILL"],
+] as const)("a run that %s leaves no folder behind", async (_, last, signal) => {
+  const child = await startRun(last);
+  const [folder = "", ...others] = await readdir(parent);
+
+  expect(others, "one folder for all").toEqual([]);
+  expect(await readdir(join(parent, folder))).toHaveLength(2);
+
+  const ended = once(child, "exit");
+
+  if (signal === undefined) {
+    child.send("go on");
+  } else {
+    child.kill(signal);
+  }
+
+  await ended;
+  await expect.poll(() => readdir(parent)).toEqual([]);
+});
+
+test("a run removes what an older one left a day ago, and nothing else", async () => {
+  const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+
+  for (const name of ["sanguine-run-old", "sanguine-blood-old", "sanguine-review", "notes"]) {
+    await mkdir(join(parent, name, "inside"), { recursive: true });
+    await utimes(join(parent, name), old, old);
+  }
+
+  await mkdir(join(parent, "sanguine-run-new"));
+
+  const child = await startRun("");
+  const ended = once(child, "exit");
+
+  child.send("go on");
+  await ended;
+  await expect
+    .poll(() => readdir(parent))
+    .toEqual(["notes", "sanguine-review", "sanguine-run-new"]);
+});
+
+test("the tests themselves run in such a folder", () => {
+  expect(basename(tmpdir())).toMatch(/^sanguine-run-/u);
+});
