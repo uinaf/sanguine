@@ -74,8 +74,8 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
 
 - **A refusal has the status 409, and says what to do now.** A call with a wrong form has 400.
 - **People see the run and can stop it.** An undo of the whole run works only when it made, moved and removed nothing.
-- **After a Stop, `start` is refused** and names that Stop. An undo of an open or a stopped run is a Stop too. The agent should ask its person. To go on, it sends this name as `after_stop`. Nothing else counts, also not later work of an agent with the same name. This only reminds an agent, because every program here can send it.
-- **A server that has started again asks once more,** because it has forgotten who was told to go on. It then also counts each undo as a Stop.
+- **After a person stops a run, `start` names that Stop.** Undoing an open run also stops it. Undoing a stopped run keeps the original Stop. Undoing a finished or failed run adds no Stop.
+- **Ask the person before sending `after_stop` with that name.** The server remembers the last 1,000 acknowledgments. It can ask again after a restart or when it forgets an acknowledgment. The log still determines which Stop counts. Any local program can acknowledge it. Acknowledgment never replaces a pass check.
 - **A Stop counts for one canvas, one person and one name of an agent.** An agent in your server with the same name and person shares it.
 - **After a restore, every open run ends.** A restore gives the canvas a new history id, so the names of older runs and Stops fit nothing in it. A Stop that the restore took away is forgotten.
 - **Copying an older file back by hand is no restore.** It keeps the history id. Names from before the copy can then fit something newer, so end every agent first.
@@ -87,7 +87,7 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
 - **Use the last value (`ref`) for `update` or `remove`.** Copy it in full. Each row replaces that node's previous reference, even when the values are identical. A stale reference refuses the whole call. Read again and decide again. After a save or an uncertain outcome, read each affected node before editing it again.
 - **If someone holds a node,** the tool waits 10 seconds and checks the whole call again before trying once more. Other runs can keep working.
 - **The text of the canvas stands between marks,** and the answer says that it is data. This does not make a model safe from what a card says.
-- **A run ends as `failed`** after 30 minutes without a call, or with the server.
+- **After 30 minutes without a call or at shutdown, the server asks to end the run as `failed`.** If `finish` cannot confirm the end within two seconds, it says so. While the server is running, it keeps the request for up to 30 seconds and tries at most three times. If the server shuts down, the canvas becomes read-only or the end never reaches the log, the run can stay **not finished**.
 
 ## Who can come in
 

@@ -30,6 +30,8 @@ export type Run = {
   /** Who is responsible for the agent. */
   readonly person: string;
   readonly startedAt: number;
+  /** The person's Stop or undo of an open run (S13). A later undo keeps the original Stop. */
+  readonly stoppedAt?: { readonly position: number; readonly at: number };
   /** 0 when the agent did not know it. */
   readonly plannedObjects: number;
   readonly changedObjects: number;

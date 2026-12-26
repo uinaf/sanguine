@@ -63,7 +63,17 @@ export const countsOf = ({ saved, unknown }: Over["tally"]): string =>
         ]),
   ].join(" ");
 
-export function runEnded({ why, tally }: Over): Answer {
+export const endUnconfirmed = (tally: Over["tally"]) =>
+  refused(
+    `Not done: run_ended. This agent stopped working. The end of the run is not confirmed. ${countsOf(tally)}`,
+    "The canvas may still show this run as not finished. Tell the person. Do not repeat edits.",
+  );
+
+export function runEnded({ why, tally, unconfirmed }: Over): Answer {
+  if (unconfirmed ?? (why !== "stopped" && why !== "undone" && why !== "restored")) {
+    return endUnconfirmed(tally);
+  }
+
   const [what, next] = whyOver[why];
 
   return refused(

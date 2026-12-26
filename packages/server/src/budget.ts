@@ -43,6 +43,7 @@ export const mostUnreadBytes = 1024;
 export const outside = {
   ...{ open: 20, closed: 1000, quietMs: 30 * 60_000 },
   ...{ startMs: 10_000, editMs: 20_000, heldMs: 10_000 },
+  ...{ endMs: 30_000, endAttempts: 3, endRetryMs: 250 },
 };
 
 /**

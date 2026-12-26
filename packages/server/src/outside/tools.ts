@@ -41,6 +41,7 @@ import {
   asData,
   countsOf,
   done,
+  endUnconfirmed,
   invalid,
   isData,
   notKnown,
@@ -489,10 +490,9 @@ export const finish = (at: At, input: Input<"finish">) =>
 
     const isSaid = await at.runs.finish(work);
 
-    return done(
-      `Your work has ended. ${countsOf(work.tally)}`,
-      ...(isSaid ? [] : ["The canvas does not say so yet, so people can still see it as open."]),
-    );
+    return isSaid
+      ? done(`Your work has ended. ${countsOf(work.tally)}`)
+      : endUnconfirmed(work.tally);
   });
 
 /** A wrong call is an answer too, because the agent can put it right. */
