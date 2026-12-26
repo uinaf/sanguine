@@ -171,6 +171,95 @@ test.for(endings)("a page that %s gives its card back after 4 seconds at most", 
   expect(performance.now() - since, "how long the agent waited").toBeLessThan(5000);
 });
 
+const heldUp = "Another tab of this page holds up this browser. Close it, or open it again";
+
+const notKept = (week: number) =>
+  `Not saved: week ${week}. This device could not keep the change. Send it again before you close the page.Send againDrop it`;
+
+test("a tab beside one that is frozen shows everything, takes no edit and says why", async () => {
+  const { log, ann, other, open, kill } = await setStage(promiseOnSqlite);
+
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await other.sets("Choose the date", 20);
+  expect(await lookFor(other.status, "Saved")).toBe("Saved");
+  await ann.freezes(25_000);
+  await other.sets("Choose the date", 30);
+  expect(await lookFor(other.unsaved, notKept(30))).toBe(notKept(30));
+  expect(await lookFor(other.status, heldUp)).toBe(heldUp);
+  expect((await other.weeks())["Choose the date"]).toBe(20);
+
+  const late = await open();
+
+  expect((await late.weeks())["Choose the date"], "in a new tab").toBe(20);
+  expect(await lookFor(late.status, heldUp), "before any edit").toBe(heldUp);
+  await late.sets("Choose the date", 31);
+  expect(await lookFor(late.unsaved, notKept(31))).toBe(notKept(31));
+  expect(await lookFor(late.status, heldUp)).toBe(heldUp);
+  await late.closes();
+
+  const onDevice = other.editsOnDevice();
+
+  await sleep(3000);
+  expect(await other.status(), "after more tries").toBe(heldUp);
+  await ann.closes();
+  expect(await onDevice, "what went in after all").toBe(0);
+  expect(await lookFor(other.status, "Saved"), "once the frozen tab is gone").toBe("Saved");
+  await other.clicks("Send again");
+  expect(await lookFor(other.unsaved, "")).toBe("");
+  expect(await lookFor(other.status, "Saved")).toBe("Saved");
+  await kill();
+  expect(weeksIn(await log())["Choose the date"]).toBe(30);
+});
+
+test("a page that is loaded again beside a frozen one opens, and has its edits back later", async () => {
+  const { ann, other, kill, start } = await setStage(promiseOnSqlite);
+
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await kill();
+  expect(await lookFor(other.status, "No connection")).toBe("No connection");
+  await other.sets("Choose the date", 30);
+  expect(await lookFor(other.status, offline)).toBe(offline);
+  await ann.freezes(15_000);
+  await start();
+  await other.reloads();
+  expect(await lookFor(weekOf(other, "Choose the date"), "10")).toBe("10");
+  expect(await other.unsaved(), "while it cannot read them").toBe("");
+  expect(await lookFor(other.status, heldUp)).toBe(heldUp);
+  await ann.closes();
+  expect(await lookFor(other.unsaved, asks(30))).toBe(asks(30));
+});
+
+test("an edit counts as kept only once a slow device has it, and it is there once", async () => {
+  const { log, ann, other, open, kill, start } = await setStage(promiseOnSqlite);
+
+  await other.closes();
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await kill();
+  expect(await lookFor(ann.status, "No connection")).toBe("No connection");
+  await ann.slowsDevice(6000);
+
+  const since = performance.now();
+
+  await ann.sets("Choose the date", 30);
+  expect(await lookFor(ann.status, offline)).toBe(offline);
+  expect(performance.now() - since, "until it says that the device has it").toBeGreaterThan(6000);
+  expect(await ann.unsaved()).toBe("");
+  await ann.closes();
+  await start();
+
+  const next = await open();
+
+  expect(await lookFor(next.unsaved, asks(30))).toBe(asks(30));
+  await next.clicks("Send again");
+  expect(await lookFor(next.unsaved, "")).toBe("");
+  expect(await lookFor(next.status, "Saved")).toBe("Saved");
+  await kill();
+  expect(weeksIn(await log())["Choose the date"]).toBe(30);
+});
+
 test("no tab takes the work of one that sleeps, and it is still on the device after that", async () => {
   const { ann, other } = await setStage(promiseOnSqlite);
 

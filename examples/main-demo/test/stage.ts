@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { startApp } from "@sanguine.build/testing";
 import type { Page, WebSocketRoute } from "playwright";
+import { array, object, optional, parse, unknown } from "valibot";
 import { onTestFinished } from "vite-plus/test";
 
 import { launchBrowser } from "../../../tools/launch.ts";
@@ -9,6 +10,7 @@ import { listenToThePage } from "./listen.ts";
 import type { Log, Weeks } from "./log.ts";
 import type { Way } from "./places.ts";
 
+const Records = array(object({ edits: optional(array(unknown()), []) }));
 const deadlineMs = 15_000;
 const frozenMs = 20_000;
 const mostTabs = 150;
@@ -47,10 +49,12 @@ export type Tab = {
   /** Tells the page that another tab covers it, or that it is back. No browser of a test hides one. */
   readonly turns: (sight: "hidden" | "visible") => Promise<void>;
   /**
-   * No code of the page runs for longer than any wait of a test. It stops inside a write to the
+   * No code of the page runs, usually for longer than any wait of a test. It stops inside a write to the
    * records that all tabs share, and its connection stays.
    */
-  readonly freezes: () => Promise<void>;
+  readonly freezes: (ms?: number) => Promise<void>;
+  /** From now on, the device of this page takes so long to store what it was given. */
+  readonly slowsDevice: (ms: number) => Promise<void>;
   /** No code of the page runs for this time. It writes nothing meanwhile, and then it goes on. */
   readonly sleeps: (ms: number) => Promise<void>;
   /** The browser takes the page down at once, without a goodbye of its code. */
@@ -65,6 +69,9 @@ export type Tab = {
   readonly disconnects: () => Promise<void>;
   readonly connects: () => void;
   readonly closes: () => Promise<void>;
+  readonly reloads: () => Promise<void>;
+  /** How many edits all tabs together have on the device, once this page gets in to read it. */
+  readonly editsOnDevice: () => Promise<number>;
   /** The server hears this tab, and its answers get lost until the next connection. */
   readonly goesDeaf: () => void;
   /** How often the page was loaded. */
@@ -205,6 +212,32 @@ export async function tabOf(page: Page): Promise<Tab> {
       isCut = false;
     },
     closes: () => page.close(),
+    reloads: async () => {
+      await page.reload();
+      await page.locator("header").waitFor();
+    },
+    editsOnDevice: async () => {
+      const records = await page.evaluate(async () => {
+        const { promise, resolve, reject } = Promise.withResolvers<string>();
+        const request = indexedDB.open("sanguine street-party");
+
+        request.addEventListener("error", () => {
+          reject(new Error("the page has no records", { cause: request.error }));
+        });
+        request.addEventListener("success", () => {
+          const tabs = request.result.transaction("tabs", "readonly").objectStore("tabs");
+          const all = tabs.getAll();
+
+          all.addEventListener("success", () => {
+            resolve(JSON.stringify(all.result));
+          });
+        });
+
+        return promise;
+      });
+
+      return parse(Records, JSON.parse(records)).flatMap(({ edits }) => edits).length;
+    },
     goesDeaf: () => {
       for (const socket of sockets) {
         deaf.add(socket);
@@ -273,7 +306,7 @@ export async function tabOf(page: Page): Promise<Tab> {
         Object.defineProperty(document, "visibilityState", { configurable: true, value: now });
         document.dispatchEvent(new Event("visibilitychange"));
       }, sight),
-    freezes: async () => {
+    freezes: async (time = frozenMs) => {
       await page.evaluate(async (ms) => {
         const { promise, resolve, reject } = Promise.withResolvers<IDBDatabase>();
         const request = indexedDB.open("sanguine street-party");
@@ -302,8 +335,32 @@ export async function tabOf(page: Page): Promise<Tab> {
 
         store.transaction("tabs", "readonly");
         setTimeout(freeze);
-      }, frozenMs);
+      }, time);
     },
+    slowsDevice: (ms) =>
+      page.evaluate((time) => {
+        const { prototype } = IDBObjectStore;
+        // oxlint-disable-next-line typescript/unbound-method -- Each call below gets its store.
+        const { put } = prototype;
+
+        prototype.put = function putSlowly(...record) {
+          const request = put.apply(this, record);
+
+          request.addEventListener("success", () => {
+            const end = performance.now() + time;
+
+            const stay = () => {
+              if (performance.now() < end) {
+                this.count().addEventListener("success", stay);
+              }
+            };
+
+            stay();
+          });
+
+          return request;
+        };
+      }, ms),
     sleeps: (ms) =>
       page.evaluate((time) => {
         setTimeout(() => {
