@@ -673,7 +673,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 - **Run started:** its author is an agent, and the run of this author is the position of this entry.
 - **Edit, run ended and undo:** when the author is an agent, an open run has exactly this author.
 - **Run ended:** its target run is open, and the reason is known.
-- **Access ended:** nothing else. It fits every copy, also when the person has no open run or was never seen.
+- **Access ended:** nothing else. It fits every copy, also when the person has no open run or was never seen. **Its bytes and its position say whose passes end,** without a copy, a writer or an earlier entry. A host reads it this way when a core cannot come so far (R4). Every later format keeps this. Only which runs end with it needs the copy.
 - **Undo:** the copy has a record of its target run, with its earlier values, and the run is not undone. Its lines and objects are right:
   - The ids are in byte order in both lists, and none is twice in one list. The names are in byte order among the fields that went back, and also among those that stay, and no name is in both.
   - **Every line has something** (see above), and no part has a mark that its row in the table of section 5a does not allow.
