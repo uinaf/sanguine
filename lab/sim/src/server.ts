@@ -531,8 +531,17 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       commit: (batch) => commit(journal, me, batch),
-      find: (from, ids) =>
-        answerLater(stage, me, stage.delay("read"), "find", () => journal.find(from, ids)),
+      find: async (from, ids) => {
+        const hears = judgeOf(from.canvas).looks(me.name, ids);
+
+        const finding = await answerLater(stage, me, stage.delay("read"), "find", () =>
+          journal.find(from, ids),
+        );
+
+        hears();
+
+        return finding;
+      },
       renew: (owner) => {
         const hears = judgeOf(owner.canvas).asksIfOwner(me.name);
         const trouble = takeTrouble(isAboutQuestion);

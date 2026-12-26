@@ -691,6 +691,56 @@ export const fixed: ReadonlyArray<Fixed> = [
       agents: [2, 0],
     },
   },
+  {
+    name: "an edit is refused before one of another client that waits for the look",
+    rule: "E3",
+    story: {
+      ...calm(2, 2, [
+        { do: "slow", at: 200, tab: 2, ms: 4838, lasts: 11_396 },
+        edit(1000, "Ann", 18, "create", 5),
+        { do: "journal", at: 2000, server: 1, how: "question unanswered", times: 1 },
+        edit(2000, "Ann", 15, "move", 2),
+        edit(2000, "Bo", 10, "create and delete", 2),
+      ]),
+      ...{ seed: 16_062, lasts: 5000 },
+    },
+  },
+  {
+    name: "an edit that an older server refused is stored after the undo",
+    rule: "E14",
+    story: {
+      ...calm(2, 2, [
+        { do: "run", at: 300, tab: 2, how: "start", of: 2, id: 36 },
+        edit(1000, "Ann", 3, "move", 4),
+        { do: "silence", at: 1000, tab: 1 },
+        edit(2000, "Ann", 12, "create", 4),
+        { do: "run", at: 3000, tab: 1, how: "undo", of: 2, id: 41 },
+      ]),
+      ...{ seed: 3027, agents: [0, 1], lasts: 9000 },
+    },
+  },
+  {
+    name: "a dismissed note stays in the record of a closed tab while the device is full",
+    rule: "E5",
+    story: {
+      ...calm(2, 1, [
+        edit(3000, "Ann", 1, "create", 1),
+        edit(4000, "Ann", 10, "create", 2),
+        edit(4000, "Ann", 12, "move", 3),
+        edit(4000, "Ann", 22, "move", 1),
+        edit(4000, "Ann", 16, "move", 1),
+        edit(5000, "Ann", 15, "move", 4),
+        edit(5000, "Ann", 2, "create", 2),
+        edit(5000, "Ann", 17, "move", 4),
+        edit(6000, "Ann", 5, "create and delete", 5),
+        { do: "cut", at: 7000, tab: 1, how: "clean" },
+        { do: "close", at: 7100, tab: 1, lasts: 578, crashes: false, forGood: true },
+        { do: "full", at: 8600, tab: 1, times: 1, stays: true },
+        { do: "decide", at: 12_000, tab: 1, how: "see", item: 0, id: 31 },
+      ]),
+      ...{ seed: 29_177, calm: false, tabs: 1, lasts: 12_001 },
+    },
+  },
 ];
 
 export type Known = Fixed & {
