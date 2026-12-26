@@ -40,8 +40,10 @@ const cards = (story: Story, ...changes: ReadonlyArray<Change>): ReadonlyArray<O
     .flatMap((some) => [decide(...some), stored]);
 };
 
-const large = (story: Story, count: number): ReadonlyArray<Op> =>
-  cards(story, ...names(count).map((id) => filled(id, full)));
+const large = (story: Story, count: number, size = full): ReadonlyArray<Op> =>
+  cards(story, ...names(count).map((id) => filled(id, size)));
+
+const roomy = full - 512;
 
 const rest = decide();
 
@@ -81,10 +83,10 @@ const nextOpensNothing = (over: number): ReadonlyArray<Op> =>
 const everyCard = (count: number): ReadonlyArray<Change> =>
   names(count).map((id) => set(id, "new", nothing));
 
-const tooMany = Math.floor(mostWork / full) + 1;
+const tooMany = Math.floor(mostWork / full) + 2;
 
 const inARun = (tell: (story: Story) => ReadonlyArray<ReadonlyArray<Op> | Op>): ReadonlyArray<Op> =>
-  told((story) => [runsOf(bot(1)), large(story, tooMany), tell(story)].flat());
+  told((story) => [runsOf(bot(1)), large(story, tooMany, roomy), tell(story)].flat());
 
 export const groupCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "group: the largest cards deleted, one in each edit, and the pages send all again after a stop":
@@ -108,7 +110,7 @@ export const groupCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     const { edit } = story;
 
     return [
-      large(story, tooMany),
+      large(story, tooMany, roomy),
       decide(edit(ann, make("a")), edit(ann, ...everyCard(tooMany)), edit(ann, make("b"))),
       stored,
       rest,
