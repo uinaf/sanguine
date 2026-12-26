@@ -131,7 +131,9 @@ test("an object whose tables have moved on has lost its claim, and stores nothin
   storage.sql.exec("UPDATE journal SET version = version + 1, oldest = version + 1");
   expect(await journal.renew(batch), "the only question that its room asks").toBe("lost");
   expect(await journal.commit(batch)).toEqual({ tag: "failed", reason: "unavailable" });
-  expect(() => openObjectJournal(storage, () => "history")).toThrow("Start the newer release again");
+  expect(() => openObjectJournal(storage, () => "history")).toThrow(
+    "Start the newer release again",
+  );
 });
 
 test("only a new write proves that a claim holds, also when the platform answers a question from memory", async () => {
