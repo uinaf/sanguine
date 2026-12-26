@@ -1,4 +1,4 @@
-import type { Author, CanvasObject, StoredChange, Value } from "./messages.ts";
+import type { Author, CanvasObject, Place, Point, StoredChange, Value } from "./messages.ts";
 
 export interface NamedField {
   readonly name: string;
@@ -6,10 +6,14 @@ export interface NamedField {
   readonly writer: Author;
 }
 
-/** An object with the author of each field in place of its number. */
+/** An object with the author of each property in place of its number. */
 export interface NamedObject {
   readonly id: string;
   readonly type: string;
+  readonly place: Place;
+  readonly placeWriter: Author;
+  readonly point: Point;
+  readonly pointWriter: Author;
   readonly fields: ReadonlyArray<NamedField>;
 }
 
@@ -40,15 +44,20 @@ export class Writers {
   }
 }
 
-export const packObject = ({ id, type, fields }: NamedObject, writers: Writers): CanvasObject => ({
-  id,
-  type,
-  fields: fields.map(({ name, value, writer }) => ({
+export const packObject = (object: NamedObject, writers: Writers): CanvasObject => {
+  const { id, type, place, point } = object;
+
+  const fields = object.fields.map(({ name, value, writer }) => ({
     name,
     value,
     writer: writers.numberOf(writer),
-  })),
-});
+  }));
+
+  const placeWriter = writers.numberOf(object.placeWriter);
+  const pointWriter = writers.numberOf(object.pointWriter);
+
+  return { id, type, fields, place, placeWriter, point, pointWriter };
+};
 
 /** Gives each writer in a stored change another number, in the order of the uses. */
 export const renumber = (change: StoredChange, to: (writer: number) => number): StoredChange => {
@@ -60,13 +69,50 @@ export const renumber = (change: StoredChange, to: (writer: number) => number): 
     return { ...change, kind: { case: "fieldSet", value: { ...kind.value, replacedWriter } } };
   }
 
+  if (kind.case === "pointSet") {
+    const replacedWriter = to(kind.value.replacedWriter);
+
+    return { ...change, kind: { case: "pointSet", value: { ...kind.value, replacedWriter } } };
+  }
+
+  if (kind.case === "orderSet") {
+    const replacedWriter = to(kind.value.replacedWriter);
+
+    return { ...change, kind: { case: "orderSet", value: { ...kind.value, replacedWriter } } };
+  }
+
+  if (kind.case === "moved") {
+    const replacedPlaceWriter = to(kind.value.replacedPlaceWriter);
+    const replacedPointWriter = to(kind.value.replacedPointWriter);
+    const value = { ...kind.value, replacedPlaceWriter, replacedPointWriter };
+
+    return { ...change, kind: { case: "moved", value } };
+  }
+
   if (kind.case === "deleted") {
     const { object } = kind.value;
     const fields = object.fields.map((field) => ({ ...field, writer: to(field.writer) }));
-    const value = { ...kind.value, object: { ...object, fields } };
+    const placeWriter = to(object.placeWriter);
+    const pointWriter = to(object.pointWriter);
+    const value = { ...kind.value, object: { ...object, fields, placeWriter, pointWriter } };
 
     return { ...change, kind: { case: "deleted", value } };
   }
 
   return change;
+};
+
+/** The numbers of these changes in the order of their use. */
+export const usesOf = (changes: ReadonlyArray<StoredChange>): ReadonlyArray<number> => {
+  const uses: Array<number> = [];
+
+  for (const change of changes) {
+    renumber(change, (writer) => {
+      uses.push(writer);
+
+      return writer;
+    });
+  }
+
+  return uses;
 };

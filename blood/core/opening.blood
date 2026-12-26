@@ -22,8 +22,10 @@ pub fn Opening.new(position: u64) -> Opening {
     Opening { state: core.state.State.new(position), next: 0, last: .None, kind: 0, earlier: .None }
 }
 
-pub fn Opening.finish(move o: Opening) -> core.state.State {
+/// The parents can come after their children, so only here the core can look for a tree.
+pub fn Opening.finish(move o: Opening) -> core.state.State fails { BadPart } {
     let Opening { state, .. } = move o
+    fits(core.tree.build(mut state.document))?
     state
 }
 
@@ -56,6 +58,10 @@ priv fn Opening.object(mut o: Opening, stored: schema.v1.SnapshotObject, authors
         fits(o.is_place(field.position))?
         object.add(authors[field.writer.to_u64() - 1], field.position, field.name, core.document.value_from(field.value))
     }
+    fits(o.is_place(stored.place_position) && o.is_place(stored.point_position))?
+    let place = core.document.Place.from_schema(stored.place)
+    let (placed_by, pointed_by) = (stored.place_writer.to_u64() - 1, stored.point_writer.to_u64() - 1)
+    object.settle(place, authors[placed_by], stored.place_position, core.document.Point.from_schema(stored.point), authors[pointed_by], stored.point_position)
     fits(core.document.is_within(object.size))?
     o.state.document.objects.insert(stored.id.clone(), core.pack.pack(object))
 }
@@ -99,10 +105,10 @@ priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.
     }
     if stage is .Undone(at) {
         fits(at > author.run && at <= o.state.head)?
-        fits(!stored.has_objects && stored.earlier.len() == 0)?
+        fits(!stored.beyond_fields && stored.earlier.len() == 0)?
     } else { fits(stored.undone_at == 0)? }
-    if stored.has_objects { fits(stored.earlier.len() == 0)? }
-    core.runs.Run { author: author.clone(), stage, is_final: stored.has_objects, before: std.BTreeMap.new() }
+    if stored.beyond_fields { fits(stored.earlier.len() == 0)? }
+    core.runs.Run { author: author.clone(), stage, is_final: stored.beyond_fields, before: std.BTreeMap.new() }
 }
 
 priv fn keep(mut run: core.runs.Run, done: core.document.Object) {

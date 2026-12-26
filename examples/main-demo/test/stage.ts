@@ -22,7 +22,10 @@ export type Tab = {
   readonly errors: () => string;
   /** The files with a canvas that the page has loaded. */
   readonly plans: () => string;
-  /** Goes to a button with Tab, as somebody without a mouse does, and presses this key. */
+  /**
+   * Goes to a button with Tab or Shift+Tab, as somebody without a mouse does, and presses this key.
+   * It never goes round the end of the page: with Playwright, Firefox does not leave the page there.
+   */
   readonly presses: (key: "Enter" | "Space", name: string) => Promise<void>;
   /** The words of what has the focus. */
   readonly focus: () => Promise<string>;
@@ -218,13 +221,22 @@ export async function tabOf(page: Page): Promise<Tab> {
       }
 
       for (let tabs = 0; tabs < mostTabs; tabs += 1) {
-        if (await button.evaluate((element) => element === document.activeElement)) {
+        const way = await button.evaluate((element) => {
+          const focused = document.activeElement ?? document.body;
+
+          const isBefore =
+            element.compareDocumentPosition(focused) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+          return element === focused ? "here" : isBefore ? "Shift+Tab" : "Tab";
+        });
+
+        if (way === "here") {
           await page.keyboard.press(key);
 
           return;
         }
 
-        await page.keyboard.press("Tab");
+        await page.keyboard.press(way);
       }
 
       throw new Error(`Tab does not reach the button "${name}"`);

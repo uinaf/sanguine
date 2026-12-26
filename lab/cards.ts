@@ -61,6 +61,7 @@ export const newCards = (): Array<Change> =>
       value: {
         objectId: `card-${String(index + 1).padStart(2, "0")}`,
         type: "card",
+        ...{ place: { parentId: "", order: Uint8Array.of(128) }, point: { x: 0, y: 0 } },
         fields: [
           { name: "title", value: { kind: { case: "text", value: title } } },
           { name: "week", value: { kind: { case: "whole", value: firstWeek } } },

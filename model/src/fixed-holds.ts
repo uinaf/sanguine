@@ -5,6 +5,7 @@ import { openModel } from "./model.ts";
 import { Run } from "./run.ts";
 import type { InputOp, Op } from "./run.ts";
 import { repeatedWrites } from "./generate.ts";
+import { atTop } from "./placing.ts";
 import { seeing, upTo } from "./seen.ts";
 import {
   ann,
@@ -86,6 +87,7 @@ const reasons: ReadonlyArray<ReadonlyArray<Change>> = [
         value: {
           objectId: "new",
           type: "t",
+          ...atTop,
           fields: [
             { name: "x", value: whole(1) },
             { name: "x", value: whole(2) },

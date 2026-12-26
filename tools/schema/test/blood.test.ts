@@ -13,7 +13,7 @@ import {
   type Field,
 } from "../../../proto/gen/v1.ts";
 import { type Answer, loadBlood, nameFields, packed } from "./blood.ts";
-import { fullEntries, largestUndo } from "./entries.ts";
+import { fullEntries, mostItemsInEntry } from "./entries.ts";
 import { emptySize, largeItems, limited, overLimit, pad } from "./limited.ts";
 import { below, pick, type Random, seeded } from "./random.ts";
 import { listsOf, wrapped } from "./lists.ts";
@@ -22,6 +22,7 @@ import { editOf, groupOf, mostItems, times } from "./shapes.ts";
 import { spoiledMessage } from "./spoil.ts";
 import { editName, makeMessage, messageOf, places, plainOf } from "./values.ts";
 import { inOtherLibrary, schema } from "./schema.ts";
+import { fromTop } from "./tree.ts";
 
 const blood = await loadBlood(schema);
 const scale = Number(process.env["SCHEMA_FUZZ_SCALE"] ?? 1);
@@ -67,6 +68,43 @@ const compare = (name: string, data: Uint8Array): Answer => {
 
   return answer;
 };
+
+const varint = (value: bigint): ReadonlyArray<number> =>
+  value < 128n ? [Number(value)] : [Number(value % 128n) + 128, ...varint(value / 128n)];
+
+const farthest = 2n ** 47n - 1n;
+
+const signedNumbers: ReadonlyArray<readonly [bigint, string | undefined]> = [
+  [0n, undefined],
+  [-1n, undefined],
+  [farthest, undefined],
+  [-farthest, undefined],
+  [farthest + 1n, "out_of_range"],
+  [-farthest - 1n, "out_of_range"],
+  [2n ** 53n - 1n, "out_of_range"],
+  [1n - 2n ** 53n, "out_of_range"],
+  [2n ** 53n, "number_too_large"],
+  [-(2n ** 53n), "number_too_large"],
+];
+
+for (const [x, reason] of signedNumbers) {
+  test(`both codecs ${reason === undefined ? "read" : "refuse"} ${x} as the x of a point`, () => {
+    const number = varint(x < 0n ? -2n * x - 1n : 2n * x);
+    const point = [26, 1 + number.length, 8, ...number];
+    const setPoint = [10, 1, 111, 18, 0, ...point];
+    const change = [42, setPoint.length, ...setPoint];
+    const rest = encodeEditContent({ changes: [], run: 0, countsIn: "", ...editName });
+    assert.ok(rest.ok);
+
+    const answer = compare(
+      "EditContent",
+      Buffer.concat([Uint8Array.of(10, change.length, ...change), rest.bytes]),
+    );
+
+    assert.equal(answer.kind === "unreadable" ? answer.reason : undefined, reason);
+    assert.equal(answer.kind, reason === undefined ? "value" : "unreadable");
+  });
+}
 
 const newerField = (random: Random): Uint8Array =>
   pick(random, [
@@ -234,9 +272,12 @@ test("every list has the same limit in both codecs", SLOW, () => {
   }
 });
 
-const remove: Change = { kind: { case: "delete", value: { objectId: "o" } }, seenUpTo: 0 };
+const remove: Change = {
+  kind: { case: "delete", value: { objectId: "o", ...fromTop } },
+  seenUpTo: 0,
+};
 
-const mostInEntry = largestUndo();
+const mostInEntry = mostItemsInEntry();
 
 const oneWriterMore: Entry = {
   ...mostInEntry,
@@ -263,7 +304,7 @@ test("Blood stops reading at the item that is too many", () => {
 
   const none = encodeEditContent({ changes: [], run: 0, countsIn: "", ...editName });
   assert.ok(none.ok);
-  const emptyChanges = new Uint8Array(2 * 4060).map((_, at) => (at % 2 === 0 ? 0x0a : 0));
+  const emptyChanges = new Uint8Array(2 * 4076).map((_, at) => (at % 2 === 0 ? 0x0a : 0));
 
   const lists: ReadonlyArray<readonly [string, number, Uint8Array]> = [
     ["Edit", 0x22, edit.bytes],
