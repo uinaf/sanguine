@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
 import { openNetwork } from "../src/network.ts";
+import { heldStories } from "../src/fixed.ts";
 import { shrink } from "../src/shrink.ts";
 import { newRun } from "../src/stage.ts";
 import { fromToken, type Step, type Story, tell, toToken } from "../src/story.ts";
@@ -116,6 +117,21 @@ test("the fakes and the real parts agree about a hold and a stall", async () => 
 
   expect((await runStory(sorted, { module, real: true })).digest).toBe(fake.digest);
   expect(fake.troubles).toEqual([]);
+});
+
+test.each([
+  ["stalled", "refused with the names of who holds"],
+  ["takenOver", "a connection ended with a hold"],
+  ["countedSlowly", "clock of a page too slow"],
+  ["undone", "undo left a held card"],
+  ["grabbedMeanwhile", "asked to undo a run"],
+  ["alwaysAnAgent", "let go of a granted hold"],
+] as const)("the story %s does what it is for: %s", async (name, what) => {
+  const { counts, troubles } = await play(heldStories[name]);
+
+  expect(troubles).toEqual([]);
+  expect(counts.get(what)).toBeGreaterThan(0);
+  expect(counts.get("got a hold after the bad day")).toBe(1);
 });
 
 type Seen = {
