@@ -258,6 +258,7 @@ export async function newAgentTabs() {
   };
 
   const rooms = openRooms({
+    grantsHolds: true,
     claims: keepWithTimer({
       ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
       ...{ address: "the test", mayLiveAt: () => false },
