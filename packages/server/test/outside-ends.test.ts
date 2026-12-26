@@ -4,7 +4,7 @@ import { decodeClientMessage } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { newCopies } from "../src/copies.ts";
-import { nameStop } from "../src/outside/stops.ts";
+import { nameRun, nameStop } from "../src/outside/stops.ts";
 import { answered as toAnswer, edit, finish, read, start } from "../src/outside/tools.ts";
 import { openOutsideRuns } from "../src/outside/work.ts";
 import { newAgentTabs, sees } from "./harness.ts";
@@ -369,4 +369,11 @@ test("the name of a Stop fits no other one at its place in the same history", ()
 
   expect(nameStop({ ...who }, { ...stop })).toBe(name);
   expect(new Set([name, ...others]).size).toBe(7);
+});
+
+test("a restore alone, without another time, gives a run another name", () => {
+  const run = { number: 2, startedAt: 1000 };
+
+  expect(nameRun("one", { ...run })).toBe(nameRun("one", run));
+  expect(nameRun("two", run)).not.toBe(nameRun("one", run));
 });
