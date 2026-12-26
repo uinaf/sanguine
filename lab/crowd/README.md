@@ -48,7 +48,7 @@ These are four different things, and only the first has a limit:
   - **At least:** the moment minus the arrival of the first answer that showed the entry was saved. An answer comes only after the commit.
   - The same bounds are given for how many entries the connection was behind. A simple reader applies as it receives; only a page with a core can have entries received on the wire before its core applied them.
 
-The bounds assume every process uses the same host clock, which does not jump back: the server's `saved_at` (it never gives an older time than in the entry before) and the timestamps of the crowd processes. A remote address on another clock could shift them by the difference of the clocks.
+The bounds assume every process uses the same host clock, which does not jump (neither back nor forward): the server’s `saved_at` (it never gives an older time than in the entry before) and the timestamps of the crowd processes. A clock that jumps, or a remote address on another clock, would shift both bounds.
 
 An agent inside the server prints when an edit begins and when it has an answer. So an edit that never gets one is found too.
 
