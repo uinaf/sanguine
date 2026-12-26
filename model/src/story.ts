@@ -93,6 +93,8 @@ export const endAccess = (personId: string, endsRuns = true): InputOp => ({
   by: "backend",
 });
 
+export const forgetClients = (savedAt: number): InputOp => ({ tag: "forgetClients", savedAt });
+
 /** Each in a group of its own, and stored. */
 export const each = (...proposals: ReadonlyArray<Proposal>): ReadonlyArray<Op> =>
   proposals.flatMap((one) => [decide(one), stored]);

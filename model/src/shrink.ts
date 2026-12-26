@@ -188,6 +188,8 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
       ];
     }
 
+    case "forgetClients":
+      return [];
     case "endAccess": {
       const { personId, endsRuns } = op;
 

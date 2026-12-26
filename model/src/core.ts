@@ -154,7 +154,9 @@ export const send = (core: Core, input: Uint8Array): Reply => {
 
       const sent = toSend && readEntries(toSend.after, entries);
 
-      if (answers.length === 0 && sent?.entries[0]?.kind.case !== "accessEnded") {
+      const kind = sent?.entries[0]?.kind.case;
+
+      if (answers.length === 0 && kind !== "accessEnded" && kind !== "clientsForgotten") {
         throw new RuleBroken("output.answers: at least one when released", 1, 0);
       }
 

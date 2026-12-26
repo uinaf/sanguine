@@ -17,6 +17,7 @@ import type { Document, HeldObject } from "./document.ts";
 import {
   decodeCoreInput,
   decodeEntry,
+  usualTime,
   DropReason,
   farthest,
   Fault,
@@ -59,6 +60,7 @@ import type { Run } from "./runs.ts";
 import { readPart } from "./snapshot.ts";
 import { sameAuthor } from "./writers.ts";
 import { isOver, lastStopOf, openRunsOf, pairOf, personOf } from "./passes.ts";
+import { lastSavedOf, longestMemory, oldUpTo, withoutClients } from "./forgetting.ts";
 import { hasUnknownKind, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same, textSize } from "./values.ts";
 import { mostWork, Work } from "./work.ts";
@@ -94,6 +96,7 @@ const interrupting = [
   "unreadable",
   "undecodable",
   "endAccess",
+  "forgetClients",
 ] as const;
 
 const longCopies = ["confirmed", "decided", "shown", "changes"] as const;
@@ -378,6 +381,24 @@ const cases = [
   "access ended: then a new core",
   "access ended that ends a preview",
   "fault batchOpen on endAccess",
+
+  "clients forgotten: 1",
+  "clients forgotten: 2 or more",
+  "clients forgotten: with refusals",
+  "clients forgotten: a younger one stays",
+  "clients forgotten: one with only refusals stays",
+  "clients forgotten: an old one behind a younger one stays",
+  "clients forgotten: nobody, at exactly 24 hours",
+  "clients forgotten: nobody, because nothing was saved",
+  "clients forgotten: ends a preview",
+  "clients forgotten: then stored",
+  "clients forgotten: then forget",
+  "clients forgotten: then tooLarge",
+  "clients forgotten: then a new core",
+  "load of an entry that forgets clients",
+  "load of an entry that forgets a client that is too young",
+  "load of an entry that forgets up to a wrong position",
+  "fault batchOpen on forgetClients",
   "load of an end of access",
   "ends of access: more than 1",
   "ends of access: ids that JavaScript sorts in another order",
@@ -659,6 +680,7 @@ export class Coverage implements Watcher {
   changes = 0;
   #isPreviewed = false;
   #isOfAccess = false;
+  #isOfForgetting = false;
   #putBack: ReadonlyArray<Proposal> = [];
   #hasMoreParts = false;
   #isOpen = false;
@@ -727,6 +749,8 @@ export class Coverage implements Watcher {
     const fate = op.landed ? "stored" : "lost";
     this.#saw("new core");
     this.#saw("access ended: then a new core", this.#isOfAccess);
+    this.#saw("clients forgotten: then a new core", this.#isOfForgetting);
+    this.#isOfForgetting = false;
     this.#saw("early end: then a new core", this.#putBack.length > 0);
     this.#saw("new core loaded in parts", op.chunk > 0 && before.log.length > op.chunk);
 
@@ -1111,7 +1135,8 @@ export class Coverage implements Watcher {
         kind.case === "load" ||
         kind.case === "decide" ||
         kind.case === "preview" ||
-        kind.case === "endAccess"
+        kind.case === "endAccess" ||
+        kind.case === "forgetClients"
       ) {
         this.#saw(`fault batchOpen on ${kind.case}`);
       }
@@ -1133,6 +1158,10 @@ export class Coverage implements Watcher {
         const { entries } = kind.value;
         const fitting = applyFitting(copy, entries);
         this.#saw("load with a bad entry after a good one", fitting.left.length < entries.length);
+
+        if (op.forgetsUpTo !== undefined && op.damage === "none") {
+          this.#sawBadForgetting(copy, op.forgetsUpTo, op.savedAt ?? usualTime);
+        }
 
         const isNumber = this.#sawBadNumber(fitting.copy, fitting.left[0]);
         const isLast = fitting.left.length === 1;
@@ -1221,6 +1250,10 @@ export class Coverage implements Watcher {
         break;
       }
 
+      case "forgetClients":
+        this.#sawForgetting(copy, kind.value.savedAt);
+        this.#isOfForgetting = output.toStore !== null;
+        break;
       case "endAccess":
         this.#sawEndOfAccess(copy, kind.value);
         this.#isOfAccess = true;
@@ -1228,6 +1261,8 @@ export class Coverage implements Watcher {
       case "stored":
         this.#saw("stored");
         this.#saw("access ended: then stored", this.#isOfAccess);
+        this.#saw("clients forgotten: then stored", this.#isOfForgetting);
+        this.#isOfForgetting = false;
         this.#isOfAccess = false;
         this.#saw("early end: then stored", this.#putBack.length > 0);
         this.#lastHead = kind.value.head;
@@ -1236,6 +1271,8 @@ export class Coverage implements Watcher {
         const answer = op.tag === "dropped" ? op.answer : "forget";
         this.#saw(`dropped ${answer}`);
         this.#saw(`access ended: then ${answer}`, this.#isOfAccess);
+        this.#saw(`clients forgotten: then ${answer}`, this.#isOfForgetting);
+        this.#isOfForgetting = false;
         this.#isOfAccess = false;
         this.#saw(`early end: then ${answer}`, this.#putBack.length > 0);
 
@@ -1254,6 +1291,8 @@ export class Coverage implements Watcher {
         const { length } = kind.value.entries;
         const isEnd = op.tag === "load" && op.ends !== undefined;
         this.#saw("load of an end of access", isEnd);
+        const isForgetting = op.tag === "load" && op.forgetsUpTo !== undefined;
+        this.#saw("load of an entry that forgets clients", isForgetting);
         this.#saw("load of 0", length === 0);
         this.#saw("load of 2 or more", length >= 2);
         this.#saw("load of 1,000 or more", length >= 1000);
@@ -1288,6 +1327,35 @@ export class Coverage implements Watcher {
     }
 
     this.#isPreviewed = kind?.case === "preview";
+  }
+
+  #sawBadForgetting({ clients }: Copy, upTo: number, now: number): void {
+    const positions = [...clients.values()].map(lastSavedOf);
+    const isPlace = upTo > 0 && positions.includes(upTo);
+    this.#saw("load of an entry that forgets up to a wrong position", !isPlace);
+    const isYoung = isPlace && withoutClients(clients, upTo, now) === null;
+    this.#saw("load of an entry that forgets a client that is too young", isYoung);
+  }
+
+  #sawForgetting({ clients }: Copy, now: number): void {
+    const upTo = oldUpTo(clients, now);
+    const savers = [...clients.values()].filter((client) => lastSavedOf(client) > 0);
+    const old = savers.filter((client) => lastSavedOf(client) <= upTo);
+    const others = savers.filter((client) => lastSavedOf(client) > upTo);
+    const hasRefusal = ({ settled }: Client): boolean =>
+      [...settled.values()].some(({ outcome }) => outcome.case !== "saved");
+    const isExact = others.some(({ lastSavedAt }) => now - lastSavedAt === longestMemory);
+    const isHidden = others.some(({ lastSavedAt }) => now - lastSavedAt > longestMemory);
+    this.#saw("clients forgotten: 1", old.length === 1);
+    this.#saw("clients forgotten: 2 or more", old.length > 1);
+    this.#saw("clients forgotten: with refusals", old.some(hasRefusal));
+    this.#saw("clients forgotten: a younger one stays", upTo > 0 && others.length > 0);
+    const isOnlyRefused = upTo > 0 && clients.size > savers.length;
+    this.#saw("clients forgotten: one with only refusals stays", isOnlyRefused);
+    this.#saw("clients forgotten: an old one behind a younger one stays", isHidden);
+    this.#saw("clients forgotten: nobody, at exactly 24 hours", upTo === 0 && isExact);
+    this.#saw("clients forgotten: nobody, because nothing was saved", savers.length === 0);
+    this.#saw("clients forgotten: ends a preview", this.#isPreviewed);
   }
 
   #sawEndOfAccess(copy: Copy, { personId, endsRuns }: EndAccess): void {

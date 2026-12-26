@@ -51,6 +51,9 @@ const decide = (
 const endAccess = (person: string, request: number, savedAt: ReadonlyArray<number>): Uint8Array =>
   part(12, join(text(1, person), part(3, new Uint8Array(request)), Uint8Array.from(savedAt)));
 
+/** The codec refuses to write this one. */
+export const badForgets = { noTime: part(14, new Uint8Array()) } as const;
+
 /** The codec refuses to write these. */
 export const badEnds = {
   right: endAccess("ann", 16, [40, 1]),

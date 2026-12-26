@@ -12,6 +12,7 @@ import { cutNames, misfitNames } from "./damage-parts.ts";
 import { objectSize, valueSize, viewObjects } from "./document.ts";
 import type { Document } from "./document.ts";
 import { idLimit, lastNumber, maxBytes, maxSize, RunEnd, valueLimit } from "./messages.ts";
+import { lastSavedOf, longestMemory } from "./forgetting.ts";
 import { usualTime } from "./messages.ts";
 import type {
   Author,
@@ -287,6 +288,10 @@ class World {
       return null;
     }
 
+    if (passes.chance(4)) {
+      return this.#forgetOp();
+    }
+
     if (passes.chance(2)) {
       return { tag: "ends", turn: passes.pick(endsTurns) };
     }
@@ -322,6 +327,22 @@ class World {
     return passes.chance(12)
       ? { tag: "load", proposals: [], damage: "none", afterOff: 0, ends }
       : { tag: "endAccess", ...ends, savedAt: this.#savedAt() };
+  }
+
+  #forgetOp(): Op {
+    const passes = this.#passes;
+    const { clients } = this.#run.core.state().confirmed;
+    const client = passes.pickFrom([...clients.values()]);
+    const last = client?.lastSavedAt ?? this.#time;
+    const savedAt = Math.min(lastNumber, last + longestMemory + passes.pick([0, 1, 1, 1, 1000]));
+
+    if (passes.chance(15)) {
+      const forgetsUpTo = Math.max(1, (client ? lastSavedOf(client) : 1) + passes.pick([0, 0, 1, -1]));
+
+      return { tag: "load", proposals: [], damage: "none", afterOff: 0, savedAt, forgetsUpTo };
+    }
+
+    return { tag: "forgetClients", savedAt };
   }
 
   #withPasses(op: Op): Op {

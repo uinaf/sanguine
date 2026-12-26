@@ -54,6 +54,7 @@ interface Changed {
 interface ClientNotes {
   readonly floor: number;
   readonly saved: ReadonlyMap<number, number>;
+  readonly last: { readonly position: number; readonly time: number };
 }
 
 interface Places {
@@ -101,6 +102,7 @@ export const runRules = {
   open: "only a run that is not open is the reason run_ended",
   recent: "only the newest 1,000 closed runs can be undone",
   roomy: "the first edit of a run always has room",
+  forgotten: "only a client that saved nothing for more than 24 hours is forgotten",
   floors: "the entries alone say the floor and the saved numbers of each client",
   seen: "an agent never overwrites what it has not seen",
   missed: "only an agent that has not seen a write is refused because of it",
@@ -169,7 +171,7 @@ const isAlone = ({ changed }: Read, id: string, run: number, from: number): bool
   return true;
 };
 
-const noteNumber = ({ clients, position }: Read, { kind }: Entry): Read["clients"] => {
+const noteNumber = ({ clients, position }: Read, { kind, savedAt: time }: Entry): Read["clients"] => {
   if (
     kind.case === "unknown" ||
     kind.case === "accessEnded" ||
@@ -185,6 +187,7 @@ const noteNumber = ({ clients, position }: Read, { kind }: Entry): Read["clients
   return new Map(clients).set(clientId, {
     floor: oldestOpenEdit,
     saved: new Map(saved).set(number, position + 1),
+    last: { position: position + 1, time },
   });
 };
 
@@ -197,12 +200,35 @@ const follow = (read: Read, entry: Entry): Read => {
     return endAccess(read, kind.value);
   }
 
+  if (kind.case === "clientsForgotten") {
+    expect(runRules.forgotten, [], writers);
+
+    return forgetClients(read, kind.value.upTo, entry.savedAt);
+  }
+
   return {
     ...followKind(read, entry),
     stops: noteStop(read, entry),
     ends: read.ends,
     clients: noteNumber(read, entry),
   };
+};
+
+const forgetClients = (read: Read, upTo: number, now: number): Read => {
+  const clients = new Map(read.clients);
+  let newest = 0;
+
+  for (const [clientId, { last }] of read.clients) {
+    if (last.position <= upTo) {
+      expect(runRules.forgotten, true, last.time + 24 * 60 * 60 * 1000 < now);
+      newest = Math.max(newest, last.position);
+      clients.delete(clientId);
+    }
+  }
+
+  expect(runRules.forgotten, upTo, newest);
+
+  return { ...read, position: read.position + 1, clients };
 };
 
 const endAccess = (

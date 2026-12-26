@@ -24,6 +24,7 @@ import type { Damage } from "./damage.ts";
 import { isOnlyAnotherCut, misfit, oneThingOther, recut } from "./damage-parts.ts";
 import type { Cut, Misfit } from "./damage-parts.ts";
 import { RuleBroken } from "./failure.ts";
+import { LookUp } from "./look-up.ts";
 import { Host } from "./host.ts";
 import type { Question } from "./host.ts";
 import {
@@ -45,6 +46,7 @@ import {
   inputAbove,
   inputWithChange,
   badEnds,
+  badForgets,
   inputWithFrame,
   isBadChange,
   isBadInput,
@@ -79,6 +81,8 @@ export const strangeInputs = [
   "unknown_in_rights",
   "unknown_in_end_access",
   "unknown_in_access_ends",
+  "unknown_in_forget_clients",
+  "forget_clients_at_no_time",
   "end_access_of_nobody",
   "end_access_with_a_short_request",
   "end_access_at_no_time",
@@ -239,6 +243,7 @@ export interface EndsAccess {
 }
 
 export type InputOp =
+  | { readonly tag: "forgetClients"; readonly savedAt: number }
   | ({ readonly tag: "endAccess"; readonly savedAt?: number | undefined } & EndsAccess)
   | ({ readonly tag: "decide"; readonly proposals: ReadonlyArray<Proposal> } & Around)
   | { readonly tag: "preview"; readonly proposals: ReadonlyArray<Proposal> }
@@ -250,6 +255,8 @@ export type InputOp =
       readonly damage: Damage;
       /** Loads this end of access, and no edits. */
       readonly ends?: EndsAccess;
+      /** Loads an entry that forgets clients up to this position, and no edits. */
+      readonly forgetsUpTo?: number;
       readonly afterOff: number;
     } & Around)
   | { readonly tag: "log"; readonly first: number; readonly count: number }
@@ -332,6 +339,7 @@ export class Run<C extends Core> {
   /** The edits that a group did not take, or for which it had no place. The next one begins with them. */
   putBack: ReadonlyArray<Proposal> = [];
   readonly host = new Host();
+  #lookUp = new LookUp();
   /** The readings of `changes` that the last input or the last reading out of turn left. */
   begun: ReadonlyArray<Begun> = [];
 
@@ -350,12 +358,14 @@ export class Run<C extends Core> {
   plan(op: Op, another?: Core): Work {
     switch (op.tag) {
       case "decide": {
-        const proposals = [...this.#stillOpen(), ...op.proposals];
+        const proposals = [...this.#stillOpen(), ...op.proposals].filter(this.#isUnknown);
         this.#noPlace = proposals.slice(mostEdits);
 
         return one(groupOf({ ...op, proposals: proposals.slice(0, mostEdits) }));
       }
 
+      case "forgetClients":
+        return one({ case: "forgetClients", value: { savedAt: op.savedAt } });
       case "endAccess":
         return one(endOfAccess(op));
       case "preview":
@@ -418,6 +428,13 @@ export class Run<C extends Core> {
     }
   }
 
+  /** The host looks into the log first, and the core never hears of what it finds there (E3). */
+  readonly #isUnknown = ({ edit }: Proposal): boolean => {
+    this.#lookUp.read(this.log);
+
+    return !this.#lookUp.has(edit);
+  };
+
   #stillOpen(): ReadonlyArray<Proposal> {
     if (this.putBack.length === 0) {
       return [];
@@ -433,6 +450,7 @@ export class Run<C extends Core> {
   restart(core: C): Seen {
     this.core = core;
     this.log = [];
+    this.#lookUp = new LookUp();
     this.open = [];
     this.forgotten = [];
     this.putBack = [];
@@ -611,6 +629,7 @@ export class Run<C extends Core> {
       }
 
       if (sent.opens) {
+        this.#lookUp = new LookUp();
         this.log = sent.opens;
       }
 
@@ -620,7 +639,7 @@ export class Run<C extends Core> {
         this.putBack = [...proposals.slice(this.#taken.length), ...this.#noPlace];
       }
 
-      if (kind.case === "endAccess") {
+      if (kind.case === "endAccess" || kind.case === "forgetClients") {
         this.#taken = [];
       }
 
@@ -915,15 +934,29 @@ export class Run<C extends Core> {
   }
 
   #elsewhere(
-    { ends, ...group }: Group & { readonly ends?: EndsAccess },
+    {
+      ends,
+      forgetsUpTo: upTo,
+      ...group
+    }: Group & { readonly ends?: EndsAccess; readonly forgetsUpTo?: number },
     other: Core | undefined,
   ): ReadonlyArray<Entry> {
+    if (upTo !== undefined) {
+      const kind = { case: "clientsForgotten", value: { upTo } } as const;
+
+      return [{ format, writers: [], savedAt: group.savedAt ?? usualTime, kind }];
+    }
+
     if (!other) {
       throw new Error("a load from elsewhere needs another core");
     }
 
     send(other, load(0, this.log).bytes);
-    const input = encodeInput(ends ? endOfAccess({ ...group, ...ends }) : groupOf(group));
+    const input = encodeInput(
+      ends
+        ? endOfAccess({ ...group, ...ends })
+        : groupOf({ ...group, proposals: group.proposals.filter(this.#isUnknown) }),
+    );
 
     return send(other, input).output.toStore?.entries ?? [];
   }
@@ -984,6 +1017,9 @@ export class Run<C extends Core> {
       unknown_in_end_access: () => endWith({ unknown }),
       unknown_in_access_ends: () =>
         encodeInput({ case: "accessEnds", value: { page: 0, unknown } }),
+      unknown_in_forget_clients: () =>
+        encodeInput({ case: "forgetClients", value: { savedAt: usualTime, unknown } }),
+      forget_clients_at_no_time: () => badForgets.noTime,
       end_access_of_nobody: () => badEnds.nobody,
       end_access_with_a_short_request: () => badEnds.shortRequest,
       end_access_at_no_time: () => badEnds.noTime,

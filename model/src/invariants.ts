@@ -595,11 +595,11 @@ const checkLog = ({ steps, log }: Played): Failure | null => {
   const created = new Set<string>();
 
   for (const [at, { kind: entry }] of entriesOf(log).entries()) {
-    if (entry.case === "unknown" || entry.case === "clientsForgotten") {
+    if (entry.case === "unknown") {
       return broken(last, invariants.reload, "a known entry", entry.case);
     }
 
-    if (entry.case === "accessEnded") {
+    if (entry.case === "accessEnded" || entry.case === "clientsForgotten") {
       continue;
     }
 
@@ -856,6 +856,12 @@ const atAnotherTime: Change = {
   }),
 };
 
+const isForgetting = (bytes: Uint8Array): boolean => {
+  const entry = decodeEntry(bytes);
+
+  return entry.ok && entry.value.kind.case === "clientsForgotten";
+};
+
 const checkAgain = async (open: OpenCore, steps: Played["steps"]): Promise<Failure | null> => {
   const replay = async (
     where: Invariant,
@@ -914,6 +920,13 @@ const checkAgain = async (open: OpenCore, steps: Played["steps"]): Promise<Failu
 
   const inputs = steps.filter((step) => !isQuestion(step));
 
+  // Whom an entry forgets is the only thing that depends on a time (E10).
+  const forgets = steps.some(
+    ({ sent }) =>
+      sent?.kind?.case === "forgetClients" ||
+      (sent?.kind?.case === "load" && sent.kind.value.entries.some(isForgetting)),
+  );
+
   return (
     (await replay(invariants.repeatable, () => false, "everything")) ??
     (await replay(invariants.lightRead, () => false, "previews")) ??
@@ -930,6 +943,8 @@ const checkAgain = async (open: OpenCore, steps: Played["steps"]): Promise<Failu
       "everything",
       inputs,
     )) ??
-    (await replay(invariants.lightTime, () => false, "previews", inputs, atAnotherTime))
+    (forgets
+      ? null
+      : await replay(invariants.lightTime, () => false, "previews", inputs, atAnotherTime))
   );
 };

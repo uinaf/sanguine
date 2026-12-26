@@ -37,6 +37,10 @@ export const printOp = (op: Op): string => {
       const damage = op.damage === "none" ? "" : `, damaged: ${op.damage}`;
       const after = op.afterOff === 0 ? "" : `, ${printOff("position", op.afterOff)}`;
 
+      if (op.forgetsUpTo !== undefined) {
+        return `load an entry that forgets clients up to ${op.forgetsUpTo}${damage}${after}${printTime(op.savedAt)}`;
+      }
+
       return `load the entries of${damage}${after}${printTime(op.savedAt)}${printHeld(op.heldIds)}: ${printProposals(op.proposals)}`;
     }
 
@@ -68,6 +72,8 @@ export const printOp = (op: Op): string => {
       return `the access of ${short(personId)} ends${endsRuns ? " with all runs" : ""}${printTime(savedAt)}`;
     }
 
+    case "forgetClients":
+      return `clients that are too old are forgotten${printTime(op.savedAt)}`;
     case "ends":
       return `read whose access ended out of turn: ${op.turn}`;
     case "late_part":

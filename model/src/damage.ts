@@ -446,7 +446,9 @@ const damageEntry = (
     case "cut_short":
       return entry;
     case "access_with_writer":
-      return entry.kind.case === "accessEnded" ? { ...entry, writers: [nobody] } : entry;
+      return entry.kind.case === "accessEnded" || entry.kind.case === "clientsForgotten"
+        ? { ...entry, writers: [nobody] }
+        : entry;
     case "no_changes":
       return withChanges(entry, []);
     case "number_twice":

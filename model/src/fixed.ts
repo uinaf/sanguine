@@ -8,6 +8,7 @@ import { heldTreeCases } from "./fixed-held-tree.ts";
 import { holdCases } from "./fixed-holds.ts";
 import { refusalCases } from "./fixed-refusals.ts";
 import { partCases } from "./fixed-parts.ts";
+import { forgetCases } from "./fixed-forget.ts";
 import { passCases } from "./fixed-passes.ts";
 import { runCases } from "./fixed-runs.ts";
 import { undoCases } from "./fixed-undo.ts";
@@ -554,6 +555,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...floorCases,
   ...refusalCases,
   ...passCases,
+  ...forgetCases,
   ...partCases,
   ...seenCases,
   ...holdCases,

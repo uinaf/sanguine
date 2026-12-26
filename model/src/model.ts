@@ -59,6 +59,7 @@ import { cutPages, partsOf, viewOfPart } from "./pages.ts";
 import type { NamedView, Part } from "./pages.ts";
 import { compareWith, itemsIn, openWith, partsOfCopy, readPart } from "./snapshot.ts";
 import type { Comparing, GivenPart, Opening } from "./snapshot.ts";
+import { oldUpTo, withoutClients } from "./forgetting.ts";
 import { hasUnknownKind, hasUnknownOutsideEdits, hasUnknownPart } from "./unknown.ts";
 import { allows, isOver, lastStopOf, noAccess, openRunsOf, withStop } from "./passes.ts";
 import type { Access } from "./passes.ts";
@@ -313,6 +314,41 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
       };
     }
 
+    case "forgetClients": {
+      if (open) {
+        return fault(Fault.batchOpen);
+      }
+
+      const { savedAt } = input.value;
+      const upTo = oldUpTo(confirmed.clients, savedAt);
+      const clients = upTo === 0 ? null : withoutClients(confirmed.clients, upTo, savedAt);
+
+      if (!clients) {
+        return { tag: "changed", copies: settledOn(confirmed), output: done };
+      }
+
+      if (confirmed.head === lastNumber) {
+        return fault(Fault.wrongPosition);
+      }
+
+      const kind = { case: "clientsForgotten", value: { upTo } } as const;
+      const entries = [encoded({ writers: [], kind }, savedAt)];
+
+      return {
+        tag: "changed",
+        copies: {
+          decided: { ...decided, clients, head: decided.head + 1 },
+          confirmed,
+          shown: confirmed,
+          open: { proposals: [], answers: [], entries },
+        },
+        output: {
+          case: "toStore",
+          value: { expectedHead: confirmed.head, entries, decided: [] },
+        },
+      };
+    }
+
     case "stored": {
       if (!open) {
         return fault(Fault.noBatch);
@@ -380,7 +416,6 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
     case "stopSnapshot":
     case "loadPart":
     case "comparePart":
-    case "forgetClients":
     case "unknown":
       return fault(Fault.unreadable);
   }
@@ -771,7 +806,14 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
     return writers.length === 0 && copy.head < lastNumber ? withoutAccess(copy, kind.value) : null;
   }
 
-  if (!author || kind.case === "unknown" || kind.case === "clientsForgotten" || entrySize(received) > maxSize.entry) {
+  if (kind.case === "clientsForgotten") {
+    const clients = withoutClients(copy.clients, kind.value.upTo, received.savedAt);
+    const isRight = writers.length === 0 && copy.head < lastNumber;
+
+    return isRight && clients ? { ...copy, clients, head: copy.head + 1 } : null;
+  }
+
+  if (!author || kind.case === "unknown" || entrySize(received) > maxSize.entry) {
     return null;
   }
 
