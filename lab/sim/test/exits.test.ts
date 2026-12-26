@@ -182,7 +182,7 @@ test.each([
     name: "a run whose time is over before it has played enough",
     code: 6,
     args: ["--minutes", "0.001", "--least", "3", "--stories", "5", "--partial"],
-    says: "too few stories: 1 in 0.001 minutes, and it needs 3",
+    says: "no answer, too few stories: 1 in 0.001 minutes, and it needs 3",
   },
   {
     name: "a run whose time is over after it has played enough",

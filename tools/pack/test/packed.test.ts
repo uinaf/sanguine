@@ -226,24 +226,15 @@ const lists = [
     exports: {
       ".": { types: "./src/effect.d.ts", default: "./src/effect.js" },
       "./browser": { types: "./src/browser.d.ts", default: "./src/browser.js" },
-      "./inside": { types: "./src/inside.d.ts", default: "./src/inside.js" },
       "./server": { types: "./src/server.d.ts", default: "./src/server.js" },
     },
     files: [
       "LICENSE",
       "README.md",
       "package.json",
-      ...[
-        "agent",
-        "browser",
-        "canvas",
-        "define",
-        "effect",
-        "errors",
-        "inside",
-        "open",
-        "server",
-      ].flatMap((name) => module(`src/${name}`)),
+      ...["agent", "browser", "canvas", "define", "effect", "errors", "open", "server"].flatMap(
+        (name) => module(`src/${name}`),
+      ),
     ],
   },
 ];
