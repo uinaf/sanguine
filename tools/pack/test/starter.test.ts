@@ -67,6 +67,17 @@ const settings = () => ({
   npm_config_update_notifier: "false",
 });
 
+async function install(cwd: string, ...extra: Array<string>) {
+  const installed = await run(
+    join(node, "bin/node"),
+    [npm, "install", "--no-audit", "--no-fund", ...extra],
+    cwd,
+    settings(),
+  );
+
+  expect(installed, installed.problems).toMatchObject({ code: 0 });
+}
+
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "sanguine-starter-"));
   project = join(folder, "my-canvas");
@@ -77,7 +88,9 @@ beforeAll(async () => {
   for (const file of output.trim().split("\n")) {
     await cp(join(starter, file), join(project, file));
   }
+
   await cp(project, effectProject, { recursive: true });
+
   for (const file of ["plan.ts", "planner.ts", "server.ts"]) {
     await cp(join(effectProject, "effect", file), join(effectProject, file));
   }
@@ -102,17 +115,6 @@ beforeAll(async () => {
     join(project, standingServer),
     server.replace('from "./planner.ts"', 'from "./standing.ts"'),
   );
-
-  async function install(cwd: string, ...extra: Array<string>) {
-    const installed = await run(
-      join(node, "bin/node"),
-      [npm, "install", "--no-audit", "--no-fund", ...extra],
-      cwd,
-      settings(),
-    );
-
-    expect(installed, installed.problems).toMatchObject({ code: 0 });
-  }
 
   await install(project);
   await install(effectProject, "@sanguine.build/effect", "effect@^4.2.0");
