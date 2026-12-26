@@ -78,7 +78,7 @@ test("the room forgets its oldest entries, never the newest batch, and still kno
 });
 
 test("a log that lives through many snapshots never counts too few bytes, and forgets the older counts", () => {
-  const log = newLog(0, new Map(), 4000);
+  const log = newLog(0, new Map(), 1500);
   const bytes = (after: number) => (log.head() - after) * 100;
 
   const add = (count: number) => {
