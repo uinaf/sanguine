@@ -1,6 +1,6 @@
 Break: A pass still counts after its end
 Promise: a-pass-that-is-over-counts-no-more
-Rule: S10, S15
+Rule: S15
 Test: packages/room/test/gate.test.ts > without a timer, nothing goes to somebody whose pass is over
 
 diff --git a/packages/access/src/may.ts b/packages/access/src/may.ts

@@ -1,5 +1,5 @@
 import { CoreTrapped } from "@sanguine.build/core";
-import { ReconnectReason } from "@sanguine.build/proto/v1";
+import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { secret, signByHand } from "../../access/test/by-hand.ts";
@@ -145,6 +145,7 @@ test("on a canvas that can only be read, an edit is neither stored nor refused, 
     "later 7",
     "later 7",
   ]);
+  expect(new Set(ann.whyLater())).toEqual(new Set([LaterReason.readOnly]));
   expect(ann.heard.filter((line) => /saved|refused/u.test(line))).toEqual([]);
   expect(here.batches).toHaveLength(batches);
   ann.edit(move(8));
