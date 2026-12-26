@@ -286,6 +286,12 @@ export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
 
       if (now !== undefined && isSame(edit, now.edit) && !mine.has(edit.name)) {
         mine.set(edit.name, edit);
+        edit.isDenied ||= edit.older.isDenied;
+
+        for (const reason of edit.older.refusals) {
+          edit.refusals.add(reason);
+        }
+
         edit.client = now.edit.clientId;
         edit.number = now.edit.number;
         tried.set(keyOf(edit.client, edit.number), edit);

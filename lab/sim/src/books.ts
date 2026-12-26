@@ -63,6 +63,8 @@ export type Edit = {
   before: Before | undefined;
   /** A server told this person that the log does not have it. */
   isDenied: boolean;
+  /** What a server said about earlier tries. An older copy of the device can still say it. */
+  readonly older: { readonly refusals: Set<number>; isDenied: boolean };
   /** A server told this person that it cannot tell. */
   isUntold: boolean;
   /** The person dropped it or sent it again. */
@@ -281,6 +283,7 @@ export function openBooks(
         },
         ...{ number: undefined, wasSent: false, wasLeft: false, isRestored: false },
         drops: 0,
+        older: { refusals: new Set(), isDenied: false },
         ...{ before: undefined, isDenied: false, isUntold: false, isKnownSaved: false },
         ...{ askedAt: entries.length, replaces, choice: undefined, said: undefined },
         ...{ refusals: new Set(), refusedAt: [] },
@@ -288,6 +291,12 @@ export function openBooks(
     },
     addAgain: (edit) => {
       const { state, client, number, wasSent, wasLeft, said, isDenied, refusals } = edit;
+
+      for (const reason of refusals) {
+        edit.older.refusals.add(reason);
+      }
+
+      edit.older.isDenied ||= isDenied;
 
       if (number !== undefined) {
         edit.before = { state, client, number, wasSent, wasLeft, said, isDenied, refusals };
