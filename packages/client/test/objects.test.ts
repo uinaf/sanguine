@@ -375,7 +375,7 @@ test("another history names exactly what differs", async () => {
 
   again.tell({
     case: "welcome",
-    value: { clientId: "A", historyId: "another", position: 1, you: { id: "ann" } },
+    value: { clientId: "A", historyId: "another", position: 1, you: { id: "ann" }, unreadUpTo: 0 },
   });
   again.tell(
     entries(

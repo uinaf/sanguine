@@ -1475,7 +1475,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
         case: "welcome",
         value: {
           ...{ you: sender, clientId: client },
-          ...{ historyId: claim.history, position: head },
+          ...{ historyId: claim.history, position: head, unreadUpTo: opened.unreadUpTo ?? 0 },
         },
       },
       pass === undefined ? undefined : rightsOf(pass),

@@ -143,6 +143,7 @@ export function openRuns(parts: Parts): Runs {
     const tally: Tally = { saved: 0, others: new Map(), open: new Set(), run: "none" };
     const over = new AbortController();
     const cut = Promise.withResolvers<void>();
+    const givenUp = Promise.withResolvers<undefined>();
     let endedBy = "";
 
     const cutLater = () => {
@@ -182,6 +183,16 @@ export function openRuns(parts: Parts): Runs {
       };
 
       const endedOnPage = () => {
+        if (run.stopped.reason === "read_only") {
+          endedBy = "was stopped, because the canvas could only be read";
+          note(
+            `${name} stops: "${definition.name}" can only be read now. What it has sent waits for the repair.`,
+          );
+          sleep(stopMs, undefined, { signal: over.signal }).then(givenUp.resolve, () => {});
+
+          return;
+        }
+
         endedBy = run.stopped.reason === "undone" ? "was undone" : "was stopped on the page";
         tally.run = "ended";
         cutLater();
@@ -200,7 +211,7 @@ export function openRuns(parts: Parts): Runs {
       const either = AbortSignal.any([stopped.signal, run.stopped]);
 
       if (either.aborted) {
-        await end("stopped");
+        await end(run.stopped.reason === "read_only" ? "failed" : "stopped");
 
         return "was stopped";
       }
@@ -210,9 +221,12 @@ export function openRuns(parts: Parts): Runs {
       let reason: "finished" | "failed" = "failed";
 
       try {
-        const value = await agent.run(counted(run.canvas, either, tally), either);
+        const value = await Promise.race([
+          agent.run(counted(run.canvas, either, tally), either),
+          givenUp.promise,
+        ]);
 
-        reason = "finished";
+        reason = run.stopped.reason === "read_only" ? "failed" : "finished";
 
         return value === undefined ? "is done" : `is done and returned ${inspect(value)}`;
       } catch (error) {

@@ -47,6 +47,7 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 - **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
 - **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, `failed` after an error, or `stopped` after Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
 - **A person stops or undoes a run on the page,** and the server needs no call for it. `stopped` ends then too, and `edit` fails from then on. After two seconds the agent counts as ended, also when it does not listen, so the person can ask again.
+- **On a canvas that can only be read, no agent works** ([R4](../../docs/rules.md)). One that starts there fails and says why. One that works gets `stopped` with the reason `read_only`. What it has sent waits until the operator has repaired the canvas, and then its run ends as `failed`. Until then it counts as working.
 - **An undo puts back every field that the run changed and nobody changed later.** A run that made or removed a node cannot be undone yet ([#46](https://github.com/uinaf/sanguine/issues/46)).
 
 ## Who can come in

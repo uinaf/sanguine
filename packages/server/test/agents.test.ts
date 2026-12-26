@@ -3,9 +3,11 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineAgent } from "@sanguine.build/client/agent";
+import { type Core, CoreTrapped, settledIn } from "@sanguine.build/core";
 import { defineCanvas, defineNode, type NodeOf } from "@sanguine.build/core/define";
 import { expect, test } from "vite-plus/test";
 
+import { decodeCoreInput } from "../../core/gen/core.ts";
 import { openRuns } from "../src/runs.ts";
 import {
   ask,
@@ -435,6 +437,97 @@ test("an edit without an answer at the end is not called saved, and not left out
   expect(notes[1]).toMatch(
     /^Late was stopped\. 0 edits saved, 1 not:\nThe server has not answered.*\nThe canvas does not say that this run has ended\.$/u,
   );
+});
+
+const stopsAtSecond =
+  (isPlanted: () => boolean) =>
+  (core: Core): Core => ({
+    ...core,
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (isPlanted() && input.ok && input.value.kind.case === "load") {
+        const { entries } = input.value.kind.value;
+
+        if (entries.some((entry) => settledIn(entry)?.number === 2)) {
+          throw new CoreTrapped("planted");
+        }
+      }
+
+      return core.step(bytes);
+    },
+  });
+
+test("an agent whose canvas can only be read stops, and ends its run as failed after the repair", async () => {
+  let isPlanted = false;
+
+  const {
+    openTab: openAgentTab,
+    reopen,
+    readLog: readAgentLog,
+  } = await newAgentTabs(stopsAtSecond(() => isPlanted));
+
+  const notes: Array<string> = [];
+
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Reader", task: "Decide from what it sees" },
+    run: async (canvas, stopped) => {
+      await canvas.edit(Task.create({ title: "first", week: 1 }));
+      isPlanted = true;
+      void reopen();
+      void canvas.edit(Task.create({ title: "sent before it hears", week: 1 }));
+      await once(stopped, "abort");
+    },
+  });
+
+  await using runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  runs.start(agent, "you");
+  await sees(
+    () => notes.at(-1),
+    'Reader stops: "weeks" can only be read now. What it has sent waits for the repair.',
+  );
+  expect(runs.isWorking(agent)).toBe(true);
+  isPlanted = false;
+  await reopen();
+  await sees(() => runs.isWorking(agent), false);
+  expect(notes.at(-1)).toBe(
+    "Reader was stopped, because the canvas could only be read. 2 edits saved.",
+  );
+  expect(await readAgentLog()).toEqual([
+    '1: Reader 1 for you starts "Decide from what it sees"',
+    ...["2", "3"].map((position) => `${position}: Reader 1 for you, edit`),
+    "4: Reader 1 for you ends 1, failed",
+  ]);
+});
+
+test("an agent does not start on a canvas that can only be read", async () => {
+  let isPlanted = false;
+
+  const { openTab: openAgentTab, reopen } = await newAgentTabs(stopsAtSecond(() => isPlanted));
+
+  const notes: Array<string> = [];
+  const agent = newMaker(1);
+
+  await using runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  runs.start(agent, "you");
+  await sees(() => notes.length, 2);
+  isPlanted = true;
+  await reopen();
+  runs.start(agent, "you");
+  await sees(() => notes.length, 3);
+  expect(notes[2]).toMatch(/^Maker could not work: .*Do not decide anything from it\.$/u);
 });
 
 test("an agent that does not listen is cut off after Ctrl+C", async () => {

@@ -159,7 +159,7 @@ const mailOf = (kind: ServerMessageKind) => ({
 
 const welcomeTo = (position: number): ServerMessageKind => ({
   case: "welcome",
-  value: { clientId: "id", historyId: "history", position, you: Ann },
+  value: { clientId: "id", historyId: "history", position, you: Ann, unreadUpTo: 0 },
 });
 
 const mapOf = (objects: ReadonlyArray<WrittenObject>): PagePicture["objects"] =>
@@ -183,7 +183,14 @@ function court(authors?: Array<number>) {
     ...{ connection: "live", isWelcome: true, isStuck: false, isPaused: false, hasMore: false },
     ...{ runs: [], mayUndo: "yes" },
     ...{ isClosedTabPaused: false, isClosedTabTooLarge: false, isClosedTabUnreadable: false },
-    ...{ whyLate: null, isDeviceFull: false, you: Ann, objects: new Map(), list: [] },
+    ...{
+      whyLate: null,
+      isDeviceFull: false,
+      unreadUpTo: 0,
+      you: Ann,
+      objects: new Map(),
+      list: [],
+    },
   };
 
   let isWithoutCore = false;
