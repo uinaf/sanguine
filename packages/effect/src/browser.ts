@@ -11,17 +11,28 @@ export type BrowserOptions = {
   readonly url?: (name: string, id: string) => string | URL;
   /** Where `core.wasm` is, when the page does not find it by itself. */
   readonly coreUrl?: string | URL;
+  /**
+   * Asks the backend of your app for a signed pass of the person who is signed in, or gives `null`
+   * when this person has no access. Like `url`, it gets the name and the id of the canvas, because
+   * one page can open several canvases. A function without arguments fits too.
+   */
+  readonly getPass?: (name: string, id: string) => Promise<string | null>;
 };
 
 /** The same service as in the main entry, and the client of a browser for it. */
 export class CanvasClient extends Service {
-  static readonly browser = ({ url, coreUrl }: BrowserOptions = {}): Layer.Layer<Service> =>
+  static readonly browser = ({
+    url,
+    coreUrl,
+    getPass,
+  }: BrowserOptions = {}): Layer.Layer<Service> =>
     Layer.succeed(Service, {
       open: (canvas, id, report) =>
         openCanvas(canvas, {
           ...{ id, report },
           ...(url === undefined ? null : { url: url(canvas.name, id) }),
           ...(coreUrl === undefined ? null : { coreUrl }),
+          ...(getPass === undefined ? null : { getPass: () => getPass(canvas.name, id) }),
         }),
     });
 }
