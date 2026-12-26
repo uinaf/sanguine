@@ -750,7 +750,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     await clock.sleep(waited, over);
 
     while (!over.aborted && waited < quietTimes.leaveMs) {
-      sayLater(LaterReason.quiet);
+      if (full === undefined) {
+        sayLater(LaterReason.quiet);
+      }
 
       const next = Math.min(quietTimes.tellMs, quietTimes.leaveMs - waited);
 
@@ -779,10 +781,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   async function sayFull(over: AbortSignal): Promise<void> {
     while (!over.aborted) {
-      if (quiet === undefined) {
-        sayLater(LaterReason.storageFull);
-      }
-
+      sayLater(LaterReason.storageFull);
       await clock.sleep(rate.tellMs, over);
     }
   }

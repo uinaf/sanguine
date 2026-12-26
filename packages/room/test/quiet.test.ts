@@ -624,3 +624,17 @@ test("a batch that finds no space and then no journal does not say full any more
   await passesMs(here, 60_000);
   expect(ann.whyLater()).toEqual([LaterReason.storageFull]);
 });
+
+test("a room without space that also falls silent goes on to name the space", async () => {
+  const { here, gate } = openGated();
+  const ann = await joined(here, "A");
+
+  here.answer(async () => ({ tag: "failed", reason: "full" }));
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+  await settle();
+  gate.shut();
+  await passesMs(here, 25_000);
+  expect(ann.whyLater()).toEqual(Array.from({ length: 6 }, () => LaterReason.storageFull));
+  expect(ann.connection()).toBe("open");
+});
