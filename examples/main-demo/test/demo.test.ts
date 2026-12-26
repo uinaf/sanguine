@@ -13,7 +13,7 @@ import { page } from "../page.ts";
 import { Plan } from "../plan.ts";
 import { planner } from "../planner.ts";
 
-import { weeksIn } from "./log.ts";
+import { undosIn, weeksIn } from "./log.ts";
 import { promiseOnSqlite, ways } from "./places.ts";
 import { lookFor, setStage, type Tab, tabOf } from "./stage.ts";
 import { playSteps, steps } from "./steps.ts";
@@ -229,6 +229,47 @@ test("a page that is loaded again beside a frozen one opens, and has its edits b
   expect(await lookFor(other.status, heldUp)).toBe(heldUp);
   await ann.closes();
   expect(await lookFor(other.unsaved, asks(30))).toBe(asks(30));
+});
+
+test("an undo never passes an edit of a closed tab that a frozen one hides", async () => {
+  const { log, ann, other, open, kill } = await setStage(promiseOnSqlite);
+
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.clicks(askPlanner);
+
+  const next = await open();
+
+  expect(await lookFor(next.run, moved(40))).toBe(moved(40));
+  other.losesItsVoice();
+  await other.sets("Choose the date", 30);
+  await expect.poll(other.sentOnDevice).toBe(1);
+  await next.stopsBeforeDevice();
+  await ann.freezes(15_000);
+  await other.closes();
+  await next.clicks("Undo");
+
+  const didNotStart =
+    "Not saved: the undo of an agent's work. This undo did not start. Try it again in a moment.Send againDrop it";
+
+  await expect
+    .poll(async () => (await next.isStopped()) || (await next.unsaved()) === didNotStart, {
+      timeout: 15_000,
+    })
+    .toBe(true);
+  await ann.closes();
+  await next.waitsForDevice();
+  await next.goesOn();
+  await expect
+    .poll(async () => (await next.weeks())["Choose the date"], { timeout: 15_000 })
+    .toBe(30);
+  expect(await next.run(), "once the edit is there").toBe(moved(40));
+  expect(await next.unsaved()).toBe(didNotStart);
+  await next.clicks("Send again");
+  await expect.poll(next.run).toMatch(/Undone by you\./u);
+  await kill();
+  expect(undosIn(await log())).toBe("1 undo, then nothing");
+  expect(weeksIn(await log())["Choose the date"]).toBe(30);
 });
 
 test("an edit counts as kept only once a slow device has it, and it is there once", async () => {
