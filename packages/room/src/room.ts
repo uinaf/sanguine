@@ -27,10 +27,10 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import {
-  backlog,
+  eachBytes,
   heldPeople,
   leastMessageBytes,
-  maxConnections,
+  type Memory,
   openNumbers,
   silenceMs,
   type Windows,
@@ -49,7 +49,7 @@ import { forgetOldRuns } from "./restored.ts";
 import type { Place } from "./place.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
-import { newShares } from "./shares.ts";
+import { memoryOf, newShares } from "./shares.ts";
 import { keepSnapshots, type SnapshotHost } from "./snapshots.ts";
 import { newTimes } from "./times.ts";
 import {
@@ -96,6 +96,8 @@ export type Host = {
   readonly newMark: () => Uint8Array;
   /** Without a number here, the room takes the one of `usualWindows`. */
   readonly windows?: Partial<Windows>;
+  /** The same with `usualMemory`. */
+  readonly memory?: Partial<Memory>;
   readonly clock: Clock;
   /**
    * Resolves after the host has read its other connections, such as `setImmediate` of Node. A
@@ -373,7 +375,8 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
   const waitingByName = new Map<string, Submission>();
   const refusals = new Map<string, Refusal>();
   const refusalsInQuestion = new Map<string, Refusal>();
-  const shares = newShares();
+  const memory = memoryOf(host.memory);
+  const shares = newShares(memory);
   const inThisHistory = forgetOldRuns(claim);
   const stopped = new AbortController();
   const saving = new Set<Promise<unknown>>();
@@ -518,8 +521,10 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     drop(connection);
   }
 
-  const pieces = sharePieces(log, () =>
-    connections.values().some(({ reader }) => reader?.isBehind() === true),
+  const pieces = sharePieces(
+    log,
+    () => connections.values().some(({ reader }) => reader?.isBehind() === true),
+    memory.keptPieceBytes,
   );
 
   function tell(
@@ -983,7 +988,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
     const live = connections.values().filter((each) => each.state === "live");
 
-    if (Array.from(live).length >= maxConnections) {
+    if (Array.from(live).length >= memory.connections) {
       turnAway(connection, ReconnectReason.full);
 
       return;
@@ -1068,7 +1073,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     const free =
       connection.isFull && !mayPass
         ? undefined
-        : shares.take(connection.client, arrived.bytes + backlog.eachBytes);
+        : shares.take(connection.client, arrived.bytes + eachBytes);
 
     if (free === undefined) {
       connection.isFull = true;
@@ -1143,8 +1148,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     const size = outcome === undefined ? bytes : 0;
 
     const free =
-      paid ??
-      (connection.isFull && !mayPass ? undefined : shares.take(clientId, size + backlog.eachBytes));
+      paid ?? (connection.isFull && !mayPass ? undefined : shares.take(clientId, size + eachBytes));
 
     if (free === undefined) {
       connection.isFull = true;
@@ -1306,7 +1310,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
       if (state === "stepped down" || stopping !== undefined) {
         drop(connection);
-      } else if (Array.from(early).length >= maxConnections) {
+      } else if (Array.from(early).length >= memory.connections) {
         turnAway(connection, ReconnectReason.full);
       } else {
         connection.stopWaiting = later(clock, silenceMs, () => {
