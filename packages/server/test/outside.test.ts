@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { openOn } from "@sanguine.build/client/inside";
+import { type AnyCanvas, defineCanvas, defineNode, field } from "@sanguine.build/core/define";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { newTab } from "../../testing/src/tab.ts";
@@ -28,8 +29,8 @@ const callAt =
     return { status: answer.status, text: await answer.text() };
   };
 
-async function openPage(port: number) {
-  const canvas = await openOn(Weeks, "weeks", {
+async function openPage<C extends AnyCanvas>(port: number, definition: C) {
+  const canvas = await openOn(definition, "weeks", {
     ...newTab(() => `http://localhost:${port}`, "weeks"),
     device: newDevice(),
   });
@@ -42,7 +43,7 @@ async function openPage(port: number) {
 
 async function openWeeks(...titles: ReadonlyArray<string>) {
   const opened = await open({ canvases: [Weeks] });
-  const page = await openPage(opened.port);
+  const page = await openPage(opened.port, Weeks);
 
   if (titles.length > 0) {
     await page.edit(titles.map((title) => Task.create({ title, week: 1 })));
@@ -217,6 +218,79 @@ test("an agent overwrites nothing that changed after it read, and can read again
   expect((await move()).status).toBe(200);
 });
 
+const Note = defineNode("note", {
+  fields: { title: field.string(), week: field.string() },
+  size: { width: 100, height: 100 },
+});
+
+const Mixed = defineCanvas("weeks", { nodes: [Task, Note] });
+
+test("a change has the type of the node that the agent was shown, and no call can name another", async () => {
+  const { port, server, file } = await open({ canvases: [Mixed] });
+  const page = await openPage(port, Mixed);
+  const call = callAt(port);
+
+  await page.edit([
+    Task.create({ title: "Paint", week: 1 }),
+    Note.create({ title: "Hint", week: "soon" }),
+  ]);
+
+  const run = runIn(await call("start", claude));
+  const edit = (change: object) => call("edit", { run, changes: [change] });
+
+  expect(rowsIn(await call("read", { run, type: "task" }))).toEqual(['["n1","Paint",1]']);
+  expect(rowsIn(await call("read", { run, type: "note" }))).toEqual(['["n2","Hint","soon"]']);
+
+  for (const change of [
+    { update: "n1", set: { week: "later" }, type: "note" },
+    { update: "n1", set: { week: 2 }, type: "task" },
+    { remove: "n1", type: "note" },
+  ]) {
+    expect((await edit(change)).status).toBe(400);
+  }
+
+  expect(await edit({ update: "n1", set: { week: "later" } })).toMatchObject({
+    ...{ status: 409, text: expect.stringContaining("week of task must be a whole number") },
+  });
+  expect(await edit({ update: "n2", set: { week: 2 } })).toMatchObject({
+    ...{ status: 409, text: expect.stringContaining("week of note must be a text") },
+  });
+
+  const wrongList = await call("read", { run, type: "note", nodes: ["n1"] });
+
+  expect(rowsIn(wrongList)).toEqual([]);
+  expect(wrongList.text).toContain("Gone, or of another type: n1.");
+  expect((await edit({ update: "n1", set: { week: 2 } })).status).toBe(200);
+  expect((await edit({ update: "n2", set: { week: "later" } })).status).toBe(200);
+  await sees(() => page.list(Task).map(({ week }) => week), [2]);
+  await sees(() => page.list(Note).map(({ week }) => week), ["later"]);
+  expect(page.leftOut()).toBe(0);
+  await server[Symbol.asyncDispose]();
+  expect(readLog(file)).toHaveLength(5);
+});
+
+test("a node that a person holds is refused, and can be edited after that", async () => {
+  const { page, call } = await openWeeks("Paint", "Build");
+  const run = runIn(await call("start", claude));
+  const [task = expect.fail("there is no task")] = page.list(Task);
+
+  await call("read", { run, ...all, where: { title: task.title } });
+
+  const move = () => call("edit", { run, changes: [{ update: "n1", set: { week: 3 } }] });
+  const hold = page.hold([task.id]);
+
+  await sees(hold.isGranted, true);
+
+  const refusal = await move();
+
+  expect(refusal.status).toBe(409);
+  expect(refusal.text).toContain("Not saved: held. Nothing of this call was saved.");
+  expect(page.get(Task, task.id)?.week).toBe(1);
+  hold.letGo();
+  await expect.poll(async () => (await move()).status, { timeout: 10_000 }).toBe(200);
+  await sees(() => page.get(Task, task.id)?.week, 3);
+});
+
 test("an agent moves a node only when it has seen where it lies", async () => {
   const { page, call } = await openWeeks("Paint");
   const run = runIn(await call("start", claude));
@@ -302,7 +376,7 @@ test("another site cannot call, and a person cannot use the run of another one",
   const { server, page, call, port } = await (async () => {
     const opened = await open({ canvases: [Weeks], people: [{ name: "Ann" }, { name: "Ben" }] });
 
-    return { ...opened, page: await openPage(opened.port), call: callAt(opened.port) };
+    return { ...opened, page: await openPage(opened.port, Weeks), call: callAt(opened.port) };
   })();
 
   for (const origin of ["http://evil.example", "null"]) {
