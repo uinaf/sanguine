@@ -15,7 +15,10 @@ export type Sdk = {
   readonly folder: string;
   /** The file with the canvas that the page must load. */
   readonly plan: string;
-  /** The same canvas and agent without a page: a kill would leave the cache of Vite half written. */
+  /**
+   * The same canvas and agent for the test alone. It has a page only when its agent has to stand still:
+   * a kill can leave the cache of Vite half written.
+   */
   readonly bare: string;
   /** What the agent prints when its run was undone under its hands. */
   readonly cutOff: string;
