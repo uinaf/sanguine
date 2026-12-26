@@ -126,6 +126,7 @@
     "Unsaved": "type",
     "UnsavedWork": "type",
     "WriteResult": "type",
+    "historyOf": "value",
     "openCopies": "value",
     "openOn": "value",
     "startRun": "value"
