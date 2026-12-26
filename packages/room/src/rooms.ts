@@ -41,6 +41,7 @@ export type { Passes } from "./gate.ts";
 
 /** Somebody whom the host does not know. Their pass says who they are. */
 export type Stranger = Pick<Peer, "send" | "close"> & { readonly sender?: undefined };
+
 export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
 export interface Rooms {
@@ -69,6 +70,7 @@ export function openRooms(host: Host): Rooms {
   const open = new Map<string, Room>();
   const traps = new Map<string, Traps>();
   const waiting = new Map<string, Set<Peer | Stranger>>();
+  const reading = new Map<string, Set<() => void>>();
   const clock = withOwnSignals(host.clock);
   const closed = new AbortController();
   const place = newPlace();
@@ -134,6 +136,32 @@ export function openRooms(host: Host): Rooms {
     }
   }
 
+  function endReading(canvas: string): void {
+    for (const end of reading.get(canvas) ?? []) {
+      end();
+    }
+  }
+
+  async function whileReading<Result>(
+    canvas: string,
+    end: () => void,
+    read: () => Promise<Result>,
+  ): Promise<Result> {
+    const ends = reading.get(canvas) ?? new Set();
+
+    reading.set(canvas, ends.add(end));
+
+    try {
+      return await read();
+    } finally {
+      ends.delete(end);
+
+      if (ends.size === 0) {
+        reading.delete(canvas);
+      }
+    }
+  }
+
   function roomOf(canvas: string): Promise<Room> {
     const known = opening.get(canvas);
 
@@ -146,6 +174,7 @@ export function openRooms(host: Host): Rooms {
     const forget = () => {
       opening.delete(canvas);
       open.delete(canvas);
+      endReading(canvas);
 
       if (mustStay(remembered)) {
         traps.set(canvas, remembered);
@@ -196,6 +225,7 @@ export function openRooms(host: Host): Rooms {
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     stop: async () => {
       closed.abort();
+      [...reading.keys()].forEach(endReading);
       await Promise.all(
         [...opening.values()].map(async (each) => {
           const room = await answerTo(() => each, clock, new AbortController().signal);
@@ -232,6 +262,25 @@ export function openRooms(host: Host): Rooms {
 
       const gate = visitor.sender === undefined ? openGateOf(canvas, visitor, turnAway) : undefined;
 
+      const stepDown = () => {
+        if (hasLeft()) {
+          return;
+        }
+
+        try {
+          visitor.send(
+            encode({ case: "reconnect", value: { reason: ReconnectReason.steppedDown } }),
+          );
+        } catch (cause) {
+          host.report({
+            canvas,
+            error: new Error("a connection did not take a message", { cause }),
+          });
+        }
+
+        turnAway();
+      };
+
       const readPass = async (): Promise<Peer | undefined> => {
         const sender = await gate?.read(await signed.promise);
         const { send, close } = visitor;
@@ -257,7 +306,8 @@ export function openRooms(host: Host): Rooms {
 
         stopWaiting = later(clock, silenceMs, turnAway);
 
-        const peer = visitor.sender === undefined ? await readPass() : visitor;
+        const peer =
+          visitor.sender === undefined ? await whileReading(canvas, stepDown, readPass) : visitor;
 
         if (peer === undefined) {
           return;

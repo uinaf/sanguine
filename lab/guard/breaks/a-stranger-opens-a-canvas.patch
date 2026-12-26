@@ -5,12 +5,12 @@ Test: packages/room/test/gate.test.ts > a stranger with a wrong signature costs 
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -244,6 +244,8 @@ export function openRooms(host: Host): Rooms {
+@@ -306,6 +306,8 @@ export function openRooms(host: Host): Rooms {
  
          stopWaiting = later(clock, silenceMs, turnAway);
  
 +        roomOf(canvas).catch(() => {});
 +
-         const peer = visitor.sender === undefined ? await readPass() : visitor;
+         const peer =
+           visitor.sender === undefined ? await whileReading(canvas, stepDown, readPass) : visitor;
  
-         if (peer === undefined) {

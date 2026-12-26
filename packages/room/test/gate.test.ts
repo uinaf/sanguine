@@ -1,11 +1,20 @@
 import { ReconnectReason } from "@sanguine.build/proto/v1";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
-import { holdMs } from "../src/budget.ts";
+import { claims, holdMs } from "../src/budget.ts";
 import type { Passes } from "../src/rooms.ts";
-import { becomes, hears, joined, newTab, openWorld, settle, type World } from "./harness.ts";
+import {
+  becomes,
+  hears,
+  joined,
+  newTab,
+  openWorld,
+  passesMs,
+  settle,
+  type World,
+} from "./harness.ts";
 
 const passNeeded = "reconnect";
 const minute = 60_000;
@@ -376,11 +385,54 @@ test("a server that closes while a new pass is read says only that it closes", a
   const before = ann.heard.length;
 
   ann.say({ case: "newPass", value: { pass: passOf(here, {}, otherSecret) } });
-  here.rooms.close();
+  void here.rooms.stop();
   await settle();
   expect(ann.heard.slice(before)).toHaveLength(1);
   expect(ann.reason()).toBe(ReconnectReason.steppedDown);
   expect(here.clock.sleeping()).toEqual([]);
+});
+
+test.each([
+  ["a planned stop", (here: World) => here.rooms.stop()],
+  [
+    "a room whose canvas was taken",
+    async (here: World) => {
+      await here.another();
+      await passesMs(here, claims.everyMs);
+    },
+  ],
+])("%s also ends a page whose pass is still read, and nothing opens again", async (_name, ends) => {
+  const { here, cost } = world();
+  const ann = await enters(here);
+  const verify = crypto.subtle.verify.bind(crypto.subtle);
+  const isRead = Promise.withResolvers<undefined>();
+  let reading = 0;
+
+  vi.spyOn(crypto.subtle, "verify").mockImplementation(async (...given) => {
+    reading += 1;
+    await isRead.promise;
+
+    return verify(...given);
+  });
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  const late = visits(here, passOf(here), "B");
+
+  await becomes(() => reading, 1);
+  await ends(here);
+  await becomes(ann.connection, "closed");
+  expect(late.heard).toEqual(["reconnect"]);
+  expect(late.reason()).toBe(ReconnectReason.steppedDown);
+
+  const { claims: before } = cost;
+
+  isRead.resolve(undefined);
+  await settle();
+  expect(cost.claims - before).toBe(0);
+  expect(here.rooms.state("canvas")).toBe("closed");
+  expect(late.heard).toHaveLength(1);
 });
 
 test("until the core checks what a pass allows, a server with passes opens to no network", () => {
