@@ -53,6 +53,21 @@ export const fixed: ReadonlyArray<Fixed> = [
     story: calm(1, 1, [...fill(1000, 5, 1), killed(900, when), edit(6000, "Bo", 6, "move", 2)]),
   })),
   {
+    name: "a server that starts again, and an entry of the log stops every core",
+    rule: "R4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1500, "Bo", 2, "create", 2),
+      { do: "unreadable", at: 2500 },
+      { do: "cut", at: 2550, tab: 2, how: "clean" },
+      edit(2600, "Ann", 3, "move", 1),
+      killed(3500),
+      edit(5000, "Ann", 4, "move", 1),
+      edit(5000, "Bo", 5, "move", 2),
+      { do: "cut", at: 9000, tab: 1, how: "clean" },
+    ]),
+  },
+  {
     name: "a core that stops at a part of a snapshot, while edits are on their way",
     rule: "R1, P2",
     story: calm(1, 1, [

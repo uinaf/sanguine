@@ -224,7 +224,7 @@ export function openRooms(host: Host): Rooms {
     if (!isShut(canvas)) {
       const room = await roomOf(canvas);
 
-      if (room.door.isOpen()) {
+      if (!closed.signal.aborted && !room.door.ended.aborted) {
         return room;
       }
     }
@@ -241,7 +241,15 @@ export function openRooms(host: Host): Rooms {
   }
 
   return {
-    door: async (canvas) => (await openRoomOf(canvas)).door,
+    door: async (canvas) => {
+      const { door } = await openRoomOf(canvas);
+
+      if (!door.isOpen()) {
+        throw new Error(`the canvas "${canvas}" can only be read (R4)`);
+      }
+
+      return door;
+    },
     reached: async (canvas) => (await openRoomOf(canvas)).reached(),
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     stop: async () => {
