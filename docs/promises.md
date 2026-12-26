@@ -336,6 +336,8 @@ What one person sends, or does not receive, has a limit. So the others can go on
 
 #### Many edits of one person do not hold up the edits of the others
 
+- Checked by: [while many edits that are refused wait on one canvas, another canvas of the server goes on](../packages/room/test/between-groups.test.ts)
+  - Caught this mistake: [The room decides one group after another and lets nobody in between](../lab/guard/breaks/a-group-lets-nobody-in.patch)
 - Checked by: [one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts)
   - Caught this mistake: [The room reads everything that one connection sent before it reads the next one](../lab/guard/breaks/one-connection-takes-every-turn.patch)
 
