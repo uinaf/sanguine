@@ -12,6 +12,7 @@ const Setup = object({
   passes: optional(picklist(["once", "never", "once, then no access", "no access"])),
   isWithoutCore: optional(picklist(["yes"])),
   change: optional(picklist(["move", "flood", "wrong", "stop", "undo"])),
+  hand: optional(picklist(["title"])),
   changesOnce: optional(nullable(string())),
 });
 

@@ -1,6 +1,7 @@
 import { largestName } from "@sanguine.build/core/inside";
 import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
+import { fullCases } from "./fixed-full.ts";
 import { floorCases } from "./fixed-floor.ts";
 import { holdCases } from "./fixed-holds.ts";
 import { refusalCases } from "./fixed-refusals.ts";
@@ -528,6 +529,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...partCases,
   ...seenCases,
   ...holdCases,
+  ...fullCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
     stored,

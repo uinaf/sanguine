@@ -88,6 +88,18 @@ function newBackend(passes: NonNullable<Setup["passes"]>): () => Promise<string 
   };
 }
 
+function Hand({ hand }: Setup) {
+  const isThere = useNodes(Task).length > 0;
+
+  useEffect(() => {
+    if (hand === "title" && isThere) {
+      document.querySelector<HTMLInputElement>("article input")?.focus();
+    }
+  }, [hand, isThere]);
+
+  return null;
+}
+
 type One = List[number];
 
 const One = ({ name, setup, visit }: One & { visit: string }) => (
@@ -103,6 +115,7 @@ const One = ({ name, setup, visit }: One & { visit: string }) => (
     <Bar />
     <Tell visit={visit} />
     <Change {...setup} />
+    <Hand {...setup} />
   </LiveCanvas>
 );
 
