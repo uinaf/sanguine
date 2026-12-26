@@ -4,7 +4,14 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { strangeNames } from "../../access/test/names.ts";
 import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
-import { claims, clockMarginMs, holdMs, strangers, usualMemory, joinAnswerMs } from "../src/budget.ts";
+import {
+  claims,
+  clockMarginMs,
+  holdMs,
+  strangers,
+  usualMemory,
+  joinAnswerMs,
+} from "../src/budget.ts";
 import { endAccess, newOut } from "../src/out.ts";
 import { openRooms, type Passes, type Reached } from "../src/rooms.ts";
 import {
