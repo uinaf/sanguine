@@ -328,7 +328,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     return (
       edit.state === "gone" ||
       edit.choice !== undefined ||
-      (edit.state === "saved" && !page.saved.has(edit)) ||
+      (edit.state === "saved" && (!page.saved.has(edit) || page.goalIn !== page.history)) ||
       (edit.state === "asking" && isJoined(all, edit)) ||
       (hasMore && where !== undefined && where !== page.own) ||
       isReplaced(all, edit)
@@ -459,6 +459,9 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     return items;
   }
 
+  const isAsked = (edit: Edit): boolean =>
+    devices.of(edit.tab).held.get(edit)?.how?.state === "asked";
+
   function layersOf(
     tab: number,
     page: Page,
@@ -474,6 +477,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         return (
           edit.number !== undefined &&
           edit.client === client &&
+          !isAsked(edit) &&
           (page.saved.has(edit) || (item?.state === "waiting" && item.step !== "keeping"))
         );
       })
@@ -713,7 +717,6 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       for (const edit of editsOf(tab)) {
         if (edit.state === "saved" && placeOf(edit) === undefined && !donePlacesOf(edit).length) {
           saw("a restore took a saved edit");
-          edit.state = "gone";
           page.saved.delete(edit);
         }
       }
@@ -1036,6 +1039,17 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
       for (const item of picture?.list ?? []) {
         const edit = listed.get(item.key);
+
+        const isLost =
+          edit !== undefined && placeOf(edit) === undefined && !donePlacesOf(edit).length;
+
+        if (edit !== undefined && item.state === "saved" && isLost) {
+          fail(
+            "saved but not stored",
+            `the page still says that ${who(edit)} is saved, and a restore took it`,
+            about(edit),
+          );
+        }
 
         if (edit !== undefined && isProblem(saidIn(item)) && placeOf(edit) !== undefined) {
           fail(
