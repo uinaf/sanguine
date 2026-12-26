@@ -428,6 +428,26 @@ test.each(["before", "after"])(
   },
 );
 
+test("failures of a renewal make no pause longer than the pass can bear, until it has ended", async () => {
+  const tab = openTab();
+  const used = await granted(tab);
+
+  void tab.passes.renew(used);
+
+  for (const pauseMs of [1000, 2000, 4000, 8000, 15_000, 15_000, 15_000, 60_000, 60_000]) {
+    await settle();
+
+    const before = tab.calls.length;
+
+    tab.calls.at(-1)?.reject(new Error("no network"));
+    await settle();
+    await tab.after(pauseMs - 1);
+    expect(tab.calls, `just before ${pauseMs} ms`).toHaveLength(before);
+    await tab.after(1);
+    expect(tab.calls, `after ${pauseMs} ms`).toHaveLength(before + 1);
+  }
+});
+
 test("an older pass that was taken once is no refusal when it ends after a newer one", async () => {
   const tab = openTab();
   const old = await granted(tab, "old");

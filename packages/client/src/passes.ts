@@ -79,7 +79,7 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
   let pause: { readonly over: AbortController; readonly ends: Promise<void> } | undefined;
   let failures = 0;
   let refusals = 0;
-  let mostMs = Infinity;
+  let hurry: { readonly mostMs: number; readonly over: AbortController } | undefined;
   const judged = new WeakSet<Grant>();
 
   function become(now: typeof state): void {
@@ -98,6 +98,26 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
     const over = new AbortController();
 
     pause = { over, ends: clock.sleep(ms, AbortSignal.any([over.signal, stopped.signal])) };
+  }
+
+  const inTime = (ms: number): number => Math.min(ms, hurry?.mostMs ?? Infinity);
+
+  function stopHurry(): void {
+    hurry?.over.abort();
+    hurry = undefined;
+  }
+
+  async function hurryFor(leftMs: number): Promise<void> {
+    stopHurry();
+
+    const over = new AbortController();
+
+    hurry = { mostMs: leftMs / 4, over };
+    await clock.sleep(leftMs, AbortSignal.any([over.signal, stopped.signal]));
+
+    if (!over.signal.aborted) {
+      hurry = undefined;
+    }
   }
 
   function drop(): void {
@@ -132,7 +152,7 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
     const longest = Math.min(asking.longestPauseMs, asking.firstPauseMs * 2 ** (times - 1));
     const pauseMs = longest * (0.5 + random() / 2);
 
-    wait(pauseMs);
+    wait(inTime(pauseMs));
     turns?.tell(pauseMs);
 
     if (times === 1) {
@@ -243,7 +263,7 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
     }
 
     running = undefined;
-    mostMs = Infinity;
+    stopHurry();
 
     if (got === undefined || stopped.signal.aborted) {
       return undefined;
@@ -285,7 +305,7 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
     if (pauseMs === 0) {
       pause?.over.abort();
     } else {
-      wait(Math.min(pauseMs, asking.longestPauseMs, mostMs));
+      wait(inTime(Math.min(pauseMs, asking.longestPauseMs)));
     }
   });
 
@@ -299,14 +319,16 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
 
       drop();
 
-      mostMs = Math.min(asking.warnedMs, lifeOf(used) ?? 0) / 4;
+      void hurryFor(Math.min(asking.warnedMs, (lifeOf(used) ?? 0) / 2));
 
       if (pause !== undefined) {
         const { over } = pause;
 
-        void clock.sleep(mostMs, AbortSignal.any([over.signal, stopped.signal])).then(() => {
-          over.abort();
-        });
+        void clock
+          .sleep(inTime(asking.longestPauseMs), AbortSignal.any([over.signal, stopped.signal]))
+          .then(() => {
+            over.abort();
+          });
       }
 
       return ask();
