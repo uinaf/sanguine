@@ -28,13 +28,20 @@ let rowsOfClosed = 0;
 const { prototype } = DatabaseSync;
 const real = Object.getOwnPropertyDescriptors(prototype);
 
+function watch(database: DatabaseSync): void {
+  if (!open.has(database)) {
+    open.add(database);
+    database.function("unixepoch", { varargs: true }, () => (Date.now() + 0.5) / 1000);
+  }
+}
+
 prototype.exec = function watched(sql) {
-  open.add(this);
+  watch(this);
   real.exec.value?.call(this, sql);
 };
 
 prototype.prepare = function watched(...given) {
-  open.add(this);
+  watch(this);
 
   const statement = real.prepare.value?.apply(this, given);
 

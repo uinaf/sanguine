@@ -93,7 +93,7 @@ test.each(refused)(
 
     ann.edit(editFor(reason));
     await hears(ann, `A1 refused ${reason}`);
-    await here.journal.claim("canvas");
+    await here.another();
 
     const asked = here.questions();
 
@@ -136,17 +136,21 @@ test("a server that closes asks no more", async () => {
   ann.edit(wrong);
   await pauses(here, ann);
   expect(here.clock.sleeping(), "the wait before the next question").toEqual([patience.betweenMs]);
-  here.rooms.close();
-  await settle();
+  await here.stops();
   expect(here.clock.sleeping()).toEqual([]);
-  expect(here.questions()).toBe(1);
+
+  const asked = here.questions();
+
+  here.clock.pass(60_000);
+  await settle();
+  expect(here.questions()).toBe(asked);
   expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
 });
 
 test.each<[string, typeof card]>([
   ["a batch", card],
   ["a question", wrong],
-])("a server that closes does not wait for the answer to %s", async (_, sent) => {
+])("a server that closes waits 5 seconds at most for the answer to %s", async (_, sent) => {
   const here = openWorld();
   const ann = await joined(here, "A");
 
@@ -155,8 +159,12 @@ test.each<[string, typeof card]>([
   ann.edit(sent);
   await pauses(here, ann);
   expect(here.clock.sleeping(), "the longest wait for an answer").toEqual([patience.answerMs]);
-  here.rooms.close();
-  await becomes(here.clock.sleeping, []);
+
+  const before = here.clock.now();
+
+  await here.stops();
+  expect(here.clock.now() - before).toBe(patience.answerMs);
+  expect(here.clock.sleeping()).toEqual([]);
 });
 
 async function askForRefusals(here: World): Promise<ReadonlyArray<Tab>> {

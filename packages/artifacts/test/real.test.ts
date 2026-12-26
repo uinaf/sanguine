@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { settings } from "../../journal/test/sqlite-file.ts";
+import { takes } from "../../testing/src/takes.ts";
 import { openReal, type Real } from "./real.ts";
 import { revisionIn, saveOf, saveTwice } from "./save.ts";
 
@@ -76,7 +77,7 @@ test("a canvas that is taken while a save sends its entry has no entry of the ol
     around: (journal) => ({
       ...journal,
       commit: async (batch) => {
-        await journal.claim("canvas");
+        await takes(journal, "canvas");
 
         return journal.commit(batch);
       },

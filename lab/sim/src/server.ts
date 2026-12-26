@@ -1,8 +1,9 @@
 import { type Core, CoreTrapped, openCore, type Proposal } from "@sanguine.build/core";
-import type { Answer, Batch, Journal } from "@sanguine.build/journal";
-import { type Clients, openRooms, type Rooms } from "@sanguine.build/room";
+import type { Answer, Batch, Claim, ClaimingJournal } from "@sanguine.build/journal";
+import { type Clients, keepWithTimer, openRooms, type Rooms } from "@sanguine.build/room";
 
 import { decodeCoreInput } from "../../../packages/core/gen/core.ts";
+import { sayError } from "./errors.ts";
 import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
@@ -27,6 +28,8 @@ export type Server = {
   readonly trap: (how: Trap) => void;
   readonly visit: (canvas: string) => void;
   readonly heal: () => void;
+  /** A planned stop, and it never comes back. */
+  readonly retire: () => void;
   readonly address: (canvas: string) => Address | undefined;
   /** After each event. Counts what its rooms do. */
   readonly look: () => void;
@@ -71,6 +74,7 @@ export function newServer(number: number, setting: Setting): Server {
   let planned: Kill | undefined;
   let trap: Trap | undefined;
   let life = 0;
+  let isRetired = false;
   let wasOpen: ReadonlyArray<string> = [];
 
   const stateOf = (canvas: string) => rooms?.state(canvas) ?? "down";
@@ -103,12 +107,16 @@ export function newServer(number: number, setting: Setting): Server {
       stage.saw("server closed with two rooms");
     }
 
-    for (const judge of judges.values()) {
-      judge.stops(process.name);
-    }
+    const stopped = rooms.stop();
 
-    rooms.close();
     rooms = undefined;
+    void stopped.then(() => {
+      if (closing.isAlive) {
+        for (const judge of judges.values()) {
+          judge.stops(closing.name);
+        }
+      }
+    });
     stage.after(graceMs, `${closing.name}: its time is over`, () => {
       if (process === closing) {
         die(kill);
@@ -131,7 +139,10 @@ export function newServer(number: number, setting: Setting): Server {
     stage.saw(kill.gently ? "server died after it closed" : `killed ${kill.when}`);
     stage.saw(kill.vanishes ? "server vanished" : "server refused after its death");
     lost(process, kill.vanishes);
-    stage.after(kill.down, `server ${number} comes back`, start);
+
+    if (!isRetired) {
+      stage.after(kill.down, `server ${number} comes back`, start);
+    }
   }
 
   const dieIf = (when: Kill["when"]): boolean => {
@@ -169,7 +180,7 @@ export function newServer(number: number, setting: Setting): Server {
     }
   }
 
-  function commit(journal: Journal, me: Process, batch: Batch): Promise<Answer> {
+  function commit(journal: ClaimingJournal, me: Process, batch: Batch): Promise<Answer> {
     return new Promise((resolve, reject) => {
       if (!me.isAlive) {
         return;
@@ -317,6 +328,10 @@ export function newServer(number: number, setting: Setting): Server {
   }
 
   function start(): void {
+    if (isRetired) {
+      return;
+    }
+
     const me: Process = { name: `server ${number}.${(life += 1)}`, isAlive: true };
     const { journal, clients } = disk.open();
 
@@ -330,18 +345,48 @@ export function newServer(number: number, setting: Setting): Server {
         return act();
       });
 
-    const guarded: Journal = {
-      claim: (wanted) => {
+    const address = `server ${number}`;
+    const claimed = new Map<string, Claim>();
+    const isElsewhere = new Set<string>();
+
+    const guarded: ClaimingJournal = {
+      claim: (wanted, ...question) => {
         dieIf("at the claim");
 
         return ask("claim", "claim fails", async () => {
-          const claim = await journal.claim(wanted);
+          const answer = await journal.claim(wanted, ...question);
 
-          judgeOf(wanted).claims(me.name, claim);
+          stage.saw(`claim: ${answer.tag}`);
+          isElsewhere.delete(wanted);
 
-          return claim;
+          if (answer.tag === "held" && !["", address].includes(answer.address)) {
+            isElsewhere.add(wanted);
+          }
+
+          if (answer.tag === "claimed" && claimed.get(wanted)?.fence !== answer.fence) {
+            claimed.set(wanted, answer);
+            judgeOf(wanted).claims(me.name, answer);
+          }
+
+          return answer;
         });
       },
+      extend: (owners) =>
+        answerLater(stage, me, stage.delay("extend"), "extend", async () => {
+          const answers = await journal.extend(owners);
+
+          for (const answer of answers) {
+            stage.saw(`extend: ${answer}`);
+          }
+
+          return answers;
+        }),
+      giveBack: (owner) =>
+        answerLater(stage, me, stage.delay("give back"), "give back", async () => {
+          await journal.giveBack(owner);
+          stage.saw("a canvas was given back");
+          judgeOf(owner.canvas).givesBack(owner.fence);
+        }),
       read: (from, after) => {
         const { canvas: wanted, history } = from;
 
@@ -405,9 +450,15 @@ export function newServer(number: number, setting: Setting): Server {
 
     const clock = clockOf(stage, me);
 
+    const claims = keepWithTimer({
+      ...{ journal: guarded, address, newId, steady: stage.now },
+      clock: { ...clock, now: () => clockAt + stage.now() },
+      mayLiveAt: (other) => other !== address,
+    });
+
     process = me;
     rooms = openRooms({
-      ...{ journal: guarded, clients: known, newId, newMark },
+      ...{ claims, journal: guarded, clients: known, newId, newMark },
       nextTurn: () => clock.sleep(0, new AbortController().signal),
       clock: { ...clock, now: () => clockAt + stage.now() },
       openCore: () => {
@@ -418,7 +469,9 @@ export function newServer(number: number, setting: Setting): Server {
         );
       },
       report: ({ canvas, error }) => {
-        if (me.isAlive) {
+        if (isElsewhere.has(canvas) && sayError(error).includes("another server has the canvas")) {
+          stage.saw("canvas not opened, another server has it");
+        } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
       },
@@ -460,6 +513,13 @@ export function newServer(number: number, setting: Setting): Server {
       troubles.length = 0;
       planned = undefined;
       trap = undefined;
+    },
+    retire: () => {
+      isRetired = true;
+      end({
+        ...{ do: "kill", at: 0, server: number, when: "now", down: 0, vanishes: false },
+        gently: true,
+      });
     },
     address: (canvas) => {
       const now = rooms;
