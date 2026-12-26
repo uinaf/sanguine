@@ -11,6 +11,7 @@ import {
   moments,
   pageMoments,
   questionTroubles,
+  listTroubles,
   snapshotMoments,
   snapshotTroubles,
   runActs,
@@ -113,6 +114,10 @@ const answers: Cases<string> = {
 const others: Cases<string> = {
   "undo has to wait: no connection": "rare",
   "a dismissed note is still on the device": "often",
+  ...allOf(
+    listTroubles.map((how) => `journal: ${how}`),
+    "rare",
+  ),
   ...allOften([
     ...[
       "batch sent again",
@@ -142,6 +147,7 @@ const others: Cases<string> = {
     ...["a canvas was given back", "a server stood still"],
     "a canvas that nobody used left the memory",
     "a planned stop with a save on its way",
+    ...["page sent away, no answer to knows", "page sent away, no answer to remember"],
     ...[
       "server died after it closed",
       "tab closed for good",

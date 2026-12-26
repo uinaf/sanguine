@@ -722,6 +722,56 @@ test("the types of every entry fit a strict project, and a wrong use is found", 
   );
 });
 
+test("the packed client README page fits a browser without Node types", async () => {
+  const project = await newProject("browser-types-client");
+
+  await installStrictly(project, ["@sanguine.build/client"]);
+
+  const readme = await readFile(
+    join(project, "node_modules/@sanguine.build/client/README.md"),
+    "utf8",
+  );
+
+  const example = readme.split("## A page without React")[1] ?? "";
+  const config = example.split("```json\n")[1]?.split("```")[0] ?? "";
+  const page = example.split("```ts\n")[1]?.split("```")[0] ?? "";
+
+  expect(JSON.parse(config)).toMatchObject({
+    compilerOptions: {
+      ...{ strict: true, skipLibCheck: false, noEmit: true },
+      ...{ types: [], lib: ["ES2020", "DOM", "ESNext.Disposable"] },
+    },
+  });
+  expect(page).toContain('from "./plan.ts"');
+  await writeFile(join(project, "tsconfig.json"), config);
+  await writeFile(join(project, "page.ts"), page);
+  await writeFile(
+    join(project, "plan.ts"),
+    'import type { openCanvas } from "@sanguine.build/client/browser";\nexport declare const Plan: Parameters<typeof openCanvas>[0];\n',
+  );
+  expect(await compile(project)).toEqual({ code: 0, output: "", problems: "" });
+});
+
+test("the packed Effect SDK fits a browser without Node types", async () => {
+  const project = await newProject("browser-types-effect");
+
+  await installStrictly(project, ["@sanguine.build/effect", "effect"]);
+  await writeFile(
+    join(project, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        ...{ module: "preserve", target: "es2020", lib: ["es2020", "dom"], types: [] },
+        ...{ strict: true, skipLibCheck: false, noEmit: true },
+      },
+    }),
+  );
+  await writeFile(
+    join(project, "page.ts"),
+    'export { openCanvas } from "@sanguine.build/effect";\nexport { CanvasClient } from "@sanguine.build/effect/browser";\n',
+  );
+  expect(await compile(project)).toEqual({ code: 0, output: "", problems: "" });
+});
+
 const versionOf = async (name: string): Promise<string> =>
   parse(
     looseObject({ version: string() }),

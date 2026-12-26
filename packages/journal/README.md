@@ -58,12 +58,13 @@ const journal = await openPostgresJournal(
 );
 ```
 
+**The journal sets one time on your pool:** when it says nothing of `connectionTimeoutMillis`, it gets 10 seconds, also for your own use of it. A connection that never opens then gives its place back. A number of yours stays. With 0, which means no limit, the journal warns you.
+
 - **Versions 15 to 19.** We follow the [support of the Postgres project](https://www.postgresql.org/support/versioning/): when it drops a version, we drop it too.
 - **`openPostgresClients(pool)` and `openSqliteClients(database)` keep the client ids** beside the journal, each with the person or the agent that got it. Open the journal first, because it creates the tables. The room needs both.
 - **You bring `pg` and its pool.** The journal keeps its tables and functions in the schema `sanguine` and creates them when it opens, so its user must be allowed to create a schema. Open it with the same user on every server, because Postgres lets only the owner of a function write it again.
-- **Set both times of the pool,** because `pg` has no limit when you leave them out. The journal reports each one that is missing when it opens. A connection can lose its network and hear nothing of it.
+- **Set `statement_timeout` of the pool below 10 seconds,** because Postgres has no limit when you leave it out. The journal reports it when it opens. A connection can lose its network and hear nothing of it.
   - The journal closes a connection that has not answered for 10 seconds, and nobody knows then if the save is stored. So the room sends it again.
-  - Without `connectionTimeoutMillis`, a connection that never opens keeps its place in the pool. When all places are lost, no canvas of this server saves any more, also after the network is back.
   - Without `statement_timeout`, or with 10 seconds or more, a question that the journal has given up can still wait for a lock, and it keeps a connection of the server.
 - **It refuses a database that may lose a confirmed save:** one with `synchronous_commit = off` or `fsync = off`, and a copy of another database. Some hosts, [Neon](https://neon.com/docs/reference/compatibility) for example, turn `fsync` off because their own storage keeps the data. The journal cannot check that, so it refuses them too.
 - **Its tables have a version.** A server that needs another version refuses the database when it opens, and changes nothing. There is no way yet to move a database on ([#244](https://github.com/uinaf/sanguine/issues/244)). The tables also say which older servers they still take. So during a later move, a server of the release before can start again beside the new ones, and leaves the functions as they are.
@@ -138,6 +139,8 @@ const storage: Storage = {
 
 await startLocalServer({ canvases: [Plan], storage });
 ```
+
+**Every call of your journal and of your list of client ids must end,** with an answer or an error, also when the database is silent. The room stops waiting after a while and asks again. It cannot end the old call, so what that call holds stays taken, such as a connection of your pool. Our own journal for Postgres gives up a question after 10 seconds and closes its connection.
 
 - **The server does not start when a call is missing,** and names it. It cannot see if a call does the right thing.
 - **`name` is what the server prints** beside "Saved in".

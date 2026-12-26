@@ -1,5 +1,6 @@
 import { once } from "node:events";
 
+import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { decodeServerMessage, ReconnectReason } from "@sanguine.build/proto/v1";
 import { smallHost } from "@sanguine.build/room";
 import { instance, parse } from "valibot";
@@ -87,6 +88,31 @@ test("a page that comes while the room opens, and finds no free place, hears tha
   });
   await once(late, "close");
   expect(heard).toEqual([{ case: "reconnect", value: { reason: ReconnectReason.full } }]);
+});
+
+test("a question on a connection that the host just closed cuts nobody else", async () => {
+  const port = await freePort();
+
+  await startCloudflare(port, "opening.ts");
+
+  const come = () => knock({ port, origin: `http://localhost:${port}` });
+  const first = come();
+  const heard: Array<string> = [];
+
+  await once(first, "open");
+  first.on("message", (data) => heard.push(String(data)));
+  first.on("close", () => heard.push("closed"));
+
+  const late = come();
+
+  await once(late, "open");
+  Array.from({ length: 50 }).forEach(() => {
+    late.send(quietQuestion);
+  });
+  await once(late, "close", { signal: AbortSignal.timeout(deadlineMs) });
+  first.send(quietQuestion);
+  await expect.poll(() => heard, { timeout: deadlineMs }).not.toEqual([]);
+  expect(heard).toEqual([quietAnswer]);
 });
 
 test("when a handler breaks, the object ends and the next page gets a new one", async () => {
