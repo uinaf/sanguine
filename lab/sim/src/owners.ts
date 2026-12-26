@@ -402,14 +402,6 @@ export function watchOwners(
     }
 
     if (canvasReasons.has(reason)) {
-      const same = `${keyOf(edit.client, edit.number ?? 0)} ${edit.digest} ${reason}`;
-
-      if (owner.gave.has(same)) {
-        return undefined;
-      }
-
-      owner.gave.add(same);
-
       return lieAboutCanvas(tab, owner, arrival, edit, reason);
     }
 
@@ -519,6 +511,17 @@ export function watchOwners(
 
     edit.refusals.add(value);
     edit.refusedAt.push(decisionOf(server, edit));
+
+    const gave = owners.get(server)?.gave;
+    const same = `${keyOf(edit.client, edit.number ?? 0)} ${edit.digest} ${reason}`;
+
+    if (gave?.has(same) === true && placeOf(edit) === undefined) {
+      saw("a refusal given again");
+
+      return;
+    }
+
+    gave?.add(same);
 
     const lie = lieIn(tab, server, edit, reason);
 
@@ -1139,17 +1142,21 @@ export function watchOwners(
           known.last = owner.arrived;
           known.waitsSince ??= owner.arrived;
         } else if (owner !== undefined) {
-          for (const [other, { edit }] of owner.arrivals) {
-            if (edit?.tab === tab && other.startsWith(`${hex(digest)} `)) {
+          let waiting: Arrival | undefined;
+
+          for (const [other, arrival] of owner.arrivals) {
+            if (arrival.edit?.tab === tab && other.startsWith(`${hex(digest)} `)) {
+              waiting ??= arrival.waitsSince === undefined ? undefined : arrival;
               owner.arrivals.delete(other);
             }
           }
 
           owner.arrivals.set(arrivalKey, {
             ...{ edit: people.editAt(tab, clientId, number), name: nameOfEdit(name) },
-            ...{ first: owner.arrived, last: owner.arrived, waitsSince: owner.arrived },
-            tries: owner.tries.length,
-            entries: entries.length,
+            ...{ last: owner.arrived, waitsSince: owner.arrived },
+            first: waiting?.first ?? owner.arrived,
+            tries: waiting?.tries ?? owner.tries.length,
+            entries: waiting?.entries ?? entries.length,
           });
         }
       }

@@ -1710,6 +1710,12 @@ test.each([
   now.sends(1);
   now.answers(1, missing);
   now.getsFromBo(2, "create");
+
+  const edits = now.recordOf({}).edits.map(({ edit }) => ({ edit, state: "sent" }) as const);
+
+  now.keeps(edits.map((open) => ({ ...open, edit: { ...open.edit, number: 2 } })));
+  now.leaves(2);
+  now.keeps(edits);
   now.leaves(1);
   now.answers(1, refusedFor(each.reason));
 
