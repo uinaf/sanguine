@@ -375,6 +375,8 @@ export function newServer(number: number, setting: Setting): Server {
     });
   }
 
+  const stoppedBy = new Set<string>();
+
   function mustStop(input: Uint8Array): boolean {
     const decoded = decodeCoreInput(input);
 
@@ -389,7 +391,13 @@ export function newServer(number: number, setting: Setting): Server {
       return decoded.value.kind.value.entries.some((entry) => {
         const saved = settledIn(entry);
 
-        return saved !== undefined && unreadable.has(hex(saved.digest));
+        const stops = saved !== undefined && unreadable.has(hex(saved.digest));
+
+        if (stops) {
+          stoppedBy.add(hex(saved.digest));
+        }
+
+        return stops;
       });
     }
 
@@ -748,6 +756,7 @@ export function newServer(number: number, setting: Setting): Server {
     });
 
     process = me;
+    stoppedBy.clear();
     rooms = openRooms({
       grantsHolds: true,
       memory: { keptLogBytes },
@@ -773,7 +782,7 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw("damaged snapshot reported");
         } else if (me.isAlive && lastReadable(error) !== undefined) {
           stage.saw("a canvas can only be read");
-          judgeOf(canvas).canOnlyRead(me.name, lastReadable(error) ?? 0, unreadable);
+          judgeOf(canvas).canOnlyRead(me.name, lastReadable(error) ?? 0, stoppedBy);
         } else if (me.isAlive && isAnswerLost && sayError(error).includes("gave no answer in")) {
           stage.saw("canvas not opened, the journal gave no answer");
         } else if (isExplained && sayError(error).includes("nobody answers who has the canvas")) {
