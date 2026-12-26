@@ -332,7 +332,9 @@ export function openBooks(
     donePlacesOf: ({ task }) =>
       task.request === undefined
         ? []
-        : entries.flatMap(({ entry }, index) => (isDoneBy(task, entry) ? [index + 1] : [])),
+        : entries.flatMap(({ entry }, index) =>
+            isDoneBy(task, entry, canvases.at(-1) ?? empty) ? [index + 1] : [],
+          ),
     readNew: (fence = 0) => {
       for (const bytes of read(entries.length)) {
         const position = entries.length + 1;

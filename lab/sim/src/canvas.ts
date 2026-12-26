@@ -96,8 +96,13 @@ type Past = {
   readonly undoneAt: number | undefined;
 };
 
-/** The judge's own copy of a canvas after some entries. It is never changed. */
-export type Canvas = {
+/** The canvas went back to `backTo`, and this history ended there (E11). */
+export type Restore = { readonly history: string; readonly backTo: number };
+
+/** The name of the present history, and every one before it, oldest first. */
+export type Histories = { readonly history: string; readonly restores: ReadonlyArray<Restore> };
+
+export type Canvas = Histories & {
   readonly cards: ReadonlyMap<string, Card>;
   readonly deleted: ReadonlySet<string>;
   /** The author of each run that is open. */
@@ -135,8 +140,18 @@ export type Difference = {
 
 export const empty: Canvas = {
   ...{ cards: new Map(), deleted: new Set(), runs: new Map(), pasts: new Map() },
-  head: 0,
+  ...{ head: 0, history: presentHistory, restores: [] },
 };
+
+function isSameUpTo({ history, restores }: Histories, other: string): number {
+  if (other === history) {
+    return Infinity;
+  }
+
+  const from = restores.findIndex((restore) => restore.history === other);
+
+  return from === -1 ? 0 : Math.min(...restores.slice(from).map(({ backTo }) => backTo));
+}
 
 const plain = (value: Value | undefined): string =>
   value?.kind.case === "text"
@@ -301,8 +316,24 @@ const sayRequest = ({ kind }: NonNullable<Task["request"]>): string => {
 export const sayTask = ({ changes, run, request }: Task): string =>
   `${run === 0 ? "" : `in run ${run}: `}${request === undefined ? say(changes) : sayRequest(request)}`;
 
-/** An undo or an end of a run is done by whoever did it first (E14). */
-export function isDoneBy({ request }: Task, { about }: Stored): boolean {
+/**
+ * An undo or an end of a run is done by whoever did it first (E14). After a restore, another run can
+ * have the number, and what happens to that one says nothing about the lost one (E11).
+ */
+export function isDoneBy(
+  { request, countsIn }: Task,
+  { about }: Pick<Stored, "about">,
+  histories: Histories,
+): boolean {
+  const target =
+    request?.kind.case === "undoRun" || request?.kind.case === "endRun"
+      ? request.kind.value.run
+      : 0;
+
+  if (target > isSameUpTo(histories, countsIn)) {
+    return false;
+  }
+
   switch (request?.kind.case) {
     case "undoRun":
       return about === sayUndo(request.kind.value.run);
@@ -338,7 +369,7 @@ export function taskOf(work: Work, history = ""): Task {
       const { target, reason } = work;
 
       return {
-        ...{ changes: [], run: work.run ?? 0, countsIn: history },
+        ...{ changes: [], run: work.run ?? 0, countsIn: work.countsIn ?? history },
         request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
@@ -606,10 +637,18 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
   const position = canvas.head + 1;
   const writes: Array<Write> = [];
 
-  const isInOldRun = run !== 0 && countsIn !== presentHistory;
+  const begin = canvas.restores.at(-1)?.backTo ?? 0;
+  const isInOldRun = run !== 0 && (countsIn !== canvas.history || run <= begin);
+
+  const isLostUndo =
+    request?.kind.case === "undoRun" && request.kind.value.run > isSameUpTo(canvas, countsIn);
+
+  const isLostEnd =
+    request?.kind.case === "endRun" &&
+    (request.kind.value.run > isSameUpTo(canvas, countsIn) || request.kind.value.run <= begin);
 
   const undoneAt =
-    !isInOldRun && request?.kind.case === "undoRun"
+    !isInOldRun && !isLostUndo && request?.kind.case === "undoRun"
       ? canvas.pasts.get(request.kind.value.run)?.undoneAt
       : undefined;
 
@@ -630,6 +669,10 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
 
   if (request?.kind.case !== "startRun" && !mayAct) {
     return no("runEnded");
+  }
+
+  if (isLostUndo || isLostEnd) {
+    return no(isLostUndo ? "runMissing" : "runEnded");
   }
 
   if (request !== undefined) {
