@@ -402,4 +402,5 @@ test("a snapshot right after an undo opens, and keeps nothing for that run", asy
 
   expect(view(opened, "confirmed").whole.objects).toEqual(view(core, "confirmed").whole.objects);
   expect(brief(opened, decide(asks("A3/x", "ann", undoRun(2))))).toBe("A3 undone at 4");
+  expect(brief(opened, decide(asks("C1/x", "ben", undoRun(2))))).toBe("C1 undone at 4");
 });

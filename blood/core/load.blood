@@ -66,12 +66,23 @@ priv fn has_right_numbers(undo: schema.v1.Undo, count: u64) -> bool {
 }
 
 /// What an undo does, after its numbers are checked.
-struct Undoing { run: u64, position: u64, authors: Vec<core.writers.Writer> }
+struct Undoing {
+    run: u64
+    position: u64
+    authors: Vec<core.writers.Writer>
+    /// Whether a mark says only that somebody else wrote it, and who that is, as far as the copy knows.
+    has_unnamed: bool
+    unnamed: Vec<core.writers.Writer>
+}
 
 /// Whether this number is the writer of a mark. Only somebody else can be left out.
-priv fn Undoing.is_named(u: Undoing, place: u32, writer: core.writers.Writer, reason: schema.v1.KeptReason) -> bool {
+priv fn Undoing.is_named(mut u: Undoing, place: u32, writer: core.writers.Writer, reason: schema.v1.KeptReason) -> bool {
     if (writer.run == u.run) == (reason == .Changed) { return false }
-    if place == 0 { return reason == .Changed }
+    if place == 0 {
+        u.has_unnamed = true
+        u.unnamed.push(writer.clone())
+        return reason == .Changed
+    }
     u.authors[place.to_u64() - 1] == writer
 }
 
@@ -84,7 +95,7 @@ priv fn Undoing.author(u: Undoing, place: u32) -> view core.writers.Writer fails
 priv fn is_spot_mark(reason: schema.v1.KeptReason) -> bool { reason == .Changed || reason == .Held || reason == .Blocked }
 
 /// Gives the fields of a line back.
-priv fn Undoing.put_fields(u: Undoing, mut object: core.document.Object, line: schema.v1.UndoneObject) fails { BadEntry } {
+priv fn Undoing.put_fields(mut u: Undoing, mut object: core.document.Object, line: schema.v1.UndoneObject) fails { BadEntry } {
     for index in 0..line.back.len() {
         let part = line.back[index]
         if index > 0 { fits(line.back[index - 1].name.cmp(part.name) == .Less)? }
@@ -111,7 +122,7 @@ priv fn Undoing.put_fields(u: Undoing, mut object: core.document.Object, line: s
 }
 
 /// Takes the object of a line to the top, if it moves or goes, and does everything else that the line says.
-priv fn Undoing.first(u: Undoing, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, line: schema.v1.UndoneObject, is_back: bool, maker: core.writers.Writer) fails { core.document.Refusal, BadEntry } {
+priv fn Undoing.first(mut u: Undoing, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, line: schema.v1.UndoneObject, is_back: bool, maker: core.writers.Writer) fails { core.document.Refusal, BadEntry } {
     let id = line.object_id
     fits(core.undo.has_something(line))?
     let is_plain = core.undo.is_only_marks(line) && line.kept_fields.len() == 0 && line.place_stays == .Unspecified && line.point_stays == .Unspecified
@@ -155,6 +166,7 @@ priv fn Undoing.first(u: Undoing, mut d: core.document.Draft, base: core.state.S
         .InUse => line.object_writer == 0 || object.used_writers().contains(u.authors[line.object_writer.to_u64() - 1])
         _ => false
     }
+    if line.object_stays == .InUse && line.object_writer == 0 { u.has_unnamed = true }
     fits(is_right && core.document.is_within(object.size))?
     if line.object_stays != .Unspecified { fits(line.kept_fields.len() == 0 && line.place_stays == .Unspecified && line.point_stays == .Unspecified)? }
     if core.undo.is_only_marks(line) { d.leave(mut top.document, move object) } else { top.document.objects.insert(id.clone(), move object) }
@@ -174,7 +186,7 @@ priv fn lower(base: core.state.State, mut top: core.state.Layer, id: str, parent
 priv fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, undo: schema.v1.Undo, authors: Vec<schema.v1.Author>) fails { core.document.Refusal, BadEntry } {
     let .Some(known) = core.runs.find(base, top, undo.run) else { fail BadEntry {} }
     fits(known.stage != .Undone && !known.is_too_old && has_right_numbers(undo, authors.len()))?
-    let u = Undoing { run: undo.run, position: d.position, authors: [] }
+    let u = Undoing { run: undo.run, position: d.position, authors: [], has_unnamed: false, unnamed: [] }
     for author in authors { u.authors.push(core.writers.Writer.from_schema(author)) }
     let weight = core.past.Weight.new()
     for index in 0..undo.returned.len() {
@@ -201,7 +213,8 @@ priv fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.s
         let more = core.past.weigh_line(line)
         weight.add(more.bytes, more.items)
     }
-    fits(weight.is_within(authors.len()))?
+    fits(weight.is_within(authors.len()) && (!u.has_unnamed || !weight.is_within(authors.len() + 1)))?
+    for writer in u.unnamed { fits(!u.authors.contains(writer))? }
     for line in undo.objects {
         if !line.removed { continue }
         fits(!core.tree.has_children(base.document, top.document, line.object_id))?

@@ -114,6 +114,7 @@ priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.
         _ => fail BadPart {}
     }
     if stage == .Open { fits(stored.closed_at == 0 && !stored.too_old)? } else { fits(stored.closed_at > author.run && stored.closed_at <= o.state.head)? }
+    fits(stage != .Undone || !stored.too_old)?
     if stage == .Undone || stored.too_old { fits(stored.earlier.len() == 0)? }
     core.runs.Run.new(author, stage, stored.closed_at, stored.too_old)
 }
@@ -123,11 +124,13 @@ priv fn Opening.end_object(mut o: Opening) fails { BadPart } {
     let .Some(open) = std.mem.replace(mut o.open, Option<Open>.None) else { return }
     let Open { past, kind, has_ancestors, .. } = move open
     let number = o.run_number()
-    fits(past.gone is .None || (has_ancestors && o.state.document.deleted.contains(past.before.id)))?
+    let is_deleted = o.state.document.deleted.contains(past.before.id)
+    fits(is_deleted || o.state.document.objects.contains(past.before.id))?
+    fits(past.gone is .None || (has_ancestors && is_deleted))?
     if past.is_home { fits(past.before.placer().run != number || past.before.pointer().run != number)? } else if kind >= ORDER {
         fits(!past.has_order() || past.before.placer().run != number)?
         fits(!past.has_point() || past.before.pointer().run != number)?
-        fits(!past.has_order() || !past.has_point() || past.order_back() || past.point_back())?
+        fits((!past.has_order() && !past.has_point()) || past.order_back() || past.point_back())?
     }
     for at in 0..past.before.fields.len() { fits(past.before.writer_at(at).run != number)? }
     let last = o.state.runs.all.len() - 1

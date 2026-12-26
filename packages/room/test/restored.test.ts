@@ -128,6 +128,35 @@ function goBack(here: World, ...points: ReadonlyArray<number>): void {
   }
 }
 
+test("a run that two histories have is undone once, and again only after a restore took the undo", async () => {
+  const here = openWorld();
+  const bot = await joined(here, "B", { author: "bot for ann" });
+
+  bot.edit(asks("B1/x", "bot for ann", startRun("one")));
+  bot.edit(edit("B2/x", "bot 1/ann", [create("card")]));
+  await hears(bot, "B2 saved");
+  goBack(here, 2);
+  bot.edit(edit("B3/x", "bot 1/ann", [create("late")]));
+  await hears(bot, "reconnect");
+
+  const ann = await joined(here, "A");
+
+  ann.edit(from("history", asks("A1/x", "ann", undoRun(1))));
+  await hears(ann, "A1 saved");
+  ann.edit(from("back to 2", asks("A2/x", "ann", undoRun(1))));
+  await hears(ann, "A2 undone at 3");
+  goBack(here, 2);
+  ann.edit(edit("A3/x", "ann", [create("later")]));
+  await hears(ann, "reconnect");
+
+  const again = await joined(here, "C", { author: "ben" });
+
+  again.edit(from("history", asks("C1/x", "ben", undoRun(1))));
+  await hears(again, "C1 saved");
+  again.edit(from("back to 2", asks("C2/x", "ben", undoRun(1))));
+  await hears(again, "C2 undone at 3");
+});
+
 async function restored(...points: ReadonlyArray<number>) {
   const here = openWorld();
   const before = await joined(here, "B", { author: "bot for ann" });
