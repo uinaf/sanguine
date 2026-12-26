@@ -12,7 +12,7 @@ export function readAgents(said: string): ReadonlyArray<Made> {
   for (const line of linesOf(said, "START")) {
     const start = parse(StartLine, JSON.parse(line));
 
-    made.set(start.mark, { ...start, who: "agent", end: "open", ms: null });
+    made.set(start.mark, { ...start, who: "agent", end: "open", ms: null, sentMs: 0 });
   }
 
   for (const line of linesOf(said, "MADE")) {

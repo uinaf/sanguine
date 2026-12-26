@@ -102,8 +102,8 @@ function askTheRoom() {
   };
 }
 
-async function edit(at: number, { mark, cards, y }: Planned): Promise<TimedMade> {
-  const { canvas, wire } = pageOf(at);
+async function edit(at: number, { mark, cards, y }: Planned): Promise<string> {
+  const { canvas } = pageOf(at);
   const id = ids[cards[0] ?? 0];
   const card = id === undefined ? undefined : canvas.get(Card, id);
 
@@ -111,23 +111,11 @@ async function edit(at: number, { mark, cards, y }: Planned): Promise<TimedMade>
     throw new Error("a card is gone");
   }
 
-  const began = performance.now();
-  const start = Date.now();
-
-  wire.sent = 0;
-
   const answer = await canvas.edit(
     Card.move(card, { x: mark / partsOfAPixel, y: y / partsOfAPixel }),
   );
 
-  const over = performance.now();
-
-  return {
-    ...{ mark, cards: 1, who: "timed", at: start, ms: over - began },
-    end: answer.status === "refused" ? answer.code : answer.status,
-    hasAgent: at < known().plan.timedWithAgent,
-    ...{ before: wire.sent - began, way: wire.heard - wire.sent, after: over - wire.heard },
-  };
+  return answer.status === "refused" ? answer.code : answer.status;
 }
 
 serve({
@@ -187,6 +175,7 @@ serve({
     const { plan } = known();
 
     const made = new Map<number, TimedMade>();
+    const starts = new Map<number, { readonly at: number; readonly began: number }>();
     const stop = watchTicks();
     const { from } = parse(Start, given);
     const stopAsking = askTheRoom();
@@ -194,16 +183,42 @@ serve({
     await Promise.all(
       pages.map((_, at) =>
         pace({ from, seconds: plan.seconds, edits: editsOf(plan, "person", at) }, async (next) => {
-          made.set(next.mark, {
-            ...{ mark: next.mark, cards: 1, who: "timed", at: Date.now(), ms: null, end: "open" },
-            ...{ hasAgent: at < plan.timedWithAgent, before: 0, way: 0, after: 0 },
-          });
-          made.set(next.mark, await edit(at, next));
+          const { mark } = next;
+          const began = performance.now();
+
+          const mine: TimedMade = {
+            ...{
+              mark,
+              cards: 1,
+              who: "timed",
+              at: Date.now(),
+              ms: null,
+              end: "open",
+              sentMs: null,
+            },
+            hasAgent: at < plan.timedWithAgent,
+          };
+
+          starts.set(mark, { at, began });
+          made.set(mark, mine);
+
+          const end = await edit(at, next);
+
+          made.set(mark, { ...mine, end, ms: performance.now() - began });
         }),
       ),
     );
 
-    return { made: [...made.values()], late: stop(), deaf: await stopAsking() };
+    const withSent = [...made.values()].map((each) => {
+      const start = starts.get(each.mark);
+      const sent = start && pageOf(start.at).wire.sent.get(each.mark);
+
+      return sent === undefined || start === undefined
+        ? each
+        : { ...each, sentMs: sent - start.began };
+    });
+
+    return { made: withSent, late: stop(), deaf: await stopAsking() };
   },
 
   head: async () => {

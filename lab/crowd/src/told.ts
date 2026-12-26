@@ -23,6 +23,7 @@ const MadeGiven = object({
   at: number(),
   end: string(),
   ms: nullable(number()),
+  sentMs: nullable(number()),
 });
 
 const PlanGiven = object({
@@ -57,9 +58,6 @@ export const Filled = object({ ids: array(string()), sign: string() });
 export const TimedMade = object({
   ...MadeGiven.entries,
   hasAgent: boolean(),
-  before: number(),
-  way: number(),
-  after: number(),
 });
 
 export const TimedWork = object({

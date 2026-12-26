@@ -8,7 +8,7 @@ import type { TimedMade } from "../src/told.ts";
 const from = 1_000_000;
 
 const madeOf = ({ mark, cards, at }: Owned, who: Made["who"]): Made => ({
-  ...{ mark, cards: cards.length, who, at: from + at, end: "saved", ms: 20 },
+  ...{ mark, cards: cards.length, who, at: from + at, end: "saved", ms: 20, sentMs: 1 },
 });
 
 function perfect(plan: Plan): Seen {
@@ -19,9 +19,7 @@ function perfect(plan: Plan): Seen {
     ...{ plan, from },
     timed: {
       made: all.flatMap((each) =>
-        isTimed(each)
-          ? [{ ...madeOf(each, "timed"), hasAgent: false, before: 1, way: 18, after: 1 }]
-          : [],
+        isTimed(each) ? [{ ...madeOf(each, "timed"), hasAgent: false }] : [],
       ),
       ...{ late: { most99: 1, longest: 5 }, deaf: { half: 1, most99: 2, longest: 3 } },
     },
@@ -118,19 +116,29 @@ test.for<[string, Seen, string]>([
   expect(judge(seen)).toMatchObject({ broken: [said], unsure: [] });
 });
 
-const hundred = (bad: number, more: Partial<TimedMade>): Seen => ({
-  ...full,
+const short = perfect({ ...goal, seconds: 27 });
+
+const hundred = (bad: number, change: (each: TimedMade) => ReadonlyArray<TimedMade>): Seen => ({
+  ...short,
   timed: {
-    ...full.timed,
-    made: full.timed.made.slice(0, 100).map((each, at) => (at < bad ? { ...each, ...more } : each)),
+    ...short.timed,
+    made: short.timed.made.flatMap((each, at) => (at < bad ? change(each) : [each])),
   },
 });
 
+const slow = (each: TimedMade) => [{ ...each, ms: 251 }];
+
+test("the runs about the limit have 100 timed edits", () => {
+  expect(short.timed.made).toHaveLength(100);
+});
+
 test.for<[string, Seen, boolean]>([
-  ["99 of 100 edits are in time", hundred(1, { ms: 251 }), false],
-  ["98 of 100 edits are in time", hundred(2, { ms: 251 }), true],
-  ["2 of 100 edits are refused at once", hundred(2, { ms: 3, end: "canvasFull" }), true],
-  ["2 of 100 edits never have an answer", hundred(2, { ms: null, end: "open" }), true],
+  ["99 of 100 edits are in time", hundred(1, slow), false],
+  ["98 of 100 edits are in time", hundred(2, slow), true],
+  ["2 of 100 are refused at once", hundred(2, (each) => [{ ...each, ms: 3, end: "full" }]), true],
+  ["2 of 100 have no answer", hundred(2, (each) => [{ ...each, ms: null, end: "open" }]), true],
+  ["2 of 100 were never made", hundred(2, () => []), true],
+  ["2 of 100 began late", hundred(2, (each) => [{ ...each, at: each.at + 240 }]), true],
 ])("when %s, the run is judged right", ([, seen, isSlow]) => {
   expect(judge(seen).isSlow).toBe(isSlow);
 });

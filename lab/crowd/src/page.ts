@@ -11,13 +11,13 @@ import { pictureOf } from "./log.ts";
 /** The shipped client with the real core, as a person has it in a browser. */
 export type ShippedPage = {
   readonly canvas: LiveCanvas<typeof Board>;
-  /** When it first sent something since `sent` was 0, and when it last heard something. */
-  readonly wire: { sent: number; heard: number; closes: number; again: number };
+  /** `sent` says when an edit first went out, by its mark. */
+  readonly wire: { readonly sent: Map<number, number>; closes: number; again: number };
   readonly picture: () => string;
 };
 
 export async function openShippedPage(door: Door): Promise<ShippedPage> {
-  const wire = { sent: 0, heard: 0, closes: 0, again: 0 };
+  const wire = { sent: new Map<number, number>(), closes: 0, again: 0 };
   let highest = 0;
 
   const canvas = await openOn(Board, Board.name, {
@@ -28,7 +28,6 @@ export async function openShippedPage(door: Door): Promise<ShippedPage> {
       socket.on("open", opened);
       socket.on("message", (data, isBinary) => {
         if (isBinary) {
-          wire.heard = performance.now();
           received(new Uint8Array(parse(instance(ArrayBuffer), data)));
         } else if (String(data) === quietAnswer) {
           answered();
@@ -41,11 +40,16 @@ export async function openShippedPage(door: Door): Promise<ShippedPage> {
 
       return {
         send: (message) => {
-          wire.sent ||= performance.now();
           const said = decodeClientMessage(message);
 
           if (said.ok && said.value.kind.case === "edit") {
-            const { number } = said.value.kind.value;
+            const { number, changes } = said.value.kind.value;
+            const [change] = changes;
+            const mark = change?.kind.case === "setPoint" ? change.kind.value.point?.x : undefined;
+
+            if (mark !== undefined && !wire.sent.has(mark)) {
+              wire.sent.set(mark, performance.now());
+            }
 
             wire.again += number <= highest ? 1 : 0;
             highest = Math.max(highest, number);

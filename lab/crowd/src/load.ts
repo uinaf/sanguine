@@ -43,6 +43,8 @@ export type Made = {
   readonly at: number;
   readonly end: string;
   readonly ms: number | null;
+  /** From `at` until it went out. It is null when it never did, and 0 where only the call is seen. */
+  readonly sentMs: number | null;
 };
 
 /** An agent inside the server prints this before it sends an edit, and `MadeLine` when it has its answer. */

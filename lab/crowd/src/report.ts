@@ -1,7 +1,15 @@
-import { type Author, authorsOf, goalMs, type Seen, share, tookOf, type Verdict } from "./check.ts";
+import {
+  type Author,
+  authorsOf,
+  goalMs,
+  type Seen,
+  share,
+  timedWaits,
+  type Verdict,
+} from "./check.ts";
 import { flowOf } from "./flow.ts";
 import { type Made, wantedOf } from "./load.ts";
-import type { TimedMade } from "./told.ts";
+import type { Waited } from "./waits.ts";
 
 export type About = {
   readonly commit: string;
@@ -32,13 +40,33 @@ function ends(all: ReadonlyArray<Made>): string {
   return counts.join(", ") || "none";
 }
 
-function minutes(made: ReadonlyArray<TimedMade>): Array<string> {
-  const first = Math.min(...made.map(({ at }) => at));
-  const byMinute = Map.groupBy(made, ({ at }) => Math.floor((at - first) / minuteMs));
+function minutes(all: ReadonlyArray<Waited>): Array<string> {
+  const byMinute = Map.groupBy(all, ({ planned: { at } }) => Math.floor(at / minuteMs));
 
   return [...byMinute]
     .toSorted(([a], [b]) => a - b)
-    .map(([minute, list]) => line(`  minute ${minute + 1}`, cut(list.map(tookOf))));
+    .map(([minute, list]) => line(`  minute ${minute + 1}`, cut(list.map(({ whole }) => whole))));
+}
+
+const row = (cells: ReadonlyArray<string | number>): string =>
+  cells
+    .map((cell, at) => String(cell).padEnd(at === 0 ? 11 : 9))
+    .join("")
+    .trimEnd();
+
+function actors(all: ReadonlyArray<Author>): Array<string> {
+  return [
+    row(["", "planned", "made", "saved", "refused", "open", "half ms", "99% ms", "sent 99%"]),
+    ...all.map(({ name, planned, made, saved, open, waits }) => {
+      const whole = waits.map((each) => each.whole);
+      const untilSent = waits.map((each) => each.untilSent);
+
+      return row([
+        ...[name, planned, made, saved, made - saved - open, open],
+        ...[share(whole, 0.5), share(whole, 0.99), share(untilSent, 0.99)].map(round),
+      ]);
+    }),
+  ];
 }
 
 function flowLines(
@@ -62,16 +90,6 @@ function flowLines(
   ];
 }
 
-function worst(all: ReadonlyArray<Author>): string {
-  const [last] = all.toSorted(
-    (one, other) => one.saved / one.planned - other.saved / other.planned,
-  );
-
-  return last === undefined
-    ? "nobody"
-    : `${last.name}: ${last.saved} saved of ${last.made} made and ${last.planned} planned`;
-}
-
 /** What a person reads. Every number says how many edits it rests on. */
 export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: Verdict): string {
   const { plan, timed, others, crowd, end } = seen;
@@ -79,8 +97,12 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
   const agents = others.filter(({ who }) => who === "agent");
   const people = others.filter(({ who }) => who === "person");
 
+  const waits = timedWaits(seen);
+
   const [withAgent, alone] = [true, false].map((has) =>
-    timed.made.filter(({ hasAgent }) => hasAgent === has).map(tookOf),
+    waits.flatMap(({ planned, whole }) =>
+      planned.author < plan.timedWithAgent === has ? [whole] : [],
+    ),
   );
 
   const work = { from: seen.from, seconds: plan.seconds };
@@ -112,13 +134,12 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
     line("Processors", about.cores || "not divided"),
     line("NOT in this run", missing.join(", ")),
     "",
-    line("Timed edits", cut(timed.made.map(tookOf))),
+    line("Timed edits", cut(waits.map(({ whole }) => whole))),
     line("  with an agent", cut(withAgent ?? [])),
     line("  without one", cut(alone ?? [])),
-    line("  until it is sent", cut(timed.made.map(({ before }) => before))),
-    line("  server and way", cut(timed.made.map(({ way }) => way))),
-    line("  after the answer", cut(timed.made.map(({ after }) => after))),
-    ...minutes(timed.made),
+    line("  planned until sent", cut(waits.map(({ untilSent }) => untilSent))),
+    line("  sent until saved", cut(waits.map(({ untilSaved }) => untilSaved))),
+    ...minutes(waits),
     line(
       "Its own process",
       `late by ${round(timed.late.most99)} ms in 99%, at worst ${round(timed.late.longest)}`,
@@ -128,12 +149,6 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
     line("  timed", ends(timed.made)),
     line("  others", ends(people)),
     line("Agents made", `${agents.length} of ${wanted.agents} edits: ${ends(agents)}`),
-    line("Least saved", worst(authors.filter(({ name }) => name.startsWith("person")))),
-    line("  of the agents", worst(authors.filter(({ name }) => name.startsWith("agent")))),
-    line(
-      "  each agent",
-      authors.flatMap((one) => (one.name.startsWith("agent") ? [one.saved] : [])).join(" "),
-    ),
     ...flowLines("People", [...timed.made, ...people], work, wanted.people),
     ...flowLines("Agents", agents, work, wanted.agents),
     line(
@@ -151,6 +166,8 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
     line("Lost connections", String(about.closes)),
     line("Made anew", "never: whoever is refused goes on with the next edit of the list"),
     line("Snapshots", about.snapshots),
+    "",
+    ...actors(authors),
     "",
     ...(judged.length === 0
       ? [

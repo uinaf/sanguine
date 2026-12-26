@@ -1,5 +1,6 @@
 import { type Owned, planOf } from "./edits.ts";
 import { type Made, type Plan, wantedOf } from "./load.ts";
+import { type Waited, waitsOf } from "./waits.ts";
 import type { CrowdSeen, TimedSeen, TimedWork } from "./told.ts";
 
 export type Seen = {
@@ -29,6 +30,9 @@ export type Author = {
   readonly saved: number;
   /** Of the last part of the work. */
   readonly savedLate: number;
+  readonly open: number;
+  /** One for each planned edit. */
+  readonly waits: ReadonlyArray<Waited>;
 };
 
 /** 99 of 100 edits of a person are saved within this. */
@@ -44,10 +48,6 @@ export const share = (all: ReadonlyArray<number>, part: number): number =>
 const undecided: ReadonlySet<string> = new Set(["open", "undecided", "cannotTell", "forgotten"]);
 
 const isOpen = ({ end }: Made): boolean => undecided.has(end);
-
-/** Only a saved edit has a time. A fast refusal helps nobody, so it counts as endless. */
-export const tookOf = ({ end, ms }: Made): number =>
-  end === "saved" ? (ms ?? Number.POSITIVE_INFINITY) : Number.POSITIVE_INFINITY;
 
 const say = (list: ReadonlyArray<unknown>, what: string): Array<string> =>
   list.length === 0 ? [] : [`${list.length} ${what}: ${list.slice(0, 5).join(", ")}`];
@@ -120,6 +120,11 @@ const lastPartMs = ({ seconds }: Plan): number => Math.min(minuteMs, (seconds * 
 
 export function authorsOf(seen: Seen): ReadonlyArray<Author> {
   const planned = planOf(seen.plan);
+
+  const waits = Map.groupBy(waitsOf(seen.plan, seen.from, allOf(seen)), (each) =>
+    nameOf(each.planned),
+  );
+
   const till = seen.from + seen.plan.seconds * 1000;
 
   const mine = Map.groupBy(
@@ -138,6 +143,7 @@ export function authorsOf(seen: Seen): ReadonlyArray<Author> {
     return {
       ...{ name, planned: wanted.length, made: made.length, saved: saved.length },
       savedLate: saved.filter(({ at }) => at > till - lastPartMs(seen.plan)).length,
+      ...{ open: made.filter(isOpen).length, waits: waits.get(name) ?? [] },
     };
   });
 }
@@ -203,11 +209,17 @@ function askTheClock({ plan, timed }: Seen): Array<string> {
   ];
 }
 
+/** Of the people whose edits are timed. A planned edit that was never made is one of them. */
+export const timedWaits = ({ plan, from, timed }: Seen): ReadonlyArray<Waited> =>
+  waitsOf(plan, from, timed.made).filter(
+    ({ planned: { kind, author } }) => kind === "person" && author < plan.timed,
+  );
+
 export function judge(seen: Seen): Verdict {
   const { broken, unsure } = compare(seen);
-  const { plan, timed } = seen;
-  const mine = timed.made.filter((each) => inTime(seen, each));
-  const fast = mine.filter((each) => tookOf(each) <= goalMs).length;
+  const { plan } = seen;
+  const mine = timedWaits(seen);
+  const fast = mine.filter(({ whole }) => whole <= goalMs).length;
 
   return {
     broken,

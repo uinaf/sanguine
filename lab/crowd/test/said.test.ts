@@ -10,7 +10,7 @@ test("an edit of an agent that never had an answer stays open", () => {
   ].join("\n");
 
   expect(readAgents(said)).toEqual([
-    { mark: 1500, cards: 20, at: 10, who: "agent", end: "open", ms: null },
-    { mark: 1501, cards: 21, at: 11, who: "agent", end: "changed", ms: 4 },
+    { mark: 1500, cards: 20, at: 10, who: "agent", end: "open", ms: null, sentMs: 0 },
+    { mark: 1501, cards: 21, at: 11, who: "agent", end: "changed", ms: 4, sentMs: 0 },
   ]);
 });

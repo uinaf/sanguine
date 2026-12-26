@@ -52,7 +52,7 @@ async function work(
       const edits = editsOf(plan, kind, who === "agent" ? at : plan.timed + at);
 
       return pace({ from, seconds: plan.seconds, edits }, async ({ mark, cards, y }) => {
-        const mine = { mark, cards: cards.length, who, at: Date.now() };
+        const mine = { mark, cards: cards.length, who, at: Date.now(), sentMs: 0 };
         const began = performance.now();
 
         made.set(mark, { ...mine, end: "open", ms: null });

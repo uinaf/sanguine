@@ -4,7 +4,7 @@ import { flowOf } from "../src/flow.ts";
 import type { Made } from "../src/load.ts";
 
 const made = (at: number, ms: number | null, end = "saved"): Made => ({
-  ...{ mark: at, cards: 1, who: "agent", at, ms, end },
+  ...{ mark: at, cards: 1, who: "agent", at, ms, end, sentMs: 0 },
 });
 
 const work = { from: 1000, seconds: 2 };
