@@ -44,6 +44,11 @@ export async function startStates(port: number): Promise<AsyncDisposable & { url
   const vite = await createServer({
     ...{ root, configFile: false, appType: "mpa", logLevel: "error" },
     plugins: [withoutReload],
+    resolve: {
+      alias: [
+        { find: /^@sanguine\.build\/core$/u, replacement: join(root, "lab/states/page/trap.ts") },
+      ],
+    },
     cacheDir: join(import.meta.dirname, "../node_modules/.vite"),
     server: { middlewareMode: true, hmr: false, ws: false },
   });
