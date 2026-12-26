@@ -20,6 +20,7 @@ import {
   knock,
   newFolder,
   open,
+  openCountedTab,
   openTab,
   sees,
   startApp,
@@ -524,6 +525,35 @@ test("neither the secret nor a pass leaves the process", async () => {
     expect(secret.length).toBeGreaterThan(40);
     expect(seen.indexOf(secret)).toBe(-1);
   }
+});
+
+test("a computer that sleeps past the end of a pass connects each page once more, and loses no edit", async () => {
+  const now = Date.now.bind(Date);
+  const slept = { ms: 0 };
+
+  vi.spyOn(Date, "now").mockImplementation(() => now() + slept.ms);
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  const { port, problems, notes } = await open();
+  const [ann, quiet] = [await openCountedTab(port), await openCountedTab(port)];
+
+  await sees(() => [ann, quiet].map(({ tab }) => tab.picture().connection), ["live", "live"]);
+  await addTask(ann.tab, "before");
+  await sees(() => [titles(quiet.tab), isSaved(ann.tab)], [["before"], true]);
+  expect([ann.connections(), quiet.connections()]).toEqual([1, 1]);
+
+  slept.ms = 60 * 60 * 1000;
+  await addTask(ann.tab, "after");
+  await sees(() => titles(quiet.tab).toSorted(), ["after", "before"]);
+  await sees(() => isSaved(ann.tab), true);
+
+  await addTask(quiet.tab, "later");
+  await sees(() => titles(ann.tab).toSorted(), ["after", "before", "later"]);
+  expect([ann.connections(), quiet.connections()]).toEqual([2, 2]);
+  expect([...ann.states(), ...quiet.states()]).not.toContain("refused");
+  expect([problems, notes]).toEqual([[], []]);
 });
 
 test("a page hears that its server ends", async () => {
