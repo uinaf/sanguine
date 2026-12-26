@@ -81,6 +81,7 @@ export function newServer(number: number, setting: Setting): Server {
   let trap: Trap | undefined;
   let life = 0;
   let cutOffUntil = 0;
+  let standstills = 0;
   let isRetired = false;
   let wasOpen: ReadonlyArray<string> = [];
 
@@ -373,22 +374,20 @@ export function newServer(number: number, setting: Setting): Server {
     const address = `server ${number}`;
     const claimed = new Map<string, Claim>();
     const isElsewhere = new Set<string>();
-    const askedInOutage = new Set<string>();
+    const unheard = new Map<string, { readonly inOutage: boolean; readonly standstills: number }>();
 
     const guarded: ClaimingJournal = {
       claim: (wanted, ...question) => {
         dieIf("at the claim");
 
-        if (isCutOff()) {
-          askedInOutage.add(wanted);
-        }
+        unheard.set(wanted, { inOutage: isCutOff(), standstills });
 
         return ask("claim", "claim fails", async () => {
           const answer = await journal.claim(wanted, ...question);
 
           stage.saw(`claim: ${answer.tag}`);
           isElsewhere.delete(wanted);
-          askedInOutage.delete(wanted);
+          unheard.delete(wanted);
 
           if (answer.tag === "held" && !["", address].includes(answer.address)) {
             isElsewhere.add(wanted);
@@ -499,13 +498,18 @@ export function newServer(number: number, setting: Setting): Server {
         );
       },
       report: ({ canvas, error }) => {
+        const question = unheard.get(canvas);
+
+        const isExplained =
+          question !== undefined && (question.inOutage || question.standstills < standstills);
+
         if (isElsewhere.has(canvas) && sayError(error).includes("another server has the canvas")) {
           stage.saw("canvas not opened, another server has it");
         } else if (
-          askedInOutage.has(canvas) &&
+          isExplained &&
           sayError(error).includes("nobody answers who has the canvas")
         ) {
-          stage.saw("canvas not opened, the journal is out of reach");
+          stage.saw("canvas not opened, the server heard no answer");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
@@ -538,6 +542,7 @@ export function newServer(number: number, setting: Setting): Server {
       }
 
       frozen.held = [];
+      standstills += 1;
       stage.saw("server stood still");
       stage.after(ms, `${frozen.name} goes on`, () => {
         const { held = [] } = frozen;
