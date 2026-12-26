@@ -457,7 +457,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 | Rule | Its test |
 | --- | --- |
 | H1 | [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
-| H2 | [while the change of an agent is being stored, nobody gets a new hold](../packages/room/test/holds.test.ts)<br>Partly built: [#45](https://github.com/uinaf/sanguine/issues/45) |
+| H2 | [while the change of an agent is being stored, nobody gets a new hold](../packages/room/test/holds.test.ts) |
 | H3 | [no hold outlives a claim with 250 ms left](../packages/room/test/holds.test.ts) |
 | H4 | [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts) (kept) |
 | H5 | [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts) (kept)<br>[after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts) (kept)<br>[before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts) (kept) |
