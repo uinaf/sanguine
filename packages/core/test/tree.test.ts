@@ -8,8 +8,10 @@ import {
   brief,
   bytesOf,
   createAt,
+  created,
   decideWhile,
   edit,
+  entry,
   load,
   loadPart,
   move,
@@ -195,6 +197,36 @@ test("a hold covers what the group itself moved into it, and no longer what left
     back.says(["p"], edit("S1/a", "ann", [move("p", {}), remove("none")]), bot(setPoint("q", 1))),
     "a refused edit moves nothing",
   ).toBe("S1 refused objectMissing, B2 refused held");
+});
+
+const botMoves = (number: number, id: string, from = "") =>
+  seenUpTo(2, edit(`B${number}/x`, "bot 1/ben", [setPoint(id, number, from)]));
+
+test("a frame around two held cards is covered until both have left it", async () => {
+  const { says } = await newLog(
+    started("P1/p", "bot 1/ben"),
+    entry("P2/p", "ann", [
+      created("g"),
+      created("f", {}, "card", { in: "g" }),
+      created("a", {}, "card", { in: "f" }),
+      created("b", {}, "card", { in: "f" }),
+    ]),
+  );
+
+  expect(
+    says(
+      ["a", "b"],
+      ...[botMoves(1, "f", "g"), edit("S1/x", "ann", [move("a", {})]), botMoves(2, "f", "g")],
+      ...[botMoves(3, "g"), edit("S2/x", "ann", [move("b", {})]), botMoves(4, "f", "g")],
+      ...[botMoves(5, "g"), edit("S3/x", "ann", [move("a", { in: "f" })]), botMoves(6, "g")],
+    ),
+  ).toBe(
+    [
+      ...["B1 refused held", "S1 saved at 3", "B2 refused held"],
+      ...["B3 refused held", "S2 saved at 4", "B4 saved at 5"],
+      ...["B5 saved at 6", "S3 saved at 7", "B6 refused held"],
+    ].join(", "),
+  );
 });
 
 const chain = (from: number, to: number): Array<Change> =>

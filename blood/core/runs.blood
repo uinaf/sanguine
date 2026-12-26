@@ -236,7 +236,7 @@ priv fn measure(mut d: core.document.Draft, base: core.state.State, mut top: cor
     for id in ids {
         d.size += LINE_BASE + id.len()
         if core.document.is_deleted(base.document, top.document, id) { continue }
-        let is_held = core.tree.is_covered(base.document, top.document, id)
+        let is_held = core.tree.is_covered(base.document, mut top.document, id)
         let object = d.take(base.document, mut top.document, id)?
         let before = before_of(base, top, number, id)
         let (size, parts) = sizes_after(object, before, number, is_held)
@@ -250,7 +250,6 @@ priv fn measure(mut d: core.document.Draft, base: core.state.State, mut top: cor
 /// Puts everything back that only this run changed and no hold covers, and says what the log stores about it.
 pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, number: u64, mut writers: core.writers.Listing) -> Vec<schema.v1.UndoneObject> fails { core.document.Refusal } {
     let ids = ids_of(base, top, number)
-    core.tree.prepare(base.document, mut top.document)
     measure(mut d, base, mut top, number, ids)?
     let lines: Vec<schema.v1.UndoneObject> = []
     for id in ids {
@@ -260,7 +259,7 @@ pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.st
             lines.push(schema.v1.UndoneObject { object_id: id.clone(), back: [], kept_parts: move kept })
             continue
         }
-        let is_held = core.tree.is_covered(base.document, top.document, id)
+        let is_held = core.tree.is_covered(base.document, mut top.document, id)
         let object = d.take(base.document, mut top.document, id)?
         let before = before_of(base, top, number, id)
         let line = put_back(mut object, before, number, is_held, d.position, mut writers)
