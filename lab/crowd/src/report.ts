@@ -1,4 +1,5 @@
 import { goalMs, type Seen, share, tookOf, type Verdict } from "./check.ts";
+import { flowOf } from "./flow.ts";
 import { type Made, wantedOf } from "./load.ts";
 import type { TimedMade } from "./told.ts";
 
@@ -11,8 +12,10 @@ export type About = {
   readonly snapshots: string;
 };
 
+type Work = Parameters<typeof flowOf>[1];
+
 const minuteMs = 60_000;
-const round = (ms: number): string => (Number.isFinite(ms) ? ms.toFixed(0) : "no answer");
+const round = (ms: number): string => (Number.isFinite(ms) ? ms.toFixed(0) : "endless");
 
 const cut = (all: ReadonlyArray<number>): string =>
   all.length === 0
@@ -38,6 +41,27 @@ function minutes(made: ReadonlyArray<TimedMade>): Array<string> {
     .map(([minute, list]) => line(`  minute ${minute + 1}`, cut(list.map(tookOf))));
 }
 
+function flowLines(
+  who: string,
+  made: ReadonlyArray<Made>,
+  work: Work,
+  wanted: number,
+): Array<string> {
+  const flow = flowOf(made, work);
+
+  return [
+    line(
+      `${who}, each second`,
+      `${flow.made.toFixed(1)} made and ${flow.saved.toFixed(1)} saved in time, of ${(wanted / work.seconds).toFixed(1)} wanted`,
+    ),
+    line(
+      "  waiting for an answer",
+      `${flow.mostOpen} at worst, ${flow.openAtEnd} when the work was over`,
+    ),
+    line("  last answer", `${round(flow.lastAnswerMs)} ms after the work was over`),
+  ];
+}
+
 /** What a person reads. Every number says how many edits it rests on. */
 export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: Verdict): string {
   const { plan, timed, others, crowd, end } = seen;
@@ -48,6 +72,10 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
   const [withAgent, alone] = [true, false].map((has) =>
     timed.made.filter(({ hasAgent }) => hasAgent === has).map(tookOf),
   );
+
+  const all = [...timed.made, ...others];
+  const from = all.reduce((first, { at }) => Math.min(first, at), Number.POSITIVE_INFINITY);
+  const work = { from, seconds: plan.seconds };
 
   const missing = [
     "no slow link",
@@ -89,6 +117,8 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
     line("  timed", ends(timed.made)),
     line("  others", ends(people)),
     line("Agents made", `${agents.length} of ${wanted.agents} edits: ${ends(agents)}`),
+    ...flowLines("People", [...timed.made, ...people], work, wanted.people),
+    ...flowLines("Agents", agents, work, wanted.agents),
     line(
       "Saved later",
       `${crowd.waits} times, because somebody saved too much or the server was quiet`,
