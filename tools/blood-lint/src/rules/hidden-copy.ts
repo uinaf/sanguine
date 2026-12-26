@@ -131,7 +131,7 @@ function changedCopy(node: Node, write: Write, show: Show): Array<Problem> {
     {
       at: node,
       message: `\`${name}\` can be a silent copy of ${sources.join(" or ")}, so \`${change}\` can change only the copy. ${adviceFor(copies, scope, show)}`,
-      issue: sources.length > 1 ? 2791 : 649,
+      issue: sources.length > 1 ? 6929 : 649,
     },
   ];
 }
