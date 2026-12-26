@@ -11,6 +11,7 @@ import { helloBytes, silenceMs, strangers } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
 import { openGate, type PeerPass, type Reached } from "./gate.ts";
+import { newOut, OnlyReadable, type Out } from "./out.ts";
 import { newPlace } from "./place.ts";
 import {
   type Door,
@@ -72,6 +73,12 @@ export interface Rooms {
   readonly reached: (canvas: string) => Promise<Reached>;
   readonly state: (canvas: string) => RoomState | "closed";
   /**
+   * For the operator, after the repair of a canvas that could only be read (R4). The room ends as with
+   * `stop`, its pages connect again by themselves, and the first one opens it from the journal. Without
+   * a repair it can only be read again, and `report` hears why again.
+   */
+  readonly reopen: (canvas: string) => Promise<void>;
+  /**
    * Call it before the server ends, and wait for it. Every room takes no new edit, waits 5 seconds at
    * most for its last save and gives its canvas back. Without this call, the next server waits until
    * the claim of this one runs out.
@@ -86,7 +93,7 @@ function helloIn(message: Uint8Array): Hello | undefined {
 }
 
 /** Opens a room when somebody joins. After a room stepped down, the next one claims again. */
-export function openRooms(host: Host): Rooms {
+export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
   const traps = new Map<string, Traps>();
@@ -129,6 +136,7 @@ export function openRooms(host: Host): Rooms {
 
     return openGate({
       ...{ canvas, passes, clock, send, turnAway, report, sign: getPass },
+      isOut: (personId) => out.has(canvas, personId),
       tell: (why) => {
         if (why !== "ended") {
           askedFor = strangeName(canvas);
@@ -257,13 +265,18 @@ export function openRooms(host: Host): Rooms {
       const { door } = await openRoomOf(canvas);
 
       if (!door.isOpen()) {
-        throw new Error(`the canvas "${canvas}" can only be read (R4)`);
+        throw new OnlyReadable(`the canvas "${canvas}" can only be read (R4)`);
       }
 
       return door;
     },
     reached: async (canvas) => (await openRoomOf(canvas)).reached(),
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
+    reopen: async (canvas) => {
+      const room = await opening.get(canvas)?.catch(() => undefined);
+
+      await room?.stop();
+    },
     stop: async () => {
       closed.abort();
       [...reading.keys()].forEach(endReading);
@@ -295,6 +308,7 @@ export function openRooms(host: Host): Rooms {
         unknown.delete(visitor);
         stopWaiting?.();
         gate?.pass.leave();
+        stopWatching?.();
         signed.resolve("");
       };
 
@@ -311,6 +325,8 @@ export function openRooms(host: Host): Rooms {
 
       const gate =
         visitor.sender === undefined ? openGateOf(canvas, visitor, turnAway, report) : undefined;
+
+      const stopWatching = gate === undefined ? undefined : out.watch(canvas, gate.look);
 
       const turnAwayWith = (reason: ReconnectReason) => {
         try {
@@ -337,7 +353,12 @@ export function openRooms(host: Host): Rooms {
 
       const readPass = async (given: Promise<string>): Promise<Peer | undefined> => {
         const sender = await gate?.read(await given);
-        const { send, close } = visitor;
+        const { send } = visitor;
+
+        const close = () => {
+          stopWatching?.();
+          visitor.close();
+        };
 
         return gate === undefined || sender === undefined
           ? undefined

@@ -337,9 +337,10 @@ export const welcome = (
   clientId = "A",
   historyId = "history",
   person = "ann",
+  unreadUpTo = 0,
 ): ServerMessageKind => ({
   case: "welcome",
-  value: { you: { id: person }, clientId, historyId, position },
+  value: { you: { id: person }, clientId, historyId, position, unreadUpTo },
 });
 
 export const answer = (editNumber: number, outcome: Answer["outcome"]): ServerMessageKind => ({

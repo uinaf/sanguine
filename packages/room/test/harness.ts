@@ -44,6 +44,7 @@ import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
+import { newOut, type Out } from "../src/out.ts";
 import {
   type Claims,
   type Clock,
@@ -262,6 +263,8 @@ type Find = (really: () => Promise<Finding>) => Promise<Finding>;
 
 export type World = {
   rooms: Rooms;
+  /** Who is shut out of a canvas. */
+  out: Out;
   /** For a second server on the same journal and the same clocks. */
   host: (address: string) => Host;
   /** The timer that keeps the claims has a clock of its own, which goes with this one. */
@@ -407,7 +410,8 @@ export function newWorld(
     ...changed,
   });
 
-  const rooms = openRooms(host("this server"));
+  const out = newOut(clock);
+  const rooms = openRooms(host("this server"), out);
 
   const stops = async (): Promise<void> => {
     let isOver = false;
@@ -427,7 +431,7 @@ export function newWorld(
   };
 
   return {
-    ...{ rooms, host, clock, journal, database, batches, problems, clients, stops, looks },
+    ...{ rooms, out, host, clock, journal, database, batches, problems, clients, stops, looks },
     another: async (work) => {
       const { history, fence } = await takes(journal, "canvas");
       const owner = { canvas: "canvas", history, fence };
@@ -473,6 +477,8 @@ export type Tab = {
   heard: Array<string>;
   /** Where each saved edit is in the log, such as `A1 at 1`, as often as the tab heard it. */
   savedAt: Array<string>;
+  /** What each welcome says about saved entries that the server cannot read. */
+  unreadUpTo: Array<number>;
   /** Up to where the log does not have each forgotten edit, such as `A1 up to 3`. */
   forgotten: Array<string>;
   /** A number for each message. Two messages have the same one when they share their bytes. */
@@ -629,6 +635,7 @@ export function newTab(
   let isBroken = false;
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
+  const unreadUpTo: Array<number> = [];
   const forgotten: Array<string> = [];
   const blocks: Array<number> = [];
   const marks: Array<Uint8Array> = [];
@@ -682,6 +689,10 @@ export function newTab(
         forgotten.push(`${clientId}${editNumber} up to ${outcome.value.upTo}`);
       }
 
+      if (kind.case === "welcome") {
+        unreadUpTo.push(kind.value.unreadUpTo);
+      }
+
       if (kind.case === "answer" && kind.value.outcome.case === "saved") {
         const { clientId, editNumber, outcome } = kind.value;
 
@@ -708,6 +719,7 @@ export function newTab(
   return {
     heard,
     savedAt,
+    unreadUpTo,
     forgotten,
     blocks,
     marks,

@@ -6,7 +6,11 @@ export type ServerSocket = WebSocket & { readonly accept: () => void };
 declare const WebSocketPair: new () => { readonly 0: WebSocket; readonly 1: ServerSocket };
 
 /** What the object needs of its `ctx`. */
-export type ObjectState = { readonly storage: ObjectStorage };
+export type ObjectState = {
+  readonly storage: ObjectStorage;
+  /** Ends this instance and closes its sockets. The next request starts a new one. */
+  readonly abort: (reason: string) => void;
+};
 
 /** The binding of the class `Canvas`. */
 export type CanvasNamespace = {

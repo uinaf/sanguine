@@ -41,11 +41,14 @@ export type Gate = {
   /** Checks what needs no open canvas (S14). */
   readonly read: (signed: string) => Promise<Sender | undefined>;
   readonly pass: PeerPass;
+  /** Call it when `isOut` changes. */
+  readonly look: () => void;
 };
 
 type Outside = {
   readonly canvas: string;
   readonly passes: Passes;
+  readonly isOut: (personId: string) => boolean;
   readonly sign?: PeerPass["sign"];
   readonly clock: Clock;
   readonly send: (message: Uint8Array) => void;
@@ -55,7 +58,7 @@ type Outside = {
 };
 
 export function openGate(outside: Outside): Gate {
-  const { canvas, passes, sign, clock, send, turnAway, tell, report } = outside;
+  const { canvas, passes, isOut, sign, clock, send, turnAway, tell, report } = outside;
   let isWanted = false;
 
   let room = {
@@ -70,7 +73,7 @@ export function openGate(outside: Outside): Gate {
   const held = holdPass({
     at: { secrets: passes.secrets, canvas },
     ...{ clock, watches: passes.watches, report },
-    endedAt: () => 0,
+    endedAt: ({ person }) => (isOut(person.id) ? Infinity : 0),
     ask: () => {
       room.wanted();
     },
@@ -93,6 +96,7 @@ export function openGate(outside: Outside): Gate {
   }
 
   return {
+    look: held.look,
     read: async (signed) => {
       const pass = await take(signed);
 

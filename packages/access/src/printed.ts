@@ -6,7 +6,17 @@ export const printed = (text: string): string =>
 
 /** A name that anybody can invent, for the operator. */
 export function strangeName(name: string): string {
-  const shown = printed(name.slice(0, mostShown + 1)).replaceAll('"', "'");
+  let shown = "";
 
-  return shown.length > mostShown ? `${shown.slice(0, mostShown).toWellFormed()}…` : shown;
+  for (const sign of name) {
+    const next = sign === '"' ? "'" : printed(sign);
+
+    if (shown.length + next.length > mostShown) {
+      return `${shown}…`;
+    }
+
+    shown += next;
+  }
+
+  return shown;
 }

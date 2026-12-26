@@ -376,6 +376,21 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
       await last.free();
     }
 
+    async function loadOwn(): Promise<Kept | undefined> {
+      try {
+        return await deviceOf(store, own.name, written).load();
+      } catch (error) {
+        if (!Error.isError(error) || error.name !== "KeptUnreadable") {
+          throw error;
+        }
+
+        report(error);
+        await startAnew();
+
+        return undefined;
+      }
+    }
+
     const guarded = ({ load, keep }: Device): Device => ({
       load,
       keep: async (...record) => {
@@ -406,7 +421,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     return {
       device: {
         ...guarded({
-          load: () => deviceOf(store, own.name, written).load(),
+          load: loadOwn,
           keep: (...record) => deviceOf(store, own.name, written).keep(...record),
         }),
         startAnew,
