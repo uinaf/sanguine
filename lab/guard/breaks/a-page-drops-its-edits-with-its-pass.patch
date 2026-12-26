@@ -10,7 +10,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
    function learnWhy({ grant }: Connection, reason: ReconnectReason): void {
      if (reason === ReconnectReason.passNeeded && grant !== undefined) {
        passes?.refused(grant);
-+      endAll();
++      askForAll();
      }
  
      isFull = reason === ReconnectReason.full;

@@ -50,6 +50,7 @@ type Log = {
   readonly head: () => number;
   readonly stepDown: () => void;
   readonly goOn: () => void;
+  readonly beforeRetry: () => void;
 };
 
 /** Two edits are the same one exactly when this is the same. */
@@ -76,7 +77,9 @@ const sayFound = ({ position, digest }: Known, named: Named): Verdict =>
  * or a snapshot remembers nothing of it: the entries do not name their edits.
  */
 export function openLook(log: Log): Look {
-  const { journal, canvas, claim, clock, stopped, nextTurn, head, stepDown, goOn } = log;
+  const { journal, canvas, claim, clock, stopped, nextTurn, head, stepDown, goOn, beforeRetry } =
+    log;
+
   const known = new Map<string, Known>();
   const asking = new Set<Asked>();
   let isAsking = false;
@@ -140,6 +143,7 @@ export function openLook(log: Log): Look {
       }
 
       await pauseAfter(attempt, clock, stopped);
+      beforeRetry();
     }
 
     return undefined;
