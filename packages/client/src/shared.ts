@@ -13,7 +13,11 @@ import { differenceOf, isEqual, readNews } from "./objects.ts";
 import { newRuns, type Runs } from "./runs.ts";
 import type { Confirmed } from "./seen.ts";
 
-type OpenCore = () => Promise<Core>;
+type How = {
+  readonly openCore: () => Promise<Core>;
+  readonly isAlone: boolean;
+  readonly like: ReadonlyMap<string, WrittenObject> | undefined;
+};
 
 type Layer = Map<string, WrittenObject | undefined>;
 
@@ -53,21 +57,30 @@ type View<C extends AnyCanvas> = {
   isBlank: boolean;
 };
 
+const isStopped = (error: unknown): boolean =>
+  Error.isError(error) && (error.name === "CoreTrapped" || error.name === "CoreTooLarge");
+
 const isUnchanged = (one: WrittenObject | undefined, other: WrittenObject | undefined): boolean =>
   one === other || (one !== undefined && other !== undefined && isEqual(one, other));
+
+type Around = Pick<How, "like"> & {
+  readonly leave: (user: object) => void;
+  readonly ended: () => void;
+};
 
 function openBase<C extends AnyCanvas>(
   canvas: C,
   core: Core,
-  { ended, leave }: Pick<Base<C>, "leave"> & { readonly ended: () => void },
+  { ended, leave, ...around }: Around,
 ): Base<C> {
   const objects = new Map<string, WrittenObject>();
   const unread = new Set<Layer>();
   const nodes = newNodes(canvas, { areShared: true });
   let [loaded, shown, number] = [0, 0, 0];
   let fault: CoreTrapped | undefined;
+  let { like } = around;
 
-  function guarded<T>(work: () => T): T {
+  function guarded<T>(work: () => T, isRefusal: (error: unknown) => boolean = () => false): T {
     if (fault !== undefined) {
       throw fault;
     }
@@ -75,7 +88,7 @@ function openBase<C extends AnyCanvas>(
     try {
       return work();
     } catch (error) {
-      if (Error.isError(error) && error.name === "Broken") {
+      if (isRefusal(error)) {
         throw error;
       }
 
@@ -99,6 +112,14 @@ function openBase<C extends AnyCanvas>(
     return new Map([...layer].filter(([id, now]) => !isUnchanged(objects.get(id), now)));
   }
 
+  function endPreview(): void {
+    ask(core, { case: "preview", value: { proposals: [] } });
+
+    if (read().size > 0) {
+      throw new Error("the core kept something of a preview");
+    }
+  }
+
   function refresh(): void {
     if (shown === loaded) {
       return;
@@ -116,11 +137,14 @@ function openBase<C extends AnyCanvas>(
       if (now === undefined) {
         objects.delete(id);
       } else {
-        objects.set(id, now);
+        const same = like?.get(id);
+
+        objects.set(id, same !== undefined && isEqual(same, now) ? same : now);
       }
     }
 
     nodes.follow(objects, layer.keys());
+    like = undefined;
     shown = loaded;
   }
 
@@ -130,27 +154,31 @@ function openBase<C extends AnyCanvas>(
     shown: () => shown,
     hasFault: () => fault !== undefined,
     load: (entries) => {
-      guarded(() => {
-        loadInto(core, entries);
-      });
+      guarded(
+        () => {
+          loadInto(core, entries);
+        },
+        (error) => Error.isError(error) && error.name === "Broken",
+      );
       loaded += entries.entries.length;
     },
     tryOut: (by, edits) => {
       refresh();
 
-      return guarded(() => {
-        previewIn(core, by, edits);
+      try {
+        guarded(
+          () => {
+            previewIn(core, by, edits);
+          },
+          (error) => !isStopped(error),
+        );
 
-        const layer = read();
-
-        ask(core, { case: "preview", value: { proposals: [] } });
-
-        if (read().size > 0) {
-          throw new Error("the core kept something of a preview");
+        return guarded(read);
+      } finally {
+        if (fault === undefined) {
+          guarded(endPreview);
         }
-
-        return layer;
-      });
+      }
     },
   };
 }
@@ -160,7 +188,7 @@ export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
 
   const known = new Map<string, Known>();
 
-  function open(historyId: string, openCore: OpenCore): Known {
+  function open(historyId: string, { openCore, isAlone, like }: How): Known {
     const users = new Set<object>();
 
     const forget = () => {
@@ -173,6 +201,7 @@ export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
       requireSameVersion(core);
 
       return openBase(canvas, core, {
+        like,
         ended: forget,
         leave: (user) => {
           users.delete(user);
@@ -186,24 +215,20 @@ export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
 
     const opened = { users, base };
 
+    if (!isAlone) {
+      known.set(historyId, opened);
+    }
+
     base.catch(forget);
 
     return opened;
   }
 
-  function join(
-    user: object,
-    historyId: string,
-    { openCore, isAlone }: { readonly openCore: OpenCore; readonly isAlone: boolean },
-  ): Promise<Base<C>> {
-    const found = isAlone ? undefined : known.get(historyId);
-    const { users, base } = found ?? open(historyId, openCore);
+  function join(user: object, historyId: string, how: How): Promise<Base<C>> {
+    const found = how.isAlone ? undefined : known.get(historyId);
+    const { users, base } = found ?? open(historyId, how);
 
     users.add(user);
-
-    if (found === undefined && !isAlone) {
-      known.set(historyId, { users, base });
-    }
 
     return base;
   }
@@ -211,11 +236,7 @@ export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
   return { seat: () => newSeat(join) };
 }
 
-type Join<C extends AnyCanvas> = (
-  user: object,
-  historyId: string,
-  how: { readonly openCore: OpenCore; readonly isAlone: boolean },
-) => Promise<Base<C>>;
+type Join<C extends AnyCanvas> = (user: object, historyId: string, how: How) => Promise<Base<C>>;
 
 const newPart = <C extends AnyCanvas>(historyId: string): Part<C> => ({
   ...{ position: 0, runs: newRuns(), historyId, base: undefined, hasNews: false },
@@ -287,7 +308,10 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
 
       async function attach(part: Part<C>): Promise<void> {
         try {
-          const base = await join(user, part.historyId, { openCore, isAlone });
+          const base = await join(user, part.historyId, {
+            ...{ openCore, isAlone },
+            like: view.base?.objects,
+          });
 
           held.add(base);
           part.base = base;
@@ -353,7 +377,15 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
         }
 
         for (const [id, before] of old) {
-          if (!told.has(id) && !isUnchanged(before, find(id))) {
+          const now = find(id);
+
+          if (before === now) {
+            continue;
+          }
+
+          if (isUnchanged(before, now)) {
+            mine.set(id, before);
+          } else if (!told.has(id)) {
             told.set(id, before);
           }
         }
