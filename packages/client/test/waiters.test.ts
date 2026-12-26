@@ -194,6 +194,96 @@ test("a saved answer behind the head does not prove an undo on a repaired canvas
 
 const conflict = { case: "refused", value: { reason: RefusalReason.otherContent } } as const;
 
+const colliding = (number: number): Edit => ({
+  ...asks("Z", number, undoOf(2)),
+  random: old.random,
+  madeIn: "earlier",
+  madeAt: 1,
+});
+
+async function takeBoth(number: number) {
+  const page = await liveWith(kept([]));
+
+  for (const edit of [old, colliding(number)]) {
+    await page.client.adopt(
+      [{ edit, historyId: edit.madeIn, how: { state: "asked" } }],
+      { name: edit.clientId, kept: undefined },
+      "ann",
+    );
+  }
+
+  const server = await page.line(1);
+  greet(server);
+  await settle();
+  await page.client.add({ kind: "undo", target: 3 });
+
+  return { ...page, server };
+}
+
+test("two adopted undos with indistinguishable replies stay separate and hold until resolved", async () => {
+  const page = await takeBoth(1);
+  const blockers = () => page.client.picture().list.filter(({ old }) => old === "unproven");
+  expect(blockers()).toHaveLength(2);
+  expect(page.server.said.filter(({ kind }) => kind.case === "question")).toEqual([]);
+
+  const late = {
+    case: "found",
+    value: { random: old.random, editNumber: 1, outcome: conflict },
+  } as const;
+
+  page.server.tell(late);
+  await settle();
+  expect(blockers()).toHaveLength(2);
+  await page.client.seen(blockers()[0]?.key ?? expect.fail());
+  page.server.tell(late);
+  await settle();
+  expect(blockers()).toHaveLength(1);
+  expect(page.device.kept?.unseen[0]?.edit).toEqual(colliding(1));
+  expect(sentOn(page.server)).toEqual([]);
+  await page.client.seen(blockers()[0]?.key ?? expect.fail());
+  await sees(() => sentOn(page.server).length, 1);
+});
+
+test("a shared random id with different numbers leaves both questions answerable", async () => {
+  const page = await takeBoth(7);
+  expect(
+    page.server.said.flatMap(({ kind }) =>
+      kind.case === "question" ? [kind.value.editNumber] : [],
+    ),
+  ).toEqual([1, 7]);
+
+  for (const editNumber of [7, 1]) {
+    expect(sentOn(page.server)).toEqual([]);
+    page.server.tell({
+      case: "found",
+      value: { random: old.random, editNumber, outcome: conflict },
+    });
+    await settle();
+  }
+
+  expect(sentOn(page.server)).toHaveLength(1);
+});
+
+test("a second adoption before the entries arrive invalidates an ambiguous question in flight", async () => {
+  const page = await newTab(newDevice(kept([{ edit: old, state: "sent" }])));
+  const server = await page.line(0);
+  server.tell(welcome(log.length));
+  await settle();
+  expect(server.said.filter(({ kind }) => kind.case === "question")).toHaveLength(1);
+  await page.client.adopt(
+    [{ edit: colliding(1), historyId: "earlier", how: { state: "asked" } }],
+    { name: "Z", kept: undefined },
+    "ann",
+  );
+  answers(server, old, conflict);
+  await settle();
+  expect(page.client.picture().list.map(({ old }) => old)).toEqual(["unproven", "unproven"]);
+  expect(server.said.filter(({ kind }) => kind.case === "question")).toHaveLength(1);
+  const again = await liveWith(structuredClone(page.device.kept ?? expect.fail()));
+  expect(new Set(again.client.picture().list.map(({ key }) => key)).size).toBe(2);
+  expect(again.server.said.filter(({ kind }) => kind.case === "question")).toEqual([]);
+});
+
 test("a different undo of the same run is not the entry of the old edit", async () => {
   const page = await withWaiter("open");
   page.server.tell(entries(3, bytesOf(undone("Z1/z", "ann", 2))));

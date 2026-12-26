@@ -206,6 +206,11 @@ the undo entry with the original digest and run. The position alone proves nothi
 refusal or an `unknown` already on the device stays final.
 If a closed tab does not fit, its work stays there. The person can still drop the older undo.
 
+The server repeats only the random bytes and edit number in an answer to a question. If two
+different edits share both, the page cannot tell which one the answer names. It keeps both and
+accepts no such answer. A matching entry or a drop can resolve each one separately. After a
+reconnect the page can ask again if only one remains.
+
 This covers readable records of the same person and canvas. An unreadable record or a tab still
 open in an older version cannot hold up this page. Downgrades are unsupported: an older writer can
 lose the mark and record `unknown` as final. After the next upgrade the page still never sends the

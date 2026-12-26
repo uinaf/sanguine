@@ -326,7 +326,7 @@ type Connection = {
   asked: ReadonlySet<number>;
   isAsking: boolean;
   toAsk: ReadonlyArray<Edit>;
-  readonly questions: Map<string, Edit>;
+  readonly questions: Map<string, Edit | undefined>;
   readonly notInLog: WeakSet<Edit>;
   unfinished: Unfinished | undefined;
   parts: number;
@@ -369,6 +369,26 @@ const keys = new WeakMap<Edit, string>();
 
 const textOf = (random: Uint8Array): string =>
   Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+const replyKey = (random: Uint8Array, number: number): string => `${textOf(random)}:${number}`;
+
+const identity = ({ madeIn, madeAt, random, digest }: Edit): string =>
+  JSON.stringify([textOf(random), madeAt, madeIn, textOf(digest)]);
+
+function distinguish(existing: ReadonlyArray<Named>, incoming: ReadonlyArray<Named>): void {
+  const known = new Map(existing.map(({ edit }) => [keyOf(edit), edit]));
+
+  for (const { edit } of incoming) {
+    const key = keyOf(edit);
+    const other = known.get(key);
+
+    if (other !== undefined && identity(other) !== identity(edit)) {
+      keys.set(edit, identity(edit));
+    }
+
+    known.set(keyOf(edit), edit);
+  }
+}
 
 /** The edit id. It stays the same on every try, also under another number or client id (E2). */
 export function keyOf(edit: Edit): string {
@@ -519,6 +539,11 @@ export async function openClient(
   const page = newName();
   const loaded = await device.load();
   const kept = loaded && setOldAside(loaded);
+
+  if (kept !== undefined) {
+    distinguish([], [...kept.edits, ...kept.unseen]);
+  }
+
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
 
   const forCopy = {
@@ -1050,7 +1075,9 @@ export async function openClient(
   const isAsking = ({ questions }: Connection, upTo: number): boolean =>
     unseen.some(
       ({ edit, how }) =>
-        how.state === "asked" && edit.number <= upTo && questions.has(textOf(edit.random)),
+        how.state === "asked" &&
+        edit.number <= upTo &&
+        questions.get(replyKey(edit.random, edit.number)) === edit,
     );
 
   async function waitForAnswers(now: Connection, numbers: ReadonlySet<number>): Promise<void> {
@@ -1148,10 +1175,12 @@ export async function openClient(
   }
 
   function numberAgain(client: string): void {
-    edits = edits.map(({ edit, ...rest }, index) => ({
-      ...rest,
-      edit: { ...edit, clientId: client, number: index + 1 },
-    }));
+    edits = edits.map(({ edit, ...rest }, index) => {
+      const numbered = { ...edit, clientId: client, number: index + 1 };
+      keys.set(numbered, keyOf(edit));
+
+      return { ...rest, edit: numbered };
+    });
     nextNumber = edits.length + 1;
   }
 
@@ -1166,9 +1195,29 @@ export async function openClient(
       return;
     }
 
-    const waiting = new Set(unseen.map(({ edit }) => edit));
+    if (now.toAsk.length === 0 && now.questions.size === 0) {
+      return;
+    }
 
-    now.toAsk = now.toAsk.filter((edit) => waiting.has(edit));
+    const waiting = new Map(now.questions);
+
+    for (const { edit } of unseen) {
+      const key = replyKey(edit.random, edit.number);
+
+      if (waiting.has(key) && waiting.get(key) !== edit) {
+        waiting.set(key, undefined);
+
+        if (now.questions.has(key)) {
+          now.questions.set(key, undefined);
+        }
+      } else {
+        waiting.set(key, edit);
+      }
+    }
+
+    now.toAsk = now.toAsk.filter(
+      (edit) => waiting.get(replyKey(edit.random, edit.number)) === edit,
+    );
 
     const free =
       Math.min(places.questions, places.edits - stillWaiting(now.onWay).size) - now.questions.size;
@@ -1180,7 +1229,7 @@ export async function openClient(
     for (const edit of asked) {
       const { number: editNumber, digest: content, madeIn, madeAt: at, random: bytes } = edit;
 
-      now.questions.set(textOf(bytes), edit);
+      now.questions.set(replyKey(bytes, editNumber), edit);
       send({
         case: "question",
         value: { editNumber, digest: content, madeIn, madeAt: at, random: bytes },
@@ -1192,16 +1241,16 @@ export async function openClient(
     now: Connection,
     { editNumber, random: bytes, outcome }: Found,
   ): Promise<void> {
-    const name = textOf(bytes);
+    const name = replyKey(bytes, editNumber);
     const asked = now.questions.get(name);
 
-    if (asked?.number !== editNumber) {
+    now.questions.delete(name);
+
+    if (asked === undefined) {
       return;
     }
 
     const mine = unseen.find(({ edit }) => edit === asked);
-
-    now.questions.delete(name);
 
     if (mine === undefined) {
       return;
@@ -2221,6 +2270,8 @@ export async function openClient(
         if (theirs !== person) {
           throw new Broken("somebody else uses this tab now");
         }
+
+        distinguish([...edits, ...unseen], more);
 
         const known = new Set(
           [...edits, ...unseen].map(({ edit }) => keyOf(edit)).concat(saved.map(({ key }) => key)),
