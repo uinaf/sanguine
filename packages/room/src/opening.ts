@@ -4,7 +4,7 @@ import type { Claim, Journal, Snapshot, SnapshotPlace } from "@sanguine.build/jo
 import { decodeSnapshotPart } from "@sanguine.build/proto/v1";
 
 import { openingAnswerMs, openingTries } from "./budget.ts";
-import { type Clock, later } from "./clock.ts";
+import { type Clock, deadline } from "./clock.ts";
 import { type Ends, readEnds } from "./ends.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces } from "./groups.ts";
@@ -45,16 +45,12 @@ class Elsewhere extends Error {
 }
 
 async function answered<Answer>(clock: Clock, answer: Promise<Answer>): Promise<Answer> {
-  const { promise: late, reject } = Promise.withResolvers<never>();
-
-  const stop = later(clock, openingAnswerMs, () => {
-    reject(new Error(`the journal gave no answer in ${openingAnswerMs / 1000} seconds`));
-  });
+  const limit = deadline(clock, openingAnswerMs, "the journal");
 
   try {
-    return await Promise.race([answer, late]);
+    return await limit.answer(answer);
   } finally {
-    stop();
+    limit.stop();
   }
 }
 

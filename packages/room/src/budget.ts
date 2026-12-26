@@ -307,6 +307,12 @@ export const logPageBytes = 1024 * 1024;
  */
 export const openingAnswerMs = 30_000;
 
+/**
+ * How long a page waits for the list of client ids, for all its questions together. It hangs up by itself
+ * after 10 s without a message.
+ */
+export const joinAnswerMs = 5000;
+
 /** How often a snapshot may go away while a canvas opens from it. */
 export const openingTries = 5;
 
