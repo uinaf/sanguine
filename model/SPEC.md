@@ -101,7 +101,8 @@ Children of one parent are sorted by order key, and equal keys by object id in b
 - The floor is the oldest number that the client may still ask about. No settled number below the floor is kept (E4). It is the number in the last entry of this client, so every core that has read the same entries has the same floor. Nothing else moves it.
 - **The core keeps the newest 10,000 refusals and answers `undone`, of all clients together** (#128). It remembers in which order it settled them. Whenever no group is open, only the newest 10,000 are left, and the core has forgotten the numbers of the older ones. A client record without a settled number is then gone too.
 
-- **The time** is that of the last entry of this client. A refusal and the answer `undone` do not change it. No view shows it. A snapshot has it, because E10 forgets a client by it.
+- **The time** is that of the last entry of this client. A refusal and the answer `undone` do not change it. No view shows it. `forget_clients` compares it, and nothing else does (section 3).
+- **A client that is forgotten has no record any more** (E10): no floor, no answer and no time, also none of its refusals. Its next edit begins a new record. A client of which nothing was ever saved is never forgotten this way, because only its refusals are kept, and the next line limits those.
 
 **A run record** has the author of the run and its state: **open**, **ended** or **undone** with the position of the undo. It exists from the start of the run. An ended run never opens again. Only an undo changes the state of an ended run, and nothing changes that of an undone one.
 
@@ -173,6 +174,7 @@ There are thirteen inputs. Each one gives one output. A core that trapped or sto
 | `load_part`     | One part of a snapshot                                                                                 |
 | `compare_part`  | One part of a snapshot                                                                                 |
 | `end_access`    | A person, whether their runs end too, 16 random bytes, who did it, and one time                        |
+| `forget_clients` | One time                                                                                              |
 | `access_ends`   | The page that the host wants                                                                           |
 
 | Output part | Meaning                                                                                                                         |
@@ -244,7 +246,7 @@ An edit that the group did not take has no answer and leaves no trace: no settle
 - **A hold can be granted in between, and then an agent's edit that was put back is refused with `held`. This is right and wanted:** a hold that waits goes before the next group (H12), and an edit is held to what is held when it is decided (H1).
 - **An edit that was put back needs no second look into the log for its edit id (E3).** Only this host stores, and an edit id never stands twice in a group, so what the group stored cannot be this edit.
 
-**The core copies the time and does nothing else with it.** It never compares two times, and no answer depends on one. Only the position says which one came first.
+**The core copies the time, and keeps it as the time of the client.** Only `forget_clients` compares two times. No answer to an edit depends on one, except that a forgotten client counts as a new one. Only the position says which entry came first.
 
 **What the core does with a bad sender, author or time:**
 
@@ -273,6 +275,25 @@ Ends everything that was signed for one person before this entry (S16). A remova
 
 It never gives an answer, and it settles no number. Edits of this person that are open stay open. It is always stored, also for a person that this canvas has never seen.
 
+### `forget_clients`
+
+Forgets the clients that have saved nothing for more than 24 hours (E10). It makes one entry, or none.
+
+**Before it is sent:**
+
+- The host looks into the log for the edit id of each edit before it decides it (E3). **Without that, this input would let an edit be saved twice.** The core cannot check it.
+- The time is as for `decide`. It can come from a wrong clock, and then a client can be forgotten too early. The outcome is still right, because of the line above.
+- How often the host sends it is free. The core never asks for it.
+
+1. If a group is open, the fault is `batch_open`.
+2. Take the clients of which something is saved, in the order of their newest saved edits, the oldest first. Go through them as long as the time of the client is **more than 86,400,000 milliseconds** below the time of this input, and stop at the first one that is younger. Exactly 24 hours is younger. The **position** is that of the newest saved edit of the last client before the stop.
+3. If the first one is younger already, or there is none, the output is empty. No group is open, and nothing has changed, except that a preview ends.
+4. If the head is 2^53 - 1, the fault is `wrong_position`. No test reaches it.
+5. The entry gets the next position, and says up to which position it forgets. Every client whose newest saved edit is there or before loses its record.
+6. The group is open. The output has only the part to store: this entry, with the time, and an empty list of edits.
+
+It never gives an answer. The order is that of the positions, also when a host gave an older time to a later entry. Then an old client behind a younger one is forgotten later. **Chosen here.**
+
 ### `access_ends`
 
 Gives each person whose access was ended in the confirmed copy, with the position, in byte order of the id. A host that opens a canvas asks for it before it sends anything to a connection that is still there. Later it learns the same from the entries.
@@ -286,7 +307,7 @@ It is read in pages (below). A page says **more** exactly when another one follo
 1. If no group is open, the fault is `no_batch`.
 2. If the head is not the decided head, the fault is `wrong_head`. The answer belongs to an older batch.
 3. The confirmed copy becomes equal to the decided one. The group closes, and the oldest refusals above 10,000 go (section 4).
-4. The output has the held answers and, under **to send**, the entries of the group. After `end_access` there are no answers.
+4. The output has the held answers and, under **to send**, the entries of the group. After `end_access` and `forget_clients` there are no answers.
 
 ### `dropped`
 
@@ -302,7 +323,7 @@ It is read in pages (below). A page says **more** exactly when another one follo
 4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors of its entries. So a number that such an entry made it forget has its answer again.
 5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one, and the oldest refusals above 10,000 go (section 4). The output has the answers. This never ends early: each edit is refused before the core looks at an object, so it opens none and makes no entry, and the objects that the group had opened are gone since step 3.
 
-After `end_access` there are no edits, so nothing is decided again: with either word the output is empty, and nothing of the entry is left.
+After `end_access` and `forget_clients` there are no edits, so nothing is decided again: with either word the output is empty, and nothing of the entry is left.
 
 **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
 
@@ -616,7 +637,7 @@ An entry stores results, never commands. It has:
 - the format, which is 7 for everything on this page
 - the list of writers
 - the time
-- one kind. This page knows five: a saved **edit**, **run started**, **run ended**, **undo** and **access ended**. Each of the first four has the client id, the number and the digest of its edit, and the **oldest open number:** the floor of this client from this entry on (E4)
+- one kind. This page knows six: a saved **edit**, **run started**, **run ended**, **undo**, **access ended** and **clients forgotten**. Each of the first four has the client id, the number and the digest of its edit, and the **oldest open number:** the floor of this client from this entry on (E4)
 
 | Entry        | Carries besides                                                                                                                                                                                                      |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -626,7 +647,7 @@ An entry stores results, never commands. It has:
 | Undo         | The run, one line for each object in which something went back, went away or stays, and each object that came back, whole. Both lists are in byte order of the id                                                    |
 | Access ended | The person, whether their runs end, the 16 bytes of the request, and who did it, or an empty text. All four are copies from the input. No edit made it, so it has no client id, number, digest or oldest open number |
 
-**The first writer of every entry is its author,** also when nothing else in it names it. Only an access ended has no author, and its list of writers is empty: the backend asked for it, and the core cannot know if the name in it is a person of this canvas. In an edit, after it come the replaced writers and the writers in deleted objects, in the order of the changes. Within one change, first come those of the fields, then that of the place, then that of the point. So a drag and then a new order of one object name the writer of the point first. The writers of the fields in a deleted object come in byte order of the names. The order in which the fields were created or set never counts.
+**The first writer of every entry is its author,** also when nothing else in it names it. Only an access ended and a clients forgotten have no author, and their list of writers is empty: no person made them. The core cannot know if the name in an access ended is a person of this canvas. In an edit, after it come the replaced writers and the writers in deleted objects, in the order of the changes. Within one change, first come those of the fields, then that of the place, then that of the point. So a drag and then a new order of one object name the writer of the point first. The writers of the fields in a deleted object come in byte order of the names. The order in which the fields were created or set never counts.
 
 The list of an undo has the author and the writers that its lines name, first those of the lines and then those of the objects that came back. In one line the order is: the place, the point, the fields that went back, the fields that stay, the object. An object that came back names its writers as a deleted one does.
 
@@ -664,9 +685,9 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 **An entry fits** a copy when all of these are true:
 
 - Its bytes are an entry of the schema, and its format is 7. A new meaning gets a new format. The core never reads an older one.
-- It is of a kind on this page. **The schema has one more kind, `clients_forgotten`, and one more input, `forget_clients`** (E10). This core does not know them: such an entry is a `bad_entry`, also when all its bytes are right, and such an input is `unreadable`. So a core that is too old for a log never opens it with clients that others have forgotten. No change or value in it is of an unknown kind, and no reason is unknown. A saved edit has at least one change.
+- It is of a kind on this page. No change or value in it is of an unknown kind, and no reason is unknown. A saved edit has at least one change.
 - Its list of writers is the right one: each number is on the list or a correct 0, each author is there once, all are used, and the order is that of the first use.
-- Its number is not settled in any way. An access ended has none, so this line and the next word about the floor are not for it. Its oldest open number is not below the client's floor, and not above its own number. So its own number is not below the floor either.
+- Its number is not settled in any way. An access ended and a clients forgotten have none, so this line is not for them. Its oldest open number is not below the client's floor, and not above its own number. So its own number is not below the floor either.
 - The entry is not above the entry limit, or, for an undo, not above the limits of an undo. After an edit of a run, the size of this run is not above them either.
 - Each stored change, in order, would be allowed by section 5, with the parent that the copy holds at that moment as `from`. All limits count here too. A limit only changes in a way that keeps every valid log valid, so no correct log breaks one. After the protocol is frozen, any change of a limit comes with a new protocol version.
 - Each replaced value, place, order key and point with its writer, and each deleted object with its place, its point and their writers, is equal to what the copy holds at that moment. Writers are equal when the authors are, whatever their numbers.
@@ -676,6 +697,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 - **Edit, run ended and undo:** when the author is an agent, an open run has exactly this author.
 - **Run ended:** its target run is open, and the reason is known.
 - **Access ended:** nothing else. It fits every copy, also when the person has no open run or was never seen. **Its bytes and its position say whose passes end,** without a copy, a writer or an earlier entry. A host reads it this way when a core cannot come so far (R4). Every later format keeps this. Only which runs end with it needs the copy.
+- **Clients forgotten:** its position is that of the newest saved edit of a client that the copy has. For each client whose newest saved edit is there or before, the time is more than 86,400,000 milliseconds below the time of this entry. It does not have to reach as far as `forget_clients` would.
 - **Undo:** the copy has a record of its target run, with its earlier values, and the run is not undone. Its lines and objects are right:
   - The ids are in byte order in both lists, and none is twice in one list. The names are in byte order among the fields that went back, and also among those that stay, and no name is in both.
   - **Every line has something** (see above), and no part has a mark that its row in the table of section 5a does not allow.
@@ -690,7 +712,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 
 An entry with an older time than the one before it still fits.
 
-**To apply an entry:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks steps 8 and 9 of section 4, and an entry stores neither the holds nor what the agent had seen. A start makes the run, an end ends it and can move the last Stop, an undo does what its lines say, with its position for every property that it writes, and marks the run as undone. An access ended moves the end of access of its person and can end their open runs. It has no client, so the rest of this paragraph is not for it. An object that an undo takes a field from gets this position as its gone position. The records of runs change as section 2 says. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
+**To apply an entry:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks steps 8 and 9 of section 4, and an entry stores neither the holds nor what the agent had seen. A start makes the run, an end ends it and can move the last Stop, an undo does what its lines say, with its position for every property that it writes, and marks the run as undone. An access ended moves the end of access of its person and can end their open runs. A clients forgotten takes away the records that section 3 names. Neither has a client, so the rest of this paragraph is not for them. An object that an undo takes a field from gets this position as its gone position. The records of runs change as section 2 says. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
 
 At least one change, and the author as the writer of all changes, are rules for a saved edit. Each later kind has rules of its own.
 
@@ -869,7 +891,7 @@ It never holds a refusal or the answer `undone`, because no entry has them. So a
 
 **A snapshot does not grow with each run for ever:** the open runs and the newest 1,000 closed ones are in it. A run has at most 4 MiB of earlier values. #128 limits those of all runs together. Deleted ids stay until #39.
 
-**Nothing forgets a client yet** (E10). The time is in it already, so that the format of a snapshot changes only here.
+**A client that was forgotten is not in it** (E10), and no part says that it was there.
 
 **Without the last Stops and the ends of access,** a core from a snapshot would take an old pass again: an agent that somebody stopped could start, and somebody who was removed could write.
 
@@ -1259,4 +1281,4 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 - **Runs and undo.** Not here: an end after a quiet time, limits on the earlier values of all runs together (#44, #128). What a client does after `moved` and `has_children` (#89). The first position that a start may search from, and the random bytes of each edit (#39). A check that the log still has every entry since the start of the run (U8, #41 and #46).
 - **What a restart forgets:** refusals and the answer `undone`. It decides such an edit again, unless its number is below the floor.
 - **What the backend knows.** After a restore, an end of access that came after the restore point is gone. The backend keeps its own list (E11).
-- **Later issues.** Field types, defaults and limits (#31), forgetting old clients and old deleted ids (E10, P9, #35), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.
+- **Later issues.** Field types, defaults and limits (#31), forgetting old deleted ids (P9, #39), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.
