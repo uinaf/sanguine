@@ -41,6 +41,12 @@ const developmentExceptions = [
     reason:
       "The server that tests the Postgres journal. Its archive also has libraries with licenses of their own. We ship none of it",
   },
+  {
+    packages: ["workerd"],
+    license: "Apache-2.0",
+    reason:
+      "The server that tests our code for Cloudflare. The program has parts of other projects with licenses of their own, and its archive does not list them. We ship none of it. Before anybody does, these parts need a review",
+  },
 ];
 
 function isAllowed(expression: parseSpdx.Info): boolean {

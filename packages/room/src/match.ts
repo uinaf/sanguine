@@ -140,6 +140,7 @@ function isEntryOf(entry: Entry, asked: Proposal, savedAt: number, position: num
   return (
     entry.format === format &&
     kind.case !== "unknown" &&
+    kind.case !== "accessEnded" &&
     author !== undefined &&
     isAuthor(author, asked, position) &&
     entry.savedAt === savedAt &&
