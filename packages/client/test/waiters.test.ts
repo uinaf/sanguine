@@ -136,7 +136,7 @@ test("a start and an undo wait for an undo of another version, and a change and 
   expect(first?.number).toBeGreaterThanOrEqual(9);
 });
 
-test("the entry of the undo of another version lets the others go", async () => {
+test("a saved answer and the same digest and run lack the original undo id", async () => {
   const page = await liveWith(
     kept([
       { edit: old, state: "sent" },
@@ -148,6 +148,10 @@ test("the entry of the undo of another version lets the others go", async () => 
   await settle();
   expect(sentOn(page.server), "saved, and the entry is not there").toEqual([]);
   page.server.tell(entries(3, bytesOf(undone("A1/B", "ann", 2))));
+  await settle();
+  expect(sentOn(page.server)).toEqual([]);
+  expect(page.device.kept?.unseen).toMatchObject([{ edit: old }, { edit: later }]);
+  await page.client.seen(keyFor("A/1"));
   await sees(() => randoms(page.server), [keyFor("A/2")]);
 });
 
@@ -173,6 +177,9 @@ test("a different entry at the reported position leaves the undo unresolved", as
   await settle();
   expect(sentOn(server)).toEqual([]);
   server.tell(entries(3, bytesOf(undone("A1/B", "ann", 2))));
+  await settle();
+  expect(sentOn(server)).toEqual([]);
+  await page.client.seen(keyFor("A/1"));
   await sees(() => randoms(server), [keyFor("A/2")]);
 });
 

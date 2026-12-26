@@ -1330,7 +1330,7 @@ export async function openClient(
     const known = new Set(clicks.map(({ key }) => key));
 
     const sent = unseen
-      .filter((each) => !isUnresolved(each))
+      .filter((each) => !isOld(each))
       .filter(({ edit, historyId: its }) => isEnded({ work: workOf(edit), historyId: its }))
       .map(({ edit }) => ({ ...named(edit), position }));
 
@@ -1433,17 +1433,7 @@ export async function openClient(
   function settle(kind: KnownKind, position: number): void {
     const { clientId: writer, number, digest: stored } = kind.value;
 
-    const ended = unseen.find((each) => {
-      const { digest, request } = each.edit;
-
-      return (
-        isSame(digest, stored) &&
-        (!isUnresolved(each) ||
-          (kind.case === "undo" &&
-            request?.kind.case === "undoRun" &&
-            request.kind.value.run === kind.value.run))
-      );
-    });
+    const ended = unseen.find((each) => !isOld(each) && isSame(each.edit.digest, stored));
 
     if (ended !== undefined) {
       endSaved(ended, position);

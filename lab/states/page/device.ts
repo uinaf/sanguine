@@ -1,3 +1,4 @@
+import { undoMeaning } from "@sanguine.build/client/inside";
 import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, encodeEdit, RunEnd } from "@sanguine.build/proto/v1";
 
@@ -102,7 +103,7 @@ function recordOf(person: string, work: Pick<Edit, "changes" | "request">) {
       {
         edit: new Uint8Array(edit.bytes),
         state: "open",
-        ...(work.request?.kind.case === "undoRun" && { undoMeans: 1 }),
+        ...(work.request?.kind.case === "undoRun" && { undoMeans: undoMeaning }),
       },
     ],
   };

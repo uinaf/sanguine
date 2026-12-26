@@ -201,14 +201,16 @@ An undo keeps the meaning it had when the person clicked. If the mark is missing
 even with “send again”. Keep the note visible until the person drops it or the page has proof.
 
 While the answer is uncertain, starts and undos wait. Changes and Stop can still go out.
-“Not in the log” and a new `unknown` leave the wait in place. After “saved”, the page waits for
-the undo entry with the original digest and run. The position alone proves nothing. A server
-refusal or an `unknown` already on the device stays final.
+“Not in the log” and a new `unknown` leave the wait in place. Even after “saved”, the current
+log and snapshot lack a record that names the original edit (`madeIn`, `madeAt`, `random`) and
+its digest together. The position, digest and run cannot prove which click was saved. The wait
+ends when the person drops the note or the server answers that the edit id belongs to different
+content. A server refusal or an `unknown` already on the device stays final.
 If a closed tab does not fit, its work stays there. The person can still drop the older undo.
 
 The server repeats only the random bytes and edit number in an answer to a question. If two
 different edits share both, the page cannot tell which one the answer names. It keeps both and
-accepts no such answer. A matching entry or a drop can resolve each one separately. After a
+accepts no such answer. The person can drop each one separately. After a
 reconnect the page can ask again if only one remains.
 
 This covers readable records of the same person and canvas. An unreadable record or a tab still

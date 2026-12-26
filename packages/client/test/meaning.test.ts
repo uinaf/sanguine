@@ -135,7 +135,7 @@ test("an undo of another version stays unresolved when nobody can tell any more"
   expect(page.client.picture().list).toMatchObject([unproven]);
 });
 
-test("an undo of another version is saved only when the page has its entry", async () => {
+test("a saved position and undo entry without the original id leave the question open", async () => {
   const page = await liveWith([{ edit: undo, state: "sent" }]);
 
   tellFound(page.server, { case: "saved", value: { position: 3 } });
@@ -146,8 +146,9 @@ test("an undo of another version is saved only when the page has its entry", asy
   const done = undone("A1/1", "ann", 2);
 
   page.server.tell(entries(2, bytesOf(done)));
-  await sees(() => page.client.picture().list.map(({ state }) => state), ["saved"]);
-  expect(page.device.kept?.unseen).toEqual([]);
+  await settle();
+  expect(page.client.picture().list).toMatchObject([unproven]);
+  expect(page.device.kept?.unseen).toMatchObject([{ edit: undo }]);
 });
 
 test("what a server had said about an undo of another version stays, without another try", async () => {
@@ -174,6 +175,9 @@ test("what a server had said about an undo of another version stays, without ano
     ["unknown", "ended"],
   ]);
   expect(list.map((item) => readEnd(item)?.canSendAgain)).toEqual([false, false]);
+  server.tell(entries(2, bytesOf(undone("A1/1", "ann", 2))));
+  await settle();
+  expect(page.device.kept?.unseen).toEqual(unseen);
 });
 
 test("nobody sends the undo of another version that a closed tab had sent", async () => {
