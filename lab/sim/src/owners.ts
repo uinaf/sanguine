@@ -237,8 +237,8 @@ export function watchOwners(
         entry?.clientId === client && entry.number === number && hex(entry.digest) !== digest,
     );
 
-  const cameBefore = ({ arrivals: came }: Owner, first: number): Array<Arrival> =>
-    [...came.values()].filter(({ last }) => last < first);
+  const cameBefore = ({ arrivals: came }: Owner, first: number, { digest }: Edit): Array<Arrival> =>
+    [...came.values()].filter(({ last, edit: other }) => last < first && other?.digest !== digest);
 
   function mayBePassed(owner: Owner, older: Arrival, edit: Edit, since: number): boolean {
     const client = older.edit?.client;
@@ -317,7 +317,7 @@ export function watchOwners(
         ? (placeOf(each) ?? 0)
         : 0;
 
-    const places = cameBefore(owner, first)
+    const places = cameBefore(owner, first, edit)
       .filter((each) => !mayBePassed(owner, each, edit, first))
       .map(placeIn);
 
@@ -344,7 +344,7 @@ export function watchOwners(
     for (const refusal of owner.refusals) {
       const { tab, edit, reason, first, on } = refusal;
 
-      const waited = cameBefore(owner, first).flatMap((arrival) =>
+      const waited = cameBefore(owner, first, edit).flatMap((arrival) =>
         arrival.edit !== undefined && holds(open, arrival.edit)
           ? [{ each: arrival.edit, isPassable: mayBePassed(owner, arrival, edit, first) }]
           : [],
