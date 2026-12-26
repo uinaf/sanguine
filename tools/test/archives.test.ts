@@ -178,6 +178,18 @@ test("a new archive takes the place of the old one, which somebody may still rea
   expect([read, await readFile(await keptFile(), "utf8")]).toEqual(["the first", "the second"]);
 });
 
+test("something else than a file is never read, and an archive takes its place", async () => {
+  await installIn("first");
+
+  const path = await keptFile();
+
+  await rm(path);
+  execFileSync("mkfifo", [path]);
+  expect(await installIn("second")).toEqual(installed);
+  expect(await installIn("third")).toEqual(installed);
+  expect(calls).toBe(2);
+}, 10_000);
+
 test("without a folder that it can use, setup downloads and says nothing of it", async () => {
   const said = listen();
   const locked = join(root, "locked");

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
 import { cacheFolder } from "./toolchain.ts";
@@ -50,6 +50,15 @@ export function keptArchive(folder: string | undefined, name: string): Kept {
   return {
     copyTo: async (file) => {
       const now = new Date();
+
+      const isFile = await lstat(path).then(
+        (found) => found.isFile(),
+        () => false,
+      );
+
+      if (!isFile) {
+        return false;
+      }
 
       await isDone(utimes(path, now, now));
 

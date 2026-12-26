@@ -8,10 +8,11 @@ import {
   readFile,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
@@ -57,7 +58,12 @@ function start(script: string, env: Record<string, string> = {}, ...args: Array<
 
   const { status, stdout, stderr } = spawnSync(process.execPath, [program, ...args], {
     encoding: "utf8",
-    env: { ...process.env, SANGUINE_BROWSER: "chromium", ...env },
+    env: {
+      ...process.env,
+      SANGUINE_BROWSER: "chromium",
+      XDG_CACHE_HOME: join(root, "cache-of-the-user"),
+      ...env,
+    },
   });
 
   return { code: status, output: stdout + stderr };
@@ -155,7 +161,13 @@ test("what builds the core installs no browser and none of the tools for tests",
   const old = `${toolFolder(root, tools.blood)}-old`;
 
   await mkdir(old);
+  const unused = join(root, "cache-of-the-user/sanguine/unused.tar.gz");
+
+  await mkdir(dirname(unused), { recursive: true });
+  await writeFile(unused, "");
+  await utimes(unused, 0, 0);
   expect(start("setup.ts", {}, "--build")).toEqual({ code: 0, output: "" });
+  await expect(access(unused), "setup removes what nobody used").rejects.toThrow("ENOENT");
   await expect(access(old), "the old Blood").rejects.toThrow("ENOENT");
   expect(await installs()).toBe("");
   expect(start("setup.ts", {}, "--bild")).toMatchObject({
