@@ -1,8 +1,11 @@
-import type { Change, Entry } from "@sanguine.build/proto/v1";
-import { is, string } from "valibot";
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
+
+import { type Change, type Entry, RefusalReason } from "@sanguine.build/proto/v1";
+import { instance, is, parse, string } from "valibot";
 import { expect, test } from "vite-plus/test";
 
-import type { Proposal } from "../gen/core.ts";
+import { decodeCoreOutput, encodeCoreInput, type Proposal } from "../gen/core.ts";
 import type { Core } from "../src/core.ts";
 import {
   brief,
@@ -14,7 +17,9 @@ import {
   entry,
   load,
   loadPart,
+  module,
   move,
+  moved,
   newCore,
   preview,
   remove,
@@ -22,6 +27,7 @@ import {
   set,
   setOrder,
   setPoint,
+  type Spot,
   started,
   stored,
   takeAll,
@@ -202,11 +208,15 @@ test("a hold covers what the group itself moved into it, and no longer what left
 const botMoves = (number: number, id: string, from = "") =>
   seenUpTo(2, edit(`B${number}/x`, "bot 1/ben", [setPoint(id, number, from)]));
 
-test("a frame around two held cards is covered until both have left it", async () => {
+test.each<[where: string, held: ReadonlyArray<string>]>([
+  ["next to each other in the list", ["a", "b"]],
+  ["with another one between them", ["a", "aa", "b"]],
+])("a frame around two held cards, %s, is covered until both have left it", async (_, held) => {
   const { says } = await newLog(
     started("P1/p", "bot 1/ben"),
     entry("P2/p", "ann", [
       created("g"),
+      created("aa"),
       created("f", {}, "card", { in: "g" }),
       created("a", {}, "card", { in: "f" }),
       created("b", {}, "card", { in: "f" }),
@@ -215,7 +225,7 @@ test("a frame around two held cards is covered until both have left it", async (
 
   expect(
     says(
-      ["a", "b"],
+      held,
       ...[botMoves(1, "f", "g"), edit("S1/x", "ann", [move("a", {})]), botMoves(2, "f", "g")],
       ...[botMoves(3, "g"), edit("S2/x", "ann", [move("b", {})]), botMoves(4, "f", "g")],
       ...[botMoves(5, "g"), edit("S3/x", "ann", [move("a", { in: "f" })]), botMoves(6, "g")],
@@ -276,6 +286,90 @@ test.each<[what: string, changes: ReadonlyArray<Change>, answer: string]>([
   }
 
   await alike();
+});
+
+test("a move into itself is refused at once", async () => {
+  const inputs = [
+    load(0, bytesOf(entry("A1/x", "ann", [created("q"), created("p", {}, "card", { in: "q" })]))),
+    decideWhile([], edit("A2/x", "ann", [move("q", { in: "p" })])),
+  ].map((kind) => {
+    const input = encodeCoreInput({ kind });
+
+    return input.ok ? input.bytes : expect.fail("the schema refuses it");
+  });
+
+  const worker = new Worker(new URL("answers.ts", import.meta.url), {
+    workerData: { module, inputs },
+  });
+
+  try {
+    const [said] = await once(worker, "message", { signal: AbortSignal.timeout(10_000) }).catch(
+      (error: unknown) => {
+        throw new Error("the core never answers", { cause: error });
+      },
+    );
+
+    expect(decodeCoreOutput(parse(instance(Uint8Array), said))).toMatchObject({
+      value: {
+        kind: {
+          case: "released",
+          value: {
+            answers: [{ outcome: { case: "refused", value: { reason: RefusalReason.wouldLoop } } }],
+          },
+        },
+      },
+    });
+  } finally {
+    await worker.terminate();
+  }
+});
+
+test.each<[what: string, late: Change, asked: Change, answer: string]>([
+  ["a move after another point", setPoint("p", 1, "q"), move("p", {}, "q"), "refused changed"],
+  ["a move after another order", setOrder("p", "70", "q"), move("p", {}, "q"), "refused changed"],
+  [
+    "an order after another one",
+    setOrder("p", "70", "q"),
+    setOrder("p", "60", "q"),
+    "refused changed",
+  ],
+  ["an order after another point", setPoint("p", 1, "q"), setOrder("p", "60", "q"), "saved at 4"],
+  ["a point after another order", setOrder("p", "70", "q"), setPoint("p", 2, "q"), "saved at 4"],
+])("an agent that has not seen it: %s", async (_, late, asked, answer) => {
+  const { save, says } = await withHolds();
+
+  expect(save("ann", late)).toBe("saved at 3");
+  expect(says([], bot(asked))).toBe(`B2 ${answer}`);
+});
+
+test.each<[what: string, refused: Change, asked: Change]>([
+  ["place", setOrder("p", "70", "q"), setOrder("p", "60", "q")],
+  ["point", setPoint("p", 1, "q"), setPoint("p", 2, "q")],
+])("a refused edit leaves the writer and the position of a %s", async (_, refused, asked) => {
+  const { says } = await withHolds();
+
+  expect(
+    says([], edit("S1/a", "cat", [refused, remove("none")]), bot(asked)),
+    "the agent has seen the last write",
+  ).toBe("S1 refused objectMissing, B2 saved at 3");
+});
+
+const from = { in: "q", x: 1 };
+
+const stores = (was: Spot, by: string) => bytesOf(entry("B1/y", "ben", [moved("p", {}, was, by)]));
+
+test.each<[what: string, replaced: Spot, writer: string]>([
+  ["another parent", { ...from, in: "" }, "ann"],
+  ["another order", { ...from, order: "70" }, "ann"],
+  ["another point", { ...from, x: 2 }, "ann"],
+  ["another writer", from, "ben"],
+])("a stored move that replaced %s does not fit", async (_, replaced, writer) => {
+  const log = entry("A1/x", "ann", [created("q"), created("p", {}, "card", from)]);
+  const core = await newCore();
+  const other = await newCore();
+
+  expect(tell(core, load(0, bytesOf(log), stores(from, "ann"))), "the right one").toBe("nothing");
+  expect(tell(other, load(0, bytesOf(log), stores(replaced, writer)))).toBe("fault badEntry");
 });
 
 test("a guess that moves an object leaves nothing behind", async () => {
