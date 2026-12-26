@@ -315,6 +315,31 @@ test("a check without a verdict comes again after a pause, with one alert, and n
   ]);
 });
 
+test("a host that checks later is asked again after a pause, and nobody hears of it", async () => {
+  let checks = 0;
+
+  const here = openWith({
+    check: (really) => async (from, name, stopped) => {
+      checks += 1;
+
+      return checks < 3
+        ? finds({ tag: "later" })(from, name, stopped)
+        : really(from, name, stopped);
+    },
+  });
+
+  const work = worksOn(here, await filled(here));
+
+  await eventually("a first question", () => checks === 1);
+  await work(59_000);
+  expect(checks).toBe(1);
+  await work(2000);
+  expect(checks).toBe(2);
+  await work(61_000);
+  await eventually("a checked snapshot", () => isChecked(here));
+  expect(here.problems).toEqual([]);
+});
+
 test("one good check makes the next pause short again", async () => {
   const checkedAt: Array<number> = [];
 

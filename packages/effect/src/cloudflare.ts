@@ -9,7 +9,7 @@ import { Effect, Layer } from "effect";
 
 import { type Agent, type AnyAgent, type ServicesOf, toPromiseAgent } from "./agent.ts";
 
-export type { Bindings, CanvasNamespace, Person } from "@sanguine.build/cloudflare";
+export type { Bindings, ObjectNamespace, Person } from "@sanguine.build/cloudflare";
 
 export type { AnyAgent } from "./agent.ts";
 

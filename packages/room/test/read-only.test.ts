@@ -62,7 +62,7 @@ const removal = (personId: string): Uint8Array =>
 const another = (name: string, text = "") => bytesOf(entry(name, "ann", [created(name, { text })]));
 
 async function broken(
-  bad: number | "once" | "a removal",
+  bad: number | "once" | "once at A4" | "a removal",
   hasSnapshot = false,
   more: ReadonlyArray<number> = [],
   changed: Partial<Host> = {},
@@ -98,11 +98,11 @@ async function broken(
 
                 const saved = settledIn(entry);
 
-                return saved?.clientId === "A" && saved.number === bad;
+                return saved?.clientId === "A" && saved.number === (bad === "once at A4" ? 4 : bad);
               });
 
             if (isBad) {
-              isPlanted = bad !== "once";
+              isPlanted = bad !== "once" && bad !== "once at A4";
 
               throw new CoreTrapped("planted");
             }
@@ -161,13 +161,20 @@ async function comesBack(here: World, position: number): Promise<Tab> {
 }
 
 test.each([
-  ["from entry 1", false, [], 3],
-  ["from a snapshot", true, [], 5],
-  ["after more than one page of the log", true, [3, 4], 7],
-])(
+  ["from entry 1", false, [], 3, {}],
+  ["from a snapshot", true, [], 5, {}],
+  ["after more than one page of the log", true, [3, 4], 7, {}],
+  [
+    "in a room that keeps only its newest entries",
+    true,
+    [3, 4],
+    7,
+    { memory: { keptLogBytes: 0 } },
+  ],
+] as const)(
   "a stored entry that stops the core leaves the canvas readable up to the entry before it, %s (R4)",
-  async (_, hasSnapshot, more, head) => {
-    const here = await broken(4, hasSnapshot, more);
+  async (_, hasSnapshot, more, head, changed) => {
+    const here = await broken(4, hasSnapshot, more, changed);
     const ann = await comesBack(here, 0);
 
     await hears(ann, `entry ${head} is A3`);
@@ -426,6 +433,18 @@ test("on a canvas that can only be read, a removal shuts out here and does not s
   expect(here.batches).toHaveLength(batches);
 });
 
+test("a core that is loaded again from the journal has every entry, also in a room that forgets them", async () => {
+  const here = await broken("once at A4", true, [3, 4, 5], { memory: { keptLogBytes: 0 } });
+  const ann = await comesBack(here, 0);
+
+  expect(ann.unreadUpTo).toEqual([0]);
+  ann.edit(edit("A6/x", "ann", [set("3-0", "x", 1), set("4-14", "x", 1), set("card", "x", 6)]));
+  await hears(ann, "A6 saved");
+  expect(messagesIn(here)).toEqual([
+    'a core stopped while it loaded "canvas", and another one did not',
+  ]);
+});
+
 const isOut = (tab: Tab) => {
   expect(tab.heard).toEqual(["reconnect"]);
   expect([tab.reason(), tab.connection()]).toEqual([ReconnectReason.passNeeded, "closed"]);
@@ -444,10 +463,22 @@ test.each([
     86,
   ],
   ["twice", 4, [removal("ben"), another("Z1/x"), removal("ben")], 3, 8],
+  [
+    "twice, many pages apart, in a room that forgets its older entries,",
+    4,
+    [
+      removal("ben"),
+      ...Array.from({ length: 80 }, (_, at) => another(`Z${at + 1}/x`, large)),
+      removal("ben"),
+    ],
+    3,
+    87,
+    { memory: { keptLogBytes: 0 } },
+  ],
 ] as const)(
   "whoever was removed %s does not get in to read, and the others do",
-  async (_, bad, rest, last, removedAt) => {
-    const here = await broken(bad, false, [], withPasses, rest);
+  async (_, bad, rest, last, removedAt, changed: Partial<Host> = {}) => {
+    const here = await broken(bad, false, [], { ...withPasses, ...changed }, rest);
     const read = `entry ${last} is A${last}`;
 
     await hears(await comes(here, 0, "ann"), read);
