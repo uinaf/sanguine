@@ -20,7 +20,7 @@ async function opened(renew: Renew) {
     now: () => time.ms,
     newId: () => `${(ids += 1)}`,
     journal: {
-      claim: async () => ({ tag: "claimed", history: "history", fence: 1, head: 0, earlier: [] }),
+      claim: async () => ({ tag: "claimed", history: "history", fence: 1, head: 0, earlier: [], wasFree: true }),
       renew: async (owner) => {
         questions += 1;
 

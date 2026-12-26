@@ -10,7 +10,7 @@ type Question = { attempt: string; why: Why | undefined };
 
 type Asked = ({ tag: "claimed" } & Claim) | Held;
 
-const claimed: Asked = { tag: "claimed", history: "history", fence: 7, head: 0, earlier: [] };
+const claimed: Asked = { tag: "claimed", history: "history", fence: 7, head: 0, earlier: [], wasFree: true };
 const held = async (): Promise<Extension> => "held";
 const never = () => new Promise<never>(() => {});
 
@@ -179,7 +179,7 @@ test("a room waits for the claim of another server, and asks with a new id each 
   const opening = server.claims.open("canvas");
 
   await passes(server, 600);
-  expect((await opening).claim).toEqual({ history: "history", fence: 7, head: 0, earlier: [] });
+  expect((await opening).claim).toEqual({ history: "history", fence: 7, head: 0, earlier: [], wasFree: true });
   expect(server.questions.map(({ attempt }) => attempt)).toEqual(["1", "2", "3", "4"]);
 });
 
@@ -346,4 +346,31 @@ test("a server that stops asks for no canvas any more", async () => {
 
   await passes(server, 1000);
   expect(server.questions).toHaveLength(length);
+});
+
+test("agents wait after a claim, but not when the canvas was free", async () => {
+  const free = await newServer(async () => claimed).claims.open("canvas");
+  const server = newServer(async () => ({ ...claimed, wasFree: false }));
+  const { kept } = await server.claims.open("canvas");
+
+  expect(free.kept.agentsWaitMs()).toBe(0);
+  expect(kept.agentsWaitMs(), "one claim and the clock margin").toBe(5250);
+  server.clock.pass(60_000);
+  expect(kept.agentsWaitMs(), "somebody set the time of day").toBe(5250);
+  server.steady.ms += 5000;
+  expect(kept.agentsWaitMs()).toBe(250);
+  server.steady.ms += 300;
+  expect(kept.agentsWaitMs()).toBe(0);
+});
+
+test("a claim says how long it is still sure, from the question on", async () => {
+  const server = newServer(async () => claimed);
+  const { kept } = await server.claims.open("canvas");
+
+  expect(kept.leftMs()).toBe(5000);
+  server.extends(never);
+  server.steady.ms += 1200;
+  expect(kept.leftMs()).toBe(3800);
+  server.steady.ms += 4000;
+  expect(kept.leftMs()).toBeLessThanOrEqual(0);
 });

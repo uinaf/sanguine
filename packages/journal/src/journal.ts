@@ -116,6 +116,12 @@ export type Claim = {
   fence: number;
   head: number;
   earlier: ReadonlyArray<Restore>;
+  /**
+   * True when nobody had the canvas right before this claim, because its last owner gave it back or it
+   * is new. False when a claim ran out, was taken or was ended by a restore, and in every answer to a
+   * repeated question, because the journal does not remember what was there before (H5).
+   */
+  wasFree: boolean;
 };
 
 /**

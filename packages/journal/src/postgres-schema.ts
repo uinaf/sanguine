@@ -7,7 +7,7 @@ const requirePrimary = `
   END IF;
 `;
 
-const version = 7;
+const version = 8;
 
 /**
  * One transaction, so a database that is refused stays as it was. Several openings at once take
@@ -147,7 +147,8 @@ CREATE OR REPLACE FUNCTION sanguine.claim(
   in_canvas text, in_history text, in_address text, in_attempt text,
   in_why text, in_own_history text, in_own_fence bigint,
   OUT tag text, OUT history text, OUT fence bigint, OUT head bigint, OUT earlier text[],
-  OUT back_to bigint[], OUT address text, OUT attempt text, OUT left_ms bigint
+  OUT back_to bigint[], OUT was_free boolean, OUT address text, OUT attempt text,
+  OUT left_ms bigint
 ) LANGUAGE plpgsql AS $$
 DECLARE
   holder sanguine.canvas;
@@ -162,6 +163,7 @@ BEGIN
   SELECT * INTO holder FROM sanguine.canvas c WHERE c.id = in_canvas FOR NO KEY UPDATE;
 
   is_same := holder.attempt = in_attempt;
+  was_free := NOT is_same AND holder.extended IS NULL AND holder.address = '';
 
   IF is_same AND holder.extended IS NULL THEN
     tag := 'held';
@@ -244,7 +246,8 @@ RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM sanguine.require_safe();
 
-  UPDATE sanguine.canvas c SET fence = c.fence + 1, for_stop = false, extended = NULL
+  UPDATE sanguine.canvas c SET fence = c.fence + 1, for_stop = false, extended = NULL,
+    address = ''
   WHERE c.id = in_canvas AND c.history = in_history AND c.fence = in_fence;
 END $$;
 

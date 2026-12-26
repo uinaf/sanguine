@@ -44,7 +44,7 @@ import { type Clock, later, withOwnSignals } from "./clock.ts";
 import type { Claims, Kept } from "./claims.ts";
 import { answerTo, type BatchState, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
-import { newHolds } from "./holds.ts";
+import { mayMeetHold, newHolds } from "./holds.ts";
 import { newPending } from "./pending.ts";
 import { type Inquiry, openQuestions, type Settled } from "./questions.ts";
 import { explainFormat } from "./format.ts";
@@ -446,10 +446,11 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
   let borrowed = 0;
   let quiet: AbortController | undefined;
   let isConfirming = false;
+  let isWaitingForHolds = false;
   const unsure: Array<() => void> = [];
   const windows = windowsOf(host.windows);
   const pending = newPending();
-  const holds = newHolds(clock.now, pending);
+  const holds = newHolds(kept.steady, kept.leftMs, pending);
 
   function answered(edit: Edit, isSaved: boolean): void {
     pending.answered(edit);
@@ -528,8 +529,26 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     isConfirming = false;
   }
 
+  async function decideAfterWait(): Promise<void> {
+    isWaitingForHolds = true;
+    await clock.sleep(kept.agentsWaitMs(), stopped.signal);
+    isWaitingForHolds = false;
+
+    if (!stopped.signal.aborted) {
+      answerAll();
+    }
+  }
+
   function isReady(submission: Submission): boolean {
     if (submission.isAway) {
+      return false;
+    }
+
+    if (mayMeetHold(submission.proposal) && kept.agentsWaitMs() > 0) {
+      if (!isWaitingForHolds) {
+        void decideAfterWait();
+      }
+
       return false;
     }
 
@@ -659,6 +678,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     }
 
     drags.goOn();
+    holds.goOn();
   }
 
   async function sayQuiet(over: AbortSignal): Promise<void> {

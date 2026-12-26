@@ -1,6 +1,6 @@
 import type { Claim, ClaimingJournal, Held, Owner, Why } from "@sanguine.build/journal";
 
-import { claims as times } from "./budget.ts";
+import { claims as times, clockMarginMs } from "./budget.ts";
 import { type Clock, withOwnSignals } from "./clock.ts";
 import { answerTo } from "./commit.ts";
 
@@ -12,6 +12,15 @@ export interface Kept {
    * until the promise ends. `false` means that somebody else has the canvas.
    */
   readonly mayShow: () => true | Promise<boolean>;
+  /** How long the claim is still sure. 0 or less when it is not. No hold lasts longer (H3). */
+  readonly leftMs: () => number;
+  /**
+   * How long agents and undo still wait, because an owner before this one may have given a person a
+   * hold (H5). 0 when they need not. The host knows it, because only the host can tell what a start is.
+   */
+  readonly agentsWaitMs: () => number;
+  /** Milliseconds with which the room counts its holds. They never go back where the host has such a clock. */
+  readonly steady: () => number;
   /** Call it before a commit, and what it returns when the journal has `stored` that. */
   readonly extending: () => () => void;
   /** Ends when somebody else has the canvas. */
@@ -133,7 +142,7 @@ export function keepWithTimer(host: TimerHost): Claims {
     void tick();
   }
 
-  function keep(owner: Owner, first: Moment): Kept {
+  function keep(owner: Owner, first: Moment, agentsFrom: number): Kept {
     const lost = new AbortController();
     let last = first;
     let again: PromiseWithResolvers<boolean> | undefined;
@@ -165,7 +174,9 @@ export function keepWithTimer(host: TimerHost): Claims {
     void tick();
 
     return {
-      lost: lost.signal,
+      ...{ lost: lost.signal, steady },
+      leftMs: () => (lost.signal.aborted ? 0 : times.lastsMs - since(last)),
+      agentsWaitMs: () => Math.max(0, agentsFrom - steady()),
       mayShow: () => {
         if (lost.signal.aborted) {
           return Promise.resolve(false);
@@ -203,7 +214,7 @@ export function keepWithTimer(host: TimerHost): Claims {
     const began = now();
     const before = left.get(canvas)?.owner;
     const mine = new Set<string>();
-    const found = Promise.withResolvers<{ claim: Claim; asked: Moment }>();
+    const found = Promise.withResolvers<{ claim: Claim; asked: Moment; heard: number }>();
     let state: "searching" | "found" | "gave up" = "searching";
     let attempt = newId();
     let why: Why | undefined = before && { tag: "again", owner: before };
@@ -224,13 +235,13 @@ export function keepWithTimer(host: TimerHost): Claims {
           return answer;
         }
 
-        const { history, fence, head, earlier } = answer;
+        const { history, fence, head, earlier, wasFree } = answer;
 
         if (state === "gave up") {
           await journal.giveBack({ canvas, history, fence });
         } else {
           state = "found";
-          found.resolve({ claim: { history, fence, head, earlier }, asked });
+          found.resolve({ claim: { history, fence, head, earlier, wasFree }, asked, heard: steady() });
         }
 
         return "claimed";
@@ -284,7 +295,7 @@ export function keepWithTimer(host: TimerHost): Claims {
       }
     };
 
-    const { claim, asked } = await Promise.race([
+    const { claim, asked, heard: heardAt } = await Promise.race([
       found.promise,
       search().then(() => found.promise),
     ]);
@@ -293,7 +304,9 @@ export function keepWithTimer(host: TimerHost): Claims {
 
     const owner = { canvas, history: claim.history, fence: claim.fence };
 
-    return { claim, kept: keep(owner, asked) };
+    const agentsFrom = claim.wasFree ? heardAt : heardAt + times.lastsMs + clockMarginMs;
+
+    return { claim, kept: keep(owner, asked, agentsFrom) };
   }
 
   async function stop(): Promise<void> {

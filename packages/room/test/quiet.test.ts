@@ -2,7 +2,7 @@ import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { asks, create, edit, endRun, set } from "../../core/test/words.ts";
-import { dragsMs, holdMs, quiet } from "../src/budget.ts";
+import { clockMarginMs, dragsMs, holdMs, quiet } from "../src/budget.ts";
 import { type Claims, type Host, openRooms } from "../src/rooms.ts";
 import {
   becomes,
@@ -21,6 +21,7 @@ const helloOf = (clientId = "", historyId = "") => ({
   ...{ pass: "", page: new Uint8Array(16) },
 });
 
+const toldMs = holdMs - clockMarginMs;
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 const move = edit("A2/x", "ann", [set("card", "x", 1)]);
 
@@ -45,6 +46,7 @@ function newGate(): Gate {
           claim,
           kept: {
             ...kept,
+            leftMs: () => (answer === undefined ? kept.leftMs() : 0),
             mayShow: () => {
               asked += 1;
 
@@ -147,6 +149,26 @@ test("a page that comes to a quiet room waits for its welcome", async () => {
   expect(bo.heard[0]).toContain("welcome bo");
 });
 
+test("a page hears its welcome before what others saved in the meantime", async () => {
+  const { here, gate } = openGated();
+  const ann = await joined(here, "A");
+
+  gate.shut();
+
+  const bo = newTab(here, "bo");
+
+  bo.say({ case: "hello", value: helloOf() });
+  await settle();
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+  await settle();
+  expect(bo.heard).toEqual([]);
+  gate.open();
+  await hears(ann, "A1 saved");
+  await becomes(() => bo.heard.length, 1);
+  expect(bo.heard[0]).toMatch(/^welcome bo as .* at 1$/u);
+});
+
 test("a page gets no welcome when the room falls silent while it looks up the page", async () => {
   const { promise: known, resolve: answer } = Promise.withResolvers<boolean>();
   let questions = 0;
@@ -174,7 +196,7 @@ test("a page gets no welcome when the room falls silent while it looks up the pa
   await hears(ann, "welcome ann as A at 0");
 });
 
-test("a hold that is granted in a quiet room is told when the room speaks again", async () => {
+test("a quiet room grants no hold, and does it when it speaks again", async () => {
   const { here, gate } = openGated();
   const ann = await joined(here, "A");
 
@@ -183,7 +205,7 @@ test("a hold that is granted in a quiet room is told when the room speaks again"
   await settle();
   expect(ann.heard).toEqual(["welcome ann as A at 0"]);
   gate.open();
-  await becomes(() => ann.heard.slice(1), [`hold 1 for ${holdMs}`]);
+  await becomes(() => ann.heard.slice(1), [`hold 1 for ${toldMs}`]);
 });
 
 test("a question about an edit is answered when the room speaks again", async () => {

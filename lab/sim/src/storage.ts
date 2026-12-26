@@ -165,6 +165,7 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
             fence: known.fence,
             head: known.log.length,
             earlier: [],
+            wasFree: false,
           },
         };
       }
@@ -201,6 +202,7 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
           fence: next.fence,
           head: next.log.length,
           earlier: [],
+          wasFree: known?.extendedAt === undefined,
         },
       };
     },

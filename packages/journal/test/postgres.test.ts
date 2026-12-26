@@ -709,7 +709,7 @@ test("a claim that waits for a batch names the head after it", async () => {
   await client.query("SELECT pg_advisory_unlock_all()");
   expect(await answer).toEqual({ tag: "stored", head: 2 });
   expect(await claim).toEqual({
-    ...{ history: "history", fence: batch.fence + 1, head: 2, earlier: [] },
+    ...{ history: "history", fence: batch.fence + 1, head: 2, earlier: [], wasFree: false },
   });
 });
 

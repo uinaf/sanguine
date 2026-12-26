@@ -1,7 +1,7 @@
 import type { Proposal } from "@sanguine.build/core";
 import type { Edit, Held, Hold, HoldGranted, Sender } from "@sanguine.build/proto/v1";
 
-import { holdMs, holdObjects, mostHeldObjects, releasedMs, toldHolds } from "./budget.ts";
+import { clockMarginMs, holdMs, holdObjects, mostHeldObjects, releasedMs, toldHolds } from "./budget.ts";
 import type { Pending } from "./pending.ts";
 
 type Grab = {
@@ -27,6 +27,8 @@ export type Holds = {
   readonly opened: (group: ReadonlyArray<Proposal>) => HeldNow;
   /** The group is stored or dropped. Grants what waited for it, before the next group (H12). */
   readonly closed: () => void;
+  /** Call it when the room is no longer quiet. Grants what waited for a sure claim (H3). */
+  readonly goOn: () => void;
 };
 
 export type Holder = {
@@ -66,8 +68,16 @@ export function compareBytes(one: string, other: string): number {
 const sizeOf = (grabs: ReadonlyArray<Grab>): number =>
   grabs.reduce((sum, { objects }) => sum + objects.size, 0);
 
-/** Nothing here sets a timer. A hold that ran out is gone when somebody looks (H8). */
-export function newHolds(now: () => number, pending: Pending): Holds {
+/** H2, H5. A person never waits for a hold, and an undo and what an agent changes do. */
+export const mayMeetHold = ({ sender, edit }: Proposal): boolean =>
+  (sender.agent !== undefined && edit.changes.length > 0) ||
+  edit.request?.kind.case === "undoRun";
+
+/**
+ * Nothing here sets a timer. A hold that ran out is gone when somebody looks (H8). None lasts longer
+ * than `claimMs` at the moment of its grant (H3).
+ */
+export function newHolds(now: () => number, claimMs: () => number, pending: Pending): Holds {
   const connections = new Map<object, Array<Grab>>();
   let released: Array<Grab> = [];
   let open: Open = new Set();
@@ -101,12 +111,16 @@ export function newHolds(now: () => number, pending: Pending): Holds {
   };
 
   function renew(grab: Grab): void {
-    grab.until = now() + holdMs;
-    grab.tell({ grab: grab.number, lifeMs: holdMs });
+    const ms = Math.floor(Math.min(holdMs, claimMs()));
+
+    if (ms > clockMarginMs) {
+      grab.until = now() + ms;
+      grab.tell({ grab: grab.number, lifeMs: ms - clockMarginMs });
+    }
   }
 
   function grant(): void {
-    if (connections.size === 0) {
+    if (connections.size === 0 || claimMs() <= clockMarginMs) {
       return;
     }
 
@@ -225,6 +239,7 @@ export function newHolds(now: () => number, pending: Pending): Holds {
           [...new Set(objectsOf(edit))].flatMap((id) => held.get(id) ?? []).slice(0, toldHolds),
       };
     },
+    goOn: grant,
     closed: () => {
       open = new Set();
       grant();

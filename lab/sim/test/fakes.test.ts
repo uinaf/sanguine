@@ -47,7 +47,7 @@ describe.each([
     const { disk: opened, journal } = start();
 
     expect(await takes(journal, "canvas")).toEqual({
-      ...{ history: "history", fence: 1, head: 0, earlier: [] },
+      ...{ history: "history", fence: 1, head: 0, earlier: [], wasFree: true },
     });
 
     for (const [name, asked, answer] of steps) {

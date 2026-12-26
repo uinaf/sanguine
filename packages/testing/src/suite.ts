@@ -1488,6 +1488,31 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await ask("c", "c 1"), "a late copy of giving back").toBe("held by b with b 1");
   });
 
+  test("a claim says whether nobody had the canvas right before it", async () => {
+    const journal = await (await newStore()).open("canvas");
+
+    const wasFree = async (...question: Parameters<ClaimingJournal["claim"]>) => {
+      const asked = await journal.claim(...question);
+
+      return { owner: ownerOf("canvas", asked), wasFree: asked.tag === "claimed" && asked.wasFree };
+    };
+
+    const first = await wasFree("canvas", "a", "a 1");
+
+    expect(first.wasFree, "a new canvas").toBe(true);
+    expect((await wasFree("canvas", "a", "a 1")).wasFree, "the same question again").toBe(false);
+
+    const second = await wasFree("canvas", "a", "a 2", { tag: "again", owner: first.owner });
+
+    expect(second.wasFree, "its owner claims again").toBe(false);
+    await journal.giveBack(second.owner);
+
+    const third = await wasFree("canvas", "b", "b 1");
+
+    expect(third.wasFree, "after it was given back").toBe(true);
+    expect((await wasFree("canvas", "c", "c 1", { tag: "stop" })).wasFree, "a Stop").toBe(false);
+  });
+
   test("only the newest owner of the present history gives a canvas back", async () => {
     const { journal, owner, ask } = await owned();
 
@@ -1609,7 +1634,11 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     await time(store)("canvas", 2500);
     expect(await ask("d", "d 1", why), "a Stop that is not stored yet").toBe("held by c with c 1");
     await time(store)("canvas", 2500);
-    expect(await ask("d", "d 2", { tag: "stop" }), "it ran out").toBe("claimed, a higher fence");
+
+    const next = await journal.claim("canvas", "d", "d 2", { tag: "stop" });
+
+    expect(sayAsked(next, owner.fence), "it ran out").toBe("claimed, a higher fence");
+    expect(next).toMatchObject({ wasFree: false });
     expect(await journal.renew(owner)).toBe("lost");
   });
 
@@ -1687,7 +1716,11 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     await journal.giveBack(owner);
     expect(await journal.extend([owner])).toEqual(["lost"]);
     expect(await ask("a", "a 1"), "a late copy").toBe("held by nobody with nothing");
-    expect(await ask("a", "a 2", { tag: "again", owner })).toBe("claimed, a higher fence");
+
+    const next = await journal.claim("canvas", "a", "a 2", { tag: "again", owner });
+
+    expect(sayAsked(next, owner.fence)).toBe("claimed, a higher fence");
+    expect(next, "its last owner did not give it back").toMatchObject({ wasFree: false });
     expect(await ask("b", "b 1")).toBe("held by a with a 2");
   });
 }

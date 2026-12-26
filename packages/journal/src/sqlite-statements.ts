@@ -210,7 +210,7 @@ export function openJournal(
   const endStop = database.prepare("UPDATE canvas SET for_stop = 0 WHERE id = ? AND for_stop = 1");
 
   const giveBack = database.prepare(`
-    UPDATE canvas SET fence = fence + 1, for_stop = 0, extended = NULL
+    UPDATE canvas SET fence = fence + 1, for_stop = 0, extended = NULL, address = ''
     WHERE id = ? AND history = ? AND fence = ?
   `);
 
@@ -277,7 +277,7 @@ export function openJournal(
 
       extendClaim({ canvas, history: holder.history, fence: holder.fence });
 
-      return { tag: "claimed", ...parse(Claimed, findClaim.get(canvas)) };
+      return { tag: "claimed", ...parse(Claimed, findClaim.get(canvas)), wasFree: false };
     }
 
     const isOwn =
@@ -294,9 +294,11 @@ export function openJournal(
 
     const isForStop = why?.tag === "stop" || (isOwn && holder.for_stop === 1);
 
+    const wasFree = holder === undefined || (holder.age === null && holder.address === "");
+
     take.run(canvas, requireName(newHistory()), address, attempt, isForStop ? 1 : 0);
 
-    return { tag: "claimed", ...parse(Claimed, findClaim.get(canvas)) };
+    return { tag: "claimed", ...parse(Claimed, findClaim.get(canvas)), wasFree };
   }
 
   const commit = (batch: Batch): Answer =>
