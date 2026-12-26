@@ -8,8 +8,8 @@ export const guards = [
   "'not in the log' settles nothing",
   "`unknown` settles no older edit",
   "`place_above_head` settles nothing",
-  "'saved' holds until the entry is there",
-  "'saved' ends the wait when the page has reached its position",
+  "'saved' alone leaves the hold in place",
+  "a snapshot position is not proof",
   "`unknown` ends every other edit",
   "an entry wins over an earlier answer",
   "the page asks again on each connection",
@@ -22,7 +22,10 @@ export const guards = [
   "the page takes only what belongs to its person and its canvas",
   "a cancel ends only the request",
   "a drop lets go what waits behind it",
-  "proof counts only for the same history",
+  "another undo of the run is not proof",
+  "an ambiguous reply settles neither question",
+  "a drop names just one source record",
+  "a miss is good for one connection",
   "'not saved' without a mark is asked again",
   "after the update no older page hears `unknown`",
 ] as const;
@@ -35,19 +38,40 @@ export type QueuePromise =
   | "an older edit lands behind a request that came after it"
   | "a request goes before its page shows what it works on"
   | "a request from before a restore goes by itself"
+  | "a request retries without a miss from this owner"
+  | "an unanswered question is lost on reconnect"
   | "an older edit goes away, and nobody proved or dropped it"
   | "an edit goes out for somebody else";
 
 /** A request is a start or an undo of a run. An older one was made by another version of the app. */
 export type Kind = "older edit" | "older undo" | "change" | "start" | "undo" | "Stop";
 
+type Kept =
+  | { readonly kind: "undo"; readonly mark?: number }
+  | { readonly kind: "change"; readonly changes: ReadonlyArray<"create" | "typed" | "untyped"> }
+  | { readonly kind: "start" | "Stop" };
+
+export const keptKind = (record: Kept, meaning: number): Kind => {
+  if (record.kind === "undo") {
+    return record.mark === meaning ? "undo" : "older undo";
+  }
+
+  return record.kind === "change" && record.changes.includes("untyped")
+    ? "older edit"
+    : record.kind;
+};
+
 export type ItemState =
   | "open"
   | "sent"
+  | "miss"
   | "asked"
   | "unknown"
   | "saved, and its entry is not there"
   | "ended"
+  | "server refusal"
+  | "prior unknown"
+  | "synthetic refusal"
   | "from before a restore"
   | "gone";
 
@@ -57,11 +81,18 @@ export interface Given {
   readonly state?: ItemState;
   /** The history in which the run of an undo began. 0 is another run, which is always there. */
   readonly run?: number;
+  /** The two fields echoed by the answer. The name denotes the full original id. */
+  readonly random?: string;
+  readonly number?: number;
+  readonly digest?: string;
+  readonly fromBytes?: string;
 }
 
 export interface Item extends Required<Given> {
   /** It is in the hands of this page, or this page at least knows of it. */
   readonly isHere: boolean;
+  readonly inSource: boolean;
+  readonly needsAnswer: boolean;
   /** The page sent it, or asked for it, on this connection. */
   readonly isTried: boolean;
   readonly history: number;
@@ -106,23 +137,42 @@ export interface Config {
   readonly later: ReadonlyArray<Given>;
   readonly budget: Budget;
   readonly without: ReadonlySet<Guard>;
+  readonly conflict?: string;
+  readonly checkedTail?: boolean;
 }
 
 export interface Entry {
   readonly name: string;
+  readonly evidence?: Evidence;
   /** The history in which the run began that this entry undoes. */
   readonly undoes?: number;
   /** A run that began in this history. */
   readonly begins?: number;
 }
 
+/** A single installed record, when available. The current undo entry lacks this identity. */
+export interface Evidence {
+  readonly original: string;
+  readonly digest: string;
+  readonly history: number;
+  readonly belongs: boolean;
+}
+
 export interface Message {
   readonly name: string;
   readonly what: "edit" | "question";
+  readonly ambiguous?: boolean;
+  readonly replyTo?: Pick<Item, "random" | "number">;
 }
 
 export interface Answer extends Message {
-  readonly says: "saved" | "not in the log" | "unknown" | "place_above_head" | "refused";
+  readonly says:
+    | "saved"
+    | "not in the log"
+    | "unknown"
+    | "place_above_head"
+    | "refused"
+    | "different content";
 }
 
 export interface State {
@@ -135,6 +185,7 @@ export interface State {
   readonly read: number;
   /** So many of them came with the whole canvas. The page sees what became of a run, and no single edit. */
   readonly skipped: number;
+  readonly installed?: ReadonlyArray<Evidence>;
   readonly history: number;
   readonly log: ReadonlyArray<Entry>;
   /** The length of the log when its start passed the early edits. */

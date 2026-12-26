@@ -11,7 +11,10 @@ const quiet: Budget = {
   ...{ forget: 0, cancel: 0, others: 0, older: 0 },
 };
 
-const configOf = ({ faults, ...setting }: Setting, without: ReadonlyArray<Guard>): Config => ({
+export const configOf = (
+  { faults, ...setting }: Setting,
+  without: ReadonlyArray<Guard>,
+): Config => ({
   ...{ own: [], tab: [], later: [] },
   ...{ closes: "before", hasRoom: true, isOurs: true },
   ...setting,
@@ -78,6 +81,14 @@ const newUndo: Given = { name: "a new undo", kind: "undo" };
 const sameUndo: Given = { name: "a new undo of the same run", kind: "undo", run: 1 };
 const sentUndo: Given = { ...undo, state: "sent" };
 
+const twins: Setting = {
+  own: [{ ...edit, random: "same" }, start],
+  tab: [{ ...oldUndo, random: "same" }],
+  conflict: edit.name,
+};
+
+const full: Setting = { ...twins, hasRoom: false, faults: { forget: 2, drop: 1 } };
+
 const late: ReadonlyArray<QueuePromise> = [
   "an older edit lands behind a request that came after it",
 ];
@@ -103,85 +114,98 @@ const restored: Setting = {
 const away: Setting = { own: [edit, undo], faults: { copy: 1, jump: 1 } };
 
 const unknownThenRestored: Setting = {
+  checkedTail: true,
   own: [edit],
   later: [text],
   faults: { copy: 1, pass: 1, restore: 1 },
 };
 
 export const queueCases: ReadonlyArray<Case> = [
+  holds("two questions with the same number and random bytes", twins, [26, 36]),
+  holds(
+    "an adopted question collides with one in flight",
+    { ...twins, closes: "later", faults: { forget: 1, drop: 1 } },
+    [852, 1760],
+  ),
+  holds("two individual drops across a reload with no room", full, [220, 372]),
+  holds(
+    "a prior owner misses a waiting undo",
+    { own: [oldUndo, sentUndo, start], faults: { drop: 1, forget: 1 } },
+    [535, 1093],
+  ),
   holds(
     "an older undo after two requests holds both until a drop or restore",
     reversed,
-    [119, 348],
+    [127, 356],
   ),
   holds(
     "a second tab closes after the first tab's undo has gone out",
     { own: [undo], tab: [oldUndo], closes: "later", faults: { drop: 1, forget: 1 } },
-    [299, 628],
+    [344, 691],
   ),
   holds(
-    "the page restarts after saved and catches up from a snapshot",
+    "the page restarts after saved and the snapshot lacks proof",
     { own: [oldUndo, undo], faults: { copy: 1, drop: 1, jump: 1 } },
-    [242, 594],
+    [156, 409],
   ),
-  holds("an undo waits behind an older edit", queued, [107, 227]),
-  holds("the person asks for an undo later", asked, [2215, 6575]),
+  holds("an undo waits behind an older edit", queued, [68, 155]),
+  holds("the person asks for an undo later", asked, [1920, 6080]),
   holds(
     "a change and a Stop beside it",
     { own: [edit, text, start, stop], later: [move], faults: { copy: 1 } },
-    [54_254, 144_611],
+    [35_224, 103_172],
   ),
   holds(
     "two older edits, and one is settled first",
     { own: [edit, second, undo], faults: { copy: 2, forget: 1 } },
-    [2398, 6896],
+    [1996, 6710],
   ),
-  holds("the start of the log passes the older edit", passed, [1650, 4723]),
+  holds("the start of the log passes the older edit", passed, [1360, 4220]),
   holds(
     "the server is behind the page",
     { ...queued, faults: { ...queued.faults, behind: 1 } },
-    [193, 397],
+    [118, 264],
   ),
   holds(
     "a drop, a cancel, and the entry afterwards",
     { own: [edit, undo, start], faults: { copy: 1, forget: 1, cancel: 1 } },
-    [1237, 2858],
+    [1026, 2459],
   ),
   holds(
     "an undo that was sent before the update",
     { own: [edit, sentUndo], faults: { copy: 1, drop: 1, forget: 1 } },
-    [794, 2315],
+    [802, 2456],
   ),
   holds(
     "an edit that had its end before the update",
     { own: [{ ...edit, state: "ended" }, undo], faults: { copy: 1, drop: 1 } },
-    [85, 153],
+    [118, 200],
   ),
-  holds("an older undo of a closed tab", inTab, [1317, 2899]),
-  holds("the other tab closes while an undo is on its way", closesLater, [18_656, 46_343]),
+  holds("an older undo of a closed tab", inTab, [582, 1340]),
+  holds("the other tab closes while an undo is on its way", closesLater, [20_594, 51_335]),
   holds(
     "a closed tab with too much work",
     { ...inTab, tab: [edit, move, oldUndo], hasRoom: false },
-    [4155, 11_536],
+    [391, 922],
   ),
   holds(
     "a closed tab of somebody else",
     { ...inTab, tab: [oldUndo, start], isOurs: false },
-    [1569, 3376],
+    [2197, 4554],
   ),
   holds(
     "a new undo of the same run",
     { own: [oldUndo], later: [sameUndo], faults: { copy: 1, drop: 1, forget: 1, others: 1 } },
-    [535, 1537],
+    [524, 1603],
   ),
-  holds("a restore while an undo waits", restored, [1629, 3849]),
+  holds("a restore while an undo waits", restored, [672, 1824]),
   holds(
     "an older page has the record for a while",
     { own: [oldUndo, undo, start], later: [newUndo], faults: { copy: 1, older: 1, drop: 1 } },
-    [6686, 20_542],
+    [5104, 17_397],
   ),
-  holds("a page that was away for a long time", away, [123, 245]),
-  holds("`unknown`, a restore, and then the entry", unknownThenRestored, [6116, 16_476]),
+  holds("a page that was away for a long time", away, [74, 163]),
+  holds("`unknown`, a restore, and then the entry", unknownThenRestored, [6584, 17_594]),
   holds(
     "a restore, a deletion and a drop",
     {
@@ -189,7 +213,7 @@ export const queueCases: ReadonlyArray<Case> = [
       later: [text, newUndo],
       faults: { copy: 1, restore: 1, pass: 1, drop: 1, forget: 1 },
     },
-    [285_188, 1_100_403],
+    [339_490, 1_232_989],
     true,
   ),
   holds(
@@ -199,7 +223,7 @@ export const queueCases: ReadonlyArray<Case> = [
       tab: [edit, oldUndo],
       faults: { copy: 2, drop: 1, restore: 1, others: 1, forget: 1 },
     },
-    [7_456_831, 34_243_983],
+    [10_035_342, 46_339_979],
     true,
   ),
   stillHolds(
@@ -207,14 +231,14 @@ export const queueCases: ReadonlyArray<Case> = [
     { own: [oldUndo, undo], later: [newUndo], faults: { copy: 1, older: 1, pass: 1, drop: 1 } },
     ["after the update no older page hears `unknown`"],
     ["a page sends an older edit", ...late],
-    [15_927, 54_231],
+    [16_740, 57_667],
   ),
   stillHolds(
     "after `unknown` the older edit never lands behind the undo",
     passed,
     ["`unknown` settles no older edit"],
     late,
-    [1675, 4758],
+    [1385, 4255],
   ),
 
   breaks("the page sends an older edit", queued, "the page never sends an older edit"),
@@ -252,13 +276,9 @@ export const queueCases: ReadonlyArray<Case> = [
   breaks(
     "an undo goes before the page has the entry",
     queued,
-    "'saved' holds until the entry is there",
+    "'saved' alone leaves the hold in place",
   ),
-  breaks(
-    "the page waits for an entry that it already has",
-    away,
-    "'saved' ends the wait when the page has reached its position",
-  ),
+  breaks("a snapshot head clears the hold", away, "a snapshot position is not proof"),
   breaks(
     "an ordinary `unknown` holds back an undo",
     { own: [move, undo], faults: { pass: 1 } },
@@ -274,7 +294,7 @@ export const queueCases: ReadonlyArray<Case> = [
   breaks("a Stop waits too", { own: [edit, stop] }, "a Stop does not wait"),
   breaks(
     "an undo from before a restore goes",
-    restored,
+    { ...restored, checkedTail: true },
     "no request from before a restore goes by itself",
   ),
   breaks(
@@ -311,10 +331,17 @@ export const queueCases: ReadonlyArray<Case> = [
     "a drop lets go what waits behind it",
   ),
   breaks(
-    "an undo of another run counts as proof",
+    "an undo of the same run counts as proof",
     restored,
-    "proof counts only for the same history",
+    "another undo of the run is not proof",
     ["an older edit goes away, and nobody proved or dropped it"],
+  ),
+  breaks("an ambiguous reply clears a hold", twins, "an ambiguous reply settles neither question"),
+  breaks("a drop also drops its twin", full, "a drop names just one source record"),
+  breaks(
+    "an old miss permits a retry",
+    { own: [sentUndo], faults: { drop: 1 } },
+    "a miss is good for one connection",
   ),
   breaks(
     "an older page writes 'not saved'",

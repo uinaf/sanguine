@@ -92,10 +92,9 @@ export const queueStories: SavedStories = {
       "the page sends an undo",
     ],
   },
-  "the page waits for an entry that it already has": {
-    promise: "somebody waits for ever",
+  "a snapshot head clears the hold": {
+    promise: "an older edit goes away, and nobody proved or dropped it",
     story: [
-      "the page looks at the closed tabs",
       "the page asks for the older edit",
       "a copy of the device saves the older edit",
       'the server says "saved" about the older edit',
@@ -131,11 +130,9 @@ export const queueStories: SavedStories = {
     ],
   },
   "the page asks only once": {
-    promise: "somebody waits for ever",
+    promise: "an unanswered question is lost on reconnect",
     story: [
-      "the page looks at the closed tabs",
       "the page asks for the older edit",
-      "a copy of the device saves the older edit",
       "the page comes back after a long time and gets the whole canvas",
     ],
   },
@@ -211,14 +208,32 @@ export const queueStories: SavedStories = {
       "the person drops the older edit",
     ],
   },
-  "an undo of another run counts as proof": {
+  "an undo of the same run counts as proof": {
+    promise: "an older edit goes away, and nobody proved or dropped it",
+    story: ["somebody undoes the run", "the page gets the entry of their undo in 1"],
+  },
+  "an ambiguous reply clears a hold": {
     promise: "an older edit goes away, and nobody proved or dropped it",
     story: [
-      "an operator restores the canvas to 0 entries",
-      "somebody starts a run",
-      "the page gets the entry of run of 2",
-      "somebody undoes the run",
-      "the page gets the entry of their undo in 2",
+      "the page looks at the closed tabs",
+      "the page asks for the older edit",
+      'the server says "different content" about the older edit',
+      'the page hears "different content" about the older edit',
+    ],
+  },
+  "a drop also drops its twin": {
+    promise: "an older edit goes away, and nobody proved or dropped it",
+    story: ["the page looks at the closed tabs", "the person drops the older undo"],
+  },
+  "an old miss permits a retry": {
+    promise: "a request retries without a miss from this owner",
+    story: [
+      "the page looks at the closed tabs",
+      "the page asks for an undo",
+      'the server says "not in the log" about an undo',
+      'the page hears "not in the log" about an undo',
+      "the connection ends and comes back",
+      "the page sends an undo",
     ],
   },
   "an older page writes 'not saved'": {

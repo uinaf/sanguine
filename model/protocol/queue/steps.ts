@@ -4,6 +4,7 @@ import type {
   Budget,
   Config,
   Entry,
+  Evidence,
   Given,
   Guard,
   Item,
@@ -28,11 +29,29 @@ const waiting: ReadonlySet<ItemState> = new Set([
 
 const holds = ({ state, isHere }: Item): boolean => isHere && waiting.has(state);
 
-const isProof = (item: Item, entry: Entry, isExact = true): boolean =>
-  entry.name === item.name ||
-  (item.kind === "older undo" &&
-    entry.undoes !== undefined &&
-    (entry.undoes === item.run || (!isExact && entry.undoes !== 0 && item.run !== 0)));
+const proves = (item: Item, record: Evidence, history: number): boolean =>
+  record.belongs &&
+  record.history === history &&
+  record.original === item.name &&
+  record.digest === item.digest &&
+  item.digest === item.fromBytes;
+
+const hasProof = (state: State, item: Item): boolean =>
+  state.installed?.some((record) => proves(item, record, state.history)) ||
+  state.log
+    .slice(state.skipped, state.read)
+    .some(({ evidence }) => evidence && proves(item, evidence, state.history));
+
+const collides = (items: ReadonlyArray<Item>, item: Item): boolean =>
+  items.some(
+    (other) =>
+      other.name !== item.name &&
+      other.isHere &&
+      !other.inSource &&
+      (other.state === "asked" || (isRequest(other) && other.state === "sent")) &&
+      other.random === item.random &&
+      other.number === item.number,
+  );
 
 const change = (state: State, name: string, next: Partial<Item>): State => ({
   ...state,
@@ -62,34 +81,41 @@ const end = (state: State, item: Item, next: "gone" | "ended", isProven: boolean
 
 const compare = (has: Has, state: State): State => {
   const all = state.log.slice(0, state.read);
-  const each = all.filter(({ undoes }, at) => at >= state.skipped || undoes !== undefined);
 
   return state.items.reduce((next, item) => {
-    const isOpen = item.isHere && item.state !== "gone";
+    const isOpen =
+      item.isHere &&
+      (isOlder(item) ? holds(item) : item.state !== "gone" && item.state !== "ended");
+
     const hasPlace = item.state === "saved, and its entry is not there";
 
-    const entries =
-      hasPlace && has("'saved' ends the wait when the page has reached its position") ? all : each;
-
     const isDeaf = item.state === "unknown" && !has("an entry wins over an earlier answer");
-    const isExact = has("proof counts only for the same history");
 
-    if (!isOpen || isDeaf || !entries.some((entry) => isProof(item, entry, isExact))) {
+    if (!isOpen || isDeaf) {
       return next;
     }
 
-    return end(
-      next,
-      item,
-      "gone",
-      entries.some((entry) => isProof(item, entry)),
-    );
+    const proven = isOlder(item)
+      ? hasProof(state, item)
+      : all.slice(state.skipped).some((entry) => entry.name === item.name);
+
+    const byRun =
+      item.kind === "older undo" &&
+      !has("another undo of the run is not proof") &&
+      all.some((entry) => entry.undoes === item.run);
+
+    const byHead = hasPlace && state.skipped > 0 && !has("a snapshot position is not proof");
+
+    return proven || byRun || byHead ? end(next, item, "gone", proven) : next;
   }, state);
 };
 
-const store = (state: State, item: Item): State => {
+const store = (state: State, item: Item, checked = false): State => {
   const entry: Entry = {
     name: item.name,
+    ...(checked && {
+      evidence: { original: item.name, digest: item.digest, history: state.history, belongs: true },
+    }),
     ...((item.kind === "undo" || item.kind === "older undo") && { undoes: item.run }),
   };
 
@@ -140,12 +166,14 @@ const mayGo = (has: Has, state: State, item: Item): boolean => {
         return false;
       }
 
-      const isNext = before.every(
-        ({ state: its, isTried }) => (its !== "open" && its !== "sent") || isTried,
+      const isNext = before.every((one) =>
+        isRequest(one)
+          ? !isWaiting(one) || (one.state === "sent" && one.isTried)
+          : (one.state !== "open" && one.state !== "sent") || one.isTried,
       );
 
       const guard: Guard =
-        item.state === "sent"
+        item.state === "sent" || item.state === "miss"
           ? "a request that was sent before waits too"
           : item.isEarly
             ? "a request that is in the queue waits behind an older edit"
@@ -164,6 +192,11 @@ const send = (state: State, item: Item): State => {
   let next = change(state, item.name, { state: "sent", isTried: true, wasFree });
   next = { ...next, wire: [...next.wire, { name: item.name, what: "edit" }] };
   next = breakIt(next, "a page sends an older edit", isOlder(item));
+  next = breakIt(
+    next,
+    "a request retries without a miss from this owner",
+    isRequest(item) && item.needsAnswer,
+  );
 
   next = breakIt(
     next,
@@ -186,7 +219,7 @@ const send = (state: State, item: Item): State => {
 
 const pageSteps = (has: Has, state: State): Steps =>
   state.items.flatMap((item): Steps => {
-    if (!item.isHere || item.isTried) {
+    if (!item.isHere || item.isTried || item.inSource) {
       return [];
     }
 
@@ -197,11 +230,23 @@ const pageSteps = (has: Has, state: State): Steps =>
           isTried: true,
           ...(isRequest(item) && { state: "asked" }),
         }),
-        wire: [...state.wire, { name: item.name, what: "question" }],
+        wire: [
+          ...state.wire,
+          {
+            name: item.name,
+            what: "question",
+            ambiguous: collides(state.items, item),
+            replyTo: { random: item.random, number: item.number },
+          },
+        ],
       },
     });
 
-    const isOpen = item.state === "open" || item.state === "sent";
+    const isOpen =
+      item.state === "open" ||
+      item.state === "miss" ||
+      (item.state === "sent" &&
+        (!isRequest(item) || !has("a request that was sent before waits too")));
 
     if ((isOpen || (isOlder(item) && item.state === "asked")) && mayGo(has, state, item)) {
       return [{ name: `the page sends ${item.name}`, next: send(state, item) }];
@@ -218,7 +263,7 @@ const answerTo = (state: State, item: Item): Answer["says"] => {
   return item.isEarly && state.passedAt !== null ? "unknown" : "not in the log";
 };
 
-const serverSteps = (state: State): Steps => {
+const serverSteps = (state: State, conflict?: string): Steps => {
   const [message, ...wire] = state.wire;
   const item = state.items.find(({ name }) => name === message?.name);
 
@@ -232,7 +277,7 @@ const serverSteps = (state: State): Steps => {
     answers: [...next.answers, { ...message, says }],
   });
 
-  const says = answerTo(state, item);
+  const says = item.name === conflict ? "different content" : answerTo(state, item);
 
   if (message.what === "question") {
     return [
@@ -257,10 +302,23 @@ const serverSteps = (state: State): Steps => {
     : [{ name: `the server stores ${item.name}`, next: say(store(state, item), "saved") }];
 };
 
-const hear = (has: Has, state: State, item: Item, { says }: Answer): State => {
-  const isRead = state.log.slice(0, state.read).some(({ name }) => name === item.name);
-
-  if (item.state === "gone") {
+const hear = (
+  has: Has,
+  state: State,
+  item: Item,
+  { says, ambiguous, what, replyTo }: Answer,
+): State => {
+  if (
+    item.state === "gone" ||
+    item.state === "ended" ||
+    (what === "question" &&
+      (item.state !== "asked" ||
+        !item.isTried ||
+        replyTo?.number !== item.number ||
+        replyTo.random !== item.random ||
+        ((ambiguous || collides(state.items, item)) &&
+          has("an ambiguous reply settles neither question"))))
+  ) {
     return state;
   }
 
@@ -269,24 +327,22 @@ const hear = (has: Has, state: State, item: Item, { says }: Answer): State => {
       case "saved":
         return change(state, item.name, { state: "gone" });
       case "refused":
+      case "different content":
         return change(state, item.name, { state: "ended" });
       case "unknown":
         return change(state, item.name, {
           state: has("`unknown` ends every other edit") ? "ended" : "unknown",
         });
       case "not in the log":
+        return change(state, item.name, { state: "miss", isTried: false, needsAnswer: false });
       case "place_above_head":
-        return change(state, item.name, { state: "open", isTried: false });
+        return state;
     }
   }
 
   switch (says) {
     case "saved":
-      if (isRead) {
-        return end(state, item, "gone", true);
-      }
-
-      return has("'saved' holds until the entry is there")
+      return has("'saved' alone leaves the hold in place")
         ? change(state, item.name, { state: "saved, and its entry is not there", isOwed: true })
         : change(end(state, item, "ended", true), item.name, { isOwed: true });
     case "unknown":
@@ -299,6 +355,12 @@ const hear = (has: Has, state: State, item: Item, { says }: Answer): State => {
       return has("`place_above_head` settles nothing") ? state : end(state, item, "ended", false);
     case "refused":
       return end(state, item, "ended", true);
+    case "different content":
+      return breakIt(
+        end(state, item, "ended", true),
+        "an older edit goes away, and nobody proved or dropped it",
+        Boolean(ambiguous) || collides(state.items, item),
+      );
   }
 };
 
@@ -327,23 +389,43 @@ const hearSteps = (has: Has, state: State): Steps => {
     : heard;
 };
 
-const reconnect = (has: Has, state: State): State => ({
-  ...state,
-  wire: [],
-  answers: [],
-  items: state.items.map((item) => ({
-    ...item,
-    isTried:
-      item.isTried &&
-      item.state !== "open" &&
-      item.state !== "sent" &&
-      !has("the page asks again on each connection"),
-  })),
-});
+const reconnect = (has: Has, state: State): State => {
+  const reload = state.items.some((item) => item.inSource);
+
+  const next: State = {
+    ...state,
+    ...(reload && { tab: "closed", hasLooked: false }),
+    wire: [],
+    answers: [],
+    items: state.items.map((item) => ({
+      ...item,
+      ...(item.inSource && { isHere: false }),
+      ...(isRequest(item) &&
+        (item.state === "sent" || item.state === "miss") && {
+          state:
+            item.state === "miss" && !has("a miss is good for one connection") ? "miss" : "sent",
+          needsAnswer: true,
+        }),
+      isTried:
+        item.isTried &&
+        item.state !== "open" &&
+        item.state !== "sent" &&
+        !has("the page asks again on each connection"),
+    })),
+  };
+
+  return breakIt(
+    next,
+    "an unanswered question is lost on reconnect",
+    next.items.some((item) => item.state === "asked" && item.isTried),
+  );
+};
 
 const found = (has: Has, item: Item): Item => {
   if (
     !isOlder(item) ||
+    item.state === "server refusal" ||
+    item.state === "prior unknown" ||
     item.state === "ended" ||
     item.state === "unknown" ||
     item.state === "saved, and its entry is not there"
@@ -368,23 +450,38 @@ const tabSteps = ({ hasRoom, isOurs }: Config, has: Has, state: State): Steps =>
   const isTaken = isOurs || !has("the page takes only what belongs to its person and its canvas");
 
   const items = state.items.map((item): Item => {
-    if (item.isHere || !isTaken) {
+    if (item.isHere || item.state === "gone" || !isTaken) {
       return item;
     }
 
-    if (hasRoom || isRequest(item) || item.kind === "older undo") {
+    if (hasRoom) {
       return found(has, item);
     }
 
-    return item.kind === "older edit" && has("an older edit that has no room holds too")
-      ? found(has, item)
+    return isOlder(item) && has("an older edit that has no room holds too")
+      ? { ...found(has, item), inSource: true }
       : item;
   });
+
+  const mark = <T extends Message>(message: T): T => {
+    const owner = items.find((item) => item.name === message.name);
+
+    return message.what === "question" && owner && collides(items, owner)
+      ? { ...message, ambiguous: true }
+      : message;
+  };
 
   return [
     {
       name: "the page looks at the closed tabs",
-      next: compare(has, { ...state, items, tab: "found", hasLooked: true }),
+      next: compare(has, {
+        ...state,
+        items,
+        wire: state.wire.map(mark),
+        answers: state.answers.map(mark),
+        tab: "found",
+        hasLooked: true,
+      }),
     },
   ];
 };
@@ -392,7 +489,10 @@ const tabSteps = ({ hasRoom, isOurs }: Config, has: Has, state: State): Steps =>
 const isWaiting = (item: Item): boolean =>
   item.isHere &&
   isRequest(item) &&
-  (item.state === "open" || item.state === "sent" || item.state === "asked");
+  (item.state === "open" ||
+    item.state === "sent" ||
+    item.state === "asked" ||
+    item.state === "miss");
 
 const personSteps = (has: Has, state: State): Steps => {
   const [given, ...later] = state.later;
@@ -415,7 +515,15 @@ const personSteps = (has: Has, state: State): Steps => {
     .map((item) => ({
       name: `the person drops ${item.name}`,
       next: has("a drop lets go what waits behind it")
-        ? end(spend(state, "forget"), item, "gone", true)
+        ? state.items
+            .filter(
+              (one) =>
+                one === item ||
+                (!has("a drop names just one source record") &&
+                  holds(one) &&
+                  one.random === item.random),
+            )
+            .reduce((next, one) => end(next, one, "gone", one === item), spend(state, "forget"))
         : change(spend(state, "forget"), item.name, { isSettled: true }),
     }));
 
@@ -492,7 +600,10 @@ const restoreTo = (has: Has, state: State, length: number): State => {
   const items = cut.items.map((item): Item => {
     if (
       isRequest(item) &&
-      (item.state === "open" || item.state === "sent" || item.state === "asked")
+      (item.state === "open" ||
+        item.state === "sent" ||
+        item.state === "asked" ||
+        item.state === "miss")
     ) {
       return has("no request from before a restore goes by itself")
         ? { ...item, state: "from before a restore" }
@@ -506,6 +617,7 @@ const restoreTo = (has: Has, state: State, length: number): State => {
 
   return compare(has, {
     ...cut,
+    installed: [],
     items,
     history: state.history + 1,
     log: state.log.slice(0, length),
@@ -515,7 +627,7 @@ const restoreTo = (has: Has, state: State, length: number): State => {
   });
 };
 
-const worldSteps = (has: Has, state: State): Steps => {
+const worldSteps = (has: Has, state: State, checked?: boolean): Steps => {
   const { left, log, history } = state;
   const isEmpty = !log.some(({ begins }) => begins !== undefined);
   const run = log.find(({ begins }) => begins !== undefined)?.begins;
@@ -536,7 +648,7 @@ const worldSteps = (has: Has, state: State): Steps => {
             name: "the page comes back after a long time and gets the whole canvas",
             next: compare(has, {
               ...reconnect(has, spend(state, "jump")),
-              ...{ read: log.length, skipped: log.length },
+              ...{ read: log.length, skipped: log.length, installed: [] },
             }),
           },
         ]
@@ -559,7 +671,7 @@ const worldSteps = (has: Has, state: State): Steps => {
       )
       .map((item) => ({
         name: `a copy of the device saves ${item.name}`,
-        next: store(spend(state, "copy"), item),
+        next: store(spend(state, "copy"), item, checked),
       })),
     ...(left.restore > 0
       ? log.map((_, length) => ({
@@ -577,12 +689,27 @@ const worldSteps = (has: Has, state: State): Steps => {
 };
 
 export const itemOf = (
-  { name, kind, state = "open", run = 0 }: Given,
+  {
+    name,
+    kind,
+    state = "open",
+    run = 0,
+    random = name,
+    number = 1,
+    digest = name,
+    fromBytes = digest,
+  }: Given,
   more: Partial<Item> = {},
 ): Item => ({
   ...{ name, kind, state, run, history: 1 },
+  random,
+  number,
+  digest,
+  fromBytes,
+  inSource: false,
+  needsAnswer: state === "sent",
   ...{ isHere: false, isTried: false, isEarly: false, wasFree: false },
-  isSettled: state === "ended",
+  isSettled: state === "ended" || state === "prior unknown" || state === "server refusal",
   isOwed: state === "saved, and its entry is not there",
   ...more,
 });
@@ -594,7 +721,7 @@ export const startOf = (config: Config): State => {
   return {
     items: [
       ...config.tab.map((given) =>
-        itemOf(given, { isEarly: true, isSettled: !config.isOurs || given.state === "ended" }),
+        itemOf(given, { isEarly: true, ...(!config.isOurs && { isSettled: true }) }),
       ),
       ...own.map((item) => found(has, item)),
     ],
@@ -616,10 +743,10 @@ export const startOf = (config: Config): State => {
 export const stepsOf = (config: Config, has: Has, state: State): Steps => [
   ...tabSteps(config, has, state),
   ...pageSteps(has, state),
-  ...serverSteps(state),
+  ...serverSteps(state, config.conflict),
   ...hearSteps(has, state),
   ...personSteps(has, state),
-  ...worldSteps(has, state),
+  ...worldSteps(has, state, config.checkedTail),
   ...olderSteps(has, state),
 ];
 
@@ -642,10 +769,13 @@ export const isAtRest = (state: State): boolean =>
     }
 
     if (isOlder(item)) {
-      const isSaved = state.log.some((entry) => isProof(item, entry));
+      const isSaved = hasProof(state, item);
 
       return (
-        !holds(item) || (!isSaved && !item.isSettled && (item.state === "unknown" || item.isTried))
+        !holds(item) ||
+        (!isSaved &&
+          !item.isSettled &&
+          (item.inSource || item.state === "unknown" || item.isOwed || item.isTried))
       );
     }
 
