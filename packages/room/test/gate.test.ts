@@ -5,7 +5,8 @@ import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { strangeNames } from "../../access/test/names.ts";
 import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
 import { claims, clockMarginMs, holdMs, strangers, usualMemory } from "../src/budget.ts";
-import type { Passes, Reached } from "../src/rooms.ts";
+import { endAccess, newOut } from "../src/out.ts";
+import { openRooms, type Passes, type Reached } from "../src/rooms.ts";
 import {
   becomes,
   hears,
@@ -794,4 +795,192 @@ test("until the core checks what a pass allows, a server with passes opens to no
   expect(() => openWorld({ passes: { ...usual, reach: "network" } })).toThrow(
     "may only listen on this computer",
   );
+});
+
+const removes = (here: World, person = "ben", canvas = "canvas") =>
+  endAccess(here.rooms, here.out, canvas, person);
+
+const ben = { sub: "ben", name: "Ben" };
+const bot = { ...ben, act: { sub: "planner", name: "Planner" } };
+
+test("whoever is removed is out at once with their agents, also when they are quiet, and the others go on", async () => {
+  const { here } = world({ watches: false });
+  const ann = await enters(here);
+  const tabs = [await enters(here, ben, "B"), await enters(here, bot, "C")];
+  const other = await enters(here, { sub: "bo", act: { sub: "ben", name: "Ben" } }, "D");
+
+  const removed = removes(here);
+
+  expect(tabs.map((tab) => tab.connection())).toEqual(["closed", "closed"]);
+  expect(tabs.map((tab) => tab.reason())).toEqual([
+    ReconnectReason.passNeeded,
+    ReconnectReason.passNeeded,
+  ]);
+  expect(await removed, "nothing is stored").toBe("not_yet");
+
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(ann, "A1 saved");
+  await hears(other, "entry 1 is A1");
+  expect(tabs.flatMap(({ heard }) => heard).filter((line) => line.includes("A1"))).toEqual([]);
+});
+
+test("whoever is removed while their page still joins does not get in", async () => {
+  const { here } = world();
+  const claimed = Promise.withResolvers<undefined>();
+  let claims = 0;
+
+  here.beforeClaim(async () => {
+    claims += 1;
+    await claimed.promise;
+  });
+
+  const waits = visits(here, passOf(here, ben), "B");
+
+  await becomes(() => claims, 1);
+
+  const comes = visits(here, passOf(here, ben), "C");
+  const removed = removes(here);
+
+  expect(waits.connection()).toBe("closed");
+  await becomes(comes.connection, "closed");
+  claimed.resolve(undefined);
+  await removed;
+  await settle();
+  expect([waits.heard, comes.heard]).toEqual([[passNeeded], [passNeeded]]);
+});
+
+test("a room that opens again and a new pass let nobody in who was removed, and it costs no claim", async () => {
+  const { here, cost } = world();
+  const ann = await enters(here);
+
+  await removes(here);
+  await here.another();
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await becomes(ann.connection, "closed");
+  await becomes(() => here.rooms.state("canvas"), "closed");
+
+  const before = cost.claims;
+  const again = visits(here, passOf(here, ben), "B");
+
+  await becomes(again.connection, "closed");
+  expect(again.heard).toEqual([passNeeded]);
+  expect(cost.claims).toBe(before);
+  await enters(here);
+  await becomes(visits(here, passOf(here, bot), "C").connection, "closed");
+});
+
+test("who was removed comes in again an hour and a minute after the last call", async () => {
+  const { here } = world();
+  const [first, all] = [30 * minute, 61 * minute];
+
+  here.out.shut("canvas", "ben");
+  here.clock.jump(here.clock.now() + first);
+  here.out.shut("canvas", "ben");
+  here.clock.jump(here.clock.now() + all - 1);
+  await becomes(visits(here, passOf(here, ben), "B").connection, "closed");
+  here.clock.jump(here.clock.now() + 1);
+  await enters(here, ben, "B");
+});
+
+test.each([
+  ["goes back before a second call", -30, "ben", 62],
+  ["is far ahead while somebody else is removed", 62, "bo", -61],
+])(
+  "an old pass does not let a removed person in when the clock %s",
+  async (_, first, removed, second) => {
+    const { here } = world();
+    const pass = passOf(here, { ...ben, exp: Math.floor(here.clock.now() / 1000) + 3600 });
+
+    here.out.shut("canvas", "ben");
+
+    here.clock.jump(here.clock.now() + first * minute);
+    here.out.shut("canvas", removed);
+    here.clock.jump(here.clock.now() + second * minute);
+    await becomes(visits(here, pass, "B").connection, "closed");
+  },
+);
+
+test("nobody is out whom nobody removed, whatever the clock says", () => {
+  const { here } = world();
+
+  here.clock.jump(-1);
+  expect(here.out.has("canvas", "ben")).toBe(false);
+});
+
+test("one connection that fails does not keep the others from being asked", () => {
+  const { here } = world();
+  const asked: Array<number> = [];
+
+  for (const number of [1, 2, 3]) {
+    here.out.watch("canvas", () => {
+      asked.push(number);
+
+      if (number === 1) {
+        throw new Error("the report failed");
+      }
+    });
+  }
+
+  expect(() => {
+    here.out.shut("canvas", "ben");
+  }).toThrow("were not all asked");
+  expect(asked).toEqual([1, 2, 3]);
+});
+
+test("a connection that the room closed is not kept, also when its host never says that it is gone", async () => {
+  let watched = 0;
+  const { here } = world();
+  const real = newOut(here.clock);
+
+  const rooms = openRooms(here.host("the next server"), {
+    ...real,
+    watch: (...asked) => {
+      const stop = real.watch(...asked);
+
+      watched += 1;
+
+      return () => {
+        watched -= 1;
+        stop();
+      };
+    },
+  });
+
+  onTestFinished(() => rooms.stop());
+
+  const tab = visits({ ...here, rooms }, passOf(here, ben), "B");
+
+  await becomes(() => tab.heard.length, 2);
+  expect(watched).toBe(1);
+  real.shut("canvas", "ben");
+  expect([tab.connection(), watched]).toEqual(["closed", 0]);
+});
+
+test("a removal is for one canvas", async () => {
+  const { here } = world();
+  const tab = await enters(here, ben, "B");
+
+  expect(await removes(here, "ben", "other")).toBe("not_yet");
+  expect(here.out.has("other", "ben")).toBe(true);
+  tab.edit(edit("B1/x", "ben", [create("card")]));
+  await hears(tab, "B1 saved");
+});
+
+test("the call does not throw when the canvas does not open", async () => {
+  const { here } = world();
+
+  here.beforeClaim(async () => {
+    throw new Error("the database is gone");
+  });
+
+  let removed: unknown;
+
+  void removes(here).then((result) => {
+    removed = result;
+  });
+  await becomes(() => {
+    here.clock.pass(1000);
+
+    return removed;
+  }, "not_yet");
 });
