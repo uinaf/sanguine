@@ -1,9 +1,11 @@
 import { expect, test } from "vite-plus/test";
+import { comparePart } from "../src/core.ts";
 import { misfit } from "../src/damage-parts.ts";
 import { fixedCases } from "../src/fixed.ts";
+import { encodeSnapshotPart, Fault } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
 import { Run } from "../src/run.ts";
-import { openWith, partsOfCopy, readPart } from "../src/snapshot.ts";
+import { openWith, partsOfCopy, readPart, repack } from "../src/snapshot.ts";
 
 const run = new Run(openModel());
 
@@ -43,10 +45,65 @@ test("a missing ancestor list is known to be missing when the next run starts", 
   expect(openWith(opened, { ...second, more: true, items: [...items, next] })).toBeNull();
 });
 
+test("two empty earlier values in one part make it unreadable", () => {
+  const first = misfit(parts, "only_written_twice")?.[0];
+
+  if (!first) {
+    throw new Error("the first part must contain the pair");
+  }
+
+  expect(comparePart(run.core, first).fault).toBe(Fault.badPart);
+  expect(readPart(first)).toBeNull();
+});
+
+test("across a cut both parts are readable but the second does not fit", () => {
+  const part = readPart(parts[0] ?? new Uint8Array());
+  const head = part?.items.findLast((item) => item.tag === "run");
+
+  const at = part?.items.findIndex(
+    (item) => item.tag === "earlier" && item.objectId === "d" && item.what.case === "point",
+  );
+
+  if (!part?.more || !head || at === undefined || at < 1) {
+    throw new Error("the first part must have the earlier point of d");
+  }
+
+  const point = part.items[at];
+
+  if (point?.tag !== "earlier") {
+    throw new Error("expected an earlier value");
+  }
+
+  const left = repack(part, (items) => items.slice(0, at));
+
+  const right = repack({ ...part, number: 1 }, () => [
+    head,
+    { ...point, what: { case: "point", writer: null, point: null } },
+  ]);
+
+  const a = left && encodeSnapshotPart(left);
+  const b = right && encodeSnapshotPart(right);
+
+  if (!a?.ok || !b?.ok) {
+    throw new Error("both parts must encode");
+  }
+
+  expect(comparePart(run.core, a.bytes)).toEqual({ equal: true, more: true, fault: null });
+  expect(comparePart(run.core, b.bytes)).toEqual({ equal: false, more: true, fault: null });
+  const first = readPart(a.bytes);
+  const second = readPart(b.bytes);
+  const opened = first && openWith(null, first);
+
+  if (!opened || !("next" in opened) || !second) {
+    throw new Error("the first part must fit and the second must be readable");
+  }
+
+  expect(openWith(opened, second)).toBeNull();
+});
+
 const wrong = [
   "home_and_an_order",
   "home_and_a_point",
-  "only_written_twice",
   "home_before_its_start",
   "deleted_before_its_start",
 ] as const;

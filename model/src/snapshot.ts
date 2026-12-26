@@ -503,11 +503,23 @@ export const readPart = (bytes: Uint8Array): ReadPart | null => {
 
     items.push({ tag: "run", author: plainAuthor(author), ...run });
 
+    const empty = new Map<string, "order" | "point">();
+
     for (const one of earlier) {
       const what = readKnown(one, writers);
 
       if (!what) {
         return null;
+      }
+
+      if ((what.case === "order" || what.case === "point") && !what.writer) {
+        const other = empty.get(one.objectId);
+
+        if (other && other !== what.case) {
+          return null;
+        }
+
+        empty.set(one.objectId, what.case);
       }
 
       items.push({ tag: "earlier", run: runOf(author), objectId: one.objectId, what });
