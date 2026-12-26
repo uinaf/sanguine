@@ -21,6 +21,16 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"heldIds","wire":2,"many":true}],
     ]),
   }],
+  ["EndAccess", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"personId","wire":2}],
+      [2, {"name":"endsRuns","wire":0}],
+      [3, {"name":"requestId","wire":2}],
+      [4, {"name":"by","wire":2}],
+      [5, {"name":"savedAt","wire":0}],
+    ]),
+  }],
   ["Stored", {
     kinds: [],
     fields: new Map([
@@ -77,7 +87,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["CoreInput", {
-    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7,8,9,10,11]}],
+    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7,8,9,10,11,12]}],
     fields: new Map([
       [1, {"name":"load","wire":2,"message":"Entries"}],
       [2, {"name":"decide","wire":2,"message":"Decide"}],
@@ -90,6 +100,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [9, {"name":"stopSnapshot","wire":2,"message":"StopSnapshot"}],
       [10, {"name":"loadPart","wire":2,"message":"LoadPart"}],
       [11, {"name":"comparePart","wire":2,"message":"ComparePart"}],
+      [12, {"name":"endAccess","wire":2,"message":"EndAccess"}],
     ]),
   }],
   ["Done", {
