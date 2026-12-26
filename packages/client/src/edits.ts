@@ -21,6 +21,7 @@ import {
   notLooked,
   noSuchRun,
   readEnd,
+  readHeldBack,
   type Refusal,
   runIsOver,
   savingFirst,
@@ -174,6 +175,10 @@ const whyGone = {
   "next person": {
     message: "Somebody else signed in before the server answered.",
     next: "The change waits on this device for the person who made it. When that person signs in here again, it goes out, or it is on the list of unsaved changes.",
+  },
+  dropped: {
+    message: "This was dropped before the server answered.",
+    next: "Look at the canvas.",
   },
 };
 
@@ -464,7 +469,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     const own = untaken.find((each) => each.id === id);
     const item = client.picture().list.find(({ key }) => key === id);
-    const end = own?.end ?? (item && readEnd(item));
+    const end = own?.end ?? (item && (readEnd(item) ?? readHeldBack(item)));
 
     const work: Work | undefined =
       own === undefined ? item?.work : { kind: "changes", changes: own.changes };
@@ -523,7 +528,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   function readUnsaved(): ReadonlyArray<Unsaved> {
     const ofClient = client.picture().list.flatMap((item): Array<Unsaved> => {
-      const end = readEnd(item);
+      const end = readEnd(item) ?? readHeldBack(item);
       const asked = askedIn(item);
       const work = asked === undefined ? requestIn(item) : readWork(asked.changes);
 
@@ -626,6 +631,12 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         announce();
       } else {
         await client.seen(id);
+
+        for (const resolve of waiting.get(id) ?? []) {
+          resolve({ item: undefined, history: "", gone: "dropped" });
+        }
+
+        waiting.delete(id);
       }
     },
     stop: (run: number) => watched(ask({ kind: "end", target: run, reason: "stopped" })),

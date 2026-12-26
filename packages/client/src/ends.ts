@@ -176,6 +176,21 @@ function readRefusal(reason: RefusalReason): End {
   }
 }
 
+/** For a start or an undo that waits for an undo of another version. Its answer comes later. */
+export const readHeldBack = (item: Item): End | undefined =>
+  item.isHeldBack === true && item.state === "waiting"
+    ? {
+        ...undecided(
+          item.step === "sent" ? "unknown" : "never_sent",
+          item.step === "sent"
+            ? "This waits for an older undo that nobody could confirm yet. It may have been done already."
+            : "This waits for an older undo that nobody could confirm yet.",
+          "It goes on when the older undo is confirmed, or when you drop that one. Or drop this one.",
+        ),
+        canSendAgain: false,
+      }
+    : undefined;
+
 /** `undefined` for work that is saved or still waits. */
 export function readEnd(item: Item): End | undefined {
   const { work } = item;
@@ -198,7 +213,7 @@ export function readEnd(item: Item): End | undefined {
       ...undecided(
         "unknown",
         "This undo was asked for in another version of the app. Nobody knows yet if it was done.",
-        "Look at the run. If you do not need this note any more, drop it.",
+        "Look at the run. If you do not need this note any more, drop it. Then what waits for it goes on.",
       ),
       canSendAgain: false,
     };

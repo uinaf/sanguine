@@ -39,6 +39,7 @@ const Stored = object({
     object({
       ...marks,
       isUnknown: fallback(optional(boolean()), undefined),
+      goesAfter: fallback(optional(boolean()), undefined),
       edit: instance(Uint8Array),
       how: variant("state", [
         object({ state: literal("refused"), reason: union([literal("not saved"), number()]) }),

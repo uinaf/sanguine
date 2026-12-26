@@ -87,7 +87,12 @@ export type UnseenEdit = Named & {
   how: Problem;
   historyId: string;
   isUnknown?: boolean | undefined;
+  /** A start or an undo that goes out once every undo of another version is resolved (E14). */
+  goesAfter?: boolean | undefined;
 };
+
+/** What the page knows beside this client: whether starts and undos have to wait. */
+export type HoldBack = "no" | "until it has looked" | "for an unresolved undo";
 
 /** What the device keeps, so that no edit is lost when the page closes. */
 export type Kept = {
@@ -196,6 +201,8 @@ export type Item = { key: string; work: Work } & (
   | { state: "unknown"; isFromBefore: boolean }
   | { state: "left"; isFromBefore: boolean }
 ) & {
+    /** It waits for an undo of another version, and the person can drop it. */
+    isHeldBack?: boolean;
     /** Only for an undo of another version, which nobody sends again. */
     old?: "unproven" | "ended";
   };
@@ -287,7 +294,10 @@ export interface Client {
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
   readonly announce: () => void;
-  /** Takes over what a closed tab of this person left, in one write with the record of that tab. */
+  /** An undo of another version is unresolved here, so starts and undos wait. */
+  readonly isHolding: () => boolean;
+  /** Looks again at what may go out, after the answer of `holdBack` has changed. */
+  readonly goOn: () => Promise<void>;
   readonly adopt: (
     unseen: ReadonlyArray<UnseenEdit>,
     closed: ClosedRecord,
@@ -486,7 +496,11 @@ const named = (edit: Edit): Pick<Item, "key" | "work"> => ({
 const isOld = ({ edit, undoMeans }: Named): boolean =>
   edit.request?.kind.case === "undoRun" && undoMeans !== undoMeaning;
 
-const isUnresolved = (each: UnseenEdit): boolean =>
+/** A start or an undo. Only these wait for an undo of another version. */
+export const isStartOrUndo = ({ edit: { request } }: Named): boolean =>
+  request?.kind.case === "startRun" || request?.kind.case === "undoRun";
+
+export const isUnresolved = (each: UnseenEdit): boolean =>
   isOld(each) &&
   (each.how.state === "asked" ||
     each.how.state === "left" ||
@@ -553,6 +567,7 @@ export async function openClient(
   tab: Tab,
   onChange: (difference: Difference) => void,
   checkUndo: () => Promise<void> = async () => {},
+  holdBack: () => HoldBack = () => "no",
 ): Promise<Client> {
   const { openCore, device, connect, digest, random, newName, report, passes, watchSight } = tab;
   const page = newName();
@@ -581,6 +596,7 @@ export async function openClient(
   let clientId = kept?.clientId ?? "";
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
+  const notInLog = new WeakSet<Edit>();
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<Saved> = [];
@@ -848,6 +864,76 @@ export async function openClient(
     connection?.socket?.send(message.bytes);
   }
 
+  const isHolding = (): boolean => unseen.some(isUnresolved);
+  const mustWait = (): boolean => isHolding() || holdBack() === "for an unresolved undo";
+
+  function holdWaiters(now: Connection): void {
+    const held = edits.filter(
+      (each) => isStartOrUndo(each) && each.state !== "saved" && !now.onWay.has(each.edit.number),
+    );
+
+    if (held.length === 0) {
+      return;
+    }
+
+    edits = edits.filter((each) => !held.includes(each));
+    unseen = [
+      ...unseen,
+      ...held.map(({ state, ...rest }): UnseenEdit => ({
+        ...rest,
+        ...{ how: { state: state === "open" ? "left" : "asked" }, historyId, goesAfter: true },
+      })),
+    ];
+    now.toAsk = [...now.toAsk, ...held.map(({ edit }) => edit)];
+  }
+
+  function letWaitersGo(): void {
+    for (const each of unseen.filter(({ goesAfter }) => goesAfter === true)) {
+      const { how: _, historyId: _its, goesAfter: _after, isUnknown: _not, ...rest } = each;
+
+      if (each.how.state === "asked" && !notInLog.has(each.edit)) {
+        return;
+      }
+
+      const edit = { ...each.edit, clientId, number: nextNumber };
+
+      keys.set(edit, keyOf(each.edit));
+      unseen = unseen.filter((other) => other !== each);
+      edits = [...edits, { ...rest, edit, state: "open" }];
+      nextNumber += 1;
+    }
+  }
+
+  async function sortWaiters(now: Connection): Promise<void> {
+    if (connection !== now || now.state !== "live") {
+      return;
+    }
+
+    if (needsNewId || onDevice.clientId !== clientId) {
+      return;
+    }
+
+    const before = { edits, unseen, nextNumber };
+
+    if (mustWait()) {
+      holdWaiters(now);
+    } else if (holdBack() === "no") {
+      letWaitersGo();
+    }
+
+    if (unseen === before.unseen) {
+      return;
+    }
+
+    if (await keepIfPossible()) {
+      showKept();
+      askNow(now);
+    } else {
+      ({ edits, unseen, nextNumber } = before);
+      recorded = recordedAnyway();
+    }
+  }
+
   const stillWaiting = (numbers: ReadonlySet<number>): ReadonlySet<number> =>
     new Set(
       edits
@@ -864,7 +950,12 @@ export async function openClient(
       return [];
     }
 
-    const next = nextToSend(edits, now.onWay, sender?.agent !== undefined, now.questions.size);
+    const mayGo =
+      mustWait() || holdBack() !== "no"
+        ? edits.filter((each) => !isStartOrUndo(each) || now.onWay.has(each.edit.number))
+        : edits;
+
+    const next = nextToSend(mayGo, now.onWay, sender?.agent !== undefined, now.questions.size);
 
     if (next.length > 0) {
       const marked = new Set(next);
@@ -923,6 +1014,8 @@ export async function openClient(
   }
 
   async function sendNext(now: Connection): Promise<void> {
+    await sortWaiters(now);
+
     const marked = markNext(now);
 
     if (marked.length > 0) {
@@ -1159,6 +1252,14 @@ export async function openClient(
 
     if (isUnresolved(mine)) {
       await hearOfOld(mine, outcome);
+      await sendNow();
+
+      return;
+    }
+
+    if (mine.goesAfter === true && outcome.case === "notInLog") {
+      notInLog.add(mine.edit);
+      await sendNow();
 
       return;
     }
@@ -1172,7 +1273,9 @@ export async function openClient(
     if (how.state === "saved") {
       endSaved(mine, how.position);
     } else {
-      unseen = unseen.map((each) => (each === mine ? { ...mine, how } : each));
+      unseen = unseen.map((each) =>
+        each === mine ? { ...mine, how, goesAfter: undefined } : each,
+      );
     }
 
     await keepIfPossible();
@@ -1286,6 +1389,9 @@ export async function openClient(
     if (isOtherHistory) {
       await copy.follow(value.historyId, value.position);
       saved = [];
+      unseen = unseen.map((each) =>
+        each.goesAfter === true ? { ...each, goesAfter: undefined } : each,
+      );
       askForAll();
     }
 
@@ -1367,6 +1473,10 @@ export async function openClient(
       now.loaded.resolve();
     }
 
+    if (unseen !== before.unseen) {
+      await sendNext(now);
+    }
+
     if (needsNewId && connection === now) {
       takeNewId(now);
     }
@@ -1433,7 +1543,7 @@ export async function openClient(
 
   async function keepNew(
     by: Sender,
-    newest: OpenEdit,
+    newest: OpenEdit | UnseenEdit,
     item: Item,
     replaces: string | undefined,
   ): Promise<void> {
@@ -1442,7 +1552,7 @@ export async function openClient(
     try {
       copy.preview(
         by,
-        [...edits, newest].map(({ edit }) => edit),
+        [...edits, ...("how" in newest ? [] : [newest])].map(({ edit }) => edit),
       );
     } catch (error) {
       if (!copy.isLoading() && Error.isError(error) && error.name === "CoreTrapped") {
@@ -1452,8 +1562,14 @@ export async function openClient(
       throw new Broken("the core does not take the edit", { cause: error });
     }
 
-    edits = [...edits, newest];
     unseen = unseen.filter(({ edit }) => keyOf(edit) !== replaces);
+
+    if ("how" in newest) {
+      unseen = [...unseen, newest];
+    } else {
+      edits = [...edits, newest];
+    }
+
     saved = saved.filter(({ key }) => key !== replaces);
     nextNumber = newest.edit.number + 1;
 
@@ -1850,6 +1966,12 @@ export async function openClient(
           const { edit, how, historyId: its } = each;
           const before = isFromBefore(its, workOf(edit));
 
+          if (each.goesAfter === true && !isOld(each)) {
+            const step = how.state === "asked" ? "sent" : "kept";
+
+            return { ...named(edit), state: "waiting", step, isHeldBack: true };
+          }
+
           if (how.state !== "asked") {
             return {
               ...{ ...named(edit), ...how, isFromBefore: before },
@@ -1904,7 +2026,9 @@ export async function openClient(
   }
 
   async function findDone(item: Item & { work: Request }, replaces: string | undefined) {
-    const same = edits.find(({ edit }) => isSameRequest(workOf(edit), item.work));
+    const waiters = unseen.filter(({ goesAfter }) => goesAfter === true);
+
+    const same = [...edits, ...waiters].find(({ edit }) => isSameRequest(workOf(edit), item.work));
     const position = doneAt(item.work);
 
     if (same === undefined && position === undefined) {
@@ -1983,7 +2107,13 @@ export async function openClient(
 
     const mark = work.kind === "undo" ? { undoMeans: undoMeaning } : {};
 
-    await keepNew(by, { edit, state: "open", ...mark }, item, replaces);
+    const waits = isStartOrUndo({ edit }) && mustWait();
+
+    const newest = waits
+      ? ({ edit, ...mark, how: { state: "left" }, historyId, goesAfter: true } as const)
+      : ({ edit, ...mark, state: "open" } as const);
+
+    await keepNew(by, newest, item, replaces);
     await sendNow();
 
     return keyOf(edit);
@@ -2112,8 +2242,11 @@ export async function openClient(
       inOpenTurn(async () => {
         if (listAll().some((item) => item.key === key)) {
           await forget(key);
+          await sendNow();
         }
       }),
+    isHolding,
+    goOn: () => inOpenTurn(sendNow),
     adopt: (more, closed, theirs) =>
       inOpenTurn(async () => {
         if (theirs !== person) {
