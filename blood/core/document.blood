@@ -64,23 +64,23 @@ pub struct Object {
 
 /// The confirmed copy.
 pub struct Document {
-    pub objects: std.BTreeMap<str, core.pack.Packed>
+    pub objects: core.map.Map<core.pack.Packed>
     /// Ids that never come back.
-    pub deleted: std.BTreeSet<str>
+    pub deleted: core.map.Set
     /// For each parent, how many children of each height it has. Only `core.tree` reads them.
-    pub children: std.BTreeMap<str, core.pack.Packed>
+    pub children: core.map.Map<core.pack.Packed>
 }
 
 /// What a group, a preview or a load changes on top of the confirmed copy. Its objects stay open, so
 /// each is packed once, however often it changed.
 pub struct Layer {
-    pub objects: std.BTreeMap<str, Object>
-    pub deleted: std.BTreeSet<str>
+    pub objects: core.map.Map<Object>
+    pub deleted: core.map.Set
     /// Confirmed objects that a refused edit asked for, as they are below. Later edits of the group often
     /// ask again. An object is here or in `objects`.
-    priv opened: std.BTreeMap<str, Object>
+    priv opened: core.map.Map<Object>
     /// Each one takes the place of the one below. An empty one says that there are no children.
-    pub children: std.BTreeMap<str, core.pack.Packed>
+    pub children: core.map.Map<core.pack.Packed>
     pub cover: core.tree.Cover
 }
 
@@ -109,9 +109,9 @@ pub struct Draft {
 @cold
 priv fn refusal(reason: schema.v1.RefusalReason) -> Refusal { Refusal { reason } }
 
-pub fn Document.new() -> Document { Document { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), children: std.BTreeMap.new() } }
+pub fn Document.new() -> Document { Document { objects: core.map.Map.new(), deleted: core.map.Set.new(), children: core.map.Map.new() } }
 
-pub fn Layer.new() -> Layer { Layer { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), opened: std.BTreeMap.new(), children: std.BTreeMap.new(), cover: core.tree.Cover.new([]) } }
+pub fn Layer.new() -> Layer { Layer { objects: core.map.Map.new(), deleted: core.map.Set.new(), opened: core.map.Map.new(), children: core.map.Map.new(), cover: core.tree.Cover.new([]) } }
 
 pub fn Draft.new(position: u64) -> Draft { Draft { notes: [], fresh: [], position, size: ENTRY_BASE } }
 
@@ -364,6 +364,8 @@ pub fn Object.settle(mut object: Object, place: Place, place_by: core.writers.Wr
 }
 
 /// An object without fields, which is nowhere yet.
+impl std.Default for Object { fn default() -> Self { Object.new("", "", 0) } }
+
 pub fn Object.new(id: str, type: str, gone: u64) -> Object {
     let size = OBJECT_BASE + id.len() + type.len()
     Object { id: id.clone(), type: type.clone(), writers: [], fields: [], place: Place { parent: "", order: [] }, place_by: Mark { writer: NOBODY, position: 0 }, point: Point { x: 0, y: 0 }, point_by: Mark { writer: NOBODY, position: 0 }, newest: 0, has_spare: false, gone, size }
@@ -626,7 +628,7 @@ priv fn take_place_back(base: Document, mut top: Layer, id: str, move note: Note
 /// stay open, because later edits of the group often ask for them again.
 pub fn Draft.take_back(mut d: Draft, base: Document, mut top: Layer, changes: Vec<schema.v1.Change>) {
     let at = d.notes.len()
-    let thinner: std.BTreeSet<str> = std.BTreeSet.new()
+    let thinner: core.map.Set = core.map.Set.new()
     while d.notes.try_pop() is .Some(note) {
         at -= 1
         match changes[at].kind {

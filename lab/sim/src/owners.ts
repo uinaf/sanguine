@@ -87,7 +87,7 @@ export type Owners = {
   /**
    * Whether the room opens with it. Later it only asks for entries that a page lacks. `forgets`: the
    * room keeps no more than its newest entries. `unreadable`: these stop the core, and then the room
-   * reads the entries before the first of them once more, for another core.
+   * reads the entries before the first of them once more, for another core, until it lets somebody in.
    */
   readonly asksToRead: (
     server: string,
@@ -1028,7 +1028,10 @@ export function watchOwners(
           ({ entry }) => may?.unreadable.has(hex(entry.digest)) === true,
         );
 
-        expect(after < has || after < beforeBad, `${server} reads after ${after} what it has (W1)`);
+        expect(
+          after < has || (after < beforeBad && owner.readable === Infinity),
+          `${server} reads after ${after} what it has (W1)`,
+        );
         saw(
           after < owner.base
             ? "older entries come from the journal"

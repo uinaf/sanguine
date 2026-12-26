@@ -16,22 +16,28 @@ import type { Log } from "./log.ts";
 import type { Place } from "./place.ts";
 import { Broken } from "./sending.ts";
 
-/** What a check found. `over` and `failed` are no verdict, and the snapshot still waits. */
+/**
+ * What a check found. `over`, `failed` and `later` are no verdict, and the snapshot still waits. With
+ * `later` the host does not check now, and the operator has heard why.
+ */
 export type Finding =
   | { readonly tag: "good" }
   | { readonly tag: "wrong"; readonly message: string }
   | { readonly tag: "damaged" }
   | { readonly tag: "over"; readonly why: string }
-  | { readonly tag: "failed"; readonly message: string };
+  | { readonly tag: "failed"; readonly message: string }
+  | { readonly tag: "later" };
 
 /**
  * Compares a snapshot with what the log gives, in another core (P2). `damaged` has the names of
- * checked snapshots from which it could not start. The room stores what follows from both.
+ * checked snapshots from which it could not start. The room stores what follows from both. With
+ * `isUrgent` edits wait for the verdict (P11), so a host does not put it off for more than a minute.
  */
 export type CheckSnapshot = (
   place: SnapshotPlace,
   name: string,
   stopped: AbortSignal,
+  isUrgent: boolean,
 ) => Promise<{ readonly outcome: Finding; readonly damaged: ReadonlySet<string> }>;
 
 /** Packs with gzip, and unpacks at most 256 KiB. */
@@ -118,6 +124,7 @@ class Failed extends Error {
 }
 
 const twoWrong = "two wrong";
+const later = "later";
 
 const isFailed = (error: Error): error is Failed => error.name === "Failed";
 
@@ -303,7 +310,7 @@ export function keepSnapshots(parts: Parts): Keeper {
 
   async function settle({ name, position }: Snapshot): Promise<void> {
     const { outcome, damaged } = await within(budget.checkMs, "the check of a snapshot", (signal) =>
-      untilStopped(check({ canvas, history, fence }, name, signal), signal),
+      untilStopped(check({ canvas, history, fence }, name, signal, parts.isUrgent()), signal),
     );
 
     stopped.throwIfAborted();
@@ -343,6 +350,8 @@ export function keepSnapshots(parts: Parts): Keeper {
           "check",
           `the check of a snapshot ended without a verdict: ${outcome.why}`,
         );
+      case "later":
+        throw new Failed(later, "the host checks later");
       case "failed":
         throw new Failed("check", `a snapshot cannot be checked: ${outcome.message}`);
     }
@@ -438,6 +447,13 @@ export function keepSnapshots(parts: Parts): Keeper {
   };
 
   function fail(error: Error): void {
+    if (isFailed(error) && error.kind === later) {
+      failures = Math.max(failures, 1);
+      failedAt = clock.now();
+
+      return;
+    }
+
     tellOnce(
       isFailed(error) ? error.kind : error.message,
       new Broken(`the canvas gets no snapshot for now: ${error.message}`, { cause: error }),

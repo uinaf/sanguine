@@ -12,7 +12,7 @@ import { unpackPart } from "@sanguine.build/proto/v1/pack";
 import { attempts } from "./budget.ts";
 import { type AwayCore, isLost } from "./lost.ts";
 
-export { type AwayCore, Lost } from "./lost.ts";
+export { type AwayCore, isLost, Lost } from "./lost.ts";
 
 /** The checker only reads. */
 export type CheckedJournal = Pick<Journal, "read"> & Pick<Snapshots, "listSnapshots" | "readPart">;

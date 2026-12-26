@@ -97,10 +97,12 @@ test("a canvas counts bytes, too", async () => {
 
 test("while no snapshot succeeds, the room tries again each minute, and no edit is stored", async () => {
   let checks = 0;
+  const urgent = new Set<boolean>();
 
   const { here, ann } = await atLimit({
-    check: () => async () => {
+    check: () => async (_place, _name, _stopped, isUrgent) => {
       checks += 1;
+      urgent.add(isUrgent);
 
       return { outcome: { tag: "failed", message: "no worker" }, damaged: new Set() };
     },
@@ -120,6 +122,7 @@ test("while no snapshot succeeds, the room tries again each minute, and no edit 
     await settle();
   }
 
+  expect(urgent, "the host must not put it off").toEqual(new Set([true]));
   expect(here.batches).toHaveLength(batches);
   expect(ann.heard).not.toContain("A7 saved");
   expect(ann.connection()).toBe("open");
