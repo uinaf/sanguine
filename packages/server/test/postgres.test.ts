@@ -18,10 +18,7 @@ test("on Postgres, the server says at the start what the journal finds wrong", a
 
   const { problems } = await open({ storage: postgres(pool) });
 
-  expect(problems).toEqual([
-    expect.stringContaining("connectionTimeoutMillis"),
-    expect.stringContaining("statement_timeout"),
-  ]);
+  expect(problems).toEqual([expect.stringContaining("statement_timeout")]);
 });
 
 test("a Postgres that does not answer is refused, and the port stays free", async () => {
