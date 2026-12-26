@@ -490,6 +490,10 @@ export function newServer(number: number, setting: Setting): Server {
               unheard.delete(wanted);
             }
 
+            if (answer.tag === "claimed") {
+              judgeOf(wanted).hearsClaim(me.name, answer);
+            }
+
             resolve(answer);
           }, reject);
         });
