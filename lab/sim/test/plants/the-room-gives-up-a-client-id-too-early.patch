@@ -1,0 +1,13 @@
+The room gives up the list of client ids after 3 seconds, so before a slow answer can come.
+
+--- a/packages/room/src/budget.ts
++++ b/packages/room/src/budget.ts
+@@ -281,7 +281,7 @@
+  * How long a page waits for the list of client ids, for all its questions together. It hangs up by itself
+  * after 10 s without a message.
+  */
+-export const joinAnswerMs = 5000;
++export const joinAnswerMs = 3000;
+ 
+ /** How often a snapshot may go away while a canvas opens from it. */
+ export const openingTries = 5;

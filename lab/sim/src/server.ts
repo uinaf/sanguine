@@ -5,7 +5,6 @@ import { version } from "@sanguine.build/core/inside";
 import { type AwayCore, checkSnapshot } from "@sanguine.build/checker";
 import type { Answer, Batch, Claim, ClaimingJournal } from "@sanguine.build/journal";
 import {
-  type Clients,
   keepWithTimer,
   openRooms,
   type Packer,
@@ -18,10 +17,10 @@ import { sayError } from "./errors.ts";
 import { hex } from "./books.ts";
 import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
-import { watchClientIds } from "./client-ids.ts";
 import { answerLater, clockOf, type Process, type Stage, whenAwake } from "./stage.ts";
 import type { Disk } from "./storage.ts";
 import { claimTroubles, poison, type Step } from "./story.ts";
+import { type Asked, type Waits, watchWaits } from "./waits.ts";
 
 type Trouble = Extract<Step, { do: "journal" }>["how"];
 
@@ -136,6 +135,8 @@ export function newServer(number: number, setting: Setting): Server {
   let life = 0;
   let cutOffUntil = 0;
   let standstills = 0;
+  let stillUntil = -Infinity;
+  let waiting: Waits | undefined;
   let isRetired = false;
   let wasOpen: ReadonlyArray<string> = [];
   const saving = new Map<string, Process>();
@@ -453,6 +454,15 @@ export function newServer(number: number, setting: Setting): Server {
     const me: Process = { name: `server ${number}.${(life += 1)}`, isAlive: true };
     const { journal, clients } = disk.open();
 
+    const waits = watchWaits({
+      ...{ now: stage.now, saw: stage.saw, stillUntil: () => stillUntil },
+      object: (canvas, error) => {
+        judgeOf(canvas).reported(me.name, error);
+      },
+    });
+
+    waiting = waits;
+
     const toJournal = <T>(
       what: string,
       act: () => Promise<T>,
@@ -637,11 +647,10 @@ export function newServer(number: number, setting: Setting): Server {
       },
     };
 
-    let isAnswerLost = false;
-
     const step = <T extends { readonly tag: string }>(
       what: string,
       act: () => Promise<T>,
+      readWhileOpening?: string,
     ): Promise<T> => {
       if (dieIf("before a snapshot step")) {
         return new Promise(() => {});
@@ -671,7 +680,10 @@ export function newServer(number: number, setting: Setting): Server {
       );
 
       if (trouble === "snapshot answer lost") {
-        isAnswerLost = true;
+        if (readWhileOpening !== undefined) {
+          waits.loses(readWhileOpening);
+        }
+
         answer.catch(() => {});
 
         return new Promise(() => {});
@@ -696,22 +708,30 @@ export function newServer(number: number, setting: Setting): Server {
           step(`snapshot removed, ${why}`, () => journal.removeSnapshot(owner, name, why)),
         allowSnapshots: journal.allowSnapshots,
         deleteLeftover: (canvas) => step("old part deleted", () => journal.deleteLeftover(canvas)),
-        listSnapshots: (from) =>
-          step("snapshots listed", async () => {
-            const list = await journal.listSnapshots(from);
+        listSnapshots: (from) => {
+          waits.opens(from.canvas);
 
-            if (list.tag === "snapshots") {
-              judgeOf(from.canvas).hasListed(
-                me.name,
-                list.snapshots.flatMap(({ state, position }) =>
-                  state === "checked" ? [position] : [],
-                ),
-              );
-            }
+          return step(
+            "snapshots listed",
+            async () => {
+              const list = await journal.listSnapshots(from);
 
-            return list;
-          }),
-        readPart: (...asked) => step("snapshot part read", () => journal.readPart(...asked)),
+              if (list.tag === "snapshots") {
+                judgeOf(from.canvas).hasListed(
+                  me.name,
+                  list.snapshots.flatMap(({ state, position }) =>
+                    state === "checked" ? [position] : [],
+                  ),
+                );
+              }
+
+              return list;
+            },
+            from.canvas,
+          );
+        },
+        readPart: (place, ...part) =>
+          step("snapshot part read", () => journal.readPart(place, ...part), place.canvas),
       },
       check: (place, name, stopped) =>
         answerLater(stage, me, stage.delay("check"), "checks a snapshot", () =>
@@ -722,20 +742,28 @@ export function newServer(number: number, setting: Setting): Server {
         ),
     };
 
-    const askList = async <T>(what: string, act: () => Promise<T>): Promise<T> => {
-      const isLate = takeTrouble((each) => each === "client id answers late") !== undefined;
-      const answer = await ask(what, "client id fails", act);
+    const askList = <T>(what: string, act: () => Promise<T>): Asked<T> => {
+      const isCut = isCutOff();
 
-      return isLate
-        ? answerLater(stage, me, lateListMs, `${what} is answered late`, async () => {
-            stage.saw("journal: client id answers late");
+      const isLate =
+        !isCut && takeTrouble((each) => each === "client id answers late") !== undefined;
 
-            return answer;
-          })
-        : answer;
+      const answer = ask(what, "client id fails", act);
+
+      const late = async (): Promise<T> => {
+        const given = await answer;
+
+        return answerLater(stage, me, lateListMs, `${what} is answered late`, async () => {
+          stage.saw("journal: client id answers late");
+
+          return given;
+        });
+      };
+
+      return { isHindered: isCut || isLate, answer: isLate ? late() : answer };
     };
 
-    const list: Clients = {
+    const known = waits.clients({
       knows: (wanted, client, sender) =>
         askList("client id", () => clients.knows(wanted, client, sender)),
       remember: (wanted, client, sender) => {
@@ -744,9 +772,7 @@ export function newServer(number: number, setting: Setting): Server {
 
         return askList("new client id", () => clients.remember(wanted, client, sender));
       },
-    };
-
-    const watched = watchClientIds(list, stage.now, () => standstills);
+    });
 
     const clockAt = startOfTime + clocksDifferMs * stage.luck("clock");
 
@@ -762,7 +788,7 @@ export function newServer(number: number, setting: Setting): Server {
     stoppedBy.clear();
     rooms = openRooms({
       grantsHolds: true,
-      ...{ claims, journal: guarded, clients: watched.clients, newId, newMark, digest, snapshots },
+      ...{ claims, journal: guarded, clients: known, newId, newMark, digest, snapshots },
       nextTurn: () => clock.sleep(0, new AbortController().signal),
       clock: { ...clock, now: () => clockAt + stage.now() },
       openCore: () => {
@@ -785,7 +811,11 @@ export function newServer(number: number, setting: Setting): Server {
         } else if (me.isAlive && lastReadable(error) !== undefined) {
           stage.saw("a canvas can only be read");
           judgeOf(canvas).canOnlyRead(me.name, lastReadable(error) ?? 0, stoppedBy);
-        } else if (me.isAlive && isAnswerLost && sayError(error).includes("gave no answer in")) {
+        } else if (
+          me.isAlive &&
+          sayError(error).includes("the journal gave no answer in") &&
+          waits.explainsOpening(canvas)
+        ) {
           stage.saw("canvas not opened, the journal gave no answer");
         } else if (isExplained && sayError(error).includes("nobody answers who has the canvas")) {
           stage.saw("canvas not opened, no answer to the claim");
@@ -799,13 +829,7 @@ export function newServer(number: number, setting: Setting): Server {
           me.isAlive &&
           sayError(error).includes("the list of client ids gave no answer")
         ) {
-          const call = watched.gaveUp(canvas);
-
-          if (call === undefined) {
-            judgeOf(canvas).reported(me.name, error);
-          } else {
-            stage.saw(`page sent away, no answer to ${call}`);
-          }
+          waits.pageGivenUp({ canvas, error });
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
@@ -839,11 +863,10 @@ export function newServer(number: number, setting: Setting): Server {
     },
     visit: (canvas) => {
       whenAwake(stage, process, "news", () => {
-        const seat = rooms?.join(canvas, {
-          sender: { id: "stranger" },
-          send: () => {},
-          close: () => {},
-        });
+        const now = rooms;
+        const stranger = { sender: { id: "stranger" }, send: () => {}, close: () => {} };
+
+        const seat = now && waiting?.enter(canvas, stranger, (inner) => now.join(canvas, inner));
 
         stage.saw("stranger");
         stage.after(1000, `the stranger leaves server ${number}`, () => {
@@ -862,6 +885,7 @@ export function newServer(number: number, setting: Setting): Server {
           timersFirst: stage.luck("timers first") < 0.5,
         };
         standstills += 1;
+        stillUntil = Math.max(stillUntil, stage.now() + ms);
         stage.saw("a server stood still");
       }
     },
@@ -883,9 +907,21 @@ export function newServer(number: number, setting: Setting): Server {
     address: (canvas) => {
       const now = rooms;
 
-      return now && { process, join: (peer) => now.join(canvas, peer) };
+      const waits = waiting;
+
+      return (
+        now &&
+        waits && {
+          process,
+          join: (peer) => waits.enter(canvas, peer, (inner) => now.join(canvas, inner)),
+        }
+      );
     },
     look: () => {
+      if (process.isAlive) {
+        waiting?.look();
+      }
+
       const open = openRoomsNow();
 
       for (const canvas of judges.keys()) {

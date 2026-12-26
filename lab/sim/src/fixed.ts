@@ -342,6 +342,45 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "two pages that come back in an outage are both sent away, and each edit is stored once",
+    rule: "E1, E5",
+    story: calm(1, 1, [
+      ...fill(1000, 2, 1),
+      { do: "outage", at: 2000, server: 1, lasts: 5000 },
+      { do: "cut", at: 2050, tab: 1, how: "clean" },
+      { do: "cut", at: 2050, tab: 2, how: "clean" },
+      edit(2060, "Ann", 3, "create", 3),
+      edit(2060, "Bo", 4, "create", 4),
+    ]),
+  },
+  {
+    name: "a page leaves while its client id is looked for, and another one goes on waiting",
+    rule: "E1, E5",
+    story: calm(1, 1, [
+      ...fill(1000, 2, 1),
+      { do: "journal", at: 2000, server: 1, how: "client id answers late", times: 2 },
+      { do: "cut", at: 2050, tab: 1, how: "clean" },
+      { do: "cut", at: 3000, tab: 2, how: "clean" },
+      { do: "cut", at: 5000, tab: 1, how: "clean" },
+      edit(5010, "Ann", 3, "create", 3),
+      edit(5010, "Bo", 4, "create", 4),
+    ]),
+  },
+  {
+    name: "a canvas opens late because an answer is lost, and then a client id answers late",
+    rule: "E1, P8",
+    story: {
+      ...calm(1, 1, [
+        ...fill(1000, 5, 1),
+        killed(5000),
+        { do: "journal", at: 5100, server: 1, how: "snapshot answer lost", times: 1 },
+        { do: "journal", at: 5100, server: 1, how: "client id answers late", times: 2 },
+        edit(6000, "Bo", 6, "move", 2),
+      ]),
+      lasts: 60_000,
+    },
+  },
+  {
     name: "a server that closes while it opens the canvas welcomes nobody",
     rule: "O2",
     story: calm(1, 1, [
