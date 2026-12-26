@@ -663,3 +663,76 @@ test.each([
   await settle();
   expect(ann.heard.slice(1)).toEqual(told);
 });
+
+const told = (tab: Tab) => tab.heard.filter((line) => line.startsWith("hold"));
+
+function hostThatStores() {
+  const answers: Array<(isSure: boolean) => void> = [];
+  let isSure = false;
+
+  const mayHold = () =>
+    isSure ||
+    new Promise<boolean>((resolve) => {
+      answers.push(resolve);
+    });
+
+  const here = openWorld({}, undefined, {
+    claims: (real) => ({
+      ...real,
+      open: async (...given) => {
+        const { claim, kept } = await real.open(...given);
+
+        return { claim, kept: { ...kept, mayHold, marginMs: 1000 } };
+      },
+    }),
+  });
+
+  return {
+    here,
+    asked: () => answers.length,
+    forgets: () => {
+      isSure = false;
+    },
+    answers: async (next: boolean) => {
+      isSure = next;
+      answers.at(-1)?.(next);
+      await settle();
+    },
+  };
+}
+
+test("a hold begins, and goes on, only after the host has stored it", async () => {
+  const { here, asked, answers, forgets } = hostThatStores();
+  const [ann, ben] = [await joined(here, "A"), await joined(here, "C", { author: "ben" })];
+
+  hold(ann, 1, "card");
+  hold(ben, 1, "other");
+  await settle();
+  expect([told(ann), told(ben), asked()], "one question for both").toEqual([[], [], 1]);
+  await answers(false);
+  expect(told(ann)).toEqual([]);
+  hold(ann, 1, "card");
+  await settle();
+  expect(asked()).toBe(2);
+  await answers(true);
+  expect([told(ann), told(ben)]).toEqual([["hold 1 for 3000"], ["hold 1 for 3000"]]);
+
+  forgets();
+  here.clock.pass(1500);
+  hold(ann, 1, "card");
+  await settle();
+  expect(told(ann)).toHaveLength(1);
+  await answers(true);
+  expect(told(ann)).toHaveLength(2);
+});
+
+test("a page that let go while the host stored gets no hold", async () => {
+  const { here, answers } = hostThatStores();
+  const ann = await joined(here, "A");
+
+  hold(ann, 1, "card");
+  await settle();
+  release(ann, 1);
+  await answers(true);
+  expect(ann.heard.slice(1)).toEqual([]);
+});
