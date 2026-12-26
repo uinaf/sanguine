@@ -216,7 +216,7 @@ test("what was let go without a connection is not asked for again", async () => 
   expect(hears()).toEqual([]);
 });
 
-test("a socket that breaks at a question costs no edit, and the next line asks again", async () => {
+test("a socket that breaks while a hold is renewed is replaced, and the next line asks again", async () => {
   const { hold, hears, pass, clock, ...tab } = await holding();
 
   clock.jump(clock.now() + holdMs);
@@ -232,7 +232,47 @@ test("a socket that breaks at a question costs no edit, and the next line asks a
   next.tell(welcome(1));
   await taken(tab);
   expect(hearsNext()).toEqual(["hold 2: card"]);
+  expect(tab.problems.map(String)).toEqual([
+    expect.stringContaining("the tab cannot ask for a hold"),
+  ]);
 });
+
+test.for([
+  { name: "granted", isGranted: true, before: ["hold 1: card"], renewals: 3 },
+  { name: "not granted", isGranted: false, before: ["hold 1: card"], renewals: 0 },
+])(
+  "a $name hold that waits for its last edit takes no new number, however long that is",
+  async ({ isGranted, before, renewals }) => {
+    const tab = await liveTab();
+    const hears = newEar(tab.server);
+    const hold = tab.client.hold(["card"]);
+
+    if (isGranted) {
+      tab.server.tell(granted(1));
+      await taken(tab);
+    }
+
+    expect(hears()).toEqual(before);
+
+    const all = Array.from({ length: places.edits + 1 }, (_, index) => move(tab.client, index));
+
+    await Promise.all(all);
+    hold.letGo();
+    await settle();
+    hears();
+
+    for (let second = 0; second < 6; second += 1) {
+      tab.clock.pass(renewMs);
+      await settle();
+    }
+
+    expect(hears()).toEqual(Array.from({ length: renewals }, () => "hold 1: card"));
+    tab.server.tell(saved(1));
+    await taken(tab);
+    await settle();
+    expect(hears()).toEqual([`edit ${places.edits + 1}`, "over 1"]);
+  },
+);
 
 test("two hands are two holds, and each ends alone", async () => {
   const { client, hold, hears, server, ...tab } = await holding();
@@ -265,6 +305,7 @@ test.for([0, holdObjects + 1])("nobody asks for %d nodes, and nothing breaks", a
 async function inSight() {
   const { tab, ...wires } = newWires(newDevice());
   const listeners: Array<(isInSight: boolean) => void> = [];
+  const watchers: Array<() => void> = [];
   let stops = 0;
 
   const client = await openClient(
@@ -279,7 +320,11 @@ async function inSight() {
         };
       },
     },
-    () => {},
+    () => {
+      for (const watch of watchers) {
+        watch();
+      }
+    },
   );
 
   const server = await wires.line(0);
@@ -294,11 +339,11 @@ async function inSight() {
     }
   };
 
-  return { ...wires, client, server, see, stops: () => stops };
+  return { ...wires, client, server, watchers, see, stops: () => stops };
 }
 
 test("a tab that nobody sees lets go, and holds again when it is back", async () => {
-  const { client, server, clock, see, stops } = await inSight();
+  const { client, server, clock, see, stops, watchers } = await inSight();
   const hears = newEar(server);
   const hold = client.hold(["card"]);
 
@@ -306,12 +351,15 @@ test("a tab that nobody sees lets go, and holds again when it is back", async ()
   await taken({ client });
 
   const added = move(client);
+  const seen: Array<boolean> = [];
 
+  watchers.push(() => seen.push(hold.isGranted()));
   see(false);
   await added;
   await settle();
   expect(hears()).toEqual(["hold 1: card", "edit 1", "over 1"]);
   expect(hold.isGranted()).toBe(false);
+  expect(seen.at(-1), "what the page heard last").toBe(false);
   clock.pass(renewMs);
   await settle();
   expect(hears(), "while nobody sees it").toEqual([]);
@@ -351,9 +399,30 @@ test("the page hears when a hold begins and when it is gone", async () => {
   await sees(() => seen, [true, false]);
 });
 
+test("the clock counts right when it is asked often", () => {
+  let real = 0;
+
+  const now = newNow(
+    () => real,
+    () => Math.floor(real),
+  );
+
+  for (let index = 0; index < 6000; index += 1) {
+    real += 1 / 6;
+    now();
+  }
+
+  expect(now()).toBeCloseTo(1000);
+});
+
 test("the clock counts the sleep of the computer, and never goes back", () => {
   let [awake, wall] = [100, 5000];
-  const now = newNow([() => awake, () => wall]);
+
+  const now = newNow(
+    () => awake,
+    () => wall,
+  );
+
   const start = now();
 
   [awake, wall] = [110, 5010];

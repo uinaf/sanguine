@@ -1,3 +1,4 @@
+import { shortestSleepMs } from "./budget.ts";
 import type { Clock } from "./client.ts";
 
 /**
@@ -28,17 +29,19 @@ export const withOwnSignals = (clock: Clock): Clock => ({
 });
 
 /**
- * A clock that never goes back. `performance.now` can stand still while the computer sleeps, and
- * `Date.now` can be set back. So it counts the one that went further since the last look.
+ * A clock that never goes back. `awake` can stand still while the computer sleeps, and somebody can set
+ * `wall` back. So it counts `awake`, and adds only what `wall` jumps ahead of it.
  */
-export function newNow(clocks: ReadonlyArray<() => number>): () => number {
-  let last = clocks.map((read) => read());
+export function newNow(awake: () => number, wall: () => number): () => number {
+  let last = { awake: awake(), wall: wall() };
   let now = 0;
 
   return () => {
-    const next = clocks.map((read) => read());
+    const next = { awake: awake(), wall: wall() };
+    const passed = next.awake - last.awake;
+    const asleep = next.wall - last.wall - passed;
 
-    now += Math.max(...next.map((time, at) => time - (last[at] ?? time)));
+    now += passed + (asleep > shortestSleepMs ? asleep : 0);
     last = next;
 
     return now;

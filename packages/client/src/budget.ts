@@ -49,3 +49,6 @@ export const renewMs = 1000;
 
 /** More objects than the server gives to one connection (H1), so a page does not even ask. */
 export const holdObjects = 100;
+
+/** The two clocks of a browser differ by less than this while the computer is awake. */
+export const shortestSleepMs = 100;

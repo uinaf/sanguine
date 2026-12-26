@@ -7,7 +7,7 @@ import type { Clock } from "./client.ts";
 export type Hold = {
   /** False until the server has said it, and as soon as nobody can be sure of it any more. */
   readonly isGranted: () => boolean;
-  /** Call it after the last edit. The hold ends once that edit is on its way (H11). */
+  /** Call it after the last edit. Agents still wait until the server has decided that edit (H11). */
   readonly letGo: () => void;
 };
 
@@ -95,6 +95,10 @@ export function newHolds(parts: Parts): Holds {
     if (grab.isOver) {
       grabs.delete(grab);
     }
+
+    if (!stopped.aborted) {
+      announce();
+    }
   }
 
   function finishReady(): void {
@@ -127,7 +131,7 @@ export function newHolds(parts: Parts): Holds {
     finishReady();
 
     for (const grab of grabs) {
-      if (isInSight || grab.release !== undefined) {
+      if (grab.release === undefined ? isInSight : grab.until > clock.now()) {
         ask(grab);
       }
     }
