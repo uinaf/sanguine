@@ -205,6 +205,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   const rooms = openRooms({
     claims,
+    grantsHolds: true,
     ...{ journal, clients, clock, newId: randomUUID, nextTurn, report: options.report },
     newMark: () => new Uint8Array(randomBytes(8)),
     openCore: () => openCore(module),
