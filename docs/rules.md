@@ -4,7 +4,7 @@ These rules are binding for the core, the server and the clients. Code, tests an
 
 Every rule needs a test that has failed with the rule removed. Changing a rule needs a model run that passes.
 
-Each rule needs that test before the first release. `pnpm guard --list` lists the rules without a deliberate break.
+Each rule needs that test before the first release. Some of these bugs are kept, at least one for each promise to users, and are planted again after a merge. Merges that follow each other quickly can share one run. [The list](promises.md) links every promise and every rule to its test.
 
 ## Words
 
@@ -324,7 +324,7 @@ type Answer =
 - U6. Remove a new object only if nobody else changed it, nobody holds it and nothing is left inside it.
 - U7. Never split an undo. An undo of up to 10,000 changes must work on SQLite and Postgres. Above the limit of a host, refuse all of it and say so.
 - U8. An undo needs every entry from the run's first change to now. If some of them are gone, refuse all of it and say that the run is too old. Today nothing is cut from the log of a canvas, so nothing checks this yet. #41 and #46 add it.
-- U9. Two undos of different runs are decided one after the other. This is not modelled yet. [#43](https://github.com/uinaf/sanguine/issues/43) models it before it ships.
+- U9. Two undos of different runs are decided one after the other, and the second one works on what the first one left. The model plays this in both orders and in one group, for runs that only changed fields. Runs that also made, moved or deleted objects follow with [#46](https://github.com/uinaf/sanguine/issues/46).
 
 **Today only runs that changed fields and nothing else can be undone.** For any other run, also one that dragged or moved something, the server refuses the whole undo and says so. An app that wants an undo of drags before [#46](https://github.com/uinaf/sanguine/issues/46) keeps the place on the canvas in fields of its own. It also refuses an undo that does not fit into one entry. At most 2,034 objects with one short field each fit, so the 10,000 changes of U7 do not work yet. U5, U6 and `in_use` and `blocked` begin with [#46](https://github.com/uinaf/sanguine/issues/46).
 
@@ -397,7 +397,7 @@ type Answer =
 - All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
 - An entry that stops the core and stands before the newest snapshot. The server opens the canvas from that snapshot and never loads the entry. A page that has nothing still reads the whole log, and its own core stops.
 - Power loss. The tests killed processes. No disk lost power.
-- Undoing an undo, two undos, undo inside shared text.
+- Undoing an undo, two undos of runs that did more than change fields (U9), undo inside shared text.
 - E14 while a frozen tab blocks the device. The page cannot see what closed tabs left. If the device is free again in the moment of the click, an undo can go out before a sent edit of a closed tab. The edit still lands and stays ([#500](https://github.com/uinaf/sanguine/issues/500)).
 - P3, P5 and E13. No model shows them. [#41](https://github.com/uinaf/sanguine/issues/41) and [#46](https://github.com/uinaf/sanguine/issues/46) test them.
 - An edit id, `find` before each decision, `known`, `forgotten` with a position, forgetting a client, and the earliest place of an edit (E1 to E7, E10 to E12, P4 and P9). The model has them, and [#39](https://github.com/uinaf/sanguine/issues/39) builds them. Until then, this holds:
@@ -418,7 +418,7 @@ type Answer =
 - J10, J11, O8, S9 and logs of artifacts. The model has them. [#36](https://github.com/uinaf/sanguine/issues/36) adds `log`, the head and the fence to the journal, [#37](https://github.com/uinaf/sanguine/issues/37) builds the door in the room. The model has a removal, but no Stop beside an artifact and so no person whose other runs go on, no undo of a run from before a restore (E11), no wait of one claim lifetime, no removal that the database turns down, and no log whose start moves.
 - J8 and J9 while two servers take a canvas from each other again and again. The model has them, the room follows them, and stories play servers that lose their claim or wait for one.
 - Passes, S6, S7 and S10 to S14. The room has S10, S11, S14 and S15 for a host that asks for a pass, and no server for a network does yet. The local server signs the passes of its own people and agents itself, and no page ever gets one. The core checks no pass, so nobody has S12 and S13, and a room with passes refuses to start for a network: [#47](https://github.com/uinaf/sanguine/issues/47) builds the rest. A removal ends no pass before [#48](https://github.com/uinaf/sanguine/issues/48).
-- Holds, in [#45](https://github.com/uinaf/sanguine/issues/45). The two models have H1 to H6 and H9 to H12, the core works out H7, and the room has H1, H3 to H6 and H8 to H12. The simulator has none. **The room still grants a new hold when the open edit of an agent names another object (H2).** So a frame can move or go away under a card that somebody has just grabbed. The 4 seconds and the clock margin are not measured. T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
+- Holds, in [#45](https://github.com/uinaf/sanguine/issues/45). The two models have H1 to H6 and H9 to H12, the core works out H7, and the room has H1 to H6 and H8 to H12. The simulator has none. The 4 seconds and the clock margin are not measured. T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
 - **Not built for Cloudflare: S2, S3 and snapshots.** After a start, an object does not ask the log who was removed, and a removal does not wait. [#72](https://github.com/uinaf/sanguine/issues/72) builds these.
 - H5 on Cloudflare is tested only in `workerd`. The object stores a moment 5 seconds ahead, and nobody has compared the clocks of two of Cloudflare's machines ([#45](https://github.com/uinaf/sanguine/issues/45)).
 - O6, S3 and H5 on Cloudflare. The model has them, and [#73](https://github.com/uinaf/sanguine/issues/73) builds the room there. What an old instance can still read and write was measured on a real deployment. Nobody can cut the network between Cloudflare's machines in a test. So nobody has seen an old instance that keeps its connections, and the model takes the worst case.
