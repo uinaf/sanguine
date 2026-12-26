@@ -1,5 +1,6 @@
+import { openOn } from "@sanguine.build/client/inside";
 import { Effect } from "effect";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { startCloudflare } from "../../cloudflare/test/harness.ts";
 import {
@@ -11,8 +12,9 @@ import {
   sees,
   titles,
 } from "../../server/test/harness.ts";
+import { newTab } from "../../testing/src/tab.ts";
 import { type Bindings, cloudflareServer, type ServerOptions } from "../src/cloudflare.ts";
-import { Plan } from "./plan.ts";
+import { Other, Plan, Task } from "./plan.ts";
 import { maker } from "./serve.ts";
 
 const worker = "../../effect/test/worker.ts";
@@ -50,11 +52,21 @@ test("an agent gets the secret of the Worker from its layer, and the end of its 
 
 test("two runs at the same moment have a layer each, and a Stop or an undo closes only its own", async () => {
   const { port, press, count, tab } = await open({ MODEL_KEY: "the key" });
-  const other = await openTab(port, "other");
+
+  const other = await openOn(
+    Other,
+    "other",
+    newTab(() => `http://localhost:${port}`, "other"),
+  );
+
+  onTestFinished(() => other[Symbol.asyncDispose]());
+  await other.loaded;
+
+  const onOther = () => other.list(Task).map(({ title }) => title);
 
   await press("Sleeper");
   await press("Neighbour");
-  await sees(() => [ends(tab), ends(other)], [["open"], ["open"]]);
+  await sees(() => [ends(tab), other.runs().map(({ state }) => state.case)], [["open"], ["open"]]);
   await sees(() => count("the model is open"), 2);
   expect(count("the model is closed")).toBe(0);
 
@@ -62,12 +74,12 @@ test("two runs at the same moment have a layer each, and a Stop or an undo close
   await sees(() => count("Sleeper was stopped on the page."), 1);
   expect(count("the model is closed")).toBe(1);
 
-  await addTask(other, "one");
-  await sees(() => titles(other).toSorted(), ["Asked with the key", "one"]);
+  await other.edit(Task.create({ title: "one" }));
+  await sees(onOther, ["Asked with the key"]);
 
-  await other.add({ kind: "undo", target: 1 });
+  expect((await other.undo(1)).status).toBe("saved");
   await sees(() => count("Neighbour was undone."), 1);
-  await sees(() => titles(other), ["one"]);
+  await sees(onOther, ["one"]);
   expect(count("the model is closed")).toBe(2);
 });
 
