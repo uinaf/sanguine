@@ -16,6 +16,7 @@ import { type AgentState, type Asked, readAsked } from "./asked.ts";
 type Parts = {
   readonly canvases: ReadonlyArray<AnyCanvas>;
   readonly agents: ReadonlyArray<AnyAgent>;
+  readonly objectBytes: number | undefined;
 };
 
 const clock: Clock = {
@@ -103,20 +104,20 @@ export type CanvasClass = new (state: ObjectState) => {
 };
 
 /** Makes the class of the Durable Object. Each canvas has one, and its agents work in it. */
-export function canvasClass({ canvases, agents }: Parts): CanvasClass {
+export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasClass {
   return class Canvas {
     readonly #rooms: Rooms;
     readonly #runs: Runs;
 
     constructor({ storage }: ObjectState) {
-      const journal = openObjectJournal(storage, newId);
+      const journal = openObjectJournal(storage, newId, objectBytes);
 
       const rooms = openRooms({
         claims: keepWithObject({ journal, now: Date.now, newId }),
         journal,
         ...{ windows, memory },
         grantsHolds: false,
-        clients: openObjectClients(storage),
+        clients: openObjectClients(storage, objectBytes),
         clock,
         newId,
         newMark: () => crypto.getRandomValues(new Uint8Array(8)),
