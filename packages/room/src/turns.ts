@@ -18,7 +18,7 @@ export type Turns = {
   ) => Line;
 };
 
-type Waiting = { readonly message: Uint8Array; readonly free: () => void; isSpare?: boolean };
+type Waiting = { readonly message: Uint8Array; readonly free: () => void };
 
 /**
  * Lets the connections of a room take turns, so that nobody waits for all messages of another one.
@@ -70,7 +70,8 @@ export function newTurns(
 
   return {
     open: (client, read, lose, isSpare) => {
-      const waiting: Array<Waiting> = [];
+      const waiting = new Set<Waiting>();
+      const spare = new Set<Waiting>();
       let used = 0;
       let usedIn = 0;
       let isFull = false;
@@ -88,31 +89,39 @@ export function newTurns(
         }
       };
 
+      const forget = (each: Waiting) => {
+        waiting.delete(each);
+        spare.delete(each);
+        each.free();
+      };
+
       const serve = (): boolean => {
         begin();
 
         while (used < turnBytes) {
-          const next = waiting.shift();
+          const [next] = waiting;
 
           if (next === undefined) {
             return false;
           }
 
-          next.free();
+          forget(next);
           take(next.message);
         }
 
-        return waiting.length > 0;
+        return waiting.size > 0;
       };
 
       const forgetOldest = (): boolean => {
-        const at = waiting.findIndex((each) => (each.isSpare ??= isSpare(each.message)));
+        const [oldest] = spare;
 
-        for (const { free } of at < 0 ? [] : waiting.splice(at, 1)) {
-          free();
+        if (oldest === undefined) {
+          return false;
         }
 
-        return at >= 0;
+        forget(oldest);
+
+        return true;
       };
 
       const takePlace = (bytes: number): (() => void) | undefined => {
@@ -135,7 +144,7 @@ export function newTurns(
 
           begin();
 
-          if (waiting.length === 0 && used < turnBytes) {
+          if (waiting.size === 0 && used < turnBytes) {
             take(message);
             goOn();
 
@@ -144,7 +153,9 @@ export function newTurns(
 
           const free = takePlace(message.length + eachBytes);
 
-          if (free === undefined && isSpare(message)) {
+          const mayForget = isSpare(message);
+
+          if (free === undefined && mayForget) {
             return;
           }
 
@@ -155,16 +166,21 @@ export function newTurns(
             return;
           }
 
-          waiting.push({ message, free });
+          const each = { message, free };
+
+          waiting.add(each);
+
+          if (mayForget) {
+            spare.add(each);
+          }
+
           inTurn.add(serve);
           goOn();
         },
         close: () => {
           inTurn.delete(serve);
 
-          for (const { free } of waiting.splice(0)) {
-            free();
-          }
+          waiting.forEach(forget);
         },
       };
     },

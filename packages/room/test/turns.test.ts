@@ -128,7 +128,7 @@ test(
 );
 
 test(
-  "a drag that does not fit any more ends the connection, because nobody waits for its answer",
+  "a drag that is too large for any round ends the connection when it does not fit any more",
   { timeout: 30_000 },
   async () => {
     const { here } = heldTurns();
