@@ -1182,10 +1182,7 @@ export function watchOwners(
 
             const head = batch.expectedHead + batch.entries.length;
 
-            if (head >= owner.newestAfter) {
-              owner.newestAfter = batch.expectedHead;
-            }
-
+            owner.newestAfter = Math.max(owner.newestAfter, batch.expectedHead);
             owner.knows = Math.max(owner.knows, head);
             owner.before = { at: time(), surely: owner.surely };
             owner.surely =

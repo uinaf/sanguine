@@ -7,7 +7,7 @@ import {
 } from "@sanguine.build/core";
 import type { AnyCanvas, AnyNodeOf, NodeOf, NodesIn } from "@sanguine.build/core/define";
 import type { Edit, Entries, Sender } from "@sanguine.build/proto/v1";
-import { Broken, type Copy, type CopyOptions, loadInto, previewIn, readEntries } from "./copy.ts";
+import { type Apply, Broken, type Copy, type CopyOptions, previewIn, readEntries } from "./copy.ts";
 import { isListOf, isOf, type Listed, newNodes, type Nodes, type SharedNodes } from "./nodes.ts";
 import { differenceOf, isEqual, readNews } from "./objects.ts";
 import { type Ledger, newLedger } from "./ledger.ts";
@@ -31,7 +31,7 @@ type Base<C extends AnyCanvas> = {
   readonly shown: () => number;
   readonly hasFault: () => boolean;
   readonly leave: (user: object) => void;
-  readonly load: (entries: Entries) => void;
+  readonly load: (entries: Entries, apply: Apply) => void;
   readonly refresh: () => void;
   readonly tryOut: (by: Sender, edits: ReadonlyArray<Edit>) => Layer;
 };
@@ -154,10 +154,10 @@ function openBase<C extends AnyCanvas>(
     loaded: () => loaded,
     shown: () => shown,
     hasFault: () => fault !== undefined,
-    load: (entries) => {
+    load: (entries, apply) => {
       guarded(
         () => {
-          loadInto(core, entries);
+          apply(core, entries);
         },
         ({ name }) => name === "Broken",
       );
@@ -461,7 +461,7 @@ function newSeat<C extends AnyCanvas>({ enter, exit, join }: Room<C>): Seat<C> {
 
           return part.base === undefined ? attach(part) : undefined;
         },
-        load({ after, entries }, each) {
+        load({ after, entries }, each, apply) {
           const part = newest();
           const { base } = part;
 
@@ -476,7 +476,7 @@ function newSeat<C extends AnyCanvas>({ enter, exit, join }: Room<C>): Seat<C> {
           const more = entries.slice(base.loaded() - after);
 
           if (more.length > 0) {
-            base.load({ after: base.loaded(), entries: more });
+            base.load({ after: base.loaded(), entries: more }, apply);
           }
 
           readEntries({ after, entries }, part.runs, each);

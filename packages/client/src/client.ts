@@ -21,7 +21,7 @@ import {
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 import { patience, places } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
-import { Broken, type Copy, type CopyOptions, type KnownKind, newCopy } from "./copy.ts";
+import { Broken, type Copy, type CopyOptions, type KnownKind, newCopy, newReader } from "./copy.ts";
 import { type Hold, newHolds } from "./holds.ts";
 import { type Difference, isSame } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
@@ -196,6 +196,8 @@ export type Picture = {
   isWelcome: boolean;
   /** The core stopped, and a new one did not open several times. The objects can be old. */
   isStuck: boolean;
+  /** The same saved entry has stopped this page twice. */
+  cannotLoad?: boolean;
   /**
    * Who is too old for the other. An old page tries no more until it loads again, and only the device
    * keeps its open edits until then. For an old server, the page goes on trying.
@@ -532,6 +534,7 @@ export async function openClient(
   }
 
   const copy = await (tab.joinCopy === undefined ? openFirst() : tab.joinCopy(forCopy));
+  const reader = newReader();
   let sender: Sender | undefined;
   let person = kept?.person;
   let clientId = kept?.clientId ?? "";
@@ -1208,6 +1211,7 @@ export async function openClient(
 
     const isOtherClient = clientId !== "" && clientId !== value.clientId;
     const isOtherHistory = historyId !== "" && historyId !== value.historyId;
+    reader.welcome(isOtherHistory, value.position);
 
     if (isOtherHistory) {
       await copy.follow(value.historyId, value.position);
@@ -1276,9 +1280,10 @@ export async function openClient(
   }
 
   async function loadEntries(now: Connection, entries: Entries): Promise<void> {
-    const before = { edits, unseen };
+    const before = { edits, unseen, cannotLoad: reader.cannotLoad() };
 
-    copy.load(entries, settle);
+    copy.load(entries, settle, reader.load);
+    reader.loaded(copy.newest().position);
 
     const isLoaded = copy.newest().position >= now.newest;
 
@@ -1287,6 +1292,8 @@ export async function openClient(
 
       show();
       sendMarked(now, ready);
+    } else if (before.cannotLoad && !reader.cannotLoad()) {
+      announce();
     }
 
     if (isLoaded) {
@@ -1610,7 +1617,7 @@ export async function openClient(
     void dialLater(pauseMs);
   }
 
-  async function dialLater(pauseMs = random() * patience.longestPauseMs): Promise<void> {
+  async function dialLater(pauseMs = reader.pause(random())): Promise<void> {
     await clock.sleep(pauseMs, stopped.signal);
 
     if (!stopped.signal.aborted) {
@@ -1935,6 +1942,7 @@ export async function openClient(
       connection: connectionState(),
       isWelcome: connection?.state === "live",
       isStuck: copy.failures() >= patience.coreTries,
+      cannotLoad: reader.cannotLoad(),
       ...{ tooOld, isFull, access: access() },
       whyLate:
         connection !== undefined &&

@@ -221,6 +221,20 @@ export const servers = {
   slow: { script: slow },
   empty: { script: serves([]) },
   cards: { script: serves(cards) },
+  firstCard: { script: serves(cards.slice(0, 1)) },
+  stopsAfterEdit: {
+    agent: { isWorking: false },
+    script: (message, line, connection) => {
+      const send =
+        connection === 1
+          ? serves(cards, () => {
+              line.tell({ case: "entries", value: { after: cards.length, entries: [stranger] } });
+            })
+          : serves([...cards, stranger]);
+
+      send(message, line, connection);
+    },
+  },
   holds: { script: holds(serves(cards)) },
   stranger: { script: serves([...cards, stranger]) },
   full: { script: turnsAway(ReconnectReason.full) },

@@ -13,6 +13,8 @@ const states = {
 
 const reasons = {
   loading: "Loading the newest changes",
+  cannot_load:
+    "This page cannot show the canvas right now. A saved change stops it. It tries again by itself.",
   offline: "No connection",
   page_too_old: "This page is too old. Reload it",
   too_many_people: "Too many people are here. This page opens when somebody leaves",
@@ -45,12 +47,16 @@ export function Bar() {
   const [answer, setAnswer] = useState<string | null>(null);
   const status = useRef<HTMLParagraphElement>(null);
 
-  const words = [
-    ...(state === "saved" && why !== null ? [] : [states[state]]),
-    ...(why === null || (isOlder && why === "read_only") ? [] : [reasons[why]]),
-    ...(isOlder && why !== "loading" ? [older] : []),
-    ...(isOlder && why === "read_only" ? ["New changes wait"] : []),
-  ].join(". ");
+  const words =
+    [
+      ...((state === "saved" && why !== null) || why === "cannot_load" ? [] : [states[state]]),
+      ...(why === null || (isOlder && why === "read_only") ? [] : [reasons[why]]),
+      ...(isOlder && why !== "loading" ? [older] : []),
+      ...(isOlder && why === "read_only" ? ["New changes wait"] : []),
+    ].join(". ") +
+    (why === "cannot_load" && state === "on_this_device"
+      ? " Your changes wait on this device."
+      : "");
 
   useEffect(() => {
     if (status.current !== null) {
