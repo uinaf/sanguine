@@ -192,6 +192,7 @@ test("a tab beside one that is frozen shows everything, takes no edit and says w
   const late = await open();
 
   expect((await late.weeks())["Choose the date"], "in a new tab").toBe(20);
+  expect(await lookFor(late.status, heldUp), "before any edit").toBe(heldUp);
   await late.sets("Choose the date", 31);
   expect(await lookFor(late.unsaved, notKept(31))).toBe(notKept(31));
   expect(await lookFor(late.status, heldUp)).toBe(heldUp);
@@ -225,6 +226,7 @@ test("a page that is loaded again beside a frozen one opens, and has its edits b
   await other.reloads();
   expect(await lookFor(weekOf(other, "Choose the date"), "10")).toBe("10");
   expect(await other.unsaved(), "while it cannot read them").toBe("");
+  expect(await lookFor(other.status, heldUp)).toBe(heldUp);
   await ann.closes();
   expect(await lookFor(other.unsaved, asks(30))).toBe(asks(30));
 });

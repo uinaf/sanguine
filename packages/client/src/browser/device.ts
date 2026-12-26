@@ -306,6 +306,7 @@ const deviceOf = (
       };
 
       writing.addEventListener("complete", () => {
+        clearTimeout(timer);
         mine.kept = kept;
         resolve();
       });
@@ -408,7 +409,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     const written = new Map<string, Written>();
     const withoutPerson = new Set<string>();
     let unreadableOf: ReadonlySet<string> = new Set();
-    let wereWaiting = false;
+    let lastLook: { readonly person: string | undefined; readonly areWaiting: boolean } | undefined;
 
     wereOpen.add(id);
 
@@ -562,12 +563,14 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
       },
       closedTabs: {
         areWaiting: async (person) => {
-          wereWaiting = await unlessBlocked(
+          const areOurs = await unlessBlocked(
             () => areWaiting(person),
-            () => wereWaiting,
+            () => lastLook?.person === person && lastLook.areWaiting,
           );
 
-          return wereWaiting;
+          lastLook = { person, areWaiting: areOurs };
+
+          return areOurs;
         },
         areUnreadable: (person) => unreadableOf.has(person),
         take: (person) =>

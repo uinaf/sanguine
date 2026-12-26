@@ -631,6 +631,10 @@ export async function openClient(
         recorded = { edits, unseen, saved };
         lacksRoom = false;
 
+        if (isHeldUp) {
+          void keepLater();
+        }
+
         return true;
       }
 
