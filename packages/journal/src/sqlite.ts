@@ -3,9 +3,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { is, literal, number, object, parse, string } from "valibot";
 
-import { rowBytes } from "./budget.ts";
+import { fileSpace, rowBytes } from "./budget.ts";
 import type { ClaimingJournal, ClientIds, Snapshots } from "./journal.ts";
-import type { Database, NotStored } from "./sqlite-database.ts";
+import { type Database, keepFree, type NotStored } from "./sqlite-database.ts";
 import { openClients, openJournal } from "./sqlite-statements.ts";
 
 const fullSync = 2;
@@ -70,7 +70,7 @@ const reasons = new Map<number, "too_large" | "full">([
   [noSpace, "full"],
 ]);
 
-function databaseOf(database: DatabaseSync): Database {
+function databaseOf(database: DatabaseSync, freeBytes: () => number): Database {
   function inOneWrite<Done>(work: () => Done): Done | NotStored {
     let done: Done;
 
@@ -134,7 +134,8 @@ function databaseOf(database: DatabaseSync): Database {
     exec: (sql) => {
       database.exec(sql);
     },
-    ...{ inOneWrite, inTransaction, inOneMoment, hasSpaceFor: () => true },
+    ...{ inOneWrite, inTransaction, inOneMoment },
+    hasSpaceFor: keepFree(freeBytes, fileSpace.reserveBytes),
   };
 }
 
@@ -145,18 +146,24 @@ function databaseOf(database: DatabaseSync): Database {
  * confirm before the disk has the data (J6): `synchronous` has to be FULL or more, `fullfsync` has to
  * be on under macOS, and `journal_mode` has to be WAL, DELETE, TRUNCATE or PERSIST. It also refuses a
  * limit for a row that is too small for the largest entry.
+ *
+ * `freeBytes` asks the disk. While less than 32 MiB is free, a save is `failed` with `full`. Without it,
+ * saving goes on until SQLite itself finds no space, and then a claim finds none either.
  */
 export const openSqliteJournal = (
   database: DatabaseSync,
   newHistory: () => string,
   platform: string = process.platform,
+  freeBytes: () => number = () => Infinity,
 ): ClaimingJournal & Snapshots => {
   requireLimits(database);
   requireDurable(database, platform);
 
-  return openJournal(databaseOf(database), newHistory);
+  return openJournal(databaseOf(database, freeBytes), newHistory);
 };
 
 /** The client ids in the file of a journal that is open. */
-export const openSqliteClients = (database: DatabaseSync): ClientIds =>
-  openClients(databaseOf(database));
+export const openSqliteClients = (
+  database: DatabaseSync,
+  freeBytes: () => number = () => Infinity,
+): ClientIds => openClients(databaseOf(database, freeBytes));

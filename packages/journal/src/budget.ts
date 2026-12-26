@@ -38,6 +38,15 @@ export const fullForMs = 20_000;
  */
 export const objectSpace = { usualBytes: 1_000_000_000, leastReserveBytes: 8 * 1024 * 1024 };
 
+/**
+ * Of the disk below a SQLite file. Saving stops while less than `reserveBytes` is free. A canvas can still
+ * open and be read, because its claim, client ids and a Stop use the reserve. Measured: a save takes up to
+ * 4.5 MiB more than the bytes of its entries, because it is in the WAL and in the file. An hour of claims
+ * takes 4 MiB, because SQLite uses the WAL again. So 23 MiB are left after the last save. New pages come in
+ * down to 16 MiB, and a Stop is saved down to 8, which is still enough for the claims.
+ */
+export const fileSpace = { reserveBytes: 32 * 1024 * 1024 };
+
 /** Of one question to `extend`. */
 export const mostOwners = 1000;
 

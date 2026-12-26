@@ -13,6 +13,12 @@ export const stopMs = 2000;
 /** How long an agent waits for a server without space, before its run ends. */
 export const noSpaceMs = 60_000;
 
+/**
+ * The operator hears it when the disk has less than this, and the server looks so often. One person can
+ * save 32 KiB a second, and their agents the same, so this takes them more than 4 hours at full speed.
+ */
+export const lowDisk = { bytes: 1024 * 1024 * 1024, everyMs: 60_000 };
+
 /** The name of a person or an agent is the author in each entry, and `proto/` allows no longer one. */
 export const nameBytes = 64;
 

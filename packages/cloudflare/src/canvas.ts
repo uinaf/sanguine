@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { openCore } from "@sanguine.build/core";
 import module from "@sanguine.build/core/core.wasm";
 import type { AnyCanvas } from "@sanguine.build/core/define";
-import { isFull, openSpace } from "@sanguine.build/journal/full";
+import { isFull, objectSpace, openSpace } from "@sanguine.build/journal/full";
 import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
 import { type Clock, openRooms, type Rooms, smallHost } from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
@@ -48,6 +48,11 @@ const newId = () => crypto.randomUUID();
 
 const objectIsFull =
   'The object is nearly full. Nothing is saved until there is space. Nothing that was saved is lost. If your plan gives an object more, set "objectBytes" higher and deploy again: on a paid plan, 10_000_000_000.';
+
+const megabytes = (bytes: number): string => `${Math.floor(bytes / 1_000_000)} MB`;
+
+const objectIsLow = (leftBytes: number, limitBytes: number): string =>
+  `The object has only ${megabytes(leftBytes)} of ${megabytes(limitBytes)} left. Close to the end nothing is saved until there is space. If your plan gives an object more, set "objectBytes" higher and deploy again: on a paid plan, 10_000_000_000.`;
 
 const hasSpaceAgain = "There is space again. Saving goes on.";
 
@@ -116,6 +121,8 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
     readonly #runs: Runs;
 
     constructor({ storage }: ObjectState) {
+      const limitBytes = objectBytes ?? objectSpace.usualBytes;
+
       const space = openSpace({
         steady: Date.now,
         began: (canvas) => {
@@ -123,6 +130,13 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
         },
         ended: () => {
           note(hasSpaceAgain);
+        },
+        low: {
+          leftBytes: () => limitBytes - storage.sql.databaseSize,
+          below: Math.max(limitBytes / 10, objectSpace.leastReserveBytes * 1.5),
+          tell: (leftBytes) => {
+            note(objectIsLow(leftBytes, limitBytes));
+          },
         },
       });
 

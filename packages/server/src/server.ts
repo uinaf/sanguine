@@ -28,7 +28,7 @@ import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
 
 import { type Access, openLocalAccess } from "./access.ts";
-import { goodbyeMs, mostUnreadBytes, pageMs } from "./budget.ts";
+import { goodbyeMs, lowDisk, mostUnreadBytes, pageMs } from "./budget.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
 import { openPasses } from "./passes.ts";
@@ -37,7 +37,7 @@ import { type AnyAgent, openRuns } from "./runs.ts";
 import { isFull, openSpace } from "@sanguine.build/journal/full";
 import { openStorage, type Place } from "./storage.ts";
 import { openInnerTab } from "./tab.ts";
-import { diskIsFull, hasSpaceAgain } from "./words.ts";
+import { diskIsFull, diskIsLow, hasSpaceAgain } from "./words.ts";
 
 /** The name is the author of everything that this person changes. It protects nothing. */
 export type Person = { readonly name: string };
@@ -205,7 +205,21 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     ended: () => {
       options.note(hasSpaceAgain);
     },
+    low: {
+      leftBytes: storage.freeBytes,
+      below: lowDisk.bytes,
+      tell: (leftBytes) => {
+        options.report(new Error(diskIsLow(leftBytes)));
+      },
+    },
   });
+
+  const looking = setInterval(space.look, lowDisk.everyMs);
+
+  parts.defer(() => {
+    clearInterval(looking);
+  });
+  space.look();
 
   const journal = space.watch(storage.journal);
 

@@ -59,6 +59,7 @@ test("an object that is nearly full stays up and can be read, and saves everythi
 
   expect(ann.picture().whyLate, "the page says why").toBe("storage_full");
   expect(says('set "objectBytes" higher'), "the operator hears it once").toBe(1);
+  expect(says("The object has only"), "and once before that").toBe(1);
 
   const late = await openTab(port);
 

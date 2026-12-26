@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, statfsSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -34,9 +34,28 @@ export type Storage = Disposable & {
   readonly clients: Clients;
   /** Whether no other server can have a canvas, because this one has locked the file. */
   readonly isAlone: boolean;
+  /** What the disk has left. A database that is another program says nothing, so it is `Infinity`. */
+  readonly freeBytes: () => number;
 };
 
-function prepare(database: DatabaseSync): Pick<Storage, "journal" | "clients"> {
+function freeBytesFor(file: string): () => number {
+  const folder = dirname(file);
+
+  return () => {
+    try {
+      const { bavail, bsize, blocks } = statfsSync(folder);
+
+      return blocks === 0 ? Infinity : bavail * bsize;
+    } catch {
+      return Infinity;
+    }
+  };
+}
+
+function prepare(
+  database: DatabaseSync,
+  freeBytes: () => number,
+): Pick<Storage, "journal" | "clients"> {
   database.exec(`
     PRAGMA busy_timeout = ${busyMs};
     PRAGMA locking_mode = EXCLUSIVE;
@@ -45,11 +64,11 @@ function prepare(database: DatabaseSync): Pick<Storage, "journal" | "clients"> {
     PRAGMA foreign_keys = ON;
   `);
 
-  const journal = openSqliteJournal(database, randomUUID);
+  const journal = openSqliteJournal(database, randomUUID, process.platform, freeBytes);
 
   database.exec("PRAGMA journal_mode = WAL");
 
-  return { journal, clients: openSqliteClients(database) };
+  return { journal, clients: openSqliteClients(database, freeBytes) };
 }
 
 function openFile(file: string): Storage {
@@ -58,12 +77,15 @@ function openFile(file: string): Storage {
   try {
     mkdirSync(dirname(file), { recursive: true });
 
+    const freeBytes = freeBytesFor(file);
+
     const database = opened.adopt(new DatabaseSync(file), (each) => {
       each.close();
     });
 
     return {
-      ...prepare(database),
+      ...prepare(database, freeBytes),
+      freeBytes,
       isAlone: true,
       [Symbol.dispose]: () => {
         opened.dispose();
@@ -95,6 +117,7 @@ async function openPostgres(
       journal: await openPostgresJournal(pool, randomUUID, report),
       clients: openPostgresClients(pool),
       isAlone: false,
+      freeBytes: () => Infinity,
       [Symbol.dispose]: () => {},
     };
   } catch (error) {
