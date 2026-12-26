@@ -380,10 +380,12 @@ test("an old undo in a closed tab that does not fit holds the others, and the pe
       throw new Error("no room for the drop");
     }
   };
+
   await expect(page.client.seen(keyFor("C/1"))).rejects.toThrow("no room for the drop");
   expect(store.records.get("two")).toEqual(full);
   expect(sentOn(server)).toEqual([]);
   store.before = async () => {};
+
   await page.client.seen(keyFor("C/1"));
   await sees(() => randoms(server), [keyFor("A/2")]);
   expect(store.records.get("two")).toEqual({ ...full, edits: [] });

@@ -5,9 +5,8 @@ Test: packages/client/test/meaning.test.ts > nobody sends the undo of another ve
 
 --- a/packages/client/src/meaning.ts
 +++ b/packages/client/src/meaning.ts
-@@ -38,4 +38,4 @@
- export const isOld = ({ edit, undoMeans }: Named): boolean =>
--  edit.request?.kind.case === "undoRun" && undoMeans !== undoMeaning;
-+  edit.request?.kind.case === "undoRun" && undoMeans !== undefined && undoMeans !== undoMeaning;
-
- /** A start or an undo. Only these wait for an undo of another version. */
+@@ -38,3 +38,3 @@
+ export function isOld({ edit, undoMeans }: Named): boolean {
+-  return edit.request?.kind.case === "undoRun" && undoMeans !== undoMeaning;
++  return edit.request?.kind.case === "undoRun" && undoMeans !== undefined && undoMeans !== undoMeaning;
+ }

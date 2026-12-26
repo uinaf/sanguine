@@ -1228,7 +1228,6 @@ export async function openClient(
 
     await keepIfPossible();
     showStates();
-
   }
 
   async function hearOfOld(mine: UnseenEdit, outcome: Found["outcome"]): Promise<void> {

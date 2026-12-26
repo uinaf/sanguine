@@ -35,8 +35,9 @@ export function workOf({ changes, run, request, countsIn }: Edit): Work {
   return { kind: "changes", changes, ...acting };
 }
 
-export const isOld = ({ edit, undoMeans }: Named): boolean =>
-  edit.request?.kind.case === "undoRun" && undoMeans !== undoMeaning;
+export function isOld({ edit, undoMeans }: Named): boolean {
+  return edit.request?.kind.case === "undoRun" && undoMeans !== undoMeaning;
+}
 
 /** A start or an undo. Only these wait for an undo of another version. */
 export const isStartOrUndo = ({ edit: { request } }: Named): boolean =>
