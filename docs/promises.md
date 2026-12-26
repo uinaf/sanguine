@@ -124,6 +124,13 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts)
   - Caught this mistake: [A canvas opens from a snapshot that nobody has checked](../lab/guard/breaks/a-snapshot-that-nobody-checked-opens.patch)
 
+#### A canvas never grows so long that it cannot open again. Changes wait for the next snapshot instead
+
+- Checked by: [a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it](../packages/room/test/length.test.ts)
+  - Caught this mistake: [A canvas takes edits also when its log is too long to open again](../lab/guard/breaks/a-canvas-outgrows-its-start.patch)
+- Checked by: [while no snapshot succeeds, the room tries again each minute, and no edit is stored](../packages/room/test/length.test.ts)
+  - Caught this mistake: [At the limit nothing starts the snapshot for which the edits wait](../lab/guard/breaks/a-waiting-edit-starts-no-snapshot.patch)
+
 #### A stored log that does not fit is refused, and nothing of it is loaded
 
 - Checked by: [a log with a hole is never read as if it were whole](../packages/journal/test/sqlite.test.ts)
@@ -290,6 +297,8 @@ Everybody gets the same changes in the same order, and what your page only guess
 
 - Checked by: [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts)
   - Caught this mistake: [A page says that the browser is full while another tab holds it up](../lab/guard/breaks/a-blocked-device-is-called-full.patch)
+- Checked by: [a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it](../packages/room/test/length.test.ts)
+  - Caught this mistake: [A canvas that waits for a snapshot does not tell the page why its changes wait](../lab/guard/breaks/a-canvas-that-needs-a-snapshot-gives-no-reason.patch)
 - Checked by: [says to somebody who only looks that the canvas can only be read and that newer changes are missing](../packages/client/test/canvas.test.ts)
   - Caught this mistake: [A page does not say that its canvas can only be read](../lab/guard/breaks/a-canvas-to-read-gives-no-reason.patch)
 - Checked by: [a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts)
@@ -563,6 +572,7 @@ What an app can expect of our packages, and what an operator can.
 | P8 | [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts) (kept) |
 | P9 | [an edit with a create after a delete is refused and changes nothing](../packages/core/test/refusals.test.ts) (kept) |
 | P10 | Not built: [#98](https://github.com/uinaf/sanguine/issues/98) |
+| P11 | [a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it](../packages/room/test/length.test.ts) (kept)<br>[while no snapshot succeeds, the room tries again each minute, and no edit is stored](../packages/room/test/length.test.ts) (kept) |
 
 ### [11. What is on its way to a reader](rules.md#11-what-is-on-its-way-to-a-reader)
 
