@@ -18,7 +18,7 @@ import {
   trappingCore,
   type World,
 } from "./harness.ts";
-import { arrives, passes } from "./people.ts";
+import { arrives, firstNumber, passes } from "./people.ts";
 
 const away: Answer = { tag: "failed", reason: "unavailable" };
 const text = "t".repeat(65_536);
@@ -392,7 +392,9 @@ test("a burst of drags with an edit behind it keeps its connection when the shar
   stored.resolve();
   await becomes(stateOf, "saved");
   expect(ann.dials(), "connections").toBe(1);
-  expect((await savedIn(here)).filter((name) => name === key)).toEqual([key]);
+  const itsName = `${ann.device.kept?.clientId}/${firstNumber(key)}`;
+
+  expect((await savedIn(here)).filter((name) => name === itsName)).toEqual([itsName]);
   await passes(here, 2000);
   expect(bob.heard.filter((line) => line.includes("seen"))).toEqual([
     expect.stringContaining("drags seen"),

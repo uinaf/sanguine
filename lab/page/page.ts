@@ -117,13 +117,13 @@ function say(item: Item, what: string): string {
     case "left":
       return `A closed tab has ${what} that was not saved`;
     case "unknown":
-      return `Nobody knows if ${what} was saved`;
+      return `Nobody can tell any more if ${what} was saved`;
     case "refused":
       switch (item.reason) {
         case "not kept":
           return `This tab could not keep ${what}`;
-        case "not sent":
-          return `Nobody sent ${what}`;
+        case "not saved":
+          return `Nobody saved ${what}`;
         default:
           return `The server refused ${what}`;
       }

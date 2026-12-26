@@ -5,6 +5,7 @@ import type { Change } from "@sanguine.build/proto/v1";
 
 import { decodeCoreInput, decodeCoreOutput } from "../../../packages/core/gen/core.ts";
 import type { Opened, Records } from "./browser.ts";
+import { hex } from "./books.ts";
 import { taskOf } from "./canvas.ts";
 import type { Judge } from "./judge.ts";
 import type { Address, Network } from "./network.ts";
@@ -303,7 +304,7 @@ const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change
 const statesIn = (records: Records): Map<string, string> =>
   new Map(
     [...records.values()].flatMap(({ edits }) =>
-      edits.map(({ edit, state }) => [`${edit.clientId} ${edit.number}`, state] as const),
+      edits.map(({ edit, state }) => [hex(edit.random), state] as const),
     ),
   );
 
@@ -695,12 +696,15 @@ export function newTab(number: number, room: Room): Tab {
   }
 
   function change(work: Work, id: number, now: Page, replaces?: string): void {
-    const me = process;
+    judge.asks(number, id, taskOf(work, now.history()), replaces);
+    add(work, id, now, replaces);
+  }
 
+  function add(work: Work, id: number, now: Page, replaces?: string): void {
+    const me = process;
     const history = now.history();
     const isInRun = work.kind !== "start" && work.run !== undefined;
 
-    judge.asks(number, id, taskOf(work, history), replaces);
     now.add(work, replaces, isInRun ? history : undefined).then(
       (given) => {
         if (me.isAlive) {
@@ -818,6 +822,16 @@ export function newTab(number: number, room: Room): Tab {
         const { work, key } = chosen;
 
         if (!judge.wasLive(number) || work.kind !== "changes") {
+          return;
+        }
+
+        if (work.changes.length === 0 || (chosen.state !== "unknown" && id % 2 === 0)) {
+          const same = judge.asksAgain(number, key);
+
+          if (same !== undefined) {
+            add(work, same, now, key);
+          }
+
           return;
         }
 

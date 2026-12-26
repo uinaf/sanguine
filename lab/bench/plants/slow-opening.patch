@@ -1,13 +1,13 @@
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1143,6 +1143,10 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
+@@ -1512,6 +1512,10 @@
      connection.page = page;
      connection.state = "live";
  
-+    const end = performance.now() + 20;
++    const end = process.hrtime.bigint() + 20_000_000n;
 +
-+    while (performance.now() < end) {}
++    while (process.hrtime.bigint() < end) {}
 +
      for (const each of waiting) {
-       if (isFrom(each, connection)) {
+       if (each.from.page === page) {
          each.isAway = true;

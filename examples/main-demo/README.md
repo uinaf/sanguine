@@ -34,8 +34,28 @@ These start in this folder, after the first `pnpm demo`:
 | `DATABASE_URL=postgres://... npm run postgres`        | Promise | A Postgres of your own |
 | `DATABASE_URL=postgres://... npm run effect:postgres` | Effect  | A Postgres of your own |
 
-With Effect, the canvas, the agent and the server are in [`effect/`](effect), and the page is the same. The two for Postgres use `/inside`, which is not public. A public way comes before the first release ([#49](https://github.com/uinaf/sanguine/issues/49)).
+With Effect, the canvas, the agent and the server are in [`effect/`](effect), and the page is the same.
+
+## On Cloudflare
+
+[`cloudflare.ts`](cloudflare.ts) is the Worker of the demo, and [`effect/cloudflare.ts`](effect/cloudflare.ts) is the one with Effect. No command here starts them: the tests run both in `workerd`, the server that Cloudflare publishes. [The package](../../packages/cloudflare/README.md) says which settings a Worker needs, and what is still missing. **Do not deploy them as they are.** Everybody who has the address would be you, and could change everything.
 
 ## What proves it
 
-[`test/steps.ts`](test/steps.ts) plays all nine steps in two real tabs, and [`test/kill.test.ts`](test/kill.test.ts) kills the server in the middle of the agent's work. [`test/commits.test.ts`](test/commits.test.ts) kills it before, during and after every single commit, without a browser. Each day, [`test/seeds.ts`](test/seeds.ts) does that in 200 random stories, with both SDKs, on SQLite and on Postgres.
+[`test/steps.ts`](test/steps.ts) plays all nine steps in two real tabs, and [`test/kill.test.ts`](test/kill.test.ts) kills the server in the middle of the agent's work. [`test/commits.test.ts`](test/commits.test.ts) kills it before, during and after every single commit, without a browser. Each day, [`test/seeds.ts`](test/seeds.ts) does that in 200 random stories for each pair.
+
+The nine steps and the kill run with both SDKs, on SQLite, on Postgres and on Cloudflare. On Cloudflare a kill ends the process of `workerd`, and with it the object. To see it yourself, in a new clone:
+
+```sh
+pnpm install
+pnpm run setup
+pnpm exec vp run @sanguine.build/blood#build
+pnpm exec vp test run examples/main-demo -t "on Cloudflare"
+```
+
+Each step compares what both tabs show with what the log has, and a second program reads the log: [the model](../../model/README.md), which shares no code with the server. Not everything runs on Cloudflare:
+
+- **A kill at every single commit** runs with the Promise SDK on SQLite. Each other pair has the kill before, during and after the undo.
+- **What a person holds** is tested here on SQLite, and in `packages/cloudflare` for the object.
+- **What one page does alone,** and two people with names, runs once, on SQLite.
+- **A card that Ann changes while the agent saves it** needs a database outside of the server, so it runs on Postgres.

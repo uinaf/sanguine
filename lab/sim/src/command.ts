@@ -259,7 +259,9 @@ async function playStories(options: Options, values: Values): Promise<number> {
     found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, stories);
 
   if (until < Infinity && stories < Math.min(least, plan.stories) && (all || found.length === 0)) {
-    gaps.push(`too few stories: ${stories} in ${values.minutes} minutes, and it needs ${least}`);
+    gaps.push(
+      `no answer, too few stories: ${stories} in ${values.minutes} minutes, and it needs ${least}`,
+    );
   }
 
   const troubles = seen.map(({ trouble }) => trouble);

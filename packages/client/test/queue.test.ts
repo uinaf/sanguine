@@ -1,4 +1,3 @@
-import { largestName } from "@sanguine.build/core/inside";
 import { expect, test } from "vite-plus/test";
 
 import { set } from "../../core/test/words.ts";
@@ -19,6 +18,11 @@ import {
   sees,
   welcome,
   work,
+  labelOf,
+  madeAs,
+  tellFound,
+  notInLog,
+  cannotTell,
 } from "./harness.ts";
 
 const move = work([set("card", "x", 64)]);
@@ -35,10 +39,10 @@ const agesOf = ({
 }) =>
   client.picture().list.map((item) => {
     if (item.state === "waiting" || item.state === "saved") {
-      return `${item.key} ${item.state}`;
+      return `${labelOf(item.key)} ${item.state}`;
     }
 
-    return `${item.key} ${item.state}${item.isFromBefore ? ", from before" : ""}`;
+    return `${labelOf(item.key)} ${item.state}${item.isFromBefore ? ", from before" : ""}`;
   });
 
 test("the key that a page gives for new work is the one in its list", async () => {
@@ -82,6 +86,8 @@ test("work that ended before a restore says so, and work after it does not", asy
   const next = await reconnected(tab);
 
   greet(next, "N", "restored");
+  await sees(() => next.said.length, 3);
+  tellFound(next, notInLog, cannotTell);
   await sees(
     () => agesOf(tab),
     ["A/1 refused, from before", "A/2 unknown, from before", "new/3 refused, from before"],
@@ -97,7 +103,7 @@ test("work that ended before a restore says so, and work after it does not", asy
       outcome: { case: "forgotten", value: { upTo: 0 } },
     },
   });
-  await sees(() => agesOf(tab).at(-2), `${key} unknown`, "the one after the restore");
+  await sees(() => agesOf(tab).at(-2), `${labelOf(key)} refused`, "the one after the restore");
   await tab.client.close();
 
   const again = await newTab(device);
@@ -105,7 +111,7 @@ test("work that ended before a restore says so, and work after it does not", asy
   greet(await again.line(0), "N", "restored");
   await sees(() => again.client.picture().connection, "live");
   expect(agesOf(again), "after a reload").toEqual([
-    ...["A/1 refused, from before", "A/2 unknown, from before", `${key} unknown`],
+    ...["A/1 refused, from before", "A/2 unknown, from before", `${labelOf(key)} refused`],
   ]);
 });
 
@@ -120,7 +126,7 @@ const recordOf = (clientId: string, historyId: string): Kept => ({
         changes: [set("card", "x", 1)],
         run: 0,
         countsIn: "",
-        ...largestName,
+        ...madeAs(clientId, 1),
       },
       state: "open",
     },

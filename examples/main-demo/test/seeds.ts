@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { Random } from "../../../model/src/random.ts";
 import { startCluster } from "../../../packages/journal/test/cluster.ts";
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
+import useRunFolder from "../../../tools/run-folder.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import { allMoments, countCommits, type Kill, playWithKill, type Story } from "./crash.ts";
 import { type Way, ways } from "./places.ts";
@@ -49,6 +50,8 @@ function readCount(name: string, text: string): number {
 }
 
 await runMain(async () => {
+  useRunFolder();
+
   const today = Math.floor(Date.now() / 86_400_000) * 1000;
 
   const { values } = parseArgs({
@@ -85,7 +88,7 @@ await runMain(async () => {
 
       const verdict = await way
         .openPlace(cluster)
-        .then((place) => playWithKill({ place, program: way.sdk.bare }, story, kill))
+        .then((place) => playWithKill({ place, sdk: way.sdk }, story, kill))
         .catch((error: unknown) => ({ isHit: false, broken: [String(error)] }));
 
       count.played += 1;
