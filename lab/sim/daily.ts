@@ -38,7 +38,7 @@ async function playPart({ servers, stories, minutes }: Run, part: number, file: 
     [
       ...[join(import.meta.dirname, "main.ts"), "--all", "--partial", "--counts-to", file],
       ...["--servers", `${servers}`, "--from", `${today * stories + part * each}`],
-      ...["--stories", `${each}`, "--minutes", `${minutes}`, "--least", `${each / 2}`],
+      ...["--stories", `${each}`, "--minutes", `${minutes}`, "--least", `${each / 4}`],
     ],
     { stdio: ["ignore", "pipe", "inherit"] },
   );

@@ -135,6 +135,7 @@ pub fn follow(base: core.state.State, mut top: core.state.Layer, kind: schema.v1
             top.runs[at].stage = .Undone(top.head)
             top.runs[at].before = core.map.Map.new()
         }
+        .AccessEnded(_) => assert false
         .Unknown => assert false
     }
 }
