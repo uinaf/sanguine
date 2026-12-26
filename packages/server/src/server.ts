@@ -1,5 +1,3 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import {
   createServer,
   type IncomingMessage,
@@ -7,38 +5,21 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import { hostname } from "node:os";
-import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
-import { checkSnapshot } from "@sanguine.build/checker";
-import { openThread } from "@sanguine.build/checker/thread";
 import { openCore } from "@sanguine.build/core";
 import type { AnyCanvas } from "@sanguine.build/core/define";
-import { maxBytes } from "@sanguine.build/proto/v1";
-import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
-import {
-  type Clock,
-  keepWithTimer,
-  openRooms,
-  type Problem,
-  type Rooms,
-  type Stranger,
-} from "@sanguine.build/room";
-import { instance, parse } from "valibot";
-import { type WebSocket, WebSocketServer } from "ws";
 
 import { type Access, openLocalAccess } from "./access.ts";
-import { goodbyeMs, lowBelow, lowDisk, mostUnreadBytes, pageMs } from "./budget.ts";
+import { pageMs } from "./budget.ts";
+import { coreFile, type Ears, endsWithin, openHost, seat } from "./host.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
 import { openPackedCore } from "./packed-core.ts";
 import { openPasses } from "./passes.ts";
 import { Refusal } from "./refusal.ts";
 import { type AnyAgent, openRuns } from "./runs.ts";
-import { isFull, openSpace } from "@sanguine.build/journal/full";
-import { openStorage, type Place } from "./storage.ts";
+import type { Place } from "./storage.ts";
 import { openInnerTab } from "./tab.ts";
-import { diskIsFull, diskIsLow, hasSpaceAgain } from "./words.ts";
 
 /** The name is the author of everything that this person changes. It protects nothing. */
 export type Person = { readonly name: string };
@@ -49,25 +30,22 @@ export type Page = {
   readonly close: () => Promise<void>;
 };
 
-export type Options = Place & {
-  /** The id of each canvas is the name of its definition. */
-  readonly canvases: readonly [AnyCanvas, ...ReadonlyArray<AnyCanvas>];
-  /** Each begins only when a person asks for it on the page, and works in this process. */
-  readonly agents?: ReadonlyArray<AnyAgent>;
-  /**
-   * Gets every request that does not begin with `/sanguine/`. The server that it is given opens no
-   * port. It is there for the event `upgrade`, so the page needs no port of its own for a WebSocket.
-   */
-  readonly page?: (server: Server) => Promise<Page>;
-  /** Each has a port of their own. One person with the name `you` when it is missing. */
-  readonly people?: readonly [Person, ...ReadonlyArray<Person>];
-  /** Of the first person. The others get the ports after it, or any free ones when it is 0. */
-  readonly port: number;
-  /** Hears what fails while the server runs. An `Error` alone belongs to no canvas. */
-  readonly report: (problem: Problem | Error) => void;
-  /** Hears what the agents do, in lines for the person. */
-  readonly note: (line: string) => void;
-};
+export type Options = Place &
+  Ears & {
+    /** The id of each canvas is the name of its definition. */
+    readonly canvases: readonly [AnyCanvas, ...ReadonlyArray<AnyCanvas>];
+    /** Each begins only when a person asks for it on the page, and works in this process. */
+    readonly agents?: ReadonlyArray<AnyAgent>;
+    /**
+     * Gets every request that does not begin with `/sanguine/`. The server that it is given opens no
+     * port. It is there for the event `upgrade`, so the page needs no port of its own for a WebSocket.
+     */
+    readonly page?: (server: Server) => Promise<Page>;
+    /** Each has a port of their own. One person with the name `you` when it is missing. */
+    readonly people?: readonly [Person, ...ReadonlyArray<Person>];
+    /** Of the first person. The others get the ports after it, or any free ones when it is 0. */
+    readonly port: number;
+  };
 
 export type LocalServer = AsyncDisposable & {
   /** Where the first person works. */
@@ -99,51 +77,6 @@ function nameCanvases(canvases: ReadonlyArray<AnyCanvas>): ReadonlyMap<string, s
   return paths;
 }
 
-function seat(
-  rooms: Rooms,
-  canvas: string,
-  getPass: Stranger["getPass"],
-  connection: WebSocket,
-): void {
-  const { receive, leave } = rooms.join(canvas, {
-    getPass,
-    send: (message) => {
-      connection.send(message);
-    },
-    close: () => {
-      connection.close();
-    },
-  });
-
-  connection.binaryType = "arraybuffer";
-  connection.on("message", (message, isBinary) => {
-    if (isBinary) {
-      receive(new Uint8Array(parse(instance(ArrayBuffer), message)));
-    } else if (String(message) === quietQuestion) {
-      if (connection.bufferedAmount <= mostUnreadBytes) {
-        connection.send(quietAnswer);
-      }
-    } else {
-      connection.close();
-    }
-  });
-  connection.on("close", leave);
-  connection.on("error", leave);
-}
-
-async function endsWithin(ms: number, work: Promise<unknown>): Promise<boolean> {
-  const waited = new AbortController();
-
-  try {
-    return await Promise.race([
-      work.then(() => true),
-      sleep(ms, false, { signal: waited.signal }).catch(() => false),
-    ]);
-  } finally {
-    waited.abort();
-  }
-}
-
 async function closePage(page: Page, report: Options["report"]): Promise<void> {
   try {
     if (!(await endsWithin(pageMs, page.close()))) {
@@ -151,23 +84,6 @@ async function closePage(page: Page, report: Options["report"]): Promise<void> {
     }
   } catch (error) {
     report(new Error("the page did not close", { cause: error }));
-  }
-}
-
-async function sayGoodbye(sockets: WebSocketServer): Promise<void> {
-  const ended = [...sockets.clients].map((connection) => {
-    const { promise, resolve } = Promise.withResolvers<void>();
-
-    connection.once("close", resolve);
-    connection.close();
-
-    return promise;
-  });
-
-  await endsWithin(goodbyeMs, Promise.all(ended));
-
-  for (const connection of sockets.clients) {
-    connection.terminate();
   }
 }
 
@@ -195,84 +111,10 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     }
   });
 
-  const storage = parts.use(await openStorage(options, options.report));
-  const { clients, isAlone } = storage;
-
-  const space = openSpace({
-    steady: () => performance.now(),
-    began: () => {
-      options.report(new Error(diskIsFull));
-    },
-    ended: () => {
-      options.note(hasSpaceAgain);
-    },
-    low: {
-      ask: () => {
-        const { sizeBytes, freeBytes } = storage.askDisk();
-
-        return { leftBytes: freeBytes, below: lowBelow(sizeBytes) };
-      },
-      tell: (leftBytes) => {
-        options.report(new Error(diskIsLow(leftBytes)));
-      },
-    },
-  });
-
-  const looking = setInterval(space.look, lowDisk.everyMs);
-
-  parts.defer(() => {
-    clearInterval(looking);
-  });
-  space.look();
-
-  const journal = space.watch(storage.journal);
-
-  const report = (problem: Problem): void => {
-    if (isFull(problem.error)) {
-      space.hearFull(problem.canvas);
-    } else {
-      options.report(problem);
-    }
-  };
-
-  const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
-  const module = await WebAssembly.compile(await readFile(wasm));
-  const packedCore = openPackedCore(wasm);
-  const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
-
-  parts.defer(() => sayGoodbye(sockets));
-
-  const clock: Clock = {
-    now: Date.now,
-    sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
-  };
-
-  const claims = keepWithTimer({
-    ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
-    address: `${hostname()}, process ${process.pid}`,
-    mayLiveAt: () => !isAlone,
-  });
-
-  const { passes, passFor } = openPasses(clock.now);
-
-  const rooms = openRooms({
-    ...{ claims, passes },
-    grantsHolds: true,
-    ...{ journal, clients, clock, newId: randomUUID, nextTurn, report },
-    newMark: () => new Uint8Array(randomBytes(8)),
-    digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
-    openCore: () => openCore(module),
-    snapshots: {
-      journal,
-      check: (place, name, stopped) =>
-        checkSnapshot({
-          ...{ journal, place, name, stopped, sleep: clock.sleep },
-          openCore: () => openThread(module),
-        }),
-    },
-  });
-
-  parts.defer(rooms.stop);
+  const { passes, passFor } = openPasses(Date.now);
+  const host = parts.use(await openHost({ ...options, passes }));
+  const { rooms, clock, sockets, module } = host;
+  const packedCore = openPackedCore(coreFile);
 
   const runs = parts.use(
     openRuns({
@@ -282,7 +124,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
           ...{ clock, openCore: () => openCore(module) },
           join: (peer) => rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
           report: (error) => {
-            report({ canvas, error });
+            host.report({ canvas, error });
           },
         }),
     }),
@@ -363,7 +205,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
       if (isWelcome && canvas !== undefined) {
         sockets.handleUpgrade(request, socket, head, (connection) => {
-          seat(rooms, canvas, passFor(canvas, { id: person.name }), connection);
+          seat(rooms, canvas, connection, passFor(canvas, { id: person.name }));
         });
       } else if (!isWelcome || isOurs(request) || !forPage.emit("upgrade", request, socket, head)) {
         socket.end(
