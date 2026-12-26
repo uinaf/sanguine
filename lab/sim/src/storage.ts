@@ -32,10 +32,14 @@ export type Disk = {
   readonly read: (canvas: string, after: number) => ReadonlyArray<Uint8Array>;
   /** Damages the first part of the newest checked snapshot, or of all. Gives how many it met. */
   readonly damage: (canvas: string, which: "newest" | "all", how: Damage) => number;
+  /** The operator takes the canvas back to a position, and it gets this history id (P10). */
+  readonly restore: (canvas: string, history: string, backTo: number) => void;
   readonly close: () => void;
 };
 
 type Canvas = {
+  history: string;
+  earlier: Array<{ readonly history: string; readonly backTo: number }>;
   fence: number;
   address: string;
   attempt: string;
@@ -52,11 +56,14 @@ const ownerIn = ({ id, agent }: Sender): string => JSON.stringify([id, agent?.pe
 const isSame = (one: EditId, other: EditId): boolean =>
   one.madeAt === other.madeAt && Buffer.compare(one.random, other.random) === 0;
 
-const placeOf = ({ edits }: Canvas, id: EditId): Known | undefined =>
-  edits.find((edit) => isSame(edit, id));
+function placeOf({ edits }: Canvas, id: EditId): Known | undefined {
+  const known = edits.find((edit) => isSame(edit, id));
+
+  return known && { position: known.position, digest: known.digest };
+}
 
 function store(canvas: Canvas | undefined, batch: Batch, now: number): Answer {
-  if (canvas === undefined || batch.history !== presentHistory || batch.fence !== canvas.fence) {
+  if (canvas === undefined || batch.history !== canvas.history || batch.fence !== canvas.fence) {
     return { tag: "fenced", fence: canvas?.fence ?? 0 };
   }
 
@@ -126,8 +133,11 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       throw new Error(`nobody has claimed the canvas "${from.canvas}"`);
     }
 
-    if (from.history !== presentHistory) {
-      return { tag: "restored", history: presentHistory, earlier: [] };
+    if (from.history !== known.history) {
+      return {
+        ...{ tag: "restored", history: known.history },
+        earlier: known.earlier.map(({ history }) => history),
+      };
     }
 
     return from.fence === undefined || from.fence === known.fence
@@ -138,7 +148,7 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
   function ownedBy(owner: Owner): Canvas | undefined {
     const known = only(owner.canvas);
 
-    return owner.history === presentHistory && owner.fence === known?.fence ? known : undefined;
+    return owner.history === known?.history && owner.fence === known.fence ? known : undefined;
   }
 
   function extendOne(owner: Owner): Extension {
@@ -158,7 +168,7 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       ownedBy(owner) === undefined
         ? { tag: "fenced", fence: only(owner.canvas)?.fence ?? 0 }
         : undefined,
-    isPresent: (place) => only(place.canvas) !== undefined && place.history === presentHistory,
+    isPresent: (place) => place.history === only(place.canvas)?.history,
     inPlace: (from, work) => inPlace({ ...from, log: "" }, work),
     headOf: (canvas) => only(canvas)?.log.length ?? 0,
   });
@@ -178,10 +188,10 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
         return {
           ...{
             tag: "claimed",
-            history: presentHistory,
+            history: known.history,
             fence: known.fence,
             head: known.log.length,
-            earlier: [],
+            earlier: [...known.earlier],
             wasFree: false,
           },
         };
@@ -204,7 +214,8 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       }
 
       const next: Canvas = {
-        ...{ batch: undefined, log: [], edits: [], ...known, address, attempt },
+        ...{ history: presentHistory, earlier: [], batch: undefined, log: [], edits: [] },
+        ...{ ...known, address, attempt },
         fence: (known?.fence ?? 0) + 1,
         isForStop: why?.tag === "stop" || (isOwn && known?.isForStop === true),
         extendedAt: now(),
@@ -216,10 +227,10 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       return {
         ...{
           tag: "claimed",
-          history: presentHistory,
+          history: next.history,
           fence: next.fence,
           head: next.log.length,
-          earlier: [],
+          earlier: [...next.earlier],
           wasFree: known?.isFree ?? true,
         },
       };
@@ -271,6 +282,20 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       }
 
       return names.length;
+    },
+    restore: (canvas, history, backTo) => {
+      const known = canvases.get(canvas);
+
+      if (known !== undefined) {
+        known.earlier = [...known.earlier, { history: known.history, backTo }];
+        known.history = history;
+        known.log = known.log.slice(0, backTo);
+        known.edits = known.edits.filter(({ position }) => position <= backTo);
+        known.batch = undefined;
+        known.isForStop = false;
+        known.extendedAt = undefined;
+        snapshots.goBack(canvas, backTo);
+      }
     },
     close: () => {},
   };
@@ -350,6 +375,33 @@ export function openSqlite(now: () => number): Disk {
       database.close();
 
       return names.length;
+    },
+    restore: (canvas, history, backTo) => {
+      const database = new DatabaseSync(file, { timeout: 5000 });
+
+      database.exec("BEGIN IMMEDIATE");
+      database
+        .prepare(
+          `UPDATE canvas SET history = ?, extended = NULL, for_stop = 0,
+            earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo', ?))
+          WHERE id = ?`,
+        )
+        .run(history, backTo, canvas);
+
+      for (const table of ["entry", "edit"]) {
+        database
+          .prepare(`DELETE FROM ${table} WHERE canvas = ? AND log = '' AND position > ?`)
+          .run(canvas, backTo);
+      }
+
+      database
+        .prepare("UPDATE log SET head = ?, batch = '' WHERE canvas = ? AND log = ''")
+        .run(backTo, canvas);
+      database
+        .prepare("DELETE FROM snapshot WHERE canvas = ? AND position > ?")
+        .run(canvas, backTo);
+      database.exec("COMMIT");
+      database.close();
     },
     close: () => {
       judge.reader.close();

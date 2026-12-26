@@ -88,6 +88,83 @@ describe.each([
     expect(await second.journal.commit(batch("b", 1, { fence: 2 }))).toMatchObject({ head: 2 });
   });
 
+  test("after a restore, the old history stores nothing, and what was cut is gone", async () => {
+    const { disk: opened, journal } = start();
+
+    const edit = (random: number, digest: number) => ({
+      ...{ madeAt: 0, random: bytes(random), digest: bytes(digest) },
+    });
+
+    const old = { canvas: "canvas", log: "", history: "history" };
+    const now = { ...old, history: "second" };
+
+    await takes(journal, "canvas");
+
+    for (const position of [1, 2, 3]) {
+      const edits = [{ ...edit(position, position), position }];
+
+      expect(await journal.commit(batch(`b${position}`, position - 1, { edits }))).toMatchObject({
+        tag: "stored",
+      });
+      await journal.beginSnapshot({ ...old, fence: 1 }, `s${position}`, position);
+      await journal.writePart({
+        canvas: "canvas",
+        name: `s${position}`,
+        number: 0,
+        bytes: bytes(1),
+      });
+      await journal.publishSnapshot({ ...old, fence: 1 }, `s${position}`, 1);
+      await journal.storeVerdict({ ...old, fence: 1 }, `s${position}`, true);
+    }
+
+    opened.restore("canvas", "second", 2);
+
+    const restored = { tag: "restored", history: "second", earlier: ["history"] };
+
+    expect(opened.read("canvas", 0)).toEqual([bytes(1), bytes(2)]);
+    expect(await journal.commit(batch("b4", 3))).toEqual({ tag: "fenced", fence: 1 });
+    expect(await journal.read(old, 0)).toEqual(restored);
+    expect(await journal.find(old, [edit(1, 1)])).toEqual(restored);
+    expect(await journal.renew({ ...old, fence: 1 })).toBe("lost");
+
+    const second = opened.open();
+
+    expect(await takes(second.journal, "canvas")).toEqual({
+      ...{ history: "second", fence: 2, head: 2, wasFree: false },
+      earlier: [{ history: "history", backTo: 2 }],
+    });
+    expect(await second.journal.find(now, [edit(2, 2), edit(3, 3)])).toEqual({
+      ...{ tag: "found", head: 2, start: 1 },
+      edits: [{ position: 2, digest: bytes(2) }, undefined],
+    });
+    expect(await second.journal.listSnapshots(now)).toMatchObject({
+      snapshots: [{ name: "s2" }, { name: "s1" }],
+    });
+    expect(
+      await second.journal.commit(
+        batch("b3", 2, { history: "second", fence: 2, edits: [{ ...edit(3, 3), position: 3 }] }),
+      ),
+    ).toEqual({ tag: "stored", head: 3 });
+
+    opened.restore("canvas", "third", 1);
+    expect(await journal.read(old, 0)).toEqual({
+      ...{ tag: "restored", history: "third", earlier: ["history", "second"] },
+    });
+    expect((await takes(second.journal, "canvas")).earlier).toEqual([
+      { history: "history", backTo: 2 },
+      { history: "second", backTo: 1 },
+    ]);
+  });
+
+  test("a canvas that was given back stays free after a restore", async () => {
+    const { disk: opened, journal } = start();
+
+    await takes(journal, "canvas");
+    await journal.giveBack({ canvas: "canvas", history: "history", fence: 1 }, true);
+    opened.restore("canvas", "second", 0);
+    expect(await takes(journal, "canvas")).toMatchObject({ history: "second", wasFree: true });
+  });
+
   test("a claim forgets nothing, and every server knows a client id", async () => {
     const { disk: opened, clients } = start();
 

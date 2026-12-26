@@ -30,6 +30,8 @@ export type FakeSnapshots = {
   readonly damage: (canvas: string, name: string, number: number, how: Damage) => void;
   /** The names of the checked ones, the newest first. */
   readonly checked: (canvas: string) => ReadonlyArray<string>;
+  /** Everything above this position is gone, in whatever state it was (P10). */
+  readonly goBack: (canvas: string, backTo: number) => void;
 };
 
 const mostWrong = 2;
@@ -93,6 +95,11 @@ export function fakeSnapshots({ fenced, isPresent, inPlace, headOf }: Around): F
   }
 
   return {
+    goBack: (canvas, backTo) => {
+      for (const taken of [...on(canvas).values()].filter(({ position }) => position > backTo)) {
+        remove(canvas, taken);
+      }
+    },
     checked: (canvas) =>
       [...on(canvas).values()]
         .filter(({ state }) => state === "checked")
