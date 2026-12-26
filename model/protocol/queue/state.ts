@@ -1,6 +1,7 @@
 /** Each guard is a sentence of the rules (E5, E6, E12, E14), or something that the model assumes. A case takes some of them out. */
 export const guards = [
   "the page never sends an older edit",
+  "a hold also stops requests earlier in the queue",
   "a request that is in the queue waits behind an older edit",
   "a request that the person makes later waits too",
   "a request that was sent before waits too",

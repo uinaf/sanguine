@@ -83,6 +83,7 @@ const late: ReadonlyArray<QueuePromise> = [
 ];
 
 const queued: Setting = { own: [edit, undo], faults: { copy: 1, drop: 1 } };
+const reversed: Setting = { own: [undo, start, oldUndo], faults: { forget: 1, restore: 1 } };
 const asked: Setting = { own: [edit], later: [text, newUndo], faults: { copy: 1, drop: 1 } };
 const passed: Setting = { own: [edit, move], later: [newUndo], faults: { copy: 1, pass: 1 } };
 const inTab: Setting = { tab: [oldUndo], own: [undo], later: [text], faults: { copy: 1, drop: 1 } };
@@ -108,6 +109,21 @@ const unknownThenRestored: Setting = {
 };
 
 export const queueCases: ReadonlyArray<Case> = [
+  holds(
+    "an older undo after two requests holds both until a drop or restore",
+    reversed,
+    [119, 348],
+  ),
+  holds(
+    "a second tab closes after the first tab's undo has gone out",
+    { own: [undo], tab: [oldUndo], closes: "later", faults: { drop: 1, forget: 1 } },
+    [299, 628],
+  ),
+  holds(
+    "the page restarts after saved and catches up from a snapshot",
+    { own: [oldUndo, undo], faults: { copy: 1, drop: 1, jump: 1 } },
+    [242, 594],
+  ),
   holds("an undo waits behind an older edit", queued, [107, 227]),
   holds("the person asks for an undo later", asked, [2215, 6575]),
   holds(
@@ -134,7 +150,7 @@ export const queueCases: ReadonlyArray<Case> = [
   holds(
     "an undo that was sent before the update",
     { own: [edit, sentUndo], faults: { copy: 1, drop: 1, forget: 1 } },
-    [734, 2127],
+    [794, 2315],
   ),
   holds(
     "an edit that had its end before the update",
@@ -162,7 +178,7 @@ export const queueCases: ReadonlyArray<Case> = [
   holds(
     "an older page has the record for a while",
     { own: [oldUndo, undo, start], later: [newUndo], faults: { copy: 1, older: 1, drop: 1 } },
-    [6732, 20_637],
+    [6686, 20_542],
   ),
   holds("a page that was away for a long time", away, [123, 245]),
   holds("`unknown`, a restore, and then the entry", unknownThenRestored, [6116, 16_476]),
@@ -202,6 +218,11 @@ export const queueCases: ReadonlyArray<Case> = [
   ),
 
   breaks("the page sends an older edit", queued, "the page never sends an older edit"),
+  breaks(
+    "an earlier undo escapes a later hold",
+    reversed,
+    "a hold also stops requests earlier in the queue",
+  ),
   breaks(
     "an undo in the queue goes alone",
     queued,

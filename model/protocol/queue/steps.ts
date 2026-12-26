@@ -120,7 +120,11 @@ const isUndone = ({ log }: State, { kind, run }: Item): boolean =>
 
 const mayGo = (has: Has, state: State, item: Item): boolean => {
   const before = state.items.slice(0, state.items.indexOf(item)).filter(({ isHere }) => isHere);
-  const isHeld = before.some(holds);
+
+  const isHeld =
+    before.some(holds) ||
+    (has("a hold also stops requests earlier in the queue") &&
+      state.items.some((one) => isOlder(one) && holds(one)));
 
   switch (item.kind) {
     case "older edit":
@@ -156,8 +160,7 @@ const mayGo = (has: Has, state: State, item: Item): boolean => {
 
 const send = (state: State, item: Item): State => {
   const wasFree = state.hasLooked && state.tab !== "found";
-  const before = state.items.slice(0, state.items.indexOf(item));
-  const known = before.filter((one) => isOlder(one) && (one.isHere || !state.hasLooked));
+  const known = state.items.filter((one) => isOlder(one) && (one.isHere || !state.hasLooked));
   let next = change(state, item.name, { state: "sent", isTried: true, wasFree });
   next = { ...next, wire: [...next.wire, { name: item.name, what: "edit" }] };
   next = breakIt(next, "a page sends an older edit", isOlder(item));
@@ -190,7 +193,10 @@ const pageSteps = (has: Has, state: State): Steps =>
     const ask = (): Step<State> => ({
       name: `the page asks for ${item.name}`,
       next: {
-        ...change(state, item.name, { isTried: true }),
+        ...change(state, item.name, {
+          isTried: true,
+          ...(isRequest(item) && { state: "asked" }),
+        }),
         wire: [...state.wire, { name: item.name, what: "question" }],
       },
     });
@@ -336,7 +342,12 @@ const reconnect = (has: Has, state: State): State => ({
 });
 
 const found = (has: Has, item: Item): Item => {
-  if (!isOlder(item) || item.state === "ended") {
+  if (
+    !isOlder(item) ||
+    item.state === "ended" ||
+    item.state === "unknown" ||
+    item.state === "saved, and its entry is not there"
+  ) {
     return { ...item, isHere: true };
   }
 
@@ -379,7 +390,9 @@ const tabSteps = ({ hasRoom, isOurs }: Config, has: Has, state: State): Steps =>
 };
 
 const isWaiting = (item: Item): boolean =>
-  item.isHere && isRequest(item) && (item.state === "open" || item.state === "sent");
+  item.isHere &&
+  isRequest(item) &&
+  (item.state === "open" || item.state === "sent" || item.state === "asked");
 
 const personSteps = (has: Has, state: State): Steps => {
   const [given, ...later] = state.later;
@@ -477,7 +490,10 @@ const restoreTo = (has: Has, state: State, length: number): State => {
   const cut = reconnect(has, spend(state, "restore"));
 
   const items = cut.items.map((item): Item => {
-    if (isRequest(item) && (item.state === "open" || item.state === "sent")) {
+    if (
+      isRequest(item) &&
+      (item.state === "open" || item.state === "sent" || item.state === "asked")
+    ) {
       return has("no request from before a restore goes by itself")
         ? { ...item, state: "from before a restore" }
         : item;
@@ -567,7 +583,7 @@ export const itemOf = (
   ...{ name, kind, state, run, history: 1 },
   ...{ isHere: false, isTried: false, isEarly: false, wasFree: false },
   isSettled: state === "ended",
-  isOwed: false,
+  isOwed: state === "saved, and its entry is not there",
   ...more,
 });
 
@@ -620,7 +636,7 @@ export const withForeign = (config: Config, state: State): ReadonlyArray<QueuePr
 
 /** A story may end only when nothing waits without a visible reason. */
 export const isAtRest = (state: State): boolean =>
-  state.items.every((item, at) => {
+  state.items.every((item) => {
     if (!item.isHere) {
       return true;
     }
@@ -638,7 +654,6 @@ export const isAtRest = (state: State): boolean =>
     return (
       isOver ||
       item.state === "from before a restore" ||
-      (isRequest(item) &&
-        state.items.slice(0, at).some((one) => isOlder(one) && holds(one) && !one.isSettled))
+      (isRequest(item) && state.items.some((one) => isOlder(one) && holds(one) && !one.isSettled))
     );
   });

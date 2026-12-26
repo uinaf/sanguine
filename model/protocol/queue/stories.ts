@@ -6,6 +6,10 @@ export const queueStories: SavedStories = {
     promise: "a page sends an older edit",
     story: ["the page sends the older edit"],
   },
+  "an earlier undo escapes a later hold": {
+    promise: "a request goes before an older edit is settled",
+    story: ["the page looks at the closed tabs", "the page sends an undo"],
+  },
   "an undo in the queue goes alone": {
     promise: "an older edit lands behind a request that came after it",
     story: [
