@@ -1,3 +1,4 @@
+import { postgres } from "@sanguine.build/journal/postgres";
 import pg from "pg";
 import { array, object, parse, string } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
@@ -15,7 +16,7 @@ test("on Postgres, the server says at the start what the journal finds wrong", a
 
   onTestFinished(() => pool.end());
 
-  const { problems } = await open({ postgres: pool });
+  const { problems } = await open({ storage: postgres(pool) });
 
   expect(problems).toEqual([expect.stringContaining("statement_timeout")]);
 });
@@ -24,7 +25,7 @@ test("a Postgres that does not answer is refused, and the port stays free", asyn
   const port = await freePort();
   const pool = new pg.Pool({ host: "/nowhere" });
 
-  await expect(open({ port, postgres: pool })).rejects.toThrow(
+  await expect(open({ port, storage: postgres(pool) })).rejects.toThrow(
     /^Postgres does not open: connect ENOENT/u,
   );
   await open({ port });
@@ -33,7 +34,7 @@ test("a Postgres that does not answer is refused, and the port stays free", asyn
 test("a refusal names each address that did not answer", async () => {
   const pool = new pg.Pool({ host: "localhost", port: await freePort() });
 
-  await expect(open({ postgres: pool })).rejects.toThrow(
+  await expect(open({ storage: postgres(pool) })).rejects.toThrow(
     /^Postgres does not open: connect ECONNREFUSED/u,
   );
 });
@@ -53,7 +54,7 @@ test("a canvas with more than 1 MiB gets a snapshot, and the thread beside the s
   onTestFinished(() => pool.end());
 
   const { server, problems } = await open({
-    ...{ port: 0, postgres: pool },
+    ...{ port: 0, storage: postgres(pool) },
     people: [{ name: "ann" }, { name: "bob" }],
   });
 
