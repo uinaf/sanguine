@@ -722,6 +722,39 @@ test("the types of every entry fit a strict project, and a wrong use is found", 
   );
 });
 
+test.each([
+  {
+    sdk: "client",
+    dependencies: ["@sanguine.build/client"],
+    lib: ["es2020", "dom", "esnext.disposable"],
+    page: 'export { openCanvas } from "@sanguine.build/client/browser";',
+  },
+  {
+    sdk: "effect",
+    dependencies: ["@sanguine.build/effect", "effect"],
+    lib: ["es2020", "dom"],
+    page: 'export { openCanvas } from "@sanguine.build/effect";\nexport { CanvasClient } from "@sanguine.build/effect/browser";',
+  },
+])(
+  "the packed $sdk SDK fits a browser without Node types",
+  async ({ sdk, dependencies, lib, page }) => {
+    const project = await newProject(`browser-types-${sdk}`);
+
+    await installStrictly(project, dependencies);
+    await writeFile(
+      join(project, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          ...{ module: "preserve", target: "es2020", lib, types: [] },
+          ...{ strict: true, skipLibCheck: false, noEmit: true },
+        },
+      }),
+    );
+    await writeFile(join(project, "page.ts"), page);
+    expect(await compile(project)).toEqual({ code: 0, output: "", problems: "" });
+  },
+);
+
 const versionOf = async (name: string): Promise<string> =>
   parse(
     looseObject({ version: string() }),
