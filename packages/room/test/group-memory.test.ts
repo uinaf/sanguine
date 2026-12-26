@@ -3,8 +3,8 @@ import { encodeClientMessage } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { readBuilt } from "../../../tools/built.ts";
-import { ask, openCore } from "../../core/src/core.ts";
-import { create, decide, edit, set, stored } from "../../core/test/words.ts";
+import { openCore } from "../../core/src/core.ts";
+import { create, edit, remove, saveAll, set, view } from "../../core/test/words.ts";
 import { takeGroup } from "../src/groups.ts";
 import { named } from "./harness.ts";
 
@@ -43,8 +43,7 @@ test.each([
     for (let card = 0; card < cards; card += 1) {
       const made = create(`card ${card}`, { t0: text, t1: text, t2: text });
 
-      ask(core, decide(edit(`B${card + 1}/x`, "bob", [made])));
-      ask(core, stored(card + 1));
+      saveAll(core, edit(`B${card + 1}/x`, "bob", [made]));
     }
 
     const waiting = replacing(texts, cards)
@@ -59,10 +58,25 @@ test.each([
       taken.reduce((sum, { bytes }) => sum + bytes, 0),
       "a full group",
     ).toBeGreaterThan(1.9 * mib - left);
-    expect(ask(core, decide(...group))).toMatchObject({
-      case: "toStore",
-      value: { entries: { length: group.length } },
-    });
-    ask(core, stored(cards + group.length));
+    saveAll(core, ...group);
   },
 );
+
+test("deleting every large card of a full canvas leaves the core below 64 MiB", async () => {
+  const cards = 157;
+  const core = await openCore(module, 64 * mib);
+
+  for (let card = 0; card < cards; card += 1) {
+    const made = create(`card ${card}`, { t0: text, t1: text, t2: text });
+
+    saveAll(core, edit(`B${card + 1}/x`, "bob", [made]));
+  }
+
+  const deletes = Array.from({ length: cards }, (_, card) =>
+    edit(`A${card + 1}/x`, "ann", [remove(`card ${card}`)]),
+  ).map((each) => ({ ...each, edit: named(each.edit) }));
+
+  expect(takeGroup(deletes.map(arrived)), "one group").toHaveLength(cards);
+  saveAll(core, ...deletes);
+  expect(view(core, "confirmed").whole.objects).toEqual([]);
+});
