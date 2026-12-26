@@ -18,6 +18,7 @@ import {
   noConnection,
   noDevice,
   notLoaded,
+  notLooked,
   noSuchRun,
   readEnd,
   type Refusal,
@@ -160,7 +161,7 @@ const answer = (id: string, { message, next, canSendAgain: _, ...how }: End): Ed
 const whyGone = {
   closed: {
     message: "The canvas was closed before the server answered.",
-    next: "Open the canvas again. The change goes out by itself, if this device still has it.",
+    next: "Open the canvas again. If this device still has the change, it goes out, or it is on the list of unsaved changes.",
   },
   "next person": {
     message: "Somebody else signed in before the server answered.",
@@ -529,9 +530,12 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     return kind === "end" || mayUndo === "yes"
       ? undefined
-      : { "saving first": savingFirst, "no connection": noConnection, "no device": noDevice }[
-          mayUndo
-        ];
+      : {
+          "not looked": notLooked,
+          "saving first": savingFirst,
+          "no connection": noConnection,
+          "no device": noDevice,
+        }[mayUndo];
   }
 
   async function ask(work: Request): Promise<WriteResult> {
