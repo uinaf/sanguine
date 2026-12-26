@@ -1,6 +1,6 @@
 import { instance, is } from "valibot";
 
-import { objectSpace } from "./budget.ts";
+import { objectPartBytes, objectSpace } from "./budget.ts";
 import type { ClaimingJournal, ClientIds, Snapshots } from "./journal.ts";
 import { checkNames, checkSnapshotNames } from "./names.ts";
 import { type Database, keepFree, type NotStored } from "./sqlite-database.ts";
@@ -140,7 +140,7 @@ export function openObjectJournal(
   newHistory: () => string,
   limitBytes: number = objectSpace.usualBytes,
 ): ClaimingJournal & Snapshots {
-  const journal = openJournal(databaseOf(storage, limitBytes), newHistory);
+  const journal = openJournal(databaseOf(storage, limitBytes), newHistory, objectPartBytes);
   const { proveCurrent, write, step, question } = gatesOf(storage);
 
   const gated: ClaimingJournal & Snapshots = {
