@@ -31,8 +31,11 @@ type Arrival = {
   readonly entries: number;
 };
 
+type Looked = { readonly asked: number; heard: number };
+
 type Refusal = {
   readonly tab: number;
+  readonly at: number;
   readonly edit: Edit;
   readonly reason: string;
   readonly first: number;
@@ -50,7 +53,8 @@ type Owner = {
   readonly questions: Array<Question>;
   refusals: ReadonlyArray<Refusal>;
   trusted: ReadonlyArray<Trusted>;
-  readonly looked: Map<string, number>;
+  readonly looked: Map<string, Looked>;
+  lastLook: { readonly asked: number; readonly heardAt: number } | undefined;
   waitsUntil: number | undefined;
   arrived: number;
   positions: ReadonlyArray<number>;
@@ -236,8 +240,7 @@ export function watchOwners(
   function whyPassed(
     owner: Owner,
     older: Arrival,
-    edit: Edit,
-    since: number,
+    { edit, first, at: refusedAt }: Pick<Refusal, "edit" | "first" | "at">,
   ): "a look" | "holds" | undefined {
     const client = older.edit?.client;
 
@@ -249,13 +252,19 @@ export function watchOwners(
       (each) => each.edit?.client === client && each.first <= older.first,
     );
 
-    if (before.some(({ name }) => (owner.looked.get(name) ?? 0) >= since)) {
+    const waitedForLook = before.some(({ name }) => {
+      const look = owner.looked.get(name);
+
+      return look !== undefined && look.heard >= first && look.asked <= refusedAt;
+    });
+
+    if (waitedForLook) {
       return "a look";
     }
 
-    const at = owner.arrivals.get(edit.digest)?.at ?? Infinity;
+    const cameAtTime = owner.arrivals.get(edit.digest)?.at ?? Infinity;
 
-    return at < (owner.waitsUntil ?? 0) &&
+    return cameAtTime < (owner.waitsUntil ?? 0) &&
       before.some((each) => each.edit !== undefined && canMeetHold(each.edit))
       ? "holds"
       : undefined;
@@ -274,14 +283,14 @@ export function watchOwners(
         : 0;
 
     const places = cameBefore(owner, first)
-      .filter((each) => whyPassed(owner, each, edit, first) === undefined)
+      .filter((each) => whyPassed(owner, each, { edit, first, at: time() }) === undefined)
       .map(placeIn);
 
     const isTrueOn = (each: Canvas) => breaks(each, edit, reason);
     const on = canvases.slice(Math.max(before, ...places)).filter(isTrueOn);
 
     if (on.length > 0) {
-      owner.refusals = [...owner.refusals, { ...{ tab, edit, reason }, first, on }];
+      owner.refusals = [...owner.refusals, { ...{ tab, edit, reason }, at: time(), first, on }];
 
       return undefined;
     }
@@ -302,7 +311,7 @@ export function watchOwners(
 
       const waited = cameBefore(owner, first).flatMap((arrival) =>
         arrival.edit !== undefined && holds(open, arrival.edit)
-          ? [{ each: arrival.edit, why: whyPassed(owner, arrival, edit, first) }]
+          ? [{ each: arrival.edit, why: whyPassed(owner, arrival, refusal) }]
           : [],
       );
 
@@ -750,6 +759,7 @@ export function watchOwners(
           refusals: [],
           trusted: [],
           looked: new Map(),
+          lastLook: undefined,
           waitsUntil: undefined,
           positions: [],
           base: 0,
@@ -957,10 +967,32 @@ export function watchOwners(
     looks: (server, ids) => {
       const owner = owners.get(server);
 
+      if (owner === undefined) {
+        return () => {};
+      }
+
+      const { lastLook } = owner;
+      const now = time();
+      const since = lastLook?.heardAt === now ? lastLook.asked : now;
+
+      const asks = ids.map((id) => {
+        const name = nameOfEdit(id);
+        const look = owner.looked.get(name) ?? { asked: since, heard: 0 };
+
+        owner.looked.set(name, look);
+
+        return look;
+      });
+
       return () => {
-        for (const id of ids) {
-          owner?.looked.set(nameOfEdit(id), owner.arrived);
+        for (const look of asks) {
+          look.heard = owner.arrived;
         }
+
+        owner.lastLook = {
+          asked: Math.min(...asks.map(({ asked }) => asked)),
+          heardAt: time(),
+        };
       };
     },
     asksIfOwner: (server) => {
