@@ -196,6 +196,22 @@ test("a server that stands still for longer than its claim loses the canvas", as
   ).toEqual([]);
 });
 
+test("while a server stands still, another one opens its canvas from a snapshot, and both edits are saved", async () => {
+  const counts = new Map<string, number>();
+  const story = taken(8000);
+
+  story.steps.unshift(
+    ...[11, 12, 13, 14, 15].map((id): Story["steps"][number] => ({
+      ...{ do: "edit", at: 1000 + id * 100, tab: 1, act: "create", card: id - 8, id },
+    })),
+  );
+
+  expect((await runStory(story, { module, counts })).troubles).toEqual([]);
+  expect(counts.get("a canvas opens from a snapshot")).toBe(1);
+  expect(counts.has("a server that stood still lost its canvas")).toBe(true);
+  expect(counts.has("answer: fenced"), "the old server tries to save when it wakes").toBe(true);
+});
+
 test("a second pause makes the first one longer", async () => {
   const story = taken(3000);
 

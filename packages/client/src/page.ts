@@ -93,7 +93,7 @@ export async function openPage(
   tab: Tab & { closedTabs: ClosedTabs },
   onChange: (difference: Difference) => void,
 ): Promise<Page> {
-  const { closedTabs, device, report } = tab;
+  const { closedTabs, device, report, passes } = tab;
   const { startAnew } = device;
   let changed = Promise.withResolvers<void>();
 
@@ -116,6 +116,7 @@ export async function openPage(
 
   const own = await openClient({ ...tab, device: ownDevice }, hear, checkUndo).catch(
     async (error: unknown) => {
+      passes?.close();
       await closedTabs.free(Promise.resolve());
       throw error;
     },
@@ -402,6 +403,7 @@ export async function openPage(
 
   async function closeAll(): Promise<void> {
     stopped.abort();
+    passes?.close();
     changed.resolve();
     await looking;
     await ending;

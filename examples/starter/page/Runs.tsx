@@ -16,6 +16,10 @@ const waitingWords = {
   sent: { stop: "Stopping", undo: "Undoing" },
 };
 
+const away: ReadonlySet<ReturnType<typeof useSaveState>["why"]> = new Set([
+  ...(["offline", "too_many_people", "no_pass", "no_access"] as const),
+]);
+
 const cards = (count: number): string => (count === 1 ? "1 card" : `${count} cards`);
 
 const timeOf = (at: number): string =>
@@ -131,13 +135,7 @@ export function Runs() {
               </button>
             )}
             {run.waiting !== null && (
-              <span>
-                {
-                  waitingWords[why === "offline" || why === "too_many_people" ? "offline" : "sent"][
-                    run.waiting
-                  ]
-                }
-              </span>
+              <span>{waitingWords[away.has(why) ? "offline" : "sent"][run.waiting]}</span>
             )}
             {run.state.case === "undone" && <Kept parts={run.state.kept} nameOf={nameOf} />}
           </li>
