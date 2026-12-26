@@ -157,6 +157,10 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
 
     steps:
       - name: Check out repository
@@ -178,15 +182,17 @@ jobs:
       - name: Play new stories
         id: play
         shell: bash
+        env:
+          SIMULATOR_PART: ${{ matrix.part }}
         run: timeout 30m pnpm exec vp run "@sanguine.build/sim#daily" 2>&1 | tee simulator.txt
-        # it took 7 and 14 minutes
+        # the stories end by themselves after 25 minutes at most
         timeout-minutes: 35
 
       - name: Keep the story that failed
         if: failure() && steps.play.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: simulator
+          name: simulator-${{ matrix.part }}
           path: simulator.txt
           if-no-files-found: error
 

@@ -12,7 +12,7 @@ node lab/sim/main.ts --help                # every option and exit code
 
 On 4 cores it plays about 2,000 stories a minute, and about 1,000 with `--real`.
 
-It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays 24,000 new stories with one server and 12,000 with two each day, and keeps the output with the token when one fails.
+It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays up to 24,000 new stories with one server and 12,000 with two each day, in four parts beside each other. Each part stops after a fixed time and says how many it played and from which seed. It is red when a story breaks a promise, or when it played less than half of its stories. Its output is kept with the token.
 
 ## When it finds something
 
