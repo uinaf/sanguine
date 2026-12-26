@@ -8,7 +8,7 @@ import {
 import type { AnyCanvas, AnyNodeOf, NodeOf, NodesIn } from "@sanguine.build/core/define";
 import type { Edit, Entries, Sender } from "@sanguine.build/proto/v1";
 import { Broken, type Copy, type CopyOptions, loadInto, previewIn, readEntries } from "./copy.ts";
-import { isListOf, isOf, type Listed, newNodes, type Nodes } from "./nodes.ts";
+import { isListOf, isOf, type Listed, newNodes, type Nodes, type SharedNodes } from "./nodes.ts";
 import { differenceOf, isEqual, readNews } from "./objects.ts";
 import { newRuns, type Runs } from "./runs.ts";
 import type { Confirmed } from "./seen.ts";
@@ -60,7 +60,8 @@ const isStopped = ({ name }: Error): boolean => name === "CoreTrapped" || name =
 const isUnchanged = (one: WrittenObject | undefined, other: WrittenObject | undefined): boolean =>
   one === other || (one !== undefined && other !== undefined && isEqual(one, other));
 
-type Around = Pick<How, "like"> & {
+type Around<C extends AnyCanvas> = Pick<How, "like"> & {
+  readonly nodeOf: SharedNodes<C>;
   readonly leave: (user: object) => void;
   readonly ended: () => void;
 };
@@ -68,11 +69,11 @@ type Around = Pick<How, "like"> & {
 function openBase<C extends AnyCanvas>(
   canvas: C,
   core: Core,
-  { ended, leave, ...around }: Around,
+  { ended, leave, nodeOf, ...around }: Around<C>,
 ): Base<C> {
   const objects = new Map<string, WrittenObject>();
   const unread = new Set<Layer>();
-  const nodes = newNodes(canvas, { areShared: true });
+  const nodes = newNodes(canvas, nodeOf);
   let [loaded, shown, number] = [0, 0, 0];
   let fault: CoreTrapped | undefined;
   let { like } = around;
@@ -184,6 +185,7 @@ export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
   type Known = { readonly users: Set<object>; readonly base: Promise<Base<C>> };
 
   const known = new Map<string, Known>();
+  const nodeOf: SharedNodes<C> = new WeakMap();
 
   function open(historyId: string, { openCore, isAlone, like }: How): Known {
     const users = new Set<object>();
@@ -198,7 +200,7 @@ export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
       requireSameVersion(core);
 
       return openBase(canvas, core, {
-        like,
+        ...{ like, nodeOf },
         ended: forget,
         leave: (user) => {
           users.delete(user);

@@ -42,14 +42,18 @@ const areSame = (one: object, other: object): boolean => {
   );
 };
 
-/** Several agents get the same nodes when these are shared, so nobody can write into one. */
-export function newNodes<C extends AnyCanvas>(canvas: C, { areShared = false } = {}): Nodes<C> {
+/** The nodes that several agents get. They are frozen, so nobody can write into one. */
+export type SharedNodes<C extends AnyCanvas> = WeakMap<
+  WrittenObject,
+  { readonly node: AnyNodeOf<C> | undefined }
+>;
+
+export function newNodes<C extends AnyCanvas>(canvas: C, nodeOf?: SharedNodes<C>): Nodes<C> {
   const seen = new Map<string, { object: WrittenObject; node: AnyNodeOf<C> | undefined }>();
   const lists = new Map<string, Listed>();
-  const nodeOf = new WeakMap<WrittenObject, { readonly node: AnyNodeOf<C> | undefined }>();
 
   function read(object: WrittenObject): AnyNodeOf<C> | undefined {
-    if (!areShared) {
+    if (nodeOf === undefined) {
       return readNode(canvas, object);
     }
 
@@ -78,7 +82,10 @@ export function newNodes<C extends AnyCanvas>(canvas: C, { areShared = false } =
       node !== undefined && isOf(type, node) ? [node] : [],
     );
 
-    lists.set(type.name, { type: type.name, nodes: areShared ? Object.freeze(nodes) : nodes });
+    lists.set(type.name, {
+      type: type.name,
+      nodes: nodeOf === undefined ? nodes : Object.freeze(nodes),
+    });
 
     return nodes;
   }
@@ -115,9 +122,7 @@ export function newNodes<C extends AnyCanvas>(canvas: C, { areShared = false } =
         } else {
           seen.set(id, { object, node });
 
-          if (areShared) {
-            nodeOf.set(object, { node });
-          }
+          nodeOf?.set(object, { node });
         }
 
         for (const changed of [old, node]) {
