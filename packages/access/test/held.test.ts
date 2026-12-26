@@ -228,6 +228,13 @@ test.each<[string, string, (here: ReturnType<typeof hold>) => Promise<void>]>([
   },
 );
 
+test("without a pass nothing is good, whatever the clock says", () => {
+  const { held } = hold();
+
+  held.leave();
+  expect([held.isGood(-1), held.isGood(Number.NaN), held.isGood(0)]).toEqual([false, false, false]);
+});
+
 test("a new pass is asked for in its own time, and not in the one of the old pass", async () => {
   const here = hold(newClock(), false);
   const { clock, heard, held } = here;
