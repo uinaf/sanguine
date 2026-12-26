@@ -89,6 +89,9 @@ export const troubles = [
   "client id fails",
 ] as const;
 
+/** The list of client ids does what it is asked, and its answer comes when the page is gone. */
+export const listTroubles = ["client id answers late"] as const;
+
 /** What can happen when a server asks the journal if its claim still holds. */
 export const questionTroubles = ["question fails", "question unanswered"] as const;
 
@@ -190,7 +193,13 @@ const Step = variant("do", [
     do: literal("journal"),
     at: whole,
     server: place,
-    how: picklist([...troubles, ...questionTroubles, ...snapshotTroubles, ...claimTroubles]),
+    how: picklist([
+      ...troubles,
+      ...listTroubles,
+      ...questionTroubles,
+      ...snapshotTroubles,
+      ...claimTroubles,
+    ]),
     times: place,
   }),
   object({ do: literal("outage"), at: whole, server: place, lasts: whole }),

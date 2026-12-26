@@ -116,6 +116,10 @@ export function seat(
       return;
     }
 
+    if (socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
     const problem = answerText(String(data));
 
     if (problem !== undefined) {

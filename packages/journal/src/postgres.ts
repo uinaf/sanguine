@@ -15,7 +15,7 @@ import {
   unknown,
 } from "valibot";
 
-import { partBytes } from "./budget.ts";
+import { partBytes, patience } from "./budget.ts";
 import type {
   Answer,
   Batch,
@@ -210,7 +210,10 @@ export type { PostgresPool } from "./postgres-ask.ts";
  *
  * `report` hears once when the settings of this database alone do not stop an old primary from
  * confirming saves (J11). The journal opens all the same, because the host may take care of that.
- * It also hears once of each time that the pool has to have and does not: see `missingTimes`.
+ * It also hears once of each time of the pool that has no limit or a late one: see `missingTimes`.
+ *
+ * A pool that says nothing of `connectionTimeoutMillis` gets 10 seconds. A number of the host stays,
+ * also 0, which means no limit.
  *
  * Refuses a pool with one connection, because a write keeps it while it waits for a standby.
  */
@@ -225,6 +228,10 @@ export async function openPostgresJournal(
     );
   }
 
+  if (pool.options !== undefined) {
+    pool.options.connectionTimeoutMillis ??= patience.answerMs;
+  }
+
   pool.on("error", ignore);
 
   const reads = { pool };
@@ -235,9 +242,10 @@ export async function openPostgresJournal(
 
   const risk = riskOfCopies(settings.confirms, settings.names, settings.copies);
 
-  const connectMs = pool.options && (pool.options.connectionTimeoutMillis ?? 0);
-
-  for (const problem of [risk ?? [], missingTimes(connectMs, settings.statement_ms)].flat()) {
+  for (const problem of [
+    risk ?? [],
+    missingTimes(pool.options?.connectionTimeoutMillis, settings.statement_ms),
+  ].flat()) {
     report(new Error(problem));
   }
 
