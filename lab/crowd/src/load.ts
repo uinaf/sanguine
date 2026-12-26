@@ -3,12 +3,14 @@ import { number, object, string } from "valibot";
 /** Who made an edit: a person whose edits are timed, one of the others, or an agent. */
 export type Who = "timed" | "person" | "agent";
 
-export const faults = ["drop", "refuse", "silent", "idle", "small", "away"] as const;
+export const faults = ["drop", "refuse", "silent", "idle", "small", "away", "late"] as const;
 
 /**
  * `drop`: the server says that it saved an edit, and drops it. `refuse`: it refuses an edit of a person at
  * once. `silent`: an agent never hears about one of its edits. `idle`: one agent does nothing. `small`: an
  * agent leaves a card out. `away`: a viewer leaves during the work, comes back and catches up.
+ * `late`: the reader of the log and all viewers with a core get everything later than
+ * anybody waits.
  */
 export type Fault = (typeof faults)[number];
 

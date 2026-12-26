@@ -1,5 +1,6 @@
-import type { CrowdSeen } from "./told.ts";
 import {
+  answersOf,
+  appliedOf,
   type Author,
   authorsOf,
   goalMs,
@@ -9,14 +10,15 @@ import {
   type Verdict,
 } from "./check.ts";
 import { flowOf } from "./flow.ts";
+import { type Lag, lagsOf } from "./lag.ts";
 import { type Made, wantedOf } from "./load.ts";
+import type { Shown } from "./told.ts";
 import type { Waited } from "./waits.ts";
 
 export type About = {
   readonly commit: string;
   readonly host: string;
   readonly cores: string;
-  readonly again: number;
   readonly snapshots: string;
 };
 
@@ -51,7 +53,7 @@ function minutes(all: ReadonlyArray<Waited>): Array<string> {
 
 const row = (cells: ReadonlyArray<string | number>): string =>
   cells
-    .map((cell, at) => String(cell).padEnd(at === 0 ? 11 : 9))
+    .map((cell, at) => String(cell).padEnd(at === 0 ? 24 : 9))
     .join("")
     .trimEnd();
 
@@ -103,14 +105,105 @@ function flowLines(
   ];
 }
 
-const pagesAt = (when: string, pages: CrowdSeen["pages"], last: number): string => {
-  const exact = pages.filter((page) => page.isAtTheEnd && page.received === last);
+const pagesAt = (when: string, pages: ReadonlyArray<Shown>, { head, end }: Seen): string => {
+  const exact = pages.filter((page) => page.isSaved && appliedOf(page, end) >= head);
 
-  return `${exact.length} of ${pages.length} compared at exactly entry ${last}, the last edit, ${when}`;
+  return `${exact.length} of ${pages.length} show the log up to entry ${head}, the last edit, ${when}`;
 };
 
+const spread = (all: ReadonlyArray<number>, unit: string): string =>
+  all.length === 0
+    ? "not measured"
+    : `half ${round(share(all, 0.5))}, 95% ${round(share(all, 0.95))}, 99% ${round(share(all, 0.99))}, worst ${round(share(all, 1))}${unit}`;
+
+function ownWaits(seen: Seen): ReadonlyMap<Made["who"], ReadonlyArray<number>> {
+  const backs = new Map(
+    seen.settled.flatMap((each) => each.backs.map(({ mark, at }) => [mark, at])),
+  );
+
+  const waits = answersOf(seen).flatMap(({ who, mark, at, ms, end }) =>
+    end === "saved" && ms !== null && (who !== "agent" || seen.plan.agentsAre === "outside")
+      ? [{ who, ms: Math.max(0, (backs.get(mark) ?? Number.POSITIVE_INFINITY) - at - ms) }]
+      : [],
+  );
+
+  return new Map(
+    [...Map.groupBy(waits, ({ who }) => who)].map(([who, list]) => [who, list.map(({ ms }) => ms)]),
+  );
+}
+
+function lagLines(seen: Seen): Array<string> {
+  const lags = lagsOf(answersOf(seen), seen.end.stored, seen.samples);
+  const own = ownWaits(seen);
+
+  const isTimed = ({ name }: Lag) =>
+    name.startsWith("person ") && Number(name.slice("person ".length)) < seen.plan.timed;
+
+  const kindOf = (lag: Lag): string =>
+    isTimed(lag)
+      ? "timed people"
+      : lag.name.startsWith("the ")
+        ? lag.name
+        : `${lag.name.split(" ")[0]}s`;
+
+  const minutesOf = Map.groupBy(
+    lags.flatMap(({ ms }, who) => ms.map((each, at) => ({ each, who, at }))),
+    ({ who, at }) => {
+      const times = seen.samples.flatMap((each) => each.who.map(() => each.at))[who];
+
+      return Math.floor(((times?.[at] ?? 0) - seen.from) / minuteMs);
+    },
+  );
+
+  return [
+    line(
+      "Own page has it",
+      "how long after the answer of the server the page of the author had the entry too",
+    ),
+    ...[...own].map(([who, all]) => line(`  ${who}`, spread(all, " ms"))),
+    line(
+      "Others see it",
+      "once a second: how long the oldest saved entry that somebody does not have had been saved",
+    ),
+    ...[...Map.groupBy(lags, kindOf)].map(([kind, list]) =>
+      line(
+        `  ${kind}`,
+        `${spread(
+          list.flatMap(({ ms }) => ms),
+          " ms",
+        )}, at most ${round(Math.max(0, ...list.map((each) => Math.max(0, ...each.entries))))} entries`,
+      ),
+    ),
+    ...[...minutesOf]
+      .filter(([minute]) => minute >= 0)
+      .toSorted(([a], [b]) => a - b)
+      .map(([minute, list]) =>
+        line(
+          `  minute ${minute + 1}`,
+          spread(
+            list.map(({ each }) => each),
+            " ms",
+          ),
+        ),
+      ),
+    line(
+      "Everybody had the end",
+      `${round(Math.max(...seen.settled.map(({ tookMs }) => tookMs)))} ms after the last edit was saved`,
+    ),
+    "",
+    row(["", "half ms", "99% ms", "worst ms", "entries"]),
+    ...lags.map(({ name, ms, entries }) =>
+      row([name, ...[share(ms, 0.5), share(ms, 0.99), share(ms, 1), share(entries, 1)].map(round)]),
+    ),
+  ];
+}
+
 export function describe(seen: Seen, about: About, { broken, unsure, slow }: Verdict): string {
-  const { plan, timed, others, crowd, end } = seen;
+  const { plan, timed, others, settled, end } = seen;
+
+  const count = (of: (each: Seen["settled"][number]) => number) =>
+    settled.reduce((sum, each) => sum + of(each), 0);
+
   const wanted = wantedOf(plan);
   const agents = others.filter(({ who }) => who === "agent");
   const people = others.filter(({ who }) => who === "person");
@@ -177,7 +270,7 @@ export function describe(seen: Seen, about: About, { broken, unsure, slow }: Ver
     ...flowLines("Agents", agents, work, wanted.agents),
     line(
       "Saved later",
-      `${crowd.waits} times, because somebody saved too much or the server was quiet`,
+      `${count(({ waits: times }) => times)} times, because somebody saved too much or the server was quiet`,
     ),
     line(
       "The server heard nobody",
@@ -185,18 +278,27 @@ export function describe(seen: Seen, about: About, { broken, unsure, slow }: Ver
     ),
     line(
       "Sent again",
-      `${about.again} edits${plan.agentsAre === "inside" ? ". What agents inside send again, nobody sees" : ""}`,
+      `${count(({ again }) => again)} edits${plan.agentsAre === "inside" ? ". What agents inside send again, nobody sees" : ""}`,
     ),
     line(
       "Lost connections",
-      `${seen.gone.reduce((sum, { lost }) => sum + lost, 0)} before the server was killed`,
+      `${count(({ gone }) => gone.reduce((sum, { lost }) => sum + lost, 0))} before the server was killed`,
     ),
-    line("Pages", pagesAt("before the kill", crowd.pages, end.last)),
-    line("", pagesAt("after it", end.pages, end.last)),
+    line(
+      "Pages",
+      pagesAt(
+        "before the kill",
+        settled.flatMap(({ pages }) => pages),
+        seen,
+      ),
+    ),
+    line("", pagesAt("after it", end.pages, seen)),
     line("Made anew", "never: whoever is refused goes on with the next edit of the list"),
     line("Snapshots", about.snapshots),
     "",
     ...actors(authors),
+    "",
+    ...lagLines(seen),
     "",
     ...(judged.length === 0
       ? [

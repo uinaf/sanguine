@@ -56,12 +56,19 @@ export const Setting = object({
 export const Filled = object({ ids: array(string()), sign: string() });
 
 export const TimedMade = object({
+  answeredMs: nullable(number()),
   ...MadeGiven.entries,
   hasAgent: boolean(),
 });
 
+const Samples = object({
+  at: array(number()),
+  who: array(object({ name: string(), positions: array(number()) })),
+});
+
 export const TimedWork = object({
   made: array(TimedMade),
+  samples: Samples,
   late: object({ most99: number(), longest: number() }),
   deaf: object({ half: number(), most99: number(), longest: number() }),
 });
@@ -69,21 +76,29 @@ export const TimedWork = object({
 /** When everybody begins, in milliseconds since 1970. */
 export const Start = object({ from: number() });
 
-const Gone = array(object({ name: string(), lost: number() }));
+/** The entry of the last edit before the kill. The server itself gave this position. */
+export const Head = object({ position: number() });
 
-export const Head = object({ position: number(), gone: Gone, again: number() });
+const Back = object({ mark: number(), at: number() });
 
-export const CrowdWork = object({ made: array(MadeGiven) });
+const Shown = object({
+  name: string(),
+  received: number(),
+  isSaved: boolean(),
+  picture: string(),
+});
 
-const Shown = object({ isAtTheEnd: boolean(), received: number(), picture: string() });
-
-export const CrowdSeen = object({
+export const Settled = object({
+  tookMs: number(),
+  backs: array(Back),
+  late: array(string()),
   pages: array(Shown),
-  behind: number(),
-  gone: Gone,
+  gone: array(object({ name: string(), lost: number() })),
   again: number(),
   waits: number(),
 });
+
+export const CrowdWork = object({ made: array(MadeGiven), samples: Samples });
 
 export const TimedSeen = object({
   pages: array(Shown),
@@ -116,4 +131,10 @@ export type TimedWork = InferOutput<typeof TimedWork>;
 
 export type TimedSeen = InferOutput<typeof TimedSeen>;
 
-export type CrowdSeen = InferOutput<typeof CrowdSeen>;
+export type Settled = InferOutput<typeof Settled>;
+
+export type Samples = InferOutput<typeof Samples>;
+
+export type Back = InferOutput<typeof Back>;
+
+export type Shown = InferOutput<typeof Shown>;

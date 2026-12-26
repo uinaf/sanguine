@@ -13,12 +13,16 @@ import { quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 import type { WebSocket } from "ws";
 
+import { newArrivals } from "./arrivals.ts";
 import { type Door, knock } from "./door.ts";
+import { afterMs } from "./work.ts";
 
 type Answered = { readonly end: string; readonly position: number };
 
 export type Reader = {
   readonly position: () => number;
+  /** Acts once this connection has the entry. */
+  readonly when: (position: number, act: () => void) => void;
   readonly closes: () => number;
   /** How often the server said that it saves an edit later. */
   readonly waits: () => number;
@@ -35,6 +39,7 @@ export type Reader = {
 
 type Options = {
   readonly keep?: (entry: Uint8Array) => void;
+  readonly lateMs?: () => number;
 };
 
 const reasons = new Map<number, string>(
@@ -53,13 +58,14 @@ const digest = async (content: Uint8Array) =>
  * Speaks the messages of a page and has no core, so one computer can carry hundreds. It does what a page
  * owes the server: it comes back, sends open edits again and answers a mark.
  */
-export function openReader(door: Door, { keep }: Options = {}): Reader {
+export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {}): Reader {
   const page = crypto.getRandomValues(new Uint8Array(16));
   const open = new Map<number, { readonly say: () => void; readonly end: (a: Answered) => void }>();
   const loaded = Promise.withResolvers<void>();
   const me = { clientId: "", historyId: "", position: 0, goal: -1, isLive: false };
   const counts = { closes: 0, waits: 0, number: 0, again: 0 };
   const asked: Array<() => void> = [];
+  const arrivals = newArrivals();
   let socket: WebSocket;
   let pieces = new Uint8Array();
   let isOver = false;
@@ -85,6 +91,7 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
     }
 
     me.position += entries.length;
+    arrivals.reach(me.position);
 
     if (keep !== undefined) {
       for (const entry of entries) {
@@ -164,6 +171,7 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
 
   function dial(): void {
     const mine = knock(door);
+    let isClosed = false;
 
     const asking = setInterval(() => {
       if (mine.readyState === mine.OPEN) {
@@ -188,9 +196,16 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
         throw new Error("nobody can read this message");
       }
 
-      hear(message.value.kind);
+      const { kind } = message.value;
+
+      afterMs(lateMs(), () => {
+        if (!isClosed) {
+          hear(kind);
+        }
+      });
     });
     mine.on("close", () => {
+      isClosed = true;
       clearInterval(asking);
       me.isLive = false;
 
@@ -208,7 +223,7 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
   dial();
 
   return {
-    position: () => me.position,
+    ...{ position: arrivals.position, when: arrivals.when },
     closes: () => counts.closes,
     waits: () => counts.waits,
     again: () => counts.again,

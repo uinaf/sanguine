@@ -4,76 +4,122 @@ import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 
 import { newTab } from "../../../packages/testing/src/tab.ts";
+import { newArrivals } from "./arrivals.ts";
 import { Board, Card, partsOfAPixel, Sign, workIsOver } from "./board.ts";
 import { type Door, knock } from "./door.ts";
 import { pictureOf } from "./log.ts";
-
-/**
- * What a page shows. The page does not say which entry it has shown last, so its own wire does: it cannot
- * have more than `received`. It has the last edit before the kill when `isAtTheEnd`.
- */
-export type Shown = {
-  readonly isAtTheEnd: boolean;
-  readonly received: number;
-  readonly picture: string;
-};
-
-const keptMessages = 64;
-
-function lastEntryIn(messages: ReadonlyArray<Uint8Array>): number {
-  for (const bytes of messages.toReversed()) {
-    const message = decodeServerMessage(bytes);
-    const kind = message.ok ? message.value.kind : undefined;
-
-    switch (kind?.case) {
-      case "entries":
-        return kind.value.after + kind.value.entries.length;
-      case "part": {
-        const { position, offset, bytes: piece, size } = kind.value;
-
-        return offset + piece.length === size ? position : position - 1;
-      }
-
-      default:
-    }
-  }
-
-  throw new Error("the last messages of a page have no entry");
-}
+import type { Back, Shown } from "./told.ts";
+import { afterMs } from "./work.ts";
 
 /** The shipped client with the real core, as a person has it in a browser. */
 export type ShippedPage = {
   readonly canvas: LiveCanvas<typeof Board>;
-  /** `sent` says when an edit first went out, by its mark. */
-  readonly wire: { readonly sent: Map<number, number>; closes: number; again: number };
+  readonly wire: {
+    /** When an edit first went out, by its mark. */
+    readonly sent: ReadonlyMap<number, number>;
+    /** When the server said that it is saved. */
+    readonly answered: ReadonlyMap<number, number>;
+    readonly position: () => number;
+    /** The furthest place in the log that the server gave to an edit of this page. */
+    readonly lastSaved: () => number;
+    /** Whether the server has answered the newest edit. Its entry can come before the answer. */
+    readonly isAnswered: () => boolean;
+    readonly closes: () => number;
+    readonly again: () => number;
+    /** How often the server said that it saves an edit later. */
+    readonly waits: () => number;
+  };
+  /** Whether it shows the last edit before the kill, and has nothing open. */
   readonly isAtTheEnd: () => boolean;
-  readonly shown: () => Shown;
+  readonly shown: (name: string) => Shown;
 };
 
-export async function openShippedPage(door: Door): Promise<ShippedPage> {
-  const wire = { sent: new Map<number, number>(), closes: 0, again: 0 };
-  const messages: Array<Uint8Array> = [];
-  let highest = 0;
+type Options = {
+  readonly back?: (back: Back) => void;
+  readonly lateMs?: () => number;
+};
+
+export async function openShippedPage(
+  door: Door,
+  { back, lateMs = () => 0 }: Options = {},
+): Promise<ShippedPage> {
+  const sent = new Map<number, number>();
+  const answered = new Map<number, number>();
+  const marks = new Map<number, number>();
+  const arrivals = newArrivals();
+  const counts = { closes: 0, again: 0, highest: 0, lastSaved: 0, waits: 0, answered: 0 };
+
+  function hear(bytes: Uint8Array): void {
+    const message = decodeServerMessage(bytes);
+
+    if (!message.ok) {
+      return;
+    }
+
+    const { kind } = message.value;
+
+    switch (kind.case) {
+      case "entries":
+        arrivals.reach(kind.value.after + kind.value.entries.length);
+        break;
+      case "part": {
+        const { position, offset, size, bytes: piece } = kind.value;
+
+        arrivals.reach(offset + piece.length === size ? position : position - 1);
+        break;
+      }
+
+      case "answer": {
+        const { editNumber, outcome } = kind.value;
+        const mark = marks.get(editNumber);
+
+        counts.answered = Math.max(counts.answered, editNumber);
+
+        if (outcome.case !== "saved") {
+          break;
+        }
+
+        counts.lastSaved = Math.max(counts.lastSaved, outcome.value.position);
+
+        if (mark !== undefined) {
+          answered.set(mark, performance.now());
+          arrivals.when(outcome.value.position, () => back?.({ mark, at: Date.now() }));
+        }
+
+        break;
+      }
+
+      case "later":
+        counts.waits += 1;
+        break;
+      default:
+    }
+  }
 
   const canvas = await openOn(Board, Board.name, {
     ...newTab(() => door.origin, Board.name),
-    connect: ({ opened, answered, received, closed }) => {
+    connect: ({ opened, answered: heardQuiet, received, closed }) => {
       const socket = knock(door);
+      let isClosed = false;
 
       socket.on("open", opened);
       socket.on("message", (data, isBinary) => {
         if (isBinary) {
           const message = new Uint8Array(parse(instance(ArrayBuffer), data));
 
-          messages.push(message);
-          messages.splice(0, messages.length - keptMessages);
-          received(message);
+          afterMs(lateMs(), () => {
+            if (!isClosed) {
+              hear(message);
+              received(message);
+            }
+          });
         } else if (String(data) === quietAnswer) {
-          answered();
+          heardQuiet();
         }
       });
       socket.on("close", () => {
-        wire.closes += 1;
+        isClosed = true;
+        counts.closes += 1;
         closed();
       });
 
@@ -86,12 +132,13 @@ export async function openShippedPage(door: Door): Promise<ShippedPage> {
             const [change] = changes;
             const mark = change?.kind.case === "setPoint" ? change.kind.value.point?.x : undefined;
 
-            if (mark !== undefined && !wire.sent.has(mark)) {
-              wire.sent.set(mark, performance.now());
+            if (mark !== undefined && !sent.has(mark)) {
+              sent.set(mark, performance.now());
+              marks.set(number, mark);
             }
 
-            wire.again += number <= highest ? 1 : 0;
-            highest = Math.max(highest, number);
+            counts.again += number <= counts.highest ? 1 : 0;
+            counts.highest = Math.max(counts.highest, number);
           }
 
           socket.send(message);
@@ -108,12 +155,21 @@ export async function openShippedPage(door: Door): Promise<ShippedPage> {
 
   await canvas.loaded;
 
-  const isAtTheEnd = () => canvas.list(Sign).some(({ says }) => says === workIsOver);
+  const isSaved = () => canvas.saveState().state === "saved";
 
   return {
-    ...{ canvas, wire, isAtTheEnd },
-    shown: () => ({
-      ...{ isAtTheEnd: isAtTheEnd(), received: lastEntryIn(messages) },
+    canvas,
+    wire: {
+      ...{ sent, answered, position: arrivals.position },
+      lastSaved: () => counts.lastSaved,
+      isAnswered: () => counts.answered >= counts.highest,
+      closes: () => counts.closes,
+      again: () => counts.again,
+      waits: () => counts.waits,
+    },
+    isAtTheEnd: () => isSaved() && canvas.list(Sign).some(({ says }) => says === workIsOver),
+    shown: (name) => ({
+      ...{ name, received: arrivals.position(), isSaved: isSaved() },
       picture: pictureOf(
         canvas.list(Card).map(({ id, x, y }) => [id, x * partsOfAPixel, y * partsOfAPixel]),
       ),

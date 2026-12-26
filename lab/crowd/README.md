@@ -26,7 +26,8 @@ The list of edits gives each edit a place that no other edit uses, and its cards
 
 - Each edit that a page heard as saved is in the log once, with all its cards. A refused one is not.
 - The log is the same that the witness got before the kill.
-- Every page with a core shows what the log gives, also one that comes in at the end.
+- Every page with a core shows what the log gives after an entry that the page has, also a page that comes in at the end. A page that shows anything else is broken, however late it is.
+- The last edit before the kill is in the log where the server said it is.
 
 A run counts only when everybody did all of it:
 
@@ -36,11 +37,19 @@ A run counts only when everybody did all of it:
 
 The report says how many planned edits of everybody, of the people, of the agents and of the timed people were saved within 250 ms, and each of these four needs 99 of 100.
 
+## Saved, and seen by others
+
+These are three different times, and only the first has a limit:
+
+- **Saved:** from the planned moment until the server says it.
+- **Own page has it:** from there until the page of the author has the entry too.
+- **Others see it:** once a second, the report looks how far everybody is in the log. It says how long the oldest entry that somebody does not have had been saved. The server is compared with its own answers and with the log, never with another reader, who can be late too.
+
 An agent inside the server prints when an edit begins and when it has an answer. So an edit that never gets one is found too.
 
-`--fault` plants a mistake that the crowd has to find, and the tests play all of them: `drop` and `refuse` in the server on Node, `silent`, `idle` and `small` in an agent, `away` in a viewer.
+`--fault` plants a mistake that the crowd has to find, and the tests play all of them: `drop` and `refuse` in the server on Node, `silent`, `idle` and `small` in an agent, `away` in a viewer, `late` in the reader of the log and in the viewers with a core.
 
-Everybody has to stay connected until the canvases are compared. Whoever loses the connection makes the run prove nothing, also when they catch up. The kill comes after that and does not count.
+Everybody needs the last edit within 30 seconds, and has to stay connected until the canvases are compared. Whoever loses the connection makes the run prove nothing, also when they catch up. The kill comes after that and does not count.
 
 ## How it ends
 

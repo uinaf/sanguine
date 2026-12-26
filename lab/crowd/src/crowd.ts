@@ -6,8 +6,9 @@ import { type Made, ownersOf, type Who } from "./load.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
 import { openReader, type Reader } from "./reader.ts";
-import { Filled, Head, Setting, Start } from "./told.ts";
-import { inGroups, pace, until } from "./work.ts";
+import { type Member, settle, watch } from "./settle.ts";
+import { type Back, Filled, Head, Setting, Start } from "./told.ts";
+import { inGroups, lateFault, pace, settleFor } from "./work.ts";
 
 const withACore = 3;
 const atOnce = 20;
@@ -15,6 +16,8 @@ const pages: Array<ShippedPage> = [];
 const people: Array<Reader> = [];
 const agents: Array<Reader> = [];
 const viewers: Array<Reader> = [];
+const backs: Array<Back> = [];
+let lateMs = 0;
 let known: (Setting & { readonly ids: ReadonlyArray<string> }) | undefined;
 
 const about = () => {
@@ -39,6 +42,13 @@ const moveTo = (objectId: string, x: number, y: number): Change => ({
   },
 });
 
+const members = (): ReadonlyArray<Member> => [
+  ...people.map((reader, at) => ({ name: `person ${about().plan.timed + at}`, wire: reader })),
+  ...agents.map((reader, at) => ({ name: `agent ${at}`, wire: reader })),
+  ...pages.map((page, at) => ({ name: `viewer ${at}`, page, wire: page.wire })),
+  ...viewers.map((reader, at) => ({ name: `viewer ${withACore + at}`, wire: reader })),
+];
+
 async function work(
   from: number,
   { who, readers }: { readonly who: Who; readonly readers: ReadonlyArray<Reader> },
@@ -57,9 +67,17 @@ async function work(
 
         made.set(mark, { ...mine, end: "open", ms: null });
 
-        const { end } = await reader.edit(cards.map((card) => moveTo(ids[card] ?? "", mark, y)));
+        const { end, position } = await reader.edit(
+          cards.map((card) => moveTo(ids[card] ?? "", mark, y)),
+        );
 
         made.set(mark, { ...mine, end, ms: performance.now() - began });
+
+        if (end === "saved") {
+          reader.when(position, () => {
+            backs.push({ mark, at: Date.now() });
+          });
+        }
       });
     }),
   );
@@ -91,7 +109,9 @@ serve({
 
     const shown = upTo(Math.min(withACore, plan.viewers));
 
-    pages.push(...(await inGroups(shown, 1, (at) => openShippedPage(doorOf(at)))));
+    pages.push(
+      ...(await inGroups(shown, 1, (at) => openShippedPage(doorOf(at), { lateMs: () => lateMs }))),
+    );
   },
 
   work: async (given) => {
@@ -108,40 +128,23 @@ serve({
       setTimeout(viewer.leave, from - Date.now() + (plan.seconds * 1000) / 4);
     }
 
+    if (plan.fault === "late") {
+      lateMs = lateFault(plan);
+    }
+
+    const stop = watch(members());
+
     const made = await Promise.all([
       work(from, { who: "person", readers: people }),
       work(from, { who: "agent", readers: agents }),
     ]);
 
-    return { made: made.flat() };
+    return { made: made.flat(), samples: stop() };
   },
 
-  look: async (given) => {
-    const { position } = parse(Head, given);
-    const readers = [...people, ...agents, ...viewers];
-    const isBehind = (reader: Reader) => reader.position() < position;
-
-    await until(() => !readers.some(isBehind));
-    await until(() => pages.every((page) => page.isAtTheEnd()));
-
-    const all = [
-      ...people.map((reader, at) => ({
-        name: `person ${about().plan.timed + at}`,
-        lost: reader.closes(),
-      })),
-      ...agents.map((reader, at) => ({ name: `agent ${at}`, lost: reader.closes() })),
-      ...pages.map(({ wire }, at) => ({ name: `viewer ${at}`, lost: wire.closes })),
-      ...viewers.map((reader, at) => ({ name: `viewer ${withACore + at}`, lost: reader.closes() })),
-    ];
-
-    return {
-      pages: pages.map((page) => page.shown()),
-      behind: readers.filter(isBehind).length,
-      gone: all.filter(({ lost }) => lost > 0),
-      again:
-        readers.reduce((sum, reader) => sum + reader.again(), 0) +
-        pages.reduce((sum, { wire }) => sum + wire.again, 0),
-      waits: readers.reduce((sum, reader) => sum + reader.waits(), 0),
-    };
-  },
+  settle: async (given) =>
+    settle(members(), {
+      ...{ last: parse(Head, given).position, backs },
+      forMs: settleFor(about().plan),
+    }),
 });

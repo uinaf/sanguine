@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { NodeId } from "@sanguine.build/core/define";
-import { number, object, parse, string } from "valibot";
+import { parse, string } from "valibot";
 
 import { Card, inOrder, partsOfAPixel, placeAtFirst, Sign, workIsOver } from "./board.ts";
 import { share } from "./check.ts";
@@ -10,8 +10,9 @@ import { readLog, type Stored } from "./log.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
 import { openReader, type Reader } from "./reader.ts";
-import { Setting, Start, type TimedMade } from "./told.ts";
-import { inGroups, pace, until } from "./work.ts";
+import { type Member, settle, watch } from "./settle.ts";
+import { type Back, Head, Setting, Start, type TimedMade } from "./told.ts";
+import { inGroups, lateFault, pace, settleFor, until } from "./work.ts";
 
 type CardId = NodeId<"card">;
 
@@ -20,6 +21,8 @@ const tickMs = 10;
 const askMs = 50;
 const pages: Array<ShippedPage> = [];
 const heard: Array<Uint8Array> = [];
+const backs: Array<Back> = [];
+let lateMs = 0;
 let ids: ReadonlyArray<CardId> = [];
 let planned: ReturnType<typeof planOf> | undefined;
 let setting: Setting | undefined;
@@ -47,6 +50,15 @@ const doorOf = (at: number) => {
 
   return door;
 };
+
+const back = (each: Back) => {
+  backs.push(each);
+};
+
+const members = (): ReadonlyArray<Member> => [
+  ...pages.map((page, at) => ({ name: `person ${at}`, page, wire: page.wire })),
+  ...(witness === undefined ? [] : [{ name: "the reader of the log", wire: witness }]),
+];
 
 function isAsPlanned({ mark, ids: moved }: Stored): boolean {
   planned ??= planOf(known().plan);
@@ -125,8 +137,9 @@ serve({
       keep: (entry) => {
         heard.push(entry);
       },
+      lateMs: () => lateMs,
     });
-    pages.push(await openShippedPage(doorOf(0)));
+    pages.push(await openShippedPage(doorOf(0), { back }));
 
     const { canvas } = pageOf(0);
     const { cards, cardBytes } = setting.plan;
@@ -156,7 +169,7 @@ serve({
   enter: async () => {
     const others = Array.from({ length: known().plan.timed - 1 }, (_, at) => at + 1);
 
-    pages.push(...(await inGroups(others, 1, (at) => openShippedPage(doorOf(at)))));
+    pages.push(...(await inGroups(others, 1, (at) => openShippedPage(doorOf(at), { back }))));
     await witness?.loaded;
   },
 
@@ -179,6 +192,11 @@ serve({
     const stop = watchTicks();
     const { from } = parse(Start, given);
     const stopAsking = askTheRoom();
+    const stopWatching = watch(members());
+
+    if (plan.fault === "late") {
+      lateMs = lateFault(plan);
+    }
 
     await Promise.all(
       pages.map((_, at) =>
@@ -195,6 +213,7 @@ serve({
               ms: null,
               end: "open",
               sentMs: null,
+              answeredMs: null,
             },
             hasAgent: at < plan.timedWithAgent,
           };
@@ -209,43 +228,45 @@ serve({
       ),
     );
 
-    const withSent = [...made.values()].map((each) => {
+    const withWire = [...made.values()].map((each) => {
       const start = starts.get(each.mark);
-      const sent = start && pageOf(start.at).wire.sent.get(each.mark);
+      const wire = start && pageOf(start.at).wire;
+      const sent = wire?.sent.get(each.mark);
+      const answered = wire?.answered.get(each.mark);
 
-      return sent === undefined || start === undefined
+      return start === undefined
         ? each
-        : { ...each, sentMs: sent - start.began };
+        : {
+            ...each,
+            sentMs: sent === undefined ? null : sent - start.began,
+            answeredMs: answered === undefined ? null : answered - start.began,
+          };
     });
 
-    return { made: withSent, late: stop(), deaf: await stopAsking() };
+    return { made: withWire, samples: stopWatching(), late: stop(), deaf: await stopAsking() };
   },
 
   head: async () => {
-    const { canvas } = pageOf(0);
+    const { canvas, wire } = pageOf(0);
     const [sign] = canvas.list(Sign);
 
-    if (sign === undefined || witness === undefined) {
+    if (sign === undefined) {
       throw new Error("the sign is gone");
     }
 
-    const before = witness.position();
-
     await save(canvas.edit(Sign.update(sign, { says: workIsOver })));
-    await until(() => (witness?.position() ?? 0) > before);
+    await until(wire.isAnswered);
 
-    return {
-      position: witness.position(),
-      gone: [
-        ...pages.map(({ wire }, at) => ({ name: `person ${at}`, lost: wire.closes })),
-        { name: "the reader of the log", lost: witness.closes() },
-      ].filter(({ lost }) => lost > 0),
-      again: pages.reduce((sum, { wire }) => sum + wire.again, 0),
-    };
+    return { position: wire.lastSaved() };
   },
 
-  look: async (given) => {
-    const { position: last } = parse(object({ position: number() }), given);
+  settle: async (given) =>
+    settle(members(), {
+      ...{ last: parse(Head, given).position, backs },
+      forMs: settleFor(known().plan),
+    }),
+
+  look: async () => {
     const kept: Array<Uint8Array> = [];
 
     const reader = openReader(doorOf(0), {
@@ -257,11 +278,18 @@ serve({
     const fresh = await openShippedPage(doorOf(0));
 
     await reader.loaded;
-    await until(() => pages.every(({ canvas }) => canvas.saveState().state === "saved"));
-    await until(() => [...pages, fresh].every((page) => page.isAtTheEnd()));
 
-    const stored = readLog(kept, last);
-    const live = readLog(heard, last).prints;
+    const stored = readLog(kept);
+    const live = readLog(heard).prints;
+
+    const after = await settle(
+      [...members(), { name: "a fresh page", page: fresh, wire: fresh.wire }],
+      {
+        ...{ last: stored.last, backs: [] },
+        forMs: settleFor(known().plan),
+      },
+    );
+
     const changedAt = live.findIndex((print, at) => print !== stored.prints[at]) + 1;
 
     return {
@@ -269,8 +297,7 @@ serve({
         ...{ mark: each.mark, position: each.position, cards: each.ids.length },
         isAsPlanned: isAsPlanned(each),
       })),
-      ...{ last, pictures: stored.pictures },
-      pages: [...pages, fresh].map((page) => page.shown()),
+      ...{ last: stored.last, pictures: stored.pictures, pages: after.pages },
       ...{ changedAt, heard: heard.length, kept: kept.length },
     };
   },

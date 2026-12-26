@@ -1,7 +1,7 @@
 import { type Owned, planOf } from "./edits.ts";
 import type { Made, Plan, Who } from "./load.ts";
 import { type Waited, waitsOf } from "./waits.ts";
-import type { CrowdSeen, TimedSeen, TimedWork } from "./told.ts";
+import type { Samples, Settled, Shown, TimedSeen, TimedWork } from "./told.ts";
 
 export type Seen = {
   readonly plan: Plan;
@@ -10,9 +10,11 @@ export type Seen = {
   readonly timed: TimedWork;
   /** Of everybody whose edits are not timed. */
   readonly others: ReadonlyArray<Made>;
-  readonly crowd: CrowdSeen;
-  /** Who lost the connection before the server was killed. */
-  readonly gone: CrowdSeen["gone"];
+  /** Where the server said that it saved the last edit before the kill. */
+  readonly head: number;
+  /** Before the kill: the timed people with the reader of the log, and the crowd. */
+  readonly settled: ReadonlyArray<Settled>;
+  readonly samples: ReadonlyArray<Samples>;
   readonly end: TimedSeen;
 };
 
@@ -53,6 +55,12 @@ export const share = (all: ReadonlyArray<number>, part: number): number =>
 
 const undecided: ReadonlySet<string> = new Set(["open", "undecided", "cannotTell", "forgotten"]);
 
+/** Every edit, with the moment when the server answered, also where an app heard of it later. */
+export const answersOf = ({ timed, others }: Seen): ReadonlyArray<Made> => [
+  ...timed.made.map((each) => ({ ...each, ms: each.answeredMs ?? each.ms })),
+  ...others,
+];
+
 const isOpen = ({ end }: Made): boolean => undecided.has(end);
 
 const say = (list: ReadonlyArray<unknown>, what: string): Array<string> =>
@@ -60,22 +68,21 @@ const say = (list: ReadonlyArray<unknown>, what: string): Array<string> =>
 
 const marksOf = (list: ReadonlyArray<Made>) => list.map(({ mark }) => mark);
 
+/** The last entry whose picture the page shows, of those that it has. 0 when it shows none of them. */
+export const appliedOf = ({ received, picture }: Shown, { pictures }: TimedSeen): number =>
+  pictures.slice(0, received).lastIndexOf(picture) + 1;
+
 const allOf = ({ timed, others }: Seen): ReadonlyArray<Made> => [...timed.made, ...others];
 
 function compare(seen: Seen) {
-  const { crowd, gone, end } = seen;
+  const { settled, head, end } = seen;
   const made = allOf(seen);
   const places = Map.groupBy(end.stored, ({ mark }) => mark);
   const known = new Set(marksOf(made));
   const saved = made.filter((each) => each.end === "saved");
   const refused = made.filter((each) => each.end !== "saved" && !isOpen(each));
-  const pages = [...crowd.pages, ...end.pages];
-  const late = pages.filter(({ isAtTheEnd }) => !isAtTheEnd);
-
-  const strange = pages.filter(
-    ({ isAtTheEnd, received, picture }) =>
-      isAtTheEnd && !end.pictures.slice(0, received - end.last + 1).includes(picture),
-  );
+  const pages = [...settled.flatMap((each) => each.pages), ...end.pages];
+  const [sure, open] = [true, false].map((is) => pages.filter(({ isSaved }) => isSaved === is));
 
   const planned = planOf(seen.plan);
 
@@ -107,9 +114,14 @@ function compare(seen: Seen) {
         ? [`entry ${end.changedAt} is gone or changed since the readers got it`]
         : []),
       ...say(
-        strange.map(({ received, picture }) => `${picture} at entry ${received}`),
-        "pages show another canvas than the log gives",
+        (sure ?? [])
+          .filter((page) => appliedOf(page, end) === 0)
+          .map(({ name, received }) => `${name} with ${received} entries`),
+        "pages show a canvas that the log never gave",
       ),
+      ...(end.last === head
+        ? []
+        : [`the last edit is entry ${end.last} of the log, and the server said ${head}`]),
     ],
     unsure: [
       ...say(marksOf(made.filter(isOpen)), "edits have no answer that says how they ended"),
@@ -118,14 +130,29 @@ function compare(seen: Seen) {
         "edits are in the log, and nobody said that they made them",
       ),
       ...say(
-        gone.map(({ name }) => name),
+        settled.flatMap(({ gone }) => gone.map(({ name }) => name)),
         "of them were not there all the time, so the server had less to do",
       ),
       ...say(
-        late.map(({ received }) => `at most entry ${received}`),
-        `pages did not show entry ${end.last}, the last edit before the kill`,
+        settled.flatMap(({ late }) => late),
+        `of them did not have entry ${head} in time, the last edit before the kill`,
       ),
-      ...(crowd.behind > 0 ? [`${crowd.behind} readers did not get to the end`] : []),
+      ...say(
+        (sure ?? []).flatMap((page) => {
+          const applied = appliedOf(page, end);
+
+          return applied > 0 && applied < head ? [`${page.name} at ${applied}`] : [];
+        }),
+        `pages show an older entry than ${head}, the last edit before the kill`,
+      ),
+      ...say(
+        (open ?? []).map(({ name }) => name),
+        "pages still had an open edit, so nobody can compare them",
+      ),
+      ...say(
+        end.stored.flatMap(({ mark, position }) => (position > head ? [mark] : [])),
+        "edits were saved after the last one",
+      ),
     ],
   };
 }

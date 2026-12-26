@@ -29,6 +29,7 @@ test.for<[string, number, string]>([
     exit.couldNotRun,
     "of them were not there all the time, so the server had less to do: viewer",
   ],
+  ["late", exit.couldNotRun, "COULD NOT MEASURE: 4 of them did not have entry"],
   ["small", exit.couldNotRun, "COULD NOT MEASURE: 1 edits had another number of cards"],
 ])("the planted mistake `%s` is found", ([fault, status, said]) => {
   expect(run("node", "--fault", fault)).toEqual({ status, said: expect.stringContaining(said) });

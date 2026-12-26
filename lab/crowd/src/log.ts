@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 import { decodeEntry, type Point, type StoredChange } from "@sanguine.build/proto/v1";
 
+import { workIsOver } from "./board.ts";
+
 /** What the log says about one edit of the crowd. */
 export type Stored = {
   readonly mark: number;
@@ -11,8 +13,10 @@ export type Stored = {
 
 export type ReadLog = {
   readonly stored: ReadonlyArray<Stored>;
-  /** What the canvas must look like after the entry `last` and after each one that follows. */
+  /** What the canvas must look like after each entry. */
   readonly pictures: ReadonlyArray<string>;
+  /** The entry in which the sign says that the work is over. */
+  readonly last: number;
   /** One for each entry, in order. */
   readonly prints: ReadonlyArray<string>;
 };
@@ -20,13 +24,14 @@ export type ReadLog = {
 const print = (text: string | Uint8Array): string =>
   createHash("sha256").update(text).digest("base64url").slice(0, 16);
 
+const partOf = (id: string, x: number, y: number): bigint =>
+  createHash("sha256").update(`${id} ${x} ${y}`).digest().readBigUInt64LE();
+
+const nameOf = (sum: bigint): string => BigInt.asUintN(64, sum).toString(36);
+
+/** A sum, so the log can follow it from entry to entry. */
 export const pictureOf = (cards: Iterable<readonly [id: string, x: number, y: number]>): string =>
-  print(
-    [...cards]
-      .map((card) => card.join(" "))
-      .toSorted()
-      .join("\n"),
-  );
+  nameOf([...cards].reduce((sum, card) => sum + partOf(...card), 0n));
 
 function placeOf({ kind }: StoredChange): { id: string; point: Point; isNew: boolean } | undefined {
   switch (kind.case) {
@@ -42,12 +47,19 @@ function placeOf({ kind }: StoredChange): { id: string; point: Point; isNew: boo
   }
 }
 
+function saysOver({ kind }: StoredChange): boolean {
+  const value = kind.case === "fieldSet" ? kind.value.field.value.kind : undefined;
+
+  return value !== undefined && "value" in value && value.value === workIsOver;
+}
+
 /** Plays the log from the first entry on, without a core, so it cannot repeat a mistake of one. */
-export function readLog(entries: ReadonlyArray<Uint8Array>, last: number): ReadLog {
+export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
   const cards = new Map<string, Point>();
   const stored: Array<Stored> = [];
   const pictures: Array<string> = [];
-  const draw = () => pictureOf([...cards].map(([id, { x, y }]) => [id, x, y]));
+  let sum = 0n;
+  let last = 0;
 
   for (const [at, bytes] of entries.entries()) {
     const entry = decodeEntry(bytes);
@@ -63,7 +75,15 @@ export function readLog(entries: ReadonlyArray<Uint8Array>, last: number): ReadL
     for (const change of kind.case === "edit" ? kind.value.changes : []) {
       const place = placeOf(change);
 
+      if (saysOver(change)) {
+        last = at + 1;
+      }
+
       if (place !== undefined) {
+        const before = cards.get(place.id);
+
+        sum += partOf(place.id, place.point.x, place.point.y);
+        sum -= before === undefined ? 0n : partOf(place.id, before.x, before.y);
         cards.set(place.id, place.point);
 
         if (!place.isNew) {
@@ -76,14 +96,12 @@ export function readLog(entries: ReadonlyArray<Uint8Array>, last: number): ReadL
       stored.push({ mark, position: at + 1, ids });
     }
 
-    if (at + 1 >= last) {
-      pictures.push(draw());
-    }
+    pictures.push(nameOf(sum));
   }
 
   return {
     stored,
-    pictures,
+    ...{ pictures, last },
     prints: entries.map(print),
   };
 }

@@ -13,22 +13,29 @@ const madeOf = ({ mark, cards, at }: Owned, who: Made["who"]): Made => ({
 
 function perfect(plan: Plan): Seen {
   const all = [...planOf(plan).values()];
-  const shown = { isAtTheEnd: true, received: all.length, picture: "same" };
+  const shown = { name: "viewer 0", isSaved: true, received: all.length, picture: "same" };
+
+  const settled = {
+    ...{ tookMs: 5, backs: [], late: [], gone: [], again: 0, waits: 0 },
+    pages: [shown],
+  };
+
   const isTimed = ({ kind, author }: Owned) => kind === "person" && author < plan.timed;
 
   return {
     ...{ plan, from },
     timed: {
       made: all.flatMap((each) =>
-        isTimed(each) ? [{ ...madeOf(each, "timed"), hasAgent: false }] : [],
+        isTimed(each) ? [{ ...madeOf(each, "timed"), hasAgent: false, answeredMs: 18 }] : [],
       ),
+      samples: { at: [], who: [] },
       ...{ late: { most99: 1, longest: 5 }, deaf: { half: 1, most99: 2, longest: 3 } },
     },
     others: all.flatMap((each) => (isTimed(each) ? [] : [madeOf(each, each.kind)])),
-    crowd: { pages: [shown], behind: 0, gone: [], waits: 0, again: 0 },
-    gone: [],
+    ...{ head: all.length, samples: [], settled: [{ ...settled, pages: [] }, settled] },
     end: {
-      ...{ pages: [shown, shown], last: all.length, pictures: ["same", "later"] },
+      ...{ pages: [shown, shown], last: all.length },
+      pictures: [...all.slice(1).map(({ mark }) => `entry of ${mark}`), "same", "later"],
       ...{ changedAt: 0, heard: all.length, kept: all.length },
       stored: all.map(({ mark, cards }, at) => ({
         ...{ mark, cards: cards.length, position: at + 1, isAsPlanned: true },
@@ -40,10 +47,15 @@ function perfect(plan: Plan): Seen {
 const small = perfect(tiny);
 const full = perfect(goal);
 
-const withPage = (more: Partial<Seen["crowd"]["pages"][number]>): Seen => ({
-  ...small,
-  crowd: { ...small.crowd, pages: small.crowd.pages.map((page) => ({ ...page, ...more })) },
+const settledWith = (seen: Seen, more: Partial<Seen["settled"][number]>): Seen => ({
+  ...seen,
+  settled: seen.settled.map((each, at) => (at === 1 ? { ...each, ...more } : each)),
 });
+
+const withPage = (more: Partial<Seen["end"]["pages"][number]>): Seen =>
+  settledWith(small, {
+    pages: small.end.pages.slice(0, 1).map((page) => ({ ...page, ...more })),
+  });
 
 const ofAgent = (author: number, plan: Plan): ReadonlyArray<number> =>
   [...planOf(plan).values()].flatMap((each) =>
@@ -117,45 +129,63 @@ test.for<[string, Seen, string]>([
   [
     "a page with another canvas",
     withPage({ picture: "other" }),
-    `1 pages show another canvas than the log gives: other at entry ${small.end.last}`,
+    `1 pages show a canvas that the log never gave: viewer 0 with ${small.head} entries`,
   ],
   [
     "a page that shows what came later than all it got",
     withPage({ picture: "later" }),
-    `1 pages show another canvas than the log gives: later at entry ${small.end.last}`,
+    `1 pages show a canvas that the log never gave: viewer 0 with ${small.head} entries`,
   ],
 ])("finds %s", ([, seen, said]) => {
   expect(judge(seen)).toMatchObject({ broken: [said], unsure: [] });
 });
 
 test("a viewer who left and caught up again makes the run prove nothing", () => {
-  expect(judge({ ...full, gone: [{ name: "viewer 9", lost: 1 }] })).toEqual({
+  expect(judge(settledWith(full, { gone: [{ name: "viewer 9", lost: 1 }] }))).toEqual({
     ...{ broken: [], slow: [] },
     unsure: ["1 of them were not there all the time, so the server had less to do: viewer 9"],
   });
 });
 
 test("a page may show an entry that came after the last edit, once it got it", () => {
-  const seen = withPage({ picture: "later", received: small.end.last + 1 });
+  const seen = withPage({ picture: "later", received: small.head + 1 });
 
   expect(judge(seen)).toMatchObject({ broken: [], unsure: [] });
 });
 
-test("a page that is late proves nothing, whatever it shows", () => {
-  expect(judge(withPage({ picture: "early", isAtTheEnd: false, received: 7 }))).toMatchObject({
+test("a page that shows an older entry rightly proves nothing", () => {
+  const picture = small.end.pictures[6] ?? "";
+
+  expect(judge(withPage({ picture, received: small.head }))).toMatchObject({
     broken: [],
     unsure: [
-      `1 pages did not show entry ${small.end.last}, the last edit before the kill: at most entry 7`,
+      `1 pages show an older entry than ${small.head}, the last edit before the kill: viewer 0 at 7`,
     ],
   });
 });
 
-test("a page with another canvas is found, also when a reader is late", () => {
-  const { crowd } = withPage({ picture: "other" });
+test("a page that is late and wrong is found", () => {
+  const late = ["viewer 0 at 7"];
+  const { settled } = withPage({ picture: "other", received: 7 });
 
-  expect(judge({ ...small, crowd: { ...crowd, behind: 1 } })).toMatchObject({
-    broken: [expect.stringContaining("other at entry")],
-    unsure: ["1 readers did not get to the end"],
+  expect(judge(settledWith({ ...small, settled }, { late }))).toMatchObject({
+    broken: ["1 pages show a canvas that the log never gave: viewer 0 with 7 entries"],
+    unsure: [
+      `1 of them did not have entry ${small.head} in time, the last edit before the kill: viewer 0 at 7`,
+    ],
+  });
+});
+
+test("nobody compares a page that still has an open edit", () => {
+  expect(judge(withPage({ picture: "other", isSaved: false }))).toMatchObject({
+    broken: [],
+    unsure: ["1 pages still had an open edit, so nobody can compare them: viewer 0"],
+  });
+});
+
+test("the last edit has to be where the server said", () => {
+  expect(judge({ ...small, end: { ...small.end, last: 5 } })).toMatchObject({
+    broken: [`the last edit is entry 5 of the log, and the server said ${small.head}`],
   });
 });
 
@@ -222,8 +252,21 @@ test.for<[string, Seen, RegExp]>([
   ],
   [
     "a reader did not get to the end",
-    { ...small, crowd: { ...small.crowd, behind: 2, pictures: ["other"] } },
-    /^2 readers did not get to the end$/u,
+    settledWith(small, { late: ["viewer 7 at 12"] }),
+    /^1 of them did not have entry \d+ in time, the last edit before the kill: viewer 7 at 12$/u,
+  ],
+  [
+    "somebody went on after the last edit",
+    {
+      ...small,
+      end: {
+        ...small.end,
+        stored: small.end.stored.map((each, at) =>
+          at === 0 ? { ...each, position: small.head + 1 } : each,
+        ),
+      },
+    },
+    /^1 edits were saved after the last one: \d+$/u,
   ],
   [
     "one of 20 agents did nothing",
