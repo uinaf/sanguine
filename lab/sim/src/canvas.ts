@@ -15,6 +15,7 @@ import {
   type Value,
 } from "@sanguine.build/proto/v1";
 
+import { presentHistory } from "./story.ts";
 import { idIn, sayText } from "./texts.ts";
 
 /** What somebody asks for: changes, or one request about a run. */
@@ -428,14 +429,12 @@ function decideRequest(
     : no("runEnded");
 }
 
-const isUnseen = ({ cards, head }: Canvas, { changes, countsIn }: Task, author: string): boolean =>
-  changes.some(({ kind, seenUpTo }) => {
+const isUnseen = ({ cards, head }: Canvas, { changes }: Task, author: string): boolean =>
+  changes.some(({ kind, seenUpTo: seen }) => {
     const card =
       kind.case === "setField" || kind.case === "delete"
         ? cards.get(kind.value.objectId)
         : undefined;
-
-    const seen = countsIn === "" ? 0 : seenUpTo;
 
     return (
       card !== undefined &&
@@ -453,9 +452,12 @@ const isUnseen = ({ cards, head }: Canvas, { changes, countsIn }: Task, author: 
     );
   });
 
-/** Decides one edit by the rules, without the product: all of it or nothing. */
+/**
+ * Decides one edit by the rules, without the product: all of it or nothing. A run counts only in the
+ * history in which it began (E11).
+ */
 export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
-  const { changes, run, request } = task;
+  const { changes, run, request, countsIn } = task;
   const cards = new Map(canvas.cards);
   const deleted = new Set(canvas.deleted);
   const stored: Array<string> = [];
@@ -463,8 +465,10 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
   const position = canvas.head + 1;
   const writes: Array<Write> = [];
 
+  const isInOldRun = run !== 0 && countsIn !== presentHistory;
+
   const undoneAt =
-    request?.kind.case === "undoRun"
+    !isInOldRun && request?.kind.case === "undoRun"
       ? canvas.pasts.get(request.kind.value.run)?.undoneAt
       : undefined;
 
@@ -480,7 +484,8 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
     return no("unknownKind");
   }
 
-  const mayAct = sender.agent === undefined ? run === 0 : canvas.runs.get(run) === author;
+  const mayAct =
+    !isInOldRun && (sender.agent === undefined ? run === 0 : canvas.runs.get(run) === author);
 
   if (request?.kind.case !== "startRun" && !mayAct) {
     return no("runEnded");

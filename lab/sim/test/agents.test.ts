@@ -107,6 +107,20 @@ test.each<[what: string, story: Partial<Story>, gone: number, left: ReadonlyArra
   expect(smaller.tabs).toBe(left.length);
 });
 
+test("the judge takes work in a run only with the history in which the run began", () => {
+  const open = after([ann, work("create")], [bot, start]);
+
+  for (const countsIn of ["", "another history"]) {
+    const own = work("move", { run: 2, seen: 2, countsIn });
+
+    expect(says(open, bot, own), `the history "${countsIn}"`).toBe("runEnded");
+    expect(says(open, bot, { ...stop(2), run: 2, countsIn })).toBe("runEnded");
+    expect(says(open, ann, { ...own, run: 0 }), "a person acts in no run").toBe("saved by Ann");
+  }
+
+  expect(says(open, bot, work("move", { run: 2, seen: 2 }))).toBe("saved by Bot in run 2 for Ann");
+});
+
 test("the judge lets no agent overwrite what it has not seen", () => {
   const moved = after([ann, work("create")], [bot, start], [ann, work("move")]);
 
@@ -116,7 +130,6 @@ test("the judge lets no agent overwrite what it has not seen", () => {
   expect([by("move", 2), by("delete", 2)]).toEqual(["changed", "changed"]);
   expect(by("move", 3)).toBe("saved by Bot in run 2 for Ann");
   expect(by("move", 4), "above the head").toBe("changed");
-  expect(by("move", 3, ""), "in no history").toBe("changed");
   expect(says(moved, ann, work("move"))).toBe("saved by Ann");
 });
 
@@ -241,7 +254,7 @@ test("the judge leaves what somebody else changed or deleted after the run", () 
 });
 
 test("the judge refuses an undo that this version cannot do", () => {
-  const made = after([bot, start], [bot, { ...card, run: 1 }]);
+  const made = after([bot, start], [bot, { ...card, run: 1, countsIn: "history" }]);
 
   expect(says(made, ann, undo(1))).toBe("fieldsOnly");
   expect(says(made, ann, undo(7))).toBe("runMissing");

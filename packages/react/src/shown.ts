@@ -11,7 +11,8 @@ import {
 } from "react";
 
 import { offlineAfterMs } from "./budget.ts";
-import { Around, type Opened, useNodes, useRead } from "./hooks.ts";
+import { Around, type Opened, useRead } from "./hooks.ts";
+import { newOrder } from "./order.ts";
 import type { Use } from "./share.ts";
 
 export type NodeProps<N extends AnyNode> = { readonly node: NodeOf<N> };
@@ -130,16 +131,19 @@ const Frame = memo(function Frame({ node, View }: FrameProps): ReactNode {
   );
 });
 
-type OfTypeProps = { readonly type: AnyNode; readonly view: unknown };
+type BoardProps = { readonly open: Opened; readonly views: ReadonlyMap<string, unknown> };
 
-function NodesOfType({ type, view }: OfTypeProps): ReactNode {
-  const nodes = useNodes(type);
+function viewOf<N extends AnyNode>(
+  views: BoardProps["views"],
+  type: N,
+): ComponentType<NodeProps<N>> {
+  const view = views.get(type.name);
 
   if (!isView(view, type)) {
     throw new Error(`views has no component for ${type.name}.`);
   }
 
-  return nodes.map((node) => createElement(Frame, { key: node.id, node, View: view }));
+  return view;
 }
 
 type Edges = {
@@ -177,10 +181,12 @@ function useEdges(open: Opened): Edges {
   return { left, top, width, height };
 }
 
-type BoardProps = { readonly open: Opened; readonly views: ReadonlyMap<string, unknown> };
-
 function Board({ open, views }: BoardProps): ReactNode {
   const { left, top, width, height } = useEdges(open);
+  const [read] = useState(() => newOrder(open));
+  const placed = useRead(open, read);
+
+  open.canvas.nodes.forEach((type) => viewOf(views, type));
 
   return createElement(
     "div",
@@ -188,8 +194,8 @@ function Board({ open, views }: BoardProps): ReactNode {
     createElement(
       "div",
       { style: { position: "absolute", left: -left, top: -top } },
-      open.canvas.nodes.map((type) =>
-        createElement(NodesOfType, { key: type.name, type, view: views.get(type.name) }),
+      placed.map(({ type, node }) =>
+        createElement(Frame, { key: node.id, node, View: viewOf(views, type) }),
       ),
     ),
   );
