@@ -104,8 +104,15 @@ export class Checker extends Shipped {
 }
 
 export default {
-  fetch: (request: Request, env: Bindings): Promise<Response> =>
-    ["/test", "/snapshots", "/spoil-log"].includes(new URL(request.url).pathname)
+  fetch(request: Request, env: Bindings): Promise<Response> {
+    const { pathname } = new URL(request.url);
+
+    if (pathname === "/fault") {
+      return env.CHECKER.getByName("plan").fetch(request);
+    }
+
+    return ["/test", "/snapshots", "/spoil-log"].includes(pathname)
       ? env.CANVAS.getByName("plan").fetch(request)
-      : app.fetch(request, env),
+      : app.fetch(request, env);
+  },
 };

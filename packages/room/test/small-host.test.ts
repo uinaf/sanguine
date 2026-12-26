@@ -14,7 +14,7 @@ const { windows, memory, coreBytes } = smallHost;
 
 const limit = 128_000_000;
 
-test("the numbers of a small host leave 18 MiB of 128 MB for JavaScript", () => {
+test("the room subtotal leaves 18 MiB of 128 MB for agents, checks, JavaScript and other allocations", () => {
   const most = {
     core: coreBytes,
     "edits without an answer": memory.connections * memory.placeBytes + memory.sharedBytes,
