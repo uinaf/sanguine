@@ -34,6 +34,8 @@ In three of ten stories, a server nearly loses its claim. It stands still for up
 
 In three of ten stories, one of the people is an agent that works for another one. It starts a run, edits, finishes or is stopped by a person, and can crash in between. In most of these stories, people also undo a run, often two at once or right after a reload. Often it writes from an old reading. The judge has its own rules for the end of a run and for `changed` (E15).
 
+In about two of ten stories with an agent, people hold cards for up to 20 seconds. The agent wants the same cards then and shortly after. The link of the person can stand still, the clock of the page can be up to 5% too slow, and somebody can undo the run of the agent meanwhile. After the bad day, each person of such a story must still get a hold.
+
 More than half of the stories have groups. People and agents put cards into them, take them out, move and delete whole groups, and try to put a group into itself. The judge follows the parent, the order and the point of each card, and who wrote them, by [section 5 of the specification](../../model/SPEC.md) and not by the core. Each move carries the id of its edit in its point.
 
 In every story the servers take, check and replace snapshots, from 250 bytes of log on, and a server that starts again opens the canvas from the newest one (P8). A story can damage a part of the newest one or of all, lose the answer to a step, and kill or stop the server before or after each step. An entry can stop every core that loads it, so the canvas can only be read (R4) until the bad day is over. The log always starts at entry 1.
@@ -46,6 +48,7 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 | [`owners.ts`](src/owners.ts)   | what a server stores and says with its claim, the log and the answers of the journal      |
 | [`talks.ts`](src/talks.ts)     | what a client says with its device and with what it was told                              |
 | [`devices.ts`](src/devices.ts) | each record of a device with what the person asked for and settled                        |
+| [`hands.ts`](src/hands.ts)     | each hold with what the page and the server said about it, and with what agents changed   |
 | [`people.ts`](src/people.ts)   | the list and the picture of a page with its device, the log and the choices of the person |
 
 [`test/judge.test.ts`](test/judge.test.ts) plays each finding once, without the product.
@@ -69,6 +72,14 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
   - A batch that is stored must name each of its edits with the right position and digest. The next server finds an edit only by this.
   - "Forgotten" and "not in the log" name a position. The log may not have the edit up to there, and may not be shorter.
   - A server that sends an edit which the log or the same batch already has breaks the promise too, although the journal turns it down.
+- A person counts on a card for as long as the page says so. After the release, the judge works out itself how long the hold goes on: until the edits from before the release are decided (H11), when the server heard of the release in time. Until then, no agent and no undo may change the card, what it lies in or what lies in it (H7).
+  - The page can lose a hold earlier: its connection ends, or a server closes it. A server that closed the connection itself may let an agent go on at once. The next server must wait (H5).
+- "Held" needs a hold at that server which could still count after the edit came. A hold that waits for an edit of its page counts until that edit is decided.
+  - The same goes for each name in the refusal, and for each card that an undo leaves as "held". A hold at the server before it is no reason.
+  - "Held" goes before "changed" in the answer to an agent (H9). For a field that an undo keeps, "changed" goes before "held" (H10).
+- A person who asked for a hold goes before the next change of an agent or an undo (H12). An agent that asks for a hold gets none, and the judge expects none.
+  - A grant can wait for space on the way to a page that reads slowly. So the judge calls a hold late only when nothing on that connection still waits for the page.
+  - A grant may not tell the page more than 4 seconds less the margin (H6), and none may begin while a change of an agent or an undo is open (H2).
 - Five orders look wrong and are allowed, each only for its own reason:
   - An edit is refused without an earlier one of another client that waited for the look into the log (E3). The judge accepts it when that edit, or an older one of its client, was looked for in time: the question began before the refusal left, and its answer came after the refused edit. A question that follows another one at once counts from the beginning of that one, because the room has one question open at a time.
   - An edit is refused without an earlier one of another client that waited because of H5. The server must have taken the canvas from an owner that had not given it back as free, and the refused edit must have come at most 5.25 s after the answer to that claim. The passed edit, or an older one of its client, must be a change of an agent or an undo.
@@ -102,6 +113,8 @@ These are limits of the method. Another check must cover them.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
 - What a server may still show after its claim ran out (O3). The judge only looks at what a server says once another one has the canvas. That a room is quiet before that is shown by the tests of the room.
 - Whether pages that lose one server come back at different moments. Each page alone is right. A test of the client loop compares two.
+- A hold that waits for an edit for longer than 4 seconds after its release (H11). The judge knows that rule, but in the stories the room decides nothing else while it waits for the journal. The tests of the room cover it.
+- A refusal with "held" but without names. The room names only objects that the edit itself names, so it gives no names for a held group around them. The judge accepts that.
 - What no story does. A seed is a sample and proves nothing about the others. [`src/cases.ts`](src/cases.ts) says what must occur, and what cannot.
 
 These promises have another check:
@@ -113,7 +126,8 @@ These promises have another check:
 - The end of a run with a restore (E11), and what an agent has seen before one (E15): the tests of the room and of the client. No story restores a canvas.
 - Two agents with runs at the same time, and a position above the head (E15): the tests of the core.
 - How `openOn` says what an agent has seen: the tests of the client. The stories use the client below it.
-- An early claim (O5), holds and text are not in the stories yet. Each needs its stories here when it is.
+- An early claim (O5) and text are not in the stories yet. Each needs its stories here when it is.
+- How often a person loses a hold on a real network: [H8](../../docs/rules.md) has what was measured. The stories choose their stalls, so they say nothing about that.
 
 ## Known failures
 

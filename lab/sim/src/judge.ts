@@ -2,6 +2,7 @@ import { openBooks } from "./books.ts";
 import type { Task } from "./canvas.ts";
 import { type Devices, watchDevices } from "./devices.ts";
 import { sayError } from "./errors.ts";
+import { type Hands, watchHands } from "./hands.ts";
 import type { Caller, Mail } from "./network.ts";
 import { type Owners, watchOwners } from "./owners.ts";
 import { type People, watchPeople, type Watched } from "./people.ts";
@@ -15,23 +16,13 @@ export type Judge = Omit<
 > &
   Pick<Devices, "keeps" | "tries" | "goesBack"> &
   Pick<Talks, "hears"> &
-  Omit<Owners, "arrived"> & {
+  Omit<Owners, "arrived" | "losesHolds"> &
+  Pick<Hands, "holds" | "letsGo" | "losesHolds" | "mustHold"> & {
     /** `replaces` is the key of the item that the person sends again. */
     readonly asks: (tab: number, id: number, task: Task, replaces?: string) => void;
     /** The person sends an item again as it is. Gives the edit, which stays the same one. */
     readonly asksAgain: (tab: number, key: string) => number | undefined;
     readonly doesNotTake: (id: number, error: Error) => void;
-    /** A person took these cards in the hand. `isGranted` asks the page, at any time. */
-    readonly holds: (
-      tab: number,
-      id: number,
-      cards: ReadonlyArray<string>,
-      isGranted: () => boolean,
-    ) => void;
-    /** The edits that the page made before this still belong to the hold. */
-    readonly letsGo: (tab: number, id: number) => void;
-    /** A side of the connection knows that it is over. */
-    readonly losesHolds: (tab: number) => void;
     readonly leavesPage: (mail: Omit<Mail, "server">) => void;
     readonly arrives: (mail: Mail) => void;
     readonly reported: (who: string, problem: Error, from?: From) => void;
@@ -61,7 +52,8 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
   const books = openBooks(stage, read);
   const devices = watchDevices(stage, books);
   const people = watchPeople(stage, books, devices);
-  const owners = watchOwners(stage, books, people, canvas);
+  const hands = watchHands(stage, books, people);
+  const owners = watchOwners(stage, books, people, hands, canvas);
   const talks = watchTalks(stage, books, devices, people);
 
   const early = new Set<number>();
@@ -70,7 +62,27 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
     ...people,
     ...owners,
     ...{ keeps: devices.keeps, tries: devices.tries, goesBack: devices.goesBack },
-    hears: talks.hears,
+    ...{ holds: hands.holds, letsGo: hands.letsGo, mustHold: hands.mustHold },
+    losesHolds: (tab, who) => {
+      owners.losesHolds(tab);
+      hands.losesHolds(tab, who);
+    },
+    closes: (tab) => {
+      people.closes(tab);
+      hands.closes(tab);
+    },
+    claims: (server, claim) => {
+      owners.claims(server, claim);
+      hands.claims(server, claim.fence);
+    },
+    left: (mail) => {
+      hands.left(mail);
+      owners.left(mail);
+    },
+    hears: (mail) => {
+      hands.hears(mail);
+      talks.hears(mail);
+    },
     opens: (tab) => {
       people.opens(tab);
       talks.opens(tab);
@@ -116,10 +128,14 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
         object("crashed", `${books.who(edit)}: ${sayError(error)}`);
       }
     },
-    holds: () => {},
-    letsGo: () => {},
-    leavesPage: talks.sends,
-    arrives: owners.arrived,
+    leavesPage: (mail) => {
+      hands.leavesPage(mail);
+      talks.sends(mail);
+    },
+    arrives: (mail) => {
+      hands.arrives(mail);
+      owners.arrived(mail);
+    },
     reported: (name, problem, from) => {
       saw(from === undefined ? "server reported a problem" : "page reported a problem");
       stage.note(`${name} reports: ${sayError(problem)}`);
@@ -134,6 +150,8 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       for (const [tab, watched] of tabs) {
         people.look(tab, watched);
       }
+
+      hands.look();
     },
     mustBeLive: (tab) => {
       const watched = tabs.get(tab);

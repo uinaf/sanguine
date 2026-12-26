@@ -1,0 +1,11 @@
+--- a/packages/room/src/holds.ts
++++ b/packages/room/src/holds.ts
+@@ -97,7 +97,7 @@ export function newHolds(
+ 
+   const isLive = ({ client, until, after }: Grab): boolean =>
+     after === undefined
+-      ? until === undefined || until > now()
++      ? until === undefined || until > 0
+       : after.some((number) => pending.has(client, number));
+ 
+   function tidy(): void {

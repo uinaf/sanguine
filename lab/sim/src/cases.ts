@@ -75,10 +75,7 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   objectTooLarge: { never: "a story has small cards. The tests of the core have large ones" },
   editTooLarge: { never: "a story has small edits. The tests of the core have large ones" },
   changed: "often",
-  held: {
-    never:
-      "no page of the stories asks for a hold yet (#45). The tests of the room and of the core have them",
-  },
+  held: "often",
   runEnded: "often",
   runMissing: { never: "a page asks only for a run that it shows. The tests of the core do" },
   fieldsOnly: "often",
@@ -112,6 +109,8 @@ const answers: Cases<string> = {
 };
 
 const others: Cases<string> = {
+  ...{ "refused for a hold that waited for an edit": "rare", "undo left a held card": "rare" },
+  ...{ "undo left a card held only by the allowance": "rare" },
   "undo has to wait: no connection": "rare",
   "a dismissed note is still on the device": "often",
   ...allOf(
@@ -140,6 +139,15 @@ const others: Cases<string> = {
     ...["answer undone", "done by somebody else", "a second click on a run"],
     "undo has to wait: saving first",
     "refused again on one connection",
+    ...[
+      "hold granted",
+      "let go of a granted hold",
+      "let go without a grant",
+      "looked at a held card",
+    ],
+    ...["a connection ended with a hold", "page died with a card in the hand"],
+    ...["clock of a page too slow", "message stalled up", "message stalled down"],
+    ...["refused with the names of who holds", "got a hold after the bad day"],
     "refused before an edit that waited for a look",
     "refused before an edit that waited for holds",
     "stored after an undo, because an older server had refused it",

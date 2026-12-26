@@ -135,6 +135,22 @@ const findings = {
   ],
   "changed in place": ["same-canvas", "an object that changes is a new value"],
   "reads everything again": ["same-canvas", "only the first answer of a core has the whole canvas"],
+  "changed a card in a hand": [
+    "a-hand-keeps-its-card",
+    "no agent and no undo changes a card while a person can count on the hold of it",
+  ],
+  "refused for no hold": [
+    "a-hand-keeps-its-card",
+    "an agent hears held only while somebody can hold the card (H8, H9)",
+  ],
+  "granted what nobody asked for": [
+    "a-hand-keeps-its-card",
+    "a grant answers a question on this connection, and is no longer than a hold (H4)",
+  ],
+  "a hold waited too long": [
+    "a-hand-keeps-its-card",
+    "a hold that waits goes before the next group (H12), and comes when everything is well",
+  ],
   "shows what is not stored": [
     "a-guess-stays-a-guess",
     "a page shows only stored work and its own open edits",

@@ -1,0 +1,14 @@
+--- a/packages/room/src/holds.ts
++++ b/packages/room/src/holds.ts
+@@ -255,9 +255,9 @@ export function newHolds(
+       release(connection, () => true);
+     },
+     opened: (group) => {
+-      isOpen = group.some(mayMeetHold);
++      isOpen = false;
+ 
+-      if (!isOpen) {
++      if (!group.some(mayMeetHold)) {
+         return nothingHeld;
+       }
+ 
