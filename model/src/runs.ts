@@ -1,5 +1,5 @@
 import { isTooLarge, plainValue, refused, viewObject } from "./document.ts";
-import type { Document, Held, HeldObject, RefusedChange } from "./document.ts";
+import type { Cover, Document, Held, HeldObject, RefusedChange } from "./document.ts";
 import { KeptReason, RefusalReason } from "./messages.ts";
 import type { Author, Edit, Kept, Sender, StoredChange, Undo, UndoneObject } from "./messages.ts";
 import { byBytes, same } from "./values.ts";
@@ -16,8 +16,8 @@ export type Earlier = Omit<Held, "at"> | null;
 export interface Run {
   readonly author: Author;
   readonly state: RunState;
-  /** Whether it created or deleted an object. */
-  readonly hasObjects: boolean;
+  /** Whether it did something that an undo cannot take back yet. */
+  readonly beyondFields: boolean;
   /** Each field that it wrote. */
   readonly wrote: ReadonlyMap<string, ReadonlyMap<string, Earlier>>;
 }
@@ -54,7 +54,7 @@ export const startRun = (runs: Runs, position: number, author: Author): Runs =>
   new Map(runs).set(position, {
     author: plainAuthor(author),
     state: { tag: "open" },
-    hasObjects: false,
+    beyondFields: false,
     wrote: new Map(),
   });
 
@@ -77,13 +77,13 @@ export const noteChanges = (
     return runs;
   }
 
-  let { hasObjects } = run;
+  let { beyondFields } = run;
   const wrote = new Map(run.wrote);
   const drafts = new Map<string, Map<string, Earlier>>();
 
   for (const { kind } of changes) {
     if (kind.case !== "fieldSet") {
-      hasObjects = true;
+      beyondFields = true;
       continue;
     }
 
@@ -100,7 +100,7 @@ export const noteChanges = (
     }
   }
 
-  return new Map(runs).set(number, { ...run, hasObjects, wrote });
+  return new Map(runs).set(number, { ...run, beyondFields, wrote });
 };
 
 export interface Undone {
@@ -115,13 +115,13 @@ export const undoRun = (
   document: Document,
   run: Run | undefined,
   by: Author,
-  { position, held }: { readonly position: number; readonly held: ReadonlySet<string> },
+  { position, cover: { isCovered } }: { readonly position: number; readonly cover: Cover },
 ): Undone | RefusedChange => {
   if (!run) {
     return refused(RefusalReason.runMissing);
   }
 
-  if (run.hasObjects) {
+  if (run.beyondFields) {
     return refused(RefusalReason.fieldsOnly);
   }
 
@@ -146,7 +146,7 @@ export const undoRun = (
       const fields = new Map(object.fields);
 
       const back = names.flatMap((name) => {
-        if (!isOwn(name) || held.has(objectId)) {
+        if (!isOwn(name) || isCovered(objectId)) {
           return [];
         }
 
@@ -174,7 +174,7 @@ export const undoRun = (
           return [{ field: name, reason: KeptReason.changed, writer: writers.numberOf(writer) }];
         }
 
-        return held.has(objectId)
+        return isCovered(objectId)
           ? [{ field: name, reason: KeptReason.held, writer: writers.numberOf(writer) }]
           : [];
       });

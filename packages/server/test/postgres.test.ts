@@ -71,7 +71,12 @@ test("a canvas with more than 1 MiB gets a snapshot, and the thread beside the s
         kind: {
           case: "create",
           value: {
-            ...{ objectId: `${name}-${index}`, type: "task" },
+            ...{
+              objectId: `${name}-${index}`,
+              type: "task",
+              place: { parentId: "", order: Uint8Array.of(128) },
+              point: { x: 0, y: 0 },
+            },
             fields: [{ name: "title", value: text }],
           },
         },

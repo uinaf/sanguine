@@ -14,15 +14,22 @@ import type { Document } from "./document.ts";
 import { idLimit, lastNumber, maxBytes, maxSize, RunEnd, valueLimit } from "./messages.ts";
 import { usualTime } from "./messages.ts";
 import type {
+  Author,
   Change,
   Create,
   Edit,
   Field,
+  From,
+  Place,
+  Point,
   Proposal,
   RunRequest,
   Sender,
   Value,
 } from "./messages.ts";
+import { isTreeDamage } from "./damage-tree.ts";
+import { atTop, farPoint, keyOf, longestKey, make, move, remove, reorder } from "./placing.ts";
+import { isWriter0 } from "./raw.ts";
 import { clientOf, openModel } from "./model.ts";
 import type { Model } from "./model.ts";
 import { Random } from "./random.ts";
@@ -34,7 +41,7 @@ import type { Op, Wrong } from "./run.ts";
 import { byBytes, nothing, same, sortedIds, textSize, valueOf } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
 
-type Kind = "plain" | "pages" | "crowd" | "large";
+type Kind = "plain" | "deep" | "pages" | "crowd" | "large";
 
 const strangeTexts = [
   "Card",
@@ -106,7 +113,7 @@ const commonNumbers = [
 
 export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
   const random = new Random(seed);
-  const kind = random.weighted({ plain: 79, pages: 3, crowd: 9, large: 9 });
+  const kind = random.weighted({ plain: 74, deep: 5, pages: 3, crowd: 9, large: 9 });
 
   const world = new World(
     random,
@@ -114,10 +121,11 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
     new Random(seed ^ 0x3c_3c_3c_3c),
     new Random(seed ^ 0x69_69_69_69),
     new Random(seed ^ 0x17_17_17_17),
+    new Random(seed ^ 0x2b_2b_2b_2b),
     kind,
   );
 
-  const most = { plain: steps, pages: 30, crowd: steps, large: 14 }[kind];
+  const most = { plain: steps, deep: steps, pages: 30, crowd: steps, large: 14 }[kind];
 
   return Array.from({ length: Math.min(steps, most) }, () => [
     world.nextOp(),
@@ -140,6 +148,29 @@ interface Actor {
 
 const byHand: Actor = { sender: { id: "ann" }, run: 0 };
 
+type Parents = ReadonlyMap<string, string>;
+
+const parentsIn = (document: Document): Map<string, string> =>
+  new Map([...document.objects].map(([id, { place }]) => [id, place.parentId]));
+
+const follow = (parents: Map<string, string>, { kind }: Change): void => {
+  if (kind.case === "create" || (kind.case === "move" && parents.has(kind.value.objectId))) {
+    parents.set(kind.value.objectId, kind.value.place.parentId);
+  }
+
+  if (kind.case === "delete") {
+    parents.delete(kind.value.objectId);
+  }
+};
+
+const childrenOf = (parents: Parents, id: string): ReadonlyArray<string> =>
+  [...parents].flatMap(([child, parent]) => (parent === id ? [child] : []));
+
+interface Sight {
+  readonly parents: Map<string, string>;
+  readonly screen: Parents;
+}
+
 class World {
   readonly #random: Random;
   readonly #frames: Random;
@@ -147,6 +178,8 @@ class World {
   readonly #holds: Random;
   readonly #hasHolds: boolean;
   readonly #parts: Random;
+  readonly #trees: Random;
+  readonly #screens = new Map<string, Document>();
   readonly #kind: Kind;
   readonly #run = new Run<Model>(openModel());
   readonly #clients: ReadonlyArray<Client>;
@@ -164,9 +197,11 @@ class World {
     seen: Random,
     parts: Random,
     holds: Random,
+    trees: Random,
     kind: Kind,
   ) {
     this.#random = random;
+    this.#trees = trees;
     this.#frames = frames;
     this.#seen = seen;
     this.#parts = parts;
@@ -499,7 +534,7 @@ class World {
 
     return this.#proposals(1).flatMap((proposal) =>
       Array.from({ length: Math.ceil(objects / 3) }, (_, at) => {
-        const changes = Array.from({ length: 3 }, () => this.#createOf(limit));
+        const changes = Array.from({ length: 3 }, () => this.#createOf(limit, new Map()));
 
         return withChanges(proposal, at + 1, changes);
       }),
@@ -534,6 +569,10 @@ class World {
   }
 
   #editToDamage(damage: Damage): ReadonlyArray<Proposal> {
+    if (isTreeDamage(damage) || isWriter0(damage)) {
+      return this.#treeToDamage();
+    }
+
     const target = this.#random.pickFrom(this.#objects().filter(({ fields }) => fields.length > 1));
     const field = this.#random.pickFrom(target?.fields ?? []);
     const isDelete = damage.startsWith("deleted");
@@ -545,7 +584,7 @@ class World {
 
     const name = damage === "replaced_writer_added" ? "nobody wrote this" : field.name;
     const write = set(target.id, name, this.#value());
-    const both = [write, remove(target.id)];
+    const both = [write, remove(target.id, target.place.parentId)];
     const changes = isFrame ? both : both.filter((_, at) => at === (isDelete ? 1 : 0));
 
     const edit = withChanges(this.#proposal([]), lastNumber - 2, changes, this.#actor());
@@ -556,7 +595,7 @@ class World {
   #undoToDamage(): Op | null {
     const random = this.#random;
     const { runs } = this.#run.core.state().decided;
-    const good = [...runs].filter(([, run]) => run.state.tag !== "undone" && !run.hasObjects);
+    const good = [...runs].filter(([, run]) => run.state.tag !== "undone" && !run.beyondFields);
     const [run] = random.pickFrom(good.filter(([, { wrote }]) => wrote.size > 0)) ?? [];
 
     if (run === undefined) {
@@ -572,6 +611,40 @@ class World {
     const heldIds = this.#heldIds(proposals);
 
     return { tag: "load", proposals, damage, afterOff: 0, savedAt: this.#savedAt(), heldIds };
+  }
+
+  #treeToDamage(): ReadonlyArray<Proposal> {
+    const parents = parentsIn(this.#document());
+    const root = this.#newId();
+    const top = this.#trees.pickFrom([...parents.keys()]) ?? "";
+    const [inner, last, other] = ["inner", "last", "other"].map((name) => `${name}${this.#made}`);
+
+    if (inner === undefined || last === undefined || other === undefined) {
+      throw new Error("three names give three ids");
+    }
+
+    const first = this.#proposal([]);
+    const next = this.#proposal([]);
+
+    const changes = [
+      make(root, top, this.#where()),
+      make(inner, root, this.#where()),
+      make(last, inner, this.#where()),
+      make(other, "", this.#where()),
+    ];
+
+    const writes = [
+      this.#dragOf(last, inner),
+      this.#orderOf(last, inner),
+      make(`new${this.#made}`, root, this.#where()),
+      move(inner, null, root, this.#where()),
+      this.#dragOf(last, inner),
+      move(other, "", root, this.#where()),
+      remove(last, inner),
+      remove(inner, root),
+    ];
+
+    return [withChanges(first, lastNumber - 4, changes), withChanges(next, lastNumber - 3, writes)];
   }
 
   #numbersBelowAnAnswer(): ReadonlyArray<Proposal> {
@@ -633,14 +706,14 @@ class World {
       return again({ digest: this.#otherDigest(edit.digest) });
     }
 
-    return again(random.chance(25) ? { changes: this.#changes([]) } : {});
+    return again(random.chance(25) ? { changes: this.#changes([], client) } : {});
   }
 
   #newProposal(client: Client, before: ReadonlyArray<Proposal>): Proposal {
     const random = this.#random;
     const number = this.#number(client);
 
-    const { sender, run, ...work } = this.#work(before);
+    const { sender, run, ...work } = this.#work(before, client);
 
     const edit: Edit = {
       clientId: client.id,
@@ -686,7 +759,10 @@ class World {
     return { ...proposal, edit: { ...proposal.edit, changes, countsIn } };
   }
 
-  #work(before: ReadonlyArray<Proposal>): Actor & Pick<Edit, "changes" | "request"> {
+  #work(
+    before: ReadonlyArray<Proposal>,
+    client: Client,
+  ): Actor & Pick<Edit, "changes" | "request"> {
     const random = this.#random;
     const { decided } = this.#run.core.state();
     const open = [...decided.runs].filter(([run]) => isOpen(decided.runs, run)).length;
@@ -705,7 +781,9 @@ class World {
 
       return {
         ...actor,
-        changes: isLarge ? this.#largeChanges(before) : this.#changes(before, isQuiet(actor)),
+        changes: isLarge
+          ? this.#largeChanges(before)
+          : this.#changes(before, client, isQuiet(actor)),
       };
     }
 
@@ -716,7 +794,7 @@ class World {
     const actor = this.#actor(before);
     const run = this.#target(before);
     const reason = random.pick([RunEnd.finished, RunEnd.stopped, RunEnd.failed]);
-    const changes = random.chance(3) ? this.#changes(before) : [];
+    const changes = random.chance(3) ? this.#changes(before, client) : [];
 
     return next === "end"
       ? { ...actor, changes, request: { kind: { case: "endRun", value: { run, reason } } } }
@@ -833,16 +911,41 @@ class World {
       { ...plain, value: unknownValue },
     ]);
 
+    const from = { parentId: this.#parents(before).get(objectId) ?? "" };
+    const { place, point } = atTop;
+    const strangeFrom = { ...from, unknown };
+    const strangePlace = { ...place, unknown };
+    const strangePoint = { ...point, unknown };
+    const fresh = { ...atTop, objectId: newId, type: "t", fields: [] };
+
     return random.pick<Change>([
-      { ...create({ objectId: newId, type: "t", fields: [] }), unknown },
-      { ...remove(objectId), unknown },
+      { ...create(fresh), unknown },
+      { ...remove(objectId, from.parentId), unknown },
       { kind: { case: "unknown" }, seenUpTo: 0, unknown },
       { kind: { case: "unknown" }, seenUpTo: 0 },
-      create({ objectId: newId, type: "t", fields: [], unknown }),
-      create({ objectId: newId, type: "t", fields: [field] }),
+      create({ ...fresh, unknown }),
+      create({ ...fresh, fields: [field] }),
+      create({ ...fresh, place: strangePlace }),
+      create({ ...fresh, point: strangePoint }),
       { kind: { case: "setField", value: { objectId, field: plain, unknown } }, seenUpTo: 0 },
       { kind: { case: "setField", value: { objectId, field } }, seenUpTo: 0 },
-      { kind: { case: "delete", value: { objectId, unknown } }, seenUpTo: 0 },
+      { kind: { case: "setPoint", value: { objectId, from, point, unknown } }, seenUpTo: 0 },
+      { kind: { case: "setPoint", value: { objectId, from: strangeFrom, point } }, seenUpTo: 0 },
+      { kind: { case: "setPoint", value: { objectId, from, point: strangePoint } }, seenUpTo: 0 },
+      {
+        kind: { case: "setOrder", value: { objectId, from, order: place.order, unknown } },
+        seenUpTo: 0,
+      },
+      {
+        kind: { case: "setOrder", value: { objectId, from: strangeFrom, order: place.order } },
+        seenUpTo: 0,
+      },
+      { kind: { case: "move", value: { objectId, place, point, unknown } }, seenUpTo: 0 },
+      { kind: { case: "move", value: { objectId, from: strangeFrom, place, point } }, seenUpTo: 0 },
+      { kind: { case: "move", value: { objectId, place: strangePlace, point } }, seenUpTo: 0 },
+      { kind: { case: "move", value: { objectId, place, point: strangePoint } }, seenUpTo: 0 },
+      { kind: { case: "delete", value: { objectId, from, unknown } }, seenUpTo: 0 },
+      { kind: { case: "delete", value: { objectId, from: strangeFrom } }, seenUpTo: 0 },
     ]);
   }
 
@@ -925,8 +1028,130 @@ class World {
     return viewObjects(this.#document());
   }
 
-  #changes(before: ReadonlyArray<Proposal>, isSetOnly = false): ReadonlyArray<Change> {
+  #parents(before: ReadonlyArray<Proposal>): Map<string, string> {
+    const parents = parentsIn(this.#document());
+
+    for (const change of before.flatMap(({ edit }) => edit.changes)) {
+      follow(parents, change);
+    }
+
+    return parents;
+  }
+
+  #screenOf({ id }: Client): Parents {
+    const old = this.#screens.get(id);
+    const screen = old && this.#trees.chance(65) ? old : this.#document();
+    this.#screens.set(id, screen);
+
+    return parentsIn(screen);
+  }
+
+  #from(id: string, { parents, screen }: Sight): string {
+    const next = this.#trees.weighted({ right: 82, screen: 14, other: 4 });
+    const right = parents.get(id) ?? screen.get(id) ?? "";
+
+    return {
+      right,
+      screen: screen.get(id) ?? right,
+      other: this.#trees.pickFrom(["", ...parents.keys()]) ?? "",
+    }[next];
+  }
+
+  #parentFor(id: string, { parents, screen }: Sight): string {
+    const trees = this.#trees;
+    const all = [...parents.keys()];
+
+    if (this.#kind === "deep" && trees.chance(50)) {
+      return trees.pickFrom(all.slice(-3)) ?? "";
+    }
+
+    const next = trees.weighted({ top: 34, live: 48, screen: 8, dead: 4, missing: 2, itself: 2 });
+    const dead = [...this.#document().deleted].toSorted(byBytes);
+
+    return {
+      top: "",
+      live: trees.pickFrom(all) ?? "",
+      screen: trees.pickFrom([...screen.keys()]) ?? "",
+      dead: trees.pickFrom(dead) ?? "",
+      missing: "missing",
+      itself: id,
+    }[next];
+  }
+
+  #point(): Point {
+    const trees = this.#trees;
+
+    const near = (): number =>
+      trees.pick([0, 0, 1, -1, 63, -64, 64, 8192, trees.between(-9999, 9999)]);
+
+    return trees.chance(8)
+      ? trees.pick([farPoint, { x: farPoint.y, y: farPoint.x }])
+      : { x: near(), y: near() };
+  }
+
+  #key(): string {
+    const trees = this.#trees;
+    const some = Array.from({ length: trees.between(1, 3) }, () => trees.between(0, 255));
+
+    return trees.chance(6)
+      ? Buffer.from(longestKey).toString("hex")
+      : trees.pick(["80", "80", "8000", "40", "00", "ff", Buffer.from(some).toString("hex")]);
+  }
+
+  #where(): { readonly hex: string; readonly point: Point } {
+    return { hex: this.#key(), point: this.#point() };
+  }
+
+  #placed(id: string, sight: Sight): { readonly place: Place; readonly point: Point } {
+    const parentId = this.#parentFor(id, sight);
+
+    return { place: { parentId, order: keyOf(this.#key()) }, point: this.#point() };
+  }
+
+  #dragOf(objectId: string, parentId: string): Change {
+    const from: From = { parentId };
+
+    return {
+      kind: { case: "setPoint", value: { objectId, from, point: this.#point() } },
+      seenUpTo: 0,
+    };
+  }
+
+  #orderOf(objectId: string, parentId: string): Change {
+    const from: From = { parentId };
+
+    return {
+      kind: { case: "setOrder", value: { objectId, from, order: keyOf(this.#key()) } },
+      seenUpTo: 0,
+    };
+  }
+
+  #chain(): ReadonlyArray<Change> {
+    this.#made += 1;
+    const id = (level: number): string => (level === 0 ? "" : `c${this.#made}-${level}`);
+
+    return Array.from({ length: this.#trees.pick([64, 64, 65, 61, 40]) }, (_, level) =>
+      make(id(level + 1), id(level), this.#where()),
+    );
+  }
+
+  #removeAll(id: string, { parents, screen }: Sight): ReadonlyArray<Change> {
+    const known = this.#trees.chance(70) ? parents : screen;
+
+    const inside = childrenOf(known, id).flatMap((child) =>
+      this.#removeAll(child, { parents, screen }),
+    );
+
+    return [...inside, remove(id, known.get(id) ?? "")];
+  }
+
+  #changes(
+    before: ReadonlyArray<Proposal>,
+    client: Client,
+    isSetOnly = false,
+  ): ReadonlyArray<Change> {
     const random = this.#random;
+    const sight = { parents: this.#parents(before), screen: this.#screenOf(client) };
 
     if (random.chance(4)) {
       return [];
@@ -936,12 +1161,24 @@ class World {
       return this.#story();
     }
 
+    if (this.#kind === "deep" && this.#trees.chance(sight.parents.size < 40 ? 60 : 5)) {
+      return this.#chain();
+    }
+
+    const root = this.#trees.pickFrom([...sight.parents.keys()]);
+
+    if (root !== undefined && this.#trees.chance(6)) {
+      return this.#removeAll(root, sight);
+    }
+
     const live = this.#liveObjects(before);
     const count = random.pick([1, 1, 1, 1, 2, 2, 3, random.between(4, 12)]);
     const changes: Array<Change> = [];
 
     for (let at = 0; at < count; at += 1) {
-      changes.push(this.#change(live, changes, isSetOnly));
+      const change = this.#change(live, changes, isSetOnly, sight);
+      follow(sight.parents, change);
+      changes.push(change);
     }
 
     return changes;
@@ -950,15 +1187,23 @@ class World {
   #story(): ReadonlyArray<Change> {
     const objectId = this.#newId();
     const name = this.#random.pick(this.#names);
-    const make = create({ objectId, type: "t", fields: [] });
+    const inner = this.#newId();
+    const made = make(objectId, "", this.#where());
+    const child = make(inner, objectId, this.#where());
     const write = (): Change => set(objectId, name, this.#value());
 
     return this.#random.pick<ReadonlyArray<Change>>([
-      [make, write(), write(), remove(objectId)],
-      [make, remove(objectId), make],
-      [make, write(), write()],
-      [make, make],
-      [make, remove(objectId), write()],
+      [made, write(), write(), remove(objectId)],
+      [made, remove(objectId), made],
+      [made, write(), write()],
+      [made, made],
+      [made, remove(objectId), write()],
+      [made, child, remove(inner, objectId), remove(objectId)],
+      [made, child, remove(objectId)],
+      [child, made],
+      [made, child, move(inner, objectId, "", this.#where()), move(objectId, "", inner)],
+      [made, child, move(objectId, "", inner), move(inner, objectId, "")],
+      [made, remove(objectId), child],
     ]);
   }
 
@@ -973,6 +1218,7 @@ class World {
     live: ReadonlyArray<NamedObject>,
     earlier: ReadonlyArray<Change>,
     isSetOnly: boolean,
+    sight: Sight,
   ): Change {
     const random = this.#random;
     const objects = [...live, ...createdIn(earlier)];
@@ -984,19 +1230,58 @@ class World {
 
     const kind = isSetOnly
       ? "set"
-      : random.weighted({ set: 56, create: live.length < 4 ? 50 : 22, delete: 14 });
+      : random.weighted({
+          set: 34,
+          drag: 9,
+          order: 8,
+          move: 17,
+          create: live.length < 4 ? 50 : 22,
+          delete: 12,
+        });
 
     if (kind === "create") {
       const objectId = random.chance(88) ? this.#newId() : this.#objectId(objects);
       const type = random.pick(["t", "card", "Card", "\u0000", random.pick(strangeTexts)]);
 
-      return create({ objectId, type, fields: this.#fields() });
+      return create({ objectId, type, ...this.#placed(objectId, sight), fields: this.#fields() });
     }
 
     const objectId = this.#objectId(objects);
 
-    if (kind === "delete") {
-      return remove(objectId);
+    const target = objects.find(({ id }) => id === objectId);
+    const isSame = this.#trees.chance(8);
+
+    switch (kind) {
+      case "delete":
+        return remove(objectId, this.#from(objectId, sight));
+      case "drag": {
+        const change = this.#dragOf(objectId, this.#from(objectId, sight));
+
+        return isSame && target && change.kind.case === "setPoint"
+          ? {
+              kind: { case: "setPoint", value: { ...change.kind.value, point: target.point } },
+              seenUpTo: 0,
+            }
+          : change;
+      }
+
+      case "order": {
+        const from = this.#from(objectId, sight);
+
+        return isSame && target
+          ? reorder(objectId, from, Buffer.from(target.place.order).toString("hex"))
+          : this.#orderOf(objectId, from);
+      }
+
+      case "move": {
+        const from = this.#trees.chance(35) ? null : this.#from(objectId, sight);
+        const { place, point } = isSame && target ? target : this.#placed(objectId, sight);
+        const hex = Buffer.from(place.order).toString("hex");
+
+        return move(objectId, from, place.parentId, { hex, point });
+      }
+
+      case "set":
     }
 
     const field = random.pickFrom(live.find(({ id }) => id === objectId)?.fields ?? []);
@@ -1091,15 +1376,18 @@ class World {
     const random = this.#random;
     const off = random.pick([-1, 0, 0, 1, 1, 200]);
     const live = this.#liveObjects(before);
+    const parents = this.#parents(before);
     const target = random.pickFrom(live.filter((object) => objectSize(object) > limit / 2));
     const next = random.weighted({ create: 30, grow: 22, delete: 20, entry: 18, writes: 10 });
 
     if (next === "entry") {
-      return this.#fullEntry(off);
+      return this.#fullEntry(off, parents);
     }
 
     if (next === "delete" && target) {
-      return [remove(target.id)];
+      return this.#trees.chance(60)
+        ? this.#removeAll(target.id, { parents, screen: parents })
+        : [remove(target.id, parents.get(target.id))];
     }
 
     if (next === "writes" && target) {
@@ -1110,10 +1398,10 @@ class World {
       return [this.#growTo(target, limit + off)];
     }
 
-    return [this.#createOf(limit + off)];
+    return [this.#createOf(limit + off, parents)];
   }
 
-  #createOf(size: number): Change {
+  #createOf(size: number, parents: Parents): Change {
     const objectId = this.#newId();
     const names = ["l1", "l2", "l3", "l4"];
     const empty = names.map((name) => ({ name, value: nothing }));
@@ -1125,7 +1413,11 @@ class World {
       value: this.#filler(at === 0 ? left - share * (names.length - 1) : share),
     }));
 
-    return create({ objectId, type: "t", fields });
+    const parentId = this.#trees.chance(50)
+      ? ""
+      : (this.#trees.pickFrom([...parents.keys()]) ?? "");
+
+    return make(objectId, parentId, { ...this.#where(), fields });
   }
 
   #growTo(object: NamedObject, size: number): Change {
@@ -1136,9 +1428,9 @@ class World {
     return set(object.id, name, this.#filler(Math.max(0, size - rest)));
   }
 
-  #fullEntry(off: number): ReadonlyArray<Change> {
-    const full = Array.from({ length: 3 }, () => this.#createOf(limit));
-    const last = this.#createOf(maxSize.entry + off - 1024 - 3 * limit);
+  #fullEntry(off: number, parents: Parents): ReadonlyArray<Change> {
+    const full = Array.from({ length: 3 }, () => this.#createOf(limit, parents));
+    const last = this.#createOf(maxSize.entry + off - 1024 - 3 * limit, parents);
 
     return this.#random.chance(15)
       ? [...full, last, set("missing", "x", nothing)]
@@ -1149,7 +1441,7 @@ class World {
     const field = object.fields.find(({ value }) => valueSize(value) > 0);
 
     if (!field) {
-      return [remove(object.id)];
+      return [remove(object.id, object.place.parentId)];
     }
 
     return repeatedWrites(object.id, field, extra);
@@ -1203,11 +1495,6 @@ const set = (objectId: string, name: string, value: Value): Change => ({
   seenUpTo: 0,
 });
 
-const remove = (objectId: string): Change => ({
-  kind: { case: "delete", value: { objectId } },
-  seenUpTo: 0,
-});
-
 const lastWrite = ({ objects }: Document, { kind }: Change): number => {
   const object = kind.case === "unknown" ? undefined : objects.get(kind.value.objectId);
 
@@ -1215,16 +1502,38 @@ const lastWrite = ({ objects }: Document, { kind }: Change): number => {
     return 0;
   }
 
-  const field = kind.case === "setField" ? object.fields.get(kind.value.field.name) : undefined;
+  const { goneAt, placeAt, pointAt, fields } = object;
 
-  return kind.case === "delete"
-    ? Math.max(object.goneAt, ...[...object.fields.values()].map(({ at }) => at))
-    : (field?.at ?? object.goneAt);
+  switch (kind.case) {
+    case "setField":
+      return fields.get(kind.value.field.name)?.at ?? goneAt;
+    case "setPoint":
+      return pointAt;
+    case "setOrder":
+      return placeAt;
+    case "move":
+      return Math.max(placeAt, pointAt);
+    case "delete":
+      return Math.max(goneAt, placeAt, pointAt, ...[...fields.values()].map(({ at }) => at));
+    case "create":
+    case "unknown":
+      return 0;
+  }
 };
+
+const nobody: Author = { id: "nobody" };
 
 const createdIn = (changes: ReadonlyArray<Change>): ReadonlyArray<NamedObject> =>
   changes.flatMap(({ kind }) =>
-    kind.case === "create" ? [{ id: kind.value.objectId, type: kind.value.type, fields: [] }] : [],
+    kind.case === "create"
+      ? [
+          {
+            ...{ id: kind.value.objectId, type: kind.value.type, fields: [] },
+            ...{ place: kind.value.place, point: kind.value.point },
+            ...{ placeWriter: nobody, pointWriter: nobody },
+          },
+        ]
+      : [],
   );
 
 /** As many writes of the value that is already there as one entry holds, and some more. */

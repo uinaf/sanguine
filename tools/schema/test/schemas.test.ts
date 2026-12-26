@@ -382,7 +382,7 @@ const edgesOf = ({ type }: Field): ReadonlyArray<Edge> => {
     case "unsigned":
       return wholeEdges(type.min, type.max);
     case "signed":
-      return wholeEdges(-(2 ** 53 - 1), 2 ** 53 - 1);
+      return wholeEdges(-type.max, type.max);
     case "enum":
       return wholeEdges(type.min, 2 ** 31 - 1);
     case "flag":

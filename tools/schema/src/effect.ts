@@ -1,5 +1,5 @@
 import { isOptional, type Slot, slotsOf } from "./layout.ts";
-import { type FieldType, MAX_ENUM, MAX_NUMBER, type Message, type Schema } from "./model.ts";
+import { type FieldType, MAX_ENUM, type Message, type Schema } from "./model.ts";
 import { jsonNames } from "./json.ts";
 import { camel, docs } from "./names.ts";
 
@@ -10,7 +10,7 @@ const schemaOf = (type: FieldType): string => {
     case "unsigned":
       return `whole(${type.min}, ${type.max})`;
     case "signed":
-      return `whole(${-MAX_NUMBER}, ${MAX_NUMBER})`;
+      return `whole(${-type.max}, ${type.max})`;
     case "enum":
       return `whole(${type.min}, ${MAX_ENUM})`;
     case "text":

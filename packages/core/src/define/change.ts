@@ -8,7 +8,10 @@ export type At = {
 
 type Parts = Required<At>;
 
-/** Pixels on the canvas. At least one part, and the others stay as they are. */
+/**
+ * Pixels on the canvas. At least one part, and the others stay as they are. `x` and `y` are saved
+ * together: with only one of them, the other one is what the given node has.
+ */
 export type MoveTo = {
   readonly [Part in keyof Parts]: Pick<Parts, Part> & Partial<Omit<Parts, Part>>;
 }[keyof Parts];
@@ -16,7 +19,12 @@ export type MoveTo = {
 type What =
   | { readonly kind: "create"; readonly fields: object; readonly at: At | undefined }
   | { readonly kind: "update"; readonly node: string; readonly fields: object }
-  | { readonly kind: "move"; readonly node: string; readonly to: MoveTo }
+  | {
+      readonly kind: "move";
+      readonly node: string;
+      readonly seen: Pick<At, "x" | "y">;
+      readonly to: MoveTo;
+    }
   | { readonly kind: "remove"; readonly node: string };
 
 /**
