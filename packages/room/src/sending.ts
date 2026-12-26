@@ -1,6 +1,6 @@
 import { encodeServerMessage, type ServerMessageKind } from "@sanguine.build/proto/v1";
 
-import { keptPieceBytes, pieceBytes } from "./budget.ts";
+import { pieceBytes } from "./budget.ts";
 
 export class Broken extends Error {
   override readonly name = "Broken";
@@ -73,7 +73,11 @@ function cut(log: ReadonlyArray<Uint8Array>, { position, offset }: Place): Piece
  * Cuts the log for the readers. The cuts depend only on the log and the place, so all readers at one
  * place share the bytes. The room keeps them while somebody is behind, and may forget any of them.
  */
-export function sharePieces(log: ReadonlyArray<Uint8Array>, isBehind: () => boolean): Pieces {
+export function sharePieces(
+  log: ReadonlyArray<Uint8Array>,
+  isBehind: () => boolean,
+  keptPieceBytes: number,
+): Pieces {
   const known = new Map<string, Piece>();
   let kept = 0;
   let isTidying = false;
