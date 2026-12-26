@@ -13,7 +13,7 @@ const keepFromDrag = (event: PointerEvent) => {
 export function TaskCard({ node }: NodeProps<typeof Task>) {
   const plan = useCanvas(Plan);
   const hand = useHold(node);
-  const drag = useDrag(node, hand);
+  const drag = useDrag(node);
   const [typed, setTyped] = useState<string | null>(null);
 
   const leave = () => {
@@ -28,12 +28,11 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
   };
 
   return (
-    <article className="card" {...drag}>
+    <article className="card" {...drag.props}>
       <input
         aria-label={`Title of ${node.title}`}
         title={node.title}
         value={typed ?? node.title}
-
         onPointerDown={keepFromDrag}
         onFocus={hand.take}
         onBlur={leave}
@@ -63,7 +62,7 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
             </option>
           ))}
         </select>
-        {hand.isGranted && <p>Agents wait</p>}
+        {(hand.isGranted || drag.isHeld) && <p>Agents wait</p>}
       </div>
     </article>
   );

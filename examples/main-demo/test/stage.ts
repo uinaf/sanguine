@@ -30,7 +30,9 @@ export type Tab = {
   readonly sets: (title: string, week: number) => Promise<void>;
   /** Puts the cursor into this title, and leaves it there. */
   readonly beginsToType: (title: string) => Promise<void>;
-  /** Ends the title that has the cursor with these words. */
+  /** Types these words behind the title that has the cursor, and leaves the cursor there. */
+  readonly types: (words: string) => Promise<void>;
+  /** The same, and then Enter. */
   readonly endsWith: (words: string) => Promise<void>;
   /** Moves a card with the mouse, and does not let go. */
   readonly drags: (title: string, right: number) => Promise<void>;
@@ -227,8 +229,8 @@ export async function tabOf(page: Page): Promise<Tab> {
       ),
     heard: async () => withoutTimes(heard.join(" | ")),
     beginsToType: (title) => titleOf(title).focus(),
+    types: (words) => page.keyboard.type(words),
     endsWith: async (words) => {
-      await page.keyboard.press("End");
       await page.keyboard.type(words);
       await page.keyboard.press("Enter");
     },

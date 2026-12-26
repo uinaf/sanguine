@@ -1,5 +1,5 @@
 import type { NodeOf } from "@sanguine.build/core/define";
-import { type Hand, useCanvas } from "@sanguine.build/react";
+import { useCanvas, useHold } from "@sanguine.build/react";
 import { type PointerEvent, useState } from "react";
 
 import { Plan, Task } from "../plan.ts";
@@ -13,8 +13,9 @@ type Drag = Place & {
 };
 
 /** Moves a card with the mouse. The canvas gets one edit, at the end. */
-export function useDrag(node: NodeOf<typeof Task>, hand: Hand) {
+export function useDrag(node: NodeOf<typeof Task>) {
   const plan = useCanvas(Plan);
+  const hand = useHold(node);
   const [drag, setDrag] = useState<Drag | null>(null);
   const isMoving = drag !== null && !drag.isDropped;
 
@@ -36,13 +37,13 @@ export function useDrag(node: NodeOf<typeof Task>, hand: Hand) {
     hand.letGo();
   };
 
-  return {
+  const props = {
     style:
       drag === null
         ? undefined
         : { transform: `translate(${drag.x - node.x}px, ${drag.y - node.y}px)` },
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
-      if (event.button !== 0) {
+      if (event.button !== 0 || !event.isPrimary) {
         return;
       }
 
@@ -80,4 +81,6 @@ export function useDrag(node: NodeOf<typeof Task>, hand: Hand) {
       }
     },
   };
+
+  return { props, isHeld: hand.isGranted };
 }

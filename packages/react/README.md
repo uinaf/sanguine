@@ -67,6 +67,7 @@ const Title = ({ node }: NodeProps<typeof Task>) => {
 ```
 
 - **Call `letGo` after the last edit,** without waiting for its answer. Agents wait until that edit is decided. It also lets go when the component leaves the page.
+- **Use one `useHold` for each way to hold a node,** for example one for typing and one for dragging. The first `letGo` ends the hold of its own `useHold`, whoever called `take`.
 - **A person never waits.** `isGranted` only says that agents are refused now, so do not disable anything with it.
 
 ## What was not saved

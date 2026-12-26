@@ -110,6 +110,25 @@ test.each(bothSdks)(
   },
 );
 
+test("a card stays in the hand when Ann types in its title and then drags it", async () => {
+  const { ann, other, printed } = await setStage(promiseOnSqlite);
+  const title = `${held} soon`;
+
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.beginsToType(held);
+  await ann.types(" soon");
+  expect(await lookFor(ann.holds, held)).toBe(held);
+  await ann.drags(held, 40);
+  await other.clicks(askPlanner);
+  expect(await lookFor(other.run, moved(39)), "the card in her hand").toBe(moved(39));
+  expect(await weekOf(other, title)()).toBe("10");
+  await expect.poll(printed).toContain(`because somebody held it: ${title}`);
+  expect(await ann.holds()).toBe(title);
+  await ann.drops();
+  expect(await lookFor(ann.holds, "")).toBe("");
+});
+
 test("a tab in the background gives its card back, and holds it again when Ann is back", async () => {
   const { ann, other } = await setStage(promiseOnSqlite);
 
