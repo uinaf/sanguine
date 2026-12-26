@@ -10,6 +10,9 @@ export const pageMs = 2000;
 /** How long an agent has to end after Ctrl+C, with the answers to what it has sent. */
 export const stopMs = 2000;
 
+/** How long an agent waits for a server without space, before its run ends. */
+export const noSpaceMs = 60_000;
+
 /** The name of a person or an agent is the author in each entry, and `proto/` allows no longer one. */
 export const nameBytes = 64;
 

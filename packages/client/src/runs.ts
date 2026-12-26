@@ -235,6 +235,7 @@ export function newRuns(): Runs {
           break;
         }
 
+        case "accessEnded":
         case "unknown":
           break;
       }

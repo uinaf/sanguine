@@ -176,13 +176,15 @@ export const LaterReason = {
   quiet: 2,
   /** The canvas can be read, and nobody can change it (R4). */
   readOnly: 3,
+  /** The storage of the server has no space left. The edit is saved when there is some. */
+  storageFull: 4,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type LaterReason = number;
 
 export const isKnownLaterReason = (value: number): value is (typeof LaterReason)[keyof typeof LaterReason] =>
-  Number.isInteger(value) && value >= 0 && value < 4;
+  Number.isInteger(value) && value >= 0 && value < 5;
 
 /** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
 export interface Nothing {
@@ -481,13 +483,15 @@ export type EntryKind =
   | { readonly case: "runStarted"; readonly value: RunStarted }
   | { readonly case: "runEnded"; readonly value: RunEnded }
   | { readonly case: "undo"; readonly value: Undo }
+  /** No server writes it yet, and the core does not load it (#48). */
+  | { readonly case: "accessEnded"; readonly value: AccessEnded }
   | { readonly case: "unknown" };
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export interface Entry {
   /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 6. */
   readonly format: number;
-  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
+  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded has none. */
   readonly writers: readonly Author[];
   /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
   readonly savedAt: number;
@@ -496,7 +500,7 @@ export interface Entry {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
+/** In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export interface SavedEdit {
   readonly clientId: string;
   readonly number: number;
@@ -589,6 +593,18 @@ export interface Undo {
   readonly objects: readonly UndoneObject[];
   /** Sorted in the same way. */
   readonly returned: readonly Returned[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** Every pass of this person that was signed before this entry is over, also those of their agents. No edit makes it. The backend of the app asks for it. */
+export interface AccessEnded {
+  readonly personId: string;
+  /** It also ends every open run that works for this person. True for a removal, and false when somebody only gets other permissions. */
+  readonly endsRuns: boolean;
+  /** Random bytes of the caller, so that a request that comes again is found in the log (S2). */
+  readonly requestId: Uint8Array;
+  /** Who did it, as the backend says. It can be empty. */
+  readonly by: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -2851,23 +2867,27 @@ export const readEntry = (reader: Reader, end: number): Entry => {
         savedAt = reader.unsigned(end, 1, 9007199254740991);
         break;
       case 34:
-        seen = reader.once(seen, 240, 16, start);
+        seen = reader.once(seen, 496, 16, start);
         kind = { case: "edit", value: readSavedEdit(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 240, 32, start);
+        seen = reader.once(seen, 496, 32, start);
         kind = { case: "runStarted", value: readRunStarted(reader, reader.message(end, 9007199254740991)) };
         break;
       case 50:
-        seen = reader.once(seen, 240, 64, start);
+        seen = reader.once(seen, 496, 64, start);
         kind = { case: "runEnded", value: readRunEnded(reader, reader.message(end, 9007199254740991)) };
         break;
       case 58:
-        seen = reader.once(seen, 240, 128, start);
+        seen = reader.once(seen, 496, 128, start);
         kind = { case: "undo", value: readUndo(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 66:
+        seen = reader.once(seen, 496, 256, start);
+        kind = { case: "accessEnded", value: readAccessEnded(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 254, start, end);
+        reader.skip(key, 510, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -2881,7 +2901,7 @@ export const readEntry = (reader: Reader, end: number): Entry => {
 
 export const writeEntry = (writer: Writer, value: Entry): void => {
   const kept = writer.hold(20400, "Entry");
-  writer.unknown(value.unknown, 254, "Entry.unknown");
+  writer.unknown(value.unknown, 510, "Entry.unknown");
   switch (value.kind.case) {
     case "edit": {
       const before = writer.used;
@@ -2905,6 +2925,12 @@ export const writeEntry = (writer: Writer, value: Entry): void => {
       const before = writer.used;
       writeUndo(writer, value.kind.value);
       writer.message(58, before);
+      break;
+    }
+    case "accessEnded": {
+      const before = writer.used;
+      writeAccessEnded(writer, value.kind.value);
+      writer.message(66, before);
       break;
     }
     case "unknown":
@@ -3527,6 +3553,62 @@ export const writeUndo = (writer: Writer, value: Undo): void => {
   }
   {
     writer.text(10, value.clientId, 1, 64, "Undo.clientId");
+  }
+};
+
+export const readAccessEnded = (reader: Reader, end: number): AccessEnded => {
+  let personId: string = "";
+  let endsRuns: boolean = false;
+  let requestId: Uint8Array = NO_BYTES;
+  let by: string = "";
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        personId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        endsRuns = reader.unsigned(end, 0, 1) === 1;
+        break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        requestId = reader.bytes(end, 16, 16);
+        break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        by = reader.text(end, 0, 64);
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 10) !== 10) return reader.stop("missing", end);
+
+  return { personId, endsRuns, requestId, by, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeAccessEnded = (writer: Writer, value: AccessEnded): void => {
+  writer.unknown(value.unknown, 30, "AccessEnded.unknown");
+  if (value.by.length > 0) {
+    writer.text(34, value.by, 0, 64, "AccessEnded.by");
+  }
+  {
+    writer.bytes(26, value.requestId, 16, 16, "AccessEnded.requestId");
+  }
+  if (value.endsRuns) {
+    writer.flag(16, value.endsRuns);
+  }
+  {
+    writer.text(10, value.personId, 1, 64, "AccessEnded.personId");
   }
 };
 
@@ -6324,6 +6406,9 @@ export const hasUnknownUndo = (value: Undo): boolean =>
 export const hasUnknownKindUndo = (value: Undo): boolean =>
   value.objects.some(hasUnknownKindUndoneObject) ||
   value.returned.some(hasUnknownKindReturned);
+
+export const hasUnknownAccessEnded = (value: AccessEnded): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
 
 export const hasUnknownEntries = (value: Entries): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);

@@ -97,6 +97,17 @@ export interface Decide {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** Ends every pass of a person that was signed before. It makes one entry, alone in its group. The core does not take it yet and answers UNREADABLE (#48). */
+export interface EndAccess {
+  readonly personId: string;
+  readonly endsRuns: boolean;
+  readonly requestId: Uint8Array;
+  readonly by: string;
+  /** As in Decide. */
+  readonly savedAt: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 export interface Stored {
   /** The head that the open group reaches. */
   readonly head: number;
@@ -166,6 +177,7 @@ export type CoreInputKind =
   | { readonly case: "stopSnapshot"; readonly value: StopSnapshot }
   | { readonly case: "loadPart"; readonly value: LoadPart }
   | { readonly case: "comparePart"; readonly value: ComparePart }
+  | { readonly case: "endAccess"; readonly value: EndAccess }
   | { readonly case: "unknown" };
 
 /** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries and parts.  Its items are the proposals, everything that counts for the edits in them and the held ids, or the entries to load. Any edit fits alone, also with every held id. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 2.2 KiB for each item, so any input takes less than 310 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 158 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
@@ -415,6 +427,70 @@ export const writeDecide = (writer: Writer, value: Decide): void => {
       writeProposal(writer, item);
       writer.message(10, before);
     }
+  }
+};
+
+export const readEndAccess = (reader: Reader, end: number): EndAccess => {
+  let personId: string = "";
+  let endsRuns: boolean = false;
+  let requestId: Uint8Array = NO_BYTES;
+  let by: string = "";
+  let savedAt: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        personId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        endsRuns = reader.unsigned(end, 0, 1) === 1;
+        break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        requestId = reader.bytes(end, 16, 16);
+        break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        by = reader.text(end, 0, 64);
+        break;
+      case 40:
+        seen = reader.once(seen, 32, 32, start);
+        savedAt = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 62, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 42) !== 42) return reader.stop("missing", end);
+
+  return { personId, endsRuns, requestId, by, savedAt, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeEndAccess = (writer: Writer, value: EndAccess): void => {
+  writer.unknown(value.unknown, 62, "EndAccess.unknown");
+  {
+    writer.unsigned(40, value.savedAt, 1, 9007199254740991, "EndAccess.savedAt");
+  }
+  if (value.by.length > 0) {
+    writer.text(34, value.by, 0, 64, "EndAccess.by");
+  }
+  {
+    writer.bytes(26, value.requestId, 16, 16, "EndAccess.requestId");
+  }
+  if (value.endsRuns) {
+    writer.flag(16, value.endsRuns);
+  }
+  {
+    writer.text(10, value.personId, 1, 64, "EndAccess.personId");
   }
 };
 
@@ -732,51 +808,55 @@ export const readCoreInput = (reader: Reader, end: number): CoreInput => {
 
     switch (key) {
       case 10:
-        seen = reader.once(seen, 4094, 2, start);
+        seen = reader.once(seen, 8190, 2, start);
         kind = { case: "load", value: v1.readEntries(reader, reader.message(end, 9007199254740991)) };
         break;
       case 18:
-        seen = reader.once(seen, 4094, 4, start);
+        seen = reader.once(seen, 8190, 4, start);
         kind = { case: "decide", value: readDecide(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 4094, 8, start);
+        seen = reader.once(seen, 8190, 8, start);
         kind = { case: "stored", value: readStored(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 4094, 16, start);
+        seen = reader.once(seen, 8190, 16, start);
         kind = { case: "dropped", value: readDropped(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 4094, 32, start);
+        seen = reader.once(seen, 8190, 32, start);
         kind = { case: "preview", value: readShowOpenEdits(reader, reader.message(end, 33554432)) };
         break;
       case 50:
-        seen = reader.once(seen, 4094, 64, start);
+        seen = reader.once(seen, 8190, 64, start);
         kind = { case: "read", value: readRead(reader, reader.message(end, 9007199254740991)) };
         break;
       case 58:
-        seen = reader.once(seen, 4094, 128, start);
+        seen = reader.once(seen, 8190, 128, start);
         kind = { case: "changes", value: readReadChanges(reader, reader.message(end, 9007199254740991)) };
         break;
       case 66:
-        seen = reader.once(seen, 4094, 256, start);
+        seen = reader.once(seen, 8190, 256, start);
         kind = { case: "snapshot", value: readReadSnapshot(reader, reader.message(end, 9007199254740991)) };
         break;
       case 74:
-        seen = reader.once(seen, 4094, 512, start);
+        seen = reader.once(seen, 8190, 512, start);
         kind = { case: "stopSnapshot", value: readStopSnapshot(reader, reader.message(end, 9007199254740991)) };
         break;
       case 82:
-        seen = reader.once(seen, 4094, 1024, start);
+        seen = reader.once(seen, 8190, 1024, start);
         kind = { case: "loadPart", value: readLoadPart(reader, reader.message(end, 9007199254740991)) };
         break;
       case 90:
-        seen = reader.once(seen, 4094, 2048, start);
+        seen = reader.once(seen, 8190, 2048, start);
         kind = { case: "comparePart", value: readComparePart(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 98:
+        seen = reader.once(seen, 8190, 4096, start);
+        kind = { case: "endAccess", value: readEndAccess(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 4094, start, end);
+        reader.skip(key, 8190, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -788,7 +868,7 @@ export const readCoreInput = (reader: Reader, end: number): CoreInput => {
 
 export const writeCoreInput = (writer: Writer, value: CoreInput): void => {
   const kept = writer.hold(100000, "CoreInput");
-  writer.unknown(value.unknown, 4094, "CoreInput.unknown");
+  writer.unknown(value.unknown, 8190, "CoreInput.unknown");
   switch (value.kind.case) {
     case "load": {
       const before = writer.used;
@@ -856,6 +936,12 @@ export const writeCoreInput = (writer: Writer, value: CoreInput): void => {
       const before = writer.used;
       writeComparePart(writer, value.kind.value);
       writer.message(90, before);
+      break;
+    }
+    case "endAccess": {
+      const before = writer.used;
+      writeEndAccess(writer, value.kind.value);
+      writer.message(98, before);
       break;
     }
     case "unknown":
@@ -1685,6 +1771,9 @@ export const hasUnknownDecide = (value: Decide): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.proposals.some(hasUnknownProposal);
 
+export const hasUnknownEndAccess = (value: EndAccess): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 export const hasUnknownStored = (value: Stored): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
@@ -1735,7 +1824,8 @@ export const hasUnknownCoreInput = (value: CoreInput): boolean =>
   (value.kind.case === "snapshot" && hasUnknownReadSnapshot(value.kind.value)) ||
   (value.kind.case === "stopSnapshot" && hasUnknownStopSnapshot(value.kind.value)) ||
   (value.kind.case === "loadPart" && hasUnknownLoadPart(value.kind.value)) ||
-  (value.kind.case === "comparePart" && hasUnknownComparePart(value.kind.value));
+  (value.kind.case === "comparePart" && hasUnknownComparePart(value.kind.value)) ||
+  (value.kind.case === "endAccess" && hasUnknownEndAccess(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
 export const hasUnknownKindCoreInput = (value: CoreInput): boolean =>

@@ -21,6 +21,7 @@ await startLocalServer({
 - **The canvas `plan` is at `/sanguine/canvas/plan`,** as a WebSocket. The name is written with `encodeURIComponent`.
 - **`port` is 4000, and `file` is `.sanguine/canvas.db`,** when you name no other. Put `.sanguine/` in your `.gitignore`.
 - **Ctrl+C stops it.** Pages keep what is not saved yet and send it to the next server. A second Ctrl+C ends it at once, and what is saved stays too.
+- **When the disk is full,** the command says so once, and once more when saving goes on. Edits wait on the pages meanwhile, and the page says why. After about half a minute the canvas also closes, because the server has to write every second that the canvas is still its own. It opens again by itself when there is space, and nothing is lost ([#449](https://github.com/uinaf/sanguine/issues/449)).
 - **`/inside` is for our own packages.** It has `openLocalServer`, which prints nothing, handles no signals and can save in Postgres instead of a file, `Refusal` for what the person can put right, and the words that the command prints.
 - **`/agents` is for a host of our own that is not this server.** It runs agents beside a room, with their tabs, and loads neither `ws` nor the HTTP server or SQLite of Node.
 
@@ -47,6 +48,7 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 - **An agent cannot overwrite what it has not seen.** When somebody else has changed a field after the agent read the node, `edit` refuses with the code `changed`. Read the node again with `get`, and make a new edit from it.
 - **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
 - **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, `failed` after an error, or `stopped` after Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
+- **On a full disk a run ends after a minute.** The command says why and how many edits were saved. What it sent before and its end are saved as soon as there is space, in this order. When the server stops first, the run stays open, and a person can stop or undo it later.
 - **A person stops or undoes a run on the page,** and the server needs no call for it. `stopped` ends then too, and `edit` fails from then on. After two seconds the agent counts as ended, also when it does not listen, so the person can ask again.
 - **On a canvas that can only be read, no agent works** ([R4](../../docs/rules.md)). One that starts there fails and says why. One that works gets `stopped` with the reason `read_only`. What it has sent waits until the operator has repaired the canvas, and then its run ends as `failed`. Until then it counts as working. When the server ends before the repair, the end of the run is missing, as after a crash.
 - **An undo puts back every field that the run changed and nobody changed later.** A run that made or removed a node cannot be undone yet ([#46](https://github.com/uinaf/sanguine/issues/46)).

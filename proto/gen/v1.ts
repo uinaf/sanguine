@@ -91,6 +91,7 @@ export {
   type UndoneObject,
   type Returned,
   type Undo,
+  type AccessEnded,
   type Entries,
   type SnapshotField,
   type SnapshotObject,
