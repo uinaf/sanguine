@@ -459,6 +459,7 @@ export function newServer(number: number, setting: Setting): Server {
 
     process = me;
     rooms = openRooms({
+      grantsHolds: true,
       ...{ claims, journal: guarded, clients: known, newId, newMark, digest },
       nextTurn: () => clock.sleep(0, new AbortController().signal),
       clock: { ...clock, now: () => clockAt + stage.now() },

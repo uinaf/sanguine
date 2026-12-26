@@ -104,6 +104,7 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
     const client = await openPage(
       {
         clock: {
+          now: clock.now,
           sleep: (ms, stopped) => sleepOn(clock, ms, stopped),
         },
         openCore: () => openCore(module),

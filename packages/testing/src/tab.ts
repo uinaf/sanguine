@@ -34,6 +34,7 @@ export function newTab(findPage: () => string, canvas: string): Tab {
       },
     },
     clock: {
+      now: () => performance.now(),
       sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
     },
     connect: ({ opened, answered, received, closed }) => {

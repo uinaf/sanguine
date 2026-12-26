@@ -1,5 +1,6 @@
 import { ask, type Core, requireSameVersion, type WrittenObject } from "@sanguine.build/core";
 import {
+  type Hold as AskedHold,
   type Answer,
   type Change,
   type ClientMessageKind,
@@ -20,6 +21,7 @@ import {
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
+import { type Hold, newHolds } from "./holds.ts";
 import { type Difference, isSame, newObjects } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
 import { nextToSend } from "./places.ts";
@@ -93,6 +95,8 @@ export type ClosedRecord = { name: string; kept: Kept | undefined };
 export type Clock = {
   /** Ends early when `stopped` does. */
   readonly sleep: (ms: number, stopped: AbortSignal) => Promise<void>;
+  /** In milliseconds. It never goes back, and it counts the time in which the computer slept. */
+  readonly now: () => number;
 };
 
 export type Socket = {
@@ -124,6 +128,8 @@ export type Tab = {
   /** Sixteen random bytes that nobody can guess. They name an edit, and this page (E2, E7). */
   readonly newName: () => Uint8Array;
   readonly report: (problem: Error) => void;
+  /** Says at once and after each change whether the person can see the page. Gives the way to stop. */
+  readonly watchSight?: (hear: (isInSight: boolean) => void) => () => void;
 };
 
 /**
@@ -229,6 +235,11 @@ export interface Client {
   readonly add: (work: Work, replaces?: string, runOf?: string) => Promise<string>;
   /** The history of the canvas, in which new work goes out. Empty before the first welcome. */
   readonly history: () => string;
+  /**
+   * Keeps agents away from these objects while a person has them in the hand. It never waits and never
+   * fails, and no edit of a person needs it.
+   */
+  readonly hold: (objectIds: ReadonlyArray<string>) => Hold;
   /** Takes an ended edit off the list, because the person has seen it. */
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
@@ -417,7 +428,7 @@ export async function openClient(
   onChange: (difference: Difference) => void,
   checkUndo: () => Promise<void> = async () => {},
 ): Promise<Client> {
-  const { openCore, device, connect, digest, random, newName, report } = tab;
+  const { openCore, device, connect, digest, random, newName, report, watchSight } = tab;
   const page = newName();
   const kept = await device.load();
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
@@ -491,6 +502,12 @@ export async function openClient(
       onChange(objects.takeDifference());
     });
   };
+
+  const holds = newHolds({
+    ...{ clock, announce, stopped: stopped.signal, send: askForHold, watchSight },
+    newestEdit: () => inTurn(async () => nextNumber - 1),
+    openEdits: () => edits.flatMap(({ edit, state }) => (state === "saved" ? [] : [edit.number])),
+  });
 
   async function openNextCore(): Promise<Core> {
     try {
@@ -746,10 +763,25 @@ export async function openClient(
       send({ case: "edit", value: edit });
     }
 
+    holds.sent(marked.map(({ edit }) => edit.number));
+
     const numbers = new Set(marked.map(({ edit }) => edit.number));
 
     void waitForAnswers(now, numbers);
     void pingLater(now, numbers);
+  }
+
+  function askForHold(asked: AskedHold): void {
+    try {
+      send({ case: "hold", value: asked });
+    } catch (error) {
+      report(new Broken("the tab cannot ask for a hold", { cause: error }));
+
+      if (connection !== undefined) {
+        connection.socket?.close();
+        hangUp(connection);
+      }
+    }
   }
 
   async function sendNext(now: Connection): Promise<void> {
@@ -1024,6 +1056,7 @@ export async function openClient(
     (next ?? shown).historyId = historyId;
     sender = value.you;
     now.state = "live";
+    holds.began();
     now.newest = value.position;
     void catchUp(now);
     await keepIfPossible();
@@ -1256,6 +1289,9 @@ export async function openClient(
         break;
       }
 
+      case "holdGranted":
+        holds.granted(kind.value);
+        break;
       case "reconnect":
         now.socket?.close();
         hangUp(now);
@@ -1263,7 +1299,6 @@ export async function openClient(
       case "drag":
       case "dragsOver":
       case "found":
-      case "holdGranted":
       case "unknown":
         break;
     }
@@ -1325,6 +1360,7 @@ export async function openClient(
   function leave({ over, quiet }: Connection): void {
     over.abort();
     quiet.abort();
+    holds.ended();
   }
 
   function dialAgain(last: Connection): void {
@@ -1610,6 +1646,7 @@ export async function openClient(
     }),
     confirmed: () => confirmed,
     history: () => historyId,
+    hold: holds.hold,
     add: async (work, replaces, runOf) => {
       const requireHistory = () => {
         if (runOf !== undefined && runOf !== historyId) {

@@ -377,6 +377,7 @@ export function newWorld(
         clients.set(client, nameOfSender(sender));
       },
     },
+    grantsHolds: true,
     openCore: newCore,
     newId: () => `id-${(ids += 1)}`,
     newMark: () => crypto.getRandomValues(new Uint8Array(8)),

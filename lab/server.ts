@@ -85,6 +85,7 @@ const snapshots: SnapshotHost = {
 };
 
 const rooms = openRooms({
+  grantsHolds: true,
   claims: keepWithTimer({
     ...{ journal: storage.journal, clock, steady: () => performance.now(), newId, address },
     mayLiveAt: (other) => other !== address,

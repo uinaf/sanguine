@@ -39,7 +39,8 @@ type Tally = {
   run: "none" | "started" | "ended";
 };
 
-function check({ agents, canvases }: Parts): void {
+/** Refuses agents that a page could not ask for, or that have no canvas here. */
+export function checkAgents({ agents, canvases }: Pick<Parts, "agents" | "canvases">): void {
   checkNames(
     agents.map(({ name }) => name),
     "an agent",
@@ -131,7 +132,7 @@ export function openRuns(parts: Parts): Runs {
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Work>();
 
-  check(parts);
+  checkAgents(parts);
 
   async function work(
     agent: AnyAgent,
