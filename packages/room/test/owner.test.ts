@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
@@ -14,9 +16,6 @@ import {
 } from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
-const chainOf = (error: unknown): string =>
-  Error.isError(error) ? `${error.message}; ${chainOf(error.cause)}` : "";
-
 const later = edit("A2/x", "ann", [create("other")]);
 
 async function whoAsks({ journal }: World): Promise<string> {
@@ -184,7 +183,7 @@ test("a canvas whose tables have moved on does not open again, and the operator 
 
   await passesMs(here, claims.openMs + 1000);
   await becomes(again.connection, "closed");
-  expect(here.problems.map(({ error }) => chainOf(error))).toEqual([
+  expect(here.problems.map(({ error }) => inspect(error))).toEqual([
     expect.stringContaining("Start the newer release again"),
   ]);
 });
