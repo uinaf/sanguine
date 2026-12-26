@@ -92,7 +92,7 @@ The [inventory test](test/inventory.test.ts) opens one canvas and starts 20 agen
 
 These are peak counts for this check. A page runs its own core outside the Worker.
 
-- The [room](src/canvas.ts) keeps its core while the canvas stays open. Opening again can need another core if a snapshot fails to load.
+- The [room](src/canvas.ts) keeps its core while the canvas stays open. If a snapshot fails to load, the room can [open another core](../room/src/opening.ts) during the same startup.
 - The [agents](../client/src/shared.ts) share a core for one definition and history. A late arrival can use it while one agent remains. After the last one leaves, the next run opens a new core. Old and new histories can overlap, and a failed preview can leave an agent with a private copy.
 - The [checker](src/checker.ts) opens a core for a matching request and drops its reference when the socket closes or fails. Other canvases can check at the same time.
 
