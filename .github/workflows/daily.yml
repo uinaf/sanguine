@@ -37,7 +37,7 @@ jobs:
 
       - name: Compare new sequences
         run: pnpm exec vp run "@sanguine.build/model#wide"
-        # it took 24 minutes
+        # it took 33 to 41 minutes
         timeout-minutes: 50
 
   protocol:
