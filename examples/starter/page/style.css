@@ -145,6 +145,10 @@ button[aria-disabled="true"] {
   gap: 4px 12px;
 }
 
+.why {
+  color: var(--quiet);
+}
+
 .kept {
   width: 100%;
   margin: 0;

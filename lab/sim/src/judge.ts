@@ -18,6 +18,8 @@ export type Judge = Omit<
   Omit<Owners, "arrived"> & {
     /** `replaces` is the key of the item that the person sends again. */
     readonly asks: (tab: number, id: number, task: Task, replaces?: string) => void;
+    /** The person sends an item again as it is. Gives the edit, which stays the same one. */
+    readonly asksAgain: (tab: number, key: string) => number | undefined;
     readonly doesNotTake: (id: number, error: Error) => void;
     /** A person took these cards in the hand. `isGranted` asks the page, at any time. */
     readonly holds: (
@@ -81,6 +83,19 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       if (!people.wasLive(tab)) {
         early.add(id);
       }
+    },
+    asksAgain: (tab, key) => {
+      const edit = people.listedAs(tab, key);
+
+      if (edit === undefined) {
+        return undefined;
+      }
+
+      saw("the same edit sent again");
+      books.addAgain(edit);
+      people.triesAgain(tab, edit);
+
+      return edit.id;
     },
     doesNotTake: (id, error) => {
       const edit = books.edits.get(id);

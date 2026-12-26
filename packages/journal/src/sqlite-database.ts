@@ -29,3 +29,11 @@ export type Database = {
   /** If so many more bytes of this kind may be stored. A host that cannot tell says yes. */
   readonly hasSpaceFor: (kind: "content" | "client" | "stop", bytes: number) => boolean;
 };
+
+const shares = { content: 1, client: 1 / 2, stop: 1 / 4 };
+
+/** What a write must leave free, so that a canvas still opens and can be read when nothing is saved. */
+export const keepFree =
+  (leftBytes: () => number, reserveBytes: number): Database["hasSpaceFor"] =>
+  (kind, bytes) =>
+    leftBytes() - bytes >= reserveBytes * shares[kind];

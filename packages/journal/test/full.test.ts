@@ -9,7 +9,10 @@ const maybeFull = { tag: "unknown", reason: "full" } as const;
 
 function listen() {
   const heard: Array<string> = [];
-  const state: { answer: Answer; ms: number } = { answer: stored, ms: 0 };
+
+  const state: { answer: Answer; ms: number; left: number; below: number } = {
+    ...{ answer: stored, ms: 0, left: Infinity, below: 1000 },
+  };
 
   const space = openSpace({
     steady: () => state.ms,
@@ -18,6 +21,12 @@ function listen() {
     },
     ended: () => {
       heard.push("over");
+    },
+    low: {
+      ask: () => ({ leftBytes: state.left, below: state.below }),
+      tell: (left) => {
+        heard.push(`only ${left} left`);
+      },
     },
   });
 
@@ -36,7 +45,7 @@ function listen() {
   });
 
   return {
-    ...{ heard, space },
+    ...{ heard, space, state },
     claims: (canvas: string) => journal.claim(canvas, "address", "attempt"),
     saves: async (canvas: string, answer: Answer, afterMs = 5000) => {
       state.answer = answer;
@@ -127,6 +136,32 @@ test("a claim says nothing about saving, because it may use what is kept for it"
   expect(heard).toEqual(["full: plan"]);
   await saves("plan", stored);
   expect(heard).toEqual(["full: plan", "over"]);
+});
+
+test("the operator hears once that little is left, and again only after there was clearly more", async () => {
+  const { heard, space, state, saves } = listen();
+
+  for (const left of [1000, 999, 500, 1100, 900, 1249]) {
+    state.left = left;
+    space.look();
+  }
+
+  expect(heard).toEqual(["only 999 left"]);
+  state.left = 1250;
+  space.look();
+  state.left = 800;
+  await saves("plan", stored);
+  await saves("plan", stored);
+  expect(heard).toEqual(["only 999 left", "only 800 left"]);
+
+  state.left = 5000;
+  space.look();
+  state.below = 10_000;
+  space.look();
+  expect(heard, "the disk became larger").toEqual([
+    ...["only 999 left", "only 800 left"],
+    "only 5000 left",
+  ]);
 });
 
 test("knows a full disk in what caused an error, and nothing else", () => {
