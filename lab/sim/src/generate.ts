@@ -7,6 +7,8 @@ import {
   moments,
   pageMoments,
   questionTroubles,
+  snapshotMoments,
+  snapshotTroubles,
   type runActs,
   type Step,
   type Story,
@@ -14,8 +16,9 @@ import {
   tampers,
   troubles,
 } from "./story.ts";
+import { damages } from "./snapshots.ts";
 
-type Fault = Exclude<Step["do"], "edit" | "run" | "old copy" | "decide" | "still" | "outage">;
+type Fault = Exclude<Step["do"], "damage" | "edit" | "run" | "old copy" | "decide" | "still" | "outage">;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
   "cut",
@@ -198,6 +201,56 @@ function newOutage(seed: number, lengthMs: number, servers: number): Array<Step>
         },
       ]
     : [];
+}
+
+function newSnapshotFaults(
+  seed: number,
+  lengthMs: number,
+  servers: number,
+  isTwo: boolean,
+): Array<Step> {
+  const luck = (name: string) => luckOf(seed, `snapshot ${name}`);
+
+  if (luck("faults") >= 0.4) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luck(name) * most);
+  const at = upTo(lengthMs, "at");
+  const server = 1 + upTo(servers, "server");
+  const how = damages[upTo(damages.length, "damage")] ?? "changed";
+  const canvas = isTwo ? 1 + upTo(2, "canvas") : 1;
+
+  const late = Math.floor(lengthMs * (0.5 + luck("late") / 2));
+
+  const kill: Step = {
+    ...{ do: "kill", at: late + 200, server, when: "now", vanishes: false, gently: false },
+    down: upTo(1000, "down"),
+  };
+
+  switch (upTo(6, "kind")) {
+    case 0:
+      return [{ do: "damage", at: late, canvas, which: "newest", how }, kill];
+    case 1:
+      return [{ do: "damage", at: late, canvas, which: "all", how }, kill];
+    case 2:
+      return [{ do: "trap", at, server, how: "snapshot" }];
+    case 3:
+      return [
+        {
+          ...{ do: "journal", at, server, times: 1 + upTo(2, "times") },
+          how: snapshotTroubles[upTo(snapshotTroubles.length, "how")] ?? "snapshot answer lost",
+        },
+      ];
+    default:
+      return [
+        {
+          ...{ do: "kill", at, server, down: upTo(3000, "down"), vanishes: luck("vanishes") < 0.3 },
+          ...{ gently: luck("gently") < 0.35 },
+          when: snapshotMoments[upTo(snapshotMoments.length, "when")] ?? "before a snapshot step",
+        },
+      ];
+  }
 }
 
 function newClaimFaults(
@@ -497,6 +550,7 @@ export function newStory(seed: number, servers: number): Story {
       ...decided,
       ...newQuestionFaults(seed, lengthMs, servers),
       ...newOutage(seed, lengthMs, servers),
+      ...newSnapshotFaults(seed, lengthMs, servers, homes !== undefined),
       ...claimFaults,
       ...(agent?.steps ?? []),
     ].toSorted((one, other) => one.at - other.at),

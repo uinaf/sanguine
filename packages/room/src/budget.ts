@@ -240,6 +240,18 @@ export const openEdits = 64;
 /** As many more for a Stop, as the page has for it. So it never waits for a confirmation (W4). */
 export const stopPlaces = 4;
 
+/** A page of the log, as the journal gives it. */
+export const logPageBytes = 1024 * 1024;
+
+/**
+ * How long an opening waits for one answer of the journal. A slow one is better than none, and then the
+ * pages come again.
+ */
+export const openingAnswerMs = 30_000;
+
+/** How often a snapshot may go away while a canvas opens from it. */
+export const openingTries = 5;
+
 /**
  * How the room looks for an edit in the log (E3). `kept`: the names of so many of its own newest entries,
  * about 1 MB. An edit that a page made before the oldest of them asks the journal. `asked`: so many go in
