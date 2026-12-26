@@ -15,7 +15,7 @@ import {
   type WrittenObject,
 } from "@sanguine.build/core";
 import { type Change, decodeEntry, type RefusalReason } from "@sanguine.build/proto/v1";
-import { array, type InferOutput, instance, number, object, parse } from "valibot";
+import { array, type InferOutput, instance, number, nullable, object, parse } from "valibot";
 
 import { readBuilt } from "../../tools/built.ts";
 import { openStorage } from "../storage.ts";
@@ -143,16 +143,26 @@ async function readCanvas(
 const nameEntry = (position: number, edit: string, author: string): string =>
   `position ${position}: edit ${edit} by ${author}`;
 
-function describe(position: number, bytes: Uint8Array): string {
+function describe(position: number, bytes: Uint8Array, name: Uint8Array | null): string {
   const [entry, edit] = [decodeEntry(bytes), savedEditIn(bytes)];
   const author = entry.ok ? entry.value.writers[0]?.id : undefined;
 
   return edit !== undefined && author !== undefined
-    ? nameEntry(position, `${edit.clientId}/${edit.number}`, author)
+    ? nameEntry(
+        position,
+        name === null ? `${edit.clientId}/${edit.number}` : Buffer.from(name).toString("hex"),
+        author,
+      )
     : `position ${position}: an unreadable entry`;
 }
 
-const Rows = array(object({ position: number(), entry: instance(Uint8Array) }));
+const Rows = array(
+  object({
+    position: number(),
+    entry: instance(Uint8Array),
+    random: nullable(instance(Uint8Array)),
+  }),
+);
 
 function readLog(file: string): InferOutput<typeof Rows> {
   const database = new DatabaseSync(file);
@@ -162,7 +172,7 @@ function readLog(file: string): InferOutput<typeof Rows> {
       Rows,
       database
         .prepare(
-          "SELECT position, entry FROM entry WHERE canvas = ? AND log = '' ORDER BY position",
+          "SELECT position, entry, random FROM entry LEFT JOIN edit USING (canvas, log, position) WHERE canvas = ? AND log = '' ORDER BY position",
         )
         .all(lab.canvas),
     );
@@ -517,7 +527,7 @@ export async function openWorld(takesSnapshots: boolean, how: How): Promise<Watc
       await server.stop();
 
       const entries = readLog(join(folder, "lab.db"));
-      const got = entries.map(({ position, entry }) => describe(position, entry));
+      const got = entries.map(({ position, entry, random }) => describe(position, entry, random));
       const right = edits.map(({ name, author }, index) => nameEntry(index + 1, name, author));
       const length = Math.max(got.length, right.length);
       const wrong = Array.from({ length }).findIndex((_, index) => got[index] !== right[index]);
