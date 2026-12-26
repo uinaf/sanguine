@@ -121,7 +121,7 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
     }
 
     if (from.history !== presentHistory) {
-      return { tag: "restored", history, earlier: [] };
+      return { tag: "restored", history: presentHistory, earlier: [] };
     }
 
     return from.fence === undefined || from.fence === known.fence
