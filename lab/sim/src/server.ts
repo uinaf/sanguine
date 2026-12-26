@@ -403,7 +403,7 @@ export function newServer(number: number, setting: Setting): Server {
         });
 
         return answered.then((answer) => {
-          if (unheard.get(wanted) === open) {
+          if (unheard.get(wanted) === open && open.standstills === standstills) {
             unheard.delete(wanted);
           }
 
