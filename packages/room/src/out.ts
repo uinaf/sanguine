@@ -1,6 +1,6 @@
 import { out } from "./budget.ts";
 import type { Clock } from "./clock.ts";
-import type { Newest, Rooms } from "./rooms.ts";
+import type { Rooms } from "./rooms.ts";
 
 type Shut = {
   readonly at: (position: number) => void;
@@ -101,6 +101,9 @@ export class OnlyReadable extends Error {
  * `not_yet`: nothing is stored. Neither is a success, and the call must be made again.
  */
 export type Removal = "out_here_only" | "not_yet";
+
+/** The newest position, asked for and proven after the call. It fails when the canvas is not ours. */
+export type Newest = { readonly newest: (canvas: string) => Promise<number> };
 
 /** Nothing stores a removal yet (#48), so the package does not export this. */
 export async function endAccess(

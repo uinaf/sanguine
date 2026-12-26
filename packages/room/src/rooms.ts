@@ -11,7 +11,7 @@ import { helloBytes, silenceMs, strangers } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
 import { openGate, type PeerPass, type Reached } from "./gate.ts";
-import { newOut, OnlyReadable, type Out } from "./out.ts";
+import { type Newest, newOut, OnlyReadable, type Out } from "./out.ts";
 import { newPlace } from "./place.ts";
 import {
   type Door,
@@ -92,9 +92,9 @@ function helloIn(message: Uint8Array): Hello | undefined {
   return read?.ok === true && read.value.kind.case === "hello" ? read.value.kind.value : undefined;
 }
 
-export type Newest = { readonly newest: (canvas: string) => Promise<number> };
-
 /** Opens a room when somebody joins. After a room stepped down, the next one claims again. */
+export function openRooms(host: Host): Rooms;
+export function openRooms(host: Host, out: Out): Rooms & Newest;
 export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Newest {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();

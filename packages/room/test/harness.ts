@@ -44,7 +44,7 @@ import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
-import { newOut, type Out } from "../src/out.ts";
+import { type Newest, newOut, type Out } from "../src/out.ts";
 import {
   type Claims,
   type Clock,
@@ -52,7 +52,6 @@ import {
   keepWithTimer,
   openRooms,
   type Problem,
-  type Newest,
   type Rooms,
   type SnapshotHost,
   type Stranger,
