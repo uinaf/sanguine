@@ -1,12 +1,17 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Page, WebSocketRoute } from "playwright";
+import { array, object, optional, parse, string, unknown } from "valibot";
 import { onTestFinished } from "vite-plus/test";
 
 import { launchBrowser } from "../../../tools/launch.ts";
 import { listenToThePage } from "./listen.ts";
 import type { Log, Weeks } from "./log.ts";
 import type { Way } from "./places.ts";
+
+const Records = array(
+  object({ edits: optional(array(unknown()), []), states: optional(array(string()), []) }),
+);
 
 const deadlineMs = 15_000;
 const frozenMs = 20_000;
@@ -46,10 +51,12 @@ export type Tab = {
   /** Tells the page that another tab covers it, or that it is back. No browser of a test hides one. */
   readonly turns: (sight: "hidden" | "visible") => Promise<void>;
   /**
-   * No code of the page runs for longer than any wait of a test. It stops inside a write to the
+   * No code of the page runs, usually for longer than any wait of a test. It stops inside a write to the
    * records that all tabs share, and its connection stays.
    */
-  readonly freezes: () => Promise<void>;
+  readonly freezes: (ms?: number) => Promise<void>;
+  /** From now on, the device of this page takes so long to store what it was given. */
+  readonly slowsDevice: (ms: number) => Promise<void>;
   /** No code of the page runs for this time. It writes nothing meanwhile, and then it goes on. */
   readonly sleeps: (ms: number) => Promise<void>;
   /** The browser takes the page down at once, without a goodbye of its code. */
@@ -64,8 +71,25 @@ export type Tab = {
   readonly disconnects: () => Promise<void>;
   readonly connects: () => void;
   readonly closes: () => Promise<void>;
+  readonly reloads: () => Promise<void>;
+  /** How many edits all tabs together have on the device, once this page gets in to read it. */
+  readonly editsOnDevice: () => Promise<number>;
+  /** The same, but only what a tab has sent since it kept it. */
+  readonly sentOnDevice: () => Promise<number>;
   /** The server hears this tab, and its answers get lost until the next connection. */
   readonly goesDeaf: () => void;
+  /** The page believes that it sends, and the server hears nothing until the next connection. */
+  readonly losesItsVoice: () => void;
+  /**
+   * From now on, whatever the page wants to keep waits just before the device, until `goesOn`. It has
+   * decided by then that it may.
+   */
+  readonly stopsBeforeDevice: () => Promise<void>;
+  /** Something waits there. */
+  readonly isStopped: () => Promise<boolean>;
+  readonly goesOn: () => Promise<void>;
+  /** The device takes a write of this page again. */
+  readonly waitsForDevice: () => Promise<void>;
   /** How often the page was loaded. */
   readonly loads: () => number;
 };
@@ -115,6 +139,7 @@ export async function tabOf(page: Page): Promise<Tab> {
   const sockets = new Set<WebSocketRoute>();
   const newest = page.locator(".runs > li").first();
   const deaf = new Set<WebSocketRoute>();
+  const mute = new Set<WebSocketRoute>();
   let isCut = false;
   let loads = 0;
   const errors: Array<string> = [];
@@ -133,6 +158,11 @@ export async function tabOf(page: Page): Promise<Tab> {
       server.onMessage((message) => {
         if (!deaf.has(socket)) {
           socket.send(message);
+        }
+      });
+      socket.onMessage((message) => {
+        if (!mute.has(socket)) {
+          server.send(message);
         }
       });
       sockets.add(socket);
@@ -171,6 +201,26 @@ export async function tabOf(page: Page): Promise<Tab> {
     return place;
   };
 
+  const readDevice = () =>
+    page.evaluate(async () => {
+      const { promise, resolve, reject } = Promise.withResolvers<string>();
+      const request = indexedDB.open("sanguine street-party");
+
+      request.addEventListener("error", () => {
+        reject(new Error("the page has no records", { cause: request.error }));
+      });
+      request.addEventListener("success", () => {
+        const tabs = request.result.transaction("tabs", "readonly").objectStore("tabs");
+        const all = tabs.getAll();
+
+        all.addEventListener("success", () => {
+          resolve(JSON.stringify(all.result));
+        });
+      });
+
+      return promise;
+    });
+
   return {
     loads: () => loads,
     errors: () => errors.join(" | "),
@@ -204,11 +254,66 @@ export async function tabOf(page: Page): Promise<Tab> {
       isCut = false;
     },
     closes: () => page.close(),
+    reloads: async () => {
+      await page.reload();
+      await page.locator("header").waitFor();
+    },
+    editsOnDevice: async () =>
+      parse(Records, JSON.parse(await readDevice())).flatMap(({ edits }) => edits).length,
+    sentOnDevice: async () =>
+      parse(Records, JSON.parse(await readDevice()))
+        .flatMap(({ states }) => states)
+        .filter((state) => state === "sent").length,
     goesDeaf: () => {
       for (const socket of sockets) {
         deaf.add(socket);
       }
     },
+    losesItsVoice: () => {
+      for (const socket of sockets) {
+        mute.add(socket);
+      }
+    },
+    stopsBeforeDevice: () =>
+      page.evaluate(() => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        const digest = crypto.subtle.digest.bind(crypto.subtle);
+
+        crypto.subtle.digest = async (...content) => {
+          document.documentElement.dataset["stopped"] = "yes";
+          await promise;
+
+          return digest(...content);
+        };
+
+        addEventListener("goes-on", () => {
+          resolve();
+        });
+      }),
+    isStopped: () => page.evaluate(() => document.documentElement.dataset["stopped"] === "yes"),
+    goesOn: () =>
+      page.evaluate(() => {
+        dispatchEvent(new Event("goes-on"));
+      }),
+    waitsForDevice: () =>
+      page.evaluate(async () => {
+        const { promise, resolve, reject } = Promise.withResolvers<void>();
+        const request = indexedDB.open("sanguine street-party");
+
+        request.addEventListener("error", () => {
+          reject(new Error("the page has no records", { cause: request.error }));
+        });
+        request.addEventListener("success", () => {
+          const write = request.result.transaction("tabs", "readwrite");
+
+          write.objectStore("tabs").count();
+          write.addEventListener("complete", () => {
+            resolve();
+          });
+        });
+
+        return promise;
+      }),
     clicks: (name) => buttonOf(name).click(),
     presses: async (key, name) => {
       const button = buttonOf(name);
@@ -272,7 +377,7 @@ export async function tabOf(page: Page): Promise<Tab> {
         Object.defineProperty(document, "visibilityState", { configurable: true, value: now });
         document.dispatchEvent(new Event("visibilitychange"));
       }, sight),
-    freezes: async () => {
+    freezes: async (time = frozenMs) => {
       await page.evaluate(async (ms) => {
         const { promise, resolve, reject } = Promise.withResolvers<IDBDatabase>();
         const request = indexedDB.open("sanguine street-party");
@@ -301,8 +406,32 @@ export async function tabOf(page: Page): Promise<Tab> {
 
         store.transaction("tabs", "readonly");
         setTimeout(freeze);
-      }, frozenMs);
+      }, time);
     },
+    slowsDevice: (ms) =>
+      page.evaluate((time) => {
+        const { prototype } = IDBObjectStore;
+        // oxlint-disable-next-line typescript/unbound-method -- Each call below gets its store.
+        const { put } = prototype;
+
+        prototype.put = function putSlowly(...record) {
+          const request = put.apply(this, record);
+
+          request.addEventListener("success", () => {
+            const end = performance.now() + time;
+
+            const stay = () => {
+              if (performance.now() < end) {
+                this.count().addEventListener("success", stay);
+              }
+            };
+
+            stay();
+          });
+
+          return request;
+        };
+      }, ms),
     sleeps: (ms) =>
       page.evaluate((time) => {
         setTimeout(() => {

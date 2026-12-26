@@ -1,0 +1,18 @@
+Break: The page takes an undo while a frozen tab hides what closed tabs left
+Promise: undo-waits-its-turn
+Rule: E14
+Test: packages/client/test/runs.test.ts > an undo waits while nobody can see what a closed tab left
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -370,10 +370,6 @@
+   }
+ 
+   function mayUndo(): PagePicture["mayUndo"] {
+-    if (closedTabs.areHidden?.() === true) {
+-      return "no device";
+-    }
+-
+     const hasLooked =
+       looked !== undefined && looked.person !== undefined && looked.person === personNow();
+ 

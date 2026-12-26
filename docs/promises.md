@@ -1,0 +1,561 @@
+# What we promise, and how we check it
+
+<!-- `pnpm guard --page` writes this file. Do not edit it. -->
+
+When people and agents edit a canvas together, nobody should lose work. This page lists what we promise about that, and shows for each promise how you can check that we keep it.
+
+**A green test alone does not tell you much,** because a test can also pass when it checks nothing. So we test our tests. We make a mistake in a copy of our code on purpose, for example "say saved before anything is stored". Then the test for that promise has to fail. If it still passes, the test is no good, and we hear of it.
+
+A machine does this again with every mistake on this page when our code changes. Changes that come soon after each other can share one run. [Here are its last runs](https://github.com/uinaf/sanguine/actions/workflows/after-merge.yml?query=branch%3Amain). To do it yourself, run `pnpm guard` in a checkout. It takes about 15 minutes.
+
+Under each promise you find the test that checks it, and the mistakes that this test caught. Each link to a mistake shows the lines that we changed.
+
+## The promises
+
+### Your work is safe
+
+When the page says that your work is saved, it stays saved, also when a server stops or a connection breaks.
+
+#### A saved edit is never lost
+
+- Checked by: [a log without its beginning does not open as an empty canvas](../packages/room/test/opening.test.ts)
+  - Caught this mistake: [A log that is not complete opens as an empty canvas](../lab/guard/breaks/a-log-without-its-beginning-opens-empty.patch)
+- Checked by: [a tab says saved only when the file has the move](../lab/test/browser.test.ts)
+  - Caught this mistake: [The server confirms before it stores, seen in the browser](../lab/guard/breaks/a-person-sees-saved-too-early.patch)
+- Checked by: [a process that is killed after the commit leaves both an entry and what finds it, or neither](../packages/journal/test/object.test.ts)
+  - Caught this mistake: [A Durable Object says stored now, and writes 200 ms later](../lab/guard/breaks/an-object-writes-later.patch)
+- Checked by: [nobody hears anything before the batch is stored](../packages/room/test/room.test.ts)
+  - Caught this mistake: [The room confirms before it stores](../lab/guard/breaks/confirm-before-storing.patch)
+- Checked by: [on macOS a journal starts only when a flush reaches the disk](../packages/journal/test/sqlite.test.ts)
+  - Caught this mistake: [On macOS the journal starts although a flush can stop in the cache of the drive](../lab/guard/breaks/no-disk-flush.patch)
+- Checked by: [a database that may lose a confirmed batch, or reads old rows, is refused](../packages/journal/test/postgres.test.ts)
+  - Caught this mistake: [The journal starts on a Postgres that confirms before the disk has the data](../lab/guard/breaks/postgres-may-be-late.patch)
+- Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
+  - Caught this mistake: [\`stored\` accepts a head above the one of the group](../lab/guard/breaks/stored-accepts-a-higher-head.patch)
+- Checked by: the script [lab/sim/main.ts](../lab/sim/main.ts)
+  - Caught this mistake: [The page says "saved" when it has sent the edit](../lab/guard/breaks/the-page-says-saved-too-early.patch)
+
+#### No edit happens twice
+
+- Checked by: [a copied tab never uses a number again](../lab/test/browser.test.ts)
+  - Caught this mistake: [A copied tab goes on with the client id of an open one](../lab/guard/breaks/a-copied-tab-takes-the-same-client-id.patch)
+- Checked by: [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts)
+  - Caught this mistake: [A room that opens stores an edit that the log has, and does not name it to the journal](../lab/guard/breaks/a-new-room-stores-an-old-edit-again.patch)
+- Checked by: [a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts)
+  - Caught this mistake: [A second undo of a run gets an entry of its own](../lab/guard/breaks/a-second-undo-is-saved.patch)
+- Checked by: [a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/demo.test.ts)
+  - Caught this mistake: [A write that waited too long still lands after the page said that it is not kept](../lab/guard/breaks/a-write-lands-after-not-kept.patch)
+- Checked by: [an edit that the log has is never stored again](../packages/journal/test/sqlite.test.ts)
+  - Caught this mistake: [The journal stores an edit again that the log has](../lab/guard/breaks/an-edit-is-stored-a-second-time.patch)
+- Checked by: [the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts)
+  - Caught this mistake: [Two connections with one client id stay open](../lab/guard/breaks/an-older-connection-goes-on.patch)
+- Checked by: [a look that comes from an older copy is made again](../packages/room/test/look.test.ts)
+  - Caught this mistake: [The room believes a look into an older copy of the log](../lab/guard/breaks/an-older-copy-says-not-in-the-log.patch)
+- Checked by: [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts)
+  - Caught this mistake: [In the main demo, the undo of the second tab gets an entry of its own](../lab/guard/breaks/the-demo-undoes-twice.patch)
+
+#### Every edit ends as saved or refused, or as unknown after a restore, and that is true
+
+- Checked by: [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts)
+  - Caught this mistake: [The room decides an edit that can be in a deleted part of the log](../lab/guard/breaks/a-deleted-part-of-the-log-says-no.patch)
+- Checked by: [a dropped group also answers an edit that was saved before](../packages/core/test/refusals.test.ts)
+  - Caught this mistake: [A dropped group answers only the edits that it refuses](../lab/guard/breaks/a-dropped-group-leaves-out-old-answers.patch)
+- Checked by: [a drop that the device cannot keep goes back](../lab/test/browser.test.ts)
+  - Caught this mistake: [The page waits for ever when the full disk ends a write](../lab/guard/breaks/a-full-disk-is-not-noticed.patch)
+- Checked by: [a room that lost its claim does not say refused objectMissing, also not again](../packages/room/test/refusals.test.ts)
+  - Caught this mistake: [The room refuses an edit when the journal says that its claim is lost](../lab/guard/breaks/a-lost-claim-is-refused.patch)
+- Checked by: [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts)
+  - Caught this mistake: [A page gives up its open edits when its pass has ended](../lab/guard/breaks/a-page-drops-its-edits-with-its-pass.patch)
+- Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
+  - Caught this mistake: [A preview does not say that an open edit is forgotten](../lab/guard/breaks/a-preview-hides-a-forgotten-edit.patch)
+- Checked by: [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts)
+  - Caught this mistake: [The client does not send its open edits again](../lab/guard/breaks/a-reconnect-sends-nothing-again.patch)
+- Checked by: [a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts)
+  - Caught this mistake: [A stop goes out only after the edits that wait before it](../lab/guard/breaks/a-stop-waits-behind-the-edits.patch)
+- Checked by: [nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts)
+  - Caught this mistake: [The room passes on that an edit is refused after it stored the edit](../lab/guard/breaks/a-stored-edit-is-refused.patch)
+- Checked by: [an edit is never refused while the journal does not answer at all](../packages/room/test/room.test.ts)
+  - Caught this mistake: [A journal that does not answer in time counts as failed](../lab/guard/breaks/a-timeout-is-refused.patch)
+- Checked by: [an agent hears only on its own connection that its edit is saved](../packages/client/test/shared.test.ts)
+  - Caught this mistake: [An agent hears that its edit is saved from the connection of another agent](../lab/guard/breaks/an-agent-hears-for-another.patch)
+- Checked by: [a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts)
+  - Caught this mistake: [The room still decides what an older connection of the same page sent](../lab/guard/breaks/an-older-connection-saves-after-a-new-one.patch)
+
+#### A room stores an entry only when its changes are those of the edit that it received. Until then the edit stays not saved, and three people with such an edit close the canvas
+
+- Checked by: [an edit that reaches the core damaged is not stored: another text](../packages/room/test/held.test.ts)
+  - Caught this mistake: [The room stores an entry that has another text than the edit](../lab/guard/breaks/a-damaged-edit-is-stored.patch)
+- Checked by: [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts)
+  - Caught this mistake: [The room believes the digest that a page sends](../lab/guard/breaks/a-page-names-its-own-digest.patch)
+
+#### An edit that breaks a rule or a limit is refused, and changes nothing
+
+- Checked by: [an edit with a field twice is refused and changes nothing](../packages/core/test/refusals.test.ts)
+  - Caught this mistake: [A new object can have a field twice](../lab/guard/breaks/a-field-twice-is-allowed.patch)
+- Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
+  - Caught this mistake: [Only the first two fields of a new object are compared with each other](../lab/guard/breaks/a-later-field-twice-is-allowed.patch)
+- Checked by: [the folder above in the middle is no path](../packages/artifacts/test/tree.test.ts)
+  - Caught this mistake: [A path can lead to the folder above](../lab/guard/breaks/a-path-climbs-out.patch)
+
+#### A late write from an old server is refused
+
+- Checked by: [a claim that waits for a batch names the head after it](../packages/journal/test/postgres.test.ts)
+  - Caught this mistake: [On Postgres, a commit checks its fence and does not lock the canvas](../lab/guard/breaks/a-commit-on-postgres-checks-without-a-lock.patch)
+- Checked by: [an old owner, another history and another head store nothing](../packages/journal/test/sqlite.test.ts)
+  - Caught this mistake: [The journal takes a batch from an old owner](../lab/guard/breaks/no-fence-check.patch)
+
+#### After a restore, every page shows the restored canvas. No older run goes on, and its work never counts for another run
+
+- Checked by: [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts)
+  - Caught this mistake: [A page that comes back after a restore keeps what the canvas lost, and hears only what is new](../lab/guard/breaks/a-page-keeps-what-a-restore-took.patch)
+- Checked by: [after a restore no older run goes on, and it can still be undone](../packages/room/test/restored.test.ts)
+  - Caught this mistake: [A run from before a restore goes on, under a number that another run can have](../lab/guard/breaks/a-run-goes-on-after-a-restore.patch)
+
+#### A canvas opens only from a snapshot that was checked, and never empty because one is damaged
+
+- Checked by: [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts)
+  - Caught this mistake: [A part of a snapshot that the disk has damaged is read as good](../lab/guard/breaks/a-damaged-part-is-read-as-good.patch)
+- Checked by: [a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts)
+  - Caught this mistake: [A canvas opens from a snapshot that nobody has checked](../lab/guard/breaks/a-snapshot-that-nobody-checked-opens.patch)
+
+#### A stored log that does not fit is refused, and nothing of it is loaded
+
+- Checked by: [a log with a hole is never read as if it were whole](../packages/journal/test/sqlite.test.ts)
+  - Caught this mistake: [A log opens although an entry in the middle is missing](../lab/guard/breaks/a-gap-in-the-log-is-not-seen.patch)
+- Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
+  - Caught this mistake: [\`load\` accepts entries after a gap](../lab/guard/breaks/load-accepts-entries-after-a-gap.patch)
+
+#### A canvas with an entry that stops the core can still be read, and says that it saves nothing
+
+- Checked by: [on a canvas that can only be read, an edit is neither stored nor refused, and the page hears why again and again](../packages/room/test/read-only.test.ts)
+  - Caught this mistake: [A canvas that can only be read decides edits](../lab/guard/breaks/a-canvas-that-can-only-be-read-takes-edits.patch)
+
+#### After an edit stopped the core, the other edits of its sender wait for a minute. Everybody else goes on, and no edit is lost
+
+- Checked by: [for a minute after a trap, only the new edits of its sender get no answer](../packages/room/test/room.test.ts)
+  - Caught this mistake: [After an edit stopped the core, the next edits of its sender are decided at once](../lab/guard/breaks/a-sender-does-not-wait-after-a-trap.patch)
+  - Caught this mistake: [For a minute after a trap, the room answers nobody](../lab/guard/breaks/a-trap-holds-back-everybody.patch)
+
+#### A revision never changes, and its name never finds another one
+
+- Checked by: [a name is used once, and the first file stays as it is](../packages/artifacts/test/folder.test.ts)
+  - Caught this mistake: [A file with a name that exists replaces the first one](../lab/guard/breaks/a-stored-file-is-overwritten.patch)
+
+#### The files of artifacts stay within the limit of their canvas, and leave the space that edits need
+
+- Checked by: [two canvases cannot share the last bytes of a disk](../packages/artifacts/test/quota.test.ts)
+  - Caught this mistake: [The disk does not count what other saves have reserved](../lab/guard/breaks/two-canvases-get-the-same-space.patch)
+
+#### The id of a deleted object is never used again
+
+- Checked by: [an edit with a create after a delete is refused and changes nothing](../packages/core/test/refusals.test.ts)
+  - Caught this mistake: [The id of a deleted object is free again](../lab/guard/breaks/a-deleted-id-comes-back.patch)
+
+#### No object is left without the one in which it lies, and none lies in itself
+
+- Checked by: [a delete with children](../packages/core/test/tree.test.ts)
+  - Caught this mistake: [The core deletes an object in which others lie](../lab/guard/breaks/a-group-goes-and-its-cards-stay.patch)
+
+### People stay in charge of agents
+
+An agent works only when somebody asks it. It never takes a card out of your hand, and after Stop nothing more of its work is saved.
+
+#### No agent takes a card out of your hand. When you let go or your connection ends, the card is free only after your last edits are decided
+
+- Checked by: [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts)
+  - Caught this mistake: [A server gives a canvas back as free while a hold still runs](../lab/guard/breaks/a-canvas-with-a-hold-is-given-back-as-free.patch)
+- Checked by: [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts)
+  - Caught this mistake: [The holds of a closed connection go before the room has decided its last edits](../lab/guard/breaks/a-closed-connection-lets-go-at-once.patch)
+- Checked by: [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts)
+  - Caught this mistake: [A page counts its hold from the answer, so it believes in a hold that the server has ended](../lab/guard/breaks/a-page-counts-its-hold-from-the-answer.patch)
+- Checked by: [while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts)
+  - Caught this mistake: [A page lets go of a card while its last edit is still here](../lab/guard/breaks/a-page-lets-go-before-its-last-edit-has-left.patch)
+- Checked by: [a page with a slow clock stops believing in its hold before an agent gets the card](../packages/room/test/holds.test.ts)
+  - Caught this mistake: [The room gives a page no margin, so a page with a slow clock still believes in a hold that is over](../lab/guard/breaks/a-page-with-a-slow-clock-believes-too-long.patch)
+- Checked by: [after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts)
+  - Caught this mistake: [After a takeover, an agent changes a card that a person still holds from the last server](../lab/guard/breaks/an-agent-does-not-wait-after-a-takeover.patch)
+- Checked by: [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts)
+  - Caught this mistake: [An agent changes an object that a person holds](../lab/guard/breaks/an-agent-takes-a-held-card.patch)
+- Checked by: [before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts)
+  - Caught this mistake: [A Durable Object grants a hold and stores nothing, so after a restart an agent changes the card at once](../lab/guard/breaks/an-object-forgets-its-holds-at-a-restart.patch)
+
+#### An agent never overwrites a value that somebody else wrote and it has not seen
+
+- Checked by: [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts)
+  - Caught this mistake: [The core saves a change of an agent over a value that it has not seen](../lab/guard/breaks/an-agent-overwrites-what-it-has-not-seen.patch)
+
+#### An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing
+
+- Checked by: [Promise on SQLite: a kill loses nothing of Ann and doubles nothing](../examples/main-demo/test/kill.test.ts)
+  - Caught this mistake: [The planner goes on by itself when the server starts again](../lab/guard/breaks/the-planner-starts-with-the-server.patch)
+
+#### After Stop, nothing more from the run is saved
+
+- Checked by: [an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts)
+  - Caught this mistake: [A late edit of a run that has ended is saved](../lab/guard/breaks/an-ended-run-saves.patch)
+- Checked by: [Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts)
+  - Caught this mistake: [In the main demo, a change that the agent sends after Stop is saved](../lab/guard/breaks/the-demo-takes-a-late-change.patch)
+
+#### After Stop or undo, the agent stops its work
+
+- Checked by: [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts)
+  - Caught this mistake: [An agent works on after a person stopped its run](../lab/guard/breaks/a-stop-does-not-reach-the-agent.patch)
+
+#### Undo keeps later work and lists it
+
+- Checked by: [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts)
+  - Caught this mistake: [An undo also takes back what somebody else wrote after the run](../lab/guard/breaks/undo-takes-later-work-back.patch)
+
+#### An undo sees all that its run changed until then, and never overtakes an earlier change of the same person on that page
+
+- Checked by: [an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts)
+  - Caught this mistake: [The page takes an undo while a frozen tab hides what closed tabs left](../lab/guard/breaks/an-undo-goes-out-unseen.patch)
+- Checked by: [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts)
+  - Caught this mistake: [An undo misses what its run changed just before it, in the same group](../lab/guard/breaks/an-undo-misses-the-last-change.patch)
+- Checked by: [an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts)
+  - Caught this mistake: [The page takes an undo without a last look for a tab that has just closed](../lab/guard/breaks/an-undo-overtakes-a-change.patch)
+
+#### A second click on Undo or Stop makes no second edit
+
+- Checked by: [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts)
+  - Caught this mistake: [The page does not see that the same undo or stop already waits](../lab/guard/breaks/a-second-click-is-an-edit.patch)
+
+#### A saved change names who made it: the person, or the agent with its run and its person
+
+- Checked by: [two people at one computer \> a tab with the work of somebody else sends nothing of it, and starts a new record](../packages/client/test/page.test.ts)
+  - Caught this mistake: [A tab sends the unsent work of whoever used it before](../lab/guard/breaks/a-tab-sends-the-work-of-somebody-else.patch)
+- Checked by: [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts)
+  - Caught this mistake: [The room leaves the run and the person of the planner out of an entry](../lab/guard/breaks/an-entry-loses-its-run.patch)
+
+#### A pass never gives an agent more permissions than its person
+
+- Checked by: [an agent never has more than its person](../packages/access/test/pass.test.ts)
+  - Caught this mistake: [A pass for an agent has every permission that it asks for](../lab/guard/breaks/an-agent-gets-what-it-asks-for.patch)
+
+### What you see is true
+
+Everybody gets the same changes in the same order, and what your page only guesses never counts as saved.
+
+#### Everyone sees the same canvas
+
+- Checked by: the script [lab/sim/main.ts](../lab/sim/main.ts)
+  - Caught this mistake: [The client drops entries that do not follow its own, and goes on](../lab/guard/breaks/a-client-skips-an-entry.patch)
+  - Caught this mistake: [A page that only looks never asks whether the server is still there](../lab/guard/breaks/a-page-never-asks-a-quiet-server.patch)
+  - Caught this mistake: [A server never hears that another one has its canvas](../lab/guard/breaks/a-server-never-hears-that-its-claim-is-lost.patch)
+- Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
+  - Caught this mistake: [A stored group is sent as if it came after its own last entry](../lab/guard/breaks/a-group-is-sent-after-its-own-head.patch)
+  - Caught this mistake: [An answer after a number that the core never gave is not whole](../lab/guard/breaks/a-number-from-the-future-gets-a-part.patch)
+  - Caught this mistake: [An entry says nothing was there when a set replaced \`false\`](../lab/guard/breaks/a-replaced-false-is-stored-as-nothing.patch)
+  - Caught this mistake: [An answer about changes lists an object that a preview deleted](../lab/guard/breaks/an-answer-lists-an-object-that-is-gone.patch)
+- Checked by: [two canvases in one store never touch each other](../packages/journal/test/sqlite.test.ts)
+  - Caught this mistake: [The log of every canvas is read](../lab/guard/breaks/a-read-mixes-two-canvases.patch)
+- Checked by: [a large copy comes in pages, whole and in order](../packages/core/test/copies.test.ts)
+  - Caught this mistake: [A reading goes on in another copy](../lab/guard/breaks/a-reading-changes-its-copy.patch)
+- Checked by: [a move in one tab appears in the other](../lab/test/browser.test.ts)
+  - Caught this mistake: [New entries go only to the tab that wrote them](../lab/guard/breaks/entries-reach-only-the-writer.patch)
+
+#### What a screen shows before the answer never becomes a saved fact
+
+- Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
+  - Caught this mistake: [The shown copy keeps a group that was dropped with \`forget\`](../lab/guard/breaks/a-forgotten-group-stays-on-the-screen.patch)
+
+#### A server whose claim ran out sends no more changes
+
+- Checked by: [a room that hears its log after the stop welcomes nobody, and leaves the canvas to the next server](../packages/room/test/room.test.ts)
+  - Caught this mistake: [A room that opens after the server closed welcomes its clients](../lab/guard/breaks/a-closed-server-welcomes-a-client.patch)
+- Checked by: [an object that is not the object any more shows nothing and ends its room](../packages/cloudflare/test/claims.test.ts)
+  - Caught this mistake: [A Durable Object that another one has replaced goes on showing its canvas](../lab/guard/breaks/a-replaced-object-goes-on-showing.patch)
+- Checked by: [a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts)
+  - Caught this mistake: [A server that stood still shows changes before it knows that the canvas is still its own](../lab/guard/breaks/a-server-without-a-claim-speaks.patch)
+- Checked by: [an owner with another fence reads and finds nothing, and the history counts first](../packages/journal/test/sqlite.test.ts)
+  - Caught this mistake: [An owner reads and finds edits after a newer claim](../lab/guard/breaks/an-old-owner-reads-on.patch)
+
+#### A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out
+
+- Checked by: [has loaded only when everything that was saved is there](../packages/client/test/canvas.test.ts)
+  - Caught this mistake: [A canvas says that it has loaded while entries are missing](../lab/guard/breaks/a-canvas-has-loaded-too-early.patch)
+
+#### A page that is too old for its server says so and stops trying
+
+- Checked by: [a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts)
+  - Caught this mistake: [A page that is too old for its server tries again for ever](../lab/guard/breaks/an-old-page-tries-again-for-ever.patch)
+
+### Only the right people get in
+
+Nobody takes over the connection of another person. A canvas that asks for a pass opens only with a good one. Passes are not finished yet, so do not open a canvas to a network today.
+
+#### Nobody takes the connection of another person
+
+- Checked by: [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts)
+  - Caught this mistake: [The server takes a client id from everybody who says it](../lab/guard/breaks/a-client-id-counts-for-everybody.patch)
+
+#### When a pass is over, its page hears and saves nothing more, and loses no work
+
+- Checked by: [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [A pass still counts after its end](../lab/guard/breaks/a-pass-never-ends.patch)
+
+#### Nobody makes the server open or load a canvas without a good pass. A stranger costs it one check of a signature
+
+- Checked by: [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [The canvas opens before the pass of the page is read](../lab/guard/breaks/a-stranger-opens-a-canvas.patch)
+
+#### The local server has no login, so it answers only this computer and its own page
+
+- Checked by: [the socket takes only a page of this server](../packages/server/test/server.test.ts)
+  - Caught this mistake: [Any website in the same browser opens the canvas and edits it](../lab/guard/breaks/another-page-opens-the-socket.patch)
+- Checked by: [another site cannot open the canvas](../lab/test/server.test.ts)
+  - Caught this mistake: [A page of another site can open the canvas](../lab/guard/breaks/any-site-may-connect.patch)
+
+#### A damaged or oversized message is refused
+
+- Checked by: [TypeScript reads or refuses an edit without its last byte](../tools/schema/test/refused.test.ts)
+  - Caught this mistake: [A length that goes past the end of the message is read as far as it goes](../lab/guard/breaks/a-cut-message-is-read.patch)
+- Checked by: [a message that is too large closes the connection](../packages/client/test/client.test.ts)
+  - Caught this mistake: [A message is read, however large it is](../lab/guard/breaks/a-message-of-any-size-is-read.patch)
+
+### One person cannot slow down the others
+
+What one person sends, or does not receive, has a limit. So the others can go on.
+
+#### Many edits of one person do not hold up the edits of the others
+
+- Checked by: [one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts)
+  - Caught this mistake: [The room reads everything that one connection sent before it reads the next one](../lab/guard/breaks/one-connection-takes-every-turn.patch)
+
+#### One author saves only as much as everybody else can follow, and loses nothing
+
+- Checked by: [two tabs of one person get the rate of one, and nobody else waits](../packages/room/test/debts.test.ts)
+  - Caught this mistake: [The room counts what each connection saves, and not what its author saves](../lab/guard/breaks/each-connection-has-its-own-rate.patch)
+
+#### A reader that does not confirm what it got costs the server one window and no more. Saved goes ahead of what waits, everybody else goes on, and a silent page is gone after 10 seconds
+
+- Checked by: [a reader that reads nothing gets one window and no more, and the others go on](../packages/room/test/window.test.ts)
+  - Caught this mistake: [The room sends a reader all entries, also when it confirms nothing](../lab/guard/breaks/a-silent-reader-gets-everything.patch)
+
+#### A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop. Who saw it also hears its end. One client cannot fill a round
+
+- Checked by: [a drag never comes after the entry of its drop](../packages/room/test/readers.test.ts)
+  - Caught this mistake: [A drag that waits for its round goes out after the entry of its drop](../lab/guard/breaks/a-drag-comes-after-its-drop.patch)
+- Checked by: [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts)
+  - Caught this mistake: [The end of a drag goes out while the edit of its drop is still being stored](../lab/guard/breaks/an-end-does-not-wait-for-the-drop.patch)
+
+#### A canvas that was loaded takes the memory of its objects, and not of its long log
+
+- Checked by: [a core that loaded 10,000 objects and 10,000 entries stays in its budget](../packages/room/test/opening.test.ts)
+  - Caught this mistake: [A room loads its log in pieces of 4 MiB](../lab/guard/breaks/a-log-loads-in-large-pieces.patch)
+
+#### A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room
+
+- Checked by: [an open room keeps nothing of a page that was welcomed](../packages/room/test/memory.test.ts)
+  - Caught this mistake: [The room keeps the connection of every page that left](../lab/guard/breaks/a-page-that-left-stays-in-memory.patch)
+
+#### The core that every page downloads stays below its limit
+
+- Checked by: the script [lab/bench/main.ts](../lab/bench/main.ts)
+  - Caught this mistake: [The core refuses an id that is a web address, and so brings all the tables of domain names](../lab/guard/breaks/an-id-is-read-as-a-web-address.patch)
+
+### For those who build on it and run it
+
+What an app can expect of our packages, and what an operator can.
+
+<details>
+
+<summary>7 promises</summary>
+
+#### A page in React renders only what changed, shares one open canvas, and says why it has none
+
+- Checked by: [two parts of a page share one open canvas, and the last one closes it](../packages/react/test/react.test.ts)
+  - Caught this mistake: [The first part that leaves closes the canvas of the others](../lab/guard/breaks/the-first-to-leave-closes-for-all.patch)
+
+#### An app reads the same values and pixels of a node that it wrote
+
+- Checked by: [a node that is written and read again \> stands where it was put, in steps of 1/64 pixel](../packages/core/test/define.test.ts)
+  - Caught this mistake: [A place on the canvas loses its part of a pixel](../lab/guard/breaks/a-place-loses-its-part-of-a-pixel.patch)
+
+#### Every package works in an empty project, with only what it names
+
+- Checked by: [every entry of a package loads when the project has no other package of ours](../tools/pack/test/packed.test.ts)
+  - Caught this mistake: [The packed room does not name the packages that it needs](../lab/guard/breaks/a-package-hides-what-it-needs.patch)
+
+#### A core of another version takes no input, and the error names both versions
+
+- Checked by: [a core of another version gets no input, and the error says what to do](../packages/core/test/version.test.ts)
+  - Caught this mistake: [The core answers a caller of another version](../lab/guard/breaks/a-core-of-another-version-answers.patch)
+
+#### No release and no other package gets the messages between the core and its host
+
+- Checked by: [the package of the core gives out no codec of its messages](../tools/pack/test/packed.test.ts)
+  - Caught this mistake: [The package of the core exports everything of its generated file](../lab/guard/breaks/the-core-gives-out-its-codecs.patch)
+
+#### A problem that the operator hears of names the canvas that has it
+
+- Checked by: [a problem names its canvas, also when no room is open there](../packages/room/test/trouble.test.ts)
+  - Caught this mistake: [A room that does not open names the canvas that opened first](../lab/guard/breaks/a-problem-names-another-canvas.patch)
+
+#### We ship nothing with a license that we cannot ship
+
+- Checked by: [in a real workspace \> allows an exception for development and refuses it in something we ship](../tools/test/licenses.test.ts)
+  - Caught this mistake: [An exception for development also covers something that we ship](../lab/guard/breaks/an-exception-covers-what-we-ship.patch)
+
+</details>
+
+## The rules
+
+[The rules](rules.md) say exactly how saving, reconnecting and undo have to work. A rule that is built has a test, and we have seen that test fail with the rule taken out. **Kept** means that the mistake is in the list above, so the machine makes it again. For the others we did it once, by hand.
+
+### [1. Journal](rules.md#1-journal)
+
+| Rule | Its test |
+| --- | --- |
+| J1 | [a group with a refusal and a repeat](../packages/core/test/examples.test.ts) |
+| J2 | [a lost answer is unknown: the same batch goes again and is saved once](../packages/room/test/room.test.ts) |
+| J3 | [a claim that waits for a batch names the head after it](../packages/journal/test/postgres.test.ts) (kept) |
+| J4 | [a log with a hole is never read as if it were whole](../packages/journal/test/sqlite.test.ts) (kept)<br>[a log without its beginning does not open as an empty canvas](../packages/room/test/opening.test.ts) (kept)<br>[two canvases in one store never touch each other](../packages/journal/test/sqlite.test.ts) (kept) |
+| J5 | [an edit is never refused while the journal does not answer at all](../packages/room/test/room.test.ts) (kept) |
+| J6 | [on macOS a journal starts only when a flush reaches the disk](../packages/journal/test/sqlite.test.ts) (kept)<br>[a database that may lose a confirmed batch, or reads old rows, is refused](../packages/journal/test/postgres.test.ts) (kept) |
+| J7 | It says what the journal does not have. |
+| J8 | [a room that lost its claim does not say refused objectMissing, also not again](../packages/room/test/refusals.test.ts) (kept) |
+| J9 | [a client that came back while the room asked hears refused only after a new question](../packages/room/test/refusals.test.ts) |
+| J10 | [an owner with another fence reads and finds nothing, and the history counts first](../packages/journal/test/sqlite.test.ts) (kept) |
+| J11 | [a database is checked again on each write, and a copy answers nothing](../packages/journal/test/postgres.test.ts)<br>Partly built: [#41](https://github.com/uinaf/sanguine/issues/41) |
+| J12 | [a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept) |
+
+### [2. Ownership](rules.md#2-ownership)
+
+| Rule | Its test |
+| --- | --- |
+| O1 | [a server that loses its claim while it opens a room steps down, and the next one opens](../packages/room/test/opening.test.ts) |
+| O2 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
+| O3 | [a room that hears its log after the stop welcomes nobody, and leaves the canvas to the next server](../packages/room/test/room.test.ts) (kept)<br>[a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts) (kept) |
+| O7 | [a quiet room says why an edit waits, only to its page, and sends all away after 30 seconds](../packages/room/test/quiet.test.ts) |
+| O4 | Not built: [#76](https://github.com/uinaf/sanguine/issues/76) |
+| O5 | The condition is in O9. |
+| O6 | [an object that is not the object any more shows nothing and ends its room](../packages/cloudflare/test/claims.test.ts) (kept) |
+| O8 | [a room that loses its claim halfway through a large group stops there](../packages/room/test/room.test.ts) |
+| O9 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
+| O10 | [a claim for a Stop takes a canvas at once, and loses it only when it is stored](../packages/journal/test/sqlite.test.ts)<br>Partly built: [#76](https://github.com/uinaf/sanguine/issues/76) |
+| O11 | [an attempt gets its own claim again, and nothing after it was given back](../packages/journal/test/sqlite.test.ts) |
+
+### [3. State in a room](rules.md#3-state-in-a-room)
+
+| Rule | Its test |
+| --- | --- |
+| R1 | [an open group already shows its new floor in the decided copy only](../packages/core/test/refusals.test.ts) |
+| R2 | [a tab says saved only when the file has the move](../lab/test/browser.test.ts) (kept)<br>[a process that is killed after the commit leaves both an entry and what finds it, or neither](../packages/journal/test/object.test.ts) (kept)<br>[nobody hears anything before the batch is stored](../packages/room/test/room.test.ts) (kept)<br>the script [model/src/guard.ts](../model/src/guard.ts) (kept) |
+| R3 | [for a minute after a trap, only the new edits of its sender get no answer](../packages/room/test/room.test.ts) (kept) |
+| R4 | [on a canvas that can only be read, an edit is neither stored nor refused, and the page hears why again and again](../packages/room/test/read-only.test.ts) (kept) |
+| R5 | [an edit that reaches the core damaged is not stored: another text](../packages/room/test/held.test.ts) (kept) |
+
+### [4. Edits and reconnecting](rules.md#4-edits-and-reconnecting)
+
+| Rule | Its test |
+| --- | --- |
+| E1 | [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts) (kept)<br>[a copied tab never uses a number again](../lab/test/browser.test.ts) (kept)<br>[two people at one computer \> a tab with the work of somebody else sends nothing of it, and starts a new record](../packages/client/test/page.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept) |
+| E2 | [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept) |
+| E3 | [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts) (kept)<br>[nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts) (kept) |
+| E4 | [the floor forgets every number below it, never above the edit's own number](../packages/core/test/refusals.test.ts)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
+| E5 | [a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/demo.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
+| E6 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
+| E7 | [the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts) (kept) |
+| E8 | [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept) |
+| E9 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
+| E10 | Not built: [#39](https://github.com/uinaf/sanguine/issues/39) |
+| E11 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>[after a restore no older run goes on, and it can still be undone](../packages/room/test/restored.test.ts) (kept) |
+| E12 | [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept) |
+| E13 | [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
+| E14 | [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts) (kept)<br>[a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept)<br>[an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts) (kept)<br>[an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts) (kept) |
+| E15 | [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts) (kept) |
+
+### [5. Stop, removal and passes](rules.md#5-stop-removal-and-passes)
+
+| Rule | Its test |
+| --- | --- |
+| S1 | [a stop is done by its own entry, also when the end and the undo come together](../packages/client/test/runs.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S2 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) and [#76](https://github.com/uinaf/sanguine/issues/76) |
+| S3 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S4 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S5 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S6 | [who may only look sends no drag and holds nothing, also what they held before](../packages/room/test/gate.test.ts)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) |
+| S7 | [an agent never has more than its person](../packages/access/test/pass.test.ts) (kept) |
+| S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
+| S9 | [a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S10 | [a new pass for another person ends the connection](../packages/access/test/held.test.ts) |
+| S11 | [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept) |
+| S12 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
+| S13 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
+| S14 | [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts) (kept) |
+| S15 | [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts) (kept) |
+
+### [6. Holds](rules.md#6-holds)
+
+| Rule | Its test |
+| --- | --- |
+| H1 | [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
+| H2 | [while the change of an agent is being stored, nobody gets a new hold](../packages/room/test/holds.test.ts) |
+| H3 | [no hold outlives a claim with 250 ms left](../packages/room/test/holds.test.ts) |
+| H4 | [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts) (kept) |
+| H5 | [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts) (kept)<br>[after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts) (kept)<br>[before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts) (kept) |
+| H6 | [a page with a slow clock stops believing in its hold before an agent gets the card](../packages/room/test/holds.test.ts) (kept) |
+| H7 | [a hold covers what the group itself moved into it, and no longer what left it](../packages/core/test/tree.test.ts)<br>Partly built: [#60](https://github.com/uinaf/sanguine/issues/60) |
+| H8 | [a hold ends after 4 seconds, unless its page renews it](../packages/room/test/holds.test.ts) |
+| H9 | [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
+| H10 | [an undo puts back what nobody holds, whoever asks for it](../packages/core/test/holds.test.ts) |
+| H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept) |
+| H12 | [a hold that waits goes before the next group, also when an agent never stops](../packages/room/test/holds.test.ts) |
+
+### [7. Undo of a run](rules.md#7-undo-of-a-run)
+
+| Rule | Its test |
+| --- | --- |
+| U1 | [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts) (kept) |
+| U2 | [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts) (kept) |
+| U3 | [a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts) (kept)<br>[Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
+| U4 | [an undo gives back what stood under the last write of the run](../packages/core/test/runs.test.ts) |
+| U5 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
+| U6 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
+| U7 | [an undo of 2023 objects](../packages/core/test/runs.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |
+| U8 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) and [#46](https://github.com/uinaf/sanguine/issues/46) |
+| U9 | [of two undos in one group, the second one works on what the first one left](../packages/core/test/runs.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |
+
+### [8. Text](rules.md#8-text)
+
+| Rule | Its test |
+| --- | --- |
+| T1 | Not built: [#60](https://github.com/uinaf/sanguine/issues/60) |
+| T2 | Not built: [#60](https://github.com/uinaf/sanguine/issues/60) |
+| T3 | Not built: [#60](https://github.com/uinaf/sanguine/issues/60) |
+| T4 | Not built: [#60](https://github.com/uinaf/sanguine/issues/60) |
+| T5 | Not built: [#60](https://github.com/uinaf/sanguine/issues/60) |
+| T6 | Not built: [#60](https://github.com/uinaf/sanguine/issues/60) |
+| T7 | Not built: [#60](https://github.com/uinaf/sanguine/issues/60) |
+| T8 | Not built: [#60](https://github.com/uinaf/sanguine/issues/60) |
+| T9 | Not built: [#61](https://github.com/uinaf/sanguine/issues/61) |
+
+### [9. Snapshots and old entries](rules.md#9-snapshots-and-old-entries)
+
+| Rule | Its test |
+| --- | --- |
+| P1 | [the next snapshot waits until the log since the last one is as large as that one](../packages/room/test/snapshots.test.ts) |
+| P2 | [a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept) |
+| P3 | [a snapshot stays as it was at its first part, whatever is saved between two parts](../packages/core/test/snapshots.test.ts) |
+| P4 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
+| P5 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
+| P6 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
+| P7 | [the oldest of three goes, with its parts, after both newer ones were read](../packages/room/test/snapshots.test.ts) |
+| P8 | [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts) (kept) |
+| P9 | [an edit with a create after a delete is refused and changes nothing](../packages/core/test/refusals.test.ts) (kept) |
+| P10 | Not built: [#98](https://github.com/uinaf/sanguine/issues/98) |
+
+### [11. What is on its way to a reader](rules.md#11-what-is-on-its-way-to-a-reader)
+
+| Rule | Its test |
+| --- | --- |
+| W1 | [a piece is encoded once while somebody is behind, and forgotten after that](../packages/room/test/sending.test.ts) |
+| W2 | [a reader that reads nothing gets one window and no more, and the others go on](../packages/room/test/window.test.ts) (kept) |
+| W3 | [readers that are behind at the same place share their bytes](../packages/room/test/window.test.ts) |
+| W4 | [a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept) |
+| W5 | [a page that guesses a mark loses its connection](../packages/room/test/window.test.ts) |
+| W6 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
+| W7 | [a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| W8 | [the 513th person hears that the canvas is full, and one of the others can come back](../packages/room/test/window.test.ts) |
+| W9 | [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts) (kept) |
