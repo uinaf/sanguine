@@ -19,15 +19,10 @@ test("a name is a type or a value, also when it comes from another file", () => 
     const inner = 2;
   `;
 
-  expect(namesIn("entry.ts", source)).toEqual([
-    "type A",
-    "type B",
-    "type F",
-    "value G",
-    "value c",
-    "value e",
-    "value h",
-  ]);
+  expect(namesIn("entry.ts", source)).toEqual({
+    ...{ A: "type", B: "type", F: "type", G: "value" },
+    ...{ c: "value", e: "value", h: "value" },
+  });
 });
 
 test("an entry that hides its names is refused", () => {
