@@ -3,6 +3,9 @@ import { encodeClientMessage } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, readEdits, set } from "../../core/test/words.ts";
+import { eachBytes, usualMemory } from "../src/budget.ts";
+import { newShares } from "../src/shares.ts";
+import { newTurns } from "../src/turns.ts";
 import { becomes, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
 import { passes } from "./people.ts";
 
@@ -125,7 +128,7 @@ test(
 );
 
 test(
-  "a drag that does not fit any more ends the connection, because nobody waits for its answer",
+  "a drag that is too large for any round ends the connection when it does not fit any more",
   { timeout: 30_000 },
   async () => {
     const { here } = heldTurns();
@@ -172,3 +175,67 @@ test(
     expect(saved.length).toBeLessThan(20);
   },
 );
+
+const firstOf = (message: Uint8Array): string => new TextDecoder().decode(message.subarray(0, 2));
+
+test.each([
+  { name: "all fit", sent: "e0 p1 e2 p3 e4", read: "e0 p1 e2 p3 e4" },
+  { name: "one place has to go", sent: "e0 p1 e2 p3 e4 e5", read: "e0 e2 p3 e4 e5" },
+  { name: "every place has to go", sent: "e0 p1 e2 p3 e4 p5 e6 p7 e8", read: "e0 e2 e4 e6 e8" },
+])(
+  "only spare messages are forgotten, the oldest first, and all others keep their order: $name",
+  async ({ sent, read: expected }) => {
+    const turn = Promise.withResolvers<void>();
+    const read: Array<string> = [];
+    const lost: Array<string> = [];
+
+    const line = newTurns(
+      async () => turn.promise,
+      newShares({ ...usualMemory, connections: 1, sharedBytes: 3 * (turnBytes + eachBytes) }),
+      (problem) => expect.fail(problem.message),
+    ).open(
+      () => "ann",
+      (message) => void read.push(firstOf(message)),
+      (message) => void lost.push(firstOf(message)),
+      (message) => firstOf(message).startsWith("p"),
+    );
+
+    for (const name of sent.split(" ")) {
+      line.arrive(new TextEncoder().encode(name.padEnd(turnBytes)));
+    }
+
+    turn.resolve();
+    await becomes(() => read.length, expected.split(" ").length);
+    expect({ read: read.join(" "), lost }).toEqual({ read: expected, lost: [] });
+  },
+);
+
+test("a message that arrives makes the room look at no other one, however many wait", () => {
+  let looks = 0;
+  let most = 0;
+
+  const line = newTurns(
+    () => new Promise(() => {}),
+    newShares({ ...usualMemory, connections: 1 }),
+    (problem) => expect.fail(problem.message),
+  ).open(
+    () => "ann",
+    () => {},
+    (message) => expect.fail(`the room lost ${firstOf(message)}`),
+    (message) => {
+      looks += 1;
+
+      return firstOf(message).startsWith("p");
+    },
+  );
+
+  line.arrive(new Uint8Array(turnBytes));
+
+  for (let index = 0; index < 20_000; index += 1) {
+    looks = 0;
+    line.arrive(new TextEncoder().encode(index < 5000 ? "edit" : "place"));
+    most = Math.max(most, looks);
+  }
+
+  expect(most, "looks for one message").toBe(1);
+});
