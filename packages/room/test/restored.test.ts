@@ -134,27 +134,29 @@ test("a run that two histories have is undone once, and again only after a resto
 
   bot.edit(asks("B1/x", "bot for ann", startRun("one")));
   bot.edit(edit("B2/x", "bot 1/ann", [create("card")]));
-  await hears(bot, "B2 saved");
-  goBack(here, 2);
-  bot.edit(edit("B3/x", "bot 1/ann", [create("late")]));
+  bot.edit(asks("B3/x", "bot for ann", startRun("two")));
+  bot.edit(seenUpTo(3, edit("B4/x", "bot 3/ann", [set("card", "x", 1)])));
+  await hears(bot, "B4 saved");
+  goBack(here, 4);
+  bot.edit(edit("B5/x", "bot 3/ann", [create("late")]));
   await hears(bot, "reconnect");
 
   const ann = await joined(here, "A");
 
-  ann.edit(from("history", asks("A1/x", "ann", undoRun(1))));
+  ann.edit(from("history", asks("A1/x", "ann", undoRun(3))));
   await hears(ann, "A1 saved");
-  ann.edit(from("back to 2", asks("A2/x", "ann", undoRun(1))));
-  await hears(ann, "A2 undone at 3");
-  goBack(here, 2);
+  ann.edit(from("back to 4", asks("A2/x", "ann", undoRun(3))));
+  await hears(ann, "A2 undone");
+  goBack(here, 3);
   ann.edit(edit("A3/x", "ann", [create("later")]));
   await hears(ann, "reconnect");
 
-  const again = await joined(here, "C", { author: "ben" });
+  const ben = await joined(here, "C", { author: "ben" });
 
-  again.edit(from("history", asks("C1/x", "ben", undoRun(1))));
-  await hears(again, "C1 saved");
-  again.edit(from("back to 2", asks("C2/x", "ben", undoRun(1))));
-  await hears(again, "C2 undone at 3");
+  ben.edit(from("history", asks("C1/x", "ben", undoRun(3))));
+  await hears(ben, "C1 saved");
+  ben.edit(from("back to 4", asks("C2/x", "ben", undoRun(3))));
+  await hears(ben, "C2 undone");
 });
 
 async function restored(...points: ReadonlyArray<number>) {
