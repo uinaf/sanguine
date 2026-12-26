@@ -37,8 +37,9 @@ const claim = (config: Config, has: Has, state: State, name: ServerName): State 
   const { storedHolds } = config.has;
   const isStored = storedHolds && state.card.isHoldStored;
   const old = stop(state, name);
-  const quiet = withServer(old, name === "A" ? "B" : "A", { isOwner: false });
-  const waits = has("agents wait after a takeover") && !storedHolds;
+  const taken = withCard(old, { isFree: false });
+  const quiet = withServer(taken, name === "A" ? "B" : "A", { isOwner: false });
+  const waits = has("agents wait after a takeover") && !storedHolds && !state.card.isFree;
 
   const next = setServer(quiet, name, {
     isOwner: true,
@@ -79,6 +80,20 @@ const upSteps = (
   } else if (server.claim !== config.claim || server.missed > 0) {
     steps.push(
       step(`${name} renews its claim`, withServer(state, name, { claim: config.claim, missed: 0 })),
+    );
+  }
+
+  if (config.has.stops && isOwner && !hasOpenEdit) {
+    const isQuiet = server.hold === 0 || !has("a canvas with a hold is not given back as free");
+
+    const isOver =
+      server.wait === 0 || !has("a server that still waits gives nothing back as free");
+
+    steps.push(
+      step(
+        `${name} stops and gives the canvas back`,
+        withCard(stop(state, name), { isFree: isQuiet && isOver }),
+      ),
     );
   }
 

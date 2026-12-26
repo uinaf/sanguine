@@ -99,6 +99,30 @@ test.each([
     says: "Broken promise every-edit-ends: a choice was lost",
   },
   {
+    name: "agents wait longer after a takeover than a hold can last",
+    code: 20,
+    args: [
+      ...["--break", join(plants, "agents-wait-too-long-after-a-takeover.patch")],
+      ...[
+        "--replay",
+        "sim1_hdDBTsMwDAbgd_nPPjSdxsCvgnbwWo9WZAmKvVZo2rujdFuFBIib4_hzHF9gqj34ObQ7QifxBPZyVoLLwcAtwbRMWm5xFPM1MHBom6YhmOuHgV8v6DMY5ZxAkFpZb10OixnyDIa5FAchH5fk2IM34Up3-j7GeLfhaWm9vA4OhHnQBEbKMwh9nhN4W0smSaMNauCjRFPCmyaPn_fj2lr70R-td9_nqiMEgnQORldUXFF3UWr-N75tVh5uvH3wU57-wS8_8OYPvCdI_UrdbENhf_0C",
+      ],
+    ],
+    says: "Broken promise every-edit-ends: refused a good edit",
+  },
+  {
+    name: "an edit of a person waits after a takeover",
+    code: 20,
+    args: [
+      ...["--break", join(plants, "a-person-waits-after-a-takeover.patch")],
+      ...[
+        "--replay",
+        "sim1_bc5NCoNADAXgu7z1LGacKdJcpXQRnUAFrTKTWop49-Jfu3EXwvuSNyGLRFBpfTCoue1Aml5ioFxlkDfIkkZJGVQYtJwV5LYhg5wrfWmQVYYMuk2IPQiaeIABK8hba48TK3z0bxD4-cFs9rjERo94WOLK1Zpt4lqAawWh60fBUjEt2zMc7A_7DbvLoeskrH8fzvz174vdh9PvYb7PXw",
+      ],
+    ],
+    says: "Broken promise every-edit-ends: refused a good edit",
+  },
+  {
     name: "there is no core",
     code: 2,
     args: ["--core", "nowhere.wasm"],
