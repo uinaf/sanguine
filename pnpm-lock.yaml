@@ -291,6 +291,9 @@ importers:
       '@sanguine.build/client':
         specifier: 0.0.0
         version: link:../../packages/client
+      '@sanguine.build/cloudflare':
+        specifier: 0.0.0
+        version: link:../../packages/cloudflare
       '@sanguine.build/core':
         specifier: 0.0.0
         version: link:../../packages/core
@@ -766,6 +769,9 @@ importers:
       '@sanguine.build/client':
         specifier: workspace:*
         version: link:../client
+      '@sanguine.build/cloudflare':
+        specifier: workspace:*
+        version: link:../cloudflare
       '@sanguine.build/core':
         specifier: workspace:*
         version: link:../core

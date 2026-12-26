@@ -60,14 +60,19 @@ function must(
   return encoded.bytes;
 }
 
-const editName = { madeIn: "history", madeAt: 0, random: new Uint8Array(16) };
+const nameOf = (number: number) => ({
+  ...{ madeIn: "history", madeAt: 0 },
+  random: new Uint8Array(16).fill(number),
+});
+
+const keyFor = (number: number): string => Buffer.from(nameOf(number).random).toString("hex");
 
 const byHand = (changes: ReadonlyArray<Change>) => ({ changes, run: 0, countsIn: "" });
 
-const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
+const digestOf = (changes: ReadonlyArray<Change>, number: number): Uint8Array =>
   new Uint8Array(
     createHash("sha256")
-      .update(must(encodeEditContent({ changes, run: 0, countsIn: "", ...editName })))
+      .update(must(encodeEditContent({ changes, run: 0, countsIn: "", ...nameOf(number) })))
       .digest(),
   );
 
@@ -160,7 +165,7 @@ function entryOf(
   const { changes, writers } = storedAs(asked, author, before);
 
   const edit = {
-    ...{ clientId: "id", number, digest: digestOf(asked), oldestOpenEdit: 1, changes },
+    ...{ clientId: "id", number, digest: digestOf(asked, number), oldestOpenEdit: 1, changes },
     ...other,
   };
 
@@ -171,7 +176,7 @@ function requestOf(number: number, work: Parameters<typeof taskOf>[0]) {
   const { changes, run, countsIn, request } = taskOf(work, "history");
 
   const content = must(
-    encodeEditContent({ changes: [...changes], run, countsIn, request, ...editName }),
+    encodeEditContent({ changes: [...changes], run, countsIn, request, ...nameOf(number) }),
   );
 
   return {
@@ -317,7 +322,7 @@ function court(authors?: Array<number>) {
       historyId: "history",
       position: 0,
       pass: "",
-      page: editName.random,
+      page: nameOf(0).random,
       ...hello,
     };
 
@@ -332,7 +337,7 @@ function court(authors?: Array<number>) {
   };
 
   const listed = (number: number, state: State | undefined): PagePicture["list"] => {
-    const [item] = picture.list.filter(({ key }) => key === `id/${number}`);
+    const [item] = picture.list.filter(({ key }) => key === keyFor(number));
     const others = picture.list.filter((each) => each !== item);
 
     return state === undefined || item === undefined
@@ -350,16 +355,16 @@ function court(authors?: Array<number>) {
       const edit = {
         clientId: "id",
         number,
-        digest: digestOf(changes),
+        digest: digestOf(changes, number),
         changes,
         run: 0,
         countsIn: "",
-        ...editName,
+        ...nameOf(number),
       };
 
       judge.asks(1, number, byHand(changes));
       keeps([...edits, { edit, state: "open" }]);
-      judge.takes(number, `id/${number}`);
+      judge.takes(number, keyFor(number));
 
       if (act === "delete") {
         cards.delete(`card ${on}`);
@@ -372,7 +377,7 @@ function court(authors?: Array<number>) {
         list: [
           ...picture.list,
           {
-            key: `id/${number}`,
+            key: keyFor(number),
             work: { kind: "changes", changes },
             state: "waiting",
             step: "kept",
@@ -412,8 +417,8 @@ function court(authors?: Array<number>) {
 
       return arrives;
     },
-    asksAbout: (editNumber: number, madeAt: number) => {
-      const question = { ...editName, editNumber, madeAt, digest: new Uint8Array(32) };
+    asksAbout: (editNumber: number, madeAt = 0, random = editNumber) => {
+      const question = { ...nameOf(random), editNumber, madeAt, digest: new Uint8Array(32) };
 
       const bytes = must(
         encodeClientMessage({ oldestOpenEdit: 9, kind: { case: "question", value: question } }),
@@ -532,7 +537,7 @@ function savesOne(now: Court): void {
 function trapsOne(now: Court): void {
   now.asks(1, "trap");
   now.sends(1);
-  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1), 1)]);
   now.answers(1, refusedFor(RefusalReason.trapped));
   now.ends(1, refused(RefusalReason.trapped));
   now.asks(2, "create");
@@ -559,14 +564,14 @@ function goesBackToARefusal(now: Court): void {
 }
 
 const rowOf = (position: number, act: Act) => ({
-  ...editName,
-  ...{ position, digest: digestOf(changesOf(act, 1, position)) },
+  ...nameOf(position),
+  ...{ position, digest: digestOf(changesOf(act, 1, position), position) },
 });
 
-const notInLog = (editNumber: number): ServerMessageKind => ({
+const notInLog = (editNumber: number, random = editNumber): ServerMessageKind => ({
   case: "found",
   value: {
-    ...{ editNumber, random: editName.random },
+    ...{ editNumber, random: nameOf(random).random },
     outcome: { case: "notInLog", value: { upTo: 1 } },
   },
 });
@@ -669,14 +674,16 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "one id for two entries": (now) => {
     now.asks(1, "create");
     now.sends(1);
-    now.asks(2, "move");
-    now.sends(2);
     now.log.push(entryOf(1, "create"));
-    now.log.push(entryOf(2, "move", { before: card("card 1", "edit 1") }));
+    now.log.push(entryOf(1, "create"));
 
-    now.judge.reached({ ...batch(1), edits: [rowOf(1, "create"), rowOf(2, "move")] }, 0, {
+    const row = rowOf(1, "create");
+
+    now.judge.reached({ ...batch(1), edits: [row, { ...row, position: 2 }] }, 0, {
       ...{ tag: "stored", head: 2 },
     });
+
+    return ["stored twice", "stored a wrong edit"];
   },
   "stored without its id": (now) => {
     now.asks(1, "create");
@@ -696,7 +703,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   },
   "says that it is not in the log": (now) => {
     savesOne(now);
-    now.asksAbout(1, 0);
+    now.asksAbout(1);
     now.hears(notInLog(1));
   },
   "turned the newest server away": (now) => {
@@ -785,11 +792,11 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
         edit: {
           clientId: "id",
           number: 1,
-          digest: digestOf(changes),
+          digest: digestOf(changes, 1),
           changes,
           run: 0,
           countsIn: "",
-          ...editName,
+          ...nameOf(1),
         },
         state: "open",
       },
@@ -842,7 +849,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
               historyId: "history",
               position: 0,
               pass: "",
-              page: editName.random,
+              page: nameOf(0).random,
             },
           },
         }),
@@ -860,12 +867,12 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.judge.asks(1, 2, asked);
     now.keeps([
       ...now.recordOf({}).edits,
-      { edit: { ...asked, ...editName, ...requestOf(2, undo) }, state: "open" },
+      { edit: { ...asked, ...nameOf(2), ...requestOf(2, undo) }, state: "open" },
     ]);
     now.draws({
       list: [
         ...now.listed(2, undefined),
-        { key: "id/2", work: undo, state: "waiting", step: "kept" },
+        { key: keyFor(2), work: undo, state: "waiting", step: "kept" },
       ],
     });
     now.stores(
@@ -907,7 +914,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.answers(1, refusedFor(RefusalReason.objectMissing));
     now.ends(1, refused(RefusalReason.objectMissing));
 
-    const settle = now.judge.drops(1, "id/1");
+    const settle = now.judge.drops(1, keyFor(1));
 
     now.keeps([], []);
     settle(true);
@@ -1012,11 +1019,11 @@ function usesNumberOne(now: Court): void {
   const value = {
     clientId: "id",
     number: 1,
-    digest: digestOf(changes),
+    digest: digestOf(changes, 1),
     changes,
     run: 0,
     countsIn: "",
-    ...editName,
+    ...nameOf(1),
   };
 
   const bytes = must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value } }));
@@ -1147,8 +1154,8 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
 
       now.gives();
       now.judge.asks(1, 2, asked);
-      now.keeps([{ edit: { ...asked, ...editName, ...requestOf(2, undo) }, state: "sent" }]);
-      now.draws({ list: [{ key: "id/2", work: undo, state: "waiting", step: "sent" }] });
+      now.keeps([{ edit: { ...asked, ...nameOf(2), ...requestOf(2, undo) }, state: "sent" }]);
+      now.draws({ list: [{ key: keyFor(2), work: undo, state: "waiting", step: "sent" }] });
       now.stores(
         must(
           encodeEntry({
@@ -1478,7 +1485,7 @@ test("a drop that fails does not stop a later one of the same edit", () => {
 
   refusesOne(now);
 
-  const [first, second] = [now.judge.drops(1, "id/1"), now.judge.drops(1, "id/1")];
+  const [first, second] = [now.judge.drops(1, keyFor(1)), now.judge.drops(1, keyFor(1))];
 
   first(false);
   now.keeps([], []);
@@ -1528,7 +1535,7 @@ test("a drop that worked counts, also when sending the same edit again failed", 
   const left = { edit: open.edit, how: { state: "left" }, historyId: "history" } as const;
 
   const item = {
-    key: "id/1",
+    key: keyFor(1),
     work: { kind: "changes", changes: open.edit.changes },
     state: "left",
     isFromBefore: false,
@@ -1547,9 +1554,9 @@ test("a drop that worked counts, also when sending the same edit again failed", 
   keepsUnseen([left]);
   now.draws({ connection: "hello", objects: new Map(), list: [item] });
 
-  const settle = judge.drops(1, "id/1");
+  const settle = judge.drops(1, keyFor(1));
 
-  judge.asks(1, 2, byHand(changesOf("create", 1, 2)), "id/1");
+  judge.asks(1, 2, byHand(changesOf("create", 1, 2)), keyFor(1));
   keepsUnseen([]);
   settle(true);
   judge.doesNotTake(2, new Error("not kept"));
@@ -1571,7 +1578,7 @@ test.each([
   now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
   now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
   now.ends(1, { state: "left", isFromBefore: false });
-  now.judge.drops(1, "id/1");
+  now.judge.drops(1, keyFor(1));
 
   expect(now.counts.get("person dropped: left")).toBe(1);
   expect(now.counts.get("person dropped after someone else changed the card")).toBe(times);
@@ -1582,7 +1589,7 @@ test("an edit that nobody could drop stays on the device", () => {
 
   refusesOne(now);
 
-  const [first, second] = [now.judge.drops(1, "id/1"), now.judge.drops(1, "id/1")];
+  const [first, second] = [now.judge.drops(1, keyFor(1)), now.judge.drops(1, keyFor(1))];
 
   first(false);
   second(false);
@@ -1601,20 +1608,20 @@ test.for([
   const edit = {
     clientId: "id",
     number: 1,
-    digest: digestOf(changes),
+    digest: digestOf(changes, 1),
     changes,
     run: 0,
     countsIn: "",
-    ...editName,
+    ...nameOf(1),
   };
 
-  const item = { key: "id/1", work: { kind: "changes", changes } } as const;
+  const item = { key: keyFor(1), work: { kind: "changes", changes } } as const;
 
   now.losesItsCore();
   now.draws({ connection: "hello" });
   now.judge.asks(1, 1, byHand(changes));
   now.keeps([{ edit, state: "sent" }]);
-  now.judge.takes(1, "id/1");
+  now.judge.takes(1, keyFor(1));
   now.draws({
     objects: mapOf(isDrawn ? [card("card 1", "edit 1")] : []),
     list: [{ ...item, state: "waiting", step: "sent" }],
@@ -1750,6 +1757,86 @@ test.each(Object.entries(proofs))("before a refusal, %s", (_, { does, isProof })
 });
 
 const missing = refusedFor(RefusalReason.objectMissing);
+
+test.each([
+  { name: "the same reason", reason: RefusalReason.objectMissing, seen: [] },
+  { name: "another one", reason: RefusalReason.objectExists, seen: ["refused a good edit"] },
+])("a server gives a refusal again, also when it is not true any more: $name", (each) => {
+  const now = court();
+
+  now.asks(1, "move");
+  now.sends(1);
+  now.answers(1, missing);
+  now.getsFromBo(2, "create");
+
+  const edits = now.recordOf({}).edits.map(({ edit }) => ({ edit, state: "sent" }) as const);
+
+  now.keeps(edits.map((open) => ({ ...open, edit: { ...open.edit, number: 2 } })));
+  now.leaves(2);
+  now.keeps(edits);
+  now.leaves(1);
+  now.answers(1, refusedFor(each.reason));
+
+  expect(whats(now)).toEqual(each.seen);
+});
+
+test.each([
+  { name: "one that the page has left", number: 1, seen: [] },
+  { name: "the one of now", number: 2, seen: ["refused but stored"] },
+])("a refusal of an edit that is stored counts by its number: $name", ({ number, seen }) => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+
+  const edits = now.recordOf({}).edits.map(({ edit }) => ({
+    ...{ edit: { ...edit, number: 2 }, state: "sent" as const },
+  }));
+
+  now.keeps(edits);
+  now.leaves(2);
+  now.stores(entryOf(1, "create", { number: 2 }));
+  now.answers(number, refusedFor(RefusalReason.tooLarge));
+
+  expect(whats(now).filter((what) => what.startsWith("refused"))).toEqual(seen);
+});
+
+test("a refusal under a number that the page has left is wrong when the edit was in the log before it came", () => {
+  const now = court();
+
+  now.asks(1, "create");
+
+  const edits = now.recordOf({}).edits.map(({ edit }) => ({ edit, state: "sent" }) as const);
+
+  now.keeps(edits.map((open) => ({ ...open, edit: { ...open.edit, number: 2 } })));
+  now.leaves(2);
+  now.stores(entryOf(1, "create", { number: 2 }));
+  now.keeps(edits);
+  now.leaves(1);
+  now.keeps(edits.map((open) => ({ ...open, edit: { ...open.edit, number: 2 } })));
+  now.leaves(2);
+  now.answers(1, refusedFor(RefusalReason.tooLarge));
+
+  expect(whats(now).filter((what) => what.startsWith("refused"))).toEqual(["refused but stored"]);
+});
+
+test("a refusal under a new number is judged by the canvas on which that copy came", () => {
+  const now = court();
+
+  now.asks(1, "move");
+  now.sends(1);
+
+  const edits = now.recordOf({}).edits.map(({ edit }) => ({
+    ...{ edit: { ...edit, number: 2 }, state: "sent" as const },
+  }));
+
+  now.getsFromBo(2, "create");
+  now.keeps(edits);
+  now.leaves(2);
+  now.answers(2, missing);
+
+  expect(whats(now)).toEqual(["refused a good edit"]);
+});
 
 const secondCopies: Record<string, { does: (now: Court) => void; seen: Array<string> }> = {
   "no new question": {
@@ -1891,7 +1978,7 @@ const nextServer: Record<string, { act: Act; does: (now: Court) => void; found: 
   "a core of the dead server that stopped is no reason": {
     act: "create",
     does: (now) => {
-      now.judge.coreStops("server", [digestOf(changesOf("create", 1, 1))]);
+      now.judge.coreStops("server", [digestOf(changesOf("create", 1, 1), 1)]);
       now.leaves(1);
       now.answers(1, refusedFor(RefusalReason.trapped));
     },
@@ -1948,7 +2035,7 @@ test("a trap counts only when the client has taken the answer", () => {
 
   now.asks(1, "trap");
   now.sends(1);
-  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1), 1)]);
   now.answers(1, refusedFor(RefusalReason.trapped));
   now.passes(6000);
   now.asks(2, "create", 2);
@@ -1961,8 +2048,8 @@ test("an edit with the same random bytes and another place is another edit", () 
   const now = court();
 
   savesOne(now);
-  now.asksAbout(2, 1);
-  now.hears(notInLog(2));
+  now.asksAbout(2, 1, 1);
+  now.hears(notInLog(2, 1));
 
   expect(whats(now)).toEqual([]);
 });
@@ -1981,7 +2068,7 @@ test("a batch may name its edits in any order", () => {
     ...{ tag: "stored", head: 2 },
   });
 
-  expect(whats(now)).toEqual(["one id for two entries"]);
+  expect(whats(now)).toEqual([]);
 });
 
 test.each([
@@ -2011,7 +2098,7 @@ test.each([
 
   now.asks(1, "trap");
   now.sends(1);
-  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1), 1)]);
   now.answers(1, refusedFor(RefusalReason.trapped));
   now.passes(5);
   now.answers(1, refusedFor(RefusalReason.trapped));
@@ -2028,7 +2115,7 @@ test("a minute counts from the answer that the client takes, on its next connect
 
   now.asks(1, "trap");
   now.sends(1);
-  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1), 1)]);
   now.answers(1, refusedFor(RefusalReason.trapped));
   now.passes(2000);
   now.goesTo("server");
@@ -2079,7 +2166,7 @@ test.each([
 
   now.asks(1, act);
   now.sends(1);
-  now.judge.coreStops("server", [digestOf(changesOf(act, 1, 1))]);
+  now.judge.coreStops("server", [digestOf(changesOf(act, 1, 1), 1)]);
   now.answers(1, refusedFor(RefusalReason.trapped));
   does(now);
   now.asks(2, "create", 2);
@@ -2096,11 +2183,11 @@ test("a page that took the answer to a trap may not send that edit again on a ne
   const edit = {
     clientId: "id",
     number: 1,
-    digest: digestOf(changes),
+    digest: digestOf(changes, 1),
     changes,
     run: 0,
     countsIn: "",
-    ...editName,
+    ...nameOf(1),
   };
 
   now.asks(1, "trap");
@@ -2129,8 +2216,8 @@ test("a page that sends one trapped edit again still waits for another one", () 
   now.asks(2, "trap", 2);
   now.sends(1);
   now.sends(2);
-  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
-  now.judge.coreStops("server", [digestOf(changesOf("trap", 2, 2))]);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1), 1)]);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 2, 2), 2)]);
   now.answers(1, refusedFor(RefusalReason.trapped));
   now.answers(2, refusedFor(RefusalReason.trapped));
   now.ends(1, refused(RefusalReason.trapped));
@@ -2147,11 +2234,11 @@ test("a number that trapped counts also when a new client id has the same number
   const edit = {
     clientId: "new",
     number: 1,
-    digest: digestOf(changes),
+    digest: digestOf(changes, 2),
     changes,
     run: 0,
     countsIn: "",
-    ...editName,
+    ...nameOf(2),
   };
 
   trapsOne(now);

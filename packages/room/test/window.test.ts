@@ -23,6 +23,7 @@ import {
   usualWindows,
 } from "../src/budget.ts";
 import {
+  pageOf,
   becomes,
   hears,
   joined,
@@ -90,7 +91,7 @@ function opens(here: World): Tab {
       historyId: "",
       position: 0,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf(""),
     },
   });
 
@@ -458,7 +459,7 @@ test("the 513th person hears that the canvas is full, and one of the others can 
       historyId: "",
       position: 0,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf(""),
     },
   });
   await becomes(more.connection, "closed");

@@ -67,6 +67,40 @@ runMain(LocalServer.launch({ canvases: [Plan], agents: [planner] }));
 - **`ServerProblem` is what a person can put right,** such as a port that is taken. Its `message` says how. Any other failure at the start is a defect.
 - **`runMain` ends with Ctrl+C and the code 0.** Before that, the agents are interrupted and the server closes. A `ServerProblem` is printed as one sentence, with the code 1. The runner of `@effect/platform-node` fits too, with its own codes and log lines.
 
+## On Cloudflare
+
+`/cloudflare` runs each canvas in a Durable Object, as [`cloudflareServer` of `@sanguine.build/cloudflare`](https://github.com/uinaf/sanguine/blob/main/packages/cloudflare/README.md) does. It has the same name, the same settings of the Worker and the same limits. **Read the limits first: that host is not finished.**
+
+```ts
+import { cloudflareServer, type CanvasNamespace } from "@sanguine.build/effect/cloudflare";
+import { env } from "cloudflare:workers";
+import { Context, Effect, Layer } from "effect";
+
+type Env = { readonly CANVAS: CanvasNamespace; readonly TEAM_KEY: string };
+
+class Model extends Context.Service<Model, { ask(text: string): Effect.Effect<string> }>()(
+  "Model",
+) {
+  static readonly live = Layer.sync(Model, () => openModel(env.MODEL_KEY));
+}
+
+const app = cloudflareServer({
+  canvases: [Plan],
+  agents: [planner],
+  layer: Model.live,
+  person: (request: Request, env: Env) => Effect.promise(() => findPerson(request, env.TEAM_KEY)),
+});
+
+export const { Canvas } = app;
+export default { fetch: app.fetch };
+```
+
+- **`layer` gives the agents their services.** The type asks for it when an agent needs one. A secret comes from `env` of `cloudflare:workers`, also for an agent of the Promise SDK.
+- **The layer is built for each run, and closed when the run ends,** also after a Stop or an undo. Two canvases can share one isolate, and Cloudflare lets no object use a connection that another one opened. So do not keep one outside of the layer.
+- **When the object dies, nothing is closed.** After a crash or a deploy, the finalizers of a running layer do not run. Let nothing depend on them. Saving and undoing do not.
+- **When the layer cannot be built,** the logs of the Worker say why, such as `Planner failed: MODEL_KEY is not set.` The run ends as failed, and the person can start the agent again.
+- **`person` is an Effect that cannot fail.** It gives the `{ id }` of who sent the request, or `null` to refuse it. When it dies, nobody comes in. Everybody whom it gives an id can read and change every canvas.
+
 ## In a browser
 
 `openCanvas` asks for the service `CanvasClient`. `/browser` has the one of a page, and nothing else loads it:
@@ -108,6 +142,7 @@ const undoNewest = Effect.gen(function* () {
 - **`watch((now) => now.runs())` has every run of an agent, newest first,** and gives the list again when one of them changes. That is after each node that an agent changes. So before you replace a button, compare what you show, or it loses the focus and a click on it. `now.you()` is who this page is.
 - **`stop(number)` ends a run for good,** and `undo(number)` puts back what nobody changed later. `state.kept` of the run says what stayed. An undo is final, so tell people before they click.
 - **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`. When the same was already done, by anybody, the answer is `saved`.
+- **`whyNoUndo` of a run says why its undo has to wait,** with a `message` and what to do `next`. It is `null` when the run can be undone, and when there is nothing to undo.
 - **Running the same `undo` twice undoes once,** unlike `edit`. Interrupting it ends only the wait. After the scope closes, `stop` and `undo` are a defect, as `edit` is.
 
 An agent of the local server begins with a request from its page. The answer is 202, or 409 while it still works:

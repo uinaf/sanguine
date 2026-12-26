@@ -3,9 +3,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { is, literal, number, object, parse, string } from "valibot";
 
-import { rowBytes } from "./budget.ts";
+import { fileSpace, rowBytes } from "./budget.ts";
 import type { ClaimingJournal, ClientIds, Snapshots } from "./journal.ts";
-import type { Database, NotStored } from "./sqlite-database.ts";
+import { type Database, keepFree, type NotStored } from "./sqlite-database.ts";
 import { openClients, openJournal } from "./sqlite-statements.ts";
 
 const fullSync = 2;
@@ -70,7 +70,7 @@ const reasons = new Map<number, "too_large" | "full">([
   [noSpace, "full"],
 ]);
 
-function databaseOf(database: DatabaseSync): Database {
+function databaseOf(database: DatabaseSync, freeBytes: () => number): Database {
   function inOneWrite<Done>(work: () => Done): Done | NotStored {
     let done: Done;
 
@@ -134,9 +134,15 @@ function databaseOf(database: DatabaseSync): Database {
     exec: (sql) => {
       database.exec(sql);
     },
-    ...{ inOneWrite, inTransaction, inOneMoment, hasSpaceFor: () => true },
+    ...{ inOneWrite, inTransaction, inOneMoment },
+    hasSpaceFor: keepFree(freeBytes, fileSpace.reserveBytes),
   };
 }
+
+type SqliteHost = {
+  readonly platform?: string;
+  readonly freeBytes?: () => number;
+};
 
 /**
  * Creates its tables in this file when they are not there. The file is for the journal alone.
@@ -149,14 +155,16 @@ function databaseOf(database: DatabaseSync): Database {
 export const openSqliteJournal = (
   database: DatabaseSync,
   newHistory: () => string,
-  platform: string = process.platform,
+  { platform = process.platform, freeBytes = () => Infinity }: SqliteHost = {},
 ): ClaimingJournal & Snapshots => {
   requireLimits(database);
   requireDurable(database, platform);
 
-  return openJournal(databaseOf(database), newHistory);
+  return openJournal(databaseOf(database, freeBytes), newHistory);
 };
 
 /** The client ids in the file of a journal that is open. */
-export const openSqliteClients = (database: DatabaseSync): ClientIds =>
-  openClients(databaseOf(database));
+export const openSqliteClients = (
+  database: DatabaseSync,
+  { freeBytes = () => Infinity }: Pick<SqliteHost, "freeBytes"> = {},
+): ClientIds => openClients(databaseOf(database, freeBytes));
