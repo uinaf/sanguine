@@ -5,7 +5,7 @@ Test: packages/journal/test/sqlite.test.ts > an edit that the log has is never s
 
 --- a/packages/journal/src/sqlite-statements.ts
 +++ b/packages/journal/src/sqlite-statements.ts
-@@ -206,7 +206,7 @@
+@@ -219,7 +219,7 @@
    );
  
    const insertEdit = database.prepare(
@@ -14,7 +14,7 @@ Test: packages/journal/test/sqlite.test.ts > an edit that the log has is never s
    );
  
    const findEdit = database.prepare(
-@@ -282,12 +282,6 @@
+@@ -317,12 +317,6 @@
        }
  
        const edits = batch.edits ?? [];
@@ -24,6 +24,6 @@ Test: packages/journal/test/sqlite.test.ts > an edit that the log has is never s
 -        return { tag: "known", edits: places };
 -      }
 -
-       const head = batch.expectedHead + batch.entries.length;
+       const bytes = batch.entries.reduce((sum, entry) => sum + entry.length, 0);
  
-       for (const [index, entry] of batch.entries.entries()) {
+       const kind = batch.log === "" && isForStop(batch.canvas) ? "stop" : "content";
