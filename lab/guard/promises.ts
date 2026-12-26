@@ -98,6 +98,12 @@ export const promises: Array<Promised> = [
       "A canvas opens only from a snapshot that was checked, and never empty because one is damaged",
   },
   {
+    id: "a-canvas-never-outgrows-its-start",
+    group: "work",
+    promise:
+      "A canvas never grows so long that it cannot open again. Changes wait for the next snapshot instead",
+  },
+  {
     id: "bad-log-is-refused",
     group: "work",
     promise: "A stored log that does not fit is refused, and nothing of it is loaded",

@@ -353,7 +353,7 @@ test("after two wrong ones the canvas takes no more, and the operator hears why"
   await eventually("three alerts", () => here.problems.length === 3);
   await work(600_000);
   expect(await snapshotsIn(here)).toEqual(["wrong at 2", "wrong at 2"]);
-  expect(messagesIn(here).at(-1)).toContain("until the operator allows it");
+  expect(messagesIn(here).at(-1)).toContain("until you allow it");
   expect(here.problems).toHaveLength(3);
 });
 

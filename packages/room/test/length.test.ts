@@ -1,11 +1,20 @@
 import { LaterReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { asks, create, edit, endRun, set, startRun, undoRun } from "../../core/test/words.ts";
+import {
+  asks,
+  create,
+  edit,
+  endRun,
+  seenUpTo,
+  set,
+  startRun,
+  undoRun,
+} from "../../core/test/words.ts";
 import { rate, snapshots } from "../src/budget.ts";
 import { longestOf } from "../src/length.ts";
 import type { Host } from "../src/rooms.ts";
-import { eventually, hears, joined, passesMs, passUntil, settle, type Tab } from "./harness.ts";
+import { eventually, hears, joined, passesMs, settle, type Tab, type World } from "./harness.ts";
 import { type Changed, messagesIn, openWith, snapshotsIn } from "./with-snapshots.ts";
 
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
@@ -31,6 +40,13 @@ async function atLimit({ host, ...changed }: Changed = {}, entries = 6) {
   return { here, ann, notes };
 }
 
+const savedAtOnce = (here: World, { heard }: Tab, line: string) =>
+  eventually(line, () => {
+    here.clock.pass(0);
+
+    return heard.includes(line);
+  });
+
 const answersOf = ({ heard }: Tab) => heard.filter((line) => line.endsWith(" saved"));
 
 const neverChecked: Changed = {
@@ -51,14 +67,14 @@ test("a canvas at its limit takes no edit before the next checked snapshot, and 
   const batches = here.batches.length;
 
   ann.edit(move(7));
-  await passUntil(here, ann, "A7 saved");
+  await savedAtOnce(here, ann, "A7 saved");
   expect(ann.heard.indexOf("later 7")).toBeLessThan(ann.heard.indexOf("A7 saved"));
   expect(new Set(ann.whyLater())).toEqual(new Set([LaterReason.needsSnapshot]));
   expect(await snapshotsIn(here)).toEqual(["checked at 6"]);
   expect(here.batches.length, "one batch for the edit").toBe(batches + 1);
   expect(messagesIn(here)).toEqual([
-    '"canvas" has 3 changes since its newest checked snapshot. At 6 changes or 134217728 bytes, new ones wait until there is another snapshot',
-    '"canvas" has 6 changes since its newest checked snapshot, so new ones wait until there is another snapshot. What was saved is safe',
+    '"canvas" has 3 changes since its newest checked snapshot. At 6 changes or 134217728 bytes, new ones wait for another snapshot. The server takes the next one by itself',
+    '"canvas" has 6 changes since its newest checked snapshot, so new ones wait for another snapshot. What was saved is safe. The server takes the next one by itself',
   ]);
   expect(notes).toEqual(['"canvas" has a new checked snapshot. Saving goes on.']);
   await settle();
@@ -76,7 +92,7 @@ test("a canvas counts bytes, too", async () => {
   }
 
   expect(number).toBeLessThan(12);
-  await passUntil(here, ann, `A${number} saved`);
+  await savedAtOnce(here, ann, `A${number} saved`);
 });
 
 test("while no snapshot succeeds, the room tries again each minute, and no edit is stored", async () => {
@@ -120,16 +136,16 @@ test("a stop goes through at the limit, also of somebody whose edit waits, and s
   await hears(ann, "A1 saved");
   bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
   await hears(bot, "B1 saved");
-  bot.edit(edit("B2/x", "bot 1/ann", [set("card", "x", 1)]));
+  bot.edit(seenUpTo(2, edit("B2/x", "bot 2/ann", [set("card", "x", 1)])));
   await hears(bot, "B2 saved");
 
-  bot.edit(edit("B3/x", "bot 1/ann", [create("more")]));
+  bot.edit(edit("B3/x", "bot 2/ann", [create("more")]));
   ann.edit(move(2));
   await settle();
-  ann.edit(asks("A3/x", "ann", endRun(1, "stopped")));
+  ann.edit(asks("A3/x", "ann", endRun(2, "stopped")));
   await hears(ann, "A3 saved");
-  other.edit(asks("C1/x", "ann", undoRun(1)));
-  await eventually("the undo", () => other.heard.some((line) => line.startsWith("C1 undone")));
+  other.edit(asks("C1/x", "ann", undoRun(2)));
+  await hears(other, "C1 saved");
   expect(answersOf(ann), "her edit waits").toEqual(["A1 saved", "A3 saved"]);
   expect(answersOf(bot), "the agent cannot go on").toEqual(["B1 saved", "B2 saved"]);
 });
@@ -143,6 +159,7 @@ test("an edit that is saved already hears it at the limit, and without snapshots
   ann.edit(move(7));
   await passesMs(here, 3 * rate.tellMs);
   expect(ann.heard.filter((line) => line === "later 7")).toHaveLength(4);
+  expect(messagesIn(here).at(-1)).toContain("This server takes no snapshots of it");
 });
 
 test("a host can only make the limit lower", () => {

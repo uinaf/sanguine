@@ -389,6 +389,7 @@ type Answer =
   - **Every step that checks the fence checks the history id too.** A backup brings back an old fence, so a late server can have the present one.
   - **The name of a snapshot is random,** and never a counter or a position. A backup forgets the names that came after it. With a counter, one of them would come again, and a verdict or a part from before the restore would count for the wrong snapshot.
   - **Each piece reads the start of the log itself** (P4). A late server can remember a higher one than the backup has, and would delete entries that count again.
+- P11. **A log has a limit since the newest checked snapshot, so that the canvas opens again:** 1,000,000 entries or 128 MiB, and 200,000 entries or 32 MiB on Cloudflare. A host can only make it lower. At half of it the operator hears so. At the limit no new edit is decided. It stays open and says "saved later", and it starts a snapshot, whatever P1 says. While somebody waits, the pause after a failure is 1 minute at most. The next checked snapshot lets the edits in. A Stop and the undo of a run by a person go through, also ahead of waiting edits of their client (E14). An edit that is settled already still gets its answer.
 
 ## 10. Not proven yet
 

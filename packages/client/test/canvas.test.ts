@@ -424,6 +424,7 @@ test.each([
   ["server_quiet", LaterReason.quiet],
   ["read_only", LaterReason.readOnly],
   ["storage_full", LaterReason.storageFull],
+  ["needs_snapshot", LaterReason.needsSnapshot],
   ["server_quiet", 99],
 ] as const)("says %s when the server saves an edit later for reason %i", async (why, reason) => {
   const { canvas, line } = await openPlan(newDevice(keptEdit("A", "open")));

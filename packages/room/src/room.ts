@@ -461,23 +461,26 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   const longest = longestOf(host.longestLog);
 
   const length = newLength(longest, log, (now, entries) => {
-    const start = `"${canvas}" has ${entries} changes since its newest checked snapshot`;
-
     if (now === "over") {
       host.note?.(`"${canvas}" has a new checked snapshot. Saving goes on.`);
-    } else if (now === "half") {
-      report(
-        new Broken(
-          `${start}. At ${longest.entries} changes or ${longest.bytes} bytes, new ones wait until there is another snapshot`,
-        ),
-      );
-    } else {
-      report(
-        new Broken(
-          `${start}, so new ones wait until there is another snapshot. What was saved is safe`,
-        ),
-      );
+
+      return;
     }
+
+    const start = `"${canvas}" has ${entries} changes since its newest checked snapshot`;
+
+    const next =
+      keeper === undefined
+        ? "This server takes no snapshots of it, so one that does has to open it"
+        : "The server takes the next one by itself";
+
+    report(
+      new Broken(
+        now === "half"
+          ? `${start}. At ${longest.entries} changes or ${longest.bytes} bytes, new ones wait for another snapshot. ${next}`
+          : `${start}, so new ones wait for another snapshot. What was saved is safe. ${next}`,
+      ),
+    );
   });
 
   function answered(edit: Edit, isSaved: boolean): void {

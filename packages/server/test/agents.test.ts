@@ -651,6 +651,49 @@ test("the run of an agent ends when the server has no space for too long, and sa
   expect(await read()).toHaveLength(2);
 });
 
+test("the run of an agent ends when its canvas waits for a snapshot for too long, and says why", async () => {
+  const { openTab: openAgentTab, readLog: read } = await newAgentTabs(undefined, {
+    longestLog: { entries: 2 },
+  });
+
+  const notes: Array<string> = [];
+  const heard: Array<string> = [];
+
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Writer", task: "Write until the end" },
+    run: async (canvas, stopped) => {
+      await canvas.edit(Task.create({ title: "first", week: 1 }));
+      void canvas.edit(Task.create({ title: "second", week: 1 }));
+      await once(stopped, "abort");
+      await canvas.edit(Task.create({ title: "third", week: 1 })).catch((error: unknown) => {
+        heard.push(String(error));
+      });
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs: 200 },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  runs.start(agent, "you");
+  await sees(() => notes.length, 2);
+  expect(notes[1]).toBe(
+    [
+      "Writer stopped, because the server must first save a copy of this canvas. 1 edit saved, 1 not:",
+      "The server has not answered. Look at the canvas: it may be saved or not.",
+      "The canvas says that this run has ended once the server has saved a copy of it.",
+    ].join("\n"),
+  );
+  expect(heard).toEqual([
+    "Error: The server must first save a copy of this canvas. Nothing is saved until it has one. Do not send it again.",
+  ]);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toHaveLength(2);
+});
+
 test("once there is space, the last edit of such a run is saved and then its end, and nothing after it", async () => {
   const { runs, notes, empty, read } = await openOnFullServer(200);
 

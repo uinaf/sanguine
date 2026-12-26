@@ -9,7 +9,7 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 import { type Kept, openClient } from "@sanguine.build/client";
 import { type Core, openCore } from "@sanguine.build/core";
 import { decodeEntry, RunEnd, type Sender } from "@sanguine.build/proto/v1";
-import { keepWithTimer, openRooms } from "@sanguine.build/room";
+import { type Host, keepWithTimer, openRooms } from "@sanguine.build/room";
 import { instance, number, object, parse } from "valibot";
 import { expect, onTestFinished } from "vite-plus/test";
 import { WebSocket } from "ws";
@@ -279,7 +279,10 @@ export const isSaved = (tab: Page): boolean =>
   tab.picture().list.every(({ state }) => state === "saved");
 
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
-export async function newAgentTabs(plant: (core: Core) => Core = (core) => core) {
+export async function newAgentTabs(
+  plant: (core: Core) => Core = (core) => core,
+  host: Partial<Host> = {},
+) {
   const parts = new AsyncDisposableStack();
   const file = join(newFolder(), "canvas.db");
   const { journal: real, clients } = parts.use(await openStorage({ file }, () => {}));
@@ -303,6 +306,7 @@ export async function newAgentTabs(plant: (core: Core) => Core = (core) => core)
   };
 
   const rooms = openRooms({
+    ...host,
     grantsHolds: true,
     claims: keepWithTimer({
       ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
@@ -313,7 +317,7 @@ export async function newAgentTabs(plant: (core: Core) => Core = (core) => core)
     digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
     openCore: async () => plant(await openCore(module)),
     report: ({ error }) => {
-      if (!error.message.includes("(R4)")) {
+      if (!error.message.includes("(R4)") && !error.message.includes("newest checked snapshot")) {
         throw error;
       }
     },
