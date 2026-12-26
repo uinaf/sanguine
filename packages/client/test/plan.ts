@@ -20,13 +20,15 @@ export const Plan = defineCanvas("plan", { nodes: [Task, Note] });
 
 export type Fields = NonNullable<Parameters<typeof created>[1]>;
 
-export const place = { x: 64, y: -32, width: 11_520, height: 5120 };
+export const place = { width: 11_520, height: 5120 };
+
+const spot = { x: 64, y: -32 };
 
 export const task = (id: string, rest: Fields = {}) =>
-  created(id, { ...place, title: id, ...rest }, "task");
+  created(id, { ...place, title: id, ...rest }, "task", spot);
 
 export const note = (id: string, rest: Fields = {}) =>
-  created(id, { ...place, text: id, ...rest }, "note");
+  created(id, { ...place, text: id, ...rest }, "note", spot);
 
 let lastNumber = 0;
 

@@ -69,9 +69,25 @@ const isFieldEqual = (one: WrittenField, other: WrittenField): boolean =>
   isValueEqual(one.value, other.value) &&
   isWriterEqual(one.writer, other.writer);
 
+type PlaceAndPoint = Pick<WrittenObject, "place" | "placeWriter" | "point" | "pointWriter">;
+
+const isPlaceEqual = (one: PlaceAndPoint, other: PlaceAndPoint): boolean =>
+  one.place.parentId === other.place.parentId &&
+  isSame(one.place.order, other.place.order) &&
+  isUnknownEqual(one.place, other.place) &&
+  isWriterEqual(one.placeWriter, other.placeWriter);
+
+const isPointEqual = (one: PlaceAndPoint, other: PlaceAndPoint): boolean =>
+  one.point.x === other.point.x &&
+  one.point.y === other.point.y &&
+  isUnknownEqual(one.point, other.point) &&
+  isWriterEqual(one.pointWriter, other.pointWriter);
+
 export const isEqual = (one: WrittenObject, other: WrittenObject): boolean =>
   one.id === other.id &&
   one.type === other.type &&
+  isPlaceEqual(one, other) &&
+  isPointEqual(one, other) &&
   one.fields.length === other.fields.length &&
   one.fields.every((field, index) => {
     const second = other.fields[index];

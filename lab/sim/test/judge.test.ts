@@ -40,7 +40,13 @@ const claim = { history: "history", fence: 1, head: 0, earlier: [], wasFree: tru
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
 const card = (name: string, mark: string, writer = Ann): WrittenObject => ({
-  ...{ id: name, type: "card" },
+  ...{
+    id: name,
+    type: "card",
+    place: { parentId: "", order: Uint8Array.of(128) },
+    point: { x: 0, y: 0 },
+  },
+  ...{ placeWriter: writer, pointWriter: writer },
   fields: ["mark", "place"].map((field) => ({ name: field, value: text(mark), writer })),
 });
 
@@ -107,9 +113,11 @@ function storedAs(
         const object = {
           ...{ id: kind.value.objectId, type: "card" },
           fields: fields.map((field) => ({ ...field, writer: placeOf(field.writer) })),
+          ...{ place: { parentId: "", order: Uint8Array.of(128) }, placeWriter: 1 },
+          ...{ point: { x: 0, y: 0 }, pointWriter: 1 },
         };
 
-        return { kind: { case: "deleted", value: { object } } };
+        return { kind: { case: "deleted", value: { object, ancestors: [] } } };
       }
 
       default:
@@ -277,7 +285,7 @@ function court(authors?: Array<number>) {
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
     const value = {
-      protocol: 5,
+      protocol: 6,
       clientId: "id",
       historyId: "history",
       position: 0,
@@ -802,7 +810,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           kind: {
             case: "hello",
             value: {
-              protocol: 5,
+              protocol: 6,
               clientId: "id",
               historyId: "history",
               position: 0,
@@ -1453,6 +1461,20 @@ test("an object that went may not count as changed", () => {
   now.draws({ objects: new Map() }, { changed: new Set(["card 1"]), went: new Set() });
 
   expect(whats(now)).toContain("hears of other changes");
+});
+
+test.each([
+  ["who placed it", { placeWriter: Bo }],
+  ["who moved it", { pointWriter: Bo }],
+  ["its point", { point: { x: 1, y: 0 } }],
+  ["its order", { place: { parentId: "", order: Uint8Array.of(129) } }],
+])("a page may hear of a card when only %s changed", (_, change) => {
+  const now = court();
+
+  savesOne(now);
+  now.draws({ objects: mapOf([{ ...card("card 1", "edit 1"), ...change }]) });
+
+  expect(whats(now)).toEqual([]);
 });
 
 test("a drop that worked counts, also when sending the same edit again failed", () => {

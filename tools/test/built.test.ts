@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { toolFolder, tools } from "../toolchain.ts";
 
 const source = join(import.meta.dirname, "../..");
-const leftOut = new Set([".blood", ".cache"]);
+const leftOut = new Set([".blood", ".cache", ".vite-temp"]);
 const nextBlood = "0.0.0-next";
 let root = "";
 

@@ -111,6 +111,9 @@ export function newRuns(): Runs {
   function readChange({ kind }: StoredChange, { writers }: Entry, writer: Author): string {
     switch (kind.case) {
       case "created":
+      case "moved":
+      case "pointSet":
+      case "orderSet":
         return kind.value.objectId;
       case "fieldSet": {
         const { objectId, field } = kind.value;

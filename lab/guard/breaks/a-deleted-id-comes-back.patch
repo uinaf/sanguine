@@ -5,11 +5,11 @@ Test: packages/core/test/refusals.test.ts > an edit with a create after a delete
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -268,7 +268,6 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
- pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str) fails { Refusal } {
+@@ -560,7 +560,6 @@ pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str, from:
+     core.tree.remove(base, mut top, id, parent)
      let object = d.take(base, mut top, id)?
-     d.size += object.size
+     d.size += object.size + ANCESTOR_BASE * ancestors.len()
 -    let _ = top.deleted.insert(id.clone())
      d.notes.push(.Deleted(move object))
+     ancestors
  }
- 
