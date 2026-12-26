@@ -16,6 +16,7 @@ afterEach(() => rm(parent, { recursive: true, force: true }));
 
 async function startRun(last: string): Promise<ChildProcess> {
   const makes = `require("fs").mkdtempSync(require("os").tmpdir() + "/sanguine-room-")`;
+  const locks = `mkdir -p "$TMPDIR/copy/inside" && chmod 555 "$TMPDIR/copy"`;
 
   const program = `
     import { execFileSync } from "node:child_process";
@@ -24,6 +25,7 @@ async function startRun(last: string): Promise<ChildProcess> {
     useRunFolder();
     useRunFolder();
     for (const _ of [1, 2]) execFileSync(process.execPath, ["-e", ${JSON.stringify(makes)}]);
+    execFileSync("/bin/sh", ["-c", ${JSON.stringify(locks)}]);
     process.send("made");
     await new Promise((resolve) => process.once("message", resolve));
     process.disconnect();
@@ -50,7 +52,7 @@ test.each([
   const [folder = "", ...others] = await readdir(parent);
 
   expect(others, "one folder for all").toEqual([]);
-  expect(await readdir(join(parent, folder))).toHaveLength(2);
+  expect(await readdir(join(parent, folder))).toHaveLength(3);
 
   const ended = once(child, "exit");
 
@@ -64,10 +66,34 @@ test.each([
   await expect.poll(() => readdir(parent)).toEqual([]);
 });
 
+test("two runs at the same time keep a folder each", async () => {
+  const first = await startRun("");
+  const [mine = ""] = await readdir(parent);
+  const second = await startRun("");
+  const [theirs = "", ...others] = (await readdir(parent)).filter((name) => name !== mine);
+
+  expect(others).toEqual([]);
+
+  const firstEnded = once(first, "exit");
+
+  first.send("go on");
+  await firstEnded;
+  await expect.poll(() => readdir(parent), "only the folder of the first one goes").toEqual([
+    theirs,
+  ]);
+  expect(await readdir(join(parent, theirs))).toHaveLength(3);
+
+  const secondEnded = once(second, "exit");
+
+  second.send("go on");
+  await secondEnded;
+  await expect.poll(() => readdir(parent)).toEqual([]);
+});
+
 test("a run removes what an older one left a day ago, and nothing else", async () => {
   const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
 
-  for (const name of ["sanguine-run-old", "sanguine-blood-old", "sanguine-review", "notes"]) {
+  for (const name of ["sanguine-run-old", "sanguine-guard-old", "sanguine-blood-old", "sanguine-review", "notes"]) {
     await mkdir(join(parent, name, "inside"), { recursive: true });
     await utimes(join(parent, name), old, old);
   }

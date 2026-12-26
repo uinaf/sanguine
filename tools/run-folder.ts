@@ -1,19 +1,29 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 const kind = "sanguine-run-";
-const ours = /^sanguine-(?:run|blood)-/u;
+const ours = /^sanguine-(?:run|guard|blood)-/u;
 const dayMs = 86_400_000;
 
 const cleanUp = `
   read -r _
   for wait in 0 1 5; do
     sleep "$wait"
+    chmod -R u+w "$1"
     rm -rf "$1"
   done
 `;
+
+/** The guard makes its copies read-only. What still gets new files here goes with the next try. */
+function remove(folder: string): void {
+  spawnSync("chmod", ["-R", "u+w", folder]);
+
+  try {
+    rmSync(folder, { recursive: true, force: true });
+  } catch {}
+}
 
 function removeOld(parent: string): void {
   for (const name of readdirSync(parent).filter((each) => ours.test(each))) {
@@ -21,9 +31,7 @@ function removeOld(parent: string): void {
     const made = statSync(folder, { throwIfNoEntry: false })?.mtimeMs ?? Infinity;
 
     if (Date.now() - made > dayMs) {
-      try {
-        rmSync(folder, { recursive: true, force: true });
-      } catch {}
+      remove(folder);
     }
   }
 }
@@ -50,7 +58,7 @@ export default function useRunFolder(): void {
 
   cleaner.unref();
   process.once("exit", () => {
-    rmSync(folder, { recursive: true, force: true });
+    remove(folder);
   });
   process.env["TMPDIR"] = folder;
 }
