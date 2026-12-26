@@ -121,6 +121,23 @@ function storedAs(
         return { kind: { case: "deleted", value: { object, ancestors: [] } } };
       }
 
+      case "move": {
+        const { objectId, place, point } = kind.value;
+
+        return {
+          kind: {
+            case: "moved",
+            value: {
+              ...{ objectId, place, point },
+              replacedPlace: before?.place ?? place,
+              replacedPlaceWriter: placeOf(before?.placeWriter ?? writer),
+              replacedPoint: before?.point ?? point,
+              replacedPointWriter: placeOf(before?.pointWriter ?? writer),
+            },
+          },
+        };
+      }
+
       default:
         throw new Error("a change of an unknown kind");
     }
@@ -1156,6 +1173,13 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
           ...{ before: card("card 1", "edit 1"), author: Bo, clientId: "other" },
         }),
       );
+    },
+  },
+  "a group is stored inside itself": {
+    found: "stored a wrong edit",
+    play: (now) => {
+      savesOne(now);
+      now.getsFromBo(2, "put into itself", card("card 1", "edit 1"));
     },
   },
   "a server takes another edit under a number that it refused": {
