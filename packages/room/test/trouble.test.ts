@@ -11,7 +11,7 @@ import {
   newTab,
   openWorld,
   passUntil,
-  reacts,
+  passesUntil,
   waits,
   type World,
   settle,
@@ -153,7 +153,7 @@ test.for(["fenced", "conflict"] as const)(
 
       isLost = true;
       await really(batch);
-      await here.journal.claim("canvas");
+      await here.another();
       throw new Error("the connection was cut");
     });
     ann.edit(card);
@@ -215,16 +215,21 @@ test("after 25 unknown answers, the room still tries", async () => {
   expect(here.batches).toHaveLength(26);
 });
 
-test("a room that ended does not wait for its next attempt", async () => {
+test("a room that ended tries no more", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
 
   here.answer(async () => failed);
   ann.edit(card);
   await becomes(here.clock.sleeping, [patience.betweenMs]);
-  here.rooms.close();
+  await here.stops();
   await becomes(here.clock.sleeping, []);
-  expect(here.batches).toHaveLength(1);
+
+  const { length } = here.batches;
+
+  here.clock.pass(60_000);
+  await settle();
+  expect(here.batches).toHaveLength(length);
 });
 
 test("a problem names its canvas, also when no room is open there", async () => {
@@ -238,7 +243,10 @@ test("a problem names its canvas, also when no room is open there", async () => 
   here.beforeClaim(async () => {
     throw new Error("the database does not answer");
   });
-  await reacts(newTab(here, "ann", "two"));
+
+  const late = newTab(here, "ann", "two");
+
+  await passesUntil(here, () => late.connection() === "closed");
   expect(here.problems.map(({ canvas }) => canvas)).toEqual(["one", "two"]);
 });
 
@@ -281,7 +289,7 @@ test("an edit that arrived is stored, also when its sender left before its turn"
   await becomes(() => storedIn(here), ["A1", "A2"]);
 });
 
-test("many large edits at once reach the core in groups of at most 8 MiB", async () => {
+test("many large edits at once reach the core in groups of at most 2 MiB", async () => {
   const groups: Array<number> = [];
 
   const here = openWorld({
@@ -329,6 +337,6 @@ test("many large edits at once reach the core in groups of at most 8 MiB", async
 
   const largest = Math.max(...groups) / 1024 ** 2;
 
-  expect(largest <= 8 ? "at most 8 MiB" : `${Math.round(largest)} MiB`).toBe("at most 8 MiB");
+  expect(largest <= 2 ? "at most 2 MiB" : `${Math.round(largest)} MiB`).toBe("at most 2 MiB");
   expect(here.problems).toEqual([]);
 });

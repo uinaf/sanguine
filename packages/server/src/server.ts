@@ -7,6 +7,7 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import { hostname } from "node:os";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { checkSnapshot } from "@sanguine.build/checker";
@@ -15,12 +16,18 @@ import { openCore } from "@sanguine.build/core";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
-import { type Clock, openRooms, type Problem, type Rooms } from "@sanguine.build/room";
+import {
+  type Clock,
+  keepWithTimer,
+  openRooms,
+  type Problem,
+  type Rooms,
+} from "@sanguine.build/room";
 import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
 
 import { type Access, openAccess } from "./access.ts";
-import { goodbyeMs, pageMs } from "./budget.ts";
+import { goodbyeMs, mostUnreadBytes, pageMs } from "./budget.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
 import { Refusal } from "./refusal.ts";
@@ -103,7 +110,9 @@ function seat(rooms: Rooms, canvas: string, { name }: Person, connection: WebSoc
     if (isBinary) {
       receive(new Uint8Array(parse(instance(ArrayBuffer), message)));
     } else if (String(message) === quietQuestion) {
-      connection.send(quietAnswer);
+      if (connection.bufferedAmount <= mostUnreadBytes) {
+        connection.send(quietAnswer);
+      }
     } else {
       connection.close();
     }
@@ -176,7 +185,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     }
   });
 
-  const { journal, clients } = parts.use(await openStorage(options, options.report));
+  const { journal, clients, isAlone } = parts.use(await openStorage(options, options.report));
   const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
   const module = await WebAssembly.compile(await readFile(wasm));
   const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
@@ -188,7 +197,15 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
   };
 
+  const claims = keepWithTimer({
+    ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
+    address: `${hostname()}, process ${process.pid}`,
+    mayLiveAt: () => !isAlone,
+  });
+
   const rooms = openRooms({
+    claims,
+    grantsHolds: true,
     ...{ journal, clients, clock, newId: randomUUID, nextTurn, report: options.report },
     newMark: () => new Uint8Array(randomBytes(8)),
     openCore: () => openCore(module),
@@ -202,7 +219,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     },
   });
 
-  parts.defer(rooms.close);
+  parts.defer(rooms.stop);
 
   const runs = parts.use(
     openRuns({

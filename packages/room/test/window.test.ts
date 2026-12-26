@@ -15,7 +15,7 @@ import {
   dragBytes,
   dragsMs,
   leastMessageBytes,
-  maxConnections,
+  usualMemory,
   openEdits,
   pieceBytes,
   silenceMs,
@@ -416,7 +416,7 @@ test("16 pages have the larger window at once, and the others open more slowly",
 test("the 513th person hears that the canvas is full, and one of the others can come back", async () => {
   const here = openWorld();
 
-  for (let index = 0; index < maxConnections; index += 1) {
+  for (let index = 0; index < usualMemory.connections; index += 1) {
     await joined(here, `P${index}`);
   }
 
@@ -431,7 +431,7 @@ test("the 513th person hears that the canvas is full, and one of the others can 
 test("no more than 512 connections wait for their hello, and none for more than 10 seconds", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
-  const silent = Array.from({ length: maxConnections }, () => newTab(here));
+  const silent = Array.from({ length: usualMemory.connections }, () => newTab(here));
 
   await settle();
 

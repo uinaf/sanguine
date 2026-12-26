@@ -81,11 +81,51 @@ type Changed = {
   check?: (really: CheckSnapshot) => CheckSnapshot;
 };
 
-const openWith = ({ host = {}, journal = () => ({}), check = (really) => really }: Changed = {}) =>
-  openWorld(host, (really) => ({
-    journal: { ...really, ...journal(really) },
-    check: check(honest(really)),
-  }));
+type Opened = World & {
+  isPacking: () => boolean;
+};
+
+function openWith({
+  host = {},
+  journal = () => ({}),
+  check = (really) => really,
+}: Changed = {}): Opened {
+  let isPacking = false;
+
+  const world = openWorld(host, (really) => {
+    const asked = { ...really, ...journal(really) };
+
+    return {
+      journal: {
+        ...asked,
+        beginSnapshot: async (...given) => {
+          const said = await asked.beginSnapshot(...given);
+
+          isPacking = said.tag === "done";
+
+          return said;
+        },
+        writePart: async (part) => {
+          isPacking = false;
+
+          const said = await asked.writePart(part);
+
+          isPacking = said.tag === "done";
+
+          return said;
+        },
+        publishSnapshot: (...given) => {
+          isPacking = false;
+
+          return asked.publishSnapshot(...given);
+        },
+      },
+      check: check(honest(really)),
+    };
+  });
+
+  return { ...world, isPacking: () => isPacking };
+}
 
 const finds =
   (outcome: Finding): CheckSnapshot =>
@@ -120,15 +160,16 @@ async function filled(here: World) {
   return ann;
 }
 
-async function passes(here: World, ms: number, eachSecond = () => {}): Promise<void> {
+async function passes(here: Opened, ms: number, eachSecond = () => {}): Promise<void> {
   for (let passed = 0; passed < ms; passed += 1000) {
+    await eventually("a packed part", () => !here.isPacking());
     here.clock.pass(1000);
     eachSecond();
     await settle();
   }
 }
 
-function worksOn(here: World, ann: Awaited<ReturnType<typeof joined>>) {
+function worksOn(here: Opened, ann: Awaited<ReturnType<typeof joined>>) {
   let number = 0;
 
   return (ms: number): Promise<void> =>
@@ -295,9 +336,9 @@ test.for(steps)("a server that dies after %s does not stop the next one", async 
   let isDead = false;
 
   const here = openWith({
-    journal: after(step, async ({ claim }) => {
+    journal: after(step, async () => {
       isDead = true;
-      await claim("canvas");
+      await here.another();
     }),
   });
 
@@ -594,7 +635,7 @@ test("one canvas of a server takes and checks at a time, and one that closes let
   await fills(here, [1, 2], "other");
   await settle();
   expect(begun).toEqual(["canvas"]);
-  await here.journal.claim("canvas");
+  await here.another();
   ann.edit(smallOf(1));
   await eventually("the second snapshot", () => begun.includes("other"));
 });
@@ -640,7 +681,7 @@ test("an opening asks nothing about snapshots, and the first edit after it does"
 
   await filled(here);
   await eventually("a first look", () => calls.length > 0);
-  await here.journal.claim("canvas");
+  await here.another();
   isOn = true;
   calls.length = 0;
 
@@ -704,7 +745,7 @@ test("a part that finds no place any more, because another server has the canvas
   const here = openWith({
     journal: () => ({
       writePart: async () => {
-        await here.journal.claim("canvas");
+        await here.another();
 
         return { tag: "not_now" };
       },

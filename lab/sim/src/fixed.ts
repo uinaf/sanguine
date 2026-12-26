@@ -55,7 +55,7 @@ export const fixed: ReadonlyArray<Fixed> = [
   },
   {
     name: "a page that only looks notices that its connection is dead",
-    rule: "E8",
+    rule: "W6",
     story: calm(1, 1, [
       edit(1000, "Ann", 1, "create", 1),
       { do: "cut", at: 3000, tab: 1, how: "half-open" },
@@ -565,6 +565,45 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a server that lost its canvas turns away a page that is ahead of it",
+    rule: "E9, O2",
+    story: calm(2, 2, [
+      { do: "visit", at: 1000, server: 2 },
+      edit(2000, "Ann", 1, "create", 2),
+      edit(3000, "Bo", 2, "move", 5),
+    ]),
+  },
+  {
+    name: "a server that lost its canvas shows an old one as live",
+    rule: "O2, O3",
+    story: calm(2, 2, [
+      { do: "route", at: 1000, tab: 1, server: 2 },
+      { do: "cut", at: 1100, tab: 1, how: "clean" },
+      edit(5000, "Bo", 1, "create", 2),
+      { do: "close", at: 6000, tab: 2, lasts: 0, crashes: true, forGood: false },
+    ]),
+  },
+  {
+    name: "a server that lost its canvas never answers an edit",
+    rule: "E3, O2",
+    story: calm(2, 1, [
+      { do: "route", at: 900, tab: 1, server: 2 },
+      { do: "cut", at: 1000, tab: 1, how: "clean" },
+      edit(4000, "Ann", 1, "create", 1),
+      edit(11_999, "Ann", 2, "create", 3),
+    ]),
+  },
+  {
+    name: "two servers with one page each settle on one owner",
+    rule: "O2, O9",
+    story: calm(2, 1, [
+      { do: "route", at: 0, tab: 2, server: 2 },
+      { do: "cut", at: 100, tab: 2, how: "clean" },
+      ...[1000, 6000, 11_000, 16_000].map((at, index) => edit(at, "Ann", index + 1, "move", 1)),
+      edit(8000, "Bo", 5, "create", 2),
+    ]),
+  },
+  {
     name: "a saved edit of a closed tab stays away once the person has seen it",
     rule: "E4",
     story: calm(1, 1, [
@@ -601,6 +640,20 @@ export const fixed: ReadonlyArray<Fixed> = [
       { do: "full", at: 1008, tab: 1, times: 1, stays: true },
     ]),
   },
+  {
+    name: "an undo that meets a card which the run has just created is refused",
+    rule: "U7",
+    story: {
+      ...calm(1, 1, [
+        { do: "run", at: 1000, tab: 1, how: "start", of: 1, id: 1 },
+        edit(1500, "Ann", 2, "move", 1),
+        { do: "slow", at: 2900, tab: 2, ms: 500, lasts: 1000 },
+        edit(3000, "Ann", 3, "create", 1),
+        { do: "run", at: 3100, tab: 2, how: "undo", of: 1, id: 4 },
+      ]),
+      agents: [2, 0],
+    },
+  },
 ];
 
 export type Known = Fixed & {
@@ -610,59 +663,4 @@ export type Known = Fixed & {
 };
 
 /** These break a rule that is not built yet, or show a bug that is not fixed yet. */
-export const known: ReadonlyArray<Known> = [
-  {
-    name: "a server that lost its canvas turns away a page that is ahead of it",
-    rule: "E9, O2",
-    issues: "#38",
-    story: calm(2, 2, [
-      { do: "visit", at: 1000, server: 2 },
-      edit(2000, "Ann", 1, "create", 2),
-      edit(3000, "Bo", 2, "move", 5),
-    ]),
-    seen: ["never live again: Ann is hello", "never live again: Bo is offline"],
-  },
-  {
-    name: "a server that lost its canvas shows an old one as live",
-    rule: "O2, O3",
-    issues: "#38",
-    story: calm(2, 2, [
-      { do: "route", at: 1000, tab: 1, server: 2 },
-      { do: "cut", at: 1100, tab: 1, how: "clean" },
-      edit(5000, "Bo", 1, "create", 2),
-      { do: "close", at: 6000, tab: 2, lasts: 0, crashes: true, forGood: false },
-    ]),
-    seen: [
-      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 2 { mark: edit 1 by Bo, place: edit 1 by Bo }",
-      "never live again: Bo is hello",
-    ],
-  },
-  {
-    name: "a server that lost its canvas never answers an edit",
-    rule: "E3, O2",
-    issues: "#38",
-    story: calm(2, 1, [
-      { do: "route", at: 900, tab: 1, server: 2 },
-      { do: "cut", at: 1000, tab: 1, how: "clean" },
-      edit(4000, "Ann", 1, "create", 1),
-      edit(11_999, "Ann", 2, "create", 3),
-    ]),
-    seen: [
-      "never ended: edit 2 of Ann is still open",
-      "never live again: Ann is hello",
-      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 1 { mark: edit 1 by Ann, place: edit 1 by Ann }",
-    ],
-  },
-];
-
-/**
- * How many of the 500 generated stories with two servers may fail until then. 14 do. A list of
- * seeds would break with each change of the timing.
- */
-export const mostKnown = 30;
-
-/** The ways in which generated stories with two servers may fail until #38 is built. */
-export const knownKinds: ReadonlySet<string> = new Set([
-  ...["never ended", "never live again"],
-  ...["canvases differ, missing", "canvases differ, extra", "canvases differ, changed"],
-]);
+export const known: ReadonlyArray<Known> = [];

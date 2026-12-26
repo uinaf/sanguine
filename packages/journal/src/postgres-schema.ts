@@ -7,7 +7,7 @@ const requirePrimary = `
   END IF;
 `;
 
-const version = 6;
+const version = 7;
 
 /**
  * One transaction, so a database that is refused stays as it was. Several openings at once take
@@ -144,23 +144,6 @@ CREATE OR REPLACE FUNCTION sanguine.places_of(
 $$;
 
 CREATE OR REPLACE FUNCTION sanguine.claim(
-  in_canvas text, in_history text,
-  OUT history text, OUT fence bigint, OUT head bigint, OUT earlier text[], OUT back_to bigint[]
-) LANGUAGE plpgsql AS $$
-BEGIN
-  PERFORM sanguine.require_safe();
-
-  INSERT INTO sanguine.canvas AS c (id, history, fence, extended)
-  VALUES (in_canvas, in_history, 1, clock_timestamp())
-  ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1, address = '', attempt = '',
-    for_stop = false, extended = clock_timestamp()
-  RETURNING c.history, c.fence, c.earlier, c.back_to
-  INTO claim.history, claim.fence, claim.earlier, claim.back_to;
-
-  claim.head := sanguine.head_of(in_canvas, '');
-END $$;
-
-CREATE OR REPLACE FUNCTION sanguine.claim_for(
   in_canvas text, in_history text, in_address text, in_attempt text,
   in_why text, in_own_history text, in_own_fence bigint,
   OUT tag text, OUT history text, OUT fence bigint, OUT head bigint, OUT earlier text[],
@@ -218,10 +201,10 @@ BEGIN
   END IF;
 
   SELECT 'claimed', c.history, c.fence, c.earlier, c.back_to
-  INTO tag, claim_for.history, claim_for.fence, claim_for.earlier, claim_for.back_to
+  INTO tag, claim.history, claim.fence, claim.earlier, claim.back_to
   FROM sanguine.canvas c WHERE c.id = in_canvas;
 
-  claim_for.head := sanguine.head_of(in_canvas, '');
+  claim.head := sanguine.head_of(in_canvas, '');
 END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.extend(
