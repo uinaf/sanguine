@@ -39,7 +39,6 @@ const Snapshot = object({
 
 /** What each call may answer, in the types of the journal. */
 export const answers = {
-  claim: Claimed,
   commit: Answers.item,
   read: variant("tag", [
     object({
@@ -57,7 +56,7 @@ export const answers = {
     ...elsewhere,
   ]),
   renew: picklist(["held", "lost"]),
-  claimFor: variant("tag", [
+  claim: variant("tag", [
     object({ tag: literal("claimed"), ...Claimed.entries }),
     object({ tag: literal("held"), address: string(), attempt: string(), leftMs: number() }),
   ]),

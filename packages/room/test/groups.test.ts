@@ -106,31 +106,31 @@ function packedBytes(proposals: ReadonlyArray<Proposal>): number {
   return input.ok ? input.bytes.length : Infinity;
 }
 
-test("a group has at most 8 MiB, also when the names of its authors are as long as they can be", () => {
+test("a group has at most 2 MiB, also when the names of its authors are as long as they can be", () => {
   const text = "t".repeat(65_536);
   const agent = `${"a".repeat(64)} ${Number.MAX_SAFE_INTEGER}/${"p".repeat(64)}`;
   const usual = 18_000;
 
   const proposalsWith = (length: number): Array<Proposal> =>
-    Array.from({ length: 100 }, (_, index) =>
+    Array.from({ length: 25 }, (_, index) =>
       edit(`A${index + 1}/x`, agent, [
         set("none", "a", text),
         set("none", "b", "t".repeat(index === 0 ? length : usual)),
       ]),
     );
 
-  const full = usual + 8 * mib - packedBytes(proposalsWith(usual));
+  const full = usual + 2 * mib - packedBytes(proposalsWith(usual));
 
-  expect(packedBytes(proposalsWith(full)), "full").toBe(8 * mib);
+  expect(packedBytes(proposalsWith(full)), "full").toBe(2 * mib);
 
   const later = Array.from({ length: 9 }, (_, index) =>
-    edit(`A${index + 101}/x`, "ann", [set("none", "a", text)]),
+    edit(`A${index + 26}/x`, "ann", [set("none", "a", text)]),
   );
 
   const bytes = packedBytes(firstGroup([...proposalsWith(full + 1), ...later]));
 
-  expect(Math.max(0, bytes - 8 * mib), "bytes above 8 MiB").toBe(0);
-  expect(bytes, "and hardly less").toBeGreaterThan(7.8 * mib);
+  expect(Math.max(0, bytes - 2 * mib), "bytes above 2 MiB").toBe(0);
+  expect(bytes, "and hardly less").toBeGreaterThan(1.9 * mib);
 });
 
 test("an edit that is larger than a whole group goes alone", () => {

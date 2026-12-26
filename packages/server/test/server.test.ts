@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { type Change, decodeServerMessage, encodeClientMessage } from "@sanguine.build/proto/v1";
-import { instance, is } from "valibot";
+import { instance, is, nullable, number, object, parse, string } from "valibot";
 import { createServer } from "vite";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { WebSocket } from "ws";
@@ -55,6 +55,66 @@ test("an edit that is saved survives a kill, and the page goes on with the next 
 
   await sees(() => titles(other).toSorted(), ["one", "two"]);
   expect(second.texts.problems).toBe("");
+});
+
+const Canvas = object({ address: string(), extended: nullable(number()) });
+
+function claimIn(folder: string) {
+  const database = new DatabaseSync(join(folder, ".sanguine/canvas.db"), { readOnly: true });
+
+  try {
+    return parse(Canvas, database.prepare("SELECT address, extended FROM canvas").get());
+  } finally {
+    database.close();
+  }
+}
+
+test.each(["SIGINT", "SIGTERM"] as const)(
+  "%s gives the canvas back, so the next server does not wait",
+  async (signal) => {
+    const folder = newFolder();
+    const port = await freePort();
+    const app = startApp(folder, String(port));
+
+    await app.ready;
+
+    const tab = await openTab(port);
+
+    await sees(() => tab.picture().connection, "live");
+    await addTask(tab, "one");
+    app.kill(signal);
+    expect(await app.ended).toEqual({ code: 0, signal: null });
+    expect(claimIn(folder).address).not.toBe("");
+    expect(claimIn(folder).extended).toBeNull();
+  },
+);
+
+test("after a kill, the next server has the canvas before the old claim runs out", async () => {
+  const folder = newFolder();
+  const port = await freePort();
+  const first = startApp(folder, String(port));
+
+  await first.ready;
+
+  const tab = await openTab(port);
+
+  await sees(() => tab.picture().connection, "live");
+  first.kill("SIGKILL");
+  await first.ended;
+
+  const { extended } = claimIn(folder);
+  const second = startApp(folder, String(port));
+
+  await second.ready;
+
+  const other = await openTab(port);
+
+  await sees(() => other.picture().connection, "live");
+
+  const waited = Date.now() - (extended ?? expect.fail("the kill gave the canvas back"));
+
+  expect(waited).toBeGreaterThanOrEqual(2000);
+  expect(waited).toBeLessThan(5000);
 });
 
 test("Ctrl+C ends the server at once, also with an open tab, and says so", async () => {

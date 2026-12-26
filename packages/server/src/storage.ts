@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import type { Journal, Snapshots } from "@sanguine.build/journal";
+import type { ClaimingJournal, Snapshots } from "@sanguine.build/journal";
 import {
   openPostgresClients,
   openPostgresJournal,
@@ -23,15 +23,17 @@ const NoAddress = object({
 });
 
 /**
- * Where canvases are saved. A file belongs to one process alone. On Postgres, run only one server: a
- * second one takes each canvas away from the first (#38). Whoever gives a pool also ends it, after
- * the server.
+ * Where canvases are saved. A file belongs to one process alone. On Postgres, run only one server: while
+ * it has a canvas, that canvas does not open on a second one (#76). Whoever gives a pool also ends it,
+ * after the server.
  */
 export type Place = { readonly file: string } | { readonly postgres: PostgresPool };
 
 export type Storage = Disposable & {
-  readonly journal: Journal & Snapshots;
+  readonly journal: ClaimingJournal & Snapshots;
   readonly clients: Clients;
+  /** Whether no other server can have a canvas, because this one has locked the file. */
+  readonly isAlone: boolean;
 };
 
 function prepare(database: DatabaseSync): Pick<Storage, "journal" | "clients"> {
@@ -62,6 +64,7 @@ function openFile(file: string): Storage {
 
     return {
       ...prepare(database),
+      isAlone: true,
       [Symbol.dispose]: () => {
         opened.dispose();
       },
@@ -91,6 +94,7 @@ async function openPostgres(
     return {
       journal: await openPostgresJournal(pool, randomUUID, report),
       clients: openPostgresClients(pool),
+      isAlone: false,
       [Symbol.dispose]: () => {},
     };
   } catch (error) {

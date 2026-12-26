@@ -10,7 +10,7 @@ Test: packages/room/test/room.test.ts > a room that opens after the server close
        void room.ended.then(forget);
  
 -      if (closed.signal.aborted) {
--        room.stepDown();
+-        void room.stop();
 -      }
  
        return room;

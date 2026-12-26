@@ -9,7 +9,7 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 import { type Kept, openClient } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
 import { decodeEntry, RunEnd, type Sender } from "@sanguine.build/proto/v1";
-import { openRooms } from "@sanguine.build/room";
+import { keepWithTimer, openRooms } from "@sanguine.build/room";
 import { instance, number, object, parse } from "valibot";
 import { expect, onTestFinished } from "vite-plus/test";
 import { WebSocket } from "ws";
@@ -264,6 +264,10 @@ export async function newAgentTabs() {
   };
 
   const rooms = openRooms({
+    claims: keepWithTimer({
+      ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
+      ...{ address: "the test", mayLiveAt: () => false },
+    }),
     ...{ journal, clients, clock, newId: randomUUID, nextTurn },
     newMark: () => crypto.getRandomValues(new Uint8Array(8)),
     openCore: () => openCore(module),
@@ -272,7 +276,7 @@ export async function newAgentTabs() {
     },
   });
 
-  parts.defer(rooms.close);
+  parts.defer(rooms.stop);
 
   return {
     silence: () => {
