@@ -17,6 +17,7 @@ await startLocalServer({
 ```
 
 - **`page` answers everything that does not begin with `/sanguine/`.** It gets a server that hands it only the WebSockets for the page. Without that, Vite opens a second port, on all addresses of your computer. Without `appType: "mpa"`, Vite answers a missing file with your page.
+- **`core.wasm` goes to the page with brotli or gzip,** when the browser takes it so. This works with the dev server of Vite. A page that you have built brings its own files, so [compress them there](../core/README.md#send-it-compressed).
 - **The canvas `plan` is at `/sanguine/canvas/plan`,** as a WebSocket. The name is written with `encodeURIComponent`.
 - **`port` is 4000, and `file` is `.sanguine/canvas.db`,** when you name no other. Put `.sanguine/` in your `.gitignore`.
 - **`storage` saves in another place than a file:** `storage: postgres(pool)`, with `postgres` from `@sanguine.build/journal/postgres`. [The journal](https://github.com/uinaf/sanguine/blob/main/packages/journal/README.md#postgres) says how to set the pool. You end the pool after the server. Run only one server on a database: while it has a canvas, that canvas does not open on a second one ([#76](https://github.com/uinaf/sanguine/issues/76)). [A journal of your own](https://github.com/uinaf/sanguine/blob/main/packages/journal/README.md#a-journal-of-your-own) fits too.

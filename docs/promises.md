@@ -39,6 +39,8 @@ Under each promise you find the test that checks it, and the mistakes that this 
   - Caught this mistake: [A room that opens stores an edit that the log has, and does not name it to the journal](../lab/guard/breaks/a-new-room-stores-an-old-edit-again.patch)
 - Checked by: [a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts)
   - Caught this mistake: [A second undo of a run gets an entry of its own](../lab/guard/breaks/a-second-undo-is-saved.patch)
+- Checked by: [a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/demo.test.ts)
+  - Caught this mistake: [A write that waited too long still lands after the page said that it is not kept](../lab/guard/breaks/a-write-lands-after-not-kept.patch)
 - Checked by: [an edit that the log has is never stored again](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [The journal stores an edit again that the log has](../lab/guard/breaks/an-edit-is-stored-a-second-time.patch)
 - Checked by: [the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts)
@@ -143,6 +145,8 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 ### An undo sees all that its run changed until then, and never overtakes an earlier change of the same person on that page
 
+- Checked by: [an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts)
+  - Caught this mistake: [The page takes an undo while a frozen tab hides what closed tabs left](../lab/guard/breaks/an-undo-goes-out-unseen.patch)
 - Checked by: [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts)
   - Caught this mistake: [An undo misses what its run changed just before it, in the same group](../lab/guard/breaks/an-undo-misses-the-last-change.patch)
 - Checked by: [an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts)
@@ -420,7 +424,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 | E2 | [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept) |
 | E3 | [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts) (kept)<br>[nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts) (kept) |
 | E4 | [the floor forgets every number below it, never above the edit's own number](../packages/core/test/refusals.test.ts)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
-| E5 | [a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
+| E5 | [a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/demo.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | E6 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E7 | [the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts) (kept) |
 | E8 | [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept) |
@@ -429,7 +433,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 | E11 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>[after a restore no older run goes on, and it can still be undone](../packages/room/test/restored.test.ts) (kept) |
 | E12 | [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept) |
 | E13 | [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
-| E14 | [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts) (kept)<br>[a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept)<br>[an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts) (kept) |
+| E14 | [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts) (kept)<br>[a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept)<br>[an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts) (kept)<br>[an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts) (kept) |
 | E15 | [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts) (kept) |
 
 ### [5. Stop, removal and passes](rules.md#5-stop-removal-and-passes)
@@ -457,7 +461,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 | Rule | Its test |
 | --- | --- |
 | H1 | [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
-| H2 | [while the change of an agent is being stored, nobody gets a new hold](../packages/room/test/holds.test.ts)<br>Partly built: [#45](https://github.com/uinaf/sanguine/issues/45) |
+| H2 | [while the change of an agent is being stored, nobody gets a new hold](../packages/room/test/holds.test.ts) |
 | H3 | [no hold outlives a claim with 250 ms left](../packages/room/test/holds.test.ts) |
 | H4 | [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts) (kept) |
 | H5 | [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts) (kept)<br>[after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts) (kept)<br>[before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts) (kept) |
