@@ -31,11 +31,14 @@ export default { fetch: app.fetch };
       { "name": "CHECKER", "class_name": "Checker" },
     ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Canvas", "Checker"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Canvas"] },
+    { "tag": "v2", "new_sqlite_classes": ["Checker"] },
+  ],
 }
 ```
 
-- **The names `CANVAS`, `CHECKER`, `Canvas` and `Checker` are fixed,** and the classes need SQLite.
+- **The names `CANVAS`, `CHECKER`, `Canvas` and `Checker` are fixed,** and the classes need SQLite. Each class has a migration of its own, because Cloudflare applies a tag only once: a Worker that has `v1` from before `Checker` gets it with `v2`.
 - **The object keeps snapshots of its canvas,** so a start does not read the whole log. An object of the class `Checker` checks each one before it counts (P2). It gets the log and the snapshot from the canvas, stores nothing and cannot ask for more. When a check ends without an answer, the logs say so once. The next one comes after a minute, then after 10, then once a day. Until a check is good, the log grows and the canvas works as before.
 - **The compatibility date is 2026-08-04 or later.** From then on a Worker has `node:crypto`, with which the room computes the digest of each edit. An older date needs the flag `nodejs_compat`.
 - **`person` says who sent a request.** It has no default, because everybody whom it gives an id can read and change every canvas. Its answer `{ id }` is the author of what this person changes. `null` refuses the request with 403.
