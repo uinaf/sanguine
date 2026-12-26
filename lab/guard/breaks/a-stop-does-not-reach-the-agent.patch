@@ -5,11 +5,12 @@ Test: packages/server/test/agents.test.ts > a person ends the run of a working a
 
 --- a/packages/client/src/inside.ts
 +++ b/packages/client/src/inside.ts
-@@ -132,7 +132,6 @@ export async function startRun<C extends AnyCanvas>(
+@@ -229,7 +229,7 @@ export async function startRun<C extends AnyCanvas>(
+     const state = canvas.runs().find((run) => run.number === number)?.state;
  
      if (history() === runOf && state !== undefined && state.case !== "open") {
-       unsubscribe();
--      stopped.abort(state.case === "undone" ? "undone" : "stopped");
+-      stop(state.case === "undone" ? "undone" : "stopped");
++      unsubscribe();
+     } else if (isReadOnly()) {
+       stop("read_only");
      }
-   };
- 

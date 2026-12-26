@@ -1,8 +1,10 @@
+import { writeFile } from "node:fs/promises";
+
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { findGaps } from "./cases.ts";
 import { known } from "./fixed.ts";
 import { openModule } from "./module.ts";
-import { type Found, play } from "./play.ts";
+import { type Found, type Plan, play } from "./play.ts";
 import { shrink } from "./shrink.ts";
 import { fromToken, type Story, tell, toToken } from "./story.ts";
 import { reportVerdict } from "./report.ts";
@@ -13,6 +15,9 @@ export type Values = {
   readonly stories: string;
   readonly from: string;
   readonly servers: string;
+  readonly minutes?: string | undefined;
+  readonly least: string;
+  readonly "counts-to"?: string | undefined;
   readonly real: boolean;
   readonly all: boolean;
   readonly quick: boolean;
@@ -42,6 +47,16 @@ function wholeNumber(
   }
 
   return number;
+}
+
+function minutesIn(text: string): number {
+  const minutes = Number(text);
+
+  if (!(minutes > 0 && minutes <= 600)) {
+    throw new CouldNotRun("--minutes needs a number above 0 and at most 600");
+  }
+
+  return minutes;
 }
 
 async function report(
@@ -178,19 +193,59 @@ async function playKnown(options: Options): Promise<number> {
   return wrong > 0 ? exitCodes.incomplete : exitCodes.kept;
 }
 
+function newProgress(from: number, start: number): NonNullable<Plan["onPlayed"]> {
+  let saidAt = start;
+  let known = 0;
+
+  return (stories, found) => {
+    for (const { name, troubles } of found.slice(known)) {
+      console.error(`trouble in ${name}: ${troubles.map(kindOf).join("; ")}`);
+    }
+
+    known = found.length;
+
+    if (performance.now() - saidAt >= 60_000) {
+      saidAt = performance.now();
+      console.error(
+        `${Math.round((saidAt - start) / 60_000)} min: ${stories} stories from seed ${from}, with trouble: ${known}`,
+      );
+    }
+  };
+}
+
 async function playStories(options: Options, values: Values): Promise<number> {
   const { all, json } = values;
+  const start = performance.now();
+  const from = wholeNumber("from", values.from);
+  const least = wholeNumber("least", values.least, { least: 1 });
+
+  const until =
+    values.minutes === undefined ? Infinity : start + minutesIn(values.minutes) * 60_000;
 
   const plan = {
-    all,
-    from: wholeNumber("from", values.from),
+    ...{ all, from },
     stories: wholeNumber("stories", values.stories, { least: 1 }),
     servers: wholeNumber("servers", values.servers, { least: 1, most: 2 }),
   };
 
-  const start = performance.now();
-  const { counts, found, events, digest, noted } = await play(options, plan);
+  const { stories, counts, found, events, digest, noted } = await play(options, {
+    ...plan,
+    isOver: () => performance.now() >= until,
+    onPlayed: newProgress(from, start),
+  });
+
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
+
+  if (values["counts-to"] !== undefined) {
+    const played = { stories, from, found: found.length, counts: Object.fromEntries(counts) };
+
+    await writeFile(values["counts-to"], JSON.stringify(played));
+  }
+
+  if (found.length > 0) {
+    console.error(`played ${stories} stories from seed ${from}, with trouble: ${found.length}`);
+  }
+
   const seen = found.flatMap((each) => each.troubles.map((trouble) => ({ each, trouble })));
   const kinds = Map.groupBy(seen, ({ trouble }) => kindOf(trouble));
 
@@ -201,7 +256,11 @@ async function playStories(options: Options, values: Values): Promise<number> {
   }
 
   const gaps =
-    found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, plan.stories);
+    found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, stories);
+
+  if (until < Infinity && stories < Math.min(least, plan.stories) && (all || found.length === 0)) {
+    gaps.push(`too few stories: ${stories} in ${values.minutes} minutes, and it needs ${least}`);
+  }
 
   const troubles = seen.map(({ trouble }) => trouble);
   const code = codeOf(troubles);
@@ -210,7 +269,9 @@ async function playStories(options: Options, values: Values): Promise<number> {
   await report(values, troubles, whole === exitCodes.kept);
 
   if (json) {
-    console.log(JSON.stringify({ ...plan, events, digest, found: found.length, gaps, noted }));
+    console.log(
+      JSON.stringify({ ...plan, stories, events, digest, found: found.length, gaps, noted }),
+    );
 
     return whole;
   }
@@ -234,7 +295,7 @@ async function playStories(options: Options, values: Values): Promise<number> {
   }
 
   console.log(
-    `\n${plan.stories} stories from seed ${plan.from}, ${events} events, ${seconds} s. Stories with trouble: ${found.length}`,
+    `\n${stories} stories from seed ${from}, ${events} events, ${seconds} s. Stories with trouble: ${found.length}`,
   );
   console.log(`Trace: ${digest}`);
 
