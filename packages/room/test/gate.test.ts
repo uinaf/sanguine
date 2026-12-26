@@ -3,7 +3,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
-import { claims, holdMs } from "../src/budget.ts";
+import { claims, holdMs, maxConnections, strangers } from "../src/budget.ts";
 import type { Passes, Reached } from "../src/rooms.ts";
 import {
   becomes,
@@ -473,6 +473,54 @@ test("a host that signs itself renews the pass, and the page is never asked", as
   ]);
   expect(tab.heard).not.toContain("passWanted");
   expect(tab.connection()).toBe("open");
+});
+
+test("strangers with invented names fill only their own places, and nobody who is at work notices", async () => {
+  const { here, cost } = world();
+  const ann = await enters(here);
+  const before = cost.claims;
+
+  const silent = Array.from({ length: strangers.most }, (_, at) =>
+    newTab(here, null, at % 2 === 0 ? "canvas" : `invented ${at}`),
+  );
+
+  const late = visits(here, passOf(here), "B");
+
+  await becomes(late.connection, "closed");
+  expect(late.reason()).toBe(ReconnectReason.full);
+
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(ann, "A1 saved");
+
+  here.clock.pass(strangers.helloMs);
+  await becomes(() => silent.every((tab) => tab.connection() === "closed"), true);
+  await hears(visits(here, passOf(here), "B"), "welcome ann as B at 1");
+  expect(cost.claims - before).toBe(0);
+});
+
+test("a stranger who leaves, is refused or gets in gives the place back", async () => {
+  const { here } = world();
+
+  for (let time = 0; time < 3; time += 1) {
+    const silent = Array.from({ length: strangers.most - 2 }, () => newTab(here, null));
+    const bad = visits(here, "wrong", "B");
+
+    await becomes(bad.connection, "closed");
+    await enters(here, {}, `C${time}`);
+    await enters(here, {}, `D${time}`);
+
+    for (const tab of silent) {
+      tab.leaves();
+    }
+  }
+});
+
+test("strangers who name a canvas do not take the places of those who wait for it", async () => {
+  const { here } = world();
+  const silent = Array.from({ length: maxConnections }, () => newTab(here, null));
+
+  await enters(here);
+  expect(silent.every((tab) => tab.connection() === "open")).toBe(true);
 });
 
 test("until the core checks what a pass allows, a server with passes opens to no network", () => {

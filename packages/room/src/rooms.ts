@@ -1,7 +1,7 @@
 import { decodeClientMessage, type Hello, ReconnectReason } from "@sanguine.build/proto/v1";
 
 import { tellSeldom, type WhyEnded } from "@sanguine.build/access/inside";
-import { helloBytes, maxConnections, silenceMs } from "./budget.ts";
+import { helloBytes, maxConnections, silenceMs, strangers } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
 import { openGate, type PeerPass } from "./gate.ts";
@@ -77,6 +77,7 @@ export function openRooms(host: Host): Rooms {
   const open = new Map<string, Room>();
   const traps = new Map<string, Traps>();
   const waiting = new Map<string, Set<Peer | Stranger>>();
+  const unknown = new Set<Peer | Stranger>();
   const reading = new Map<string, Set<() => void>>();
   const clock = withOwnSignals(host.clock);
   const closed = new AbortController();
@@ -258,6 +259,7 @@ export function openRooms(host: Host): Rooms {
         seat = "left";
         hello = undefined;
         waitsNoMore(canvas, visitor);
+        unknown.delete(visitor);
         stopWaiting?.();
         gate?.pass.leave();
       };
@@ -288,6 +290,11 @@ export function openRooms(host: Host): Rooms {
         turnAway();
       };
 
+      const sayFull = () => {
+        visitor.send(encode({ case: "reconnect", value: { reason: ReconnectReason.full } }));
+        turnAway();
+      };
+
       const readPass = async (given: Promise<string>): Promise<Peer | undefined> => {
         const sender = await gate?.read(await given);
         const { send, close } = visitor;
@@ -304,23 +311,34 @@ export function openRooms(host: Host): Rooms {
           return;
         }
 
-        if (!waitsFor(canvas, visitor)) {
-          visitor.send(encode({ case: "reconnect", value: { reason: ReconnectReason.full } }));
-          turnAway();
+        const getPass = visitor.sender === undefined ? visitor.getPass : undefined;
+        const isStranger = visitor.sender === undefined && getPass === undefined;
+
+        if (isStranger && unknown.size >= strangers.most) {
+          sayFull();
 
           return;
         }
 
-        stopWaiting = later(clock, silenceMs, turnAway);
+        if (isStranger) {
+          unknown.add(visitor);
+        }
 
-        const getPass = visitor.sender === undefined ? visitor.getPass : undefined;
+        stopWaiting = later(clock, isStranger ? strangers.helloMs : silenceMs, turnAway);
 
-        const known =
-          visitor.sender === undefined && getPass === undefined
-            ? await whileReading(canvas, stepDown, () => readPass(signed.promise))
-            : visitor;
+        const known = isStranger
+          ? await whileReading(canvas, stepDown, () => readPass(signed.promise))
+          : visitor;
+
+        unknown.delete(visitor);
 
         if (known === undefined) {
+          return;
+        }
+
+        if (!waitsFor(canvas, visitor)) {
+          sayFull();
+
           return;
         }
 

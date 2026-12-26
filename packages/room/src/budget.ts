@@ -204,6 +204,12 @@ export const stopPlaces = 4;
 /** As many more may wait for their welcome. */
 export const maxConnections = 512;
 
+/**
+ * Connections without a good pass, of the whole server: anybody can invent names of canvases. With the
+ * longest hello of each, this is 8 MiB. A page has its pass before it connects, so it needs no longer.
+ */
+export const strangers = { most: 1024, helloMs: 5000 };
+
 /** Encoded pieces that the room keeps for the readers that are behind. */
 export const keptPieceBytes = 8 * 1024 * 1024;
 
