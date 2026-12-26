@@ -184,6 +184,7 @@ export function watchOwners(
   const clientOf = new Map<string, string>();
   const lineOf = new Map<string, string>();
   const reachOf = new Map<string, number>();
+  const helloOn = new Map<string, { readonly historyId: string; readonly position: number }>();
   const partOf = new Map<string, { position: number; bytes: number }>();
   const marksOn = new Map<string, Array<string>>();
   const arrivals = new Map<string, string>();
@@ -747,6 +748,11 @@ export function watchOwners(
     switch (kind.case) {
       case "welcome":
         clientOf.set(line, kind.value.clientId);
+
+        if (helloOn.get(line)?.historyId === kind.value.historyId) {
+          reachOf.set(line, helloOn.get(line)?.position ?? 0);
+        }
+
         lineOf.set(`${server} ${kind.value.clientId}`, line);
 
         if (kind.value.position > knows) {
@@ -1311,7 +1317,8 @@ export function watchOwners(
       if (message.ok && message.value.kind.case === "hello") {
         const { historyId, position } = message.value.kind.value;
 
-        reachOf.set(line, historyId === owners.get(server)?.claim.history ? position : 0);
+        helloOn.set(line, { historyId, position });
+        reachOf.set(line, 0);
         partOf.delete(line);
         marksOn.delete(line);
       }
