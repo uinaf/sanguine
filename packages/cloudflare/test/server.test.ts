@@ -6,6 +6,7 @@ import {
   encodeClientMessage,
   ReconnectReason,
 } from "@sanguine.build/proto/v1";
+import { smallHost } from "@sanguine.build/room";
 import { instance, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 
@@ -79,7 +80,7 @@ test("a page that finds no free place hears that the canvas is full", async () =
   await startCloudflare(port);
 
   const come = () => knock({ port, origin: `http://localhost:${port}` });
-  const others = Array.from({ length: 512 }, come);
+  const others = Array.from({ length: smallHost.memory.connections }, come);
 
   await Promise.all(others.map((socket) => once(socket, "open")));
 
