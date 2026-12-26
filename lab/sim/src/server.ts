@@ -53,6 +53,9 @@ export type Setting = {
 
 const graceMs = 3000;
 
+/** The journal of Postgres also gives up a question by itself. */
+const outOfReachMs = 4000;
+
 const clocksDifferMs = 10_000;
 
 const startOfTime = 1_700_000_000_000;
@@ -350,7 +353,9 @@ export function newServer(number: number, setting: Setting): Server {
       if (isCutOff()) {
         stage.saw("journal out of reach");
 
-        return new Promise(() => {});
+        return answerLater(stage, me, outOfReachMs, `${what} gets no answer`, () =>
+          Promise.reject(new Planted("the journal is out of reach")),
+        );
       }
 
       return answerLater(stage, me, stage.delay(what), what, act);
