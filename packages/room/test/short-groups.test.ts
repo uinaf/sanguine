@@ -165,9 +165,11 @@ test("an agent's edit that waits again keeps nobody from a hold", async () => {
 
   const second = holdsBack(here);
 
+  groups.length = 0;
+
   first();
   await becomes(() => here.batches.length, 4);
-  expect(groups.at(-1)).toBe("B2 B3");
+  expect(groups).toEqual(["B2 B3"]);
   ann.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
   ann.say({ case: "hold", value: { grab: 2, objectIds: ["other"], over: false } });
   await settle();
