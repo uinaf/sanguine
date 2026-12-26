@@ -2,12 +2,13 @@
 
 It stores what a canvas and its artifacts have saved. [The rules](../../docs/rules.md) say what each answer means, and [`src/journal.ts`](src/journal.ts) has the calls.
 
-| Adapter                            | For                           |
-| ---------------------------------- | ----------------------------- |
-| `@sanguine.build/journal/sqlite`   | One server with a file        |
-| `@sanguine.build/journal/postgres` | A Postgres server of your own |
+| Adapter                            | For                            |
+| ---------------------------------- | ------------------------------ |
+| `@sanguine.build/journal/sqlite`   | One server with a file         |
+| `@sanguine.build/journal/postgres` | A Postgres server of your own  |
+| `@sanguine.build/journal/object`   | A Durable Object of Cloudflare |
 
-Both also keep snapshots of a canvas. The room takes them, and no canvas opens from one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
+All of them also keep snapshots of a canvas. The room takes them, and no canvas opens from one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
 
 ## Postgres
 
@@ -54,8 +55,23 @@ In the first way, every standby in the list has to confirm, and no other standby
 
 **With a standby, use at least Postgres 15.13, 16.9 or 17.5.** An older one [can confirm a write without its standby](https://www.postgresql.org/docs/release/17.5/) shortly after a start.
 
+## Durable Object
+
+```ts
+import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
+
+const journal = openObjectJournal(ctx.storage, () => crypto.randomUUID());
+const clients = openObjectClients(ctx.storage);
+```
+
+**No server of ours uses it yet** ([#72](https://github.com/uinaf/sanguine/issues/72)).
+
+- **The class of the object needs SQLite:** name it in `new_sqlite_classes`. The tables in it are for the journal alone.
+- **It says `stored` only after `storage.sync()`,** so the disk has the batch.
+- **`renew` writes a small value and waits for the disk,** because only a write proves that this instance is still the object. When another one has taken its place, it says `lost`. Every other question asks the platform with `storage.get` first, and throws an error when that fails. That can answer from memory, so an old object may still give old answers. **Show nobody anything from a question before `renew` has said `held`,** and ask it again once per claim lifetime (O6).
+
 ## Test an adapter
 
-Every adapter passes [the same suite](../testing/README.md#test-a-journal), and yours can too. `pnpm run setup` downloads the newest and the oldest Postgres that we support, only for these tests. A test starts its own server with only Unix sockets, and stops it at the end.
+Every adapter passes [the same suite](../testing/README.md#test-a-journal), and yours can too. `pnpm run setup` downloads the newest and the oldest Postgres that we support, and `workerd`, the server that runs Durable Objects, only for these tests. A test starts its own server and stops it at the end. Only programs on the same computer can reach it.
 
 The lab runs on Postgres too: `SANGUINE_POSTGRES=postgres://USER:PASSWORD@HOST/DATABASE pnpm lab`. It keeps its canvases there and writes no `lab.db`.

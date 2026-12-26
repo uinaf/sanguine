@@ -18,8 +18,9 @@ import { array, type InferOutput, instance, number, object, parse } from "valibo
 
 import { readBuilt } from "../../tools/built.ts";
 import { openStorage } from "../storage.ts";
+import { takes } from "../../packages/testing/src/takes.ts";
 import { type CoreWork, watchCores } from "./allocations.ts";
-import { apply, type Canvas, compare, inByteOrder, type Difference } from "./canvas.ts";
+import { apply, type Canvas, compare, hasChange, inByteOrder, type Difference } from "./canvas.ts";
 import { runOut } from "./clock.ts";
 import { readLoad, settleMemory } from "./load.ts";
 import type { Inside, Load } from "./orders.ts";
@@ -73,6 +74,12 @@ export type World = {
   /** Ends when a checked snapshot is stored. No simulated time passes until then. */
   readonly untilSnapshot: () => Promise<void>;
 };
+
+/**
+ * `counted`: after each step the bench asks both sides until nothing moves, so that every count is
+ * exact. `timed`: a step ends when the pages have what it changed, and nobody asks.
+ */
+export type How = "counted" | "timed";
 
 export type State = { objects: Array<number>; tabsClockMs: number; serverClockMs: number };
 
@@ -174,14 +181,14 @@ function hasSnapshot(file: string): boolean {
 
 const find = (tab: Tab, name: string) => tab.client.picture().list.find(({ key }) => key === name);
 
-export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
+export async function openWorld(takesSnapshots: boolean, how: How): Promise<Watched> {
   const module = await WebAssembly.compile(await readBuilt("core"));
 
   tabCores.forget();
 
   const folder = await mkdtemp(join(tmpdir(), "sanguine-bench-"));
   const syncs = await countSyncs(folder);
-  const server = await newServer(folder, syncs, takesSnapshots);
+  const server = await newServer(folder, syncs, takesSnapshots, how);
   const tabs = newTabs(server.port, module);
   const expected: Canvas = new Map();
   const edits: Array<{ name: string; author: string }> = [];
@@ -201,6 +208,23 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
       const { messagesToServer, messagesToTabs } = tabs.traffic();
 
       now = messagesToServer + messagesToTabs;
+    }
+  }
+
+  async function finish(edits: ReadonlyArray<NewEdit>): Promise<void> {
+    if (how === "counted") {
+      await settle();
+
+      return;
+    }
+
+    const last = edits.findLast(({ refused }) => refused === undefined)?.changes.at(-1);
+
+    if (last !== undefined) {
+      await tabs.until(
+        () => tabs.all.every(({ client }) => hasChange(client.picture().objects, last)),
+        "every tab having the edit",
+      );
     }
   }
 
@@ -254,7 +278,7 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
 
   async function change(edit: NewEdit): Promise<void> {
     await ends(edit, await send(edit));
-    await settle();
+    await finish([edit]);
   }
 
   async function write(old: ReadonlyArray<OldEdit>): Promise<void> {
@@ -295,11 +319,12 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
     }
 
     const { journal, close } = openStorage(join(folder, "lab.db"), randomUUID);
-    const { history, fence, head: expectedHead } = await journal.claim(lab.canvas);
+    const { history, fence, head: expectedHead } = await takes(journal, lab.canvas);
     const owner = { canvas: lab.canvas, history, fence };
     const batch = { ...owner, log: "", expectedHead, batchId: randomUUID(), entries };
     const { tag } = await journal.commit(batch);
 
+    await journal.giveBack(owner);
     close();
     tabCores.forget();
 
@@ -322,7 +347,7 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
     openTab: async () => {
       const tab = await tabs.open();
 
-      await settle();
+      await finish([]);
 
       return tab;
     },
@@ -344,7 +369,7 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
         await ends(edit, names[index] ?? "");
       }
 
-      await settle();
+      await finish(all);
     },
     comeBack: async () => {
       const back = tabs.all.filter(({ client }) => client.picture().connection !== "offline");
@@ -358,7 +383,7 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
 
       areAway = false;
       await tabs.comeBack();
-      await settle();
+      await finish([]);
     },
     pass: async (ms) => {
       for (let left = ms; left > 0; left -= secondMs) {
@@ -366,7 +391,7 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
         await server.pass(Math.min(left, secondMs));
       }
 
-      await settle();
+      await finish([]);
     },
     untilSnapshot: async () => {
       const late = AbortSignal.timeout(snapshotLimitMs);
@@ -379,7 +404,7 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
         await sleep(10);
       }
 
-      await settle();
+      await finish([]);
     },
   };
 

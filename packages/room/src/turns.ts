@@ -1,4 +1,4 @@
-import { backlog, turnBytes } from "./budget.ts";
+import { eachBytes, turnBytes } from "./budget.ts";
 import { Broken } from "./sending.ts";
 import type { Shares } from "./shares.ts";
 
@@ -121,7 +121,7 @@ export function newTurns(
             return;
           }
 
-          const free = shares.take(client(), message.length + backlog.eachBytes);
+          const free = shares.take(client(), message.length + eachBytes);
 
           if (free === undefined) {
             isFull = true;

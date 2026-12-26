@@ -1,0 +1,29 @@
+{
+  "name": "@sanguine.build/cloudflare",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "files": [
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/server.ts"
+  },
+  "dependencies": {
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/journal": "workspace:*",
+    "@sanguine.build/proto": "workspace:*",
+    "@sanguine.build/room": "workspace:*",
+    "@sanguine.build/server": "workspace:*",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/testing": "workspace:*",
+    "@types/ws": "8.18.2",
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
+    "ws": "8.23.4"
+  }
+}

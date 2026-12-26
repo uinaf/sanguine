@@ -10,6 +10,8 @@ import {
 } from "@sanguine.build/core";
 import type { Claim, EditId, Journal, Known, Owner } from "@sanguine.build/journal";
 import {
+  type Held as HeldObject,
+  type HoldGranted,
   type Answer,
   type AnswerOutcome,
   type ClientMessage,
@@ -25,17 +27,20 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import {
-  backlog,
+  eachBytes,
   heldPeople,
   leastMessageBytes,
-  maxConnections,
+  type Memory,
   openNumbers,
   silenceMs,
   type Windows,
 } from "./budget.ts";
 import { type Clock, later, withOwnSignals } from "./clock.ts";
-import { type BatchState, stillOwns, store } from "./commit.ts";
+import type { Claims, Kept } from "./claims.ts";
+import { answerTo, type BatchState, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
+import { newHolds } from "./holds.ts";
+import { newPending } from "./pending.ts";
 import { explainFormat } from "./format.ts";
 import { newGaps } from "./gaps.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
@@ -44,7 +49,7 @@ import { forgetOldRuns } from "./restored.ts";
 import type { Place } from "./place.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
-import { newShares } from "./shares.ts";
+import { memoryOf, newShares } from "./shares.ts";
 import { keepSnapshots, type SnapshotHost } from "./snapshots.ts";
 import { newTimes } from "./times.ts";
 import {
@@ -82,6 +87,8 @@ export type Problem = { canvas: string; error: Error };
 
 export type Host = {
   readonly journal: Journal;
+  /** How this server gets a canvas and keeps it, such as `keepWithTimer`. */
+  readonly claims: Claims;
   readonly clients: Clients;
   readonly openCore: () => Promise<Core>;
   readonly newId: () => string;
@@ -89,6 +96,8 @@ export type Host = {
   readonly newMark: () => Uint8Array;
   /** Without a number here, the room takes the one of `usualWindows`. */
   readonly windows?: Partial<Windows>;
+  /** The same with `usualMemory`. */
+  readonly memory?: Partial<Memory>;
   readonly clock: Clock;
   /**
    * Resolves after the host has read its other connections, such as `setImmediate` of Node. A
@@ -96,6 +105,11 @@ export type Host = {
    */
   readonly nextTurn: () => Promise<void>;
   readonly report: (problem: Problem) => void;
+  /**
+   * `false` on a host that forgets its holds at a start and does not wait after it (H5). Then nobody
+   * gets a hold, and an agent can change what a person drags.
+   */
+  readonly grantsHolds: boolean;
   /** Without it, the canvas gets no snapshots. */
   readonly snapshots?: SnapshotHost | undefined;
 };
@@ -122,6 +136,11 @@ export interface Room {
   readonly join: (peer: Peer) => Seat;
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
   readonly stepDown: () => void;
+  /**
+   * A planned stop. It takes no new edit, waits 5 seconds at most for the last batch, ends every
+   * connection and gives the canvas back. Without an answer to that batch, it gives nothing back.
+   */
+  readonly stop: () => Promise<void>;
   readonly ended: Promise<void>;
   readonly door: Door;
 }
@@ -176,6 +195,7 @@ type Submission = Waiting & {
   readonly name: string;
   readonly free: () => void;
   readonly cost: Cost;
+  held: ReadonlyArray<HeldObject>;
 };
 
 type Refusal = { readonly to: Connection; readonly value: Answer; readonly free: () => void };
@@ -292,18 +312,31 @@ async function readLog(
 
 type Shared = { readonly traps: Traps; readonly place: Place };
 
-/** Claims first and reads second (O1). */
+/** Compares the versions of our packages before it takes the canvas. Claims first and reads second (O1). */
 export async function openRoom(
   canvas: string,
   host: Host,
-  { traps, place }: Shared,
+  shared: Shared,
+  stopped: AbortSignal,
 ): Promise<Room> {
-  const claim = await host.journal.claim(canvas);
-  const known = await readLog(host, canvas, claim);
   const core = await host.openCore();
 
   requireSameVersion(core);
 
+  const { claim, kept } = await host.claims.open(canvas, stopped);
+
+  try {
+    return await openWith({ canvas, claim, kept, core, host, ...shared });
+  } catch (error) {
+    await kept.end("give back");
+    throw error;
+  }
+}
+
+type Opening = Omit<Start, "log">;
+
+async function openWith({ canvas, claim, kept, core, host, traps, place }: Opening): Promise<Room> {
+  const known = await readLog(host, canvas, claim);
   const log = known ?? [];
 
   for (const value of inPieces(0, log)) {
@@ -314,7 +347,7 @@ export async function openRoom(
     }
   }
 
-  const room = runRoom({ canvas, claim, core, log, host, traps, place });
+  const room = runRoom({ canvas, claim, kept, core, log, host, traps, place });
 
   if (known === undefined) {
     room.stepDown();
@@ -326,13 +359,14 @@ export async function openRoom(
 type Start = {
   canvas: string;
   claim: Claim;
+  kept: Kept;
   core: Core;
   log: Array<Uint8Array>;
   host: Host;
 } & Shared;
 
-function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room {
-  const { journal, clients, newId } = host;
+function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start): Room {
+  const { clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
   const clock = withOwnSignals(host.clock);
   const nextTime = newTimes(clock.now, log);
@@ -341,27 +375,53 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
   const waitingByName = new Map<string, Submission>();
   const refusals = new Map<string, Refusal>();
   const refusalsInQuestion = new Map<string, Refusal>();
-  const shares = newShares();
+  const memory = memoryOf(host.memory);
+  const shares = newShares(memory);
   const inThisHistory = forgetOldRuns(claim);
   const stopped = new AbortController();
+  const saving = new Set<Promise<unknown>>();
+
+  const journal: Pick<Journal, "commit" | "renew"> = {
+    renew: host.journal.renew,
+    commit: async (batch) => {
+      const extended = kept.extending();
+      const answer = await host.journal.commit(batch);
+
+      if (answer.tag === "stored") {
+        extended();
+      }
+
+      return answer;
+    },
+  };
+
   const gaps = newGaps(host.nextTurn);
 
   const turns = newTurns(host.nextTurn, shares, (problem) => {
     report(problem);
-    stepDown();
+    void stepDown();
   });
 
   const debts = newDebts(clock, shares, (cause) => {
     report(new Broken("the edits that wait cannot go on", { cause }));
-    stepDown();
+    void stepDown();
   });
 
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
 
   let state: RoomState = "serving";
   let isDeciding = false;
+  let deciding: Promise<void> | undefined;
+  let stopping: Promise<void> | undefined;
   let borrowed = 0;
   const windows = windowsOf(host.windows);
+  const pending = newPending();
+  const holds = newHolds(clock.now, pending);
+
+  function answered(edit: Edit, isSaved: boolean): void {
+    pending.answered(edit);
+    drags.answered(edit, isSaved);
+  }
 
   const report = (error: Error) => {
     host.report({ canvas, error });
@@ -392,7 +452,9 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     const { peer } = connection;
 
     if (connection.state === "live") {
+      pending.leaves(connection.client);
       drags.leaves(connection.client);
+      holds.leaves(connection);
     }
 
     connection.state = "offline";
@@ -425,9 +487,9 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     }
   }
 
-  function stepDown(): void {
+  function stepDown(how: Parameters<Kept["end"]>[0] = "reopen"): Promise<void> {
     if (state === "stepped down") {
-      return;
+      return Promise.resolve();
     }
 
     state = "stepped down";
@@ -440,7 +502,18 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       turnAway(connection, ReconnectReason.steppedDown);
     }
 
+    const given = kept.end(how);
+
     end(undefined);
+
+    return given;
+  }
+
+  async function stop(): Promise<void> {
+    const work = Promise.all([deciding, ...saving]);
+    const isDone = await answerTo(() => work.then(() => true), clock, stopped.signal);
+
+    await stepDown(isDone === true ? "give back" : "leave");
   }
 
   function turnAway(connection: Connection, reason: ReconnectReason): void {
@@ -448,23 +521,27 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     drop(connection);
   }
 
-  const pieces = sharePieces(log, () =>
-    connections.values().some(({ reader }) => reader?.isBehind() === true),
+  const pieces = sharePieces(
+    log,
+    () => connections.values().some(({ reader }) => reader?.isBehind() === true),
+    memory.keptPieceBytes,
   );
 
   function tell(
-    { reader }: Connection,
+    connection: Connection,
     answers: ReadonlyArray<Answer>,
-    isMine: (index: number) => boolean,
+    group: ReadonlyArray<Submission>,
     before: number,
   ): void {
+    const { reader } = connection;
+    const isMine = (index: number): boolean => group[index]?.from === connection;
     let decided = before;
 
     for (const [index, value] of answers.entries()) {
       if (value.outcome.case === "saved") {
         decided = Math.max(decided, value.outcome.value.position);
       } else if (isMine(index)) {
-        reader?.answerAfter(decided, value);
+        reader?.answerAfter(decided, value, group[index]?.held);
       }
     }
 
@@ -491,12 +568,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
     for (const connection of connections) {
       if (connection.state === "live") {
-        tell(
-          connection,
-          wrong === undefined ? answers : [],
-          (index) => group[index]?.from === connection,
-          before,
-        );
+        tell(connection, wrong === undefined ? answers : [], group, before);
       }
     }
 
@@ -517,7 +589,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       }
 
       letGo(traps, proposal.edit);
-      drags.answered(proposal.edit, outcome?.case === "saved");
+      answered(proposal.edit, outcome?.case === "saved");
     }
   }
 
@@ -529,7 +601,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     const value = { clientId, editNumber: number, outcome };
 
     letGo(traps, proposal.edit);
-    drags.answered(proposal.edit, outcome.case === "saved");
+    answered(proposal.edit, outcome.case === "saved");
     cost(0);
 
     if (outcome.case !== "saved") {
@@ -555,7 +627,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
         `${edits.length} people have edits that this server does not store as they are, so it closes the canvas "${canvas}" until it starts again: ${edits.join(", ")}`,
       ),
     );
-    stepDown();
+    void stepDown();
   }
 
   function forgetWaiting(clientId: string): void {
@@ -656,7 +728,16 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     }));
 
     try {
-      const output = ask(core, { case: "decide", value: { proposals, savedAt, heldIds: [] } });
+      const held = holds.opened(proposals);
+
+      for (const each of group) {
+        each.held = held.of(each.proposal.edit);
+      }
+
+      const output = ask(core, {
+        case: "decide",
+        value: { proposals, savedAt, heldIds: held.ids },
+      });
 
       for (const edit of edits) {
         traps.alone.delete(nameOf(edit));
@@ -711,7 +792,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     );
 
     if (stopped.signal.aborted || outcome.tag === "stepped down") {
-      stepDown();
+      void stepDown();
 
       return nothing;
     }
@@ -742,7 +823,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
   async function confirmClaim(): Promise<void> {
     if (!(await stillOwns(journal, owner, clock, stopped.signal))) {
-      stepDown();
+      void stepDown();
     }
   }
 
@@ -751,7 +832,11 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       throw new Error("a save names no artifact, and the log without a name is the canvas");
     }
 
-    const { tag } = await store(
+    if (stopping !== undefined) {
+      return "stepped down";
+    }
+
+    const sent = store(
       journal,
       { ...owner, log: artifact, expectedHead, batchId: newId(), entries: [entry], edits: [edit] },
       clock,
@@ -759,8 +844,12 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       () => {},
     );
 
+    saving.add(sent);
+
+    const { tag } = await sent.finally(() => saving.delete(sent));
+
     if (tag === "stepped down") {
-      stepDown();
+      void stepDown();
     }
 
     return tag;
@@ -781,7 +870,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
     let isConfirmed = false;
 
-    while (waiting.length > 0 && !isConfirmed) {
+    while (waiting.length > 0 && !isConfirmed && stopping === undefined) {
       const group = takeGroup(waiting);
 
       for (const each of group) {
@@ -791,6 +880,8 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       }
 
       const { released, isOwner, positions } = await decide(group);
+
+      holds.closed();
 
       isConfirmed = isOwner;
 
@@ -821,32 +912,39 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     }
   }
 
-  async function answerAll(): Promise<void> {
-    if (isDeciding) {
-      return;
+  function answerAll(): void {
+    if (!isDeciding) {
+      isDeciding = true;
+      deciding = decideAll();
     }
+  }
 
-    isDeciding = true;
+  async function decideAll(): Promise<void> {
     gaps.begin();
 
     try {
-      while (waiting.length > 0 || refusals.size > 0) {
+      while (stopping === undefined && (waiting.length > 0 || refusals.size > 0)) {
         await answerNext();
         gaps.pass();
       }
     } catch (error) {
       report(new Broken(`the room "${canvas}" stopped`, { cause: error }));
-      stepDown();
+      void stepDown();
     } finally {
       isDeciding = false;
       gaps.end();
     }
   }
 
-  const drags = relayDrags(clock, stopped.signal, report, () =>
-    [...connections].flatMap(({ state: isAt, client, reader }) =>
-      isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
-    ),
+  const drags = relayDrags(
+    clock,
+    stopped.signal,
+    report,
+    () =>
+      [...connections].flatMap(({ state: isAt, client, reader }) =>
+        isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
+      ),
+    pending,
   );
 
   function borrow(): (() => void) | undefined {
@@ -890,7 +988,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
     const live = connections.values().filter((each) => each.state === "live");
 
-    if (Array.from(live).length >= maxConnections) {
+    if (Array.from(live).length >= memory.connections) {
       turnAway(connection, ReconnectReason.full);
 
       return;
@@ -923,6 +1021,8 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     if (isStop || !isNew(connection, edit)) {
       queue(connection, { proposal, bytes, cost: () => {} }, isStop);
     } else if (!connection.isFull) {
+      pending.arrives(edit);
+
       const goOn = () => {
         const cost = connection.debtor?.charge(bytes) ?? (() => {});
 
@@ -934,7 +1034,10 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
         isUrgent: asksByHand(connection.peer, edit, "undoRun"),
       });
 
-      connection.isFull = paying === "full";
+      if (paying === "full") {
+        connection.isFull = true;
+        pending.skipped(edit);
+      }
 
       if (paying === "goes on") {
         goOn();
@@ -970,11 +1073,12 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     const free =
       connection.isFull && !mayPass
         ? undefined
-        : shares.take(connection.client, arrived.bytes + backlog.eachBytes);
+        : shares.take(connection.client, arrived.bytes + eachBytes);
 
     if (free === undefined) {
       connection.isFull = true;
       arrived.cost(0);
+      pending.skipped(arrived.proposal.edit);
     } else {
       connection.held.push({ ...arrived, free });
     }
@@ -1006,7 +1110,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       letPass();
       connection.reader?.expectAnswer();
       connection.reader?.answer({ clientId, editNumber: number, outcome });
-      drags.answered(edit, true);
+      answered(edit, true);
     } else if (same !== undefined) {
       letPass();
 
@@ -1016,8 +1120,10 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       }
     } else if (isRefused || (outcome === undefined && connection.isHeld)) {
       letPass();
+      pending.skipped(edit);
     } else if (outcome === undefined && traps.blocked.has(clientId)) {
       letPass();
+      pending.skipped(edit);
       connection.hasDropped = true;
     } else if (outcome === undefined && connection.hasDropped) {
       letPass();
@@ -1026,7 +1132,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       wait(connection, arrived, outcome, mayPass, paid);
     }
 
-    void answerAll();
+    answerAll();
   }
 
   function wait(
@@ -1042,12 +1148,12 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     const size = outcome === undefined ? bytes : 0;
 
     const free =
-      paid ??
-      (connection.isFull && !mayPass ? undefined : shares.take(clientId, size + backlog.eachBytes));
+      paid ?? (connection.isFull && !mayPass ? undefined : shares.take(clientId, size + eachBytes));
 
     if (free === undefined) {
       connection.isFull = true;
       cost(0);
+      pending.skipped(edit);
 
       return;
     }
@@ -1055,7 +1161,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     connection.reader?.expectAnswer();
 
     if (outcome !== undefined) {
-      drags.answered(edit, false);
+      answered(edit, false);
       cost(0);
       refusals.set(name, {
         ...{ to: connection, free },
@@ -1069,12 +1175,12 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
     const next = {
       ...{ proposal, bytes: isAlone ? Infinity : bytes },
-      ...{ from: connection, name, free, cost },
+      ...{ from: connection, name, free, cost, held: [] },
     };
 
     waiting.push(next);
     waitingByName.set(name, next);
-    drags.willAnswer(edit);
+    pending.willAnswer(edit);
   }
 
   function takeHeld(connection: Connection): void {
@@ -1098,7 +1204,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
   function forget({ from, free, proposal }: Submission): void {
     free();
-    drags.answered(proposal.edit, false);
+    answered(proposal.edit, false);
     from.reader?.expectNoAnswer();
   }
 
@@ -1122,6 +1228,15 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       const [sender, clientId] = [connection.peer.sender, connection.client];
 
       drags.take({ sender, clientId, drag: kind.value }, bytes);
+    } else if (kind.case === "hold" && connection.state === "live") {
+      if (!host.grantsHolds) {
+        return;
+      }
+
+      const { client, reader } = connection;
+      const tell = (granted: HoldGranted) => reader?.granted(granted);
+
+      holds.ask(connection, { client, sender: connection.peer.sender, tell }, kind.value);
     } else if (kind.case === "ping" && connection.state === "live") {
       connection.reader?.pong();
     } else if (kind.case === "mark" && connection.reader?.confirm(kind.value.bytes) === true) {
@@ -1137,9 +1252,15 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       drags.passedBy(kind.value);
 
       payAndTake(connection, { proposal, bytes, cost: () => {} });
-    } else if (kind.case !== "drag") {
+    } else if (kind.case !== "drag" && kind.case !== "hold") {
       drop(connection);
     }
+  }
+
+  kept.lost.addEventListener("abort", () => void stepDown(), { once: true });
+
+  if (kept.lost.aborted) {
+    void stepDown();
   }
 
   const keeper =
@@ -1156,22 +1277,27 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
             clock,
             newId,
             report,
-            stepDown,
+            stepDown: () => {
+              void stepDown();
+            },
           },
           stopped: stopped.signal,
           trapped: (cause) => {
             blameSnapshot(cause);
-            stepDown();
+            void stepDown();
           },
         });
 
   return {
     state: () => state,
     ended,
-    stepDown,
+    stepDown: () => {
+      void stepDown();
+    },
+    stop: () => (stopping ??= stop()),
     door: {
       ...{ owner, ended: stopped.signal, renew: confirmClaim, send: sendSave },
-      isOpen: () => !stopped.signal.aborted,
+      isOpen: () => stopping === undefined && !stopped.signal.aborted,
     },
     join: (peer) => {
       const connection: Connection = {
@@ -1182,9 +1308,9 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
       const early = connections.values().filter((each) => each.state !== "live");
 
-      if (state === "stepped down") {
+      if (state === "stepped down" || stopping !== undefined) {
         drop(connection);
-      } else if (Array.from(early).length >= maxConnections) {
+      } else if (Array.from(early).length >= memory.connections) {
         turnAway(connection, ReconnectReason.full);
       } else {
         connection.stopWaiting = later(clock, silenceMs, () => {

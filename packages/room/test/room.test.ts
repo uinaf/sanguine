@@ -4,8 +4,9 @@ import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { bytesOf, create, created, edit, entry, remove, set } from "../../core/test/words.ts";
-import { helloBytes, maxConnections, patience, silenceMs } from "../src/budget.ts";
+import { helloBytes, usualMemory, patience, silenceMs } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
+import { takes } from "../../testing/src/takes.ts";
 import {
   becomes,
   eventually,
@@ -24,10 +25,8 @@ import {
 
 const worlds: Array<World> = [];
 
-afterEach(() => {
-  for (const world of worlds.splice(0)) {
-    world.close();
-  }
+afterEach(async () => {
+  await Promise.all(worlds.splice(0).map((world) => world.close()));
 });
 
 function world(changed?: Partial<Host>): World {
@@ -347,14 +346,15 @@ test("a group that is too large is decided again, one edit at a time", async () 
 
 test("a room knows an entry that the old owner stored just before it lost its claim", async () => {
   const here = world();
-  const old = await here.journal.claim("canvas");
+  const { history, fence } = await takes(here.journal, "canvas");
+  const old = { canvas: "canvas", history, fence };
 
   here.beforeClaim(async () => {
     await here.journal.commit({
-      ...{ canvas: "canvas", log: "", history: old.history, fence: old.fence },
-      ...{ expectedHead: 0, batchId: "old" },
+      ...{ ...old, log: "", expectedHead: 0, batchId: "old" },
       entries: [bytesOf(entry("S1/s", "ann", [created("card", { x: 0 })]))],
     });
+    await here.journal.giveBack(old);
   });
 
   const ann = await joined(here, "A");
@@ -403,7 +403,7 @@ test("a room that lost its claim refuses nothing, and the next one knows what wa
 
   here.answer(async (batch, really) => {
     await really(batch);
-    await here.journal.claim("canvas");
+    await here.another();
 
     return really(batch);
   });
@@ -607,7 +607,7 @@ test("the minute after a trap ends with the server", async () => {
   ann.edit(card);
   await until(ann.heard, "reconnect");
   expect(here.clock.sleeping()).toEqual([60_000]);
-  here.rooms.close();
+  await here.stops();
   await becomes(here.clock.sleeping, []);
 });
 
@@ -883,20 +883,21 @@ test("a ping before the welcome closes its connection", async () => {
 test("a room that opens after the server closed welcomes nobody", async () => {
   const here = world();
   const opened = Promise.withResolvers<void>();
-  let claims = 0;
+  let reads = 0;
 
-  here.beforeClaim(() => {
-    claims += 1;
+  here.reads(async (from, after, really) => {
+    reads += 1;
+    await opened.promise;
 
-    return opened.promise;
+    return really(from, after);
   });
 
   const early = newTab(here);
   const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
 
   early.say({ case: "hello", value: hello });
-  await becomes(() => claims, 1);
-  here.rooms.close();
+  await becomes(() => reads, 1);
+  void here.rooms.stop();
   opened.resolve();
   await reacts(early);
   expect(early.heard).toEqual([]);
@@ -908,7 +909,49 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   late.say({ case: "hello", value: hello });
   await reacts(late);
   expect(late.connection()).toBe("closed");
-  expect(claims).toBe(1);
+  expect(reads).toBe(1);
+});
+
+test("a room that hears its log after the stop welcomes nobody, and leaves the canvas to the next server", async () => {
+  const here = world();
+  const log = Promise.withResolvers<void>();
+  let reads = 0;
+
+  here.reads(async (from, after, really) => {
+    const reading = await really(from, after);
+
+    reads += 1;
+    await log.promise;
+
+    return reading;
+  });
+
+  const early = newTab(here);
+
+  early.say({
+    case: "hello",
+    value: { protocol: 4, clientId: "", historyId: "", position: 0 },
+  });
+  await becomes(() => reads, 1);
+  await here.stops();
+
+  const next = await here.journal.claim("canvas", "the next server", "next");
+
+  if (next.tag !== "claimed") {
+    throw new Error("the stop did not give the canvas back");
+  }
+
+  log.resolve();
+  await reacts(early);
+  await settle();
+  expect(early.heard).toEqual([]);
+  expect(early.connection()).toBe("closed");
+  expect(here.rooms.state("canvas")).toBe("closed");
+
+  const { history, fence } = next;
+
+  expect(await here.journal.renew({ canvas: "canvas", history, fence })).toBe("held");
+  expect(here.batches).toEqual([]);
 });
 
 test("while a room opens, a connection can leave one hello there and no more", async () => {
@@ -946,7 +989,7 @@ test("while a room opens, 512 connections wait for it, and one more hears that t
 
   here.beforeClaim(() => opened.promise);
 
-  const [gone = expect.fail(), ...others] = Array.from({ length: maxConnections }, () =>
+  const [gone = expect.fail(), ...others] = Array.from({ length: usualMemory.connections }, () =>
     newTab(here),
   );
 
@@ -963,7 +1006,10 @@ test("while a room opens, 512 connections wait for it, and one more hears that t
   }
 
   opened.resolve();
-  await becomes(() => waiting.filter(({ heard }) => heard.length === 1).length, maxConnections);
+  await becomes(
+    () => waiting.filter(({ heard }) => heard.length === 1).length,
+    usualMemory.connections,
+  );
   expect(waiting.every((tab) => tab.connection() === "open")).toBe(true);
 });
 
@@ -971,7 +1017,11 @@ test("while a room opens, a connection that says no hello for 10 seconds ends", 
   const here = world();
   const opened = Promise.withResolvers<void>();
 
-  here.beforeClaim(() => opened.promise);
+  here.reads(async (from, after, really) => {
+    await opened.promise;
+
+    return really(from, after);
+  });
 
   const [ann, silent] = [newTab(here), newTab(here)];
 

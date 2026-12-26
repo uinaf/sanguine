@@ -6,7 +6,7 @@ import { setImmediate as nextTurn, setTimeout } from "node:timers/promises";
 import { type Kept, openClient } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
-import { type Clock, openRooms, type Problem } from "@sanguine.build/room";
+import { type Clock, keepWithTimer, openRooms, type Problem } from "@sanguine.build/room";
 
 const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
 const module = await WebAssembly.compile(await readFile(wasm));
@@ -25,8 +25,15 @@ const report = (problem: Error | Problem): void => {
 
 const known = new Set<string>();
 
+const journal = openSqliteJournal(database, randomUUID);
+
 const rooms = openRooms({
-  journal: openSqliteJournal(database, randomUUID),
+  grantsHolds: true,
+  journal,
+  claims: keepWithTimer({
+    ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
+    ...{ address: "this app", mayLiveAt: () => false },
+  }),
   clients: {
     knows: async (_, client) => known.has(client),
     remember: async (_, client) => {
@@ -96,7 +103,7 @@ const states = client.picture().list.map(({ state }) => state);
 
 await client.close();
 
-rooms.close();
+await rooms.stop();
 
 database.close();
 

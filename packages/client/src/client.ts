@@ -1,5 +1,6 @@
 import { ask, type Core, requireSameVersion, type WrittenObject } from "@sanguine.build/core";
 import {
+  type Hold as AskedHold,
   type Answer,
   type Change,
   type ClientMessageKind,
@@ -9,6 +10,7 @@ import {
   encodeEditContent,
   type Entries,
   type EntryPart,
+  type Held,
   LaterReason,
   ReconnectReason,
   RefusalReason,
@@ -19,6 +21,7 @@ import {
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
+import { type Hold, newHolds } from "./holds.ts";
 import { type Difference, isSame, newObjects } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
 import { nextToSend } from "./places.ts";
@@ -57,7 +60,7 @@ export type OpenEdit = { edit: Edit; state: "open" | "sent" | "saved" };
 
 /** Nobody saved it, or nobody knows. `left` and `not sent` never reached a server. */
 export type Problem =
-  | { state: "refused"; reason: RefusalReason | "not sent" }
+  | { state: "refused"; reason: RefusalReason | "not sent"; held?: ReadonlyArray<Held> }
   | { state: "unknown" }
   | { state: "left" };
 
@@ -92,6 +95,8 @@ export type ClosedRecord = { name: string; kept: Kept | undefined };
 export type Clock = {
   /** Ends early when `stopped` does. */
   readonly sleep: (ms: number, stopped: AbortSignal) => Promise<void>;
+  /** In milliseconds. It never goes back, and it counts the time in which the computer slept. */
+  readonly now: () => number;
 };
 
 export type Socket = {
@@ -121,6 +126,8 @@ export type Tab = {
   /** From 0 up to 1. */
   readonly random: () => number;
   readonly report: (problem: Error) => void;
+  /** Says at once and after each change whether the person can see the page. Gives the way to stop. */
+  readonly watchSight?: (hear: (isInSight: boolean) => void) => () => void;
 };
 
 /**
@@ -154,6 +161,8 @@ export type Item = { key: string; work: Work } & (
   | {
       state: "refused";
       reason: RefusalReason | "not sent" | "not kept";
+      /** Only when somebody holds an object of the edit. */
+      held?: ReadonlyArray<Held>;
       isFromBefore: boolean;
     }
   | { state: "unknown"; isFromBefore: boolean }
@@ -224,6 +233,11 @@ export interface Client {
   readonly add: (work: Work, replaces?: string, runOf?: string) => Promise<string>;
   /** The history of the canvas, in which new work goes out. Empty before the first welcome. */
   readonly history: () => string;
+  /**
+   * Keeps agents away from these objects while a person has them in the hand. It never waits and never
+   * fails, and no edit of a person needs it.
+   */
+  readonly hold: (objectIds: ReadonlyArray<string>) => Hold;
   /** Takes an ended edit off the list, because the person has seen it. */
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
@@ -412,7 +426,7 @@ export async function openClient(
   onChange: (difference: Difference) => void,
   checkUndo: () => Promise<void> = async () => {},
 ): Promise<Client> {
-  const { openCore, device, connect, digest, random, report } = tab;
+  const { openCore, device, connect, digest, random, report, watchSight } = tab;
   const kept = await device.load();
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
 
@@ -439,6 +453,7 @@ export async function openClient(
   let saved: ReadonlyArray<Saved> = [];
   let recorded = { edits, unseen, saved };
   let onDevice = { clientId, historyId, nextNumber, edits, unseen };
+  let dismissed: ReadonlySet<string> = new Set();
   let visible = { ...recorded, position: 0, runs: shown.runs.list(), historyId };
   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
   let notKept: ReadonlyArray<{ key: string; work: Work; historyId: string; isLost: boolean }> = [];
@@ -483,6 +498,12 @@ export async function openClient(
     });
   };
 
+  const holds = newHolds({
+    ...{ clock, announce, stopped: stopped.signal, send: askForHold, watchSight },
+    newestEdit: () => inTurn(async () => nextNumber - 1),
+    openEdits: () => edits.flatMap(({ edit, state }) => (state === "saved" ? [] : [edit.number])),
+  });
+
   async function openNextCore(): Promise<Core> {
     try {
       const core = await openCore();
@@ -504,6 +525,7 @@ export async function openClient(
     );
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
+    dismissed = new Set();
   }
 
   function isCovered(): boolean {
@@ -540,7 +562,9 @@ export async function openClient(
       unseen: unseen.filter((each) => onDevice.unseen.includes(each)),
       edits: [
         ...edits.filter(({ state }) => state === "saved"),
-        ...onDevice.edits.filter(({ edit }) => !over.has(edit) && !over.has(keyOf(edit))),
+        ...onDevice.edits.filter(
+          ({ edit }) => !over.has(edit) && !over.has(keyOf(edit)) && !dismissed.has(keyOf(edit)),
+        ),
       ].toSorted((one, other) => one.edit.number - other.edit.number),
     };
   }
@@ -640,7 +664,12 @@ export async function openClient(
 
     try {
       if (sender !== undefined) {
-        preview(shown.core, sender, recorded.edits);
+        const areFromBefore =
+          onDevice.edits.length > 0 &&
+          onDevice.historyId !== historyId &&
+          shown.historyId === historyId;
+
+        preview(shown.core, sender, areFromBefore ? [] : recorded.edits);
       }
 
       objects.follow(shown.core);
@@ -729,10 +758,25 @@ export async function openClient(
       send({ case: "edit", value: edit });
     }
 
+    holds.sent(marked.map(({ edit }) => edit.number));
+
     const numbers = new Set(marked.map(({ edit }) => edit.number));
 
     void waitForAnswers(now, numbers);
     void pingLater(now, numbers);
+  }
+
+  function askForHold(asked: AskedHold): void {
+    try {
+      send({ case: "hold", value: asked });
+    } catch (error) {
+      report(new Broken("the tab cannot ask for a hold", { cause: error }));
+
+      if (connection !== undefined) {
+        connection.socket?.close();
+        hangUp(connection);
+      }
+    }
   }
 
   async function sendNext(now: Connection): Promise<void> {
@@ -965,6 +1009,7 @@ export async function openClient(
     keeping = [];
     [person, clientId, nextNumber] = [undefined, "", 1];
     [edits, unseen, saved, notKept] = [[], [], [], []];
+    pause = undefined;
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
     sender = newcomer;
@@ -998,10 +1043,15 @@ export async function openClient(
       endAll();
     }
 
+    if (isOtherClient) {
+      pause = undefined;
+    }
+
     ({ clientId, historyId } = value);
     (next ?? shown).historyId = historyId;
     sender = value.you;
     now.state = "live";
+    holds.began();
     now.newest = value.position;
     void catchUp(now);
     await keepIfPossible();
@@ -1110,10 +1160,20 @@ export async function openClient(
   async function hear(
     now: Connection,
     { clientId: to, editNumber, outcome }: Answer,
+    held?: ReadonlyArray<Held>,
   ): Promise<void> {
     const mine = edits.find(({ edit }) => edit.number === editNumber);
 
-    if (to !== clientId || mine === undefined) {
+    if (to !== clientId) {
+      return;
+    }
+
+    if (outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped) {
+      void pauseSending();
+      announce();
+    }
+
+    if (mine === undefined) {
       return;
     }
 
@@ -1123,13 +1183,9 @@ export async function openClient(
     if (outcome.case === "saved" || isDone(work, outcome, sender, run)) {
       edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
     } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
-      end(mine, { state: "refused", reason: outcome.value.reason });
+      end(mine, { state: "refused", reason: outcome.value.reason, ...(held && { held }) });
     } else {
       end(mine, { state: "unknown" });
-    }
-
-    if (outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped) {
-      void pauseSending();
     }
 
     const ready = await keepMarked(now, markNext(now));
@@ -1166,6 +1222,7 @@ export async function openClient(
     } catch (error) {
       ({ edits, unseen, saved } = before);
       showKept();
+      void keepLater();
       lost.add(item);
       throw new Broken("the device did not keep the edit", { cause: error });
     }
@@ -1219,13 +1276,23 @@ export async function openClient(
       case "answer":
         await hear(now, kind.value);
         break;
+      case "refusedHeld": {
+        const { clientId: to, editNumber, held } = kind.value;
+        const outcome = { case: "refused", value: { reason: RefusalReason.held } } as const;
+
+        await hear(now, { clientId: to, editNumber, outcome }, held);
+        break;
+      }
+
+      case "holdGranted":
+        holds.granted(kind.value);
+        break;
       case "reconnect":
         now.socket?.close();
         hangUp(now);
         break;
       case "drag":
       case "dragsOver":
-      case "holdGranted":
       case "unknown":
         break;
     }
@@ -1287,6 +1354,7 @@ export async function openClient(
   function leave({ over, quiet }: Connection): void {
     over.abort();
     quiet.abort();
+    holds.ended();
   }
 
   function dialAgain(last: Connection): void {
@@ -1445,6 +1513,10 @@ export async function openClient(
   async function forget(key: string): Promise<void> {
     const isOther = isNot(key);
 
+    if (saved.some((item) => item.key === key)) {
+      dismissed = new Set([...dismissed, key]);
+    }
+
     notKept = notKept.filter((item) => item.key !== key);
     saved = saved.filter((item) => item.key !== key);
     recorded = { ...recorded, saved: recorded.saved.filter((item) => item.key !== key) };
@@ -1564,6 +1636,7 @@ export async function openClient(
     }),
     confirmed: () => confirmed,
     history: () => historyId,
+    hold: holds.hold,
     add: async (work, replaces, runOf) => {
       const requireHistory = () => {
         if (runOf !== undefined && runOf !== historyId) {
