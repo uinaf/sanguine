@@ -6,16 +6,12 @@ Test: packages/client/test/holds.test.ts > a hold counts from the question, howe
 diff --git a/packages/client/src/holds.ts b/packages/client/src/holds.ts
 --- a/packages/client/src/holds.ts
 +++ b/packages/client/src/holds.ts
-@@ -247,11 +247,9 @@
-       if (grab?.asked === undefined) {
-         return;
-       }
--
--      const { asked } = grab;
+@@ -251,7 +251,7 @@
+       const { asked } = grab;
  
        grab.asked = undefined;
 -      grab.until = asked + lifeMs;
 +      grab.until = clock.now() + lifeMs;
-       announce();
-     },
-     sent: (numbers) => {
+ 
+       if (clock.now() - asked >= renewMs) {
+         renew(grab);

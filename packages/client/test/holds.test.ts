@@ -285,7 +285,11 @@ test.for([
 
 const agentsEdit = edit("B1/x", "bot 2/ann", [set("card", "x", 1)]);
 
-function newSlowRoom(tab: Awaited<ReturnType<typeof liveTab>>, trip: number) {
+function newSlowRoom(
+  tab: Awaited<ReturnType<typeof liveTab>>,
+  trip: number,
+  look: (ids: ReadonlyArray<string>) => void,
+) {
   const room = newRoomHolds(tab.clock.now, newPending());
   const grants = new Map<number, HoldGranted>();
   const connection = {};
@@ -309,6 +313,11 @@ function newSlowRoom(tab: Awaited<ReturnType<typeof liveTab>>, trip: number) {
     grants.set(grant.grab, grant);
   };
 
+  const tries = () => {
+    look(room.opened([agentsEdit]).ids);
+    room.closed();
+  };
+
   return {
     pass: async (ms: number) => {
       for (const { kind } of tab.server.said.slice(read)) {
@@ -327,18 +336,14 @@ function newSlowRoom(tab: Awaited<ReturnType<typeof liveTab>>, trip: number) {
 
       onWay = onWay.filter((each) => !isHere(each));
 
+      tries();
+
       for (const { arrive } of here) {
         arrive();
+        tries();
       }
 
       await settle();
-    },
-    held: () => {
-      const { ids } = room.opened([agentsEdit]);
-
-      room.closed();
-
-      return ids;
     },
   };
 }
@@ -347,11 +352,20 @@ test.for([
   { trip: 100, isAlwaysGranted: true },
   { trip: 1500, isAlwaysGranted: true },
   { trip: 3000, isAlwaysGranted: false },
+  { trip: 3500, isAlwaysGranted: false },
 ])(
   "the room keeps agents away while each round trip takes $trip ms",
   async ({ trip, isAlwaysGranted }) => {
     const tab = await liveTab();
-    const room = newSlowRoom(tab, trip);
+    const seen: Array<boolean> = [];
+
+    const room = newSlowRoom(tab, trip, (ids) => {
+      seen.push(ids.includes("card"));
+    });
+
+    tab.client.hold(["other"]);
+    await room.pass(450);
+
     const hold = tab.client.hold(["card"]);
 
     for (let ms = 0; !hold.isGranted(); ms += 50) {
@@ -359,13 +373,35 @@ test.for([
       await room.pass(50);
     }
 
+    seen.length = 0;
+
     for (let ms = 0; ms < 20_000; ms += 50) {
       await room.pass(50);
-      expect(room.held(), `after ${ms} ms`).toEqual(["card"]);
+      expect(seen, `after ${ms} ms`).not.toContain(false);
       expect(hold.isGranted() || !isAlwaysGranted, `the page after ${ms} ms`).toBe(true);
     }
   },
 );
+
+test("a hold that is granted late is renewed until the last edit has left", async () => {
+  const { client, clock, server } = await liveTab();
+  const hears = newEar(server);
+  const hold = client.hold(["card"]);
+
+  await Promise.all(Array.from({ length: places.edits + 1 }, (_, index) => move(client, index)));
+  hold.letGo();
+  await settle();
+  hears();
+  clock.jump(clock.now() + holdMs);
+  server.tell(granted(1));
+  await taken({ client });
+  expect(hears()).toEqual(["hold 1: card"]);
+  server.tell(granted(1));
+  await taken({ client });
+  clock.pass(renewMs);
+  await settle();
+  expect(hears()).toEqual(["hold 1: card"]);
+});
 
 test("two hands are two holds, and each ends alone", async () => {
   const { client, hold, hears, server, ...tab } = await holding();
