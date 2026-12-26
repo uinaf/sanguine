@@ -189,6 +189,13 @@ const blocked = {
     ["run", move("r", "p", "")],
     ["ben", move("q", "", "r")],
   ]),
+  "the last move of one edit goes first": story(
+    [
+      ["run", [move("p", "q", ""), move("r", "p", "")]],
+      ["ben", move("q", "", "r")],
+    ],
+    { before: [make("q"), make("p", "q"), make("r", "p")] },
+  ),
   "a home between two moves in each other": story([
     ["run", toTop],
     ["ben", move("q", "", "p")],
