@@ -83,6 +83,36 @@ await fetch("/sanguine/agents/Planner", { method: "POST" });
 
 Let the person do that only while `plan.saveState().waiting` is 0. Otherwise the agent does not see the newest edits of this page.
 
+## People who sign in
+
+A server that checks people takes a page only with a signed pass. Your backend signs it, and the page asks for it with `getPass`:
+
+```ts
+const plan = await openCanvas(Plan, {
+  getPass: async () => {
+    const answer = await fetch("/canvas-pass", { method: "POST" });
+
+    if (answer.status === 403) {
+      return null;
+    }
+
+    if (!answer.ok) {
+      throw new Error(`no pass: ${answer.status}`);
+    }
+
+    return answer.text();
+  },
+});
+```
+
+- **Give `null` only when this person has no access.** The page closes its connection at once and asks no more until it loads again. `saveState().why` is `no_access`. The canvas stays on the screen, so hide it if they must not see it any longer.
+- **Throw when your backend cannot answer.** The page asks again after 1 second, then after longer and longer pauses of up to a minute. All tabs of the site share these pauses. While the old pass counts, nothing changes. Then `why` is `no_pass`, and the edits wait on the device.
+- **A call has 30 seconds.** After that it counts as failed, but its pass is still taken when it comes.
+- **No edit is refused because a pass ended.** It goes out again under the next one.
+- **`why` is `view_only`** when this person may only look. An edit is then refused with `not_allowed`, and they can send it again when they may edit.
+- **The page never stores or reports a pass.** An error that `getPass` throws goes to `report` as it is, so put no pass into it.
+- **No server of ours asks for a pass yet** ([#47](https://github.com/uinaf/sanguine/issues/47)).
+
 ## The parts for a browser
 
 ```ts
