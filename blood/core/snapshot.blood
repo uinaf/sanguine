@@ -41,7 +41,7 @@ pub struct Place {
 }
 
 /// What was there under an id, or that nothing was.
-struct Forms { there: std.BTreeMap<str, core.pack.Packed>, missing: std.BTreeSet<str> }
+struct Forms { there: core.map.Map<core.pack.Packed>, missing: core.map.Set }
 
 /// A run as it was, with what its undo gave back in each object that has changed since.
 struct OldRun { stage: core.runs.Stage, is_final: bool, before: Forms }
@@ -56,16 +56,16 @@ pub struct Old {
     pub position: u64
     priv objects: Forms
     /// Ids that were deleted since.
-    priv deleted: std.BTreeSet<str>
+    priv deleted: core.map.Set
     /// The floor that a client had, and only the saved numbers that it has forgotten since.
-    priv clients: std.BTreeMap<str, core.state.Client>
+    priv clients: core.map.Map<core.state.Client>
     /// In the order in which they changed.
     priv runs: Vec<OldRun>
     /// Where each of them is, with the first one to give at the end.
     priv order: Vec<RunAt>
 }
 
-priv fn Forms.new() -> Forms { Forms { there: std.BTreeMap.new(), missing: std.BTreeSet.new() } }
+priv fn Forms.new() -> Forms { Forms { there: core.map.Map.new(), missing: core.map.Set.new() } }
 
 priv fn Forms.has(f: Forms, id: str) -> bool { f.there.contains(id) || f.missing.contains(id) }
 
@@ -127,7 +127,7 @@ priv fn Old.drop_run(mut old: Old, run: u64) {
 }
 
 pub fn Old.new(position: u64) -> Old {
-    Old { position, objects: Forms.new(), deleted: std.BTreeSet.new(), clients: std.BTreeMap.new(), runs: [], order: [] }
+    Old { position, objects: Forms.new(), deleted: core.map.Set.new(), clients: core.map.Map.new(), runs: [], order: [] }
 }
 
 pub fn Snapshot.none() -> Snapshot { Snapshot { is_going: false, next: 0, place: Place.new(), old: Old.new(0) } }
@@ -208,19 +208,6 @@ priv fn is_saved(settled: core.state.Numbered, position: u64) -> bool {
     }
 }
 
-/// The first ids behind the last one, in order.
-priv fn keys_behind<V>(map: std.BTreeMap<str, V>, last: Option<str>) -> Vec<str> {
-    let found: Vec<str> = []
-    let from: std.Bound<str> = match last {
-        .Some(id) => .Excluded { value: id.clone() }
-        .None => .Unbounded
-    }
-    map.for_each_range(from, std.Bound<str>.Unbounded, |id: str, _: V| {
-        if found.len() < IDS { found.push(id.clone()) }
-    })
-    found
-}
-
 /// Both lists have their first ids, so the first ones of both together are right.
 priv fn Place.fill(mut p: Place, move below: Vec<str>, kept: Vec<str>) {
     let ids = core.view.merged(move below, kept)
@@ -282,11 +269,11 @@ priv fn Place.seek(mut p: Place, base: core.state.State, old: Old) -> bool {
     while p.stage != .Runs && p.stage != .End {
         if p.ready.len() == 0 {
             let last = p.last.clone()
-            let kept: Vec<str> = if p.stage == .Objects { keys_behind(old.objects.there, last) } else { [] }
+            let kept: Vec<str> = if p.stage == .Objects { old.objects.there.keys_behind(last, IDS) } else { [] }
             let below = match p.stage {
-                .Objects => keys_behind(base.document.objects, last)
-                .Deleted => core.view.ids_behind(base.document.deleted, last, IDS)
-                _ => keys_behind(base.clients, last)
+                .Objects => base.document.objects.keys_behind(last, IDS)
+                .Deleted => base.document.deleted.keys_behind(last, IDS)
+                _ => base.clients.keys_behind(last, IDS)
             }
             p.fill(move below, kept)
         }
@@ -353,7 +340,7 @@ priv fn Old.kept_ids(old: Old, number: u64, last: Option<str>) -> Vec<str> {
     let (found, place) = old.find_run(number)
     if !found { return [] }
     let at = old.order[place].at
-    keys_behind(old.runs[at].before.there, last)
+    old.runs[at].before.there.keys_behind(last, IDS)
 }
 
 /// The next run, or as many of its earlier values as there is room for. Nothing means that the first one
@@ -385,7 +372,7 @@ priv fn Place.take_run(mut p: Place, base: core.state.State, old: Old, mut room:
     while true {
         if p.ready.len() == 0 {
             let last = p.last.clone()
-            let below = keys_behind(run.before, last)
+            let below = run.before.keys_behind(last, IDS)
             let kept = old.kept_ids(p.run, last)
             p.fill(move below, kept)
         }

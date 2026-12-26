@@ -14,6 +14,7 @@ const app = cloudflareServer<Env>({
 });
 
 export const { Canvas } = app;
+export { Checker } from "@sanguine.build/cloudflare/checker";
 export default { fetch: app.fetch };
 ```
 
@@ -24,12 +25,21 @@ export default { fetch: app.fetch };
   "main": "worker.ts",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "dist" },
-  "durable_objects": { "bindings": [{ "name": "CANVAS", "class_name": "Canvas" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Canvas"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "CANVAS", "class_name": "Canvas" },
+      { "name": "CHECKER", "class_name": "Checker" },
+    ],
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Canvas"] },
+    { "tag": "v2", "new_sqlite_classes": ["Checker"] },
+  ],
 }
 ```
 
-- **The names `CANVAS` and `Canvas` are fixed,** and the class needs SQLite.
+- **The names `CANVAS`, `CHECKER`, `Canvas` and `Checker` are fixed,** and the classes need SQLite. Each class has a migration of its own, because Cloudflare applies a tag only once: a Worker that has `v1` from before `Checker` gets it with `v2`.
+- **The object keeps snapshots of its canvas,** so once one is checked, a start reads only the log after it. An object of the class `Checker` checks each one before it counts (P2). It gets the log and the snapshot from the canvas, stores nothing and cannot ask for more. When a check ends without an answer, the logs say so once. The next one waits for a minute, then for 10, then for a day, and begins with the first edit after that. Until a check is good, the log grows and the canvas works as before.
 - **The compatibility date is 2026-08-04 or later.** From then on a Worker has `node:crypto`, with which the room computes the digest of each edit. An older date needs the flag `nodejs_compat`.
 - **`person` says who sent a request.** It has no default, because everybody whom it gives an id can read and change every canvas. Its answer `{ id }` is the author of what this person changes. `null` refuses the request with 403.
 - **A page has the paths of [the local server](../server/README.md#agents):** the canvas `plan` is at `/sanguine/canvas/plan`, and the agents are at `/sanguine/agents`. Give every request that begins with `/sanguine/` to `app.fetch`.
@@ -43,13 +53,13 @@ export default { fetch: app.fetch };
 **This host is not finished.** Use it only in tests. These parts are missing:
 
 - **Nobody can be removed for good** (S2 and S3 of [the rules](../../docs/rules.md)). After a start, the object does not ask its log who was removed.
-- **The canvas gets no snapshots** (P1, P2 and P7). Every start reads the whole log.
 - **Nothing stops a canvas from growing too large.** 10 MiB are planned for an object of 128 MB ([#128](https://github.com/uinaf/sanguine/issues/128)).
 
 And these limits hold:
 
+- **Several canvases can share 128 MB.** Cloudflare says that [objects of one class may run in the same isolate](https://developers.cloudflare.com/durable-objects/platform/pricing/). In our trial of an early version on a real account, 20 open canvases shared none, and of 150 up to 4 were together. Five full ones of 10 MB in one isolate restarted at the same moment, and no saved edit was lost. The numbers here count for one busy canvas alone, and this version has not been tried ([#75](https://github.com/uinaf/sanguine/issues/75)). A checker without enough memory could restart its canvas too, once for each try.
 - **Do not put it on the internet yet,** because of what is missing, and because nobody has tried it on a real account ([#72](https://github.com/uinaf/sanguine/issues/72)).
-- **About 90,000 small edits in one canvas, calculated for a busy one.** The object keeps the whole log in memory, and it has 128 MB. With one page and nobody at work, a log of 450,000 edits of 128 bytes still opened in `workerd`. One of 500,000 did not, and such a canvas never opens again by itself. [#41](https://github.com/uinaf/sanguine/issues/41) removes this limit.
+- **About 90,000 small edits while an object runs, calculated for a busy one.** It keeps every edit since its last start in memory, and it has 128 MB. After that it starts again, from its last checked snapshot. Without a snapshot, a log of 450,000 edits of 128 bytes still opened in `workerd`, with one page and nobody at work. One of 500,000 did not. [#41](https://github.com/uinaf/sanguine/issues/41) removes this limit.
 - **For up to 5 seconds, an old object can still show its canvas.** For a moment, Cloudflare can run an old object beside a new one. The old one cannot save. It shows something only when a write has proved within the last 5 seconds that it is still the object (O3 and O6). Nobody has seen this on a real account yet.
 - **320 connections for each canvas,** and a Node server takes 512. Beside the log and the agents, the room holds at most 98 MiB, with two exceptions. One group of edits can make the core larger ([#128](https://github.com/uinaf/sanguine/issues/128)). And when thousands of pages leave while their last edits wait for an answer, the room keeps what they dragged until then.
 - **Who drags more than 32 objects at once** shows only 32 of them moving to the others. The rest jump when they are dropped. A Node server shows 100.
