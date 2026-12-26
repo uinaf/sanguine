@@ -1,7 +1,7 @@
 import { caseOf, storyOf } from "../case.ts";
 import type { Case } from "../case.ts";
 import { snapshotsModel } from "./model.ts";
-import type { Budget, Config, Guard } from "./state.ts";
+import type { Budget, Config, Guard, Slip } from "./state.ts";
 import { snapshotsStories } from "./stories.ts";
 
 const quiet: Budget = {
@@ -20,6 +20,7 @@ interface Setting {
   readonly hasReader?: boolean;
   readonly mustEnd?: boolean;
   readonly isWide?: boolean;
+  readonly ignores?: Slip;
 }
 
 const configOf = ({ faults = {}, edits = 3, hasReader = true }: Setting): Config => ({
@@ -49,11 +50,16 @@ const holds = (
 
 const breaks = (name: string, setting: Setting, guard: Guard): Case => {
   const config = configOf({ hasReader: false, ...setting });
-  const { mustEnd = false, isWide = false } = setting;
+  const { mustEnd = false, isWide = false, ignores } = setting;
+  const watchedWhole = snapshotsModel({ ...config, without: new Set([guard]) });
 
   return caseOf({
     name,
-    model: snapshotsModel({ ...config, without: new Set([guard]) }),
+    model: {
+      ...watchedWhole,
+      broken: (state) => watchedWhole.broken(state).filter((slip) => slip !== ignores),
+    },
+    watchedWhole,
     guarded: snapshotsModel(config),
     expected: storyOf(snapshotsStories, name),
     without: [guard],
@@ -177,7 +183,7 @@ export const snapshotsCases: ReadonlyArray<Case> = [
   ),
   breaks(
     "a wrong snapshot confirms another one",
-    { faults: { wrong: 2, takeover: 1 } },
+    { faults: { wrong: 2, takeover: 1 }, ignores: "a right snapshot counts as wrong" },
     "a check starts from a checked snapshot",
   ),
   breaks(
@@ -247,7 +253,7 @@ export const snapshotsCases: ReadonlyArray<Case> = [
   ),
   breaks(
     "a snapshot gets the name of one from before a restore",
-    { faults: { restore: 1, wrong: 1, crash: 1 } },
+    { faults: { restore: 1, wrong: 1, crash: 1 }, ignores: "a right snapshot counts as wrong" },
     "a name is never used twice",
   ),
   breaks(

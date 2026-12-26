@@ -17,28 +17,38 @@ export const checkerSteps = (rules: Rules, state: State): Steps => {
     const base = journal.snapshots.findLast(
       (each) =>
         each !== snapshot &&
-        each.position <= snapshot.position &&
-        isWhole(each) &&
-        isAfterStart(journal, each.position) &&
+        (each.position <= snapshot.position ||
+          !rules.has("a check starts from a snapshot that is not newer")) &&
+        (isWhole(each) || !rules.has("a check starts from a whole snapshot")) &&
+        (isAfterStart(journal, each.position) ||
+          !rules.has("a check starts from a snapshot that the log still follows")) &&
         (each.tag === "checked" || !rules.has("a check starts from a checked snapshot")),
     );
 
-    return base || isAfterStart(journal, 0)
-      ? [
-          {
-            name: `the checker replays the log from ${base?.position ?? 0} to ${snapshot.position}`,
-            next: {
-              ...state,
-              checker: {
-                tag: "compares",
-                name: snapshot.name,
-                isBaseWrong: base?.isWrong ?? false,
-                log: journal.log.slice(0, snapshot.position),
-              },
-            },
-          },
-        ]
-      : [];
+    if (!base && !isAfterStart(journal, 0)) {
+      return [];
+    }
+
+    const position = base?.position ?? 0;
+
+    const next: State = {
+      ...state,
+      checker: {
+        tag: "compares",
+        name: snapshot.name,
+        isBaseWrong: base ? base.isWrong || !isWhole(base) : false,
+        log: journal.log.slice(0, snapshot.position),
+      },
+    };
+
+    const isLost = position > snapshot.position || !isAfterStart(journal, position);
+
+    return [
+      {
+        name: `the checker replays the log from ${position} to ${snapshot.position}`,
+        next: isLost ? slip(next, "a check has nothing right to start from") : next,
+      },
+    ];
   }
 
   const crashes =
@@ -162,7 +172,11 @@ const startsLater = (rules: Rules, state: State): Steps => {
     ];
   }
 
-  const snapshot = checkedOf(journal).findLast((each) => isUsable(journal, each));
+  const takesOld = !rules.has("a reader takes no snapshot from before the start of the log");
+
+  const snapshot = checkedOf(journal).findLast(
+    (each) => isUsable(journal, each) || (takesOld && isWhole(each)),
+  );
 
   return snapshot
     ? [
