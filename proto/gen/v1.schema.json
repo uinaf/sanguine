@@ -476,6 +476,7 @@
       "additionalProperties": false
     },
     "SetField": {
+      "description": "SetField, Delete, SetPoint, SetOrder and Move name the type that their writer means. The core refuses the edit when the object has another one. No entry has it.",
       "type": "object",
       "properties": {
         "objectId": {
@@ -487,6 +488,12 @@
         "field": {
           "$ref": "#/$defs/Field"
         },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -496,7 +503,8 @@
       },
       "required": [
         "objectId",
-        "field"
+        "field",
+        "type"
       ],
       "additionalProperties": false
     },
@@ -512,6 +520,12 @@
         "from": {
           "$ref": "#/$defs/From"
         },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -521,7 +535,8 @@
       },
       "required": [
         "objectId",
-        "from"
+        "from",
+        "type"
       ],
       "additionalProperties": false
     },
@@ -561,6 +576,12 @@
         "point": {
           "$ref": "#/$defs/Point"
         },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -571,7 +592,8 @@
       "required": [
         "objectId",
         "from",
-        "point"
+        "point",
+        "type"
       ],
       "additionalProperties": false
     },
@@ -605,6 +627,12 @@
           ],
           "description": "1 to 64 bytes."
         },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -615,7 +643,8 @@
       "required": [
         "objectId",
         "from",
-        "order"
+        "order",
+        "type"
       ],
       "additionalProperties": false
     },
@@ -638,6 +667,12 @@
         "point": {
           "$ref": "#/$defs/Point"
         },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -648,7 +683,8 @@
       "required": [
         "objectId",
         "place",
-        "point"
+        "point",
+        "type"
       ],
       "additionalProperties": false
     },
@@ -3289,8 +3325,13 @@
               "description": "The server does not have what the undo needs any more."
             },
             {
+              "const": 31,
+              "title": "wrongType",
+              "description": "The object has another type than the change says. The same change can never be saved."
+            },
+            {
               "type": "integer",
-              "minimum": 31,
+              "minimum": 32,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -3640,7 +3681,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "The protocol that the client speaks. This file is 8."
+          "description": "The protocol that the client speaks. This file is 9."
         },
         "clientId": {
           "type": "string",

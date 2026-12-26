@@ -53,7 +53,7 @@ const create = (objectId: string, type: string, fields: ReadonlyArray<Field>): C
 });
 
 const set = (objectId: string, field: Field): Change => ({
-  kind: { case: "setField", value: { objectId, field } },
+  kind: { case: "setField", value: { type: "t", objectId, field } },
   seenUpTo: 0,
 });
 
@@ -162,20 +162,50 @@ const strangeProposals = (): ReadonlyArray<Proposal> => {
     },
     ...fields("x").map((field, at) => create(`n${at + 2}`, "t", [field])),
     { ...set("o", one), unknown },
-    { kind: { case: "setField", value: { objectId: "o", field: one, unknown } }, seenUpTo: 0 },
+    {
+      kind: { case: "setField", value: { type: "t", objectId: "o", field: one, unknown } },
+      seenUpTo: 0,
+    },
     ...fields("a").map((field) => set("o", field)),
     { ...drag("o", "", 1), unknown },
-    { kind: { case: "setPoint", value: { objectId: "o", from, point, unknown } }, seenUpTo: 0 },
-    { kind: { case: "setPoint", value: { objectId: "o", from: oddFrom, point } }, seenUpTo: 0 },
-    { kind: { case: "setPoint", value: { objectId: "o", from, point: oddPoint } }, seenUpTo: 0 },
+    {
+      kind: { case: "setPoint", value: { type: "t", objectId: "o", from, point, unknown } },
+      seenUpTo: 0,
+    },
+    {
+      kind: { case: "setPoint", value: { type: "t", objectId: "o", from: oddFrom, point } },
+      seenUpTo: 0,
+    },
+    {
+      kind: { case: "setPoint", value: { type: "t", objectId: "o", from, point: oddPoint } },
+      seenUpTo: 0,
+    },
     { ...reorder("o", "", "90"), unknown },
-    { kind: { case: "setOrder", value: { objectId: "o", from, order, unknown } }, seenUpTo: 0 },
-    { kind: { case: "setOrder", value: { objectId: "o", from: oddFrom, order } }, seenUpTo: 0 },
+    {
+      kind: { case: "setOrder", value: { type: "t", objectId: "o", from, order, unknown } },
+      seenUpTo: 0,
+    },
+    {
+      kind: { case: "setOrder", value: { type: "t", objectId: "o", from: oddFrom, order } },
+      seenUpTo: 0,
+    },
     { ...move("o", "", ""), unknown },
-    { kind: { case: "move", value: { objectId: "o", place, point, unknown } }, seenUpTo: 0 },
-    { kind: { case: "move", value: { objectId: "o", from: oddFrom, place, point } }, seenUpTo: 0 },
-    { kind: { case: "move", value: { objectId: "o", place: oddPlace, point } }, seenUpTo: 0 },
-    { kind: { case: "move", value: { objectId: "o", place, point: oddPoint } }, seenUpTo: 0 },
+    {
+      kind: { case: "move", value: { type: "t", objectId: "o", place, point, unknown } },
+      seenUpTo: 0,
+    },
+    {
+      kind: { case: "move", value: { type: "t", objectId: "o", from: oddFrom, place, point } },
+      seenUpTo: 0,
+    },
+    {
+      kind: { case: "move", value: { type: "t", objectId: "o", place: oddPlace, point } },
+      seenUpTo: 0,
+    },
+    {
+      kind: { case: "move", value: { type: "t", objectId: "o", place, point: oddPoint } },
+      seenUpTo: 0,
+    },
     ...[{ place: oddPlace }, { point: oddPoint }].map((odd): Change => ({
       kind: {
         case: "create",
@@ -184,8 +214,11 @@ const strangeProposals = (): ReadonlyArray<Proposal> => {
       seenUpTo: 0,
     })),
     { ...remove("o"), unknown },
-    { kind: { case: "delete", value: { objectId: "o", from: oddFrom } }, seenUpTo: 0 },
-    { kind: { case: "delete", value: { objectId: "o", from: fromTop, unknown } }, seenUpTo: 0 },
+    { kind: { case: "delete", value: { type: "t", objectId: "o", from: oddFrom } }, seenUpTo: 0 },
+    {
+      kind: { case: "delete", value: { type: "t", objectId: "o", from: fromTop, unknown } },
+      seenUpTo: 0,
+    },
   ];
 
   return [

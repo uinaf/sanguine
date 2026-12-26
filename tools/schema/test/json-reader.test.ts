@@ -12,7 +12,9 @@ import {
 const nameJson = { madeIn: "history", madeAt: 0, random: "AAAAAAAAAAAAAAAAAAAAAA==" };
 
 const withField = (field: Json): Json => ({
-  changes: [{ kind: { case: "setField", value: { objectId: "card", field } }, seenUpTo: 0 }],
+  changes: [
+    { kind: { case: "setField", value: { type: "t", objectId: "card", field } }, seenUpTo: 0 },
+  ],
   run: 0,
   countsIn: "",
   ...nameJson,
@@ -34,6 +36,7 @@ test("an edit comes back from JSON as it was", () => {
         kind: {
           case: "setField",
           value: {
+            type: "t",
             objectId: "card",
             field: {
               name: "scan",
@@ -55,6 +58,7 @@ test("an edit comes back from JSON as it was", () => {
         kind: {
           case: "setField",
           value: {
+            type: "t",
             objectId: "card",
             field: { name: "scan", value: { kind: { case: "data", value: "AAH+/w==" } } },
           },
@@ -132,7 +136,11 @@ test.each<[what: string, field: Json, reason: string, ...at: Array<string>]>([
 test("what only the whole message shows has the name that the codec gives it", () => {
   const text = "x".repeat(65_536);
   const field = { name: "title", value: { kind: { case: "text", value: text } } };
-  const change = { kind: { case: "setField", value: { objectId: "card", field } }, seenUpTo: 0 };
+
+  const change = {
+    kind: { case: "setField", value: { type: "t", objectId: "card", field } },
+    seenUpTo: 0,
+  };
 
   const content = {
     changes: Array.from({ length: 17 }, () => change),

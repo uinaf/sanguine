@@ -26,7 +26,9 @@ const edit = written(
     clientId: "c1",
     number: 1,
     digest: new Uint8Array(32).fill(7),
-    changes: [{ kind: { case: "delete", value: { objectId: "o1", ...fromTop } }, seenUpTo: 0 }],
+    changes: [
+      { kind: { case: "delete", value: { type: "t", objectId: "o1", ...fromTop } }, seenUpTo: 0 },
+    ],
     run: 0,
     countsIn: "",
     ...editName,

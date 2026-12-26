@@ -39,7 +39,7 @@ const load = (proposals: ReadonlyArray<Proposal>, damage: Damage = "none"): Op =
 });
 
 const set = (objectId: string, name = "x", value = whole(1)): Change => ({
-  kind: { case: "setField", value: { objectId, field: { name, value } } },
+  kind: { case: "setField", value: { type: "t", objectId, field: { name, value } } },
   seenUpTo: 0,
 });
 
@@ -179,7 +179,7 @@ const rename = (change: Change, start: string): Change => {
       const from = { parentId: named(kind.value.from.parentId) };
 
       return {
-        kind: { case: "delete", value: { objectId: named(kind.value.objectId), from } },
+        kind: { case: "delete", value: { type: "t", objectId: named(kind.value.objectId), from } },
         seenUpTo: 0,
       };
     }

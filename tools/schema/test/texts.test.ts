@@ -15,7 +15,11 @@ const editOf = (texts: ReadonlyArray<string>): EditContent => ({
   changes: texts.map((value) => ({
     kind: {
       case: "setField",
-      value: { objectId: "o", field: { name: "n", value: { kind: { case: "text", value } } } },
+      value: {
+        type: "t",
+        objectId: "o",
+        field: { name: "n", value: { kind: { case: "text", value } } },
+      },
     },
     seenUpTo: 0,
   })),
@@ -131,7 +135,11 @@ const written = (sets: ReadonlyArray<SetText>) =>
     changes: sets.map(({ objectId, name, text }) => ({
       kind: {
         case: "setField",
-        value: { objectId, field: { name, value: { kind: { case: "text", value: text } } } },
+        value: {
+          type: "t",
+          objectId,
+          field: { name, value: { kind: { case: "text", value: text } } },
+        },
       },
       seenUpTo: 0,
     })),

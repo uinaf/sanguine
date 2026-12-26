@@ -42,7 +42,7 @@ export const make = (
 });
 
 export const set = (objectId: string, name: string, value = whole(1)): Change => ({
-  kind: { case: "setField", value: { objectId, field: { name, value } } },
+  kind: { case: "setField", value: { type: "t", objectId, field: { name, value } } },
   seenUpTo: 0,
 });
 

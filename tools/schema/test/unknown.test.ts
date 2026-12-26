@@ -57,7 +57,7 @@ const editWith = (change: Change, unknown?: Uint8Array): Edit => ({
 });
 
 const plainChange: Change = {
-  kind: { case: "setField", value: { objectId: "o", field } },
+  kind: { case: "setField", value: { type: "t", objectId: "o", field } },
   seenUpTo: 0,
 };
 
@@ -93,7 +93,7 @@ const unknownEdits: ReadonlyArray<readonly [string, Edit]> = [
     editWith({
       kind: {
         case: "setField",
-        value: { objectId: "o", field: { ...field, unknown: newField } },
+        value: { type: "t", objectId: "o", field: { ...field, unknown: newField } },
       },
       seenUpTo: 0,
     }),

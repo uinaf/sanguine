@@ -29,6 +29,7 @@ const setText = (length: number, unknown?: Uint8Array): Change => ({
   kind: {
     case: "setField",
     value: {
+      type: "t",
       objectId: "o",
       field: {
         name: "n",
@@ -155,6 +156,7 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
     kind: {
       case: "setField",
       value: {
+        type: "t",
         objectId: id,
         field: {
           name: id,

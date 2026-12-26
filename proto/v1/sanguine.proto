@@ -100,14 +100,18 @@ message Create {
   Point point = 5 [(sanguine.limits.field) = {required: true}];
 }
 
+// SetField, Delete, SetPoint, SetOrder and Move name the type that their writer means. The core refuses
+// the edit when the object has another one. No entry has it.
 message SetField {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   Field field = 2 [(sanguine.limits.field) = {required: true}];
+  string type = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
 }
 
 message Delete {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   From from = 2 [(sanguine.limits.field) = {required: true}];
+  string type = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
 }
 
 // The parent that the person saw. Empty means the canvas itself.
@@ -119,12 +123,14 @@ message SetPoint {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   From from = 2 [(sanguine.limits.field) = {required: true}];
   Point point = 3 [(sanguine.limits.field) = {required: true}];
+  string type = 4 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
 }
 
 message SetOrder {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   From from = 2 [(sanguine.limits.field) = {required: true}];
   bytes order = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  string type = 4 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
 }
 
 // Into another parent. Inside one parent, a client sends SetPoint or SetOrder.
@@ -133,6 +139,7 @@ message Move {
   From from = 2;
   Place place = 3 [(sanguine.limits.field) = {required: true}];
   Point point = 4 [(sanguine.limits.field) = {required: true}];
+  string type = 5 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
 }
 
 message Change {
@@ -699,6 +706,8 @@ enum RefusalReason {
   REFUSAL_REASON_RUN_FULL = 29;
   // The server does not have what the undo needs any more.
   REFUSAL_REASON_RUN_TOO_OLD = 30;
+  // The object has another type than the change says. The same change can never be saved.
+  REFUSAL_REASON_WRONG_TYPE = 31;
 }
 
 message Refused {
@@ -752,7 +761,7 @@ message Found {
 // ---- Connection ----
 
 message Hello {
-  // The protocol that the client speaks. This file is 8.
+  // The protocol that the client speaks. This file is 9.
   uint32 protocol = 1 [(sanguine.limits.field) = {min: 1}];
   // Empty on a first visit. The server then gives one out.
   string client_id = 2 [(sanguine.limits.field) = {max_bytes: 64}];

@@ -148,6 +148,10 @@ const applyChange = (
     return refused(RefusalReason.objectMissing);
   }
 
+  if (seen === "from" && kind.value.type !== object.type) {
+    return refused(RefusalReason.wrongType);
+  }
+
   if (kind.case === "setField") {
     const { name, value } = kind.value.field;
     const old = object.fields.get(name);
@@ -362,14 +366,14 @@ export const requestOf = ({ kind }: StoredChange): Change => {
     case "fieldSet": {
       const { objectId, field } = kind.value;
 
-      return { kind: { case: "setField", value: { objectId, field } }, seenUpTo: 0 };
+      return { kind: { case: "setField", value: { type: "", objectId, field } }, seenUpTo: 0 };
     }
 
     case "pointSet": {
       const { objectId, point } = kind.value;
 
       return {
-        kind: { case: "setPoint", value: { objectId, from: notStored, point } },
+        kind: { case: "setPoint", value: { type: "", objectId, from: notStored, point } },
         seenUpTo: 0,
       };
     }
@@ -378,7 +382,7 @@ export const requestOf = ({ kind }: StoredChange): Change => {
       const { objectId, order } = kind.value;
 
       return {
-        kind: { case: "setOrder", value: { objectId, from: notStored, order } },
+        kind: { case: "setOrder", value: { type: "", objectId, from: notStored, order } },
         seenUpTo: 0,
       };
     }
@@ -386,13 +390,16 @@ export const requestOf = ({ kind }: StoredChange): Change => {
     case "moved": {
       const { objectId, place, point } = kind.value;
 
-      return { kind: { case: "move", value: { objectId, place, point } }, seenUpTo: 0 };
+      return { kind: { case: "move", value: { type: "", objectId, place, point } }, seenUpTo: 0 };
     }
 
     case "deleted": {
       const objectId = kind.value.object.id;
 
-      return { kind: { case: "delete", value: { objectId, from: notStored } }, seenUpTo: 0 };
+      return {
+        kind: { case: "delete", value: { type: "", objectId, from: notStored } },
+        seenUpTo: 0,
+      };
     }
 
     case "unknown":

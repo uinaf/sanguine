@@ -56,7 +56,10 @@ const create: Change = {
 };
 
 const missing: Change = {
-  kind: { case: "setField", value: { objectId: "missing", field: { name: "x", value: nothing } } },
+  kind: {
+    case: "setField",
+    value: { type: "t", objectId: "missing", field: { name: "x", value: nothing } },
+  },
   seenUpTo: 0,
 };
 
@@ -107,7 +110,10 @@ const longText = (first: string): string => first.padEnd(idLimit, "-");
 export const set = (objectId: string, name: string, size: number): Change => {
   const value = valueOf({ case: "text", value: "x".repeat(size) });
 
-  return { kind: { case: "setField", value: { objectId, field: { name, value } } }, seenUpTo: 0 };
+  return {
+    kind: { case: "setField", value: { type: "t", objectId, field: { name, value } } },
+    seenUpTo: 0,
+  };
 };
 
 const longNames = ["a", "b", "c", "d"].map(longText);
@@ -243,7 +249,10 @@ const largeHeads = (): ReadonlyArray<Op> => {
 };
 
 const setNothing: Change = {
-  kind: { case: "setField", value: { objectId: id, field: { name: "y", value: nothing } } },
+  kind: {
+    case: "setField",
+    value: { type: "t", objectId: id, field: { name: "y", value: nothing } },
+  },
   seenUpTo: 0,
 };
 

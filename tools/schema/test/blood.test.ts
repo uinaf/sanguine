@@ -273,7 +273,7 @@ test("every list has the same limit in both codecs", SLOW, () => {
 });
 
 const remove: Change = {
-  kind: { case: "delete", value: { objectId: "o", ...fromTop } },
+  kind: { case: "delete", value: { type: "t", objectId: "o", ...fromTop } },
   seenUpTo: 0,
 };
 

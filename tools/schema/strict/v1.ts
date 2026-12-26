@@ -100,6 +100,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"field","wire":2,"message":"Field"}],
+      [3, {"name":"type","wire":2}],
     ]),
   }],
   ["Delete", {
@@ -107,6 +108,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"from","wire":2,"message":"From"}],
+      [3, {"name":"type","wire":2}],
     ]),
   }],
   ["From", {
@@ -121,6 +123,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"from","wire":2,"message":"From"}],
       [3, {"name":"point","wire":2,"message":"Point"}],
+      [4, {"name":"type","wire":2}],
     ]),
   }],
   ["SetOrder", {
@@ -129,6 +132,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"from","wire":2,"message":"From"}],
       [3, {"name":"order","wire":2}],
+      [4, {"name":"type","wire":2}],
     ]),
   }],
   ["Move", {
@@ -138,6 +142,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [2, {"name":"from","wire":2,"message":"From"}],
       [3, {"name":"place","wire":2,"message":"Place"}],
       [4, {"name":"point","wire":2,"message":"Point"}],
+      [5, {"name":"type","wire":2}],
     ]),
   }],
   ["Change", {
@@ -554,7 +559,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   ["Refused", {
     kinds: [],
     fields: new Map([
-      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]}],
+      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31]}],
     ]),
   }],
   ["Undone", {

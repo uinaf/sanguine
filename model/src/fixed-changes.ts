@@ -30,7 +30,7 @@ const edit = (
 const set = (objectId: string, value = 1): Change => ({
   kind: {
     case: "setField",
-    value: { objectId, field: { name: "x", value: valueOf({ case: "whole", value }) } },
+    value: { type: "t", objectId, field: { name: "x", value: valueOf({ case: "whole", value }) } },
   },
   seenUpTo: 0,
 });

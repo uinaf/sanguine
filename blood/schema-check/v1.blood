@@ -238,6 +238,10 @@ priv fn describe_set_field(m: schema.v1.SetField, mut out: std.bytes.Bytes) {
     out.push_str("field=")
     describe_field(m.field, mut out)
     out.push_str(";")
+    out.push_str("type=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.type)
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -251,6 +255,10 @@ priv fn describe_delete(m: schema.v1.Delete, mut out: std.bytes.Bytes) {
     out.push_str(";")
     out.push_str("from=")
     describe_from(m.from, mut out)
+    out.push_str(";")
+    out.push_str("type=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.type)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -280,6 +288,10 @@ priv fn describe_set_point(m: schema.v1.SetPoint, mut out: std.bytes.Bytes) {
     out.push_str("point=")
     describe_point(m.point, mut out)
     out.push_str(";")
+    out.push_str("type=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.type)
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -297,6 +309,10 @@ priv fn describe_set_order(m: schema.v1.SetOrder, mut out: std.bytes.Bytes) {
     out.push_str("order=")
     out.push_str("b")
     schemacheck.put_hex(mut out, m.order)
+    out.push_str(";")
+    out.push_str("type=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.type)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -319,6 +335,10 @@ priv fn describe_move(m: schema.v1.Move, mut out: std.bytes.Bytes) {
     out.push_str(";")
     out.push_str("point=")
     describe_point(m.point, mut out)
+    out.push_str(";")
+    out.push_str("type=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.type)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -2867,15 +2887,17 @@ priv fn take_create(data: [u8], mut at: u64) -> schema.v1.Create {
 priv fn take_set_field(data: [u8], mut at: u64) -> schema.v1.SetField {
     let object_id_ = schemacheck.take_text(data, mut at)
     let field_ = take_field(data, mut at)
+    let type_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.SetField { object_id: move object_id_, field: move field_, unknown: move unknown_ }
+    schema.v1.SetField { object_id: move object_id_, field: move field_, type: move type_, unknown: move unknown_ }
 }
 
 priv fn take_delete(data: [u8], mut at: u64) -> schema.v1.Delete {
     let object_id_ = schemacheck.take_text(data, mut at)
     let from_ = take_from(data, mut at)
+    let type_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Delete { object_id: move object_id_, from: move from_, unknown: move unknown_ }
+    schema.v1.Delete { object_id: move object_id_, from: move from_, type: move type_, unknown: move unknown_ }
 }
 
 priv fn take_from(data: [u8], mut at: u64) -> schema.v1.From {
@@ -2888,16 +2910,18 @@ priv fn take_set_point(data: [u8], mut at: u64) -> schema.v1.SetPoint {
     let object_id_ = schemacheck.take_text(data, mut at)
     let from_ = take_from(data, mut at)
     let point_ = take_point(data, mut at)
+    let type_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.SetPoint { object_id: move object_id_, from: move from_, point: move point_, unknown: move unknown_ }
+    schema.v1.SetPoint { object_id: move object_id_, from: move from_, point: move point_, type: move type_, unknown: move unknown_ }
 }
 
 priv fn take_set_order(data: [u8], mut at: u64) -> schema.v1.SetOrder {
     let object_id_ = schemacheck.take_text(data, mut at)
     let from_ = take_from(data, mut at)
     let order_ = schemacheck.take_bytes(data, mut at)
+    let type_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.SetOrder { object_id: move object_id_, from: move from_, order: move order_, unknown: move unknown_ }
+    schema.v1.SetOrder { object_id: move object_id_, from: move from_, order: move order_, type: move type_, unknown: move unknown_ }
 }
 
 priv fn take_move(data: [u8], mut at: u64) -> schema.v1.Move {
@@ -2909,8 +2933,9 @@ priv fn take_move(data: [u8], mut at: u64) -> schema.v1.Move {
     }
     let place_ = take_place(data, mut at)
     let point_ = take_point(data, mut at)
+    let type_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Move { object_id: move object_id_, from: move from_, place: move place_, point: move point_, unknown: move unknown_ }
+    schema.v1.Move { object_id: move object_id_, from: move from_, place: move place_, point: move point_, type: move type_, unknown: move unknown_ }
 }
 
 priv fn take_change(data: [u8], mut at: u64) -> schema.v1.Change {

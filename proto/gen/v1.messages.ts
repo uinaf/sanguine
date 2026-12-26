@@ -139,13 +139,15 @@ export const RefusalReason = {
   runFull: 29,
   /** The server does not have what the undo needs any more. */
   runTooOld: 30,
+  /** The object has another type than the change says. The same change can never be saved. */
+  wrongType: 31,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type RefusalReason = number;
 
 export const isKnownRefusalReason = (value: number): value is (typeof RefusalReason)[keyof typeof RefusalReason] =>
-  Number.isInteger(value) && value >= 0 && value < 31;
+  Number.isInteger(value) && value >= 0 && value < 32;
 
 export const ReconnectReason = {
   unspecified: 0,
@@ -287,15 +289,18 @@ export interface Create {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** SetField, Delete, SetPoint, SetOrder and Move name the type that their writer means. The core refuses the edit when the object has another one. No entry has it. */
 export interface SetField {
   readonly objectId: string;
   readonly field: Field;
+  readonly type: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
 export interface Delete {
   readonly objectId: string;
   readonly from: From;
+  readonly type: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -309,6 +314,7 @@ export interface SetPoint {
   readonly objectId: string;
   readonly from: From;
   readonly point: Point;
+  readonly type: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -316,6 +322,7 @@ export interface SetOrder {
   readonly objectId: string;
   readonly from: From;
   readonly order: Uint8Array;
+  readonly type: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -325,6 +332,7 @@ export interface Move {
   readonly from?: From | undefined;
   readonly place: Place;
   readonly point: Point;
+  readonly type: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -865,7 +873,7 @@ export interface Found {
 }
 
 export interface Hello {
-  /** The protocol that the client speaks. This file is 8. */
+  /** The protocol that the client speaks. This file is 9. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -1654,6 +1662,7 @@ export const writeCreate = (writer: Writer, value: Create): void => {
 export const readSetField = (reader: Reader, end: number): SetField => {
   let objectId: string = "";
   let field: Field | undefined = undefined;
+  let type: string = "";
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1670,20 +1679,27 @@ export const readSetField = (reader: Reader, end: number): SetField => {
         seen = reader.once(seen, 4, 4, start);
         field = readField(reader, reader.message(end, 9007199254740991));
         break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        type = reader.text(end, 1, 64);
+        break;
       default:
-        reader.skip(key, 6, start, end);
+        reader.skip(key, 14, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  if ((seen & 2) !== 2) return reader.stop("missing", end);
+  if ((seen & 10) !== 10) return reader.stop("missing", end);
   if (field === undefined) return reader.stop("missing", end);
 
-  return { objectId, field, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { objectId, field, type, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeSetField = (writer: Writer, value: SetField): void => {
-  writer.unknown(value.unknown, 6, "SetField.unknown");
+  writer.unknown(value.unknown, 14, "SetField.unknown");
+  {
+    writer.text(26, value.type, 1, 64, "SetField.type");
+  }
   {
     const before = writer.used;
     writeField(writer, value.field);
@@ -1697,6 +1713,7 @@ export const writeSetField = (writer: Writer, value: SetField): void => {
 export const readDelete = (reader: Reader, end: number): Delete => {
   let objectId: string = "";
   let from: From | undefined = undefined;
+  let type: string = "";
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1713,20 +1730,27 @@ export const readDelete = (reader: Reader, end: number): Delete => {
         seen = reader.once(seen, 4, 4, start);
         from = readFrom(reader, reader.message(end, 9007199254740991));
         break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        type = reader.text(end, 1, 64);
+        break;
       default:
-        reader.skip(key, 6, start, end);
+        reader.skip(key, 14, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  if ((seen & 2) !== 2) return reader.stop("missing", end);
+  if ((seen & 10) !== 10) return reader.stop("missing", end);
   if (from === undefined) return reader.stop("missing", end);
 
-  return { objectId, from, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { objectId, from, type, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeDelete = (writer: Writer, value: Delete): void => {
-  writer.unknown(value.unknown, 6, "Delete.unknown");
+  writer.unknown(value.unknown, 14, "Delete.unknown");
+  {
+    writer.text(26, value.type, 1, 64, "Delete.type");
+  }
   {
     const before = writer.used;
     writeFrom(writer, value.from);
@@ -1771,6 +1795,7 @@ export const readSetPoint = (reader: Reader, end: number): SetPoint => {
   let objectId: string = "";
   let from: From | undefined = undefined;
   let point: Point | undefined = undefined;
+  let type: string = "";
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1791,21 +1816,28 @@ export const readSetPoint = (reader: Reader, end: number): SetPoint => {
         seen = reader.once(seen, 8, 8, start);
         point = readPoint(reader, reader.message(end, 9007199254740991));
         break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        type = reader.text(end, 1, 64);
+        break;
       default:
-        reader.skip(key, 14, start, end);
+        reader.skip(key, 30, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  if ((seen & 2) !== 2) return reader.stop("missing", end);
+  if ((seen & 18) !== 18) return reader.stop("missing", end);
   if (from === undefined) return reader.stop("missing", end);
   if (point === undefined) return reader.stop("missing", end);
 
-  return { objectId, from, point, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { objectId, from, point, type, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeSetPoint = (writer: Writer, value: SetPoint): void => {
-  writer.unknown(value.unknown, 14, "SetPoint.unknown");
+  writer.unknown(value.unknown, 30, "SetPoint.unknown");
+  {
+    writer.text(34, value.type, 1, 64, "SetPoint.type");
+  }
   {
     const before = writer.used;
     writePoint(writer, value.point);
@@ -1825,6 +1857,7 @@ export const readSetOrder = (reader: Reader, end: number): SetOrder => {
   let objectId: string = "";
   let from: From | undefined = undefined;
   let order: Uint8Array = NO_BYTES;
+  let type: string = "";
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1845,20 +1878,27 @@ export const readSetOrder = (reader: Reader, end: number): SetOrder => {
         seen = reader.once(seen, 8, 8, start);
         order = reader.bytes(end, 1, 64);
         break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        type = reader.text(end, 1, 64);
+        break;
       default:
-        reader.skip(key, 14, start, end);
+        reader.skip(key, 30, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  if ((seen & 10) !== 10) return reader.stop("missing", end);
+  if ((seen & 26) !== 26) return reader.stop("missing", end);
   if (from === undefined) return reader.stop("missing", end);
 
-  return { objectId, from, order, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { objectId, from, order, type, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeSetOrder = (writer: Writer, value: SetOrder): void => {
-  writer.unknown(value.unknown, 14, "SetOrder.unknown");
+  writer.unknown(value.unknown, 30, "SetOrder.unknown");
+  {
+    writer.text(34, value.type, 1, 64, "SetOrder.type");
+  }
   {
     writer.bytes(26, value.order, 1, 64, "SetOrder.order");
   }
@@ -1877,6 +1917,7 @@ export const readMove = (reader: Reader, end: number): Move => {
   let from: From | undefined = undefined;
   let place: Place | undefined = undefined;
   let point: Point | undefined = undefined;
+  let type: string = "";
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1901,21 +1942,28 @@ export const readMove = (reader: Reader, end: number): Move => {
         seen = reader.once(seen, 16, 16, start);
         point = readPoint(reader, reader.message(end, 9007199254740991));
         break;
+      case 42:
+        seen = reader.once(seen, 32, 32, start);
+        type = reader.text(end, 1, 64);
+        break;
       default:
-        reader.skip(key, 30, start, end);
+        reader.skip(key, 62, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  if ((seen & 2) !== 2) return reader.stop("missing", end);
+  if ((seen & 34) !== 34) return reader.stop("missing", end);
   if (place === undefined) return reader.stop("missing", end);
   if (point === undefined) return reader.stop("missing", end);
 
-  return { objectId, from, place, point, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { objectId, from, place, point, type, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeMove = (writer: Writer, value: Move): void => {
-  writer.unknown(value.unknown, 30, "Move.unknown");
+  writer.unknown(value.unknown, 62, "Move.unknown");
+  {
+    writer.text(42, value.type, 1, 64, "Move.type");
+  }
   {
     const before = writer.used;
     writePoint(writer, value.point);

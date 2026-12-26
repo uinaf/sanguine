@@ -41,7 +41,9 @@ const anEdit: Edit = {
   clientId: "c1",
   number: 1,
   digest,
-  changes: [{ kind: { case: "delete", value: { objectId: "o1", ...fromTop } }, seenUpTo: 0 }],
+  changes: [
+    { kind: { case: "delete", value: { type: "t", objectId: "o1", ...fromTop } }, seenUpTo: 0 },
+  ],
   run: 0,
   countsIn: "",
   ...editName,
@@ -108,7 +110,10 @@ test("the five kinds of value stay different", () => {
 
   const seen = kinds.map((kind) => {
     const change: Change = {
-      kind: { case: "setField", value: { objectId: "o", field: { name: "n", value: { kind } } } },
+      kind: {
+        case: "setField",
+        value: { type: "t", objectId: "o", field: { name: "n", value: { kind } } },
+      },
       seenUpTo: 0,
     };
 

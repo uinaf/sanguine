@@ -319,7 +319,10 @@ const withWriters = (one: Kind, to: (writer: number) => number): Kind => {
       const placeWriter = to(kind.value.placeWriter);
       const pointWriter = to(kind.value.pointWriter);
 
-      return { ...one, kind: { case: "move", value: { ...kind.value, placeWriter, pointWriter } } };
+      return {
+        ...one,
+        kind: { case: "move", value: { ...kind.value, placeWriter, pointWriter } },
+      };
     }
 
     case "order": {

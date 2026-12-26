@@ -314,11 +314,14 @@ export const Create: Schema.Codec<v1.Create, CreateJson> = message("Create", {
   point: Point,
 });
 
+/** SetField, Delete, SetPoint, SetOrder and Move name the type that their writer means. The core refuses the edit when the object has another one. No entry has it. */
 export type SetField = v1.SetField;
 
+/** SetField, Delete, SetPoint, SetOrder and Move name the type that their writer means. The core refuses the edit when the object has another one. No entry has it. */
 export const SetField: Schema.Codec<v1.SetField, SetFieldJson> = message("SetField", {
   objectId: text(1, 64),
   field: Field,
+  type: text(1, 64),
 });
 
 /** The parent that the person saw. Empty means the canvas itself. */
@@ -334,6 +337,7 @@ export type Delete = v1.Delete;
 export const Delete: Schema.Codec<v1.Delete, DeleteJson> = message("Delete", {
   objectId: text(1, 64),
   from: From,
+  type: text(1, 64),
 });
 
 export type SetPoint = v1.SetPoint;
@@ -342,6 +346,7 @@ export const SetPoint: Schema.Codec<v1.SetPoint, SetPointJson> = message("SetPoi
   objectId: text(1, 64),
   from: From,
   point: Point,
+  type: text(1, 64),
 });
 
 export type SetOrder = v1.SetOrder;
@@ -350,6 +355,7 @@ export const SetOrder: Schema.Codec<v1.SetOrder, SetOrderJson> = message("SetOrd
   objectId: text(1, 64),
   from: From,
   order: bytes(1, 64),
+  type: text(1, 64),
 });
 
 /** Into another parent. Inside one parent, a client sends SetPoint or SetOrder. */
@@ -361,6 +367,7 @@ export const Move: Schema.Codec<v1.Move, MoveJson> = message("Move", {
   from: maybe(From),
   place: Place,
   point: Point,
+  type: text(1, 64),
 });
 
 export type Change = v1.Change;

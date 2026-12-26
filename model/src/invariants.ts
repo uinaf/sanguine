@@ -739,7 +739,7 @@ const mostProbed = 80;
 
 const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArray<Proposal> => {
   const nowhere = {
-    kind: { case: "delete", value: { objectId: "~nowhere", from: { parentId: "" } } },
+    kind: { case: "delete", value: { type: "t", objectId: "~nowhere", from: { parentId: "" } } },
     seenUpTo: 0,
   } as const;
 

@@ -34,12 +34,12 @@ export const make = (
 });
 
 export const drag = (objectId: string, parentId: string, x: number, y = 0): Change => ({
-  kind: { case: "setPoint", value: { objectId, from: { parentId }, point: { x, y } } },
+  kind: { case: "setPoint", value: { type: "t", objectId, from: { parentId }, point: { x, y } } },
   seenUpTo: 0,
 });
 
 export const reorder = (objectId: string, parentId: string, hex: string): Change => ({
-  kind: { case: "setOrder", value: { objectId, from: { parentId }, order: keyOf(hex) } },
+  kind: { case: "setOrder", value: { type: "t", objectId, from: { parentId }, order: keyOf(hex) } },
   seenUpTo: 0,
 });
 
@@ -53,6 +53,7 @@ export const move = (
   kind: {
     case: "move",
     value: {
+      type: "t",
       objectId,
       ...(from !== null && { from: { parentId: from } }),
       place: placeIn(parentId, hex),
@@ -63,6 +64,6 @@ export const move = (
 });
 
 export const remove = (objectId: string, parentId = ""): Change => ({
-  kind: { case: "delete", value: { objectId, from: { parentId } } },
+  kind: { case: "delete", value: { type: "t", objectId, from: { parentId } } },
   seenUpTo: 0,
 });

@@ -65,7 +65,7 @@ const create = (objectId: string, fields: Readonly<Record<string, number>> = {})
 });
 
 const set = (name: string, value: number, objectId = "card"): Change => ({
-  kind: { case: "setField", value: { objectId, field: { name, value: whole(value) } } },
+  kind: { case: "setField", value: { type: "t", objectId, field: { name, value: whole(value) } } },
   seenUpTo: 0,
 });
 

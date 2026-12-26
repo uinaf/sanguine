@@ -419,7 +419,7 @@ for (const [what, names, id, value] of [
 }
 
 const densest: ReadonlyArray<Change> = times(maxItems.edit, {
-  kind: { case: "setPoint", value: { objectId: "o", ...fromTop, point: zero } },
+  kind: { case: "setPoint", value: { type: "t", objectId: "o", ...fromTop, point: zero } },
   seenUpTo: 0,
 });
 
@@ -468,7 +468,7 @@ test("an edit with one item too many is refused by its own limit", () => {
   const { changes } = mostItems(one);
 
   const more: Change = {
-    kind: { case: "delete", value: { objectId: "o", ...fromTop } },
+    kind: { case: "delete", value: { type: "t", objectId: "o", ...fromTop } },
     seenUpTo: 0,
   };
 
@@ -497,7 +497,7 @@ const preview = (proposals: ReadonlyArray<Proposal>): CoreInput => ({
 
 test("an input has room for 100,000 items and not one more", () => {
   const change: Change = {
-    kind: { case: "delete", value: { objectId: "o", ...fromTop } },
+    kind: { case: "delete", value: { type: "t", objectId: "o", ...fromTop } },
     seenUpTo: 0,
   };
 

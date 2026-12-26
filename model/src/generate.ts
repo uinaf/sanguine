@@ -1078,25 +1078,55 @@ class World {
       create({ ...fresh, fields: [field] }),
       create({ ...fresh, place: strangePlace }),
       create({ ...fresh, point: strangePoint }),
-      { kind: { case: "setField", value: { objectId, field: plain, unknown } }, seenUpTo: 0 },
-      { kind: { case: "setField", value: { objectId, field } }, seenUpTo: 0 },
-      { kind: { case: "setPoint", value: { objectId, from, point, unknown } }, seenUpTo: 0 },
-      { kind: { case: "setPoint", value: { objectId, from: strangeFrom, point } }, seenUpTo: 0 },
-      { kind: { case: "setPoint", value: { objectId, from, point: strangePoint } }, seenUpTo: 0 },
       {
-        kind: { case: "setOrder", value: { objectId, from, order: place.order, unknown } },
+        kind: { case: "setField", value: { type: "t", objectId, field: plain, unknown } },
+        seenUpTo: 0,
+      },
+      { kind: { case: "setField", value: { type: "t", objectId, field } }, seenUpTo: 0 },
+      {
+        kind: { case: "setPoint", value: { type: "t", objectId, from, point, unknown } },
         seenUpTo: 0,
       },
       {
-        kind: { case: "setOrder", value: { objectId, from: strangeFrom, order: place.order } },
+        kind: { case: "setPoint", value: { type: "t", objectId, from: strangeFrom, point } },
         seenUpTo: 0,
       },
-      { kind: { case: "move", value: { objectId, place, point, unknown } }, seenUpTo: 0 },
-      { kind: { case: "move", value: { objectId, from: strangeFrom, place, point } }, seenUpTo: 0 },
-      { kind: { case: "move", value: { objectId, place: strangePlace, point } }, seenUpTo: 0 },
-      { kind: { case: "move", value: { objectId, place, point: strangePoint } }, seenUpTo: 0 },
-      { kind: { case: "delete", value: { objectId, from, unknown } }, seenUpTo: 0 },
-      { kind: { case: "delete", value: { objectId, from: strangeFrom } }, seenUpTo: 0 },
+      {
+        kind: { case: "setPoint", value: { type: "t", objectId, from, point: strangePoint } },
+        seenUpTo: 0,
+      },
+      {
+        kind: {
+          case: "setOrder",
+          value: { type: "t", objectId, from, order: place.order, unknown },
+        },
+        seenUpTo: 0,
+      },
+      {
+        kind: {
+          case: "setOrder",
+          value: { type: "t", objectId, from: strangeFrom, order: place.order },
+        },
+        seenUpTo: 0,
+      },
+      {
+        kind: { case: "move", value: { type: "t", objectId, place, point, unknown } },
+        seenUpTo: 0,
+      },
+      {
+        kind: { case: "move", value: { type: "t", objectId, from: strangeFrom, place, point } },
+        seenUpTo: 0,
+      },
+      {
+        kind: { case: "move", value: { type: "t", objectId, place: strangePlace, point } },
+        seenUpTo: 0,
+      },
+      {
+        kind: { case: "move", value: { type: "t", objectId, place, point: strangePoint } },
+        seenUpTo: 0,
+      },
+      { kind: { case: "delete", value: { type: "t", objectId, from, unknown } }, seenUpTo: 0 },
+      { kind: { case: "delete", value: { type: "t", objectId, from: strangeFrom } }, seenUpTo: 0 },
     ]);
   }
 
@@ -1263,7 +1293,7 @@ class World {
     const from: From = { parentId };
 
     return {
-      kind: { case: "setPoint", value: { objectId, from, point: this.#point() } },
+      kind: { case: "setPoint", value: { type: "t", objectId, from, point: this.#point() } },
       seenUpTo: 0,
     };
   }
@@ -1272,7 +1302,7 @@ class World {
     const from: From = { parentId };
 
     return {
-      kind: { case: "setOrder", value: { objectId, from, order: keyOf(this.#key()) } },
+      kind: { case: "setOrder", value: { type: "t", objectId, from, order: keyOf(this.#key()) } },
       seenUpTo: 0,
     };
   }
@@ -1454,7 +1484,10 @@ class World {
 
         return isSame && target && change.kind.case === "setPoint"
           ? {
-              kind: { case: "setPoint", value: { ...change.kind.value, point: target.point } },
+              kind: {
+                case: "setPoint",
+                value: { ...change.kind.value, point: target.point },
+              },
               seenUpTo: 0,
             }
           : change;
@@ -1686,7 +1719,7 @@ const cheapInputs = strangeInputs.filter(
 const create = (value: Create): Change => ({ kind: { case: "create", value }, seenUpTo: 0 });
 
 const set = (objectId: string, name: string, value: Value): Change => ({
-  kind: { case: "setField", value: { objectId, field: { name, value } } },
+  kind: { case: "setField", value: { type: "t", objectId, field: { name, value } } },
   seenUpTo: 0,
 });
 
