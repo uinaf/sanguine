@@ -183,6 +183,7 @@ const Step = variant("do", [
     how: picklist([...troubles, ...questionTroubles, ...snapshotTroubles, ...claimTroubles]),
     times: place,
   }),
+  object({ do: literal("outage"), at: whole, server: place, lasts: whole }),
   object({ do: literal("still"), at: whole, server: place, lasts: whole }),
   object({ do: literal("route"), at: whole, tab: place, server: place }),
   object({ do: literal("visit"), at: whole, server: place, canvas: optional(place) }),
@@ -358,6 +359,8 @@ export function inWords(step: Step): string {
       return `server ${step.server} ${step.gently ? "closes its rooms, and dies later," : "is killed"}${whenKilled[step.when]}. It is back after ${seconds(step.down)}${step.vanishes ? ", and nobody notices the dead connections" : ""}`;
     case "journal":
       return `the journal of server ${step.server}, next ${step.times} time(s): ${step.how}`;
+    case "outage":
+      return `server ${step.server} cannot reach the journal for ${seconds(step.lasts)}`;
     case "still":
       return `server ${step.server} stands still for ${seconds(step.lasts)}`;
     case "route":
