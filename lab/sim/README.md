@@ -30,9 +30,11 @@ Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
 A story has one canvas or two, and all its pages share the servers. Each canvas has a judge of its own, and both use the same names for their cards, so that a mix shows. A server names the canvas of each problem, and the judge of that canvas takes it. Any report that no fault explains is a failure of the story. Two pages can belong to one author with two devices, also on two canvases. A message of the judge names the page, not the author. Three authors are one agent, in two runs and for two people, so the judge sees when one of these parts is lost. Each server start has a clock of its own, up to 10 s apart from the others.
 
-In three of ten stories, a server nearly loses its claim. It stands still for up to 10 seconds while its clocks go on, or an extension of its claim fails, comes late or gets no answer, or it stops while a save is on its way. With two servers, some pages go to the other one meanwhile, so that it takes the canvas.
+In three of ten stories, a server nearly loses its claim. It stands still for up to 10 seconds while its clocks go on, or an extension of its claim fails, comes late or gets no answer, or it stops while a save is on its way. With two servers, some pages go to the other one meanwhile, so that it takes the canvas. In one of ten stories, a server also cannot reach the journal for up to 46 seconds.
 
 In three of ten stories, one of the people is an agent that works for another one. It starts a run, edits, finishes or is stopped by a person, and can crash in between. In most of these stories, people also undo a run, often two at once or right after a reload. Often it writes from an old reading. The judge has its own rules for the end of a run and for `changed` (E15).
+
+In every story the servers take, check and replace snapshots, from 250 bytes of log on, and a server that starts again opens the canvas from the newest one (P8). A story can damage a part of the newest one or of all, lose the answer to a step, and kill or stop the server before or after each step. The log always starts at entry 1.
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
@@ -84,7 +86,7 @@ These are limits of the method. Another check must cover them.
 - Two edits of one client with the same number and content, after a device went back. When a server forgot one of them, the page may call the other one "unknown" too, and the judge accepts it.
 - Whether a server passed over an edit that it could have refused since it came, when a later one of the same client is refused and the server never stores the earlier one. "a page that comes again keeps the order of its edits" in [the tests of the room](../../packages/room/test/refusals.test.ts) covers it.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
-- What a server may still show after its claim ran out (O3). The room does not go quiet yet ([#38](https://github.com/uinaf/sanguine/issues/38)), and the judge does not look for it.
+- What a server may still show after its claim ran out (O3). The judge only looks at what a server says once another one has the canvas. That a room is quiet before that is shown by the tests of the room.
 - Whether pages that lose one server come back at different moments. Each page alone is right. A test of the client loop compares two.
 - What no story does. A seed is a sample and proves nothing about the others. [`src/cases.ts`](src/cases.ts) says what must occur, and what cannot.
 

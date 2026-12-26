@@ -8,7 +8,40 @@ It stores what a canvas and its artifacts have saved. [The rules](../../docs/rul
 | `@sanguine.build/journal/postgres` | A Postgres server of your own  |
 | `@sanguine.build/journal/object`   | A Durable Object of Cloudflare |
 
-All of them also keep snapshots of a canvas. The room takes them, and no canvas opens from one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
+All of them also keep snapshots of a canvas. A room takes them and opens a canvas from the newest one. A page still reads the whole log ([#41](https://github.com/uinaf/sanguine/issues/41)).
+
+## SQLite
+
+```ts
+import { DatabaseSync } from "node:sqlite";
+import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
+
+const database = new DatabaseSync("canvas.db");
+
+database.exec(`
+  PRAGMA locking_mode = EXCLUSIVE;
+  PRAGMA synchronous = FULL;
+  PRAGMA fullfsync = ON;
+  PRAGMA journal_mode = WAL;
+`);
+
+const journal = openSqliteJournal(database, () => crypto.randomUUID());
+```
+
+- **Set `locking_mode = EXCLUSIVE` first, before anything touches the file.** Without it, SQLite in WAL mode keeps a second file, `canvas.db-shm`, in shared memory. After a crash on a full disk it cannot make that file again. On Linux with `ext4` the whole process then dies with SIGBUS, and on a Mac the file does not open. With `EXCLUSIVE` there is no such file. The journal does not check this.
+- **The price:** no other program can open the file while the server runs, also not a backup tool. `packages/server` does the same.
+
+## A full disk
+
+`commit` and the steps of a snapshot then answer with the reason `full`, and the room sends the same batch again. Nothing that was saved is lost. **A quota is not a full disk for SQLite:** where a user may not write more although the disk has space, it reports another error, and the reason is `unavailable`.
+
+| Journal        | Its answer                                                                                                                                                                                                                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SQLite         | Mostly `unknown`, because it writes when it commits. `failed` when it notices before                                                                                                                                                                                 |
+| Postgres       | `failed`, when the disk of its tables is full. Small saves, claims and reads can still work then. When the disk of its own log (`pg_wal`) is full, [Postgres stops](https://www.postgresql.org/docs/current/continuous-archiving.html), and the answer has no reason |
+| Durable Object | No reason yet ([#449](https://github.com/uinaf/sanguine/issues/449))                                                                                                                                                                                                 |
+
+Every other call that finds no space throws an error, `claim` too. Then a canvas that is not open yet does not open before there is space.
 
 ## Postgres
 

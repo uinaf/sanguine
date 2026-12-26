@@ -49,6 +49,9 @@ type Owner = {
   refusals: ReadonlyArray<Refusal>;
   trusted: ReadonlyArray<Trusted>;
   arrived: number;
+  positions: ReadonlyArray<number>;
+  base: number;
+  isRead: boolean;
   open: Open | undefined;
   knows: number;
   surely: number;
@@ -58,7 +61,9 @@ export type Owners = {
   readonly claims: (server: string, claim: Claim) => void;
   /** The journal took a canvas back from the owner with this fence. */
   readonly givesBack: (fence: number) => void;
-  readonly asksToRead: (server: string, canvas: string, history: string, after: number) => void;
+  /** Whether the room opens with it. Later it only asks for entries that a page lacks. */
+  readonly asksToRead: (server: string, canvas: string, history: string, after: number) => boolean;
+  readonly hasListed: (server: string, positions: ReadonlyArray<number>) => void;
   readonly hasRead: (server: string, count: number) => void;
   readonly remembers: (server: string, client: string) => void;
   /** Gives a way to say what the server heard, and whether it has sent the batch again since. */
@@ -418,6 +423,20 @@ export function watchOwners(
       fail("left before it was stored", seen, { tab, about: `entry ${position}` });
     };
 
+    const isAboutCanvas = ![
+      ...["reconnect", "later", "pong", "mark", "rights", "passWanted"],
+    ].includes(kind.case);
+
+    const mine = owners.get(server)?.claim.fence ?? 0;
+
+    if (isAboutCanvas && newest !== undefined && mine < newest.fence) {
+      fail(
+        "spoke about the canvas of another server",
+        `${server} says ${kind.case} to ${nameOf(tab)}, and another server has "${canvas}"`,
+        { tab },
+      );
+    }
+
     if (kind.case !== "reconnect") {
       expect(
         client === undefined || newestLine === line,
@@ -559,6 +578,7 @@ export function watchOwners(
             );
           } else if (
             position > (reachOf.get(line) ?? 0) &&
+            (reachOf.get(line) ?? 0) >= (owners.get(server)?.base ?? 0) &&
             (marksOn.get(line) ?? []).length === 0
           ) {
             fail(
@@ -632,7 +652,16 @@ export function watchOwners(
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
         ...{ claim, tries: [], arrivals: new Map(), questions: [], arrived: 0 },
-        ...{ refusals: [], trusted: [], open: undefined, knows: read, surely: read },
+        ...{
+          refusals: [],
+          trusted: [],
+          positions: [],
+          base: 0,
+          isRead: false,
+          open: undefined,
+          knows: read,
+          surely: read,
+        },
       });
     },
     givesBack: (fence) => {
@@ -644,9 +673,30 @@ export function watchOwners(
       const owner = owners.get(server);
 
       expect(
-        wanted === canvas && owner !== undefined && history === owner.claim.history && after === 0,
+        wanted === canvas && owner !== undefined && history === owner.claim.history,
         `${server} reads "${wanted}" after ${after} without a claim (O1)`,
       );
+
+      if (owner?.isRead === true) {
+        expect(after < owner.base, `${server} reads after ${after} what it has (W1)`);
+        saw("older entries come from the journal");
+      } else if (owner !== undefined && (after > 0 || owner.positions.includes(1))) {
+        owner.base = after + 1;
+        expect(
+          owner.positions.includes(after + 1),
+          `${server} begins after ${after}, and no checked snapshot is there (P1)`,
+        );
+        saw("a canvas opens from a snapshot");
+      }
+
+      return owner?.isRead !== true;
+    },
+    hasListed: (server, positions) => {
+      const owner = owners.get(server);
+
+      if (owner !== undefined) {
+        owner.positions = positions;
+      }
     },
     hasRead: (server, count) => {
       const owner = owners.get(server);
@@ -654,6 +704,7 @@ export function watchOwners(
       lastRead.set(server, count);
 
       if (owner !== undefined) {
+        owner.isRead = true;
         owner.knows = count;
         owner.surely = count;
       }

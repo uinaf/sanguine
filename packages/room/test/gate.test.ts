@@ -712,6 +712,28 @@ test("strangers who name a canvas do not take the places of those who wait for i
   expect(silent.every((tab) => tab.connection() === "open")).toBe(true);
 });
 
+test("a page whose pass is half over while its canvas still opens is asked for a new one", async () => {
+  const { here } = world();
+  const claimed = Promise.withResolvers<undefined>();
+  let claims = 0;
+
+  here.beforeClaim(async () => {
+    claims += 1;
+    await claimed.promise;
+  });
+
+  const iat = here.clock.now() / 1000;
+  const ann = visits(here, passOf(here, { iat, exp: iat + 8 }));
+
+  await becomes(() => claims, 1);
+  here.clock.pass(4000);
+  await settle();
+  claimed.resolve(undefined);
+  await hears(ann, "passWanted");
+  await settle();
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "rights canView canEdit", "passWanted"]);
+});
+
 test("until the core checks what a pass allows, a server with passes opens to no network", () => {
   expect(() => openWorld({ passes: { ...usual, reach: "network" } })).toThrow(
     "may only listen on this computer",

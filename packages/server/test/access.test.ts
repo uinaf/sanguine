@@ -1,4 +1,7 @@
 import { createServer } from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { openClient } from "@sanguine.build/client";
 
 import { type Secrets, signPass } from "@sanguine.build/access";
 import { checkSecrets } from "@sanguine.build/access/inside";
@@ -7,10 +10,14 @@ import { number, object, parse } from "valibot";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, readByHand, secret, signByHand } from "../../access/test/by-hand.ts";
-import { create, edit } from "../../core/test/words.ts";
-import { becomes, hears, joined, openWorld } from "../../room/test/harness.ts";
+import { openPasses } from "../../client/src/passes.ts";
+import { create, edit, newCore } from "../../core/test/words.ts";
+import { strangers } from "../../room/src/budget.ts";
+import { becomes, hears, joined, newTab, openWorld } from "../../room/test/harness.ts";
 import { openAccess } from "../src/access.ts";
+import { openInnerTab } from "../src/tab.ts";
 import { tell } from "../src/words.ts";
+import { addTask, isSaved, sees, titles } from "./harness.ts";
 import { strangeNames } from "../../access/test/names.ts";
 
 const canvas = "canvas";
@@ -166,6 +173,71 @@ test("what an error quotes cannot command the terminal, and keeps its lines", ()
   expect(lines.map((line) => line.slice(10))).toEqual([
     `Canvas "a\\u{1b}[2Jb": one\n${" ".repeat(10)}two\\u{1b}[31m\n`,
   ]);
+});
+
+test("while strangers fill the server, a page with a good pass waits, and then comes in by itself", async () => {
+  const here = openWorld({
+    passes: { secrets: [secret], watches: true, reach: "this_computer" },
+  });
+
+  const silent = Array.from({ length: strangers.most }, (_, at) =>
+    newTab(here, null, `invented ${at}`),
+  );
+
+  const clock = {
+    now: () => performance.now(),
+    sleep: (ms: number, stopped: AbortSignal) =>
+      sleep(ms, undefined, { signal: stopped }).catch(() => {}),
+  };
+
+  const reports: Array<Error> = [];
+
+  const report = (problem: Error) => {
+    reports.push(problem);
+  };
+
+  let attempts = 0;
+
+  const passes = openPasses({
+    ...{ clock, random: Math.random, report },
+    getPass: async () =>
+      signPass({
+        ...{ secrets: [secret], canvas, person, can: ["view", "edit"], now: here.clock.now() },
+        ...{ history: "history", position: 0 },
+      }),
+  });
+
+  const page = await openClient(
+    {
+      ...openInnerTab({
+        ...{ openCore: newCore, clock, report },
+        join: (visitor) => {
+          attempts += 1;
+
+          return here.rooms.join(canvas, visitor);
+        },
+      }),
+      passes,
+    },
+    () => {},
+  );
+
+  onTestFinished(async () => {
+    await page.close();
+    passes.close();
+  });
+
+  await sees(() => page.picture().isFull, true);
+  await sees(() => attempts > 1, true);
+  expect(page.picture().connection).not.toBe("live");
+  await addTask(page, "made while the server was full");
+  here.clock.pass(strangers.helloMs);
+  await sees(() => page.picture().connection, "live");
+  await sees(() => isSaved(page), true);
+  expect(titles(page)).toEqual(["made while the server was full"]);
+  expect(page.picture().isFull).toBe(false);
+  expect(silent.every((tab) => tab.connection() === "closed")).toBe(true);
+  expect([reports, here.problems]).toEqual([[], []]);
 });
 
 test("when the canvas does not open there is no pass, and the operator hears it", async () => {

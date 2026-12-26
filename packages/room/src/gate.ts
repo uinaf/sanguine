@@ -25,7 +25,7 @@ export type Passes = {
 export type Reached = { readonly history: string; readonly position: number };
 
 /** What the room asks and tells the pass of one connection. */
-export type PeerPass = Pick<HeldPass, "may" | "leave" | "endsAt"> & {
+export type PeerPass = Pick<HeldPass, "isGood" | "may" | "leave" | "endsAt"> & {
   readonly enter: (
     canvas: OpenCanvas,
     room: { readonly wanted: () => void; readonly ended: () => void },
@@ -56,7 +56,15 @@ type Outside = {
 
 export function openGate(outside: Outside): Gate {
   const { canvas, passes, sign, clock, send, turnAway, tell, report } = outside;
-  let room = { wanted: () => {}, ended: turnAway };
+  let isWanted = false;
+
+  let room = {
+    wanted: () => {
+      isWanted = true;
+    },
+    ended: turnAway,
+  };
+
   let can: ReadonlySet<Permission> = new Set();
 
   const held = holdPass({
@@ -99,11 +107,17 @@ export function openGate(outside: Outside): Gate {
         : { id: agent.id, agent: { personId: person.id } };
     },
     pass: {
-      ...{ may: held.may, leave: held.leave, endsAt: held.endsAt, sign },
+      ...{ isGood: held.isGood, may: held.may, leave: held.leave, endsAt: held.endsAt, sign },
       enter: (open, next) => {
         room = next;
 
-        return held.enter(open);
+        const isGood = held.enter(open);
+
+        if (isGood && isWanted) {
+          next.wanted();
+        }
+
+        return isGood;
       },
       renew: async (signed) => (await take(signed)) !== undefined,
       rights: () => ({

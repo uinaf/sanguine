@@ -13,20 +13,25 @@ import type {
   Known,
   Owner,
   Place,
+  Snapshots,
 } from "@sanguine.build/journal";
 import type { Sender } from "@sanguine.build/proto/v1";
 import type { Clients } from "@sanguine.build/room";
-import { array, instance, object, parse } from "valibot";
+import { array, instance, object, parse, string } from "valibot";
 
 import { claimTimes } from "../../../packages/journal/src/budget.ts";
+import { digestOf } from "../../../packages/journal/src/part-digest.ts";
 import { openStorage } from "../../storage.ts";
+import { badlyPacked, type Damage, fakeSnapshots } from "./snapshots.ts";
 import { presentHistory } from "./story.ts";
 
 export type Disk = {
   /** One for each server process. */
-  readonly open: () => { journal: ClaimingJournal; clients: Clients };
+  readonly open: () => { journal: ClaimingJournal & Snapshots; clients: Clients };
   /** What is stored after a position, read past the product. */
   readonly read: (canvas: string, after: number) => ReadonlyArray<Uint8Array>;
+  /** Damages the first part of the newest checked snapshot, or of all. Gives how many it met. */
+  readonly damage: (canvas: string, which: "newest" | "all", how: Damage) => number;
   readonly close: () => void;
 };
 
@@ -147,7 +152,18 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
     return "held";
   }
 
-  const journal: ClaimingJournal = {
+  const snapshots = fakeSnapshots({
+    fenced: (owner) =>
+      ownedBy(owner) === undefined
+        ? { tag: "fenced", fence: only(owner.canvas)?.fence ?? 0 }
+        : undefined,
+    isPresent: (place) => only(place.canvas) !== undefined && place.history === presentHistory,
+    inPlace: (from, work) => inPlace({ ...from, log: "" }, work),
+    headOf: (canvas) => only(canvas)?.log.length ?? 0,
+  });
+
+  const journal: ClaimingJournal & Snapshots = {
+    ...snapshots.journal,
     claim: async (wanted, address, attempt, why) => {
       const known = only(wanted);
 
@@ -242,11 +258,22 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       },
     }),
     read: (canvas, after) => canvases.get(canvas)?.log.slice(after) ?? [],
+    damage: (canvas, which, how) => {
+      const names = snapshots.checked(canvas).slice(0, which === "newest" ? 1 : undefined);
+
+      for (const name of names) {
+        snapshots.damage(canvas, name, 0, how);
+      }
+
+      return names.length;
+    },
     close: () => {},
   };
 }
 
 const Rows = array(object({ entry: instance(Uint8Array) }));
+
+const Names = array(object({ name: string() }));
 
 /** The storage of the lab, in a real file, with one connection for each server process. */
 export function openSqlite(now: () => number): Disk {
@@ -287,6 +314,38 @@ export function openSqlite(now: () => number): Disk {
       return storage;
     },
     read: (canvas, after) => parse(Rows, judge.select.all(canvas, after)).map(({ entry }) => entry),
+    damage: (canvas, which, how) => {
+      const database = new DatabaseSync(file, { timeout: 5000 });
+
+      const names = parse(
+        Names,
+        database
+          .prepare(
+            "SELECT name FROM snapshot WHERE canvas = ? AND state = 'checked' ORDER BY position DESC",
+          )
+          .all(canvas),
+      ).slice(0, which === "newest" ? 1 : undefined);
+
+      for (const { name } of names) {
+        if (how === "missing") {
+          database
+            .prepare("DELETE FROM snapshot_part WHERE canvas = ? AND name = ? AND number = 0")
+            .run(canvas, name);
+        } else {
+          const digest = how === "changed" ? new Uint8Array(32) : digestOf(name, 0, badlyPacked);
+
+          database
+            .prepare(
+              "UPDATE snapshot_part SET bytes = ?, digest = ? WHERE canvas = ? AND name = ? AND number = 0",
+            )
+            .run(badlyPacked, digest, canvas, name);
+        }
+      }
+
+      database.close();
+
+      return names.length;
+    },
     close: () => {
       judge.reader.close();
 

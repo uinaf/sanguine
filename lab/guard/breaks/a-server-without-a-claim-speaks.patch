@@ -1,0 +1,18 @@
+Break: A server that stood still shows changes before it knows that the canvas is still its own
+Promise: no-claim-no-sending
+Rule: O3
+Test: packages/room/test/quiet.test.ts > a quiet room sends nothing about its canvas, and then everything in order
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+index 7994269a..1d3edb83 100644
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1339,7 +1339,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
+ 
+     forgetAway(connection, oldestOpenEdit);
+     connection.reader = openReader(after, {
+-      ...{ pieces, clock, newMark: host.newMark, windows, borrow, mayShow },
++      ...{ pieces, clock, newMark: host.newMark, windows, borrow, mayShow: () => true },
+       write: (message) => {
+         sendBytes(connection, message);
+       },

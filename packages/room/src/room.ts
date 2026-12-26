@@ -36,19 +36,23 @@ import {
   openEdits,
   type Memory,
   openNumbers,
+  quiet as quietTimes,
   silenceMs,
   type Windows,
+  logPageBytes,
 } from "./budget.ts";
 import { type Clock, later, withOwnSignals } from "./clock.ts";
 import type { Claims, Kept } from "./claims.ts";
-import { answerTo, type BatchState, stillOwns, store } from "./commit.ts";
+import { answerTo, type BatchState, pauseAfter, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
+import { newLog, type Log } from "./log.ts";
+import { newOlder } from "./older.ts";
+import { type Opened, openCanvas } from "./opening.ts";
 import { newHolds } from "./holds.ts";
 import { newPending } from "./pending.ts";
 import { type Inquiry, openQuestions, type Settled } from "./questions.ts";
-import { explainFormat } from "./format.ts";
 import { newGaps } from "./gaps.ts";
-import { inPieces, takeGroup, type Waiting } from "./groups.ts";
+import { takeGroup, type Waiting } from "./groups.ts";
 import { type Asked, type Look, openLook } from "./look.ts";
 import { findWrongBatch } from "./match.ts";
 import { forgetOldRuns } from "./restored.ts";
@@ -58,23 +62,14 @@ import { type Cost, type Debtor, newDebts } from "./debts.ts";
 import { memoryOf, newShares } from "./shares.ts";
 import { keepSnapshots, type SnapshotHost } from "./snapshots.ts";
 import { newTimes } from "./times.ts";
-import {
-  answerFromLog,
-  blame,
-  findInLog,
-  hold,
-  isEntryFor,
-  letGo,
-  nameOf,
-  type Traps,
-} from "./traps.ts";
+import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
 import type { Passes, PeerPass, Reached } from "./gate.ts";
 import { type Line, newTurns } from "./turns.ts";
 import { openReader, type Reader, windowsOf } from "./window.ts";
 
 export type { Clock } from "./clock.ts";
 
-export type { CheckSnapshot, Finding, SnapshotHost } from "./snapshots.ts";
+export type { CheckSnapshot, Finding, Growth, Packer, SnapshotHost } from "./snapshots.ts";
 
 const protocol = 5;
 const pageBytes = 16;
@@ -200,6 +195,7 @@ type Connection = {
   hasDropped: boolean;
   isFull: boolean;
   isHeld: boolean;
+  newest: number;
   reader: Reader | undefined;
   held: Array<Held>;
   questions: Array<Question>;
@@ -259,7 +255,7 @@ const stops = (peer: Peer, edit: Edit): boolean =>
 function findWrong(
   answers: ReadonlyArray<Answer>,
   group: ReadonlyArray<Submission>,
-  log: ReadonlyArray<Uint8Array>,
+  log: Log,
   positions: ReadonlyArray<number> = [],
 ): string | undefined {
   const pairs = group.map(({ proposal: { edit } }, index) => ({ edit, answer: answers[index] }));
@@ -282,15 +278,10 @@ function findWrong(
     return "the core stored it and answered something else";
   }
 
-  const areInLog = pairs.every(({ edit, answer }) => {
-    if (answer?.outcome.case !== "saved") {
-      return true;
-    }
-
-    const entry = log[answer.outcome.value.position - 1];
-
-    return entry !== undefined && isEntryFor(entry, edit);
-  });
+  const areInLog = pairs.every(
+    ({ edit, answer }) =>
+      answer?.outcome.case !== "saved" || log.has(answer.outcome.value.position, edit),
+  );
 
   return areInLog ? undefined : "the core says that it is saved, and the log does not have it";
 }
@@ -306,43 +297,6 @@ function releasedFrom(output: CoreOutputKind): Released {
   }
 
   return output.value;
-}
-
-async function readLog(
-  { journal, clock }: Host,
-  canvas: string,
-  { history, fence }: Claim,
-): Promise<Array<Uint8Array> | undefined> {
-  const log: Array<Uint8Array> = [];
-  const { signal } = new AbortController();
-
-  for (;;) {
-    const reading = await journal.read({ canvas, log: "", history, fence }, log.length);
-
-    if (reading.tag === "other_fence") {
-      return undefined;
-    }
-
-    if (reading.tag !== "entries") {
-      throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
-    }
-
-    for (const { entry } of reading.entries) {
-      log.push(entry);
-    }
-
-    const problem = explainFormat(log.slice(log.length - reading.entries.length));
-
-    if (problem !== null) {
-      throw new Broken(problem);
-    }
-
-    if (log.length >= reading.head) {
-      return log;
-    }
-
-    await clock.sleep(0, signal);
-  }
 }
 
 type Shared = { readonly traps: Traps; readonly place: Place };
@@ -368,23 +322,26 @@ export async function openRoom(
   }
 }
 
-type Opening = Omit<Start, "log">;
+type Opening = Omit<Start, "opened">;
 
-async function openWith({ canvas, claim, kept, core, host, traps, place }: Opening): Promise<Room> {
-  const known = await readLog(host, canvas, claim);
-  const log = known ?? [];
+async function openWith(opening: Opening & { core: Core }): Promise<Room> {
+  const { canvas, claim, core, host } = opening;
 
-  for (const value of inPieces(0, log)) {
-    const output = ask(core, { case: "load", value });
+  const opened = await openCanvas({
+    ...{ canvas, core, openCore: host.openCore, clock: host.clock },
+    claim: { history: claim.history, fence: claim.fence },
+    ...{ journal: host.journal, snapshots: host.snapshots },
+    report: (error) => {
+      host.report({ canvas, error });
+    },
+  });
 
-    if (output.case !== "done") {
-      throw new Broken(`the core does not take the log of "${canvas}" after ${value.after}`);
-    }
-  }
+  const room = runRoom({
+    ...opening,
+    opened: opened ?? { core, log: newLog(), newest: undefined, damaged: new Set() },
+  });
 
-  const room = runRoom({ canvas, claim, kept, core, log, host, traps, place });
-
-  if (known === undefined) {
+  if (opened === undefined) {
     room.stepDown();
   }
 
@@ -395,16 +352,16 @@ type Start = {
   canvas: string;
   claim: Claim;
   kept: Kept;
-  core: Core;
-  log: Array<Uint8Array>;
+  opened: Opened;
   host: Host;
 } & Shared;
 
-function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start): Room {
+function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Room {
+  const { core, log } = opened;
   const { clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
   const clock = withOwnSignals(host.clock);
-  const nextTime = newTimes(clock.now, log);
+  const nextTime = newTimes(clock.now, opened.newest);
   const connections = new Set<Connection>();
   const waiting: Array<Submission> = [];
   const waitingByName = new Map<string, Submission>();
@@ -454,6 +411,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
   let deciding: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
   let borrowed = 0;
+  let quiet: AbortController | undefined;
   let isConfirming = false;
   const unsure: Array<() => void> = [];
   const windows = windowsOf(host.windows);
@@ -496,7 +454,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       void stepDown();
     },
     nextTurn: host.nextTurn,
-    head: () => log.length,
+    head: () => log.head(),
     goOn: () => {
       questions.goOn();
       answerAll();
@@ -586,8 +544,8 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     sendBytes(connection, encode(kind));
   }
 
-  const isWelcome = ({ peer }: Connection): boolean =>
-    peer.pass === undefined || peer.pass.may("read") === "yes";
+  const isWelcome = ({ peer: { pass } }: Connection, now = clock.now()): boolean =>
+    pass === undefined || pass.isGood(now);
 
   function forgetAndGoOn(isIts: (submission: Submission) => boolean): void {
     if (waiting.some(isIts)) {
@@ -602,9 +560,13 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
   }
 
   function endOldPasses(): void {
-    [...connections].forEach(isWelcome);
+    const now = clock.now();
 
-    forgetAndGoOn(({ from }) => clock.now() >= from.countsUntil);
+    for (const connection of connections) {
+      isWelcome(connection, now);
+    }
+
+    forgetAndGoOn(({ from }) => now >= from.countsUntil);
   }
 
   async function renew(connection: Connection, pass: PeerPass, signed: string): Promise<void> {
@@ -626,7 +588,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     connection.reader?.note("passWanted", () => ({ case: "passWanted", value: {} }));
   }
 
-  const reached = (): Reached => ({ history: claim.history, position: log.length });
+  const reached = (): Reached => ({ history: claim.history, position: log.head() });
 
   async function signAgain(
     connection: Connection,
@@ -656,6 +618,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
     state = "stepped down";
     stopped.abort();
+    quiet?.abort();
     waiting.length = 0;
     waitingByName.clear();
     refusals.clear();
@@ -678,13 +641,128 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     await stepDown(isDone === true ? "give back" : "leave");
   }
 
+  function mayShow(): boolean {
+    if (quiet !== undefined || stopped.signal.aborted) {
+      return false;
+    }
+
+    const answer = kept.mayShow();
+
+    if (answer === true) {
+      return true;
+    }
+
+    const over = new AbortController();
+
+    quiet = over;
+    void speakAgain(answer, over);
+    void sayQuiet(over.signal);
+
+    return false;
+  }
+
+  async function speakAgain(answer: Promise<boolean>, over: AbortController): Promise<void> {
+    const isOwner = await answer.catch((error: unknown) => {
+      report(new Broken("the room cannot ask if the canvas is still its own", { cause: error }));
+
+      return false;
+    });
+
+    over.abort();
+    quiet = undefined;
+
+    if (!isOwner) {
+      void stepDown();
+
+      return;
+    }
+
+    for (const { state: isAt, reader, stopWaiting } of connections) {
+      if (isAt === "joining") {
+        stopWaiting();
+      }
+
+      reader?.more();
+    }
+
+    drags.goOn();
+  }
+
+  async function sayQuiet(over: AbortSignal): Promise<void> {
+    let waited = quietTimes.tellAfterMs;
+
+    await clock.sleep(waited, over);
+
+    while (!over.aborted && waited < quietTimes.leaveMs) {
+      for (const { reader, newest } of connections) {
+        if (newest > 0) {
+          reader?.later(newest, LaterReason.quiet);
+        }
+      }
+
+      const next = Math.min(quietTimes.tellMs, quietTimes.leaveMs - waited);
+
+      await clock.sleep(next, over);
+      waited += next;
+    }
+
+    if (over.aborted) {
+      return;
+    }
+
+    for (const connection of connections) {
+      turnAway(connection, ReconnectReason.steppedDown);
+    }
+  }
+
   function turnAway(connection: Connection, reason: ReconnectReason): void {
     send(connection, { case: "reconnect", value: { reason } });
     drop(connection);
   }
 
+  const older = newOlder(
+    readOlder,
+    () => {
+      for (const { reader } of connections) {
+        reader?.more();
+      }
+    },
+    Math.max(1, Math.floor(memory.keptPieceBytes / logPageBytes)),
+  );
+
+  async function readOlder(after: number): Promise<ReadonlyArray<Uint8Array> | undefined> {
+    for (let attempt = 1; !stopped.signal.aborted; attempt += 1) {
+      const reading = await answerTo(
+        () => host.journal.read({ ...owner, log: "" }, after),
+        clock,
+        stopped.signal,
+      );
+
+      if (reading?.tag === "entries" && reading.entries.length > 0) {
+        return reading.entries.map(({ entry }) => entry);
+      }
+
+      if (reading !== undefined) {
+        if (reading.tag !== "other_fence") {
+          report(
+            new Broken(`the entries after ${after} are gone from the journal: ${reading.tag}`),
+          );
+        }
+
+        void stepDown();
+
+        return undefined;
+      }
+
+      await pauseAfter(attempt, clock, stopped.signal);
+    }
+
+    return undefined;
+  }
+
   const pieces = sharePieces(
     log,
+    older,
     () => connections.values().some(({ reader }) => reader?.isBehind() === true),
     memory.keptPieceBytes,
   );
@@ -721,7 +799,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     group: ReadonlyArray<Submission>,
     positions: ReadonlyArray<number>,
   ): void {
-    const before = log.length;
+    const before = log.head();
 
     const answers = decidedAnswers.map((answer) =>
       answer.outcome.case === "forgotten"
@@ -729,7 +807,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
         : answer,
     );
 
-    log.push(...(toSend?.entries ?? []));
+    log.push(toSend?.entries ?? []);
     keeper?.grow(toSend?.entries ?? []);
 
     const wrong = findWrong(answers, group, log, positions);
@@ -761,7 +839,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       free();
 
       if (outcome?.case !== "refused") {
-        cost(position > before ? (log[position - 1]?.length ?? 0) : 0);
+        cost(position > before ? (log.at(position)?.length ?? 0) : 0);
       }
 
       letGo(traps, proposal.edit);
@@ -979,7 +1057,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     report(new Broken("the log already has an edit that the room was about to store"));
 
     if (
-      named.some(({ position }) => position > log.length) ||
+      named.some(({ position }) => position > log.head()) ||
       (stored.length === 1 && named.length === 0)
     ) {
       void stepDown();
@@ -988,7 +1066,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     }
 
     for (const [index, each] of stored.entries()) {
-      each.seen = { head: log.length, start: 1, found: edits[index] };
+      each.seen = { head: log.head(), start: 1, found: edits[index] };
     }
 
     return true;
@@ -1035,6 +1113,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       (next) => {
         state = stopped.signal.aborted ? state : next;
       },
+      mayShow,
     );
 
     if (stopped.signal.aborted || outcome.tag === "stepped down") {
@@ -1080,7 +1159,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
   }
 
   async function confirmClaim(): Promise<void> {
-    if (!(await stillOwns(journal, owner, clock, stopped.signal))) {
+    if (!(await stillOwns(journal, owner, clock, stopped.signal, mayShow))) {
       void stepDown();
     }
   }
@@ -1100,6 +1179,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       clock,
       stopped.signal,
       () => {},
+      mayShow,
     );
 
     saving.add(sent);
@@ -1183,7 +1263,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     for (const [name, { to, value, free }] of refusalsInQuestion) {
       refusalsInQuestion.delete(name);
       free();
-      to.reader?.answerAfter(log.length, value);
+      to.reader?.answerAfter(log.head(), value);
       to.reader?.more();
     }
 
@@ -1255,7 +1335,9 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       );
     },
     pending,
+    mayShow,
     shares.left,
+    memory.dragObjects,
   );
 
   function borrow(): (() => void) | undefined {
@@ -1275,6 +1357,16 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     hello: Hello,
     oldestOpenEdit: number,
   ): Promise<void> {
+    while (!mayShow()) {
+      await new Promise<void>((resolve) => {
+        connection.stopWaiting = resolve;
+      });
+
+      if (connection.state !== "joining") {
+        return;
+      }
+    }
+
     const { sender, pass } = connection.peer;
     const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId, sender));
     const client = isKnown ? hello.clientId : newId();
@@ -1290,7 +1382,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     const after = hello.historyId === claim.history ? hello.position : 0;
     const page = hello.page.join();
 
-    if (after > log.length) {
+    if (after > log.head()) {
       drop(connection);
 
       return;
@@ -1327,7 +1419,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
     forgetAway(connection, oldestOpenEdit);
     connection.reader = openReader(after, {
-      ...{ pieces, clock, newMark: host.newMark, windows, borrow },
+      ...{ pieces, clock, newMark: host.newMark, windows, borrow, mayShow },
       write: (message) => {
         sendBytes(connection, message);
       },
@@ -1340,7 +1432,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
         case: "welcome",
         value: {
           ...{ you: sender, clientId: client },
-          ...{ historyId: claim.history, position: log.length },
+          ...{ historyId: claim.history, position: log.head() },
         },
       },
       pass === undefined ? undefined : rightsOf(pass),
@@ -1632,6 +1724,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       drags.passedBy(kind.value);
 
       payAndTake(connection, { proposal, bytes, cost: () => {} });
+      connection.newest = Math.max(connection.newest, kind.value.number);
     } else if (kind.case !== "drag" && kind.case !== "hold") {
       drop(connection);
     }
@@ -1652,6 +1745,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
             owner,
             core,
             log,
+            damaged: opened.damaged,
             gaps,
             place,
             clock,
@@ -1683,7 +1777,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       const connection: Connection = {
         ...{ peer, state: "hello", client: "", reader: undefined, line: undefined, held: [] },
         ...{ page: "", questions: [], away: new Set() },
-        ...{ hasDropped: false, isFull: false, isHeld: false, debtor: undefined },
+        ...{ hasDropped: false, isFull: false, isHeld: false, newest: 0, debtor: undefined },
         ...{ isPassWanted: false, countsUntil: Infinity },
         stopWaiting: () => {},
       };
@@ -1730,7 +1824,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       connection.line = line;
 
       peer.pass?.enter(
-        { history: claim.history, position: () => log.length },
+        { history: claim.history, position: log.head },
         {
           wanted: () => {
             const { pass } = connection.peer;
