@@ -1176,7 +1176,7 @@ test("a snapshot while edits go on", () => {
   const expected = [
     partOf(0, objectOf("card", whole(1), 1)),
     partOf(1, objectOf("note", long, 2)),
-    partOf(2, { clients: [{ clientId: "A", floor: 1, saved: settled }] }),
+    partOf(2, { clients: [{ clientId: "A", floor: 1, saved: settled, lastSavedAt: usualTime }] }),
   ];
 
   const parts = expected.map((part) => {

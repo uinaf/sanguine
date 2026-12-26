@@ -1160,7 +1160,7 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 1    | `snapshot`, part 0                                                    | Position 2, more: `card` with `x` = 1 by ann, written at 1                                              |
 | 2    | A4 by ann sets `card.x` to 5 and deletes `note`. Then `stored`        | A4 saved at 3                                                                                           |
 | 3    | `snapshot`, part 1                                                    | Position 2, more: `note`, as it was at step 1                                                           |
-| 4    | `snapshot`, part 2                                                    | Position 2, the last one: client A with the floor 1, A1 saved at 1 and A2 at 2. Not A3, and not A4      |
+| 4    | `snapshot`, part 2                                                    | Position 2, the last one: client A with the floor 1 and the time of A2, A1 saved at 1 and A2 at 2. Not A3, and not A4      |
 | 5    | `snapshot`, part 3                                                    | Fault `read_interrupted`                                                                                |
 | 6    | A new core: `load_part` with part 0. Then `read` the confirmed copy   | Nothing. Then fault `opening`                                                                           |
 | 7    | The same core: `load_part` with part 2                                | Fault `bad_part`, because part 1 is missing                                                             |
