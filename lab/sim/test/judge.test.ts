@@ -2356,6 +2356,17 @@ test.for([
   expect(whats(now).some((line) => line.endsWith("what it has (W1)"))).toBe(isTrouble);
 });
 
+test("a room that has said where the canvas stops reads nothing before it again", () => {
+  const now = court();
+  const digest = digestOf(changesOf("create", 1, 2), 2);
+
+  now.stores(entryOf(1, "create", { author: Bo, clientId: "other" }));
+  now.stores(second);
+  now.judge.canOnlyRead("server", 1, stopsAt(digest).unreadable);
+  now.judge.asksToRead("server", "canvas", "history", 0, stopsAt(digest));
+  expect(whats(now)).toEqual(["server reads after 0 what it has (W1)"]);
+});
+
 test.for([
   ["while the room reads them", ["asks"], []],
   ["without a read", [], ["saved before its entry"]],
