@@ -266,13 +266,13 @@ export const resendCases: ReadonlyArray<Case> = [
   holds(
     "a refused edit, a look-up beside a batch and a takeover",
     slowLate,
-    [620_334, 1_891_903],
+    [630_162, 1_988_923],
     true,
   ),
   holds(
     "a crash, a takeover and a look-up beside a batch",
     { ...slowTakeover, others: ["note"], faults: { ...slowTakeover.faults, crash: 1 } },
-    [953_856, 3_408_336],
+    [976_099, 3_553_398],
     true,
   ),
   holds(
@@ -283,7 +283,7 @@ export const resendCases: ReadonlyArray<Case> = [
       others: ["note"],
       faults: { drop: 1, copyDevice: 1, goBack: 1, cut: 2 },
     },
-    [336_463, 1_033_326],
+    [336_463, 1_034_406],
     true,
   ),
   holds(
@@ -293,7 +293,7 @@ export const resendCases: ReadonlyArray<Case> = [
       others: [],
       faults: { ...slowRestore.faults, takeover: 1, dropId: 1, cut: 1 },
     },
-    [5_134_699, 19_753_334],
+    [5_160_177, 20_078_718],
     true,
   ),
   holdsByKnown(
