@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
+import { newStory } from "../src/generate.ts";
 import { openNetwork } from "../src/network.ts";
 import { shrink } from "../src/shrink.ts";
 import { newRun } from "../src/stage.ts";
@@ -266,4 +267,59 @@ test("a story with a hold and a stall is told, kept in a token and made smaller"
   );
 
   expect(small.story.steps).toEqual([{ ...inHand, cards: [1] }, { ...stall(3000, "up", 1500) }]);
+});
+
+const agentsOf = ({ tabs, agents, authors }: Story) =>
+  Array.from({ length: tabs }, (_, index) => index + 1).filter(
+    (tab) => (agents?.[(authors?.[tab - 1] ?? tab) - 1] ?? 0) > 0,
+  );
+
+const homeOf = ({ homes }: Story, tab: number) => homes?.[tab - 1] ?? 1;
+
+test("people hold cards in three of ten stories in which an agent shares their canvas", () => {
+  const stories = Array.from({ length: 3000 }, (_, seed) => newStory(seed, 1));
+
+  const shared = stories.filter((story) => {
+    const agents = agentsOf(story);
+
+    return Array.from({ length: story.tabs }, (_, index) => index + 1).some(
+      (tab) =>
+        !agents.includes(tab) && agents.some((each) => homeOf(story, each) === homeOf(story, tab)),
+    );
+  });
+
+  const holds = shared.flatMap((story) =>
+    story.steps.flatMap((step) => (step.do === "hold" ? [{ story, step }] : [])),
+  );
+
+  const isWanted = ({ story, step }: (typeof holds)[number]) =>
+    story.steps.some(
+      (each) =>
+        each.do === "edit" &&
+        agentsOf(story).includes(each.tab) &&
+        homeOf(story, each.tab) === homeOf(story, step.tab) &&
+        step.cards.includes(each.card) &&
+        each.at > step.at &&
+        each.at < step.at + step.lasts,
+    );
+
+  const holding = new Set(holds.map(({ story }) => story));
+  const share = holding.size / shared.length;
+
+  expect(stories.filter(({ steps }) => steps.some((step) => step.do === "hold"))).toHaveLength(
+    holding.size,
+  );
+  expect(share).toBeGreaterThan(0.25);
+  expect(share).toBeLessThan(0.35);
+  expect(holds.some(({ story, step }) => agentsOf(story).includes(step.tab))).toBe(false);
+  expect(holds.filter(isWanted).length / holds.length).toBeGreaterThan(0.4);
+  expect(holds.every(({ story, step }) => step.at + step.lasts < story.lasts)).toBe(true);
+  expect(new Set(holds.map(({ step }) => step.cards.length))).toEqual(new Set([1, 2]));
+  expect(holds.every(({ step: { cards } }) => new Set(cards).size === cards.length)).toBe(true);
+
+  for (const { steps } of holding) {
+    const ids = steps.flatMap((step) => ("id" in step && step.id > 0 ? [step.id] : []));
+
+    expect(new Set(ids).size).toBe(ids.length);
+  }
 });
