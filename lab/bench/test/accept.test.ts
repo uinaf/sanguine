@@ -10,7 +10,7 @@ import { Budget } from "../budget.ts";
 
 const source = join(import.meta.dirname, "../../..");
 const file = "lab/bench/budget.json";
-const leftOut = new Set([".blood", ".cache"]);
+const leftOut = new Set([".blood", ".cache", ".vite-temp"]);
 const [workload, step, count] = ["edit", "move 100 objects, one by one", "disk syncs"];
 let root = "";
 

@@ -22,7 +22,10 @@ export type Tab = {
   readonly errors: () => string;
   /** The files with a canvas that the page has loaded. */
   readonly plans: () => string;
-  /** Goes to a button with Tab, as somebody without a mouse does, and presses this key. */
+  /**
+   * Goes to a button with Tab or Shift+Tab, as somebody without a mouse does, and presses this key.
+   * It never goes round the end of the page: with Playwright, Firefox does not leave the page there.
+   */
   readonly presses: (key: "Enter" | "Space", name: string) => Promise<void>;
   /** The words of what has the focus. */
   readonly focus: () => Promise<string>;
@@ -218,13 +221,22 @@ export async function tabOf(page: Page): Promise<Tab> {
       }
 
       for (let tabs = 0; tabs < mostTabs; tabs += 1) {
-        if (await button.evaluate((element) => element === document.activeElement)) {
+        const way = await button.evaluate((element) => {
+          const focused = document.activeElement ?? document.body;
+
+          const isBefore =
+            element.compareDocumentPosition(focused) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+          return element === focused ? "here" : isBefore ? "Shift+Tab" : "Tab";
+        });
+
+        if (way === "here") {
           await page.keyboard.press(key);
 
           return;
         }
 
-        await page.keyboard.press("Tab");
+        await page.keyboard.press(way);
       }
 
       throw new Error(`Tab does not reach the button "${name}"`);
@@ -316,14 +328,19 @@ export async function tabOf(page: Page): Promise<Tab> {
   };
 }
 
-/** The demo in two real tabs of one browser, with a real server and a real database. */
-export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
+/**
+ * The demo in two real tabs of one browser, with a real server and a real database. With `standsAfter`,
+ * the agent does so many edits and then stands still, so that a kill finds it at the same step each time.
+ */
+export async function setStage({ sdk, openPlace }: Way, standsAfter?: number): Promise<Stage> {
   const { program, settings, readLog, settle, slowDown, speedUp, isInside, canLandLate } =
     await openPlace();
 
-  const app = await startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), {
-    env: settings,
-  });
+  const app = await (standsAfter === undefined
+    ? startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), { env: settings })
+    : startApp(new URL(sdk.bare, import.meta.url), {
+        env: { ...settings, STANDS_AFTER: String(standsAfter) },
+      }));
 
   onTestFinished(() => app[Symbol.asyncDispose]());
 
