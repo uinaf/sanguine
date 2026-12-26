@@ -1,4 +1,4 @@
-import { test } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 
 import {
   asks,
@@ -59,6 +59,26 @@ test("after a restore no older run goes on, and it can still be undone", async (
   await hears(again, "A3 saved");
   again.edit(from("restored", asks("A4/x", "ann", endRun(5, "stopped"))));
   await hears(again, "A4 saved");
+});
+
+test.each([
+  ["is still in the log", 1],
+  ["the log does not have any more", 9],
+])("a page whose last position before a restore %s gets the whole canvas", async (_, position) => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
+  await hears(ann, "A2 saved");
+  restore(here, 2);
+  ann.edit(edit("A3/x", "ann", [set("card", "x", 2)]));
+  await hears(ann, "reconnect");
+
+  const again = await joined(here, "A", { position });
+
+  await hears(again, "entry 2 is A2");
+  expect(again.heard.slice(1, 3)).toEqual(["entry 1 is A1", "entry 2 is A2"]);
 });
 
 test("a person can undo a run from before a restore, up to the lowest restore point since", async () => {
