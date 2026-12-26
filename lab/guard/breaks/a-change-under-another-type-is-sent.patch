@@ -7,12 +7,12 @@ Test: packages/client/test/seen.test.ts > an agent sends nothing when one of its
 +++ b/packages/client/src/edits.ts
 @@ -397,10 +397,6 @@
  
-     const wrongType = findWrongType(list);
+     const wrongType = findWrongType(meant);
  
 -    if (wrongType !== undefined) {
 -      return refuse(wrongType);
 -    }
 -
      if (client.picture().you === undefined) {
-       return putAside(notLoaded, readWork(written.changes), list, written.changes);
+       return putAside(notLoaded, readWork(written.changes), meant, written.changes);
      }

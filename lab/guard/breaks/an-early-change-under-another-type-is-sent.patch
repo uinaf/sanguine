@@ -7,7 +7,7 @@ Test: packages/client/test/edits.test.ts > a change that was put aside before th
 +++ b/packages/client/src/edits.ts
 @@ -474,13 +474,6 @@
  
-     const wrongType = own && findWrongType(own.asked);
+     const wrongType = own && findWrongType(own.meant);
  
 -    if (wrongType !== undefined) {
 -      untaken = untaken.map((each) => (each === own ? { ...each, end: wrongType } : each));
