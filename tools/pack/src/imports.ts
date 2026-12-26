@@ -14,8 +14,8 @@ function parse(path: string, source: string) {
   return parsed;
 }
 
-function readText(code: string): string | null {
-  const [only] = parse("text.js", `(${code})`).program.body;
+function readText(path: string, code: string): string | null {
+  const [only] = parse(path, `(${code})`).program.body;
 
   if (only?.type !== "ExpressionStatement") {
     return null;
@@ -46,7 +46,7 @@ export function importsIn(path: string, source: string): ReadonlyArray<string | 
       entries.flatMap(({ moduleRequest }) => (moduleRequest === null ? [] : [moduleRequest.value])),
     ),
     ...dynamicImports.map(({ moduleRequest: { start, end } }) =>
-      readText(source.slice(start, end)),
+      readText(path, source.slice(start, end)),
     ),
   ];
 }
