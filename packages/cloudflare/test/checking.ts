@@ -7,13 +7,13 @@ import { type Bindings, cloudflareServer } from "../src/server.ts";
 
 const app = cloudflareServer<Bindings>({
   ...hosted,
-  person: () => ({ id: isFilling ? crypto.randomUUID() : "you" }),
+  person: () => ({ id: person }),
 });
 
 const MiB = 1024 * 1024;
 
 let checker = "honest";
-let isFilling = false;
+let person = "you";
 
 // oxlint-disable-next-line no-console -- The test reads what the operator reads.
 console.error = console.log;
@@ -24,11 +24,12 @@ export class Canvas extends app.Canvas {
   constructor(state: ObjectState, env: Bindings) {
     const { sql } = state.storage;
 
-    sql.exec("CREATE TABLE IF NOT EXISTS test (ahead INTEGER, checker TEXT)");
+    sql.exec("CREATE TABLE IF NOT EXISTS test (ahead INTEGER, checker TEXT, person TEXT)");
 
-    for (const row of sql.exec("SELECT ahead, checker FROM test")) {
+    for (const row of sql.exec("SELECT ahead, checker, person FROM test")) {
       time.ahead = Number(row["ahead"]);
       checker = String(row["checker"]);
+      person = String(row["person"]);
     }
 
     super(state, env);
@@ -42,10 +43,10 @@ export class Canvas extends app.Canvas {
 
     if (pathname === "/test") {
       time.ahead += Number(searchParams.get("pass"));
-      isFilling = searchParams.has("fill");
+      person = searchParams.get("person") ?? "you";
       checker = searchParams.get("checker") ?? "honest";
       this.#sql.exec("DELETE FROM test");
-      this.#sql.exec("INSERT INTO test VALUES (?, ?)", time.ahead, checker);
+      this.#sql.exec("INSERT INTO test VALUES (?, ?, ?)", time.ahead, checker, person);
 
       return new Response("done");
     }

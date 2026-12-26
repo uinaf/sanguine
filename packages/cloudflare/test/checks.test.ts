@@ -28,9 +28,9 @@ async function openChecking() {
   return {
     ...{ set, come },
     fill: async (query: string) => {
-      await set(`${query}&fill`);
-
       for (let person = 1; person <= 5; person += 1) {
+        await set(`${query}&person=person-${person}`);
+
         const tab = await come();
 
         for (let card = 1; card <= 4; card += 1) {
