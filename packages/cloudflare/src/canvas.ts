@@ -156,8 +156,10 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
           note(hasSpaceAgain);
         },
         low: {
-          leftBytes: () => limitBytes - storage.sql.databaseSize,
-          below: Math.max(limitBytes / 10, objectSpace.leastReserveBytes * 1.5),
+          ask: () => ({
+            leftBytes: limitBytes - storage.sql.databaseSize,
+            below: Math.max(limitBytes / 10, objectSpace.leastReserveBytes * 1.5),
+          }),
           tell: (leftBytes) => {
             note(objectIsLow(leftBytes, limitBytes));
           },

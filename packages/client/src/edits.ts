@@ -157,13 +157,22 @@ const answer = (id: string, { message, next, canSendAgain: _, ...how }: End): Ed
     ? { ...how, id, message, next }
     : { status: "undecided", id, message, next };
 
-function readFailure(key: string, item: Item | undefined): EditResult<never> | undefined {
+const whyGone = {
+  closed: {
+    message: "The canvas was closed before the server answered.",
+    next: "Open the canvas again. The change goes out by itself, if this device still has it.",
+  },
+  "next person": {
+    message: "Somebody else signed in before the server answered.",
+    next: "The change waits on this device for the person who made it. When that person signs in here again, it goes out, or it is on the list of unsaved changes.",
+  },
+};
+
+type Gone = keyof typeof whyGone;
+
+function readFailure({ key, item, gone = "closed" }: Settled): EditResult<never> | undefined {
   if (item === undefined) {
-    return {
-      ...{ status: "undecided", id: key },
-      message: "The canvas was closed before the server answered.",
-      next: "Open the canvas again. The change goes out by itself, if this device still has it.",
-    };
+    return { status: "undecided", id: key, ...whyGone[gone] };
   }
 
   const end = readEnd(item);
@@ -181,6 +190,7 @@ type Settled = {
   readonly key: string;
   readonly item: Item | undefined;
   readonly history: string;
+  readonly gone?: Gone;
 };
 
 function again(work: Work, replaces: string | undefined) {
@@ -191,7 +201,7 @@ function again(work: Work, replaces: string | undefined) {
 
 /** Turns what an app asks for into work of the client, and each end of that work into an answer. */
 export function newEdits({ canvas, client, find, report, announce }: Parts) {
-  const waiting = new Map<string, Array<(item: Item | undefined, history: string) => void>>();
+  const waiting = new Map<string, Array<(end: Omit<Settled, "key">) => void>>();
   const leaving = new Set<string>();
   const works = new WeakMap<ReadonlyArray<SavedChange>, { types: string; work: UnsavedChanges }>();
   let untaken: ReadonlyArray<Untaken> = [];
@@ -221,9 +231,9 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     return answer(id, end);
   }
 
-  function letGo(): void {
+  function letGo(gone: Gone): void {
     for (const resolve of [...waiting.values()].flat()) {
-      resolve(undefined, "");
+      resolve({ item: undefined, history: "", gone });
     }
 
     waiting.clear();
@@ -235,7 +245,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     if (person !== undefined && person !== now) {
       untaken = [];
-      letGo();
+      letGo("next person");
     }
 
     person = now;
@@ -259,7 +269,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       waiting.delete(key);
 
       for (const resolve of heard) {
-        resolve(item, client.confirmed().historyId);
+        resolve({ item, history: client.confirmed().historyId });
       }
 
       if (state === "saved" && item.position !== undefined && adding === 0 && !leaving.has(key)) {
@@ -324,12 +334,12 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     }
 
     return new Promise((resolve) => {
-      const hear = (item: Item | undefined, history: string) => {
-        resolve({ key, item, history });
+      const hear = (end: Omit<Settled, "key">) => {
+        resolve({ key, ...end });
       };
 
       if (isClosed) {
-        hear(undefined, "");
+        hear({ item: undefined, history: "" });
       } else {
         waiting.set(key, [...(waiting.get(key) ?? []), hear]);
         look();
@@ -341,9 +351,9 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     { changes, ...rest }: Asked,
     how: Parameters<typeof settle>[1] = {},
   ): Promise<EditResult<ReadonlyArray<string>>> {
-    const { key, item } = await settle({ ...rest, changes }, how);
+    const settled = await settle({ ...rest, changes }, how);
 
-    return readFailure(key, item) ?? { status: "saved", nodes: idsOf(changes) };
+    return readFailure(settled) ?? { status: "saved", nodes: idsOf(changes) };
   }
 
   async function save<Changes extends OneOrMore<Change>>(
@@ -448,9 +458,9 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     try {
       if (work.kind !== "changes") {
-        const { key, item: settled } = await settle(work, again(work, replaces));
+        const settled = await settle(work, again(work, replaces));
 
-        return readFailure(key, settled) ?? { status: "saved", nodes: [] };
+        return readFailure(settled) ?? { status: "saved", nodes: [] };
       }
 
       const ended = await send(work, again(work, replaces));
@@ -535,17 +545,18 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return turnAway(refusal);
     }
 
-    const { key, item } = await settle(work);
+    const settled = await settle(work);
 
-    return readFailure(key, item) ?? { status: "saved" };
+    return readFailure(settled) ?? { status: "saved" };
   }
 
   async function request(
     work: Exclude<Work, Asked>,
     runOf?: string,
   ): Promise<{ readonly position: number | undefined; readonly history: string }> {
-    const { key, item, history } = await settle(work, runOf === undefined ? {} : { runOf });
-    const failure = readFailure(key, item);
+    const settled = await settle(work, runOf === undefined ? {} : { runOf });
+    const { item, history } = settled;
+    const failure = readFailure(settled);
 
     if (failure !== undefined && failure.status !== "saved") {
       throw new Error(`${failure.message} ${failure.next}`);
@@ -577,7 +588,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     isFull: (): boolean => isFull(held()),
     close: (): void => {
       isClosed = true;
-      letGo();
+      letGo("closed");
     },
   };
 }

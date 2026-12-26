@@ -10,8 +10,8 @@ const maybeFull = { tag: "unknown", reason: "full" } as const;
 function listen() {
   const heard: Array<string> = [];
 
-  const state: { answer: Answer; ms: number; left: number } = {
-    ...{ answer: stored, ms: 0, left: Infinity },
+  const state: { answer: Answer; ms: number; left: number; below: number } = {
+    ...{ answer: stored, ms: 0, left: Infinity, below: 1000 },
   };
 
   const space = openSpace({
@@ -23,8 +23,7 @@ function listen() {
       heard.push("over");
     },
     low: {
-      leftBytes: () => state.left,
-      below: 1000,
+      ask: () => ({ leftBytes: state.left, below: state.below }),
       tell: (left) => {
         heard.push(`only ${left} left`);
       },
@@ -154,6 +153,15 @@ test("the operator hears once that little is left, and again only after there wa
   await saves("plan", stored);
   await saves("plan", stored);
   expect(heard).toEqual(["only 999 left", "only 800 left"]);
+
+  state.left = 5000;
+  space.look();
+  state.below = 10_000;
+  space.look();
+  expect(heard, "the disk became larger").toEqual([
+    ...["only 999 left", "only 800 left"],
+    "only 5000 left",
+  ]);
 });
 
 test("knows a full disk in what caused an error, and nothing else", () => {

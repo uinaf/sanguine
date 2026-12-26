@@ -81,6 +81,8 @@ test.skipIf(!hasSmallVolumes)(
     const { reserveBytes } = fileSpace;
 
     expect(saved.at(-1), "it stops").toBe("failed");
+    expect(saved.filter((tag) => tag === "stored").length, "large ones too").toBeGreaterThan(905);
+    expect(freeBytes(), "it saves as long as it can").toBeLessThan(fileSpace.enoughBytes);
     expect(freeBytes(), "the last save does not take the part of new pages").toBeGreaterThan(
       reserveBytes / 2,
     );

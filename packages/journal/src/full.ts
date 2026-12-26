@@ -10,8 +10,7 @@ type Hearing = {
   readonly began: (canvas: string) => void;
   readonly ended: () => void;
   readonly low: {
-    readonly leftBytes: () => number;
-    readonly below: number;
+    readonly ask: () => { readonly leftBytes: number; readonly below: number };
     readonly tell: (leftBytes: number) => void;
   };
 };
@@ -53,12 +52,12 @@ export function openSpace({ steady, began, ended, low }: Hearing): Space {
   let isLow = false;
 
   function look(): void {
-    const left = low.leftBytes();
+    const { leftBytes, below } = low.ask();
 
-    if (!isLow && left < low.below) {
+    if (!isLow && leftBytes < below) {
       isLow = true;
-      low.tell(left);
-    } else if (left >= low.below * 1.25) {
+      low.tell(leftBytes);
+    } else if (leftBytes >= below * 1.25) {
       isLow = false;
     }
   }

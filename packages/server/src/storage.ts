@@ -3,15 +3,9 @@ import { mkdirSync, statfsSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import type { ClaimingJournal, Snapshots } from "@sanguine.build/journal";
-import {
-  openPostgresClients,
-  openPostgresJournal,
-  type PostgresPool,
-} from "@sanguine.build/journal/postgres";
 import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
-import type { Clients } from "@sanguine.build/room";
-import { array, is, object, picklist, string } from "valibot";
+import type { Storage, Stores } from "@sanguine.build/journal/storage";
+import { array, function_, getDotPath, is, object, picklist, safeParse, string } from "valibot";
 
 import { busyMs } from "./budget.ts";
 import { Refusal } from "./refusal.ts";
@@ -22,43 +16,33 @@ const NoAddress = object({
   cause: object({ errors: array(object({ message: string() })) }),
 });
 
-/**
- * Where canvases are saved. A file belongs to one process alone. On Postgres, run only one server: while
- * it has a canvas, that canvas does not open on a second one (#76). Whoever gives a pool also ends it,
- * after the server.
- */
-export type Place = { readonly file: string } | { readonly postgres: PostgresPool };
+/** Where canvases are saved. A file belongs to one process alone. */
+export type Place = { readonly file: string } | { readonly storage: Storage };
 
-export type Storage = Disposable & {
-  readonly journal: ClaimingJournal & Snapshots;
-  readonly clients: Clients;
-  /** Whether no other server can have a canvas, because this one has locked the file. */
-  readonly isAlone: boolean;
-  /** Both are `Infinity` for a database that is another program, and for a file system that does not say. */
-  readonly disk: { readonly sizeBytes: number; readonly freeBytes: () => number };
-};
+type Disk = { readonly sizeBytes: number; readonly freeBytes: number };
 
-function diskOf(file: string): Storage["disk"] {
-  const ask = () => {
-    try {
-      const { bavail, bsize, blocks } = statfsSync(file);
+const unknownDisk: Disk = { sizeBytes: Infinity, freeBytes: Infinity };
 
-      return blocks === 0 ? undefined : { size: blocks * bsize, free: bavail * bsize };
-    } catch {
-      return undefined;
-    }
+export type Opened = AsyncDisposable &
+  Required<Pick<Stores, "journal" | "clients" | "isAlone">> & {
+    /** Both numbers are `Infinity` for a journal of an app, and for a file system that does not say. */
+    readonly askDisk: () => Disk;
   };
 
-  return {
-    sizeBytes: ask()?.size ?? Infinity,
-    freeBytes: () => ask()?.free ?? Infinity,
-  };
+function askDiskOf(file: string): Disk {
+  try {
+    const { bavail, bsize, blocks } = statfsSync(file);
+
+    return blocks === 0 ? unknownDisk : { sizeBytes: blocks * bsize, freeBytes: bavail * bsize };
+  } catch {
+    return unknownDisk;
+  }
 }
 
 function prepare(
   database: DatabaseSync,
   freeBytes: () => number,
-): Pick<Storage, "journal" | "clients"> {
+): Pick<Opened, "journal" | "clients"> {
   database.exec(`
     PRAGMA busy_timeout = ${busyMs};
     PRAGMA locking_mode = EXCLUSIVE;
@@ -74,7 +58,7 @@ function prepare(
   return { journal, clients: openSqliteClients(database, { freeBytes }) };
 }
 
-function openFile(file: string): Storage {
+function openFile(file: string): Opened {
   const opened = new DisposableStack();
 
   try {
@@ -84,13 +68,13 @@ function openFile(file: string): Storage {
       each.close();
     });
 
-    const disk = diskOf(file);
+    const askDisk = () => askDiskOf(file);
 
     return {
-      ...prepare(database, disk.freeBytes),
-      disk,
+      ...prepare(database, () => askDisk().freeBytes),
+      askDisk,
       isAlone: true,
-      [Symbol.dispose]: () => {
+      [Symbol.asyncDispose]: async () => {
         opened.dispose();
       },
     };
@@ -111,29 +95,82 @@ function openFile(file: string): Storage {
   }
 }
 
-async function openPostgres(
-  pool: PostgresPool,
+const call = function_();
+
+const Complete = object({
+  journal: object({
+    commit: call,
+    read: call,
+    find: call,
+    renew: call,
+    claim: call,
+    extend: call,
+    giveBack: call,
+    beginSnapshot: call,
+    writePart: call,
+    publishSnapshot: call,
+    storeVerdict: call,
+    removeSnapshot: call,
+    allowSnapshots: call,
+    deleteLeftover: call,
+    listSnapshots: call,
+    readPart: call,
+  } satisfies Record<keyof Stores["journal"], typeof call>),
+  clients: object({ remember: call, knows: call } satisfies Record<
+    keyof Stores["clients"],
+    typeof call
+  >),
+});
+
+function checkCalls(name: string, stores: Stores | undefined): Stores {
+  const { issues = [] } = safeParse(Complete, stores);
+
+  if (stores === undefined || issues.length > 0) {
+    const missing = issues.map((issue) => getDotPath(issue) ?? "journal, clients");
+
+    throw new Refusal(
+      `The storage "${name}" cannot keep canvases without ${missing.join(", ")}. Test it with testJournal of @sanguine.build/testing/journal.`,
+    );
+  }
+
+  return stores;
+}
+
+async function openGiven(
+  { name, open }: Storage,
   report: (problem: Error) => void,
-): Promise<Storage> {
+): Promise<Opened> {
+  let given: Stores | undefined;
+
   try {
-    return {
-      journal: await openPostgresJournal(pool, randomUUID, report),
-      clients: openPostgresClients(pool),
-      isAlone: false,
-      disk: { sizeBytes: Infinity, freeBytes: () => Infinity },
-      [Symbol.dispose]: () => {},
-    };
+    given = await open({ newHistory: randomUUID, report });
   } catch (error) {
     const reasons = is(NoAddress, error) ? error.cause.errors : [error];
 
     const words = reasons.map((each) => (Error.isError(each) ? each.message : String(each)));
 
-    throw new Refusal(`Postgres does not open: ${words.join(", ")}.`, { cause: error });
+    throw new Refusal(`${name} does not open: ${words.join(", ")}.`, { cause: error });
   }
+
+  await using opened = new AsyncDisposableStack();
+
+  opened.defer(async () => {
+    await given?.close?.();
+  });
+
+  const { journal, clients, isAlone } = checkCalls(name, given);
+
+  const held = opened.move();
+
+  return {
+    ...{ journal, clients, isAlone: isAlone === true },
+    askDisk: () => unknownDisk,
+    [Symbol.asyncDispose]: () => held.disposeAsync(),
+  };
 }
 
 export const openStorage = async (
   place: Place,
   report: (problem: Error) => void,
-): Promise<Storage> =>
-  "postgres" in place ? openPostgres(place.postgres, report) : openFile(place.file);
+): Promise<Opened> =>
+  "storage" in place ? openGiven(place.storage, report) : openFile(place.file);

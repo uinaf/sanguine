@@ -207,8 +207,11 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       options.note(hasSpaceAgain);
     },
     low: {
-      leftBytes: storage.disk.freeBytes,
-      below: lowBelow(storage.disk.sizeBytes),
+      ask: () => {
+        const { sizeBytes, freeBytes } = storage.askDisk();
+
+        return { leftBytes: freeBytes, below: lowBelow(sizeBytes) };
+      },
       tell: (leftBytes) => {
         options.report(new Error(diskIsLow(leftBytes)));
       },

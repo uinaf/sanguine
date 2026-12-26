@@ -82,14 +82,15 @@ test.skipIf(!hasSmallVolumes)(
     const isReady = second.ready.then(() => "it starts");
 
     expect(await Promise.race([isReady, second.ended])).toBe("it starts");
-    await sees(() => said(second, "The disk is full."), 1);
+    await sees(() => said(second, "There is too little space on the disk."), 1);
     await sleep(5000);
     expect(
       said(second, "MiB left, so nothing is saved. Delete something or make the disk larger"),
     ).toBe(1);
-    expect([said(second, "The disk is full."), second.texts.problems.split("\n").length]).toEqual([
-      1, 3,
-    ]);
+    expect([
+      said(second, "There is too little space on the disk."),
+      second.texts.problems.split("\n").length,
+    ]).toEqual([1, 3]);
     volume.makeSpace();
     await sees(() => isSaved(tab), true);
 
@@ -120,15 +121,15 @@ test.skipIf(!hasSmallVolumes)(
     await sees(() => tab.picture().connection, "live");
     await volume.fill();
     await Promise.all(large.map((id) => addTask(tab, id, "x".repeat(30_000))));
-    await sees(() => said(app, "The disk is full. Nothing is saved until there is space."), 1);
+    await sees(() => said(app, "There is too little space on the disk."), 1);
     await sees(() => tab.picture().whyLate, "storage_full");
     await sleep(3000);
-    expect(said(app, "The disk is full"), "after many tries").toBe(1);
+    expect(said(app, "There is too little space on the disk"), "after many tries").toBe(1);
     expect([isSaved(tab), said(app, "There is space again")]).toEqual([false, 0]);
     volume.makeSpace();
     await sees(() => isSaved(tab), true);
     await sees(() => said(app, "There is space again. Saving goes on."), 1);
-    expect(said(app, "The disk is full")).toBe(1);
+    expect(said(app, "There is too little space on the disk")).toBe(1);
   },
 );
 
@@ -158,7 +159,7 @@ test.skipIf(!hasSmallVolumes)(
     await press(first.port, "Pretend planner");
     await expect.poll(() => moved(first), { timeout: deadlineMs }).toBeGreaterThan(3);
     await volume.fill();
-    await sees(() => said(first.app, "The disk is full."), 1);
+    await sees(() => said(first.app, "There is too little space on the disk."), 1);
 
     const saved = moved(first);
 
@@ -218,7 +219,7 @@ test.skipIf(!hasSmallVolumes)(
     const late = await openTab(port);
 
     await sees(() => titles(late), ["one"]);
-    expect([isSaved(ann), said(app, "The disk is full.")]).toEqual([false, 1]);
+    expect([isSaved(ann), said(app, "There is too little space on the disk.")]).toEqual([false, 1]);
     volume.makeSpace();
     await sees(() => titles(late).toSorted(), ["one", "two"]);
     expect([said(app, "There is space again."), said(app, "MiB left")]).toEqual([1, 1]);
@@ -235,9 +236,10 @@ test.skipIf(!hasSmallVolumes)(
     writeFileSync(join(volume.folder, "canvas.db"), "");
     symlinkSync(join(volume.folder, "canvas.db"), link);
 
-    using storage = await openStorage({ file: link }, () => {});
+    await using storage = await openStorage({ file: link }, () => {});
 
-    expect(storage.disk.sizeBytes).toBeLessThan(32 * mib);
-    expect(storage.disk.freeBytes()).toBeLessThan(32 * mib);
+    const { sizeBytes, freeBytes } = storage.askDisk();
+
+    expect(Math.max(sizeBytes, freeBytes)).toBeLessThan(32 * mib);
   },
 );
