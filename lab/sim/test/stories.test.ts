@@ -7,6 +7,7 @@ import { shrink } from "../src/shrink.ts";
 import {
   canvasesOf,
   fromToken,
+  claimTroubles,
   questionTroubles,
   type Story,
   tell,
@@ -147,6 +148,59 @@ test("in a quarter of the stories, the question about the claim fails one to thr
     ...["question unanswered, 1 times", "question unanswered, 2 times"],
     "question unanswered, 3 times",
   ]);
+});
+
+test("in three of ten stories, a server nearly loses its claim or stops while it saves", () => {
+  const stories = Array.from({ length: 2000 }, (_, seed) => newStory(seed, 2));
+
+  const still = stories.flatMap(({ steps }) =>
+    steps.flatMap((step) => (step.do === "still" ? [step.lasts] : [])),
+  );
+
+  const troubles = new Set(
+    stories.flatMap(({ steps }) =>
+      steps.flatMap((step) =>
+        step.do === "journal" && claimTroubles.some((how) => how === step.how) ? [step.how] : [],
+      ),
+    ),
+  );
+
+  expect(still.length).toBeGreaterThan(200);
+  expect(still.length).toBeLessThan(340);
+  expect(still.filter((ms) => ms > 5000).length, "longer than a claim").toBeGreaterThan(80);
+  expect(troubles).toEqual(new Set(claimTroubles));
+});
+
+const taken = (lasts: number): Story => ({
+  ...{ seed: 1, calm: true, tabs: 2, servers: 2, last: 2, lasts: 30_000 },
+  steps: [
+    { do: "edit", at: 1000, tab: 1, act: "create", card: 1, id: 1 },
+    { do: "still", at: 3000, server: 1, lasts },
+    { do: "route", at: 3100, tab: 2, server: 2 },
+    { do: "cut", at: 3100, tab: 2, how: "clean" },
+    { do: "edit", at: 3200, tab: 1, act: "move", card: 1, id: 2 },
+    { do: "edit", at: 9000, tab: 2, act: "create", card: 2, id: 3 },
+  ],
+});
+
+test("a server that stands still for longer than its claim loses the canvas", async () => {
+  const counts = new Map<string, number>();
+  const { troubles, lines } = await runStory(taken(8000), { module, counts, keepLines: true });
+  const awake = lines.filter((line) => line.includes("line 1") && line.includes("server 1.1 says"));
+
+  expect(troubles).toEqual([]);
+  expect(counts.has("a server that stood still lost its canvas")).toBe(true);
+  expect(
+    awake.map((line) => Number.parseInt(line, 10)).filter((at) => at > 3000 && at < 11_000),
+    "it says nothing while it stands still",
+  ).toEqual([]);
+});
+
+test("a server that stands still for a moment keeps the canvas", async () => {
+  const counts = new Map<string, number>();
+
+  expect((await runStory(taken(1000), { module, counts })).troubles).toEqual([]);
+  expect(counts.has("a server that stood still lost its canvas")).toBe(false);
 });
 
 async function lateBy(how: (typeof questionTroubles)[number]): Promise<number> {
