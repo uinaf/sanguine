@@ -7,7 +7,7 @@ Decides edits on the server and previews them in the page. It knows no clock, ne
 | Entry        | What it has                                                                |
 | ------------ | -------------------------------------------------------------------------- |
 | `.`          | `openCore` takes the compiled module and gives one canvas                  |
-| `/core.wasm` | The module, not compressed. Let your server send it with brotli or gzip    |
+| `/core.wasm` | The module, not compressed. [Send it compressed](#send-it-compressed)      |
 | `/define`    | The nodes of a canvas and their fields. The page and the server share them |
 | `/url`       | Where `core.wasm` is, for a page and for a server                          |
 
@@ -36,5 +36,17 @@ Task.move(task, { x: 80 }); // `task` is a node that you read. Also y, width and
 - **A node that is left out stays saved as it is.** Nobody changes or deletes it, and it comes back when the definition fits again.
 - **`readNode`, `writeChanges` and `readChange` are internal.** Our own packages turn saved objects and changes into yours with them. Do not call them.
 - **`/inside` is for our own packages,** for example for a core in another thread.
+
+## Send it compressed
+
+Every page downloads `core.wasm`. Plain it has about 580 KB, with gzip 180 KB and with brotli 150 KB or less. Our local server compresses it for the page. On a host of your own, that is your part.
+
+```sh
+curl -s -o /dev/null -D - -H "accept-encoding: br" https://your-site.example/assets/core.wasm
+```
+
+- **The answer must say `content-encoding: br` or `gzip`,** and `content-type: application/wasm`. Take the address from the network list of your browser, because a bundler gives the file another name.
+- **If it does not,** add `application/wasm` to the types that your server or your CDN compresses. Many lists have only text.
+- **Compress it once, when you build.** The best quality of brotli needs seconds, which is too slow for a request.
 
 What each input does is in [the specification](https://github.com/uinaf/sanguine/blob/main/model/SPEC.md).

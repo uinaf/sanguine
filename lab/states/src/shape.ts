@@ -7,7 +7,7 @@ export const listPath = "/states/list";
 export const shownPath = "/states/shown/";
 
 const Setup = object({
-  device: optional(picklist(["refuses", "full", "tiny"])),
+  device: optional(picklist(["refuses", "full", "tiny", "blocked"])),
   closedTab: optional(picklist(["change", "stop", "undo", "others", "unreadable"])),
   passes: optional(picklist(["once", "never", "once, then no access", "no access"])),
   isWithoutCore: optional(picklist(["yes"])),
