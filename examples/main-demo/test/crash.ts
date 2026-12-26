@@ -4,12 +4,11 @@ import { isDeepStrictEqual } from "node:util";
 import { type LiveCanvas, openOn } from "@sanguine.build/client/inside";
 import { decodeClientMessage } from "@sanguine.build/proto/v1";
 import { openServerMessage } from "@sanguine.build/proto/v1/open";
-import { startApp } from "@sanguine.build/testing";
 
 import { newTab } from "../../../packages/testing/src/tab.ts";
 import { Plan, Task } from "../plan.ts";
 import { type Line, linesIn, type Weeks, weeksIn } from "./log.ts";
-import type { Place } from "./places.ts";
+import type { Place, Sdk } from "./places.ts";
 
 export const moments = ["before", "during", "after"] as const;
 
@@ -53,7 +52,7 @@ const wantedIn = ({ cards, changes }: Story): Weeks =>
   );
 
 /** The demo, written with one SDK and started on one kind of storage. No page: a kill would break the cache of Vite. */
-export type Setup = { readonly place: Place; readonly program: string };
+export type Setup = { readonly place: Place; readonly sdk: Sdk };
 
 type Told = {
   readonly atKill: ReadonlyArray<Line>;
@@ -166,13 +165,11 @@ const weeksOf = (canvas: LiveCanvas<typeof Plan>): Weeks =>
   Object.fromEntries(canvas.list(Task).map(({ title, week }) => [title, week]));
 
 async function play(
-  { place, program }: Setup,
+  { place, sdk }: Setup,
   { cards, changes }: Story,
   { position, moment, isByAnn }: Kill,
 ): Promise<Told> {
-  await using app = await startApp(new URL(program, import.meta.url), {
-    env: place.settings,
-  });
+  await using app = await place.open(sdk, Infinity);
 
   const readLog = () => place.readLog(app.folder);
 

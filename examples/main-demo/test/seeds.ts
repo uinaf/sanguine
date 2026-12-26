@@ -85,7 +85,7 @@ await runMain(async () => {
 
       const verdict = await way
         .openPlace(cluster)
-        .then((place) => playWithKill({ place, program: way.sdk.bare }, story, kill))
+        .then((place) => playWithKill({ place, sdk: way.sdk }, story, kill))
         .catch((error: unknown) => ({ isHit: false, broken: [String(error)] }));
 
       count.played += 1;

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@sanguine.build/client": "0.0.0",
+    "@sanguine.build/cloudflare": "0.0.0",
     "@sanguine.build/core": "0.0.0",
     "@sanguine.build/effect": "0.0.0",
     "@sanguine.build/react": "0.0.0",
