@@ -172,28 +172,12 @@ export async function startRun<C extends AnyCanvas>(
   const { edits, history, shows, isReadOnly } = inside;
   const seen = newSeen();
 
-  const untilShown = async (run: number, runOf: string): Promise<void> => {
-    const shown = Promise.withResolvers<void>();
-
-    const check = () => {
-      if (history() !== runOf || canvas.runs().some(({ number }) => number === run)) {
-        shown.resolve();
-      }
-    };
-
-    const leave = canvas.subscribe(check);
-
-    check();
-    await shown.promise.finally(leave);
-  };
-
   const endOf = async (
     run: number | undefined,
     runOf: string,
     reason: "finished" | "stopped" | "failed",
   ): Promise<void> => {
     if (run !== undefined) {
-      await untilShown(run, runOf);
       await edits.request({ kind: "end", target: run, reason, run, countsIn: runOf }, runOf);
     }
   };

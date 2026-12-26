@@ -434,7 +434,7 @@ test("a start on its way when the canvas can only be read ends as failed, also w
     value: { clientId: "P", editNumber: 1, outcome: { case: "saved", value: { position: 2 } } },
   });
   await settle();
-  expect(asked(again), "no end before the page has the run").toHaveLength(1);
+  expect(asked(again), "it waits for the entry").toHaveLength(1);
 
   const repaired = await cutAndWait(plan, 2);
 
