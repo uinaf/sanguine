@@ -246,6 +246,14 @@
     "BrowserOptions": "type",
     "CanvasClient": "value"
   },
+  "@sanguine.build/effect/cloudflare": {
+    "AnyAgent": "type",
+    "Bindings": "type",
+    "CanvasNamespace": "type",
+    "Person": "type",
+    "ServerOptions": "type",
+    "cloudflareServer": "value"
+  },
   "@sanguine.build/effect/server": {
     "AnyAgent": "type",
     "LocalServer": "value",
@@ -287,6 +295,10 @@
     "Space": "type",
     "isFull": "value",
     "openSpace": "value"
+  },
+  "@sanguine.build/journal/inside": {
+    "fileSpace": "value",
+    "objectSpace": "value"
   },
   "@sanguine.build/journal/names": {
     "checkNames": "value",

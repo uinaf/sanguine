@@ -36,9 +36,10 @@ const Stored = object({
     object({
       edit: instance(Uint8Array),
       how: variant("state", [
-        object({ state: literal("refused"), reason: union([literal("not sent"), number()]) }),
+        object({ state: literal("refused"), reason: union([literal("not saved"), number()]) }),
         object({ state: literal("unknown") }),
         object({ state: literal("left") }),
+        object({ state: literal("asked") }),
       ]),
       historyId: optional(string(), ""),
     }),

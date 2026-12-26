@@ -1,4 +1,3 @@
-import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, type Entry, RunEnd } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -16,6 +15,11 @@ import {
   sees,
   type Store,
   type welcome,
+  keyFor,
+  madeAs,
+  tellFound,
+  notInLog,
+  cannotTell,
 } from "./harness.ts";
 import { Plan, stored, Task, task } from "./plan.ts";
 
@@ -132,7 +136,8 @@ test("nobody can send the work of an older run again after a restore", async () 
 
   const again = await restore();
 
-  expect(await sent).toMatchObject({ status: "undecided" });
+  tellFound(again, notInLog, notInLog);
+  expect(await sent).toMatchObject({ status: "refused", message: over });
   expect(await waits).toMatchObject({ status: "refused", message: over });
 
   for (const { id } of canvas.unsaved()) {
@@ -167,13 +172,14 @@ test("the end of a run that nobody answered before a restore says that the run i
   const { run, server, restore } = await working();
 
   const ending = expect(run.end("finished")).rejects.toThrow(
-    "its run is over since the canvas was restored",
+    "its run is over since the canvas was set back",
   );
 
   await sees(() => editsIn(server).length, 2);
 
   const again = await restore();
 
+  tellFound(again, cannotTell);
   await ending;
   expect(editsIn(again)).toEqual([]);
 });
@@ -238,7 +244,7 @@ test("work in a run that names no history does not get one when it is sent again
 
   const edit = {
     ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes, run: 2, countsIn: "" },
-    ...largestName,
+    ...madeAs("Z", 1),
   };
 
   const { canvas, server, device } = await comesBack([
@@ -250,9 +256,11 @@ test("work in a run that names no history does not get one when it is sent again
   await sees(() => canvas.saveState().why, null);
 
   device.isFull = true;
-  expect(await canvas.sendAgain("Z/1"), "on a full device").toMatchObject({ status: "refused" });
+  expect(await canvas.sendAgain(keyFor("Z/1")), "on a full device").toMatchObject({
+    status: "refused",
+  });
   device.isFull = false;
-  void canvas.sendAgain("Z/1");
+  void canvas.sendAgain(keyFor("Z/1"));
   await sees(() => editsIn(server).map(({ run, countsIn }) => [run, countsIn]), [[2, ""]]);
 });
 
@@ -261,7 +269,7 @@ test("a change by hand is sent again after a restore, also when it names run 0 a
 
   const edit = {
     ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes, run: 0, countsIn: "old" },
-    ...largestName,
+    ...madeAs("Z", 1),
   };
 
   const { canvas, server } = await comesBack([
@@ -271,7 +279,7 @@ test("a change by hand is sent again after a restore, also when it names run 0 a
   server.tell(greeting("B", "restored"));
   server.tell(entries(0, stored(task("one"))));
   await sees(() => canvas.saveState().why, null);
-  void canvas.sendAgain("Z/1");
+  void canvas.sendAgain(keyFor("Z/1"));
   await sees(() => editsIn(server).map(({ run }) => run), [0]);
 });
 
@@ -284,15 +292,13 @@ function shows(server: Line, clientId: string, historyId: string): void {
   const { case: kind, value } = greeting(clientId, historyId);
 
   server.tell({ case: kind, value: { ...value, you: { id: "ann" }, position: 2 } });
-  server.tell(
-    entries(0, stored(task("one")), bytesOf(started(`${clientId}1/s`, "bot 2/ann", "A run"))),
-  );
+  server.tell(entries(0, stored(task("one")), bytesOf(started("S1/s", "bot 2/ann", "A run"))));
 }
 
 async function comesBackWith(what: keyof typeof byHand, keptIn: string) {
   const edit: Edit = {
     ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes: [] },
-    ...{ run: 0, countsIn: "", ...largestName, request: byHand[what] },
+    ...{ run: 0, countsIn: "", ...madeAs("Z", 1), request: byHand[what] },
   };
 
   const { tab, line, lines, clock } = newWires(
@@ -338,12 +344,12 @@ test.each([
 
     let next: string | undefined;
 
-    void canvas.sendAgain("Z/1").then((answer) => {
+    void canvas.sendAgain(keyFor("Z/1")).then((answer) => {
       next = answer.status === "undecided" ? answer.next : answer.status;
     });
     await sees(
       () => [editsIn(again).length, next],
-      [0, "The canvas was restored since then. Look at the runs that it has now."],
+      [0, "Look at the runs that the canvas has now."],
     );
   },
 );
@@ -353,7 +359,7 @@ test.each(["stop", "undo"] as const)(
   async (what) => {
     const { canvas, server } = await comesBackWith(what, "history");
 
-    void canvas.sendAgain("Z/1");
+    void canvas.sendAgain(keyFor("Z/1"));
     await sees(() => editsIn(server).map(({ countsIn }) => countsIn), [""]);
   },
 );
