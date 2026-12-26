@@ -100,6 +100,15 @@ export const unsaved: Record<Code | Others, Row> = {
       "Somebody is moving or changing this right now. Wait until they let go, or go on with something else. Then read it again, and make a new change.",
     proof: { gap: "Only an agent gets this answer. No room gives it to a page." },
   }),
+  not_allowed: again(
+    refused({
+      server: refuses(RefusalReason.notAllowed),
+      words:
+        "You may only look at this canvas. Ask somebody who runs it for more. Then send this one again.",
+      proof: { gap: "No room refuses for a pass yet." },
+    }),
+    "Saving",
+  ),
   crashed: refused({
     server: refuses(RefusalReason.trapped),
     rest: ["Some changes wait for a minute"],
