@@ -673,6 +673,9 @@ importers:
 
   packages/cloudflare:
     dependencies:
+      '@sanguine.build/checker':
+        specifier: workspace:*
+        version: link:../checker
       '@sanguine.build/core':
         specifier: workspace:*
         version: link:../core

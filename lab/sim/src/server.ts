@@ -570,6 +570,11 @@ export function newServer(number: number, setting: Setting): Server {
         takeClaimTrouble("give back") === undefined
           ? toJournal("give back", async () => {
               await journal.giveBack(owner, isFree);
+
+              if (me === process && rooms !== undefined) {
+                stage.saw("a canvas that nobody used left the memory");
+              }
+
               stage.saw(
                 isFree ? "a canvas was given back" : "a canvas was given back, and agents wait",
               );

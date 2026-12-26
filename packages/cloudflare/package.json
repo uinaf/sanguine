@@ -8,9 +8,11 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./src/server.ts"
+    ".": "./src/server.ts",
+    "./checker": "./src/checker.ts"
   },
   "dependencies": {
+    "@sanguine.build/checker": "workspace:*",
     "@sanguine.build/core": "workspace:*",
     "@sanguine.build/journal": "workspace:*",
     "@sanguine.build/proto": "workspace:*",

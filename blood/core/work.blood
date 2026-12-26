@@ -4,9 +4,9 @@ namespace core.work
 /// A group ends before an edit that would bring its work above this.
 const MOST: u64 = 8388608
 
-pub struct Work { priv size: u64, priv seen: std.BTreeSet<str> }
+pub struct Work { priv size: u64, priv seen: core.map.Set }
 
-pub fn Work.new() -> Work { Work { size: 0, seen: std.BTreeSet.new() } }
+pub fn Work.new() -> Work { Work { size: 0, seen: core.map.Set.new() } }
 
 /// Only the confirmed copy counts: what the group itself made is in the size of its entries.
 priv fn Work.open(mut work: Work, base: core.document.Document, id: str) {
