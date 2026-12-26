@@ -236,7 +236,8 @@ pub fn Run.keep(mut run: Run, past: core.past.Past) {
         if run.names.count(writer) == 0 { run.others += 1 }
         run.names.add(writer, 1)
     }
-    run.before.insert(past.before.id.clone(), core.pack.pack_past(past))
+    let id = past.before.id.clone()
+    run.before.insert(move id, core.pack.pack_past(past))
 }
 
 pub fn id_of(kind: schema.v1.StoredChangeKind) -> str {
@@ -257,8 +258,7 @@ pub fn follow(base: core.state.State, mut top: core.state.Layer, changes: Vec<sc
     let number = writers.at(1).run
     if number == 0 { return true }
     let here = change(base, mut top, number)
-    let most = top.runs.all[here].weight
-    most.add(2 * size + ROOM, size / 64)
+    let most = core.past.Weight { bytes: top.runs.all[here].weight.bytes + 2 * size + ROOM, items: top.runs.all[here].weight.items + size / 64 }
     let is_near = !most.is_within(top.runs.all[here].others + ALWAYS)
     let open: core.map.Map<core.past.Past> = core.map.Map.new()
     let old: Vec<(str, Option<core.past.Past>)> = []

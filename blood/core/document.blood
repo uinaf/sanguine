@@ -249,7 +249,7 @@ pub fn Object.newest_other(object: Object, run: u64) -> Option<core.writers.Writ
 }
 
 /// The first writer who is not the run: of the place, the point, or the fields by name. Without one, the run.
-pub fn Object.first_other(object: Object, run: u64, author: core.writers.Writer) -> view core.writers.Writer {
+pub fn Object.first_other(object: Object, run: u64) -> view core.writers.Writer {
     if object.placer().run != run { return object.placer() }
     if object.pointer().run != run { return object.pointer() }
     for field in object.fields { if object.writers[field.writer].run != run { return object.writers[field.writer] } }
@@ -269,7 +269,7 @@ pub fn Object.stamp(mut object: Object, position: u64) {
     object.gone = position
     object.place_by.position = position
     object.point_by.position = position
-    for at in 0..object.fields.len() { object.fields[at].position = position }
+    for field in mut object.fields { field.position = position }
 }
 
 /// The bytes of the id, the type, the names and the values.

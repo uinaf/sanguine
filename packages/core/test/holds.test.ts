@@ -158,7 +158,7 @@ test("an undo puts back what nobody holds, whoever asks for it", async () => {
   expect(log.at(-1)).toEqual(
     undone(
       ...(["B3/c", "bot 2/ann", 2] as const),
-      line("a", { x: [2, 1, "ann"] }),
+      line("a", { x: [1, "ann"] }),
       line("b", {}, { x: { held: "bot 2/ann" }, y: "ann", z: { held: "bot 2/ann" } }),
     ),
   );

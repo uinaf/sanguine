@@ -129,7 +129,8 @@ priv fn put_spot_back(mut object: core.document.Object, past: core.past.Past, ru
     }
     if past.has_point() {
         if !own_point { line.point_stays = .Changed } else if !past.point_back() { line.point_stays = .Blocked } else if is_covered { line.point_stays = .Held } else {
-            object.put_point(past.before.point, past.before.pointer(), position)
+            let writer = past.before.pointer().to_owned()
+            object.put_point(past.before.point, writer, position)
             line.point = .Some(past.before.point.to_schema())
         }
     }
@@ -286,7 +287,8 @@ priv fn Work.prepare(mut w: Work, base: core.state.State, top: core.state.Layer)
     }
     sort(mut by_move, |one: u64, other: u64| is_older(w.cases[one].newest, w.cases[other].newest))
     sort(mut by_key, |one: u64, other: u64| {
-        let order = w.key_of(one).cmp(w.key_of(other))
+        let later = w.key_of(other)
+        let order = w.key_of(one).cmp(later)
         order == .Greater || (order == .Equal && one > other)
     })
     w.by_move = move by_move
@@ -576,13 +578,17 @@ priv fn Names.line(mut n: Names, mut line: schema.v1.UndoneObject, object: core.
         let (_, at) = object.find(line.back[index].name)
         line.back[index].writer = n.place(object.writer_at(at), false, mut writers)
     }
-    for index in 0..line.kept_fields.len() {
-        let (_, at) = object.find(line.kept_fields[index].field)
-        line.kept_fields[index].writer = n.place(object.writer_at(at), true, mut writers)
+    for part in mut line.kept_fields {
+        let (_, at) = object.find(part.field)
+        part.writer = n.place(object.writer_at(at), true, mut writers)
     }
     if line.object_stays == .Held { line.object_writer = n.place(author, true, mut writers) }
     if line.object_stays == .InUse {
-        if keeper is .Some(writer) { line.object_writer = n.place(writer, true, mut writers) } else { line.object_writer = n.place(object.first_other(n.run, author), true, mut writers) }
+        if keeper is .Some(writer) { line.object_writer = n.place(writer, true, mut writers) } else {
+            let run = n.run
+            let writer = object.first_other(run)
+            line.object_writer = n.place(writer, true, mut writers)
+        }
     }
 }
 
@@ -607,7 +613,7 @@ pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.st
     for at in 0..w.cases.len() {
         if !w.cases[at].was_deleted || !w.cases[at].is_there { continue }
         let object = d.take(base.document, mut top.document, w.cases[at].id)?
-        let more = core.past.weigh_object(object, object.place.parent.len(), object.place.order.len())
+        let more = core.past.weigh_returned(object)
         names.weight.add(more.bytes, more.items)
         for writer in object.used_writers() { let _ = names.counted.place_of(writer) }
         top.document.objects.insert(w.cases[at].id.clone(), move object)
@@ -622,9 +628,10 @@ pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.st
                 next += 1
             }
             if !has_something(w.lines[index]) || w.lines[index].removed || w.lines[index].object_stays == .Deleted { continue }
+            let has_changed = top.document.objects.contains(w.lines[index].object_id)
             let object = d.take(base.document, mut top.document, w.lines[index].object_id)?
             names.line(mut w.lines[index], object, keeper, author, mut writers)
-            d.leave(mut top.document, move object)
+            if has_changed { top.document.objects.insert(w.lines[index].object_id.clone(), move object) } else { d.leave(mut top.document, move object) }
         }
     }
     let returned: Vec<schema.v1.Returned> = []

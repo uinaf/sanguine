@@ -184,7 +184,7 @@ priv fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.s
         fits(core.document.is_deleted(base.document, top.document, stored.id) && core.runs.has_deleted(base, mut top, undo.run, stored.id))?
         let object = core.document.Object.from_canvas(stored, u.authors, d.position)
         fits(core.document.is_within(object.size))?
-        let more = core.past.weigh_object(object, object.place.parent.len(), object.place.order.len())
+        let more = core.past.weigh_returned(object)
         weight.add(more.bytes, more.items)
         object.stamp(d.position)
         object.place.parent = ""

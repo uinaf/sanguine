@@ -160,6 +160,12 @@ pub fn Past.follow(mut p: Past, kind: schema.v1.StoredChangeKind, writers: core.
     }
 }
 
+/// The same with the parent and the key that it has.
+pub fn weigh_returned(object: core.document.Object) -> Weight {
+    let (parent, key) = (object.place.parent.len(), object.place.order.len())
+    weigh_object(object, parent, key)
+}
+
 /// What an object that comes back counts, with a parent id and a key of these lengths.
 pub fn weigh_object(object: core.document.Object, parent: u64, key: u64) -> Weight {
     Weight { bytes: RETURNED + object.content_size() + PART * object.fields.len() + parent + key, items: 1 + object.fields.len() }

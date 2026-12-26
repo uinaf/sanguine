@@ -72,7 +72,7 @@ function decoded(bytes: Uint8Array): SnapshotPart {
 
 function encoded(part: Partial<SnapshotPart>): Uint8Array {
   const made = encodeSnapshotPart({
-    format: 1,
+    format: 2,
     position: 2,
     number: 0,
     more: false,
@@ -81,6 +81,7 @@ function encoded(part: Partial<SnapshotPart>): Uint8Array {
     deletedIds: [],
     clients: [],
     runs: [],
+    forgottenRun: 0,
     ...part,
   });
 
@@ -128,9 +129,10 @@ function joined(parts: ReadonlyArray<Uint8Array>) {
       const stage = Object.entries(RunStage).find(([, known]) => known === run.stage)?.[0] ?? "?";
 
       (runs[name] ??= { stage, earlier: [] }).earlier.push(
-        ...run.earlier.map(
-          ({ objectId, name: field, value, writer }) =>
-            `${objectId}.${field} was ${value ? String(plain(value)) : "not there"} by ${nameAt(writer)}`,
+        ...run.earlier.map(({ objectId, kind }) =>
+          kind.case === "field"
+            ? `${objectId}.${kind.value.name} was ${kind.value.value ? String(plain(kind.value.value)) : "not there"} by ${nameAt(kind.value.writer)}`
+            : `${objectId}: ${kind.case}`,
         ),
       );
     }

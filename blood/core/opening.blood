@@ -230,7 +230,8 @@ priv fn Opening.earlier(mut o: Opening, each: schema.v1.Earlier, authors: Vec<co
 
 priv fn Opening.run(mut o: Opening, stored: schema.v1.SnapshotRun, authors: Vec<core.writers.Writer>, is_first: bool) fails { BadPart } {
     o.enter(RUNS)?
-    let run = o.new_run(stored, authors[stored.author.to_u64() - 1])?
+    let place = stored.author.to_u64() - 1
+    let run = o.new_run(stored, authors[place])?
     let size = core.past.Weight { bytes: stored.undo_size, items: stored.undo_items.to_u64() }
     let count = o.state.runs.all.len()
     if count > 0 && o.state.runs.all[count - 1].author.run >= run.author.run {
