@@ -10,7 +10,7 @@ import { pictureOf } from "./log.ts";
 /** The shipped client with the real core, as a person has it in a browser. */
 export type ShippedPage = {
   readonly canvas: LiveCanvas<typeof Board>;
-  /** When it last sent and heard something. */
+  /** When it first sent something since `sent` was 0, and when it last heard something. */
   readonly wire: { sent: number; heard: number; closes: number };
   readonly picture: () => string;
 };
@@ -39,7 +39,7 @@ export async function openShippedPage(door: Door): Promise<ShippedPage> {
 
       return {
         send: (message) => {
-          wire.sent = performance.now();
+          wire.sent ||= performance.now();
           socket.send(message);
         },
         ask: () => {
