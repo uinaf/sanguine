@@ -485,6 +485,16 @@ function runRoom(start: Start): Room {
       return;
     }
 
+    if (now === "damaged") {
+      report(
+        new Broken(
+          `"${canvas}" lost its opening snapshot to damage. New edits wait for a checked snapshot because the server cannot count the older bytes (P8)`,
+        ),
+      );
+
+      return;
+    }
+
     const start = `"${canvas}" has ${entries} changes since its newest checked snapshot`;
 
     const next =

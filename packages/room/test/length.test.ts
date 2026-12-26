@@ -276,6 +276,19 @@ test("a snapshot that leaves more than half says that saving goes on, and warns 
   expect(log.bytesAfter(12), "the counts before the snapshot are gone").toBe(190);
 });
 
+test("damage before the opening position stops edits until the room can count bytes again", () => {
+  const log = newLog(2);
+  const heard: Array<string> = [];
+  const length = newLength(longestOf(), log, (state) => heard.push(state));
+
+  log.push([new Uint8Array(10)]);
+  length.checked(0);
+  length.tell();
+  expect([length.isFull(), heard]).toEqual([true, ["damaged"]]);
+  length.checked(3);
+  expect([length.isFull(), heard]).toEqual([false, ["damaged", "over"]]);
+});
+
 test("a host can only make the limit lower", () => {
   expect(longestOf({ entries: 7 }).entries).toBe(7);
   expect(() => longestOf({ entries: 2_000_000 })).toThrow(RangeError);
