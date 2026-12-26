@@ -12,8 +12,7 @@ node lab/crowd/main.ts node --tiny           # a few seconds, only to see that i
 
 ## Who is there
 
-- **50 people** make 38 edits a second together. Each edit moves one card.
-- **20 agents** make 44 edits a second together. Each edit moves 20 to 80 cards. Every agent belongs to one of the 50 people.
+- **The plan** gives every author a part of the aggregate totals over the duration: 38 edits a second from all 50 people together, and 44 from all 20 agents together, split over the seconds without rounding down. Each person edit moves one card; each agent edit moves 20 to 80 cards. Every agent belongs to one of the 50 people.
 - **200 viewers** read everything.
 - **5 of the people are timed.** They run the shipped client in a process of their own, on a processor of its own, because a busy process measures itself. Three of them have an agent and two do not.
 - **A witness** keeps every entry that the server sends.
@@ -42,13 +41,13 @@ The report says how many planned edits of everybody, of the people, of the agent
 These are four different things, and only the first has a limit:
 
 - **Saved:** from the planned moment until the server says it.
-- **Own page has it:** from there until the page of the author has applied the entry. A page with a core reports what its client has applied, not what arrived on its wire.
+- **Own page has it:** from there until the page of the author has applied the entry to its client state. A page with a core reports what its client has applied, not what arrived on its wire. Applied means the client's confirmed state whose objects were last refreshed from its core; it says nothing about what a browser painted on screen.
 - **Others see it:** once a second, the report compares what each connection had applied with the head of the log at that moment. The exact time a batch was committed is not recorded, so the lag is given in bounds:
   - **At most:** the moment minus `saved_at` of the oldest entry the connection had not applied. The server assigns `saved_at` before it decides and commits, so it is at or before the commit.
   - **At least:** the moment minus the arrival of the first answer that showed the entry was saved. An answer comes only after the commit.
   - The same bounds are given for how many entries the connection was behind. A simple reader applies as it receives; only a page with a core can have entries received on the wire before its core applied them.
 
-The bounds use the clocks of this machine: the server's `saved_at` and the timestamps of the crowd processes. A remote address on another clock could shift them by the difference of the clocks.
+The bounds assume every process uses the same host clock, which does not jump back: the server's `saved_at` (it never gives an older time than in the entry before) and the timestamps of the crowd processes. A remote address on another clock could shift them by the difference of the clocks.
 
 An agent inside the server prints when an edit begins and when it has an answer. So an edit that never gets one is found too.
 
