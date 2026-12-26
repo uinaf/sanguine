@@ -468,11 +468,11 @@ const whatIsIn = async (client: pg.Client) => {
   return rows;
 };
 
+const other = (version: string): string =>
+  `the tables of the journal in this database have the version ${version}, and this server needs 9. Nothing was changed`;
+
 test("a database with tables of another version is refused, and stays as it was", async () => {
   const { store, client } = await opened();
-
-  const other = (version: string) =>
-    `the tables of the journal in this database have the version ${version}, and this server needs 9. Nothing was changed`;
 
   expect(await startOn(store.database), "its own version").toBe("opened");
 
