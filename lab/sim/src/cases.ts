@@ -11,11 +11,14 @@ import {
   moments,
   pageMoments,
   questionTroubles,
+  snapshotMoments,
+  snapshotTroubles,
   runActs,
   strikesAt,
   tampers,
   troubles,
 } from "./story.ts";
+import { damages } from "./snapshots.ts";
 
 type Case = "often" | "rare" | { readonly never: string };
 
@@ -128,6 +131,22 @@ const others: Cases<string> = allOften([
   ...["core stopped by a group", "core stopped by an edit", "core stopped by chance"],
 ]);
 
+const snapshots: Cases<string> = {
+  ...allOften([
+    ...["a canvas opens from a snapshot", "older entries come from the journal"],
+    "canvas not opened, the journal gave no answer",
+    ...["snapshot begun: done", "snapshot part written: done", "snapshot published: done"],
+    ...["snapshot checked: done", "snapshot removed, replaced: done"],
+    ...["snapshot removed, damaged: done", "old part deleted: deleted"],
+    ...["core stopped at a snapshot", "damaged snapshot reported"],
+    ...["one snapshot damaged", "all snapshots damaged"],
+    ...damages.map((how) => `snapshot damaged: ${how}`),
+    ...snapshotMoments.map((when) => `killed ${when}`),
+    ...snapshotMoments.map((when) => `stopped ${when}`),
+  ]),
+  "snapshot found wrong: done": { never: "the core gives what its log gives" },
+};
+
 const writes = pageMoments.filter((when) => when !== "at a new core");
 
 const pairs = [
@@ -154,12 +173,17 @@ const oneServer: Cases<string> = {
   ...allOften(cuts.map((how) => `cut ${how}`)),
   ...allOften(tampers.flatMap((how) => [`message ${how} up`, `message ${how} down`])),
   ...allOften(moments.map((when) => `killed ${when}`)),
-  ...allOften([...troubles, ...questionTroubles, ...claimTroubles].map((how) => `journal: ${how}`)),
+  ...allOften(
+    [...troubles, ...questionTroubles, ...snapshotTroubles, ...claimTroubles].map(
+      (how) => `journal: ${how}`,
+    ),
+  ),
   ...allOften(moments.map((when) => `stopped ${when}`)),
   ...allOf(onPages(pairs), "often"),
   ...allOf(onPages(triples), "rare"),
   ...answers,
   ...choices,
+  ...snapshots,
   ...others,
 };
 

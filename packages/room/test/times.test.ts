@@ -57,7 +57,9 @@ test("a new owner with a slower clock goes on after the time of the last entry",
 });
 
 test("a clock before 1970 or between two milliseconds gives a time that can be stored", () => {
-  expect([-5, 0, 0.5, 1.9, 2.5].map((now) => newTimes(() => now, [])())).toEqual([1, 1, 1, 1, 2]);
+  expect([-5, 0, 0.5, 1.9, 2.5].map((now) => newTimes(() => now, undefined)())).toEqual([
+    1, 1, 1, 1, 2,
+  ]);
 });
 
 test("the room says who wrote an edit, and in which run an agent did", async () => {
