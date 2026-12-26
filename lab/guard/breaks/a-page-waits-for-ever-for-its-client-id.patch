@@ -1,0 +1,16 @@
+Break: A page waits for ever when the list of client ids does not answer
+Promise: every-edit-ends
+Rule: E1
+Test: packages/room/test/look.test.ts > both questions about a client id share the 5 seconds
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1524,7 +1524,7 @@
+ 
+       if (!isKnown) {
+         client = newId();
+-        await limit.answer(clients.remember(canvas, client, sender));
++        await clients.remember(canvas, client, sender);
+       }
+     } finally {
+       limit.stop();
