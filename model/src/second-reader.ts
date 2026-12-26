@@ -98,6 +98,7 @@ export const runRules = {
   elsewhere: "an object that comes back elsewhere lies in the nearest place above it",
   removed: "an object goes only if the run made it and nobody else's work is in it",
   asBefore: "a run that nobody touched leaves everything as it was",
+  open: "only a run that is not open is the reason run_ended",
   recent: "only the newest 1,000 closed runs can be undone",
   roomy: "the first edit of a run always has room",
   floors: "the entries alone say the floor and the saved numbers of each client",
@@ -1112,6 +1113,10 @@ export class SecondReader {
         expect(runRules.unstopped, true, isBeforeStop(read, proposal));
       }
 
+      if (reason === RefusalReason.runEnded) {
+        expect(runRules.open, false, isAllOpen(read, proposal));
+      }
+
       if (reason === RefusalReason.runTooOld) {
         expect(runRules.recent, true, asked ? !isRecent(read, asked) : false);
       }
@@ -1165,6 +1170,20 @@ const isAllowed = ({ runs }: Read, { sender, can, edit }: Proposal): boolean => 
   }
 
   return can.canEdit;
+};
+
+const isAllOpen = ({ runs }: Read, { sender, edit }: Proposal): boolean => {
+  const { author, state } = runs.get(edit.run) ?? {};
+
+  const isActing = sender.agent
+    ? state === "open" &&
+      author?.id === sender.id &&
+      author.agent?.personId === sender.agent.personId
+    : edit.run === 0;
+
+  const kind = edit.request?.kind;
+
+  return isActing && (kind?.case !== "endRun" || runs.get(kind.value.run)?.state === "open");
 };
 
 const isBeforeStop = ({ stops }: Read, { sender, passPosition, edit }: Proposal): boolean =>

@@ -21,7 +21,7 @@ import {
 import type { Changed, Core, CopyName, CopyView, Output, Page, PartVerdict } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
-import { misfit, oneThingOther, recut } from "./damage-parts.ts";
+import { isOnlyAnotherCut, misfit, oneThingOther, recut } from "./damage-parts.ts";
 import type { Cut, Misfit } from "./damage-parts.ts";
 import { RuleBroken } from "./failure.ts";
 import { Host } from "./host.ts";
@@ -550,7 +550,7 @@ export class Run<C extends Core> {
         const others = oneThingOther(good);
         const parts = others[wrong.at % Math.max(1, others.length)]?.();
 
-        return parts ? { ...right, parts, isWrong: true } : right;
+        return parts ? { ...right, parts, isWrong: !isOnlyAnotherCut(good, parts) } : right;
       }
 
       case "turn": {

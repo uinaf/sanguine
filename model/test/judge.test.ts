@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { expect, test } from "vite-plus/test";
 
 import { check, CheckerBroken } from "../src/check.ts";
@@ -65,6 +66,7 @@ const decide = (text: string, digest = 1): Op => ({
         clientId: "A",
         run: 0,
         countsIn: "",
+        ...largestName,
         number: digest,
         digest: new Uint8Array(32).with(0, digest),
         changes: [

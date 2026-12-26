@@ -4,7 +4,7 @@ import { strangeField, unknownValue } from "./damage.ts";
 import { encodeSnapshotPart, maxCount, maxLevels, RunStage } from "./messages.ts";
 import type { Author, SnapshotPart, Value } from "./messages.ts";
 import { readPart, repack, sizeOfItems } from "./snapshot.ts";
-import type { Item } from "./snapshot.ts";
+import type { Item, ReadPart } from "./snapshot.ts";
 import { byBytes, isBytes, isList, isRecord, nothing, partsOf, same, valueOf } from "./values.ts";
 import type { Part } from "./values.ts";
 import { Writers } from "./writers.ts";
@@ -412,20 +412,46 @@ const withoutEarlier = (wanted: Of<"earlier">["what"]["case"]) =>
     return at === -1 ? null : items.toSpliced(at, 1);
   });
 
-const closedTogether = (items: Items): ReadonlyArray<Of<"run">> => {
+const closedTogether = (parts: Parts): Of<"run"> | undefined => {
+  const items = parts.flatMap((bytes) => readPart(bytes)?.items ?? []);
   const closed = items.filter(isA("run")).filter(({ closedAt }) => closedAt > 0);
 
-  return closed.filter((run) =>
-    closed.some((other) => other !== run && other.closedAt === run.closedAt),
+  return closed.find(
+    ({ author, closedAt }) =>
+      !items.some((item) => item.tag === "earlier" && item.run === author.agent?.run) &&
+      closed.some(
+        (other) => other.closedAt === closedAt && other.author.agent?.run !== author.agent?.run,
+      ),
   );
 };
 
-const togetherAs = (other: (run: Of<"run">) => Item) =>
-  inItems((items) => {
-    const [run] = closedTogether(items);
+const togetherAs =
+  (other: (run: Of<"run">) => Item) =>
+  (parts: Parts): Parts | null => {
+    const run = closedTogether(parts);
 
-    return run ? items.with(items.indexOf(run), other(run)) : null;
-  });
+    return run
+      ? changed("run", (item) => (same(item.author, run.author) ? other(item) : null))(parts)
+      : null;
+  };
+
+const withoutItsEnd =
+  (other: (end: Of<"access">, run: Of<"run">) => Items) =>
+  (parts: Parts): Parts | null => {
+    const run = closedTogether(parts);
+
+    return run
+      ? inItems((items) => {
+          const at = items.findIndex(
+            (item) => item.tag === "access" && item.personId === run.author.agent?.personId,
+          );
+
+          const end = items[at];
+
+          return end?.tag === "access" ? items.toSpliced(at, 1, ...other(end, run)) : null;
+        })(parts)
+      : null;
+  };
 
 const misfits = {
   one_missing: (parts) => (parts.length > 2 ? parts.toSpliced(1, 1) : null),
@@ -750,26 +776,10 @@ const misfits = {
     ...run,
     author: { ...author, agent: { run: author.agent?.run ?? 0, personId: "~" } },
   })),
-  closed_together_before_an_end: inItems((items) => {
-    const [run] = closedTogether(items);
-
-    return run
-      ? items.map((item) =>
-          item.tag === "access" && item.personId === run.author.agent?.personId
-            ? { ...item, position: run.closedAt - 1 }
-            : item,
-        )
-      : null;
-  }),
-  closed_together_without_an_end: inItems((items) => {
-    const [run] = closedTogether(items);
-
-    return run
-      ? items.filter(
-          (item) => item.tag !== "access" || item.personId !== run.author.agent?.personId,
-        )
-      : null;
-  }),
+  closed_together_before_an_end: withoutItsEnd((end, { closedAt }) => [
+    { ...end, position: closedAt - 1 },
+  ]),
+  closed_together_without_an_end: withoutItsEnd(() => []),
   stops_swapped: swapped("stop"),
   stop_twice: twice("stop"),
   stop_comes_back: comesBack("stop"),
@@ -1046,3 +1056,23 @@ export const oneThingOther = (parts: Parts): ReadonlyArray<() => Parts | null> =
       return next && parts.with(at, next);
     }),
   );
+
+const joined = (parts: ReadonlyArray<ReadPart>): Items =>
+  parts
+    .flatMap(({ items }) => items)
+    .filter((item, at, all) => !(isHead(item) && same(item, all[at + 1])));
+
+const isHead = ({ tag }: Item): boolean => tag === "client" || tag === "run";
+
+const aboutOf = (parts: ReadonlyArray<ReadPart>) => parts.map(({ items: _, ...rest }) => rest);
+
+/** A part can end with a run and nothing of it, or without this run. Both are right. */
+export const isOnlyAnotherCut = (good: Parts, given: Parts): boolean => {
+  const [before, after] = [good, given].map((parts) => parts.flatMap((one) => readPart(one) ?? []));
+
+  if (!before || !after || before.length !== after.length) {
+    return false;
+  }
+
+  return same(aboutOf(before), aboutOf(after)) && same(joined(before), joined(after));
+};
