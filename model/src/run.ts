@@ -329,13 +329,14 @@ export class Run<C extends Core> {
   log: ReadonlyArray<Uint8Array> = [];
   open: ReadonlyArray<Uint8Array> = [];
   forgotten: ReadonlyArray<Uint8Array> = [];
-  /** The edits that a group did not take. The next one begins with them. */
+  /** The edits that a group did not take, or for which it had no place. The next one begins with them. */
   putBack: ReadonlyArray<Proposal> = [];
   readonly host = new Host();
   /** The readings of `changes` that the last input or the last reading out of turn left. */
   begun: ReadonlyArray<Begun> = [];
 
   #taken: ReadonlyArray<Proposal> = [];
+  #noPlace: ReadonlyArray<Proposal> = [];
   #taking: { readonly parts: ReadonlyArray<Uint8Array>; readonly more: boolean } | null = null;
 
   readonly #watcher: PageWatcher | undefined;
@@ -349,9 +350,10 @@ export class Run<C extends Core> {
   plan(op: Op, another?: Core): Work {
     switch (op.tag) {
       case "decide": {
-        const proposals = [...this.#stillOpen(), ...op.proposals].slice(0, mostEdits);
+        const proposals = [...this.#stillOpen(), ...op.proposals];
+        this.#noPlace = proposals.slice(mostEdits);
 
-        return one(groupOf({ ...op, proposals }));
+        return one(groupOf({ ...op, proposals: proposals.slice(0, mostEdits) }));
       }
 
       case "endAccess":
@@ -435,6 +437,7 @@ export class Run<C extends Core> {
     this.forgotten = [];
     this.putBack = [];
     this.#taken = [];
+    this.#noPlace = [];
     this.#taking = null;
 
     return this.look(quiet);
@@ -614,7 +617,7 @@ export class Run<C extends Core> {
       if (kind.case === "decide") {
         const { proposals } = kind.value;
         this.#taken = takenOf(proposals, output);
-        this.putBack = proposals.slice(this.#taken.length);
+        this.putBack = [...proposals.slice(this.#taken.length), ...this.#noPlace];
       }
 
       if (kind.case === "endAccess") {

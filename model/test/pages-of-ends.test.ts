@@ -118,7 +118,9 @@ test("the model gives the ends of access in several parts of a snapshot", { time
 const waitsFor = async (): Promise<OpenCore | null> => {
   const built = await import("../src/blood.ts").catch(() => null);
 
-  if (built === null) {return null;}
+  if (built === null) {
+    return null;
+  }
 
   const reply = readAccessPage(await built.openCore(), 0);
 

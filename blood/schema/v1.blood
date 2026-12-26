@@ -304,6 +304,8 @@ pub enum LaterReason {
     Quiet
     /// The canvas can be read, and nobody can change it (R4).
     ReadOnly
+    /// The storage of the server has no space left. The edit is saved when there is some.
+    StorageFull
     /// A number that a newer peer sent.
     Other(u32)
 }
@@ -314,6 +316,7 @@ pub fn LaterReason.to_number(value: LaterReason) -> u32 {
         .TooFast => 1,
         .Quiet => 2,
         .ReadOnly => 3,
+        .StorageFull => 4,
         .Other(number) => number,
     }
 }
@@ -324,6 +327,7 @@ pub fn LaterReason.from_number(number: u32) -> LaterReason {
         1 => .TooFast,
         2 => .Quiet,
         3 => .ReadOnly,
+        4 => .StorageFull,
         other => .Other(other),
     }
 }

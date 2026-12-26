@@ -727,7 +727,7 @@ export class Coverage implements Watcher {
     const fate = op.landed ? "stored" : "lost";
     this.#saw("new core");
     this.#saw("access ended: then a new core", this.#isOfAccess);
-    this.#saw("early end: then a new core", before.putBack.length > 0);
+    this.#saw("early end: then a new core", this.#putBack.length > 0);
     this.#saw("new core loaded in parts", op.chunk > 0 && before.log.length > op.chunk);
 
     if (before.open.length > 0) {

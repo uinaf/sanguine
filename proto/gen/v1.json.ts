@@ -857,7 +857,7 @@ export interface PongJson {
 /** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export interface LaterJson {
   readonly editNumber: number;
-  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly. */
+  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly, 4 storageFull. */
   readonly reason: number;
   readonly unknown?: string;
 }

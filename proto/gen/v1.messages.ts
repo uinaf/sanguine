@@ -176,13 +176,15 @@ export const LaterReason = {
   quiet: 2,
   /** The canvas can be read, and nobody can change it (R4). */
   readOnly: 3,
+  /** The storage of the server has no space left. The edit is saved when there is some. */
+  storageFull: 4,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type LaterReason = number;
 
 export const isKnownLaterReason = (value: number): value is (typeof LaterReason)[keyof typeof LaterReason] =>
-  Number.isInteger(value) && value >= 0 && value < 4;
+  Number.isInteger(value) && value >= 0 && value < 5;
 
 /** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
 export interface Nothing {
