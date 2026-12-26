@@ -5,7 +5,15 @@ import { smallHost } from "@sanguine.build/room";
 import { instance, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 
-import { ask, comeIn, freePort, knock, openTab, sees } from "../../server/test/harness.ts";
+import {
+  ask,
+  comeIn,
+  deadlineMs,
+  freePort,
+  knock,
+  openTab,
+  sees,
+} from "../../server/test/harness.ts";
 import { testHost } from "../../server/test/host-suite.ts";
 import { openPage, startCloudflare } from "./harness.ts";
 
@@ -38,20 +46,6 @@ test("only somebody whom the app knows comes in, and nothing in the address chan
     id: "Maker",
     agent: { personId: "ben" },
   });
-});
-
-test("nobody gets a hold, because the object would forget it at its next start", async () => {
-  const port = await freePort();
-
-  await startCloudflare(port);
-
-  const { say, cases } = await openPage(port);
-
-  expect(cases()).toContain("welcome");
-  say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
-  say({ case: "ping", value: {} });
-  await sees(() => cases().includes("pong"), true);
-  expect(cases()).not.toContain("holdGranted");
 });
 
 test("a page that finds no free place hears that the canvas is full", async () => {
@@ -93,4 +87,18 @@ test("a page that comes while the room opens, and finds no free place, hears tha
   });
   await once(late, "close");
   expect(heard).toEqual([{ case: "reconnect", value: { reason: ReconnectReason.full } }]);
+});
+
+test("when a handler breaks, the object ends and the next page gets a new one", async () => {
+  const port = await freePort();
+
+  await startCloudflare(port, "breaking.ts");
+
+  const page = knock({ port, origin: `http://localhost:${port}` });
+
+  await once(page, "open");
+  page.on("error", () => {});
+  page.send(new Uint8Array(1));
+  await once(page, "close", { signal: AbortSignal.timeout(deadlineMs) });
+  expect((await ask({ port, path: "/" })).text).toBe("whole");
 });

@@ -96,8 +96,9 @@ export async function startCloudflare(
 }
 
 /** A page that has said hello. */
-export async function comeToCanvas(port: number) {
-  const socket = knock({ port, origin: `http://localhost:${port}` });
+export async function comeToCanvas(port: number, canvas = "plan") {
+  const origin = `http://localhost:${port}`;
+  const socket = knock({ port, origin, path: `/sanguine/canvas/${canvas}` });
   const heard: Array<ServerMessageKind> = [];
 
   const say = (kind: ClientMessageKind) => {

@@ -1,6 +1,6 @@
 Break: The room sends a reader all entries, also when it confirms nothing
 Promise: a-slow-reader-costs-one-window
-Rule: #40
+Rule: W2, #40
 Test: packages/room/test/window.test.ts > a reader that reads nothing gets one window and no more, and the others go on
 
 --- a/packages/room/src/window.ts
