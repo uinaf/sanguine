@@ -423,7 +423,6 @@ test("a refusal that is given again names no holds when nobody has them any more
   expect(answersOf(again)).toEqual(["B2 refused held"]);
 });
 
-/** The holds of the shipped page, on a clock that is `rate` times as fast as that of the room. */
 function heldBySlowPage(here: World, tab: Tab, rate: number) {
   const over = new AbortController();
   const heard = tab.heard.length;

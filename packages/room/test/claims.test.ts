@@ -10,7 +10,15 @@ type Question = { attempt: string; why: Why | undefined };
 
 type Asked = ({ tag: "claimed" } & Claim) | Held;
 
-const claimed: Asked = { tag: "claimed", history: "history", fence: 7, head: 0, earlier: [], wasFree: true };
+const claimed: Asked = {
+  tag: "claimed",
+  history: "history",
+  fence: 7,
+  head: 0,
+  earlier: [],
+  wasFree: true,
+};
+
 const held = async (): Promise<Extension> => "held";
 const never = () => new Promise<never>(() => {});
 
@@ -179,7 +187,13 @@ test("a room waits for the claim of another server, and asks with a new id each 
   const opening = server.claims.open("canvas");
 
   await passes(server, 600);
-  expect((await opening).claim).toEqual({ history: "history", fence: 7, head: 0, earlier: [], wasFree: true });
+  expect((await opening).claim).toEqual({
+    history: "history",
+    fence: 7,
+    head: 0,
+    earlier: [],
+    wasFree: true,
+  });
   expect(server.questions.map(({ attempt }) => attempt)).toEqual(["1", "2", "3", "4"]);
 });
 

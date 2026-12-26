@@ -1,7 +1,14 @@
 import type { Proposal } from "@sanguine.build/core";
 import type { Edit, Held, Hold, HoldGranted, Sender } from "@sanguine.build/proto/v1";
 
-import { clockMarginMs, holdMs, holdObjects, mostHeldObjects, releasedMs, toldHolds } from "./budget.ts";
+import {
+  clockMarginMs,
+  holdMs,
+  holdObjects,
+  mostHeldObjects,
+  releasedMs,
+  toldHolds,
+} from "./budget.ts";
 import type { Pending } from "./pending.ts";
 
 type Grab = {
@@ -70,8 +77,7 @@ const sizeOf = (grabs: ReadonlyArray<Grab>): number =>
 
 /** H2, H5. A person never waits for a hold, and an undo and what an agent changes do. */
 export const mayMeetHold = ({ sender, edit }: Proposal): boolean =>
-  (sender.agent !== undefined && edit.changes.length > 0) ||
-  edit.request?.kind.case === "undoRun";
+  (sender.agent !== undefined && edit.changes.length > 0) || edit.request?.kind.case === "undoRun";
 
 /**
  * Nothing here sets a timer. A hold that ran out is gone when somebody looks (H8). None lasts longer

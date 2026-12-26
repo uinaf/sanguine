@@ -241,7 +241,11 @@ export function keepWithTimer(host: TimerHost): Claims {
           await journal.giveBack({ canvas, history, fence });
         } else {
           state = "found";
-          found.resolve({ claim: { history, fence, head, earlier, wasFree }, asked, heard: steady() });
+          found.resolve({
+            claim: { history, fence, head, earlier, wasFree },
+            asked,
+            heard: steady(),
+          });
         }
 
         return "claimed";
@@ -295,10 +299,11 @@ export function keepWithTimer(host: TimerHost): Claims {
       }
     };
 
-    const { claim, asked, heard: heardAt } = await Promise.race([
-      found.promise,
-      search().then(() => found.promise),
-    ]);
+    const {
+      claim,
+      asked,
+      heard: heardAt,
+    } = await Promise.race([found.promise, search().then(() => found.promise)]);
 
     left.delete(canvas);
 
