@@ -169,8 +169,7 @@ test("what the disk did not take is unknown, and no claim and no client id count
 
   expect(await isTaken(journal.extend([batch])), "extend").toBe(false);
   expect(await isTaken(journal.giveBack(batch)), "giveBack").toBe(false);
-  expect(await isTaken(journal.claim("canvas"))).toBe(false);
-  expect(await isTaken(journal.claimFor("other", "a", "1"))).toBe(false);
+  expect(await isTaken(journal.claim("other", "a", "1"))).toBe(false);
   expect(await isTaken(journal.read(batch, 0)), "an entry that is not on the disk").toBe(false);
   expect(await isTaken(openObjectClients(storage).remember("canvas", "1", { id: "ann" }))).toBe(
     false,

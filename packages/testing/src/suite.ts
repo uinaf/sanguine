@@ -16,6 +16,7 @@ import type {
   Place,
   Why,
 } from "@sanguine.build/journal";
+import { takes } from "./takes.ts";
 import { type Step, steps } from "./steps.ts";
 
 const claimMs = 5000;
@@ -81,7 +82,7 @@ export const isTaken = (answer: Promise<unknown>): Promise<boolean> =>
 
 /** A canvas that this test owns, and its first batch, which is not stored yet. */
 export async function claimed(journal: ClaimingJournal, canvas = "canvas"): Promise<Claimed> {
-  const { history, fence, head } = await journal.claim(canvas);
+  const { history, fence, head } = await takes(journal, canvas);
 
   return {
     journal,
@@ -224,7 +225,7 @@ function whatItSays(answer: Answer | undefined, head: number): string {
     : answer.tag;
 }
 
-type Asked = Awaited<ReturnType<ClaimingJournal["claimFor"]>>;
+type Asked = Awaited<ReturnType<ClaimingJournal["claim"]>>;
 
 const sayAsked = (asked: Asked, first: number): string =>
   asked.tag === "held"
@@ -294,8 +295,8 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(batch.expectedHead).toBe(0);
     await journal.commit(batch);
 
-    const again = await journal.claim("canvas");
-    const other = await (await store.open("other")).claim("other");
+    const again = await takes(journal, "canvas");
+    const other = await takes(await store.open("other"), "other");
 
     expect(again).toMatchObject({ history: batch.history, head: 2 });
     expect(again.fence).toBeGreaterThan(batch.fence);
@@ -331,7 +332,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       head: 2,
     });
 
-    const { fence } = await journal.claim("canvas");
+    const { fence } = await takes(journal, "canvas");
 
     expect(await journal.commit(next({})), "an old owner").toEqual({ tag: "fenced", fence });
     expect(await journal.commit(batch), "an old owner that sends its last batch again").toEqual({
@@ -358,7 +359,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       ["half of a pair", "a\ud800"],
       ["513 bytes", `${"é".repeat(256)}a`],
     ] as const) {
-      const said = [await isTaken(journal.claim(name))];
+      const said: Array<boolean> = [];
 
       for (const wrong of [{ canvas: name }, { log: name }, { history: name }]) {
         const place = { canvas, log, history, ...wrong };
@@ -375,13 +376,13 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
         const owner = { canvas, history, fence, ...wrong };
 
         said.push(await isTaken(journal.extend([owner])), await isTaken(journal.giveBack(owner)));
-        said.push(await isTaken(journal.claimFor(owner.canvas, "a", "1", { tag: "again", owner })));
+        said.push(await isTaken(journal.claim(owner.canvas, "a", "1", { tag: "again", owner })));
       }
 
-      said.push(await isTaken(journal.claimFor(canvas, name, "1")));
-      said.push(await isTaken(journal.claimFor(canvas, "a", name)));
+      said.push(await isTaken(journal.claim(canvas, name, "1")));
+      said.push(await isTaken(journal.claim(canvas, "a", name)));
       expect(`${said.filter(Boolean).length} of ${said.length} calls take it`, what).toBe(
-        "0 of 21 calls take it",
+        "0 of 20 calls take it",
       );
     }
 
@@ -430,7 +431,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     const refused: Array<string> = [];
 
     for (const name of names) {
-      if (!(await isTaken((await store.open(name)).claim(name)))) {
+      if (!(await isTaken((await store.open(name)).claim(name, "a", "1")))) {
         refused.push(name);
       }
     }
@@ -477,7 +478,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       "a canvas that nobody owns",
     ).toBe("lost");
 
-    const next = await journal.claim(canvas);
+    const next = await takes(journal, canvas);
 
     expect(await journal.renew(owner), "an older owner").toBe("lost");
     expect(await journal.renew({ ...owner, fence: next.fence }), "the next owner").toBe("held");
@@ -492,7 +493,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     await journal.commit(batch);
     expect(await journal.renew(batch), "after its batch").toBe("held");
-    await journal.claim("canvas");
+    await takes(journal, "canvas");
     expect(await journal.renew(batch), "after the next claim").toBe("lost");
   });
 
@@ -554,14 +555,14 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(
       await Promise.all([batch, mine, other].map((from) => whatItReads(journal, from))),
     ).toEqual(["1: 1; 2: 2", "1: 7; 2: 8; 3: 9", "1: 1; 2: 2"]);
-    expect((await journal.claim("canvas")).head, "a claim names the head of the canvas").toBe(2);
+    expect((await takes(journal, "canvas")).head, "a claim names the head of the canvas").toBe(2);
   });
 
   test("an artifact may have a log before the canvas has an entry", async () => {
     const { journal, batch } = await opened();
 
     await journal.commit(inLog(batch, "artifact"));
-    expect((await journal.claim("canvas")).head).toBe(0);
+    expect((await takes(journal, "canvas")).head).toBe(0);
     expect(`it reads "${await whatItReads(journal, batch)}"`).toBe('it reads ""');
   });
 
@@ -571,7 +572,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     await journal.commit(artifact);
 
-    const { fence } = await journal.claim("canvas");
+    const { fence } = await takes(journal, "canvas");
     const next = { ...artifact, batchId: newDecision(), expectedHead: 2 };
 
     expect(await journal.commit(next), "an old owner").toEqual({ tag: "fenced", fence });
@@ -600,7 +601,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       `restored to ${history}`,
     );
 
-    const next = await journal.claim(canvas);
+    const next = await takes(journal, canvas);
 
     expect(await whatTheOwnerReads(journal, nowhere)).toBe(`other fence ${next.fence}`);
   });
@@ -634,7 +635,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     await journal.commit({ ...batch, edits: [at(1, id)] });
 
-    const { fence } = await journal.claim("canvas");
+    const { fence } = await takes(journal, "canvas");
     const newest = { ...batch, fence };
     const later = { ...batch, fence: fence + (fence - batch.fence) };
 
@@ -705,7 +706,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await journal.commit(next(late, { expectedHead: 3 })), "another head").toMatchObject({
       tag: "conflict",
     });
-    await journal.claim("canvas");
+    await takes(journal, "canvas");
     expect(await journal.commit(next(old, {})), "an old owner").toMatchObject({ tag: "fenced" });
     expect(await whereItFinds(journal, batch, [stored, late, old])).toBe("1, none, none");
   });
@@ -769,7 +770,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(sayAnswer(await journal.commit({ ...next, history: "old" })), "an old history").toBe(
       "fenced",
     );
-    await journal.claim(batch.canvas);
+    await takes(journal, batch.canvas);
     expect(sayAnswer(await journal.commit(next)), "an old fence").toBe("fenced");
   });
 
@@ -813,7 +814,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     const ids = Array.from({ length: 200 }, () => newEditId(0));
 
     for (const log of ["artifact", ""]) {
-      const { fence } = await journal.claim("canvas");
+      const { fence } = await takes(journal, "canvas");
 
       for (const [index, id] of ids.entries()) {
         await journal.commit({
@@ -962,7 +963,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     expect(await journal.commit(batch), "the first try").toEqual({ tag: "stored", head: 2 });
 
-    const { fence } = await journal.claim("canvas");
+    const { fence } = await takes(journal, "canvas");
 
     expect(await journal.commit({ ...batch, fence })).toEqual({ tag: "stored", head: 2 });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
@@ -1174,7 +1175,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       const stored: Array<Uint8Array> = [];
 
       for (let round = 0; round < 30; round += 1) {
-        const ours = await journal.claim("canvas");
+        const ours = await takes(journal, "canvas");
 
         expect(ours.head, `round ${round}, the head of our claim`).toBe(stored.length);
 
@@ -1210,7 +1211,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
         stored.push(...batches.flatMap(({ entries }) => entries));
       }
 
-      const { history } = await journal.claim("canvas");
+      const { history } = await takes(journal, "canvas");
 
       expect(await whatItReads(journal, { canvas: "canvas", log: "", history })).toBe(
         inOneLine(1, stored),
@@ -1233,7 +1234,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
           await journal.commit(batch);
           await (await secondProcess(store)).dies(next, step);
 
-          const { fence, head } = await journal.claim("canvas");
+          const { fence, head } = await takes(journal, "canvas");
           const log = await whatItReads(journal, batch);
           const stored = isStored ? 4 : 2;
 
@@ -1352,7 +1353,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       const { history: first, canvas } = batch;
 
       expect(
-        (await others.journal.claim("other")).earlier,
+        (await takes(others.journal, "other")).earlier,
         "a canvas that nobody restored",
       ).toEqual([]);
 
@@ -1382,7 +1383,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       expect(await whatItNames(first), "two restores later").toBe(`${both}, ${both}`);
       expect(await whatItNames("second"), "one restore later").toBe(`${both}, ${both}`);
       expect(await whatItNames("third"), "the present one").toBe("entries, found");
-      expect(await journal.claim(canvas), "a claim keeps them").toMatchObject({
+      expect(await takes(journal, canvas), "a claim keeps them").toMatchObject({
         history: "third",
         earlier: [
           { history: first, backTo: 2 },
@@ -1426,23 +1427,23 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
   async function owned() {
     const store = await newStore();
     const journal = await store.open("canvas");
-    const owner = ownerOf("canvas", await journal.claimFor("canvas", "a", "a 1"));
+    const owner = ownerOf("canvas", await journal.claim("canvas", "a", "a 1"));
 
     const ask = async (...question: [address: string, attempt: string, why?: Why]) =>
-      sayAsked(await journal.claimFor("canvas", ...question), owner.fence);
+      sayAsked(await journal.claim("canvas", ...question), owner.fence);
 
     return { store, journal, owner, ask };
   }
 
   test("a canvas that somebody owns is held, and the question changes nothing", async () => {
     const { journal, owner, ask } = await owned();
-    const first = leftOf(await journal.claimFor("canvas", "b", "b 1"));
+    const first = leftOf(await journal.claim("canvas", "b", "b 1"));
 
     await new Promise((resolve) => {
       setTimeout(resolve, 200);
     });
 
-    const second = leftOf(await journal.claimFor("canvas", "b", "b 2"));
+    const second = leftOf(await journal.claim("canvas", "b", "b 2"));
 
     expect(first).toBeLessThanOrEqual(claimMs);
     expect(second, "it counts milliseconds").toBeLessThanOrEqual(first - 150);
@@ -1458,7 +1459,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     const asked = await Promise.all(
       Array.from({ length: 8 }, (_, index) =>
-        journal.claimFor("canvas", `server ${index}`, `attempt ${index}`),
+        journal.claim("canvas", `server ${index}`, `attempt ${index}`),
       ),
     );
 
@@ -1475,7 +1476,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     expect(await ask("a", "a 1"), "no answer came").toBe("claimed, the same fence");
     await journal.giveBack(owner);
-    expect(await journal.claimFor("canvas", "a", "a 1"), "a late copy").toEqual({
+    expect(await journal.claim("canvas", "a", "a 1"), "a late copy").toEqual({
       ...{ tag: "held", address: "", attempt: "", leftMs: 0 },
     });
     expect(await journal.commit(firstBatch(owner)), "a late batch").toMatchObject({
@@ -1498,7 +1499,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
   test("an owner that claims again gets a new fence, and only with its newest one", async () => {
     const { journal, owner, ask } = await owned();
-    const next = await journal.claimFor("canvas", "a", "a 2", { tag: "again", owner });
+    const next = await journal.claim("canvas", "a", "a 2", { tag: "again", owner });
 
     expect(sayAsked(next, owner.fence)).toBe("claimed, a higher fence");
     expect(await journal.commit(firstBatch(owner)), "a batch from before").toMatchObject({
@@ -1509,24 +1510,24 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     );
     expect(
       await isTaken(
-        journal.claimFor("canvas", "a", "a 4", {
+        journal.claim("canvas", "a", "a 4", {
           tag: "again",
           owner: { ...ownerOf("canvas", next), canvas: "other" },
         }),
       ),
       "the owner of another canvas",
     ).toBe(false);
-    expect(await isTaken(journal.claimFor("canvas", "a", "")), "no attempt").toBe(false);
+    expect(await isTaken(journal.claim("canvas", "a", "")), "no attempt").toBe(false);
   });
 
   test("a claim for a Stop takes a canvas at once, and loses it only when it is stored", async () => {
     const { journal, owner, ask } = await owned();
-    const asked = await journal.claimFor("canvas", "b", "b 1", { tag: "stop" });
+    const asked = await journal.claim("canvas", "b", "b 1", { tag: "stop" });
 
     expect(sayAsked(asked, owner.fence)).toBe("claimed, a higher fence");
     expect(await ask("c", "c 1", { tag: "stop" }), "another Stop").toBe("held by b with b 1");
 
-    const again = await journal.claimFor("canvas", "b", "b 2", {
+    const again = await journal.claim("canvas", "b", "b 2", {
       ...{ tag: "again", owner: ownerOf("canvas", asked) },
     });
 
@@ -1542,7 +1543,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
   test("many claims are extended in one question, each with an answer of its own", async () => {
     const store = await newStore();
     const journal = await store.open("canvas");
-    const owner = ownerOf("canvas", await journal.claimFor("canvas", "a", "a 1"));
+    const owner = ownerOf("canvas", await journal.claim("canvas", "a", "a 1"));
     const old = { ...owner, fence: owner.fence - 1 };
     const other = { ...owner, history: `not ${owner.history}` };
     const nobodys = { ...owner, canvas: "nobody's" };
@@ -1572,7 +1573,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
         ["a save", () => journal.commit(batch)],
         ["the same save again", () => journal.commit(batch)],
         ["the timer", () => journal.extend([owner])],
-        ["the same attempt", () => journal.claimFor("canvas", "a", "a 1")],
+        ["the same attempt", () => journal.claim("canvas", "a", "a 1")],
       ];
 
       for (const [what, act] of extending) {

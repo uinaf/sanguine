@@ -1,14 +1,21 @@
 import type { Difference } from "./canvas.ts";
 import type { AnyWorkload } from "./workloads.ts";
-import { openWorld, type Watched } from "./world.ts";
+import { type How, openWorld, type Watched } from "./world.ts";
 
 /** A wrong canvas has no readings, so nobody can use them by mistake. */
 export type Played<Reading> =
   | { tag: "right"; readings: Map<string, Reading> }
   | { tag: "wrong"; where: string; difference: Difference };
 
-/** Measures one step. It must call `run` once. */
-export type Measure<Reading> = (watched: Watched, run: () => Promise<void>) => Promise<Reading>;
+/**
+ * Measures one step. It must call `run` once, and then `rest`, in which happens what the step put off.
+ * A timed run leaves `rest` out, because there the bench asks and waits more than the product works.
+ */
+export type Measure<Reading> = (
+  watched: Watched,
+  run: () => Promise<void>,
+  rest: () => Promise<void>,
+) => Promise<Reading>;
 
 /** Says what is wrong with the reading of a step. */
 export type CheckReading<Reading> = (reading: Reading, isQuiet: boolean) => Difference | undefined;
@@ -16,6 +23,9 @@ export type CheckReading<Reading> = (reading: Reading, isQuiet: boolean) => Diff
 /** How long work that a step put off may still happen, on the simulated clock. Two of them are
  * shorter than `quietMs`, so an empty step costs nothing. */
 export const restMs = { counted: 7000, timed: 12_000 };
+
+/** How often a server extends its claims. */
+export const extendsEveryMs = 1000;
 
 export const lastStep = "the server stops at the end";
 
@@ -25,11 +35,11 @@ const describe = (tabs: number, objects: string): string =>
 /** Runs one workload in a new world. The server's end is a step too, because work can wait for it. */
 export async function play<Reading>(
   workload: AnyWorkload,
-  restLimitMs: number,
+  how: How,
   measure: Measure<Reading>,
   checkReading: CheckReading<Reading> = () => undefined,
 ): Promise<Played<Reading>> {
-  const watched = await openWorld(workload.takesSnapshots);
+  const watched = await openWorld(workload.takesSnapshots, how);
   const readings = new Map<string, Reading>();
   const { world, state, rest } = watched;
 
@@ -39,7 +49,7 @@ export async function play<Reading>(
   try {
     const steps = await workload.open(world);
 
-    await rest(restLimitMs);
+    await rest(restMs[how]);
 
     const { objects } = await state();
 
@@ -65,18 +75,16 @@ export async function play<Reading>(
 
       let passed = [0, 0];
 
-      const reading = await measure(watched, async () => {
-        const before = await state();
+      const before = await state();
 
-        await run();
-
+      const reading = await measure(watched, run, async () => {
         const after = await state();
 
         passed = [
           after.tabsClockMs - before.tabsClockMs,
           after.serverClockMs - before.serverClockMs,
         ];
-        await rest(restLimitMs);
+        await rest(restMs[how]);
       });
 
       if (passesMs > 0 && passed.some((ms) => ms !== passesMs)) {
