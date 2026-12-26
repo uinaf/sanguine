@@ -18,7 +18,22 @@ Keeps one open page in step with its server, and keeps each edit on the device u
 
 ## A page without React
 
-**Browser types:** Use TypeScript 5.7 or later. If you set `lib`, include `ES2020` or later, `DOM` and `ESNext.Disposable`. Even `ES2025` needs `ESNext.Disposable` for `AsyncDisposable`. These are type declarations. Browsers with `Symbol.asyncDispose` need no polyfill for it.
+**Browser types:** Use TypeScript 5.7 or later. Setting `target` to `ES2020` alone leaves out `AsyncDisposable`. Include `ESNext.Disposable` in `lib` alongside `DOM` and `ES2020` or later, even with `ES2025`:
+
+```json
+{
+  "compilerOptions": {
+    "module": "preserve",
+    "target": "ES2020",
+    "lib": ["ES2020", "DOM", "ESNext.Disposable"],
+    "types": [],
+    "strict": true,
+    "noEmit": true
+  }
+}
+```
+
+This tells TypeScript which types to use. Browsers with `Symbol.asyncDispose` need no polyfill for it.
 
 ```ts
 import { openCanvas } from "@sanguine.build/client/browser";
