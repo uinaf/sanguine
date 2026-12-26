@@ -6,6 +6,7 @@ import { type Clock, openRooms, type Rooms } from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
 import { instance, is } from "valibot";
 
+import { keepWithObject } from "./claims.ts";
 import { type ObjectState, openSocket } from "./platform.ts";
 import { openQuestions } from "./questions.ts";
 import { type AgentState, type Asked, readAsked } from "./asked.ts";
@@ -36,6 +37,8 @@ const clock: Clock = {
       stopped.addEventListener("abort", over);
     }),
 };
+
+const newId = () => crypto.randomUUID();
 
 function report(canvas: string, error: Error): void {
   // oxlint-disable-next-line no-console -- The logs of the Worker are where its operator looks.
@@ -88,18 +91,26 @@ function seat(rooms: Rooms, { canvas, person }: Asked): Response {
   return answer;
 }
 
+/** A class whose own fields stay out of the types of an app. */
+export type CanvasClass = new (state: ObjectState) => {
+  readonly fetch: (request: Request) => Promise<Response>;
+};
+
 /** Makes the class of the Durable Object. Each canvas has one, and its agents work in it. */
-export function canvasClass({ canvases, agents }: Parts) {
+export function canvasClass({ canvases, agents }: Parts): CanvasClass {
   return class Canvas {
     readonly #rooms: Rooms;
     readonly #runs: Runs;
 
     constructor({ storage }: ObjectState) {
+      const journal = openObjectJournal(storage, newId);
+
       const rooms = openRooms({
-        journal: openObjectJournal(storage, () => crypto.randomUUID()),
+        claims: keepWithObject({ journal, now: Date.now, newId }),
+        journal,
         clients: openObjectClients(storage),
         clock,
-        newId: () => crypto.randomUUID(),
+        newId,
         newMark: () => crypto.getRandomValues(new Uint8Array(8)),
         nextTurn: () =>
           new Promise((resolve) => {

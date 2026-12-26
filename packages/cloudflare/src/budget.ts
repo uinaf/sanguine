@@ -4,3 +4,6 @@
  * the memory of the object.
  */
 export const mostAnswersOnTheWay = 64;
+
+/** How long an object may show its canvas after it proved that it is still the object (O2, O6). */
+export const provenMs = 5000;
