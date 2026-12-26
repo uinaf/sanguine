@@ -151,6 +151,7 @@ test.each(["quiet", "closing"] as const)(
     expect(later.text).toContain("run_ended");
     expect(later.text).not.toMatch(claimsNothing);
     expect(later.text).toContain("Calls that nobody knows the end of: 1.");
+    expect(later.text).toContain("cannot prove");
     expect((await readLog())[2]).toBe("3: Claude 2 for ann, edit");
   },
 );
@@ -476,7 +477,9 @@ test("E15: a held retry and a queued edit both recheck the reference after waiti
   hold.letGo();
   await ann.edit(Task.update(task, { week: 20 }));
   await sees(() => work.live.get(Task, task.id)?.week, 20);
-  await read(at, { run, type: "task", where: {}, place: false });
+  expect((await read(at, { run, type: "task", where: {}, place: false })).text).toContain(
+    '"week":20',
+  );
   resume.resolve();
 
   for (const answer of await Promise.all([first, queued])) {
@@ -484,6 +487,81 @@ test("E15: a held retry and a queued edit both recheck the reference after waiti
   }
 
   expect(ann.get(Task, task.id)?.week).toBe(20);
+});
+
+test("E15: a blocked edit cannot give a read an optimistic value before a refusal", async () => {
+  const { ann, openProcess } = await openHost();
+  const { at, begin, gate } = openProcess();
+  const work = await begin();
+  const run = work.name;
+  const update = work.nodes.find("n1")?.observation?.ref ?? expect.fail("missing read");
+  const [task = expect.fail("missing task")] = ann.list(Task);
+  const query = { run, type: "task", where: {}, place: false };
+  gate.hold();
+  const pending = edit(at, { run, changes: [{ update, set: { week: 3 } }] });
+  await sees(() => gate.held.length, 1);
+  const during = await read(at, query);
+  const current = work.nodes.find("n1")?.observation?.ref;
+  expect(await ann.edit(Task.update(task, { week: 20 }))).toMatchObject({ status: "saved" });
+  gate.letGo("open");
+  const answer = await pending;
+  expect(answer.text).toContain("Not saved: changed.");
+  expect(ann.get(Task, task.id)?.week).toBe(20);
+  expect(during.text).toContain("Not done: busy.");
+  expect(during.text).not.toContain("canvas-data");
+  expect(current).toBe(update);
+  expect((await read(at, query)).text).toContain('"week":20');
+});
+
+test("a timed-out edit can be refused even when another writer saved identical values", async () => {
+  const { ann, openProcess, readLog } = await openHost();
+  const { at, begin, gate } = openProcess();
+  const work = await begin();
+  const run = work.name;
+  const update = work.nodes.find("n1")?.observation?.ref ?? expect.fail("missing read");
+  const [task = expect.fail("missing task")] = ann.list(Task);
+  const query = { run, type: "task", where: {}, place: false };
+  gate.hold();
+
+  const waiting = await edit(
+    { ...at, editMs: 10 },
+    { run, changes: [{ update, set: { week: 3 } }] },
+  );
+
+  await sees(() => gate.held.length, 1);
+  const during = await read(at, query);
+  await ann.edit(Task.update(task, { week: 3 }));
+  gate.letGo("open");
+  await work.saving;
+  expect(waiting.text).toContain("Not known yet");
+  expect(waiting.text).toContain("cannot prove");
+  expect(during.text).toContain("Not done: busy.");
+  expect((await read(at, query)).text).toContain('"week":3');
+  expect(work.tally.saved).toBe(0);
+  expect(
+    (await readLog()).filter((line) => line.includes("Claude") && line.endsWith(", edit")),
+  ).toEqual([]);
+});
+
+test("an undecided outcome gives no proof from matching values or from the final count", async () => {
+  const { ann, openProcess } = await openHost();
+  const { at, begin } = openProcess();
+  const work = await begin();
+  const run = work.name;
+  const update = work.nodes.find("n1")?.observation?.ref ?? expect.fail("missing read");
+  const [task = expect.fail("missing task")] = ann.list(Task);
+  await ann.edit(Task.update(task, { week: 3 }));
+  await sees(() => work.live.get(Task, task.id)?.week, 3);
+  Object.assign(work.canvas, {
+    edit: async () => ({ status: "undecided", id: "unknown", message: "lost", next: "wait" }),
+  });
+  const answer = await edit(at, { run, changes: [{ update, set: { week: 3 } }] });
+  expect(answer.text).toContain("cannot prove");
+  expect(work.nodes.find("n1")?.observation).toBeUndefined();
+  expect((await read(at, { run, type: "task", where: {}, place: false })).text).toContain(
+    '"week":3',
+  );
+  expect((await finish(at, { run })).text).toContain("cannot prove");
 });
 
 test("an edit behind one without an answer says that it did nothing", async () => {

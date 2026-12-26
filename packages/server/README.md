@@ -80,7 +80,7 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
 - **After a restore, every open run ends.** A restore gives the canvas a new history id, so the names of older runs and Stops fit nothing in it. A Stop that the restore took away is forgotten.
 - **Copying an older file back by hand is no restore.** It keeps the history id. Names from before the copy can then fit something newer, so end every agent first.
 - **If `start` times out, ask the person to check the runs.** A run can appear even if the agent never got its name.
-- **If an edit says "Not known", read the canvas before doing anything else.** The edit may have been saved. Do not send it again.
+- **If an edit says "Not known", report that its outcome is uncertain.** Do not send it again. A `read` can say `busy` while the edit waits for an answer. Even if a later read shows the requested values, another writer could have saved them.
 - **Each new node has a name (`as`).** The same name in one run makes no second node.
 - **Each HTTP row looks like this:** `["n1","task",{"title":"Paint","week":1},"n1.…"]`. The first value is for `read.nodes` and `read.after`. The second names the type. The third gives the fields, including position and size when you ask for `place: true`.
 - **Read with `place: true` before moving, resizing or removing a node.** Removing it deletes its position and size too. If you read only the fields afterward, the new reference lets you edit only those fields.

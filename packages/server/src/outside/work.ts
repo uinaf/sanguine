@@ -46,6 +46,7 @@ export type Work = Who & {
   readonly report: (problem: Error) => void;
   /** The one edit that has no answer yet. */
   saving: Promise<void> | undefined;
+  sending: boolean;
   over: Why | undefined;
 };
 
@@ -317,6 +318,7 @@ export function openOutsideRuns({
             drop: (id) => live.drop(id).catch(report),
             report,
             saving: undefined,
+            sending: false,
             over: undefined,
           },
         },
