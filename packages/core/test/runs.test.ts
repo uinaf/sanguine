@@ -463,6 +463,7 @@ test("a guess knows the runs of the decided entries, and says what became of an 
 
 test("a snapshot keeps an open run and the last 1,000 closings, including an undo", async () => {
   const core = await newCore();
+
   const entries = [
     started("A1/a", "bot 1/ann"),
     started("B1/b", "cat 2/ben"),
@@ -478,12 +479,14 @@ test("a snapshot keeps an open run and the last 1,000 closings, including an und
   }
 
   let after = 0;
+
   for (const group of inParts(entries, 100)) {
     expect(brief(core, load(after, ...group.map(bytesOf)))).toBe("nothing");
     after += group.length;
   }
 
   const opened = await newCore();
+
   for (const part of takeAll(core)) {
     expect(brief(opened, loadPart(part))).toMatch(/^(nothing|loaded)$/u);
   }
