@@ -291,8 +291,13 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     "a check starts from a snapshot that the log still follows",
   ),
   breaks(
+    "a late verdict rejects a good snapshot",
+    { faults: { goBack: 1, wrong: 1 } },
+    "the verdict counts only for the snapshot with this name",
+  ),
+  breaks(
     "the verdict about a snapshot counts for a later one",
-    { faults: { goBack: 1, wrong: 1, crash: 1 } },
+    { faults: { goBack: 1, wrong: 1, crash: 1 }, ignores: "a right snapshot counts as wrong" },
     "the verdict counts only for the snapshot with this name",
   ),
   holds(

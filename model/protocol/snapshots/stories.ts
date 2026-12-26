@@ -639,6 +639,28 @@ export const snapshotsStories: SavedStories = {
       "the checker replays the log from 1 to 4",
     ],
   },
+  "a late verdict rejects a good snapshot": {
+    promise: "a right snapshot counts as wrong",
+    story: [
+      "A saves entry 1",
+      "A saves entry 2",
+      "A begins a snapshot at 2",
+      "A writes part 1 of the snapshot at 2",
+      "A writes part 2 of the snapshot at 2",
+      "A publishes the snapshot at 2",
+      "the checker replays the log from 0 to 2",
+      "the operator takes the canvas back to 1",
+      "B claims",
+      "B finds no snapshot and begins with entry 1",
+      "B opens the canvas",
+      "B begins a snapshot at 1",
+      "B writes part 1 of the snapshot at 1",
+      "B writes part 2 of the snapshot at 1",
+      "B publishes the snapshot at 1",
+      "the checker finds the snapshot wrong",
+      "B hears that the snapshot is wrong",
+    ],
+  },
   "the verdict about a snapshot counts for a later one": {
     promise: "a canvas opens with something else than its entries",
     story: [

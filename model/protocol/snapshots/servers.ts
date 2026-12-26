@@ -310,11 +310,12 @@ const installs = (rules: Rules, state: State, name: ServerName): OwnSteps => {
   }
 
   const idle: State = { ...state, checker: { tag: "idle" } };
-  const about = state.journal.snapshots.find((each) => each.name === checker.name);
 
   const verdictOf = rules.has("the verdict counts only for the snapshot with this name")
     ? checker.name
     : (state.journal.snapshots.find(({ tag }) => tag === "stored")?.name ?? checker.name);
+
+  const about = state.journal.snapshots.find((each) => each.name === verdictOf);
 
   if (checker.found === "good") {
     const next = changeSnapshot(idle, verdictOf, { tag: "checked" });
