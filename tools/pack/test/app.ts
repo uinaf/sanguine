@@ -28,6 +28,7 @@ const known = new Set<string>();
 const journal = openSqliteJournal(database, randomUUID);
 
 const rooms = openRooms({
+  grantsHolds: true,
   journal,
   claims: keepWithTimer({
     ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
