@@ -1,6 +1,8 @@
 import type { Edit, SnapshotPart } from "@sanguine.build/proto/v1";
 import { settledIn } from "@sanguine.build/core";
 
+import { eachEntryBytes, usualMemory } from "./budget.ts";
+
 type Named = Pick<Edit, "clientId" | "number" | "digest">;
 
 type Place = { readonly position: number; readonly digest: string };
@@ -9,15 +11,21 @@ type Place = { readonly position: number; readonly digest: string };
 export type SavedEdits = Map<string, Map<number, Place>>;
 
 export type Log = {
-  /** The room has every entry after this position. The others are in the journal. */
-  readonly base: number;
+  /**
+   * The room has every entry after this position. The others are in the journal. It moves forward when
+   * the entries need more than their bytes, and never past what the last `push` brought.
+   */
+  readonly base: () => number;
   readonly head: () => number;
   /** Nothing up to `base`, and nothing after the end. */
   readonly at: (position: number) => Uint8Array | undefined;
-  /** What the room has of the entries after this position. */
-  readonly after: (position: number) => ReadonlyArray<Uint8Array>;
+  /**
+   * The bytes of the entries after this position, from where the room opened. For one that it no longer
+   * has, this can be more by a quarter of what it keeps.
+   */
+  readonly bytesAfter: (position: number) => number;
   readonly push: (entries: ReadonlyArray<Uint8Array>) => void;
-  /** Whether the log has this edit at this position. */
+  /** For an edit that this room stored just now. For an older one, `look` asks the journal first. */
   readonly has: (position: number, edit: Named) => boolean;
   /** The edit that the log has under this number. A snapshot leaves out what its client has settled. */
   readonly find: (edit: Named) => Place | undefined;
@@ -43,21 +51,68 @@ export function addSaved(saved: SavedEdits, { clients }: SnapshotPart): void {
   }
 }
 
-export function newLog(base = 0, saved: SavedEdits = new Map()): Log {
+const sum = (entries: ReadonlyArray<Uint8Array>): number =>
+  entries.reduce((bytes, { length }) => bytes + length, 0);
+
+export function newLog(
+  openedAt = 0,
+  saved: SavedEdits = new Map(),
+  keptBytes = usualMemory.keptLogBytes,
+): Log {
   const entries: Array<Uint8Array> = [];
+  const dropped = [{ base: openedAt, bytes: 0 }];
+  let base = openedAt;
+  let kept = 0;
 
   const inSnapshot = ({ clientId, number }: Named): Place | undefined =>
     saved.get(clientId)?.get(number);
 
   const at: Log["at"] = (position) => (position > base ? entries[position - base - 1] : undefined);
 
+  function dropOldest(): void {
+    if (kept <= keptBytes) {
+      return;
+    }
+
+    let count = 0;
+    let bytes = dropped.at(-1)?.bytes ?? 0;
+
+    for (const { length } of entries) {
+      if (kept <= (keptBytes * 3) / 4) {
+        break;
+      }
+
+      count += 1;
+      bytes += length;
+      kept -= length + eachEntryBytes;
+    }
+
+    entries.splice(0, count);
+    base += count;
+    dropped.push({ base, bytes });
+  }
+
   return {
-    ...{ base, at },
+    at,
+    base: () => base,
     head: () => base + entries.length,
-    after: (position) => entries.slice(Math.max(0, position - base)),
+    bytesAfter: (position) => {
+      if (position >= base) {
+        return sum(entries.slice(position - base));
+      }
+
+      const before = dropped.findLast((each) => each.base <= position)?.bytes ?? 0;
+
+      return (dropped.at(-1)?.bytes ?? 0) - before + sum(entries);
+    },
     push: (more) => {
+      if (more.length > 0) {
+        dropOldest();
+      }
+
       for (const entry of more) {
         entries.push(entry);
+        kept += entry.length + eachEntryBytes;
       }
     },
     has: (position, edit) => {

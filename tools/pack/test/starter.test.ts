@@ -52,6 +52,7 @@ export const planner: typeof real = {
 
 let folder = "";
 let project = "";
+let effectProject = "";
 let registry: Registry = { url: "", close: () => {} };
 let people: ReadonlyArray<BrowserContext> = [];
 let closeBrowser = async () => {};
@@ -66,14 +67,35 @@ const settings = () => ({
   npm_config_update_notifier: "false",
 });
 
+async function install(cwd: string, ...extra: Array<string>) {
+  const installed = await run(
+    join(node, "bin/node"),
+    [npm, "install", "--no-audit", "--no-fund", ...extra],
+    cwd,
+    settings(),
+  );
+
+  expect(installed, installed.problems).toMatchObject({ code: 0 });
+}
+
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "sanguine-starter-"));
   project = join(folder, "my-canvas");
+  effectProject = join(folder, "my-effect-canvas");
 
   const { output } = await run("git", ["ls-files", "."], starter);
+  const files = output.trim().split("\n");
 
-  for (const file of output.trim().split("\n")) {
+  expect(files.filter((file) => file.endsWith("tsconfig.json"))).toEqual(["tsconfig.json"]);
+
+  for (const file of files) {
     await cp(join(starter, file), join(project, file));
+  }
+
+  await cp(project, effectProject, { recursive: true });
+
+  for (const file of ["plan.ts", "planner.ts", "server.ts"]) {
+    await cp(join(effectProject, "effect", file), join(effectProject, file));
   }
 
   const manifest = parse(
@@ -97,14 +119,11 @@ beforeAll(async () => {
     server.replace('from "./planner.ts"', 'from "./standing.ts"'),
   );
 
-  const installed = await run(
-    join(node, "bin/node"),
-    [npm, "install", "--no-audit", "--no-fund"],
-    project,
-    settings(),
+  await install(project);
+  await install(effectProject, "@sanguine.build/effect", "effect@^4.2.0");
+  expect(await readFile(join(project, "package-lock.json"), "utf8")).not.toContain(
+    'node_modules/effect"',
   );
-
-  expect(installed, installed.problems).toMatchObject({ code: 0 });
 
   const browser = await launchBrowser();
 
@@ -118,9 +137,9 @@ afterAll(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-async function start(port = "0", command = [npm, "start"]) {
+async function start(cwd: string, port = "0", command = [npm, "start"]) {
   const child = spawn(join(node, "bin/node"), command, {
-    ...{ cwd: project, env: { ...settings(), PORT: port }, detached: true },
+    ...{ cwd, env: { ...settings(), PORT: port }, detached: true },
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -215,8 +234,9 @@ const leaveUnreadable = (page: Page): Promise<void> =>
     }
   });
 
-test("a copy of the starter runs with one command, and a person and the agent change the same cards", async () => {
-  const first = await start();
+test.each(["Promise", "Effect"])("a copy of the %s starter runs with npm start", async (sdk) => {
+  const cwd = sdk === "Promise" ? project : effectProject;
+  const first = await start(cwd);
 
   const arriving = people[0]?.waitForEvent("response", (response) =>
     response.url().endsWith("/core.wasm"),
@@ -275,7 +295,7 @@ test("a copy of the starter runs with one command, and a person and the agent ch
   await ann.getByText("Kept on this device. No connection").waitFor();
   await ann.close();
 
-  const second = await start(new URL(first.url).port);
+  const second = await start(cwd, new URL(first.url).port);
   const cat = await openTab(second.url, 0);
 
   await expect.poll(() => cardsOf(cat)).toEqual(stopped);
@@ -299,8 +319,11 @@ test("a copy of the starter runs with one command, and a person and the agent ch
   await second.pressCtrlC();
 });
 
-test("the types of the copied starter fit", async () => {
-  expect(await run(join(root, "node_modules/.bin/tsc"), ["-p", "."], project)).toEqual({
+test.each(["Promise", "Effect"])("the types of the copied %s starter fit", async (sdk) => {
+  const cwd = sdk === "Promise" ? project : effectProject;
+
+  expect(await readFile(join(cwd, "tsconfig.json"), "utf8")).not.toContain("../");
+  expect(await run(join(root, "node_modules/.bin/tsc"), ["-p", "."], cwd)).toEqual({
     ...{ code: 0, output: "", problems: "" },
   });
 });
@@ -318,7 +341,7 @@ const statusOf = (page: Page) => page.getByRole("status").textContent();
 test("a kill in the middle of the agent's work loses no card and no title, and its work can be undone", async () => {
   await rm(join(project, ".sanguine"), { recursive: true, force: true });
 
-  const first = await start("0", [standingServer]);
+  const first = await start(project, "0", [standingServer]);
   const ann = await openTab(first.url, 0);
 
   await ann.getByRole("button", { name: "Add 12 cards" }).click();
@@ -337,7 +360,7 @@ test("a kill in the middle of the agent's work loses no card and no title, and i
   await ann.locator("input").nth(8).press("Enter");
   await ann.getByText("Kept on this device. No connection").waitFor();
 
-  const second = await start(new URL(first.url).port);
+  const second = await start(project, new URL(first.url).port);
 
   await expect.poll(() => statusOf(ann), { timeout: 30_000 }).toBe("Saved");
 
@@ -406,7 +429,7 @@ test("a person with only a keyboard can do all of it", async ({ skip }) => {
   skip(process.platform === "darwin" && browserName() === "webkit", "Tab skips buttons there");
   await rm(join(project, ".sanguine"), { recursive: true, force: true });
 
-  const server = await start("0", [standingServer]);
+  const server = await start(project, "0", [standingServer]);
   const page = await openTab(server.url, 0);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
 

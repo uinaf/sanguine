@@ -35,8 +35,15 @@ const EffectTask = defineEffectNode("task", {
   },
 });
 
-const PromisePlan = defineCanvas("plan", { nodes: [PromiseTask] });
-const EffectPlan = defineEffectCanvas("plan", { nodes: [EffectTask] });
+const noteSize = { width: 100, height: 100 };
+const PromiseNote = defineNode("note", { fields: { text: field.string() }, size: noteSize });
+const EffectNote = defineEffectNode("note", { fields: { text: Schema.String }, size: noteSize });
+
+const PromisePlan = defineCanvas("plan", { nodes: [PromiseTask, PromiseNote] });
+const EffectPlan = defineEffectCanvas("plan", { nodes: [EffectTask, EffectNote] });
+
+const promiseTypes = { task: PromiseTask, note: PromiseNote };
+const effectTypes = { task: EffectTask, note: EffectNote };
 
 type PromiseCanvas = LiveCanvas<typeof PromisePlan>;
 
@@ -52,7 +59,7 @@ export type Page = {
   readonly list: () => Promise<ReadonlyArray<TaskNode>>;
   /** Null when there is no such task. */
   readonly get: (id: TaskNode["id"]) => Promise<TaskNode | null>;
-  readonly leftOut: () => Promise<number>;
+  readonly leftOut: (type?: "task" | "note") => Promise<number>;
   readonly edit: (changes: Changes) => Promise<EditResult<unknown>>;
   readonly unsaved: () => Promise<ReturnType<PromiseCanvas["unsaved"]>>;
   readonly saveState: () => Promise<ReturnType<PromiseCanvas["saveState"]>>;
@@ -137,7 +144,7 @@ const promise: Sdk = {
       loaded: () => canvas.loaded,
       list: async () => canvas.list(PromiseTask),
       get: async (id) => canvas.get(PromiseTask, id) ?? null,
-      leftOut: async () => canvas.leftOut(),
+      leftOut: async (type) => canvas.leftOut(type && promiseTypes[type]),
       edit: (changes) => canvas.edit(changes),
       unsaved: async () => canvas.unsaved(),
       saveState: async () => canvas.saveState(),
@@ -196,7 +203,7 @@ const effect: Sdk = {
             .get(EffectTask, id)
             .pipe(Effect.catchTag("NodeMissing", () => Effect.succeed(null))),
         ),
-      leftOut: () => runPromise(canvas.leftOut()),
+      leftOut: (type) => runPromise(canvas.leftOut(type && effectTypes[type])),
       edit: (changes) => runPromise(canvas.edit(changes)),
       unsaved: () => runPromise(canvas.watch((now) => now.unsaved()).pipe(newest)),
       saveState: () => runPromise(canvas.watch((now) => now.saveState()).pipe(newest)),
