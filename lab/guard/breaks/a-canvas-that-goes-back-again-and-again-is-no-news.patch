@@ -1,0 +1,16 @@
+Break: The server forgets each restore at once, so the operator never hears that a canvas goes back again and again
+Promise: saved-stays-saved
+Rule: J10
+Test: packages/room/test/setbacks.test.ts > the operator hears of the third restore in a minute, with the history that the room had
+
+--- a/packages/room/src/setbacks.ts
++++ b/packages/room/src/setbacks.ts
+@@ -24,7 +24,7 @@ export function countSetbacks(
+     const isRecent = (time: number): boolean => time <= at && at - time < setbacks.withinMs;
+ 
+     for (const [name, { times }] of heard) {
+-      if (!times.some(isRecent)) {
++      if (times.some(isRecent)) {
+         heard.delete(name);
+       }
+     }

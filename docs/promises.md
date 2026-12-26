@@ -18,6 +18,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 #### A saved edit is never lost
 
+- Checked by: [the operator hears of the third restore in a minute, with the history that the room had](../packages/room/test/setbacks.test.ts)
+  - Caught this mistake: [The server forgets each restore at once, so the operator never hears that a canvas goes back again and again](../lab/guard/breaks/a-canvas-that-goes-back-again-and-again-is-no-news.patch)
 - Checked by: [a log without its beginning does not open as an empty canvas](../packages/room/test/opening.test.ts)
   - Caught this mistake: [A log that is not complete opens as an empty canvas](../lab/guard/breaks/a-log-without-its-beginning-opens-empty.patch)
 - Checked by: [a tab says saved only when the file has the move](../lab/test/browser.test.ts)
@@ -435,7 +437,7 @@ What an app can expect of our packages, and what an operator can.
 | J7 | It says what the journal does not have. |
 | J8 | [a room that lost its claim does not say refused objectMissing, also not again](../packages/room/test/refusals.test.ts) (kept) |
 | J9 | [a client that came back while the room asked hears refused only after a new question](../packages/room/test/refusals.test.ts) |
-| J10 | [an owner with another fence reads and finds nothing, and the history counts first](../packages/journal/test/sqlite.test.ts) (kept) |
+| J10 | [the operator hears of the third restore in a minute, with the history that the room had](../packages/room/test/setbacks.test.ts) (kept)<br>[an owner with another fence reads and finds nothing, and the history counts first](../packages/journal/test/sqlite.test.ts) (kept) |
 | J11 | [a database is checked again on each write, and a copy answers nothing](../packages/journal/test/postgres.test.ts)<br>Partly built: [#41](https://github.com/uinaf/sanguine/issues/41) |
 | J12 | [a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept) |
 
