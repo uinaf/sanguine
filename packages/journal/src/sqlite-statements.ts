@@ -325,7 +325,9 @@ export function openJournal(
 
       const bytes = batch.entries.reduce((sum, entry) => sum + entry.length, 0);
 
-      if (!hasSpaceFor("content", bytes) && !isForStop(batch.canvas)) {
+      const kind = batch.log === "" && isForStop(batch.canvas) ? "stop" : "content";
+
+      if (!hasSpaceFor(kind, bytes)) {
         return { tag: "failed", reason: "full" };
       }
 

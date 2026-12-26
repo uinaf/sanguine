@@ -40,13 +40,19 @@ const rowOf = (row: Record<string, Value>) =>
 function linesOf(limitBytes: number) {
   const { leastReserveBytes } = objectSpace;
 
-  if (!(limitBytes > leastReserveBytes)) {
-    throw new RangeError(`an object needs more than ${leastReserveBytes} bytes, not ${limitBytes}`);
+  if (!Number.isSafeInteger(limitBytes) || limitBytes <= leastReserveBytes) {
+    throw new RangeError(
+      `an object needs a whole number above ${leastReserveBytes} bytes, not ${limitBytes}`,
+    );
   }
 
   const reserve = Math.max(leastReserveBytes, limitBytes / 100);
 
-  return { content: limitBytes - reserve, client: limitBytes - reserve / 2 };
+  return {
+    content: limitBytes - reserve,
+    client: limitBytes - reserve / 2,
+    stop: limitBytes - reserve / 4,
+  };
 }
 
 function databaseOf(storage: ObjectStorage, limitBytes: number): Database {

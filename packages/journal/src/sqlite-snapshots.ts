@@ -79,11 +79,11 @@ export function openSnapshots(
   const remove = database.prepare("DELETE FROM snapshot WHERE canvas = ? AND name = ?");
 
   const findPart = database.prepare(
-    "SELECT number FROM snapshot_part WHERE canvas = ? AND name = ? AND number = ?",
+    "SELECT number FROM snapshot_part WHERE canvas = ? AND name = ? AND number = ? AND length(bytes) >= ?",
   );
 
-  const isThere = (canvas: string, name: string, number: number): boolean =>
-    findPart.get(canvas, name, number) !== undefined;
+  const growsNothing = (canvas: string, name: string, number: number, size: number): boolean =>
+    findPart.get(canvas, name, number, size) !== undefined;
 
   const removeAll = database.prepare("DELETE FROM snapshot WHERE canvas = ? AND state = ?");
 
@@ -177,7 +177,10 @@ export function openSnapshots(
           return notNow;
         }
 
-        if (!database.hasSpaceFor("content", bytes.length) && !isThere(canvas, name, at)) {
+        if (
+          !database.hasSpaceFor("content", bytes.length) &&
+          !growsNothing(canvas, name, at, bytes.length)
+        ) {
           return { tag: "failed", reason: "full" };
         }
 

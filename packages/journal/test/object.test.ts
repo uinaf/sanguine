@@ -214,6 +214,7 @@ test("before an object is full, it takes nothing that grows, and everything else
   state.size = limit;
   expect(await journal.writePart(part), "a part that is there").toEqual({ tag: "done" });
   expect(await journal.writePart({ ...part, number: 1 })).toEqual(full);
+  expect(await journal.writePart({ ...part, bytes: bytes(1, 2, 3) }), "larger").toEqual(full);
   expect(await journal.commit(batch), "a batch that is there").toEqual({ tag: "stored", head: 2 });
   expect(await journal.commit({ ...next, fence: 0 })).toMatchObject({ tag: "fenced" });
   expect(await journal.commit({ ...next, expectedHead: 1 })).toMatchObject({ tag: "conflict" });
@@ -231,7 +232,7 @@ test("a Stop is stored in the reserve, and only the first batch of its claim", a
   const { storage, state } = newStorage();
   const journal = openObjectJournal(storage, () => "history", limit);
 
-  state.size = limit;
+  state.size = limit - reserve / 4 - 1;
 
   const claim = await journal.claim("canvas", "a", "1", { tag: "stop" });
 
@@ -244,11 +245,12 @@ test("a Stop is stored in the reserve, and only the first batch of its claim", a
     ...{ expectedHead: 0, batchId: "stop", entries: [bytes(1)] },
   };
 
+  const full = { tag: "failed", reason: "full" };
+
+  expect(await journal.commit({ ...batch, log: "artifact" }), "another log").toEqual(full);
+  expect(await journal.commit({ ...batch, entries: [bytes(1, 2)] }), "too much").toEqual(full);
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 1 });
-  expect(await journal.commit({ ...batch, expectedHead: 1, batchId: "edit" })).toEqual({
-    tag: "failed",
-    reason: "full",
-  });
+  expect(await journal.commit({ ...batch, expectedHead: 1, batchId: "edit" })).toEqual(full);
 });
 
 test("a page can still get a client id when edits do not fit, until half of the reserve is gone", async () => {
@@ -277,13 +279,13 @@ test("a host that does not name its limit gets the one of the Free plan", async 
   );
 });
 
-test.each([0, reserve, Number.NaN])(
+test.each([0, reserve, Number.NaN, Number.POSITIVE_INFINITY, limit + 0.5])(
   "an object of %d bytes is refused at the start",
   (bytesOfOne) => {
     const { storage } = newStorage();
 
     expect(() => openObjectJournal(storage, () => "history", bytesOfOne)).toThrow(
-      "an object needs more than 8388608 bytes",
+      "an object needs a whole number above 8388608 bytes",
     );
   },
 );

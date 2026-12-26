@@ -27,5 +27,5 @@ export type Database = {
   /** For reading alone: everything that the work sees is from one moment. */
   readonly inOneMoment: <Done>(work: () => Done) => Done;
   /** If so many more bytes of this kind may be stored. A host that cannot tell says yes. */
-  readonly hasSpaceFor: (kind: "content" | "client", bytes: number) => boolean;
+  readonly hasSpaceFor: (kind: "content" | "client" | "stop", bytes: number) => boolean;
 };

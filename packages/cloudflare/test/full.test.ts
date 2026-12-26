@@ -42,7 +42,7 @@ test("an object that is nearly full stays up and can be read, and saves everythi
   await sees(() => isSaved(ann), true);
   await ask({ port, path: "/fill?leave=100000" });
   expect((await ask({ port, path: "/save-many" })).text, "a save that needs the reserve").toBe(
-    "stored",
+    "stored, far above the line",
   );
   await add(ann, "large", 30_000);
 

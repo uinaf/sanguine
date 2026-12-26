@@ -64,7 +64,10 @@ export class Canvas extends app.Canvas {
     }
 
     if (pathname === "/save-many") {
-      return new Response(await saveMany(this.#storage));
+      const answer = await saveMany(this.#storage);
+      const isAbove = this.#storage.sql.databaseSize > line + 2_000_000;
+
+      return new Response(`${answer}, ${isAbove ? "far above the line" : "below the line"}`);
     }
 
     if (pathname === "/empty") {
