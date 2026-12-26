@@ -258,7 +258,7 @@
     },
     "crowded": {
       "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "a server loads its log page by page, and so in other pieces",
         "counts": {
           "messages to the server": 39,
           "bytes to the server": 230291,
@@ -268,12 +268,12 @@
           "disk syncs": 10,
           "database transactions": 10,
           "database rows written": 19,
-          "allocations in the server's core": 221,
+          "allocations in the server's core": 219,
           "allocations in the tabs' cores": 1427
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "a server loads its log page by page, and so in other pieces",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 203488,
@@ -283,12 +283,12 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 607,
+          "allocations in the server's core": 601,
           "allocations in the tabs' cores": 5487
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "a server loads its log page by page, and so in other pieces",
         "counts": {
           "messages to the server": 40,
           "bytes to the server": 43314,
@@ -298,7 +298,7 @@
           "disk syncs": 13,
           "database transactions": 13,
           "database rows written": 85,
-          "allocations in the server's core": 2463,
+          "allocations in the server's core": 2453,
           "allocations in the tabs' cores": 70845
         }
       },
@@ -318,9 +318,9 @@
         }
       },
       "the whole workload": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "a server loads its log page by page, and so in other pieces",
         "counts": {
-          "peak KiB of the server's core": 8832,
+          "peak KiB of the server's core": 8384,
           "peak KiB of the largest tab's core": 13248
         }
       }
