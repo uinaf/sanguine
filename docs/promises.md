@@ -68,6 +68,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [The room refuses an edit when the journal says that its claim is lost](../lab/guard/breaks/a-lost-claim-is-refused.patch)
 - Checked by: [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts)
   - Caught this mistake: [A page gives up its open edits when its pass has ended](../lab/guard/breaks/a-page-drops-its-edits-with-its-pass.patch)
+- Checked by: [both questions about a client id share the 5 seconds](../packages/room/test/look.test.ts)
+  - Caught this mistake: [A page waits for ever when the list of client ids does not answer](../lab/guard/breaks/a-page-waits-for-ever-for-its-client-id.patch)
 - Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
   - Caught this mistake: [A preview does not say that an open edit is forgotten](../lab/guard/breaks/a-preview-hides-a-forgotten-edit.patch)
 - Checked by: [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts)
@@ -84,6 +86,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [The room still decides an edit that a page left under its older client id](../lab/guard/breaks/an-edit-under-an-older-client-id-is-still-decided.patch)
 - Checked by: [a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room still decides what an older connection of the same page sent](../lab/guard/breaks/an-older-connection-saves-after-a-new-one.patch)
+- Checked by: [of two pages that come at once with the same client id, one gets a new one, and both stay open](../packages/room/test/look.test.ts)
+  - Caught this mistake: [The room looks for another open page before it knows the client id, so two pages that come at once pass](../lab/guard/breaks/two-pages-that-come-at-once-share-a-client-id.patch)
 
 #### A room stores an entry only when its changes are those of the edit that it received. Until then the edit stays not saved, and three people with such an edit close the canvas
 
@@ -474,7 +478,7 @@ What an app can expect of our packages, and what an operator can.
 
 | Rule | Its test |
 | --- | --- |
-| E1 | [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts) (kept)<br>[a second open page with the same client id gets a new one, and the first page goes on](../packages/room/test/look.test.ts) (kept)<br>[two people at one computer \> a tab with the work of somebody else sends nothing of it, and starts a new record](../packages/client/test/page.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept) |
+| E1 | [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts) (kept)<br>[a second open page with the same client id gets a new one, and the first page goes on](../packages/room/test/look.test.ts) (kept)<br>[both questions about a client id share the 5 seconds](../packages/room/test/look.test.ts) (kept)<br>[two people at one computer \> a tab with the work of somebody else sends nothing of it, and starts a new record](../packages/client/test/page.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[of two pages that come at once with the same client id, one gets a new one, and both stay open](../packages/room/test/look.test.ts) (kept) |
 | E2 | [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept) |
 | E3 | [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts) (kept)<br>[nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts) (kept) |
 | E4 | [the floor forgets every number below it, never above the edit's own number](../packages/core/test/refusals.test.ts)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
