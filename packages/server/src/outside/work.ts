@@ -8,9 +8,9 @@ import type { Sender } from "@sanguine.build/proto/v1";
 import { parse, picklist } from "valibot";
 
 import { outside, stopMs } from "../budget.ts";
+import { endsWithin } from "../host.ts";
 import { newShortIds, type ShortIds } from "./short-ids.ts";
 import { hasWorkedAfter, lastStop, runsOf, type Who } from "./stops.ts";
-import { isDoneWithin } from "./within.ts";
 
 export type Why = "stopped" | "undone" | "read_only" | "finished" | "quiet" | "closing";
 
@@ -122,13 +122,13 @@ export function openOutsideRuns({
       open.delete(key);
 
       if (work.saving !== undefined) {
-        await isDoneWithin(stopMs, work.saving);
+        await endsWithin(stopMs, work.saving);
       }
 
       const isSaid =
         why === "stopped" ||
         why === "undone" ||
-        (await isDoneWithin(stopMs, run.end(endOf[why])).catch(() => false));
+        (await endsWithin(stopMs, run.end(endOf[why])).catch(() => false));
 
       await work.live[Symbol.asyncDispose]();
       await work.saving;
@@ -273,7 +273,7 @@ export function openOutsideRuns({
       starting.add(began);
       void began.then(() => starting.delete(began));
 
-      if (await isDoneWithin(outside.startMs, began)) {
+      if (await endsWithin(outside.startMs, began)) {
         return began;
       }
 
@@ -303,7 +303,7 @@ export function openOutsideRuns({
       (await open.get(keyOf(definition, number))?.close("finished")) ?? true,
     [Symbol.asyncDispose]: async () => {
       isClosing = true;
-      await isDoneWithin(stopMs, Promise.all(starting));
+      await endsWithin(stopMs, Promise.all(starting));
       await Promise.all([...open.values()].map(({ close }) => close("closing")));
     },
   };

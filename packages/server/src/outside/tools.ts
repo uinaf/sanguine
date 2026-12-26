@@ -24,6 +24,7 @@ import {
 } from "valibot";
 
 import { call, nameBytes, outside, taskBytes } from "../budget.ts";
+import { endsWithin } from "../host.ts";
 import { nodeOf, typeOf, type Written, writeAll, WrongCall } from "./changes.ts";
 import {
   type Answer,
@@ -36,7 +37,6 @@ import {
   refused,
   runEnded,
 } from "./say.ts";
-import { isDoneWithin } from "./within.ts";
 import type { OutsideRuns, Work } from "./work.ts";
 
 const Value = union(
@@ -312,7 +312,7 @@ const stillWaits = refused(
 
 async function editNodes(work: Work, { changes: asked }: Input<"edit">): Promise<Answer> {
   while (work.saving !== undefined) {
-    if (!(await isDoneWithin(outside.editMs, work.saving))) {
+    if (!(await endsWithin(outside.editMs, work.saving))) {
       return stillWaits;
     }
   }
@@ -343,7 +343,7 @@ async function editNodes(work: Work, { changes: asked }: Input<"edit">): Promise
     work.saving = undefined;
   });
 
-  return (await isDoneWithin(outside.editMs, answered)) ? answered : stillWaits;
+  return (await endsWithin(outside.editMs, answered)) ? answered : stillWaits;
 }
 
 function withRun(
@@ -371,7 +371,7 @@ export const edit = (at: At, input: Input<"edit">) =>
 
 export const finish = (at: At, input: Input<"finish">) =>
   withRun(at, input.run, async (work) => {
-    if (work.saving !== undefined && !(await isDoneWithin(outside.editMs, work.saving))) {
+    if (work.saving !== undefined && !(await endsWithin(outside.editMs, work.saving))) {
       return stillWaits;
     }
 

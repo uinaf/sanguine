@@ -78,6 +78,7 @@ function count({ others }: Tally, said: string): void {
 
 function counted<C extends AnyCanvas>(
   canvas: OpenCanvas<C>,
+  drop: LiveCanvas<C>["drop"],
   stopped: AbortSignal,
   tally: Tally,
 ): OpenCanvas<C> {
@@ -93,7 +94,13 @@ function counted<C extends AnyCanvas>(
         return refused;
       }
 
-      const ended = canvas.edit(changes);
+      const ended = canvas.edit(changes).then(async (answer) => {
+        if (answer.status === "refused" && answer.id !== null) {
+          await drop(answer.id);
+        }
+
+        return answer;
+      });
 
       tally.open.add(ended);
       ended.then(
@@ -214,10 +221,14 @@ export function openRuns(parts: Parts): Runs {
 
     const sender = { id: name, agent: { personId } };
 
+    const tab = openTab(definition.name, sender);
+
     const canvas = await openOn(definition, definition.name, {
-      ...openTab(definition.name, sender),
+      ...tab,
       copies: copiesOf(definition),
     });
+
+    const drop = (id: string) => canvas.drop(id).catch(tab.report);
 
     const unwatch = watchSpace(canvas, {
       ms: patienceMs,
@@ -299,7 +310,7 @@ export function openRuns(parts: Parts): Runs {
 
       try {
         const value = await Promise.race([
-          agent.run(counted(run.canvas, either, tally), either),
+          agent.run(counted(run.canvas, drop, either, tally), either),
           givenUp.promise,
         ]);
 

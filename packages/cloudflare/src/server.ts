@@ -4,16 +4,20 @@ import { parse } from "valibot";
 
 import { addressOf, AgentStates, type Asked } from "./asked.ts";
 import { canvasClass } from "./canvas.ts";
-import type { CanvasNamespace } from "./platform.ts";
+import type { ObjectNamespace } from "./platform.ts";
 
 export type { AnyAgent } from "@sanguine.build/server/agents";
 
-export type { CanvasNamespace } from "./platform.ts";
+export type { ObjectNamespace } from "./platform.ts";
 
 /** The author of everything that this person changes: 1 to 64 bytes. */
 export type Person = { readonly id: string };
 
-export type Bindings = { readonly CANVAS: CanvasNamespace };
+export type Bindings = {
+  readonly CANVAS: ObjectNamespace;
+  /** The class `Checker`, from `@sanguine.build/cloudflare/checker`. */
+  readonly CHECKER: ObjectNamespace;
+};
 
 export type CloudflareServerOptions<Env extends Bindings> = {
   /** The id of each canvas is the name of its definition. */

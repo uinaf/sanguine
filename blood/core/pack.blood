@@ -23,6 +23,8 @@ const NUMBERS: u64 = 24
 /// `core.tree` keeps its numbers in it too, with a layout of its own.
 pub struct Packed { pub bytes: Vec<u8>, pub size: u64 }
 
+impl std.Default for Packed { fn default() -> Self { Packed { bytes: [], size: 0 } } }
+
 priv fn put_number(mut out: Vec<u8>, value: u64) {
     let left = value
     while left > 127 {

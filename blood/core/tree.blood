@@ -10,9 +10,9 @@ const COUNT: u64 = 4
 /// What people hold during one group. `inside` counts for each object the held ones that lie inside it.
 /// Blood makes the whole code of a map again for each type of value, so the count is in the `size` of a
 /// type that the core has anyway.
-pub struct Cover { priv held: Vec<str>, priv inside: std.BTreeMap<str, core.pack.Packed>, priv is_ready: bool }
+pub struct Cover { priv held: Vec<str>, priv inside: core.map.Map<core.pack.Packed>, priv is_ready: bool }
 
-pub fn Cover.new(held: Vec<str>) -> Cover { Cover { held: held.clone(), inside: std.BTreeMap.new(), is_ready: false } }
+pub fn Cover.new(held: Vec<str>) -> Cover { Cover { held: held.clone(), inside: core.map.Map.new(), is_ready: false } }
 
 pub fn Cover.is_empty(cover: Cover) -> bool { cover.held.len() == 0 }
 

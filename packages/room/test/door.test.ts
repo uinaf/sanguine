@@ -2,9 +2,9 @@ import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
-import { patience } from "../src/budget.ts";
+import { patience, unusedMs } from "../src/budget.ts";
 import type { Door, Sending } from "../src/rooms.ts";
-import { hears, joined, openWorld, pauses, until, type World } from "./harness.ts";
+import { hears, joined, openWorld, passesMs, pauses, until, type World } from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 
@@ -101,6 +101,29 @@ test("a save that waits for the journal holds up no edit", async () => {
   expect(await savedIn(here), "while the save waits").toEqual([]);
   answer(undefined);
   expect(await sent).toBe("stored");
+});
+
+test("a canvas that nobody uses stays while a save waits for the journal, and leaves the memory after it", async () => {
+  const here = openWorld();
+  const door = await here.rooms.door("canvas");
+  let isDown = true;
+
+  here.answer(async (batch, really) =>
+    isDown ? { tag: "failed", reason: "unavailable" } : really(batch),
+  );
+
+  const sent = door.send(saveOf(1));
+
+  await passesMs(here, 3 * unusedMs);
+  expect(stateOf(door)).toBe(isWorking);
+  isDown = false;
+  await passesMs(here, patience.longestBetweenMs);
+  expect(await sent).toBe("stored");
+  await passesMs(here, unusedMs - 1);
+  expect(stateOf(door), "just before the minute after it is over").toBe(isWorking);
+  await passesMs(here, unusedMs);
+  await expect.poll(() => stateOf(door)).toBe(isOver);
+  expect(await savedIn(here)).toEqual([1]);
 });
 
 test("a save that is too large is not stored, and the room goes on", async () => {

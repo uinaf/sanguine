@@ -13,4 +13,4 @@ export const askAway = async (
 
 export { largestName } from "./name.ts";
 
-export { describeFields } from "./define/describe.ts";
+export { describeFields } from "./define/translate.ts";
