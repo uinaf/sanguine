@@ -1,3 +1,4 @@
+import { shortestSleepMs } from "./budget.ts";
 import type { Clock } from "./client.ts";
 
 /**
@@ -5,6 +6,7 @@ import type { Clock } from "./client.ts";
  * nothing once the sleep is over.
  */
 export const withOwnSignals = (clock: Clock): Clock => ({
+  now: clock.now,
   sleep: async (ms, stopped) => {
     if (stopped.aborted) {
       return;
@@ -25,3 +27,23 @@ export const withOwnSignals = (clock: Clock): Clock => ({
     }
   },
 });
+
+/**
+ * A clock that never goes back. `awake` can stand still while the computer sleeps, and somebody can set
+ * `wall` back. So it counts `awake`, and adds only what `wall` jumps ahead of it.
+ */
+export function newNow(awake: () => number, wall: () => number): () => number {
+  let last = { awake: awake(), wall: wall() };
+  let now = 0;
+
+  return () => {
+    const next = { awake: awake(), wall: wall() };
+    const passed = next.awake - last.awake;
+    const asleep = next.wall - last.wall - passed;
+
+    now += passed + (asleep > shortestSleepMs ? asleep : 0);
+    last = next;
+
+    return now;
+  };
+}

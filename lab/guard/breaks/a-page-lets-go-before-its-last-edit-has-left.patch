@@ -1,0 +1,17 @@
+Break: A page lets go of a card while its last edit is still here
+Promise: a-hand-keeps-its-card
+Rule: H11
+Test: packages/client/test/holds.test.ts > while the last edit cannot leave, the page keeps the hold for it
+
+diff --git a/packages/client/src/holds.ts b/packages/client/src/holds.ts
+--- a/packages/client/src/holds.ts
++++ b/packages/client/src/holds.ts
+@@ -121,7 +121,7 @@
+     for (const grab of grabs) {
+       const after = grab.release?.after;
+ 
+-      if (after !== undefined && waiting.every((number) => number > after)) {
++      if (after !== undefined && waiting.length >= 0) {
+         finish(grab);
+       }
+     }

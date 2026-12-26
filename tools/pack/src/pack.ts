@@ -124,14 +124,15 @@ async function packOne(folder: string, to: string): Promise<Packed> {
     await must("pnpm", ["pack", "--out", join(stage, "sources.tgz")], join(root, folder));
     await must("tar", ["-xzf", "sources.tgz"], stage);
 
-    const sources = globSync("**/*.ts", { cwd: shipped }).filter(isSource);
+    const all = globSync("**/*.ts", { cwd: shipped });
+    const sources = all.filter(isSource);
 
     const manifest = parse(
       Manifest,
       JSON.parse(await readFile(join(shipped, "package.json"), "utf8")),
     );
 
-    await compile(folder, sources, stage);
+    await compile(folder, all, stage);
     await Promise.all(sources.map((path) => rm(join(shipped, path))));
 
     for (const path of Object.values(manifest.exports).filter((each) => each.endsWith(".wasm"))) {

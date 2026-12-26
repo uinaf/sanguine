@@ -1,0 +1,54 @@
+# @sanguine.build/cloudflare
+
+Runs canvases on Cloudflare. Each canvas is one Durable Object, with its room, its log and its agents.
+
+**Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)). **Nobody has run it on a real account yet.** It is tested in `workerd`, the server that Cloudflare publishes.
+
+```ts
+import { cloudflareServer } from "@sanguine.build/cloudflare";
+import { Plan } from "./plan.ts";
+
+const app = cloudflareServer<Env>({
+  canvases: [Plan],
+  person: async (request, env) => findPerson(request, env),
+});
+
+export const { Canvas } = app;
+export default { fetch: app.fetch };
+```
+
+```jsonc
+// wrangler.jsonc
+{
+  "name": "plan",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "dist" },
+  "durable_objects": { "bindings": [{ "name": "CANVAS", "class_name": "Canvas" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Canvas"] }],
+}
+```
+
+- **The names `CANVAS` and `Canvas` are fixed,** and the class needs SQLite.
+- **`person` says who sent a request.** It has no default, because everybody whom it gives an id can read and change every canvas. Its answer `{ id }` is the author of what this person changes. `null` refuses the request with 403.
+- **A page has the paths of [the local server](../server/README.md#agents):** the canvas `plan` is at `/sanguine/canvas/plan`, and the agents are at `/sanguine/agents`. Give every request that begins with `/sanguine/` to `app.fetch`.
+- **Only a page of the same address can open a canvas or start an agent.** The browser says in `Origin` where a page is from. The list of agents asks only `person`.
+- **An agent works in the object of its canvas.** After a deploy or a crash its run stays open, and nothing starts it again. A person can undo it.
+- **What goes wrong is in the logs of the Worker.**
+
+## Limits today
+
+**This host is not finished.** Use it only in tests. These parts are missing:
+
+- **Nobody can be removed for good** (S2 and S3 of [the rules](../../docs/rules.md)). After a start, the object does not ask its log who was removed.
+- **Nobody can hold an object** (H5). An agent can change what a person drags at that moment.
+- **An old object can go on showing its canvas.** For a moment, Cloudflare can run an old object beside a new one. The old one cannot save. But the room does not yet ask before it shows something (O3, [#38](https://github.com/uinaf/sanguine/issues/38)), so its pages can see an old canvas until its next save fails.
+- **The canvas gets no snapshots** (P1, P2 and P7). Every start reads the whole log.
+- **The room has the numbers of a Node server,** and they can need more than the 128 MB of an object.
+
+And these limits hold:
+
+- **Do not put it on the internet yet,** because of what is missing, and because nobody has tried it on a real account ([#72](https://github.com/uinaf/sanguine/issues/72)).
+- **About 90,000 small edits in one canvas, calculated for a busy one.** The object keeps the whole log in memory, and it has 128 MB. After that, the canvas does not open any more. [#41](https://github.com/uinaf/sanguine/issues/41) removes this limit.
+- **An open page keeps its object awake,** and Cloudflare charges for that time. Objects that sleep come with [#73](https://github.com/uinaf/sanguine/issues/73).
+- **`person` is asked once for each connection.** Whoever may not come in any more keeps the one that is open ([#47](https://github.com/uinaf/sanguine/issues/47)).

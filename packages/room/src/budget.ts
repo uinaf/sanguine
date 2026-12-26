@@ -68,17 +68,32 @@ export const heldPeople = 3;
  */
 export const maxTraps = 1000;
 
-/**
- * What a room keeps of edits and refusals without an answer, for example while the database is away:
- * at most 32 MiB. Half of it is one small place for each client. What does not fit there goes into
- * the half that all share. So nobody's small edits wait for the large ones of others, and an edit of
- * 1 MiB still fits. Each edit counts with its message and `eachBytes` around it.
- */
-export const backlog = {
-  sharedBytes: 16 * 1024 * 1024,
-  ...{ places: 512, placeBytes: 32 * 1024 },
-  eachBytes: 1536,
+/** What a room may hold. A host with less memory can give smaller numbers. */
+export type Memory = {
+  /** As many more may wait for their welcome. */
+  readonly connections: number;
+  /**
+   * Edits and refusals without an answer, for example while the database is away. Each client has a
+   * small place of `placeBytes`. What does not fit there goes into `sharedBytes`, which all share. So
+   * nobody's small edits wait for the large ones of others.
+   */
+  readonly placeBytes: number;
+  readonly sharedBytes: number;
+  /** Encoded pieces for the readers that are behind. */
+  readonly keptPieceBytes: number;
 };
+
+/** The backlog is 32 MiB, half of it in places. */
+export const usualMemory: Memory = {
+  ...{ connections: 512, placeBytes: 32 * 1024, sharedBytes: 16 * 1024 * 1024 },
+  keptPieceBytes: 8 * 1024 * 1024,
+};
+
+/** What each edit in the backlog counts beside its message. */
+export const eachBytes = 1536;
+
+/** An edit of 1 MiB must fit, with what is around it. */
+export const leastSharedBytes = 1024 * 1024 + 4096 + eachBytes;
 
 /**
  * What the room reads of one connection before all others have their turn. In the trial for #42, one
@@ -162,6 +177,22 @@ export const usualWindows: Windows = {
 };
 
 /**
+ * For one canvas in a process with 128 MB, which are 122 MiB. `test/small-host.test.ts` has the sum. The
+ * 320 connections are the 270 of the finish line (#1), and places for pages that come back while their
+ * old connection still counts. The core is measured after each step, so one group can still take more
+ * (#128). The log and the drags are not in the sum: the room keeps the whole log until #41.
+ */
+export const smallHost = {
+  windows: { bytes: 32 * 1024, openingBytes: 1024 * 1024, openingPlaces: 4 },
+  memory: {
+    ...{ connections: 320, placeBytes: 16 * 1024, sharedBytes: 4 * 1024 * 1024 },
+    keptPieceBytes: 2 * 1024 * 1024,
+  },
+  /** For `openCore`. */
+  coreBytes: 64 * 1024 * 1024,
+} as const satisfies { windows: Windows; memory: Memory; coreBytes: number };
+
+/**
  * What a message counts at least. While it waits in the socket, `ws` holds about 400 bytes more than the
  * message has. So the smallest ones that fit into a window take 58 KB.
  */
@@ -200,12 +231,6 @@ export const openEdits = 64;
 
 /** As many more for a Stop, as the page has for it. So it never waits for a confirmation (W4). */
 export const stopPlaces = 4;
-
-/** As many more may wait for their welcome. */
-export const maxConnections = 512;
-
-/** Encoded pieces that the room keeps for the readers that are behind. */
-export const keptPieceBytes = 8 * 1024 * 1024;
 
 /**
  * Snapshots of the canvas (P1, P2). Nobody has measured another number yet.

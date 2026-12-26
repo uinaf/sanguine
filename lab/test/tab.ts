@@ -42,6 +42,7 @@ export async function openTab(lab: Lab, device = newDevice(), port = lab.port): 
     {
       ...{ openCore: newCore, device },
       clock: {
+        now: () => performance.now(),
         sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
       },
       connect: (listener) => {
