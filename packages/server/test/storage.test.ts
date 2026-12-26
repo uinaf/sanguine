@@ -18,6 +18,8 @@ const own = (
   open: async ({ newHistory, report }) => {
     const database = new DatabaseSync(file);
 
+    database.exec("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON; PRAGMA journal_mode = WAL");
+
     said.push("open");
     report(new Error("its disk is slow"));
 
@@ -30,6 +32,11 @@ const own = (
       },
     });
   },
+});
+
+const withoutClaims = (stores: Stores): Stores => ({
+  ...stores,
+  journal: Object.assign({}, stores.journal, { extend: undefined, giveBack: undefined }),
 });
 
 const card = {
@@ -57,7 +64,7 @@ test("a storage of the app keeps the canvas over a restart, and closes after the
 
   await sees(() => ann.picture().connection, "live");
   await ann.add(card);
-  await sees(() => ann.picture().list.length, 0);
+  await sees(() => ann.picture().list.map(({ state }) => state), ["saved"]);
   await first.server[Symbol.asyncDispose]();
   expect(said).toEqual(["open", "close"]);
   expect(first.problems).toEqual(["its disk is slow"]);
@@ -72,15 +79,10 @@ test("a journal without a call that the server needs is refused by name, closed,
   const port = await freePort();
   const said: Array<string> = [];
 
-  const change = (stores: Stores): Stores => ({
-    ...stores,
-    journal: Object.assign({}, stores.journal, { extend: undefined, giveBack: undefined }),
-  });
-
   await expect(
-    open({ port, storage: own(join(newFolder(), "own.db"), { said, change }) }),
+    open({ port, storage: own(join(newFolder(), "own.db"), { said, change: withoutClaims }) }),
   ).rejects.toThrow(
-    'The storage "my store" cannot keep canvases: its "journal" has no extend, giveBack. Test it with testJournal of @sanguine.build/testing/journal.',
+    'The storage "my store" cannot keep canvases without journal.extend, journal.giveBack. Test it with testJournal of @sanguine.build/testing/journal.',
   );
   expect(said).toEqual(["open", "close"]);
   await open({ port });

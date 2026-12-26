@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import type { Storage, Stores } from "@sanguine.build/journal/storage";
-import { array, is, object, picklist, string } from "valibot";
+import { array, function_, getDotPath, is, object, picklist, safeParse, string } from "valibot";
 
 import { busyMs } from "./budget.ts";
 import { Refusal } from "./refusal.ts";
@@ -71,27 +71,35 @@ function openFile(file: string): Opened {
   }
 }
 
-const calls = {
-  journal: [
-    ...["commit", "read", "find", "renew", "claim", "extend", "giveBack"],
-    ...["beginSnapshot", "writePart", "publishSnapshot", "storeVerdict", "removeSnapshot"],
-    ...["allowSnapshots", "deleteLeftover", "listSnapshots", "readPart"],
-  ],
-  clients: ["remember", "knows"],
-} as const;
-
-const lackOf = (part: object, names: ReadonlyArray<string>): ReadonlyArray<string> =>
-  names.filter((name) => typeof Reflect.get(part, name) !== "function");
+const Complete = object({
+  journal: object({
+    commit: function_(),
+    read: function_(),
+    find: function_(),
+    renew: function_(),
+    claim: function_(),
+    extend: function_(),
+    giveBack: function_(),
+    beginSnapshot: function_(),
+    writePart: function_(),
+    publishSnapshot: function_(),
+    storeVerdict: function_(),
+    removeSnapshot: function_(),
+    allowSnapshots: function_(),
+    deleteLeftover: function_(),
+    listSnapshots: function_(),
+    readPart: function_(),
+  }),
+  clients: object({ remember: function_(), knows: function_() }),
+});
 
 function checkCalls(name: string, stores: Stores): void {
-  for (const part of ["journal", "clients"] as const) {
-    const lack = lackOf(stores[part], calls[part]);
+  const { issues } = safeParse(Complete, stores);
 
-    if (lack.length > 0) {
-      throw new Refusal(
-        `The storage "${name}" cannot keep canvases: its "${part}" has no ${lack.join(", ")}. Test it with testJournal of @sanguine.build/testing/journal.`,
-      );
-    }
+  if (issues !== undefined) {
+    throw new Refusal(
+      `The storage "${name}" cannot keep canvases without ${issues.map((issue) => getDotPath(issue)).join(", ")}. Test it with testJournal of @sanguine.build/testing/journal.`,
+    );
   }
 }
 
