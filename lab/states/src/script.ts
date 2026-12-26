@@ -112,6 +112,16 @@ const answer = (editNumber: number, outcome: AnswerOutcome): ServerMessageKind =
 const refuse = (editNumber: number, reason: RefusalReason): ServerMessageKind =>
   answer(editNumber, { case: "refused", value: { reason } });
 
+const holds =
+  (script: Script): Script =>
+  (message, line, connection) => {
+    if (message.case === "hold" && !message.value.over) {
+      line.tell({ case: "holdGranted", value: { grab: message.value.grab, lifeMs: 4000 } });
+    }
+
+    script(message, line, connection);
+  };
+
 type OnEdit = (editNumber: number, line: Line) => void;
 
 const serves =
@@ -175,6 +185,7 @@ export const servers = {
   slow: { script: slow },
   empty: { script: serves([]) },
   cards: { script: serves(cards) },
+  holds: { script: holds(serves(cards)) },
   stranger: { script: serves([...cards, stranger]) },
   full: { script: turnsAway(ReconnectReason.full) },
   newer: { script: turnsAway(ReconnectReason.pageTooOld) },

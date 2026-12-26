@@ -55,6 +55,82 @@ test.each(onPostgres)(
   },
 );
 
+const askPlanner = "Move every task one week later";
+const held = "Choose the date";
+
+const weekOf = (tab: Tab, title: string) => async () => String((await tab.weeks())[title]);
+
+const moved = (cards: number) => `Planner, for you: ${askPlanner}. ${cards} cards. Finished | Undo`;
+
+const bothSdks = ways.filter(({ name }) => name.endsWith("SQLite"));
+
+test.each(bothSdks)(
+  "$name: an agent waits for a card that Ann types in, and moves it after she lets go",
+  async (way) => {
+    const { ann, other, printed } = await setStage(way);
+
+    await ann.clicks("Add 40 cards");
+    expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+    await ann.beginsToType(held);
+    expect(await lookFor(ann.holds, held)).toBe(held);
+    await other.clicks(askPlanner);
+    expect(await lookFor(weekOf(other, "Thank everybody"), "11")).toBe("11");
+    expect(await weekOf(other, held)(), "the card in her hand").toBe("10");
+    await ann.endsWith(" soon");
+    expect(await lookFor(ann.holds, "")).toBe("");
+    expect(await lookFor(weekOf(other, `${held} soon`), "11")).toBe("11");
+    expect(await lookFor(other.run, moved(40))).toBe(moved(40));
+    expect(printed()).not.toContain("Left out");
+  },
+);
+
+test.each(bothSdks)(
+  "$name: an agent leaves out a card that Ann keeps in her hand, and says why",
+  async (way) => {
+    const { ann, other, printed } = await setStage(way);
+
+    await ann.clicks("Add 40 cards");
+    expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+
+    const before = await other.leftOf(held);
+
+    await ann.drags(held, 40);
+    expect(await lookFor(ann.holds, held)).toBe(held);
+    await other.clicks(askPlanner);
+    expect(await lookFor(other.run, moved(39))).toBe(moved(39));
+    await expect.poll(printed).toContain(`Left out 1 card, because somebody held it: ${held}`);
+    expect(await ann.leftOf(held), "she sees it move").toBe(before + 40);
+    expect(await other.leftOf(held), "nobody else does yet").toBe(before);
+    await ann.drops();
+    expect(await lookFor(async () => String(await other.leftOf(held)), `${before + 40}`)).toBe(
+      `${before + 40}`,
+    );
+    expect(await lookFor(ann.holds, "")).toBe("");
+    expect(await weekOf(other, held)()).toBe("10");
+  },
+);
+
+test.for(["dies", "freezes"] as const)(
+  "a page that %s gives its card back after 4 seconds at most",
+  async (how) => {
+    const { ann, other } = await setStage(promiseOnSqlite);
+
+    await ann.clicks("Add 40 cards");
+    expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+    await ann.beginsToType(held);
+    expect(await lookFor(ann.holds, held)).toBe(held);
+    await other.clicks(askPlanner);
+    expect(await lookFor(weekOf(other, "Thank everybody"), "11")).toBe("11");
+    expect(await weekOf(other, held)()).toBe("10");
+    await ann[how]();
+
+    const since = performance.now();
+
+    expect(await lookFor(weekOf(other, held), "11")).toBe("11");
+    expect(performance.now() - since, "how long the agent waited").toBeLessThan(5000);
+  },
+);
+
 test("what a closed page could not send stays in sight, until Ann sends or drops it", async () => {
   const { log, ann, other, open, kill, start } = await setStage(promiseOnSqlite);
   const title = "Choose the date";

@@ -1,5 +1,9 @@
 import type { EditResult, OpenCanvas as PromiseCanvas } from "@sanguine.build/client/canvas";
-import type { LiveCanvas as PromiseLiveCanvas, WriteResult } from "@sanguine.build/client/inside";
+import type {
+  Hold,
+  LiveCanvas as PromiseLiveCanvas,
+  WriteResult,
+} from "@sanguine.build/client/inside";
 import type {
   AnyCanvas,
   Change,
@@ -10,7 +14,7 @@ import type {
   OneOrMore,
   ResultsOf,
 } from "@sanguine.build/core/define";
-import { Effect, Queue, Stream } from "effect";
+import { Effect, Queue, type Scope, Stream } from "effect";
 
 import { EditRefused, EditUndecided, NodeMissing, UnsavedMissing } from "./errors.ts";
 
@@ -66,6 +70,12 @@ export interface LiveCanvas<C extends AnyCanvas> extends OpenCanvas<C> {
    * stayed is in `kept` of that run. Running it twice undoes once.
    */
   undo(run: number): Effect.Effect<WriteResult>;
+  /**
+   * Keeps agents away from these nodes until the scope closes, while a person moves or changes them.
+   * It never waits, and no edit of a person needs it. The hold ends once the last edit before it is on
+   * its way. Read `isGranted` inside of `watch`.
+   */
+  hold(nodes: ReadonlyArray<NodeId>): Effect.Effect<Pick<Hold, "isGranted">, never, Scope.Scope>;
   /** Forgets one edit of the list of unsaved work. */
   drop(id: string): Effect.Effect<void>;
   /** Saves one edit of that list as a new one. Show its `next` first: it can be saved already. */
@@ -125,6 +135,11 @@ export const toLiveCanvas = <C extends AnyCanvas>(
     ),
   stop: (run) => Effect.promise(() => live.stop(run)),
   undo: (run) => Effect.promise(() => live.undo(run)),
+  hold: (nodes) =>
+    Effect.acquireRelease(
+      Effect.sync(() => live.hold(nodes)),
+      ({ letGo }) => Effect.sync(letGo),
+    ),
   drop: (id) => Effect.promise(() => live.drop(id)),
   sendAgain: (id) =>
     Effect.promise(async () =>

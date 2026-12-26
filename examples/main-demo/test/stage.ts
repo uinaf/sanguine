@@ -10,7 +10,7 @@ import type { Log, Weeks } from "./log.ts";
 import type { Way } from "./places.ts";
 
 const deadlineMs = 15_000;
-const mostTabs = 100;
+const mostTabs = 150;
 
 export type Tab = {
   readonly weeks: () => Promise<Weeks>;
@@ -28,6 +28,20 @@ export type Tab = {
   /** What a screen reader says by itself, by the rules for `aria-live`. */
   readonly heard: () => Promise<string>;
   readonly sets: (title: string, week: number) => Promise<void>;
+  /** Puts the cursor into this title, and leaves it there. */
+  readonly beginsToType: (title: string) => Promise<void>;
+  /** Ends the title that has the cursor with these words. */
+  readonly endsWith: (words: string) => Promise<void>;
+  /** Moves a card with the mouse, and does not let go. */
+  readonly drags: (title: string, right: number) => Promise<void>;
+  readonly drops: () => Promise<void>;
+  readonly leftOf: (title: string) => Promise<number>;
+  /** The cards on which agents have to wait for this page. */
+  readonly holds: () => Promise<string>;
+  /** No code of the page runs any more, and its connection stays. */
+  readonly freezes: () => Promise<void>;
+  /** The browser takes the page down at once, without a goodbye of its code. */
+  readonly dies: () => Promise<void>;
   /** The line of the newest run without times, and the buttons beside it. */
   readonly run: () => Promise<string>;
   /** What the undo of the newest run left alone. */
@@ -133,6 +147,18 @@ export async function tabOf(page: Page): Promise<Tab> {
 
   const buttonOf = (name: string) => page.getByRole("button", { name }).first();
 
+  const titleOf = (title: string) => page.getByLabel(`Title of ${title}`, { exact: true });
+
+  const placeOf = async (title: string) => {
+    const place = await titleOf(title).boundingBox();
+
+    if (place === null) {
+      throw new Error(`nobody can see the card "${title}"`);
+    }
+
+    return place;
+  };
+
   return {
     loads: () => loads,
     errors: () => errors.join(" | "),
@@ -143,7 +169,7 @@ export async function tabOf(page: Page): Promise<Tab> {
           .locator("article")
           .evaluateAll((cards) =>
             cards.map((card): [string, number] => [
-              card.querySelector("h2")?.textContent ?? "",
+              card.querySelector("input")?.value ?? "",
               Number(card.querySelector("select")?.value),
             ]),
           ),
@@ -198,6 +224,41 @@ export async function tabOf(page: Page): Promise<Tab> {
         document.activeElement === document.body ? "" : (document.activeElement?.textContent ?? ""),
       ),
     heard: async () => withoutTimes(heard.join(" | ")),
+    beginsToType: (title) => titleOf(title).focus(),
+    endsWith: async (words) => {
+      await page.keyboard.press("End");
+      await page.keyboard.type(words);
+      await page.keyboard.press("Enter");
+    },
+    drags: async (title, right) => {
+      const { x, y, height } = await placeOf(title);
+
+      await page.mouse.move(x + 150, y + height + 20);
+      await page.mouse.down();
+      await page.mouse.move(x + 150 + right, y + height + 20, { steps: 5 });
+    },
+    drops: () => page.mouse.up(),
+    leftOf: async (title) => Math.round((await placeOf(title)).x),
+    holds: async () =>
+      (
+        await page
+          .locator("article", { hasText: "Agents wait" })
+          .locator("input")
+          .evaluateAll((all) => all.map((each) => each.getAttribute("title")))
+      ).join(" | "),
+    freezes: async () => {
+      const session = await page.context().newCDPSession(page);
+
+      await session.send("Debugger.enable");
+      await session.send("Debugger.pause");
+    },
+    dies: async () => {
+      const session = await page.context().newCDPSession(page);
+      const gone = page.waitForEvent("crash");
+
+      session.send("Page.crash").catch(() => {});
+      await gone;
+    },
     sets: async (title, week) => {
       await page.getByLabel(`Week of ${title}`, { exact: true }).selectOption(String(week));
     },
