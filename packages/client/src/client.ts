@@ -26,11 +26,14 @@ import { type Difference, isSame, newObjects } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
 import { nextToSend } from "./places.ts";
 import { newRuns, type Run, type Runs } from "./runs.ts";
+import type { Grant, Passes } from "./passes.ts";
 import type { Confirmed } from "./seen.ts";
 
 export type { Difference } from "./objects.ts";
 
 export type { KeptPart, Run } from "./runs.ts";
+
+export type { GetPass, Passes } from "./passes.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
 
@@ -128,6 +131,8 @@ export type Tab = {
   /** Sixteen random bytes that nobody can guess. They name an edit, and this page (E2, E7). */
   readonly newName: () => Uint8Array;
   readonly report: (problem: Error) => void;
+  /** Without it, the server signs for its people itself (S10). Whoever opened it closes it. */
+  readonly passes?: Passes | undefined;
   /** Says at once and after each change whether the person can see the page. Gives the way to stop. */
   readonly watchSight?: (hear: (isInSight: boolean) => void) => () => void;
 };
@@ -183,6 +188,12 @@ export type Picture = {
    * keeps its open edits until then. For an old server, the page goes on trying.
    */
   tooOld?: "page" | "server" | undefined;
+  /**
+   * What the passes of this page allow. `no_pass`: the app gives none now, and the page asks again.
+   * `no_access`: the app says that this person may not come in, so the page asks no more until it loads
+   * again. `view_only`: the server saves nothing of this person.
+   */
+  access?: "no_pass" | "no_access" | "view_only" | undefined;
   /** As many people as the server takes are here (W8). The page goes on trying. */
   isFull?: boolean;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
@@ -263,6 +274,7 @@ class Broken extends Error {
 
 type Connection = {
   socket: Socket | undefined;
+  grant: Grant | undefined;
   state: "hello" | "live";
   newest: number;
   loaded: PromiseWithResolvers<void>;
@@ -428,7 +440,7 @@ export async function openClient(
   onChange: (difference: Difference) => void,
   checkUndo: () => Promise<void> = async () => {},
 ): Promise<Client> {
-  const { openCore, device, connect, digest, random, newName, report, watchSight } = tab;
+  const { openCore, device, connect, digest, random, newName, report, passes, watchSight } = tab;
   const page = newName();
   const kept = await device.load();
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
@@ -470,6 +482,8 @@ export async function openClient(
   let lacksRoom = false;
   let tooOld: Picture["tooOld"];
   let isFull = false;
+  let mayOnlyLook = false;
+  let isWaitingForPass = false;
   let turns: Promise<void> = Promise.resolve();
 
   function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -1257,6 +1271,7 @@ export async function openClient(
     switch (kind.case) {
       case "welcome":
         [tooOld, isFull] = [undefined, false];
+        tookPass(now);
         await welcome(now, kind.value);
         break;
       case "entries":
@@ -1296,17 +1311,69 @@ export async function openClient(
         now.socket?.close();
         hangUp(now);
         break;
+      case "passWanted":
+        void renewPass(now);
+        break;
+      case "rights":
+        mayOnlyLook = !kind.value.canEdit;
+        tookPass(now);
+        announce();
+        break;
       case "drag":
       case "dragsOver":
       case "found":
-      case "passWanted":
-      case "rights":
       case "unknown":
         break;
     }
   }
 
-  function learnWhy(reason: ReconnectReason): void {
+  function tookPass({ grant }: Connection): void {
+    if (grant !== undefined) {
+      passes?.taken(grant);
+    }
+  }
+
+  async function renewPass(now: Connection): Promise<void> {
+    if (passes === undefined || now.grant === undefined) {
+      return;
+    }
+
+    const grant = await passes.renew(now.grant);
+
+    await inTurn(async () => {
+      if (connection !== now || grant === undefined) {
+        return;
+      }
+
+      now.grant = grant;
+
+      try {
+        send({ case: "newPass", value: grant });
+      } catch (error) {
+        report(new Broken("the tab cannot send its new pass", { cause: error }));
+        now.socket?.close();
+        hangUp(now);
+      }
+    });
+  }
+
+  function followAccess(): void {
+    if (passes?.state() === "no_access" && connection !== undefined) {
+      const last = connection;
+
+      connection = undefined;
+      leave(last);
+      last.socket?.close();
+    }
+
+    announce();
+  }
+
+  function learnWhy({ grant }: Connection, reason: ReconnectReason): void {
+    if (reason === ReconnectReason.passNeeded && grant !== undefined) {
+      passes?.refused(grant);
+    }
+
     isFull = reason === ReconnectReason.full;
 
     if (reason === ReconnectReason.pageTooOld) {
@@ -1323,7 +1390,7 @@ export async function openClient(
       const message = await openServerMessage(bytes);
 
       if (message.ok && message.value.kind.case === "reconnect") {
-        learnWhy(message.value.kind.value.reason);
+        learnWhy(now, message.value.kind.value.reason);
       }
 
       if (connection !== now) {
@@ -1369,7 +1436,7 @@ export async function openClient(
     connection = undefined;
     leave(last);
     announce();
-    void inTurn(dial);
+    void inTurn(() => dial());
   }
 
   function hangUp(now: Connection, pauseMs?: number): void {
@@ -1387,7 +1454,7 @@ export async function openClient(
     await clock.sleep(pauseMs, stopped.signal);
 
     if (!stopped.signal.aborted) {
-      await inTurn(dial);
+      await inTurn(() => dial());
     }
   }
 
@@ -1402,7 +1469,14 @@ export async function openClient(
     try {
       send({
         case: "hello",
-        value: { protocol, clientId, historyId: history, position, pass: "", page },
+        value: {
+          protocol,
+          clientId,
+          historyId: history,
+          position,
+          pass: now.grant?.pass ?? "",
+          page,
+        },
       });
     } catch (error) {
       report(new Broken("the tab cannot say hello", { cause: error }));
@@ -1411,12 +1485,36 @@ export async function openClient(
     }
   }
 
-  async function dial(): Promise<void> {
+  async function waitForPass({ next }: Passes): Promise<void> {
+    if (isWaitingForPass) {
+      return;
+    }
+
+    isWaitingForPass = true;
+
+    const grant = await next();
+
+    isWaitingForPass = false;
+
+    if (grant !== undefined) {
+      await inTurn(() => dial(grant));
+    }
+  }
+
+  async function dial(fresh?: Grant): Promise<void> {
     if (tooOld === "page") {
       return;
     }
 
     if (connection !== undefined) {
+      return;
+    }
+
+    const grant = fresh ?? passes?.held();
+
+    if (passes !== undefined && grant === undefined) {
+      void waitForPass(passes);
+
       return;
     }
 
@@ -1431,12 +1529,12 @@ export async function openClient(
       return;
     }
 
-    if (stopped.signal.aborted) {
+    if (stopped.signal.aborted || passes?.state() === "no_access") {
       return;
     }
 
     const now: Connection = {
-      socket: undefined,
+      ...{ socket: undefined, grant },
       state: "hello",
       newest: 0,
       loaded: Promise.withResolvers(),
@@ -1476,7 +1574,21 @@ export async function openClient(
     announce();
   }
 
-  await inTurn(dial);
+  const leavePasses = passes?.subscribe(followAccess);
+
+  await inTurn(() => dial());
+
+  function access(): Picture["access"] {
+    if (passes?.state() === "no_access") {
+      return "no_access";
+    }
+
+    if (connection === undefined) {
+      return passes?.state() === "away" ? "no_pass" : undefined;
+    }
+
+    return mayOnlyLook && connection.state === "live" ? "view_only" : undefined;
+  }
 
   function connectionState(): Picture["connection"] {
     if (connection === undefined) {
@@ -1640,7 +1752,7 @@ export async function openClient(
       connection: connectionState(),
       isWelcome: connection?.state === "live",
       isStuck: failedCores >= patience.coreTries,
-      ...{ tooOld, isFull },
+      ...{ tooOld, isFull, access: access() },
       whyLate: connection !== undefined && hasSent(connection.later) ? connection.whyLate : null,
       isPaused: pause !== undefined,
       isDeviceFull: isKeepingLater,
@@ -1743,6 +1855,7 @@ export async function openClient(
       }
 
       stopped.abort();
+      leavePasses?.();
 
       const last = connection;
 
