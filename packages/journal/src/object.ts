@@ -1,5 +1,6 @@
 import { instance, is } from "valibot";
 
+import { objectSpace } from "./budget.ts";
 import type { ClaimingJournal, ClientIds, Snapshots } from "./journal.ts";
 import { checkNames, checkSnapshotNames } from "./names.ts";
 import type { Database, NotStored } from "./sqlite-database.ts";
@@ -10,6 +11,8 @@ type Value = string | number | null | ArrayBuffer;
 /** What the journal needs of the `ctx.storage` of a Durable Object with SQLite. */
 export type ObjectStorage = {
   readonly sql: {
+    /** Without the pages that are free. */
+    readonly databaseSize: number;
     readonly exec: (
       sql: string,
       ...values: Array<string | number | Uint8Array>
@@ -34,8 +37,21 @@ const rowOf = (row: Record<string, Value>) =>
     ]),
   );
 
-function databaseOf(storage: ObjectStorage): Database {
+function linesOf(limitBytes: number) {
+  const { leastReserveBytes } = objectSpace;
+
+  if (!(limitBytes > leastReserveBytes)) {
+    throw new RangeError(`an object needs more than ${leastReserveBytes} bytes, not ${limitBytes}`);
+  }
+
+  const reserve = Math.max(leastReserveBytes, limitBytes / 100);
+
+  return { content: limitBytes - reserve, client: limitBytes - reserve / 2 };
+}
+
+function databaseOf(storage: ObjectStorage, limitBytes: number): Database {
   const { sql } = storage;
+  const lines = linesOf(limitBytes);
 
   const inTransaction = <Done>(work: () => Done): Done => storage.transactionSync(work);
 
@@ -68,6 +84,7 @@ function databaseOf(storage: ObjectStorage): Database {
       sql.exec(query);
     },
     ...{ inOneWrite, inTransaction, inOneMoment: (work) => work() },
+    hasSpaceFor: (kind, bytes) => sql.databaseSize + bytes <= lines[kind],
   };
 }
 
@@ -114,12 +131,16 @@ function gatesOf(storage: ObjectStorage) {
  * It answers only when the disk has what it says (J6). `renew` writes a new value each time, because
  * only a write proves that this instance is still the object (J8). SQLite can skip one that changes
  * nothing. A question asks the platform with `get`, which may answer from memory.
+ *
+ * `limitBytes` is what Cloudflare gives one object: 10 GB, or 1 GB on the Free plan. The object cannot
+ * ask for it. A little before it, a save and a part of a snapshot are `failed` with `full`.
  */
 export function openObjectJournal(
   storage: ObjectStorage,
   newHistory: () => string,
+  limitBytes: number = objectSpace.usualBytes,
 ): ClaimingJournal & Snapshots {
-  const journal = openJournal(databaseOf(storage), newHistory);
+  const journal = openJournal(databaseOf(storage, limitBytes), newHistory);
   const { proveCurrent, write, step, question } = gatesOf(storage);
 
   const gated: ClaimingJournal & Snapshots = {
@@ -152,9 +173,12 @@ export function openObjectJournal(
   return { ...checkNames(gated), ...checkSnapshotNames(gated) };
 }
 
-/** The client ids in the object of a journal that is open. */
-export function openObjectClients(storage: ObjectStorage): ClientIds {
-  const clients = openClients(databaseOf(storage));
+/** The client ids in the object of a journal that is open, with the same `limitBytes`. */
+export function openObjectClients(
+  storage: ObjectStorage,
+  limitBytes: number = objectSpace.usualBytes,
+): ClientIds {
+  const clients = openClients(databaseOf(storage, limitBytes));
   const { write, question } = gatesOf(storage);
 
   return {

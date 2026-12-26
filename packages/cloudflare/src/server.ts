@@ -21,6 +21,11 @@ export type CloudflareServerOptions<Env extends Bindings> = {
   /** Each begins only when a person asks for it on the page, and works in the object of its canvas. */
   readonly agents?: ReadonlyArray<AnyAgent>;
   /**
+   * What Cloudflare gives one object: 10 GB, which is the default, or 1 GB on the Free plan. An object
+   * cannot ask for it. Saving stops a little before, and the canvas can still be read.
+   */
+  readonly objectBytes?: number;
+  /**
    * Says who sent this request, and is asked for each one. `null` refuses it. Whoever gets an id here
    * can read and change every canvas of this server.
    */
@@ -52,6 +57,7 @@ function pathsOf(canvases: ReadonlyArray<AnyCanvas>): ReadonlyMap<string, string
 export function cloudflareServer<Env extends Bindings>({
   canvases,
   agents = [],
+  objectBytes,
   person: findPerson,
 }: CloudflareServerOptions<Env>) {
   const paths = pathsOf(canvases);
@@ -87,7 +93,7 @@ export function cloudflareServer<Env extends Bindings>({
   }
 
   return {
-    Canvas: canvasClass({ canvases, agents }),
+    Canvas: canvasClass({ canvases, agents, objectBytes }),
     fetch: async (request: Request, env: Env): Promise<Response> => {
       const { origin, pathname } = new URL(request.url);
       const isUpgrade = request.headers.get("upgrade")?.toLowerCase() === "websocket";
