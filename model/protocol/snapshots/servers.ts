@@ -263,9 +263,9 @@ const takesSnapshot = (
   const mostWaiting = rules.has("a snapshot waits for no other one") ? 1 : 3;
   const isWaiting = snapshots.filter(({ tag }) => tag === "stored").length >= mostWaiting;
 
-  const isOld =
-    position < newest ||
-    (position === newest && rules.has("a snapshot is newer than the last checked one"));
+  const mostHere = rules.has("a snapshot is newer than the last checked one") ? 1 : 2;
+  const here = snapshots.filter((each) => each.position === position).length;
+  const isOld = position < newest || (position === newest && here >= mostHere);
 
   const wrong = snapshots.filter(({ tag }) => tag === "wrong").length;
 
