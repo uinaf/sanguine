@@ -126,8 +126,10 @@ type Seen = {
   readonly network: ReturnType<typeof openNetwork>;
 };
 
-async function connect(client: number): Promise<Seen> {
-  const run = newRun(storyOf(), new Map(), { keepLines: false, isLenient: false });
+const seedWithLastWords = 3;
+
+async function connect(client: number, seed = 1): Promise<Seen> {
+  const run = newRun({ ...storyOf(), seed }, new Map(), { keepLines: false, isLenient: false });
 
   const network = openNetwork(run.stage, memoryWires(), {
     ...{ left: () => {}, leavesPage: () => {}, arrives: () => {}, isTold: () => {} },
@@ -223,7 +225,7 @@ test.each(["before", "after"] as const)(
 );
 
 test("a stall after a page has gone loses nothing that it sent", async () => {
-  const seen = await connect(1);
+  const seen = await connect(1, seedWithLastWords);
 
   seen.say(1);
   seen.network.loseTab(1, false);

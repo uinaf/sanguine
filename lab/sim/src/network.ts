@@ -28,7 +28,13 @@ export type Caller = {
 
 type Stall = Extract<Step, { do: "stall" }>["way"];
 
-type Item = { bytes: Uint8Array | "close"; at: number; hasArrived: boolean; forget: () => void };
+type Item = {
+  bytes: Uint8Array | "close";
+  at: number;
+  hasArrived: boolean;
+  isStalled: boolean;
+  forget: () => void;
+};
 
 type Pipe = {
   last: number;
@@ -224,6 +230,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     const send = (way: Way, item: Item, until = 0) => {
       if (until > item.at) {
         stage.saw(`message stalled ${way}`);
+        item.isStalled = true;
       }
 
       item.at = Math.max(item.at, until);
@@ -242,7 +249,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     const put = (way: Way, bytes: Uint8Array | "close", extra = 0) => {
       const pipe = line.pipes[way];
       const at = Math.max(pipe.last, stage.now() + delayOf(tab, way) + extra);
-      const item: Item = { bytes, at, hasArrived: false, forget: () => {} };
+      const item: Item = { bytes, at, hasArrived: false, isStalled: false, forget: () => {} };
 
       send(way, item, stalled.get(`${way} ${tab}`));
 
@@ -328,7 +335,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       stage.after(ms, what, () => {
         const { items, last } = line.pipes[way];
 
-        if ([...items].some(({ hasArrived }) => !hasArrived)) {
+        if ([...items].some(({ hasArrived, isStalled }) => isStalled && !hasArrived)) {
           afterAll(way, last - stage.now(), what, act);
         } else {
           act();
