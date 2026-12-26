@@ -4,7 +4,7 @@ These rules are binding for the core, the server and the clients. Code, tests an
 
 Every rule needs a test that has failed with the rule removed. Changing a rule needs a model run that passes.
 
-Each rule needs that test before the first release. `pnpm guard --list` lists the rules without a deliberate break.
+Each rule needs that test before the first release. Some of these bugs are kept, at least one for each promise to users, and are planted again after a merge. Merges that follow each other quickly can share one run. [The list](promises.md) links every promise and every rule to its test.
 
 ## Words
 
@@ -324,7 +324,7 @@ type Answer =
 - U6. Remove a new object only if nobody else changed it, nobody holds it and nothing is left inside it.
 - U7. Never split an undo. An undo of up to 10,000 changes must work on SQLite and Postgres. Above the limit of a host, refuse all of it and say so.
 - U8. An undo needs every entry from the run's first change to now. If some of them are gone, refuse all of it and say that the run is too old. Today nothing is cut from the log of a canvas, so nothing checks this yet. #41 and #46 add it.
-- U9. Two undos of different runs are decided one after the other. This is not modelled yet. [#43](https://github.com/uinaf/sanguine/issues/43) models it before it ships.
+- U9. Two undos of different runs are decided one after the other, and the second one works on what the first one left. The model plays this in both orders and in one group, for runs that only changed fields. Runs that also made, moved or deleted objects follow with [#46](https://github.com/uinaf/sanguine/issues/46).
 
 **Today only runs that changed fields and nothing else can be undone.** For any other run, also one that dragged or moved something, the server refuses the whole undo and says so. An app that wants an undo of drags before [#46](https://github.com/uinaf/sanguine/issues/46) keeps the place on the canvas in fields of its own. It also refuses an undo that does not fit into one entry. At most 2,034 objects with one short field each fit, so the 10,000 changes of U7 do not work yet. U5, U6 and `in_use` and `blocked` begin with [#46](https://github.com/uinaf/sanguine/issues/46).
 
@@ -397,7 +397,7 @@ type Answer =
 - All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
 - An entry that stops the core and stands before the newest snapshot. The server opens the canvas from that snapshot and never loads the entry. A page that has nothing still reads the whole log, and its own core stops.
 - Power loss. The tests killed processes. No disk lost power.
-- Undoing an undo, two undos, undo inside shared text.
+- Undoing an undo, two undos of runs that did more than change fields (U9), undo inside shared text.
 - P3, P5 and E13. No model shows them. [#41](https://github.com/uinaf/sanguine/issues/41) and [#46](https://github.com/uinaf/sanguine/issues/46) test them.
 - An edit id, `find` before each decision, `known`, `forgotten` with a position, forgetting a client, and the earliest place of an edit (E1 to E7, E10 to E12, P4 and P9). The model has them, and [#39](https://github.com/uinaf/sanguine/issues/39) builds them. Until then, this holds:
   - The room does its part: it computes the digest, looks into the log, answers a question about an edit, and decides nothing from an older connection of the same page. An entry does not name its edit. Only the journal does, in the same transaction.
