@@ -5,12 +5,12 @@ Test: packages/room/test/opening.test.ts > a log without its beginning does not 
 
 --- a/packages/room/src/opening.ts
 +++ b/packages/room/src/opening.ts
-@@ -261,7 +261,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
-       }
+@@ -256,7 +256,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
+     }
  
-       if (reading.tag !== "entries") {
--        throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
-+        return { core, log, newest, damaged, unreadUpTo: undefined };
-       }
+     if (reading.tag !== "entries") {
+-      throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
++      return { page: [], head: after };
+     }
  
-       const page = reading.entries.map(({ entry }) => entry);
+     return { page: reading.entries.map(({ entry }) => entry), head: reading.head };

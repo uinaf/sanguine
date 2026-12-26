@@ -302,6 +302,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
 
             feed(other, canvas, from, old.page.slice(from - at, log.head() - at));
             at += old.page.length;
+            await clock.sleep(0, signal);
           }
 
           return other;
