@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { expect, test } from "vite-plus/test";
 
-import { encodeCoreInput, encodeCoreOutput } from "../../../model/src/messages.ts";
+import { encodeCoreInput, encodeCoreOutput, Fault } from "../../../model/src/messages.ts";
 import {
   maxNativeArgBytes,
   maxNativeArgFiles,
@@ -11,6 +11,7 @@ import {
 } from "../limits.ts";
 import {
   checkTape,
+  checkTargets,
   nativeArgBatches,
   parseMeta,
   parsePlan,
@@ -138,7 +139,7 @@ const shardOf = (overrides: Partial<PlanShard> = {}): PlanShard => ({
 const metaFor = (
   tape: Uint8Array,
   shard: PlanShard,
-  overrides: { readonly tapeBytes?: number } = {},
+  overrides: { readonly tapeBytes?: number; readonly takenEdits?: number } = {},
 ): Meta => {
   const info = inspectTape(tape);
   const stories = info.ok ? info.info.stories : [];
@@ -152,6 +153,7 @@ const metaFor = (
       stories: shard.stories,
       stepsPerStory: shard.steps,
       sentEdits: stories.reduce((sum, story) => sum + story.sentEdits, 0),
+      takenEdits: 0,
       savedEdits: 0,
       tapeSteps: steps,
       tapeBytes: tape.byteLength,
@@ -293,9 +295,44 @@ test("sent proposals include the untaken tail and exclude malformed inputs", () 
   ]);
 
   const shard = shardOf();
-  const checked = checkTape(tape, metaFor(tape, shard), shard);
+  const checked = checkTape(tape, metaFor(tape, shard, { takenEdits: 1 }), shard);
   expect(checked.recordedSentEdits).toBe(2);
+  expect(checked.recordedTakenEdits).toBe(1);
+  expect(checked.repeatedSubmissions).toBe(1);
   expect(checked.errors).toEqual([]);
+  expect(checkTape(tape, metaFor(tape, shard, { takenEdits: 2 }), shard).errors).toContain(
+    "meta s reports 2 taken edits from coverage, recorded decisions took 1",
+  );
+});
+
+test("a submitted batch cannot advance release past its taken prefix", () => {
+  const plan = { ...planOf(), scope: "release" as const, targetSentEdits: 100_000_000 };
+  expect(checkTargets(plan, 100_000_000, 99_999_999)).toEqual([
+    "release tapes hold 99999999 taken edits, below 100000000",
+  ]);
+  expect(checkTargets(plan, 100_000_001, 100_000_000)).toEqual([]);
+});
+
+test("faults take no proposals and a corrupt decision reply fails the gate", () => {
+  const shard = shardOf();
+
+  const check = (output: Uint8Array) => {
+    const tape = makeTape([
+      {
+        seed: 1,
+        headerSentEdits: 1,
+        cores: [{ role: "comparison", steps: [{ input: decideInput, output }] }],
+      },
+    ]);
+
+    return checkTape(tape, metaFor(tape, shard), shard);
+  };
+
+  const fault = check(encodeOutput({ kind: { case: "fault", value: Fault.batchOpen } }));
+  expect(fault.errors).toEqual([]);
+  expect(fault.recordedSentEdits).toBe(1);
+  expect(fault.recordedTakenEdits).toBe(0);
+  expect(check(Uint8Array.of(255)).errors.join()).toContain("unreadable decision output");
 });
 
 test("gate counts decide proposals in main comparison cores and excludes probe cores", () => {
@@ -318,10 +355,11 @@ test("gate counts decide proposals in main comparison cores and excludes probe c
     },
   ]);
 
-  const checked = checkTape(tape, metaFor(tape, shard), shard);
+  const checked = checkTape(tape, metaFor(tape, shard, { takenEdits: 1 }), shard);
 
   expect(checked.errors).toEqual([]);
   expect(checked.recordedSentEdits).toBe(1);
+  expect(checked.recordedTakenEdits).toBe(1);
 
   const probeOnly = makeTape([
     {

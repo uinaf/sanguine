@@ -24,7 +24,7 @@ import {
   maxShardTapeBytes,
   releaseSentEdits,
 } from "./limits.ts";
-import { decodeCoreInput } from "../../model/src/messages.ts";
+import { decodeCoreInput, decodeCoreOutput } from "../../model/src/messages.ts";
 import { inspectTape } from "./tape.ts";
 
 export const lastSeed = 2 ** 32 - 1;
@@ -64,6 +64,7 @@ export const MetaSchema = object({
   stories: number(),
   stepsPerStory: number(),
   sentEdits: number(),
+  takenEdits: number(),
   savedEdits: number(),
   tapeSteps: number(),
   tapeBytes: number(),
@@ -308,6 +309,8 @@ export const nativeArgBatches = (
 export type TapeCheck = {
   readonly errors: ReadonlyArray<string>;
   readonly recordedSentEdits: number;
+  readonly recordedTakenEdits: number;
+  readonly repeatedSubmissions: number;
 };
 
 export function checkTape(tape: Uint8Array, meta: Meta, shard: PlanShard): TapeCheck {
@@ -339,7 +342,7 @@ export function checkTape(tape: Uint8Array, meta: Meta, shard: PlanShard): TapeC
   if (!read.ok) {
     errors.push(`tape ${shard.id} cannot be read: ${read.why}`);
 
-    return { errors, recordedSentEdits: 0 };
+    return { errors, recordedSentEdits: 0, recordedTakenEdits: 0, repeatedSubmissions: 0 };
   }
 
   const { stories, steps } = read.info;
@@ -363,6 +366,10 @@ export function checkTape(tape: Uint8Array, meta: Meta, shard: PlanShard): TapeC
   const proposals = stories.map(() => 0);
   const comparisonSteps = stories.map(() => 0);
   let total = 0;
+  let taken = 0;
+  let repeatedSubmissions = 0;
+  let story = -1;
+  const submitted = new Set<string>();
 
   for (const step of steps) {
     if (step.role === "comparison") {
@@ -371,9 +378,61 @@ export function checkTape(tape: Uint8Array, meta: Meta, shard: PlanShard): TapeC
       const input = decodeCoreInput(tape.subarray(offset, offset + length));
 
       if (input.ok && input.value.kind.case === "decide") {
-        const count = input.value.kind.value.proposals.length;
+        if (story !== step.story) {
+          submitted.clear();
+          story = step.story;
+        }
+
+        const batch = input.value.kind.value.proposals;
+        const count = batch.length;
         proposals[step.story] = (proposals[step.story] ?? 0) + count;
         total += count;
+
+        for (const { edit } of batch) {
+          const key = JSON.stringify([
+            edit.clientId,
+            edit.number,
+            Buffer.from(edit.digest).toString("hex"),
+          ]);
+
+          if (submitted.has(key)) {
+            repeatedSubmissions += 1;
+          }
+
+          submitted.add(key);
+        }
+
+        const output = decodeCoreOutput(
+          tape.subarray(step.output.offset, step.output.offset + step.output.length),
+        );
+
+        if (!output.ok) {
+          errors.push(
+            `tape ${shard.id} seed ${step.seed} core ${step.core} step ${step.step} has an unreadable decision output`,
+          );
+          continue;
+        }
+
+        const reply = output.value.kind;
+
+        if (reply.case === "fault") {
+          continue;
+        }
+
+        const decided =
+          reply.case === "toStore"
+            ? reply.value.decided.length
+            : reply.case === "released"
+              ? reply.value.answers.length
+              : 0;
+
+        if (decided > count) {
+          errors.push(
+            `tape ${shard.id} seed ${step.seed} decided ${decided} of ${count} proposals`,
+          );
+        }
+
+        taken += Math.min(decided, count);
       }
     }
   }
@@ -408,11 +467,17 @@ export function checkTape(tape: Uint8Array, meta: Meta, shard: PlanShard): TapeC
     );
   }
 
+  if (taken !== meta.takenEdits) {
+    errors.push(
+      `meta ${shard.id} reports ${meta.takenEdits} taken edits from coverage, recorded decisions took ${taken}`,
+    );
+  }
+
   if (steps.length !== meta.tapeSteps) {
     errors.push(`tape ${shard.id} has ${steps.length} steps, not meta's ${meta.tapeSteps}`);
   }
 
-  return { errors, recordedSentEdits: total };
+  return { errors, recordedSentEdits: total, recordedTakenEdits: taken, repeatedSubmissions };
 }
 
 export async function writeResult(resultsDir: string, host: Host, result: Result): Promise<void> {
@@ -437,6 +502,9 @@ export type GateReport = {
   readonly stories: number;
   readonly sentEdits: number;
   readonly recordedSentEdits: number;
+  readonly takenEdits: number;
+  readonly recordedTakenEdits: number;
+  readonly repeatedSubmissions: number;
   readonly targetSentEdits: number;
   readonly savedEdits: number;
   readonly tapeSteps: number;
@@ -450,6 +518,20 @@ export type GateOptions = {
   readonly resultsDir: string;
   readonly buildDir: string;
 };
+
+export function checkTargets(plan: Plan, sent: number, taken: number): Array<string> {
+  const errors: Array<string> = [];
+
+  if (sent < plan.targetSentEdits) {
+    errors.push(`the tapes hold ${sent} sent edits, below the target ${plan.targetSentEdits}`);
+  }
+
+  if (plan.scope === "release" && taken < releaseSentEdits) {
+    errors.push(`release tapes hold ${taken} taken edits, below ${releaseSentEdits}`);
+  }
+
+  return errors;
+}
 
 export async function gate({
   plan,
@@ -482,6 +564,9 @@ export async function gate({
       stories: 0,
       sentEdits: 0,
       recordedSentEdits: 0,
+      takenEdits: 0,
+      recordedTakenEdits: 0,
+      repeatedSubmissions: 0,
       targetSentEdits: plan.targetSentEdits,
       savedEdits: 0,
       tapeSteps: 0,
@@ -496,6 +581,9 @@ export async function gate({
   let stories = 0;
   let sentEdits = 0;
   let recordedSentEdits = 0;
+  let takenEdits = 0;
+  let recordedTakenEdits = 0;
+  let repeatedSubmissions = 0;
   let savedEdits = 0;
   let tapeSteps = 0;
   let tapeBytes = 0;
@@ -570,6 +658,9 @@ export async function gate({
     }
 
     recordedSentEdits += check.recordedSentEdits;
+    takenEdits += meta.takenEdits;
+    recordedTakenEdits += check.recordedTakenEdits;
+    repeatedSubmissions += check.repeatedSubmissions;
     stories += meta.stories;
     sentEdits += meta.sentEdits;
     savedEdits += meta.savedEdits;
@@ -577,15 +668,7 @@ export async function gate({
     tapeBytes += meta.tapeBytes;
   }
 
-  if (sentEdits < plan.targetSentEdits) {
-    errors.push(`the tapes hold ${sentEdits} sent edits, below the target ${plan.targetSentEdits}`);
-  }
-
-  if (plan.scope === "release" && recordedSentEdits < releaseSentEdits) {
-    errors.push(
-      `release tapes hold ${recordedSentEdits} recorded sent edits, below ${releaseSentEdits}`,
-    );
-  }
+  errors.push(...checkTargets(plan, recordedSentEdits, recordedTakenEdits));
 
   const summaries: Partial<Record<Host, HostSummary>> = {};
   const planIds = new Set(plan.shards.map(({ id }) => id));
@@ -730,7 +813,7 @@ export async function gate({
 
   return {
     ok,
-    release: plan.scope === "release" && ok && recordedSentEdits >= releaseSentEdits,
+    release: plan.scope === "release" && ok,
     scope: plan.scope,
     errors,
     planDigest: planHash,
@@ -739,6 +822,9 @@ export async function gate({
     stories,
     sentEdits,
     recordedSentEdits,
+    takenEdits,
+    recordedTakenEdits,
+    repeatedSubmissions,
     targetSentEdits: plan.targetSentEdits,
     savedEdits,
     tapeSteps,

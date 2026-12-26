@@ -12,6 +12,7 @@ import type { Core, OpenCore } from "../../model/src/core.ts";
 import { Coverage } from "../../model/src/coverage.ts";
 import { generate } from "../../model/src/generate.ts";
 import { checkInvariants } from "../../model/src/invariants.ts";
+import { decodeCoreInput } from "../../model/src/messages.ts";
 import { sourceIdentity } from "./identity.ts";
 import type { SourceIdentity } from "./identity.ts";
 import { maxShardTapeBytes } from "./limits.ts";
@@ -94,6 +95,7 @@ async function recordShard(options: RecordOptions, identity: SourceIdentity): Pr
   let tapeBytes = 0;
   let tapeSteps = 0;
   let sentEdits = 0;
+  let takenEdits = 0;
   let savedEdits = 0;
   let inputs = 0;
   let changes = 0;
@@ -185,6 +187,12 @@ async function recordShard(options: RecordOptions, identity: SourceIdentity): Pr
         stepped: (wholeOp, sent, before, seen, after) => {
           if (sent.kind?.case === "decide") {
             storySent += sent.kind.value.proposals.length;
+          } else if (sent.kind === null) {
+            const input = decodeCoreInput(sent.bytes);
+
+            if (input.ok && input.value.kind.case === "decide") {
+              storySent += input.value.kind.value.proposals.length;
+            }
           }
 
           coverage.stepped(wholeOp, sent, before, seen, after);
@@ -213,6 +221,7 @@ async function recordShard(options: RecordOptions, identity: SourceIdentity): Pr
       }
 
       sentEdits += storySent;
+      takenEdits += coverage.edits;
       savedEdits += coverage.counts.get("answer saved") ?? 0;
       inputs += coverage.inputs;
       changes += coverage.changes;
@@ -270,6 +279,7 @@ async function recordShard(options: RecordOptions, identity: SourceIdentity): Pr
     stories,
     stepsPerStory: steps,
     sentEdits,
+    takenEdits,
     savedEdits,
     tapeSteps,
     tapeBytes,
@@ -295,6 +305,7 @@ type PlanSummary = {
   readonly shard: string;
   readonly action: "recorded" | "skipped";
   readonly sentEdits: number;
+  readonly takenEdits: number;
   readonly savedEdits: number;
   readonly stories: number;
   readonly tapeDigest: string;
@@ -423,6 +434,7 @@ const main = async (): Promise<number> => {
             shard: shard.id,
             action: "skipped",
             sentEdits: prior.sentEdits,
+            takenEdits: prior.takenEdits,
             savedEdits: prior.savedEdits,
             stories: prior.stories,
             tapeDigest: prior.tapeDigest,
@@ -449,6 +461,7 @@ const main = async (): Promise<number> => {
           shard: shard.id,
           action: "recorded",
           sentEdits: meta.sentEdits,
+          takenEdits: meta.takenEdits,
           savedEdits: meta.savedEdits,
           stories: meta.stories,
           tapeDigest: meta.tapeDigest,
@@ -491,6 +504,7 @@ const main = async (): Promise<number> => {
         shard: meta.shard,
         action: "recorded",
         sentEdits: meta.sentEdits,
+        takenEdits: meta.takenEdits,
         savedEdits: meta.savedEdits,
         stories: meta.stories,
         tapeDigest: meta.tapeDigest,

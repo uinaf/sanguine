@@ -30,8 +30,10 @@ Save this pilot as `.sanguine/tape/plan.json`. Replace `COMMIT` with the same fu
 }
 ```
 
-- A `release` plan needs `targetSentEdits >= 100000000` and gate fails until the tapes hold at least 100000000 recorded sent edits on all six hosts. A passing `pilot` gate reports `release: false`.
-- `sentEdits` counts each proposal in each `decide` input sent by the main comparison, including untaken proposals. A resubmission counts as another submission. Gate decodes the recorded inputs independently of headers, metadata and replies. Malformed inputs, invariant checks and extra probes contribute zero. All their outputs still have to match. Count the set once across hosts. Keep fixed cases separate.
+- A `release` plan needs `targetSentEdits >= 100000000`. All six hosts must match the same whole stories. The set must reach the submission target and contain at least 100 million **taken** proposals. Count the set once across hosts. Keep fixed cases separate. A passing `pilot` reports `release: false`.
+- `sentEdits` counts proposals in decodable `decide` inputs from the main comparison, including faulting requests and untaken suffixes. The gate reconstructs `recordedSentEdits` from the tape. Invariant checks and extra probes contribute zero. All outputs still have to match.
+- `takenEdits` comes from `Coverage.edits`. The gate independently derives `recordedTakenEdits` from the matching replies: `toStore.decided` or `released.answers` gives the length of the taken prefix. A fault takes none. The two counts must agree in every shard.
+- `repeatedSubmissions` counts later occurrences of the same client ID, edit number and digest within a story. It includes retries and deliberate repeats. It does not change either threshold.
 - Shard raw tape is capped at 64 MiB (`lab/tape/limits.ts`). Record aborts above the cap; gate and replay refuse an oversized shard. Keep one 2,000-step story per shard and split smaller stories so each shard stays under the cap.
 
 ## Record, replay and gate

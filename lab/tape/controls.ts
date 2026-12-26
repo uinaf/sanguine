@@ -12,6 +12,7 @@ import { BuildSchema, verifyBuild } from "./identity.ts";
 import { maxShardTapeBytes, releaseSentEdits } from "./limits.ts";
 import { play } from "./player.ts";
 import {
+  checkTargets,
   gate,
   nativeArgBatches,
   parseMeta,
@@ -644,6 +645,11 @@ await control("release-gate-threshold", async () => {
   );
 
   const releasePlan = { ...plan, scope: "release" as const, targetSentEdits: releaseSentEdits };
+  const short = checkTargets(releasePlan, 100_000_000, 99_999_999);
+  expect(
+    short.length === 1 && short[0]?.includes("99999999 taken edits") === true,
+    "meeting the submission target hid an untaken proposal",
+  );
   const report = await gate({ plan: releasePlan, dataDir, resultsDir, buildDir });
   const wanted = `below ${releaseSentEdits}`;
 
@@ -654,7 +660,7 @@ await control("release-gate-threshold", async () => {
     `the release gate did not say "${wanted}"`,
   );
 
-  return `${lowErrors.find((error) => error.includes("release plan needs")) ?? ""}; ${report.errors.find((error) => error.includes(wanted)) ?? ""}`;
+  return `${short.join("; ")}; ${report.errors.find((error) => error.includes(wanted)) ?? ""}`;
 });
 
 await control("meta-count-mismatch", async () => {
