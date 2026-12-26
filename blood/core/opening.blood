@@ -13,6 +13,8 @@ pub struct Opening {
     /// The last object of the last run. More about it can follow in the next part.
     priv open: Option<Open>
     priv last_object: Option<str>
+    /// Whether an earlier key or point of this run cannot stand where it does. The end of the run says so.
+    priv is_wrong: bool
 }
 
 /// The earlier values of an object so far, and the number of the last kind.
@@ -26,7 +28,7 @@ const CLIENTS: u32 = 2
 const RUNS: u32 = 3
 
 pub fn Opening.new(position: u64, forgotten: u64) -> Opening {
-    Opening { state: core.state.State.new(position), next: 0, last: .None, kind: 0, forgotten, size: core.past.Weight { bytes: 0, items: 0 }, open: .None, last_object: .None }
+    Opening { state: core.state.State.new(position), next: 0, last: .None, kind: 0, forgotten, size: core.past.Weight { bytes: 0, items: 0 }, open: .None, last_object: .None, is_wrong: false }
 }
 
 /// The parents can come after their children, so only here the core can look for a tree.
@@ -123,16 +125,10 @@ priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.
 priv fn Opening.end_object(mut o: Opening) fails { BadPart } {
     let .Some(open) = std.mem.replace(mut o.open, Option<Open>.None) else { return }
     let Open { past, kind, has_ancestors, .. } = move open
-    let number = o.run_number()
-    let is_deleted = o.state.document.deleted.contains(past.before.id)
-    fits(is_deleted || o.state.document.objects.contains(past.before.id))?
-    fits(past.gone is .None || (has_ancestors && is_deleted))?
-    if past.is_home { fits(past.before.placer().run != number || past.before.pointer().run != number)? } else if kind >= ORDER {
-        fits(!past.has_order() || past.before.placer().run != number)?
-        fits(!past.has_point() || past.before.pointer().run != number)?
-        fits((!past.has_order() && !past.has_point()) || past.order_back() || past.point_back())?
+    fits(past.gone is .None || has_ancestors)?
+    if !past.is_home && kind >= ORDER {
+        if (past.has_order() || past.has_point()) && !past.order_back() && !past.point_back() { o.is_wrong = true }
     }
-    for at in 0..past.before.fields.len() { fits(past.before.writer_at(at).run != number)? }
     let last = o.state.runs.all.len() - 1
     o.state.runs.all[last].keep(past)
 }
@@ -142,6 +138,7 @@ priv fn Opening.run_number(o: Opening) -> u64 { o.state.runs.all[o.state.runs.al
 /// The last run is whole, so its size is known.
 priv fn Opening.end_run(mut o: Opening) fails { BadPart } {
     o.end_object()?
+    fits(!o.is_wrong)?
     let count = o.state.runs.all.len()
     if count == 0 { return }
     fits(o.state.runs.all[count - 1].size() == o.size && o.state.runs.all[count - 1].is_within())?
@@ -180,40 +177,46 @@ priv fn Opening.earlier(mut o: Opening, each: schema.v1.Earlier, authors: Vec<co
         .Some(known) => move known
         .None => Open { past: core.past.Past.new(each.object_id), kind: 0, has_ancestors: false }
     }
+    let is_deleted = o.state.document.deleted.contains(each.object_id)
+    fits(is_deleted || o.state.document.objects.contains(each.object_id))?
+    let number = o.run_number()
     match each.kind {
         .Made(_) => { open.past.made = true }
         .Object(stored) => {
-            fits(stored.id == each.object_id)?
+            fits(is_deleted && stored.id == each.object_id)?
             for index in 1..stored.fields.len() { fits(stored.fields[index - 1].name.cmp(stored.fields[index].name) == .Less)? }
             let object = core.document.Object.from_canvas(stored, authors, 0)
             fits(core.document.is_within(object.size))?
             open.past.gone = .Some(core.past.Gone { object: move object, ancestors: [], at: core.past.At { position: 0, change: 0 } })
         }
         .Ancestors(above) => {
-            fits(o.is_place(above.deleted_at))?
+            fits(o.is_place(above.deleted_at) && above.deleted_at > number)?
             let .Some(gone) = std.mem.replace(mut open.past.gone, Option<core.past.Gone>.None) else { fail BadPart {} }
             let core.past.Gone { object, .. } = move gone
             open.past.gone = .Some(core.past.Gone { object: move object, ancestors: above.ancestors.clone(), at: core.past.At { position: above.deleted_at, change: above.deleted_change.to_u64() } })
             open.has_ancestors = true
         }
         .Move(home) => {
-            fits(o.is_place(home.moved_at))?
+            fits(o.is_place(home.moved_at) && home.moved_at > number)?
             open.past.is_home = true
             open.past.moved = core.past.At { position: home.moved_at, change: home.moved_change.to_u64() }
             open.past.before.put_place(core.document.Place.from_schema(home.place), writer_of(authors, home.place_writer), 0)
             open.past.before.put_point(core.document.Point.from_schema(home.point), writer_of(authors, home.point_writer), 0)
+            fits(open.past.before.placer().run != number || open.past.before.pointer().run != number)?
         }
         .Order(key) => {
-            fits(!open.past.is_home)?
+            if open.past.is_home { o.is_wrong = true }
             open.past.before.put_place(core.document.Place { parent: "", order: key.order.clone() }, writer_of(authors, key.writer), 0)
+            fits(!open.past.has_order() || open.past.before.placer().run != number)?
         }
         .Point(earlier) => {
-            fits(!open.past.is_home)?
+            if open.past.is_home { o.is_wrong = true }
             let point = match earlier.point {
                 .Some(known) => core.document.Point.from_schema(known)
                 .None => core.document.Point { x: 0, y: 0 }
             }
             open.past.before.put_point(point, writer_of(authors, earlier.writer), 0)
+            fits(!open.past.has_point() || open.past.before.pointer().run != number)?
         }
         .Field(field) => {
             let count = open.past.before.fields.len()
@@ -222,7 +225,9 @@ priv fn Opening.earlier(mut o: Opening, each: schema.v1.Earlier, authors: Vec<co
                 .Some(known) => core.document.value_from(known)
                 .None => .Nothing
             }
-            open.past.before.add(writer_of(authors, field.writer), 0, field.name, move value)
+            let writer = writer_of(authors, field.writer)
+            fits(writer.run != number)?
+            open.past.before.add(writer, 0, field.name, move value)
         }
         .Unknown => fail BadPart {}
     }
