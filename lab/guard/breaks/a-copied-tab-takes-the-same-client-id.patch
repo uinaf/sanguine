@@ -5,7 +5,7 @@ Test: lab/test/browser.test.ts > a copied tab never uses a number again
 
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
-@@ -161,8 +161,10 @@ async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
+@@ -347,8 +347,10 @@ async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
    const [navigation] = performance.getEntriesByType("navigation");
    const isAgain = wasOpen || is(object({ type: literal("reload") }), navigation);
  
@@ -17,4 +17,4 @@ Test: lab/test/browser.test.ts > a copied tab never uses a number again
 +      : async () => {};
  
      if (free !== undefined) {
-       return { name: last, free };
+       return { name: last, free, isNew: false };
