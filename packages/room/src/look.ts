@@ -49,6 +49,7 @@ type Log = {
   readonly nextTurn: () => Promise<void>;
   readonly head: () => number;
   readonly stepDown: () => void;
+  readonly restored: () => void;
   readonly goOn: () => void;
   readonly beforeRetry: () => void;
 };
@@ -77,8 +78,19 @@ const sayFound = ({ position, digest }: Known, named: Named): Verdict =>
  * or a snapshot remembers nothing of it: the entries do not name their edits.
  */
 export function openLook(log: Log): Look {
-  const { journal, canvas, claim, clock, stopped, nextTurn, head, stepDown, goOn, beforeRetry } =
-    log;
+  const {
+    journal,
+    canvas,
+    claim,
+    clock,
+    stopped,
+    nextTurn,
+    head,
+    stepDown,
+    restored,
+    goOn,
+    beforeRetry,
+  } = log;
 
   const known = new Map<string, Known>();
   const asking = new Set<Asked>();
@@ -131,6 +143,10 @@ export function openLook(log: Log): Look {
 
     for (let attempt = 1; !stopped.aborted; attempt += 1) {
       const finding = await answerTo(() => journal.find(place, ids), clock, stopped);
+
+      if (finding?.tag === "restored") {
+        restored();
+      }
 
       if (finding !== undefined && finding.tag !== "found") {
         stepDown();

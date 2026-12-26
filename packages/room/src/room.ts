@@ -62,6 +62,7 @@ import { forgetOldRuns } from "./restored.ts";
 import type { Place } from "./place.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
+import type { Setbacks } from "./setbacks.ts";
 import { memoryOf, newShares } from "./shares.ts";
 import { newWaiters } from "./read-only.ts";
 import { keepSnapshots, type SnapshotHost } from "./snapshots.ts";
@@ -320,6 +321,7 @@ type Shared = {
   readonly place: Place;
   readonly isAwaited: () => boolean;
   readonly unused: () => void;
+  readonly restored: Setbacks;
 };
 
 function isDragPlace(bytes: Uint8Array): boolean {
@@ -355,12 +357,21 @@ export async function openRoom(
   }
 }
 
-type Opening = Omit<Start, "opened">;
+type Opening = Omit<Start, "opened" | "restored"> & Pick<Shared, "restored">;
 
 async function openWith(opening: Opening & { core: Core }): Promise<Room> {
   const { canvas, claim, core, host } = opening;
+  let isRestored = false;
+
+  const restored = () => {
+    if (!isRestored) {
+      isRestored = true;
+      opening.restored(canvas, claim.history);
+    }
+  };
 
   const opened = await openCanvas({
+    restored,
     ...{ canvas, core, openCore: host.openCore, clock: host.clock },
     claim: { history: claim.history, fence: claim.fence },
     ...{ journal: host.journal, snapshots: host.snapshots },
@@ -371,7 +382,7 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
   });
 
   const room = runRoom({
-    ...opening,
+    ...{ ...opening, restored },
     opened: opened ?? {
       core,
       log: newLog(),
@@ -395,10 +406,11 @@ type Start = {
   kept: Kept;
   opened: Opened;
   host: Host;
-} & Shared;
+  restored: () => void;
+} & Omit<Shared, "restored">;
 
 function runRoom(start: Start): Room {
-  const { canvas, claim, kept, opened, host, traps, place } = start;
+  const { canvas, claim, kept, opened, host, traps, place, restored } = start;
   const { core, log } = opened;
   const { clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
@@ -496,7 +508,7 @@ function runRoom(start: Start): Room {
   }
 
   const look: Look = openLook({
-    ...{ journal: host.journal, canvas, claim, clock, stopped: stopped.signal },
+    ...{ journal: host.journal, canvas, claim, clock, stopped: stopped.signal, restored },
     stepDown: () => {
       void stepDown();
     },
@@ -858,7 +870,9 @@ function runRoom(start: Start): Room {
       }
 
       if (reading !== undefined) {
-        if (reading.tag !== "other_fence") {
+        if (reading.tag === "restored") {
+          restored();
+        } else if (reading.tag !== "other_fence") {
           report(
             new Broken(`the entries after ${after} are gone from the journal: ${reading.tag}`),
           );
@@ -1943,7 +1957,7 @@ function runRoom(start: Start): Room {
             place,
             clock,
             newId,
-            report,
+            ...{ report, restored },
             stepDown: () => {
               void stepDown();
             },

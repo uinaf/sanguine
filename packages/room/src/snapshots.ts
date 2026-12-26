@@ -75,6 +75,7 @@ type Parts = {
   readonly stopped: AbortSignal;
   readonly report: (error: Error) => void;
   readonly stepDown: () => void;
+  readonly restored: () => void;
   readonly trapped: (cause: unknown) => void;
 };
 
@@ -477,6 +478,10 @@ export function keepSnapshots(parts: Parts): Keeper {
       }
 
       if (error?.name === "ClaimLost") {
+        if (error.message === "restored") {
+          parts.restored();
+        }
+
         parts.stepDown();
 
         return;
