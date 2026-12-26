@@ -27,6 +27,12 @@ export function newApplied() {
         }
       }
     },
+    restart: (next: number): void => {
+      position = next;
+      history.length = 0;
+      history.push({ position: next, at: Date.now() });
+      waiting.length = 0;
+    },
     when: (wanted: number, act: (at: number) => void): void => {
       const at = whenAt(wanted);
 

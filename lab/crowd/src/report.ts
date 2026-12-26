@@ -72,12 +72,16 @@ function actors(all: ReadonlyArray<Author>): Array<string> {
     ]),
     ...all.map(({ name, planned, made, saved, savedAfter, open, waits }) => {
       const whole = waits.map((each) => each.whole);
-      const untilSent = waits.map((each) => each.untilSent);
+
+      const untilSent = waits.flatMap(({ made: one, untilSent: at }) =>
+        one === undefined || one.sentMs === null ? [] : [at],
+      );
 
       return row([
         ...[name, planned, made, saved, savedAfter],
         ...[made - saved - savedAfter - open, open],
-        ...[share(whole, 0.5), share(whole, 0.99), share(untilSent, 0.99)].map(round),
+        ...[share(whole, 0.5), share(whole, 0.99)].map(round),
+        untilSent.length === 0 ? "-" : round(share(untilSent, 0.99)),
       ]);
     }),
   ];
@@ -180,6 +184,19 @@ function lagLines(seen: Seen): Array<string> {
     ),
     ...[...own].map(([who, all]) => line(`  ${who}`, spread(all, " ms"))),
     line(
+      "Client settled",
+      "how long after the wire answer the timed client's promise resolved; below 0 if from its entry first",
+    ),
+    line(
+      "",
+      spread(
+        seen.timed.made.flatMap(({ ms, answeredMs }) =>
+          ms === null || answeredMs === null ? [] : [ms - answeredMs],
+        ),
+        " ms",
+      ),
+    ),
+    line(
       "Others see it",
       "once a second: the oldest saved entry that somebody had not applied, in bounds",
     ),
@@ -223,7 +240,9 @@ function lagLines(seen: Seen): Array<string> {
       ),
     line(
       "Everybody had the end",
-      `${round(Math.max(...seen.settled.map(({ tookMs }) => tookMs)))} ms after the last edit was saved`,
+      seen.settled.some(({ late }) => late.length > 0)
+        ? `no: ${seen.settled.reduce((sum, { late }) => sum + late.length, 0)} were behind after ${round(Math.max(...seen.settled.map(({ tookMs }) => tookMs)))} ms`
+        : `${round(Math.max(...seen.settled.map(({ tookMs }) => tookMs)))} ms after the last edit was saved`,
     ),
     "",
     row(["", "half ms", "99% ms", "worst ms", "entries"]),
@@ -341,6 +360,7 @@ export function describe(seen: Seen, about: About, { broken, unsure, slow }: Ver
     line("Snapshots", about.snapshots),
     "",
     ...actors(authors),
+    line("", "sent 99% is the wire send; for agents inside the server it is not seen, and is -"),
     "",
     ...lagLines(seen),
     "",

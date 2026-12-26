@@ -51,12 +51,14 @@ export function editsOf(plan: Plan, kind: Kind, author: number): ReadonlyArray<P
   const [least, most] = kind === "agent" ? plan.agentCards : [1, 1];
   const below = (limit: number) => Math.floor(random() * limit);
 
+  const marginMs = Math.min(200, (plan.seconds * 1000) / 20);
+
   return Array.from({ length: turns }, (_, turn) => {
     const [size, first] = [least + below(most - least + 1), below(plan.cards)];
 
     return {
       mark: (turn + 1) * authors + own,
-      at: (turn + random()) * everyMs,
+      at: Math.min((turn + random()) * everyMs, Math.max(0, plan.seconds * 1000 - marginMs)),
       cards: Array.from({ length: size }, (_each, next) => (first + next) % plan.cards),
       y: below(height),
     };

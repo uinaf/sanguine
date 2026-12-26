@@ -13,7 +13,7 @@ export function readAgents(said: string): ReadonlyArray<Made> {
   const begun = linesOf(said, "START").map((line): Made => {
     const start = parse(StartLine, JSON.parse(line));
 
-    return { ...start, who: "agent", end: "open", ms: null, sentMs: 0 };
+    return { ...start, who: "agent", end: "open", ms: null, sentMs: null };
   });
 
   const rows = Map.groupBy(begun, ({ mark }) => mark);

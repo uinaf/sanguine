@@ -31,3 +31,12 @@ test("an entry that only arrives later is answered when it is applied", async ()
 
   await expect(done.promise).resolves.toBeGreaterThan(0);
 });
+
+test("another, shorter history replaces what was applied before", () => {
+  const applied = newApplied();
+
+  applied.advance(10);
+  applied.restart(2);
+
+  expect(applied.position()).toBe(2);
+});

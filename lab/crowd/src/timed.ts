@@ -6,7 +6,7 @@ import { parse, string } from "valibot";
 import { Card, inOrder, partsOfAPixel, placeAtFirst, Sign, workIsOver } from "./board.ts";
 import { share } from "./check.ts";
 import { editsOf, planOf, type Planned } from "./edits.ts";
-import { readLog, type Stored } from "./log.ts";
+import { differsAt, matchesPlan, readLog } from "./log.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
 import { openReader, type Reader } from "./reader.ts";
@@ -24,7 +24,6 @@ const heard: Array<Uint8Array> = [];
 const backs: Array<Back> = [];
 let lateMs = 0;
 let ids: ReadonlyArray<CardId> = [];
-let planned: ReturnType<typeof planOf> | undefined;
 let setting: Setting | undefined;
 let witness: Reader | undefined;
 
@@ -59,14 +58,6 @@ const members = (): ReadonlyArray<Member> => [
   ...pages.map((page, at) => pageMember(`person ${at}`, page)),
   ...(witness === undefined ? [] : [readerMember("the reader of the log", witness)]),
 ];
-
-function isAsPlanned({ mark, ids: moved }: Stored): boolean {
-  planned ??= planOf(known().plan);
-
-  const wanted = new Set<string | undefined>(planned.get(mark)?.cards.map((card) => ids[card]));
-
-  return moved.length === wanted.size && moved.every((id) => wanted.has(id));
-}
 
 async function save(edited: Promise<{ readonly status: string }>): Promise<void> {
   const answer = await edited;
@@ -257,14 +248,17 @@ serve({
     await save(canvas.edit(Sign.update(sign, { says: workIsOver })));
     await until(wire.isAnswered);
 
-    return { position: wire.lastSaved() };
+    return { position: wire.lastSaved(), at: wire.lastSavedAt() };
   },
 
-  settle: async (given) =>
-    settle(members(), {
-      ...{ last: parse(Head, given).position, backs },
+  settle: async (given) => {
+    const { position, at } = parse(Head, given);
+
+    return settle(members(), {
+      ...{ last: position, since: at, backs },
       forMs: settleFor(known().plan),
-    }),
+    });
+  },
 
   look: async () => {
     const kept: Array<Uint8Array> = [];
@@ -283,16 +277,17 @@ serve({
     const live = readLog(heard).prints;
 
     const after = await settle([...members(), pageMember("a fresh page", fresh)], {
-      ...{ last: stored.last, backs: [] },
+      ...{ last: stored.last, since: Date.now(), backs: [] },
       forMs: settleFor(known().plan),
     });
 
-    const changedAt = live.findIndex((print, at) => print !== stored.prints[at]) + 1;
+    const changedAt = differsAt(live, stored.prints);
+    const wanted = planOf(known().plan);
 
     return {
       stored: stored.stored.map((each) => ({
-        ...{ mark: each.mark, position: each.position, cards: each.ids.length },
-        isAsPlanned: isAsPlanned(each),
+        ...{ mark: each.mark, position: each.position, cards: each.moves.length },
+        isAsPlanned: matchesPlan(each, wanted.get(each.mark), ids),
       })),
       ...{
         last: stored.last,

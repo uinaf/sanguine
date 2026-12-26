@@ -3,12 +3,15 @@ import { createHash } from "node:crypto";
 import { decodeEntry, type Point, type StoredChange } from "@sanguine.build/proto/v1";
 
 import { workIsOver } from "./board.ts";
+import type { Planned } from "./edits.ts";
 
 /** What the log says about one edit of the crowd. */
+export type Move = { readonly id: string; readonly x: number; readonly y: number };
+
 export type Stored = {
   readonly mark: number;
   readonly position: number;
-  readonly ids: ReadonlyArray<string>;
+  readonly moves: ReadonlyArray<Move>;
 };
 
 export type ReadLog = {
@@ -55,6 +58,50 @@ function saysOver({ kind }: StoredChange): boolean {
   return value !== undefined && "value" in value && value.value === workIsOver;
 }
 
+/**
+ * Whether the log holds exactly the edit of the plan: the same cards, each once, at the mark of the edit
+ * and at its planned y.
+ */
+export function matchesPlan(
+  { mark, moves }: Stored,
+  wanted: Planned | undefined,
+  ids: ReadonlyArray<string>,
+): boolean {
+  if (wanted === undefined) {
+    return false;
+  }
+
+  const expected = new Set(
+    wanted.cards.flatMap((card) => {
+      const id = ids[card];
+
+      return id === undefined ? [] : [id];
+    }),
+  );
+
+  const named = new Set(moves.map(({ id }) => id));
+
+  return (
+    expected.size === wanted.cards.length &&
+    moves.length === expected.size &&
+    named.size === moves.length &&
+    moves.every(({ id, x, y }) => x === mark && y === wanted.y && expected.has(id))
+  );
+}
+
+/** The first entry at which two lists differ, 1 for the first. 0 when they are the same. */
+export function differsAt(one: ReadonlyArray<string>, other: ReadonlyArray<string>): number {
+  const shortest = Math.min(one.length, other.length);
+
+  for (let at = 0; at < shortest; at += 1) {
+    if (one[at] !== other[at]) {
+      return at + 1;
+    }
+  }
+
+  return 0;
+}
+
 /** Plays the log from the first entry on, without a core, so it cannot repeat a mistake of one. */
 export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
   const cards = new Map<string, Point>();
@@ -73,7 +120,7 @@ export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
 
     const { kind } = entry.value;
 
-    const marks = new Map<number, Array<string>>();
+    const marks = new Map<number, Array<Move>>();
 
     for (const change of kind.case === "edit" ? kind.value.changes : []) {
       const place = placeOf(change);
@@ -90,13 +137,16 @@ export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
         cards.set(place.id, place.point);
 
         if (!place.isNew) {
-          marks.set(place.point.x, [...(marks.get(place.point.x) ?? []), place.id]);
+          marks.set(place.point.x, [
+            ...(marks.get(place.point.x) ?? []),
+            { id: place.id, x: place.point.x, y: place.point.y },
+          ]);
         }
       }
     }
 
-    for (const [mark, ids] of marks) {
-      stored.push({ mark, position: at + 1, ids });
+    for (const [mark, moves] of marks) {
+      stored.push({ mark, position: at + 1, moves });
     }
 
     pictures.push(nameOf(sum));

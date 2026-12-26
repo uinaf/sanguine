@@ -62,16 +62,16 @@ async function work(
       const edits = editsOf(plan, kind, who === "agent" ? at : plan.timed + at);
 
       return pace({ from, seconds: plan.seconds, edits }, async ({ mark, cards, y }) => {
-        const mine = { mark, cards: cards.length, who, at: Date.now(), sentMs: 0 };
+        const mine = { mark, cards: cards.length, who, at: Date.now(), sentMs: null };
         const began = performance.now();
 
         made.set(mark, { ...mine, end: "open", ms: null });
 
-        const { end, position } = await reader.edit(
+        const { end, position, sentMs } = await reader.edit(
           cards.map((card) => moveTo(ids[card] ?? "", mark, y)),
         );
 
-        made.set(mark, { ...mine, end, ms: performance.now() - began });
+        made.set(mark, { ...mine, end, ms: performance.now() - began, sentMs });
 
         if (end === "saved") {
           reader.when(position, (at) => {
@@ -142,9 +142,12 @@ serve({
     return { made: made.flat(), samples: stop() };
   },
 
-  settle: async (given) =>
-    settle(members(), {
-      ...{ last: parse(Head, given).position, backs },
+  settle: async (given) => {
+    const { position, at } = parse(Head, given);
+
+    return settle(members(), {
+      ...{ last: position, since: at, backs },
       forMs: settleFor(about().plan),
-    }),
+    });
+  },
 });

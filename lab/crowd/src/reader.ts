@@ -19,6 +19,8 @@ import { afterMs } from "./work.ts";
 
 type Answered = { readonly end: string; readonly position: number };
 
+type Sent = Answered & { readonly sentMs: number | null };
+
 export type Reader = {
   readonly position: () => number;
   /** Acts with the moment this connection first applied the entry. */
@@ -31,7 +33,7 @@ export type Reader = {
   readonly again: () => number;
   /** The time until the room answers. It hears nobody while it does something else. */
   readonly ask: () => Promise<number>;
-  readonly edit: (changes: ReadonlyArray<Change>) => Promise<Answered>;
+  readonly edit: (changes: ReadonlyArray<Change>) => Promise<Sent>;
   readonly close: () => void;
   /** Loses the connection, and comes back like after any loss. */
   readonly leave: () => void;
@@ -255,8 +257,12 @@ export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {})
       const name = await digest(content.bytes);
       const { promise, resolve } = Promise.withResolvers<Answered>();
       const number = (counts.number += 1);
+      const began = performance.now();
+      let sentMs: number | null = null;
 
       const sayIt = () => {
+        sentMs ??= performance.now() - began;
+
         say({ case: "edit", value: { clientId, number, digest: name, ...asked } });
       };
 
@@ -266,7 +272,7 @@ export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {})
         sayIt();
       }
 
-      return promise;
+      return { ...(await promise), sentMs };
     },
     leave: () => {
       socket.close();

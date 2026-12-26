@@ -79,25 +79,56 @@ export async function settle(
   members: ReadonlyArray<Member>,
   {
     last,
+    since,
     forMs,
     backs,
-  }: { readonly last: number; readonly forMs: number; readonly backs: Array<Back> },
+  }: {
+    readonly last: number;
+    readonly since: number;
+    readonly forMs: number;
+    readonly backs: Array<Back>;
+  },
 ): Promise<Settled> {
-  const began = performance.now();
+  const elapsed = () => Math.max(0, Date.now() - since);
   const late = () => members.filter((member) => !hasAll(member, last));
+  let missed = late();
+  let accepted = missed.length === 0;
 
-  while (late().length > 0 && performance.now() - began < forMs) {
-    await sleep(lookMs);
+  while (!accepted) {
+    const left = forMs - elapsed();
+
+    if (left <= 0) {
+      break;
+    }
+
+    await sleep(Math.min(lookMs, left));
+
+    const at = elapsed();
+    const nowMissed = late();
+
+    if (nowMissed.length === 0 && at <= forMs) {
+      accepted = true;
+      missed = [];
+      break;
+    }
+
+    if (nowMissed.length > 0) {
+      missed = nowMissed;
+    }
+
+    if (at >= forMs) {
+      break;
+    }
   }
 
-  const tookMs = performance.now() - began;
+  const tookMs = elapsed();
 
   const sum = (of: (member: Member) => number) =>
     members.reduce((total, member) => total + of(member), 0);
 
   return {
     ...{ tookMs, backs },
-    late: late().map(
+    late: missed.map(
       (member) => `${member.name}: applied ${member.applied()}, received ${member.received()}`,
     ),
     pages: members.flatMap(({ name, page }) => (page === undefined ? [] : [page.shown(name)])),

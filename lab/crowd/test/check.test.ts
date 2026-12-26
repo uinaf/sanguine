@@ -65,6 +65,14 @@ const withPage = (more: Partial<Seen["end"]["pages"][number]>): Seen =>
     pages: small.end.pages.slice(0, 1).map((page) => ({ ...page, ...more })),
   });
 
+const withEndPage = (more: Partial<Seen["end"]["pages"][number]>): Seen => ({
+  ...small,
+  end: {
+    ...small.end,
+    pages: small.end.pages.map((page, at) => (at === 0 ? { ...page, ...more } : page)),
+  },
+});
+
 const repeatedTail = (seen: Seen, count: number): Seen => ({
   ...seen,
   end: {
@@ -108,6 +116,15 @@ test.for<[string, Seen]>([
   ["full", full],
 ])("a %s run in which everything is right is good", ([, seen]) => {
   expect(judge(seen)).toEqual({ broken: [], unsure: [], slow: [] });
+});
+
+test("the report does not say everybody had the end when somebody was late", () => {
+  const about = { commit: "0", host: "a host", cores: "", snapshots: "none" };
+  const seen = settledWith(full, { late: ["viewer 7: applied 12, received 12"] });
+  const said = describe(seen, about, judge(seen));
+
+  expect(said).toContain("no: 1 were behind after");
+  expect(said).not.toContain("Everybody had the end:   5");
 });
 
 test("the report counts against the whole load of ten minutes", () => {
@@ -164,7 +181,97 @@ test.for<[string, Seen, string]>([
     `1 pages show another canvas than the log gives: viewer 0 at entry ${small.head}`,
   ],
 ])("finds %s", ([, seen, said]) => {
-  expect(judge(seen)).toMatchObject({ broken: [said], unsure: [] });
+  expect(judge(seen).broken).toEqual([said]);
+});
+
+test("a client that settles late after an answer in time is not slow", () => {
+  const late = hundred(2, (each) => [{ ...each, ms: 300 }]);
+
+  expect(judge(late).slow).toEqual([]);
+  expect(judge(late).unsure).toEqual([]);
+});
+
+test("an edit that the client settled from an entry without an answer has no answer", () => {
+  const noAnswer = hundred(1, (each) => [{ ...each, answeredMs: null, ms: 5, end: "saved" }]);
+
+  expect(judge(noAnswer).unsure).toContainEqual(
+    expect.stringMatching(/^1 edits have no answer that says how they ended: \d+$/u),
+  );
+});
+
+test("a tiny run with a missing agent edit proves nothing", () => {
+  const [one] = small.others.filter(({ who }) => who === "agent");
+
+  const seen = {
+    ...small,
+    others: small.others.filter(({ mark }) => mark !== one?.mark),
+    end: storedWithout(small, [one?.mark ?? 0]),
+  };
+
+  expect(judge(seen).unsure).toContainEqual(
+    "the agents made 9 and saved 9 of the 10 edits of the plan",
+  );
+});
+
+test("a tiny run with a refused agent edit proves nothing", () => {
+  const [one] = small.others.filter(({ who }) => who === "agent");
+  const seen = ended(small, [one?.mark ?? 0], { end: "changed" });
+
+  expect(judge(seen).unsure).toContainEqual(
+    "the agents made 10 and saved 9 of the 10 edits of the plan",
+  );
+});
+
+test("a page that received one entry more than it applied proves nothing, before and after the kill", () => {
+  const page = { applied: small.head, received: small.head + 1 };
+  const before = withPage(page);
+  const after = withEndPage(page);
+
+  for (const seen of [before, after]) {
+    const { broken, unsure } = judge(seen);
+
+    expect(broken).toEqual([]);
+    expect(unsure).toContainEqual(
+      `1 pages had received entries they had not applied, so nobody can say what they show: viewer 0: applied ${small.head}, received ${small.head + 1}`,
+    );
+  }
+});
+
+test("a wrong picture stays broken when the page also received more than it applied", () => {
+  const seen = withPage({ applied: small.head, received: small.head + 1, picture: "other" });
+  const { broken, unsure } = judge(seen);
+
+  expect(broken).toEqual([
+    `1 pages show another canvas than the log gives: viewer 0 at entry ${small.head}`,
+  ]);
+  expect(unsure).toContainEqual(
+    expect.stringContaining("had received entries they had not applied"),
+  );
+});
+
+test("a witness that heard fewer entries than the log proves nothing", () => {
+  const seen = { ...small, end: { ...small.end, heard: small.head - 1 } };
+
+  expect(judge(seen).unsure).toContainEqual(
+    `the witness heard ${small.head - 1} entries, and the restarted log has ${small.head}`,
+  );
+  expect(judge(seen).broken).toEqual([]);
+});
+
+test("a log shorter than what the witness heard is broken", () => {
+  const seen = { ...small, end: { ...small.end, heard: small.head + 1 } };
+
+  expect(judge(seen).broken).toContainEqual(
+    `the restarted log has ${small.head} entries, and the witness heard ${small.head + 1}`,
+  );
+});
+
+test("the restarted log must end at the last edit before the kill", () => {
+  const seen = { ...small, end: { ...small.end, kept: small.head + 1 } };
+
+  expect(judge(seen).unsure).toContainEqual(
+    `the restarted log has ${small.head + 1} entries, and the last edit before the kill is entry ${small.head}`,
+  );
 });
 
 test("a viewer who left and caught up again makes the run prove nothing", () => {
@@ -200,12 +307,13 @@ test("receipt ahead of apply with a repeated picture is not taken for the end", 
     picture: "same",
   });
 
-  expect(judge(repeatedTail(seen, 3))).toMatchObject({
-    broken: [],
-    unsure: [
-      `1 pages show an older entry than ${small.head}, the last edit before the kill: viewer 0: applied ${small.head - 2}, received ${small.head}`,
-    ],
-  });
+  const judged = judge(repeatedTail(seen, 3));
+
+  expect(judged.broken).toEqual([]);
+  expect(judged.unsure).toEqual([
+    `1 pages had received entries they had not applied, so nobody can say what they show: viewer 0: applied ${small.head - 2}, received ${small.head}`,
+    `1 pages show an older entry than ${small.head}, the last edit before the kill: viewer 0: applied ${small.head - 2}, received ${small.head}`,
+  ]);
 });
 
 test("a page that applied more than it received proves nothing", () => {
@@ -263,7 +371,7 @@ const hundred = (bad: number, change: (each: TimedMade) => ReadonlyArray<TimedMa
   },
 });
 
-const slow = (each: TimedMade) => [{ ...each, ms: 251 }];
+const slow = (each: TimedMade) => [{ ...each, answeredMs: 251 }];
 
 test("a short run where everybody saved what was planned is not inconclusive", () => {
   const brief = perfect({ ...goal, seconds: 2, perSecond: { people: 38, agents: 44 } });
@@ -279,7 +387,11 @@ test.for<[string, Seen, boolean]>([
   ["99 of 100 edits are in time", hundred(1, slow), false],
   ["98 of 100 edits are in time", hundred(2, slow), true],
   ["2 of 100 are refused at once", hundred(2, (each) => [{ ...each, ms: 3, end: "full" }]), true],
-  ["2 of 100 have no answer", hundred(2, (each) => [{ ...each, ms: null, end: "open" }]), true],
+  [
+    "2 of 100 have no answer",
+    hundred(2, (each) => [{ ...each, ms: null, answeredMs: null, end: "open" }]),
+    true,
+  ],
   ["2 of 100 were never made", hundred(2, () => []), true],
   ["2 of 100 began late", hundred(2, (each) => [{ ...each, at: each.at + 240 }]), true],
 ])("when %s, the run is judged right", ([, seen, isSlow]) => {

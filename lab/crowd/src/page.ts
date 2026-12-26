@@ -1,13 +1,12 @@
-import type { Core } from "@sanguine.build/core";
 import { type LiveCanvas, openOn } from "@sanguine.build/client/inside";
 import { decodeClientMessage, decodeServerMessage } from "@sanguine.build/proto/v1";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 
-import { decodeCoreInput, decodeCoreOutput } from "../../../packages/core/gen/core.ts";
 import { newTab } from "../../../packages/testing/src/tab.ts";
 import { newApplied } from "./applied.ts";
 import { newArrivals } from "./arrivals.ts";
+import { watchCore } from "./core.ts";
 import { Board, Card, partsOfAPixel, Sign, workIsOver } from "./board.ts";
 import { type Door, knock } from "./door.ts";
 import { pictureOf } from "./log.ts";
@@ -24,6 +23,8 @@ export type ShippedPage = {
     readonly answered: ReadonlyMap<number, number>;
     /** The furthest place in the log that the server gave to an edit of this page. */
     readonly lastSaved: () => number;
+    /** When the server answered the edit that is saved highest. */
+    readonly lastSavedAt: () => number;
     /** Whether the server has answered the newest edit. Its entry can come before the answer. */
     readonly isAnswered: () => boolean;
     readonly closes: () => number;
@@ -54,7 +55,16 @@ export async function openShippedPage(
   const marks = new Map<number, number>();
   const arrivals = newArrivals();
   const page = newApplied();
-  const counts = { closes: 0, again: 0, highest: 0, lastSaved: 0, waits: 0, answered: 0 };
+
+  const counts = {
+    closes: 0,
+    again: 0,
+    highest: 0,
+    lastSaved: 0,
+    lastSavedAt: 0,
+    waits: 0,
+    answered: 0,
+  };
 
   function hear(bytes: Uint8Array): void {
     const message = decodeServerMessage(bytes);
@@ -87,6 +97,7 @@ export async function openShippedPage(
         }
 
         counts.lastSaved = Math.max(counts.lastSaved, outcome.value.position);
+        counts.lastSavedAt = Date.now();
 
         if (mark !== undefined) {
           answered.set(mark, performance.now());
@@ -105,42 +116,16 @@ export async function openShippedPage(
 
   const base = newTab(() => door.origin, Board.name);
 
-  const watchCore = (core: Core): Core => {
-    let loaded = 0;
-
-    return {
-      version: core.version,
-      step: (input) => {
-        const asked = decodeCoreInput(input);
-        const output = core.step(input);
-
-        if (asked.ok) {
-          const kind = asked.value.kind;
-
-          if (kind.case === "load") {
-            const said = decodeCoreOutput(output);
-            const { after, entries } = kind.value;
-
-            if (said.ok && said.value.kind.case === "done" && after === loaded) {
-              loaded = after + entries.length;
-            }
-          } else if (kind.case === "changes") {
-            const said = decodeCoreOutput(output);
-
-            if (said.ok && said.value.kind.case === "changes") {
-              page.advance(loaded);
-            }
-          }
-        }
-
-        return output;
-      },
-    };
-  };
-
   const canvas = await openOn(Board, Board.name, {
     ...base,
-    openCore: async () => watchCore(await base.openCore()),
+    openCore: async () =>
+      watchCore(await base.openCore(), (loaded) => {
+        if (loaded < page.position()) {
+          page.restart(loaded);
+        } else {
+          page.advance(loaded);
+        }
+      }),
     connect: ({ opened, answered: heardQuiet, received, closed }) => {
       const socket = knock(door);
       let isClosed = false;
@@ -206,6 +191,7 @@ export async function openShippedPage(
     wire: {
       ...{ sent, answered },
       lastSaved: () => counts.lastSaved,
+      lastSavedAt: () => counts.lastSavedAt,
       isAnswered: () => counts.answered >= counts.highest,
       closes: () => counts.closes,
       again: () => counts.again,

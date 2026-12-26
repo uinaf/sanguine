@@ -57,7 +57,11 @@ const undecided: ReadonlySet<string> = new Set(["open", "undecided", "cannotTell
 
 /** Every edit, with the moment when the server answered, also where an app heard of it later. */
 export const answersOf = ({ timed, others }: Seen): ReadonlyArray<Made> => [
-  ...timed.made.map((each) => ({ ...each, ms: each.answeredMs ?? each.ms })),
+  ...timed.made.map((each) =>
+    each.answeredMs === null
+      ? { ...each, ms: null, end: "open" }
+      : { ...each, ms: each.answeredMs, end: each.end },
+  ),
   ...others,
 ];
 
@@ -68,7 +72,7 @@ const say = (list: ReadonlyArray<unknown>, what: string): Array<string> =>
 
 const marksOf = (list: ReadonlyArray<Made>) => list.map(({ mark }) => mark);
 
-const allOf = ({ timed, others }: Seen): ReadonlyArray<Made> => [...timed.made, ...others];
+const allOf = (seen: Seen): ReadonlyArray<Made> => answersOf(seen);
 
 function compare(seen: Seen) {
   const { settled, head, end } = seen;
@@ -109,6 +113,9 @@ function compare(seen: Seen) {
       ...(end.changedAt > 0
         ? [`entry ${end.changedAt} is gone or changed since the readers got it`]
         : []),
+      ...(end.heard > end.kept
+        ? [`the restarted log has ${end.kept} entries, and the witness heard ${end.heard}`]
+        : []),
       ...say(
         (sure ?? [])
           .filter(({ applied, picture }) => end.pictures[applied] !== picture)
@@ -139,6 +146,20 @@ function compare(seen: Seen) {
         ),
         "pages applied more than they had received, so nobody can say what they show",
       ),
+      ...say(
+        pages.flatMap(({ name, applied, received }) =>
+          received > applied ? [`${name}: applied ${applied}, received ${received}`] : [],
+        ),
+        "pages had received entries they had not applied, so nobody can say what they show",
+      ),
+      ...(end.heard < end.kept
+        ? [`the witness heard ${end.heard} entries, and the restarted log has ${end.kept}`]
+        : []),
+      ...(end.kept === head
+        ? []
+        : [
+            `the restarted log has ${end.kept} entries, and the last edit before the kill is entry ${head}`,
+          ]),
       ...say(
         (sure ?? []).flatMap(({ name, applied, received }) =>
           applied < head ? [`${name}: applied ${applied}, received ${received}`] : [],
@@ -318,7 +339,8 @@ export function judge(seen: Seen): Verdict {
     unsure: [
       ...unsure,
       ...askTheActors(seen),
-      ...(plan.isTiny ? [] : [...askTheRate(seen), ...askTheClock(seen)]),
+      ...askTheRate(seen),
+      ...(plan.isTiny ? [] : askTheClock(seen)),
     ],
     slow: plan.isTiny
       ? []

@@ -82,7 +82,7 @@ export const TimedWork = object({
 export const Start = object({ from: number() });
 
 /** The entry of the last edit before the kill. The server itself gave this position. */
-export const Head = object({ position: number() });
+export const Head = object({ position: number(), at: number() });
 
 const Back = object({ mark: number(), at: number() });
 
