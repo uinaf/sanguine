@@ -13,6 +13,7 @@
     "./inside": "./src/inside.ts"
   },
   "dependencies": {
+    "@sanguine.build/access": "workspace:*",
     "@sanguine.build/checker": "workspace:*",
     "@sanguine.build/client": "workspace:*",
     "@sanguine.build/core": "workspace:*",

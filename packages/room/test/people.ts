@@ -7,6 +7,11 @@ import { becomes, settle, type World } from "./harness.ts";
 
 export type Person = { client: Client; device: TestDevice; dials: () => number };
 
+const numbers = new Map<string, number>();
+
+/** The number under which a person first made the edit with this key. */
+export const firstNumber = (key: string): number | undefined => numbers.get(key);
+
 export async function arrives(here: World, author: string, kept?: Kept): Promise<Person> {
   const device = newDevice(kept);
   let dials = 0;
@@ -44,7 +49,15 @@ export async function arrives(here: World, author: string, kept?: Kept): Promise
   onTestFinished(() => client.close());
   await becomes(() => client.picture().connection, "live");
 
-  return { client, device, dials: () => dials };
+  const add: Client["add"] = async (...given) => {
+    const key = await client.add(...given);
+
+    numbers.set(key, (device.kept?.nextNumber ?? 1) - 1);
+
+    return key;
+  };
+
+  return { client: { ...client, add }, device, dials: () => dials };
 }
 
 const never = async () => false;

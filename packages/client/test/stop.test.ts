@@ -259,7 +259,7 @@ test("after a restore, nobody can send an old stop again, because its number can
 
   const restored = await plan.line(1);
 
-  greet(restored, "B", "another history");
+  greet(restored, "Q", "another history");
   await sees(() => restored.said.length, 2);
   tellFound(restored, cannotTell);
   expect(await answered).toMatchObject({ status: "undecided", id: keyFor("A/1") });

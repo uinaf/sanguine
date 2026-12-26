@@ -10,10 +10,10 @@ import {
   trappingCore,
   type World,
 } from "./harness.ts";
-import { arrives, passes, type Person } from "./people.ts";
+import { arrives, firstNumber, passes, type Person } from "./people.ts";
 
 const endsOf = (client: Client): Array<string> =>
-  client.picture().list.map(({ key, state }) => `${key.split("/").at(-1)} ${state}`);
+  client.picture().list.map(({ key, state }) => `${firstNumber(key)} ${state}`);
 
 function savedBy(here: World, name: string): Array<number> {
   const entries = here.batches.flatMap((batch) => batch.entries);

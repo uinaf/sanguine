@@ -418,7 +418,7 @@ test("the person can drop an edit only when the device takes that", async () => 
   expect(again.device.kept?.unseen).toMatchObject([{ edit: { number: 2 } }]);
 });
 
-test("a device from a backup gives out a number again, and the person keeps the edit", async () => {
+test("a device from a backup gets a new client id before it gives out a number again", async () => {
   const backup = newDevice({
     ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 1 },
     ...{ edits: [], unseen: [] },
@@ -434,16 +434,12 @@ test("a device from a backup gives out a number again, and the person keeps the 
   await settle();
   expect(tab.shows()).toEqual({ card: { x: 5 } });
 
-  const taken = await tab.client.add(work([set("card", "x", 64)])).catch(String);
-
-  expect(taken, "the key of the edit").toBe(keyFor("A/1"));
-  expect(edit(tab.client, 1)).toEqual({ state: "sent" });
-  server.tell(refused(1, "numberReused"));
-  await settle();
-
   const again = await tab.line(1);
 
   expect(clientOn(again)).toBe("");
+  await tab.client.add(work([set("card", "x", 64)]));
+  expect(tab.shows()).toEqual({ card: { x: 64 } });
+  expect(sentOn(server)).toEqual([]);
   again.tell(welcome(2, "Z"));
   await settle();
   expect(sentOn(again)).toMatchObject([{ clientId: "Z", number: 1 }]);

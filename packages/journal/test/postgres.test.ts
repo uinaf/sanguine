@@ -44,6 +44,27 @@ testJournal(adapter);
 
 testSnapshots(adapter);
 
+test("a full disk of Postgres is told apart, and the work is stored once there is space", async () => {
+  const { journal, batch, client, store } = await opened();
+  const snapshots = await store.open("canvas");
+  const full = { tag: "failed", reason: "full" };
+
+  await client.query(`
+    CREATE FUNCTION full_disk() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'could not extend file' USING ERRCODE = 'disk_full'; END $$;
+    CREATE TRIGGER full_disk BEFORE INSERT ON sanguine.entry
+      FOR EACH STATEMENT EXECUTE FUNCTION full_disk();
+    CREATE TRIGGER full_disk BEFORE INSERT OR UPDATE OR DELETE ON sanguine.snapshot
+      FOR EACH STATEMENT EXECUTE FUNCTION full_disk();
+  `);
+  expect(await journal.commit(batch)).toEqual(full);
+  await client.query("DROP TRIGGER full_disk ON sanguine.entry");
+  expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
+  expect(await snapshots.beginSnapshot(batch, "a", 2)).toEqual(full);
+  await client.query("DROP TRIGGER full_disk ON sanguine.snapshot");
+  expect(await snapshots.beginSnapshot(batch, "a", 2)).toEqual({ tag: "done" });
+});
+
 async function opened() {
   const store = await adapter.newStore();
   const client = new pg.Client(cluster.at(store.database));

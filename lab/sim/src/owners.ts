@@ -436,6 +436,20 @@ export function watchOwners(
       fail("left before it was stored", seen, { tab, about: `entry ${position}` });
     };
 
+    const isAboutCanvas = ![
+      ...["reconnect", "later", "pong", "mark", "rights", "passWanted"],
+    ].includes(kind.case);
+
+    const mine = owners.get(server)?.claim.fence ?? 0;
+
+    if (isAboutCanvas && newest !== undefined && mine < newest.fence) {
+      fail(
+        "spoke about the canvas of another server",
+        `${server} says ${kind.case} to ${nameOf(tab)}, and another server has "${canvas}"`,
+        { tab },
+      );
+    }
+
     if (kind.case !== "reconnect") {
       expect(
         client === undefined || newestLine === line,

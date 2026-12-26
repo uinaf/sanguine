@@ -641,6 +641,45 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a server that stood still shows nothing of a canvas that another one took",
+    rule: "O3",
+    story: {
+      ...calm(2, 2, [
+        edit(1000, "Ann", 1, "create", 1),
+        { do: "still", at: 2000, server: 1, lasts: 10_000 },
+        { do: "route", at: 2100, tab: 2, server: 2 },
+        { do: "cut", at: 2200, tab: 2, how: "clean" },
+        edit(4000, "Bo", 2, "create", 2),
+        edit(11_000, "Ann", 3, "move", 1),
+      ]),
+      lasts: 20_000,
+    },
+  },
+  {
+    name: "a server that stood still goes on when nobody took its canvas",
+    rule: "O2, O3",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Ann", 1, "create", 1),
+        { do: "still", at: 2000, server: 1, lasts: 10_000 },
+        edit(9000, "Bo", 2, "create", 2),
+      ]),
+      lasts: 20_000,
+    },
+  },
+  {
+    name: "a page keeps its edit while its only server cannot reach the journal",
+    rule: "O3, O7",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Ann", 1, "create", 1),
+        { do: "outage", at: 2000, server: 1, lasts: 58_000 },
+        edit(3000, "Bo", 2, "create", 2),
+      ]),
+      lasts: 70_000,
+    },
+  },
+  {
     name: "a saved edit of a closed tab stays away once the person has seen it",
     rule: "E4",
     story: calm(1, 1, [

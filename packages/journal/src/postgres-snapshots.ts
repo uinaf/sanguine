@@ -366,7 +366,7 @@ export function openSnapshots(reads: Way, writes: Way): Snapshots {
       }
 
       case "refused":
-        return { tag: "failed", reason: "unavailable" };
+        return { tag: "failed", reason: heard.reason };
       case "unheard":
         return { tag: "unknown" };
     }
@@ -402,7 +402,7 @@ export function openSnapshots(reads: Way, writes: Way): Snapshots {
         case "row":
           return parse(Allowed, heard.row);
         case "refused":
-          return { tag: "failed", reason: "unavailable" };
+          return { tag: "failed", reason: heard.reason };
         case "unheard":
           return { tag: "unknown" };
       }
@@ -414,7 +414,7 @@ export function openSnapshots(reads: Way, writes: Way): Snapshots {
         case "row":
           return { tag: parse(Emptied, heard.row).deleted ? "deleted" : "nothing_left" };
         case "refused":
-          return { tag: "failed", reason: "unavailable" };
+          return { tag: "failed", reason: heard.reason };
         case "unheard":
           return { tag: "unknown" };
       }

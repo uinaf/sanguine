@@ -286,9 +286,7 @@ function shows(server: Line, clientId: string, historyId: string): void {
   const { case: kind, value } = greeting(clientId, historyId);
 
   server.tell({ case: kind, value: { ...value, you: { id: "ann" }, position: 2 } });
-  server.tell(
-    entries(0, stored(task("one")), bytesOf(started(`${clientId}1/s`, "bot 2/ann", "A run"))),
-  );
+  server.tell(entries(0, stored(task("one")), bytesOf(started("S1/s", "bot 2/ann", "A run"))));
 }
 
 async function comesBackWith(what: keyof typeof byHand, keptIn: string) {

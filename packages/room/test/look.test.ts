@@ -11,6 +11,7 @@ import {
   hears,
   joined,
   named,
+  newTab,
   openWorld,
   passUntil,
   settle,
@@ -366,20 +367,32 @@ test("an edit keeps its turn when its page connects again and sends it again", a
   expect([...third.savedAt, ...eve.savedAt]).toEqual(["B1 at 2", "E1 at 3"]);
 });
 
-test("an edit counts when another page with the same client id connects", async () => {
+test("a second open page with the same client id gets a new one, and the first page goes on", async () => {
   const { here, ann } = await withCard();
 
   await takeOver(here, ann);
 
   const letGo = holdFinds(here);
+  const first = await joined(here, "B", { page: 1 });
 
-  send(await joined(here, "B", { page: 1 }), note);
+  send(first, note);
   await becomes(() => here.looks, [1]);
 
-  const next = await joined(here, "B", { page: 2 });
+  const second = newTab(here, "ann");
 
+  second.say({
+    case: "hello",
+    value: {
+      ...{ protocol: 5, clientId: "B", historyId: "", position: 0, pass: "" },
+      page: new Uint8Array(16).fill(2),
+    },
+  });
+  await eventually("a welcome", () => second.heard.length > 0);
+  expect(second.heard[0]).toMatch(/^welcome ann as id-\d+ at 1$/u);
   letGo();
-  await hears(next, "entry 2 is B1");
+  await hears(first, "B1 saved");
+  await hears(second, "entry 2 is B1");
+  expect(first.connection()).toBe("open");
 });
 
 test("a page that connects again and leaves takes back what it did not send again", async () => {
@@ -786,7 +799,7 @@ test("the look remembers its newest edits, and asks for what is older", () => {
     ...{ canvas: "canvas", claim: { history: "h", fence: 1, head: 0, earlier: [] } },
     ...{ clock: { now: () => 0, sleep: () => new Promise<void>(() => {}) } },
     ...{ stopped: new AbortController().signal, head: () => head },
-    ...{ stepDown: () => {}, goOn: () => {}, nextTurn: async () => {} },
+    ...{ stepDown: () => {}, goOn: () => {}, beforeRetry: () => {}, nextTurn: async () => {} },
   });
 
   for (let number = 0; number <= looks.kept; number += 1) {

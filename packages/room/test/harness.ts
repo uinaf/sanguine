@@ -31,6 +31,7 @@ import {
   decodeServerMessage,
   type Edit,
   encodeClientMessage,
+  type LaterReason,
   encodeEditContent,
   type ReconnectReason,
   RefusalReason,
@@ -44,6 +45,7 @@ import "../../core/test/whole.ts";
 import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import {
+  type Claims,
   type Clock,
   type Host,
   keepWithTimer,
@@ -51,6 +53,7 @@ import {
   type Problem,
   type Rooms,
   type SnapshotHost,
+  type Stranger,
 } from "../src/rooms.ts";
 import { takes } from "../../testing/src/takes.ts";
 
@@ -259,6 +262,8 @@ type Find = (really: () => Promise<Finding>) => Promise<Finding>;
 
 export type World = {
   rooms: Rooms;
+  /** For a second server on the same journal and the same clocks. */
+  host: (address: string) => Host;
   /** The timer that keeps the claims has a clock of its own, which goes with this one. */
   clock: ReturnType<typeof newClock>;
   journal: ClaimingJournal & Snapshots;
@@ -295,9 +300,16 @@ const reachable: Renew = (really) => really();
 const asIs: Find = (really) => really();
 const honestRead: Read = (from, after, really) => really(from, after);
 
+/** What a test puts around the way in which a server keeps its claims. */
+export type Around = {
+  readonly claims?: (real: Claims) => Claims;
+  readonly extend?: (real: ClaimingJournal["extend"]) => ClaimingJournal["extend"];
+};
+
 export function newWorld(
   changed: Partial<Host> = {},
   snapshots?: (journal: Journal & Snapshots) => SnapshotHost,
+  around: Around = {},
 ): World {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-room-"));
   const database = new DatabaseSync(join(folder, "canvas.db"));
@@ -338,20 +350,24 @@ export function newWorld(
 
   const theirClock = changed.clock === undefined ? timer : changed.clock;
 
-  const rooms = openRooms({
-    claims: keepWithTimer({
-      ...{ clock: theirClock, steady: theirClock.now, address: "this server" },
+  const claimsOf = (address: string): Claims =>
+    keepWithTimer({
+      ...{ clock: theirClock, steady: theirClock.now, address },
       newId: () => `attempt-${(attempts += 1)}`,
       mayLiveAt: () => true,
       journal: {
         ...journal,
+        extend: around.extend?.(journal.extend) ?? journal.extend,
         claim: async (...asked) => {
           await claiming?.();
 
           return journal.claim(...asked);
         },
       },
-    }),
+    });
+
+  const host = (address: string): Host => ({
+    claims: around.claims?.(claimsOf(address)) ?? claimsOf(address),
     journal: {
       ...journal,
       commit: (batch) => {
@@ -391,6 +407,8 @@ export function newWorld(
     ...changed,
   });
 
+  const rooms = openRooms(host("this server"));
+
   const stops = async (): Promise<void> => {
     let isOver = false;
 
@@ -409,7 +427,7 @@ export function newWorld(
   };
 
   return {
-    ...{ rooms, clock, journal, database, batches, problems, clients, stops, looks },
+    ...{ rooms, host, clock, journal, database, batches, problems, clients, stops, looks },
     another: async (work) => {
       const { history, fence } = await takes(journal, "canvas");
       const owner = { canvas: "canvas", history, fence };
@@ -465,6 +483,8 @@ export type Tab = {
   isDeaf: (is: boolean) => void;
   /** Why the server ended the connection, when it said so. */
   reason: () => ReconnectReason | undefined;
+  /** Why its edits wait, each time that the room said it. */
+  whyLater: () => ReadonlyArray<LaterReason>;
   /** How many bytes it got. */
   bytes: () => number;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
@@ -543,6 +563,11 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
 
     case "mark":
       return [];
+    case "rights": {
+      const can = Object.entries(kind.value).filter(([, may]) => may === true);
+
+      return [`rights ${can.map(([name]) => name).join(" ")}`];
+    }
 
     case "holdGranted":
       return [`hold ${kind.value.grab} for ${kind.value.lifeMs}`];
@@ -595,7 +620,12 @@ export function withDigest(edit: Edit): Edit {
   return encoded.ok ? { ...edit, digest: sha256(encoded.bytes) } : edit;
 }
 
-export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
+export function newTab(
+  { rooms }: World,
+  author: string | null = "ann",
+  canvas = "canvas",
+  getPass?: Stranger["getPass"],
+): Tab {
   let isBroken = false;
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
@@ -604,11 +634,12 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   const marks: Array<Uint8Array> = [];
   let isDeaf = false;
   let reason: ReconnectReason | undefined;
+  const whyLater: Array<LaterReason> = [];
   let received = 0;
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
-    sender: senderOf(author).sender,
+    ...(author === null ? { getPass } : { sender: senderOf(author).sender }),
     send: (bytes) => {
       if (isBroken) {
         isBroken = false;
@@ -629,6 +660,10 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
 
       if (kind.case === "reconnect") {
         ({ reason } = kind.value);
+      }
+
+      if (kind.case === "later") {
+        whyLater.push(kind.value.reason);
       }
 
       if (kind.case === "mark") {
@@ -677,6 +712,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
     blocks,
     marks,
     reason: () => reason,
+    whyLater: () => whyLater,
     isDeaf: (is) => {
       isDeaf = is;
     },
