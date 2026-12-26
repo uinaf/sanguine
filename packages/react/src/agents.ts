@@ -10,8 +10,8 @@ export type Agent = {
   readonly task: string;
   readonly isWorking: boolean;
   /**
-   * False while it works, without a connection, while the canvas loads, on a page that is too old, and while a change of
-   * this page is not saved.
+   * False while it works, without a connection, while the canvas loads, on a page that is too old, while the
+   * canvas can only be read, and while a change of this page is not saved.
    */
   readonly canStart: boolean;
   /** Gives null when the agent has begun, and otherwise a sentence for the person. */
@@ -184,6 +184,10 @@ function newKnown(open: Opened): Known {
         return `There is no connection, so ${name} cannot start.`;
       }
 
+      if (why === "read_only") {
+        return `This canvas can only be read right now, so ${name} cannot start.`;
+      }
+
       if (waiting > 0) {
         return `Your last change is not saved yet. Start ${name} when it is.`;
       }
@@ -231,7 +235,7 @@ export function useAgents(): ReadonlyArray<Agent> {
     .filter(({ canvas }) => canvas === open.canvas.name)
     .map(({ name, task, isWorking }) => ({
       ...{ name, task, isWorking },
-      canStart: !isWorking && waiting === 0 && isConnected(why),
+      canStart: !isWorking && waiting === 0 && isConnected(why) && why !== "read_only",
       start: () => start(name),
     }));
 }

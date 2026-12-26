@@ -98,6 +98,28 @@ test("nobody takes a card out of a hand but a person, and an agent hears who hol
   await hears(bot, "B4 saved");
 });
 
+test("an agent hears of 8 held objects at most", async () => {
+  const ids = Array.from({ length: 9 }, (_, index) => `card ${index + 1}`);
+  const { ann, bot } = await working(undefined, ids);
+
+  hold(ann, 1, ...ids);
+  await hears(ann, `hold 1 for ${toldMs}`);
+
+  const before = bot.heard.length;
+
+  bot.edit(
+    edit(
+      "B2/x",
+      "bot 2/ann",
+      ids.map((id) => set(id, "x", 2)),
+    ),
+  );
+  await settle();
+  expect(bot.heard.slice(before).map((line) => line.replaceAll(/ by ann for \d+/gu, ""))).toEqual([
+    `B2 refused held: ${ids.slice(0, 8).join(", ")}`,
+  ]);
+});
+
 test("a hold ends after 4 seconds, unless its page renews it", async () => {
   const { here, ann, bot } = await working();
 
@@ -712,4 +734,101 @@ test.each([
   hold(ann, 1, "card");
   await settle();
   expect(ann.heard.slice(1)).toEqual(told);
+});
+
+const told = (tab: Tab) => tab.heard.filter((line) => line.startsWith("hold"));
+
+function hostThatStores() {
+  const answers: Array<(isSure: boolean) => void> = [];
+  let isSure = false;
+
+  const mayHold = () =>
+    isSure ||
+    new Promise<boolean>((resolve) => {
+      answers.push(resolve);
+    });
+
+  const here = openWorld({}, undefined, {
+    claims: (real) => ({
+      ...real,
+      open: async (...given) => {
+        const { claim, kept } = await real.open(...given);
+
+        return { claim, kept: { ...kept, mayHold, marginMs: 1000 } };
+      },
+    }),
+  });
+
+  return {
+    here,
+    asked: () => answers.length,
+    forgets: () => {
+      isSure = false;
+    },
+    answers: async (next: boolean) => {
+      isSure = next;
+      answers.at(-1)?.(next);
+      await settle();
+    },
+  };
+}
+
+test("a hold begins, and goes on, only after the host has stored it", async () => {
+  const { here, asked, answers, forgets } = hostThatStores();
+  const [ann, ben] = [await joined(here, "A"), await joined(here, "C", { author: "ben" })];
+
+  hold(ann, 1, "card");
+  hold(ben, 1, "other");
+  await settle();
+  expect([told(ann), told(ben), asked()], "one question for both").toEqual([[], [], 1]);
+  await answers(false);
+  expect(told(ann)).toEqual([]);
+  hold(ann, 1, "card");
+  await settle();
+  expect(asked()).toBe(2);
+  await answers(true);
+  expect([told(ann), told(ben)]).toEqual([["hold 1 for 3000"], ["hold 1 for 3000"]]);
+
+  forgets();
+  here.clock.pass(1500);
+  hold(ann, 1, "card");
+  await settle();
+  expect(told(ann)).toHaveLength(1);
+  await answers(true);
+  expect(told(ann)).toHaveLength(2);
+});
+
+test("a page that let go while the host stored gets no hold", async () => {
+  const { here, answers } = hostThatStores();
+  const ann = await joined(here, "A");
+
+  hold(ann, 1, "card");
+  await settle();
+  release(ann, 1);
+  await answers(true);
+  expect(ann.heard.slice(1)).toEqual([]);
+});
+
+test("a hold that the host has just stored waits for an agent's edit that opened meanwhile", async () => {
+  const { here, asked, answers } = hostThatStores();
+  const ann = await joined(here, "A");
+  const bot = await joined(here, "B", { author: "bot for ann" });
+
+  ann.edit(edit("A1/x", "ann", [createAt("frame", {}), createAt("card", { in: "frame" })]));
+  await hears(ann, "A1 saved");
+  bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  await hears(bot, "B1 saved");
+  hold(ann, 1, "card");
+  await settle();
+  expect(asked()).toBe(1);
+
+  const goOn = stops(here);
+
+  bot.edit(seenUpTo(2, edit("B2/x", "bot 2/ann", [move("frame", { x: 100 }, "")])));
+  await becomes(() => here.batches.length, 3);
+  await answers(true);
+  expect(told(ann)).toEqual([]);
+  goOn();
+  await hears(ann, "hold 1 for 3000");
+  await hears(bot, "B2 saved");
 });

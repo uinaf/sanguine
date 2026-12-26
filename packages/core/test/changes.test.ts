@@ -26,6 +26,7 @@ import {
   stored,
   tell,
   withNames,
+  saveAll,
 } from "./words.ts";
 
 function pagesAfter(core: Core, after: number): Array<Changes> {
@@ -218,8 +219,9 @@ test("65,536 listed ids are a part, and 1 more makes the next answer whole", asy
   const most = 65_536;
   const ids = Array.from({ length: most + 1 }, (_, index) => `x${String(index).padStart(5, "0")}`);
 
-  const drop = (from: number, to: number) =>
-    decide(
+  const drop = (core: Core, from: number, to: number) =>
+    saveAll(
+      core,
       ...Array.from({ length: Math.ceil((to - from) / 1000) }, (_, at) =>
         edit(
           `A${from + at + 1}/x`,
@@ -235,7 +237,6 @@ test("65,536 listed ids are a part, and 1 more makes the next answer whole", asy
 
   for (const count of [most, most + 1]) {
     const core = await newCore();
-    let head = 0;
 
     changedAfter(core, 0);
 
@@ -243,10 +244,7 @@ test("65,536 listed ids are a part, and 1 more makes the next answer whole", asy
       [0, 40_000],
       [40_000, count],
     ] as const) {
-      const said = ask(core, drop(from, to));
-
-      head += said.case === "toStore" ? said.value.entries.length : 0;
-      ask(core, stored(head));
+      drop(core, from, to);
     }
 
     const { number, whole: isWhole, removed } = changedAfter(core, 1);

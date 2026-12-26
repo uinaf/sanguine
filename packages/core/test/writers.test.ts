@@ -37,6 +37,7 @@ import {
   stored,
   tell,
   view,
+  saveAll,
 } from "./words.ts";
 
 const fieldsOf = ({ fields }: CanvasObject): string =>
@@ -222,7 +223,7 @@ test("each page has its own list of writers", async () => {
   const longest = "t".repeat(65_536);
   const long = { a: longest, b: longest, c: longest, d: "t".repeat(60_000) };
 
-  save(core, 1, ...names.map((name, at) => edit(`A${at + 1}/x`, name, [create(name, long)])));
+  saveAll(core, ...names.map((name, at) => edit(`A${at + 1}/x`, name, [create(name, long)])));
   save(core, 1, edit("B1/x", "ann", [create("a-card")]));
 
   const changed = [ask(core, changes(0)), ask(core, changes(0, 1))].map((output) => {
@@ -258,7 +259,7 @@ test("each page has its own list of writers", async () => {
     ]);
   }
 
-  save(core, 1, ...names.map((name, at) => edit(`B${at + 2}/x`, "ann", [remove(name)])));
+  saveAll(core, ...names.map((name, at) => edit(`B${at + 2}/x`, "ann", [remove(name)])));
   expect(pageOf(core, "confirmed")).toEqual({ writers: ["ann"], objects: [""] });
 });
 

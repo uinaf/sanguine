@@ -7,39 +7,9 @@ const requirePrimary = `
   END IF;
 `;
 
-const version = 8;
+const version = 9;
 
-/**
- * One transaction, so a database that is refused stays as it was. Several openings at once take
- * turns, because Postgres refuses to create the same thing twice.
- */
-export const schema = `
-DO $$ BEGIN ${requirePrimary} END $$;
-
-SELECT pg_advisory_xact_lock(hashtextextended('sanguine.journal', 0));
-
-DO $$
-DECLARE
-  present integer;
-BEGIN
-  IF to_regclass('sanguine.journal') IS NOT NULL THEN
-    SELECT j.version INTO present FROM sanguine.journal j;
-  ELSIF NOT EXISTS (
-    SELECT FROM pg_class c WHERE c.relnamespace = to_regnamespace('sanguine')
-      AND c.relname IN ('canvas', 'log', 'entry', 'edit', 'client', 'snapshot', 'snapshot_part')
-  ) THEN
-    CREATE SCHEMA IF NOT EXISTS sanguine;
-    CREATE TABLE sanguine.journal (version integer NOT NULL);
-    INSERT INTO sanguine.journal (version) VALUES (${version});
-    present := ${version};
-  END IF;
-
-  IF present IS DISTINCT FROM ${version} THEN
-    RAISE EXCEPTION 'the tables of the journal in this database have the version %, and this server needs ${version}. Nothing was changed',
-      coalesce(present::text, 'none');
-  END IF;
-END $$;
-
+const tablesAndFunctions = `
 CREATE TABLE IF NOT EXISTS sanguine.canvas (
   id text COLLATE "C" PRIMARY KEY,
   history text NOT NULL,
@@ -420,5 +390,59 @@ BEGIN
 END $$;
 
 ${snapshotFunctions}
+`;
+
+/**
+ * One transaction, so a database that is refused stays as it was. Several openings at once take
+ * turns, because Postgres refuses to create the same thing twice.
+ *
+ * After a move to a newer version, `oldest` says which servers still work with these tables. Such an
+ * older server changes nothing: the newer release wrote the functions that it calls.
+ */
+export const schema = `
+DO $$ BEGIN ${requirePrimary} END $$;
+
+SELECT pg_advisory_xact_lock(hashtextextended('sanguine.journal', 0));
+
+DO $journal$
+DECLARE
+  present integer;
+  oldest integer;
+BEGIN
+  IF to_regclass('sanguine.journal') IS NOT NULL THEN
+    SELECT j.version, coalesce((to_jsonb(j) ->> 'oldest')::integer, j.version) INTO present, oldest
+    FROM sanguine.journal j;
+  ELSIF NOT EXISTS (
+    SELECT FROM pg_class c WHERE c.relnamespace = to_regnamespace('sanguine')
+      AND c.relname IN ('canvas', 'log', 'entry', 'edit', 'client', 'snapshot', 'snapshot_part')
+  ) THEN
+    CREATE SCHEMA IF NOT EXISTS sanguine;
+    CREATE TABLE sanguine.journal (
+      version integer NOT NULL,
+      oldest integer NOT NULL,
+      CHECK (oldest <= version)
+    );
+    INSERT INTO sanguine.journal (version, oldest) VALUES (${version}, ${version});
+    present := ${version};
+  END IF;
+
+  IF present > ${version} AND oldest <= ${version} THEN
+    RETURN;
+  END IF;
+
+  IF present > ${version} THEN
+    RAISE EXCEPTION 'a newer release has moved the tables of the journal in this database on to the version %, and they take no server below %. This one has ${version}. Start the newer release again. Nothing was changed',
+      present, oldest;
+  END IF;
+
+  IF present IS DISTINCT FROM ${version} THEN
+    RAISE EXCEPTION 'the tables of the journal in this database have the version %, and this server needs ${version}. They are from an older release. Start with a new database, or go on with the older release. Nothing was changed',
+      coalesce(present::text, 'none');
+  END IF;
+
+  EXECUTE $create$
+${tablesAndFunctions}$create$;
+END $journal$;
+
 SELECT sanguine.require_safe();
 `;
