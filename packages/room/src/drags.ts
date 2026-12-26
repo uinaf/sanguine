@@ -39,6 +39,8 @@ export type Drags = {
   readonly answered: (edit: Edit, isSaved: boolean) => void;
   /** Ends every drag of a client that is gone. */
   readonly leaves: (client: string) => void;
+  /** Call it when the room is no longer quiet. The newest places have waited. */
+  readonly goOn: () => void;
   /** Forgets the oldest places until all fit beside the edits. An end that is due stays. */
   readonly makeRoom: (client: string) => void;
 };
@@ -115,6 +117,7 @@ export function relayDrags(
   report: (error: Error) => void,
   openRound: () => ReadonlyArray<RoundReader>,
   pending: Pending,
+  mayShow: () => boolean,
   left: Shares["left"],
   mostObjects: number,
 ): Drags {
@@ -203,7 +206,7 @@ export function relayDrags(
     isRunning = true;
 
     try {
-      while (clients.values().some(hasNews) && !stopped.aborted) {
+      while (clients.values().some(hasNews) && !stopped.aborted && mayShow()) {
         sendRound();
         await clock.sleep(dragsMs, stopped);
       }
@@ -263,6 +266,9 @@ export function relayDrags(
   }
 
   return {
+    goOn: () => {
+      void run();
+    },
     take: (place, bytes) => {
       const { sender, clientId: client, drag } = place;
 
