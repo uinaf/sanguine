@@ -38,6 +38,8 @@ export type Tab = {
   readonly leftOf: (title: string) => Promise<number>;
   /** The cards on which agents have to wait for this page. */
   readonly holds: () => Promise<string>;
+  /** Tells the page that another tab covers it, or that it is back. No browser of a test hides one. */
+  readonly turns: (sight: "hidden" | "visible") => Promise<void>;
   /** No code of the page runs any more, and its connection stays. */
   readonly freezes: () => Promise<void>;
   /** The browser takes the page down at once, without a goodbye of its code. */
@@ -246,6 +248,11 @@ export async function tabOf(page: Page): Promise<Tab> {
           .locator("input")
           .evaluateAll((all) => all.map((each) => each.getAttribute("title")))
       ).join(" | "),
+    turns: (sight) =>
+      page.evaluate((now) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, value: now });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, sight),
     freezes: async () => {
       const session = await page.context().newCDPSession(page);
 

@@ -110,6 +110,24 @@ test.each(bothSdks)(
   },
 );
 
+test("a tab in the background gives its card back, and holds it again when Ann is back", async () => {
+  const { ann, other } = await setStage(promiseOnSqlite);
+
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.beginsToType(held);
+  expect(await lookFor(ann.holds, held)).toBe(held);
+  await ann.turns("hidden");
+  expect(await lookFor(ann.holds, "")).toBe("");
+  await other.clicks(askPlanner);
+  expect(await lookFor(other.run, moved(40))).toBe(moved(40));
+  await ann.turns("visible");
+  expect(await lookFor(ann.holds, held), "the cursor is still in the title").toBe(held);
+  await other.clicks(askPlanner);
+  expect(await lookFor(weekOf(other, "Thank everybody"), "12")).toBe("12");
+  expect(await weekOf(other, held)()).toBe("11");
+});
+
 test.for(["dies", "freezes"] as const)(
   "a page that %s gives its card back after 4 seconds at most",
   async (how) => {

@@ -72,8 +72,8 @@ export interface LiveCanvas<C extends AnyCanvas> extends OpenCanvas<C> {
   undo(run: number): Effect.Effect<WriteResult>;
   /**
    * Keeps agents away from these nodes until the scope closes, while a person moves or changes them.
-   * It never waits, and no edit of a person needs it. The hold ends once the last edit before it is on
-   * its way. Read `isGranted` inside of `watch`.
+   * It never waits, and no edit of a person needs it. Agents still wait until the last edit before
+   * that is decided. Read `isGranted` inside of `watch`.
    */
   hold(nodes: ReadonlyArray<NodeId>): Effect.Effect<Pick<Hold, "isGranted">, never, Scope.Scope>;
   /** Forgets one edit of the list of unsaved work. */

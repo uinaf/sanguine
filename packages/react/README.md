@@ -35,6 +35,7 @@ const App = () => (
 | `useLeftOut`   | How many saved nodes do not fit the definition, so `useNodes` has not got them  |
 | `useSaveState` | Whether everything is saved, and why not                                        |
 | `useCanvas`    | The open canvas. It does not render again by itself                             |
+| `useHold`      | Keeps agents away from a node while a person has it in the hand                 |
 | `useUnsaved`   | What was not saved and needs a person, with `drop` and `sendAgain`              |
 | `useAgents`    | The agents that `startLocalServer` has for this canvas, and a way to start each |
 | `useAgentRuns` | Every run of an agent, newest first, with `stop` and `undo`                     |
@@ -44,6 +45,29 @@ const App = () => (
 - **Two `LiveCanvas` of the same canvas share one open canvas.** It closes when the last one leaves the page. Whoever shows it again goes on with the unsent work.
 - **Define the canvas outside of a component.** With a new definition, `LiveCanvas` closes the canvas and opens it again.
 - **A change renders only the nodes that changed.** `useNodes` renders its own component again when one of its nodes changed.
+
+## While a person types or drags
+
+```tsx
+const Title = ({ node }: NodeProps<typeof Task>) => {
+  const plan = useCanvas(Plan);
+  const { take, letGo } = useHold(node);
+
+  return (
+    <input
+      defaultValue={node.title}
+      onFocus={take}
+      onBlur={({ target }) => {
+        plan.edit(Task.update(node, { title: target.value })).catch(reportError);
+        letGo();
+      }}
+    />
+  );
+};
+```
+
+- **Call `letGo` after the last edit,** without waiting for its answer. Agents wait until that edit is decided. It also lets go when the component leaves the page.
+- **A person never waits.** `isGranted` only says that agents are refused now, so do not disable anything with it.
 
 ## What was not saved
 

@@ -17,7 +17,7 @@ The first start takes longer, because it installs and builds everything. It uses
 3. Press **Undo** beside the work of the agent. Its changes go back, your five weeks stay, and the page lists them. An undo puts changed fields back, and not yet cards that an agent created or deleted ([#46](https://github.com/uinaf/sanguine/issues/46)).
 4. Ask the agent again, and stop the server with Ctrl+C while it works. Start it with `pnpm demo`: every saved card is there, and the agent does not go on by itself.
 
-You can edit while the agent works, too. It leaves out a card that somebody changes at the same moment, and names it in the terminal when it ends. **To begin again,** stop the server and delete the folder `examples/main-demo/.sanguine`.
+You can edit while the agent works, too. It leaves out a card that somebody changes at the same moment, and names it in the terminal when it ends. **While you type in a title or drag a card,** the agent waits for that card. It tries three times, and then it leaves the card out too. **To begin again,** stop the server and delete the folder `examples/main-demo/.sanguine`.
 
 Everybody who opens the page is you. Another person would appear with an id and no name, until passes come ([#47](https://github.com/uinaf/sanguine/issues/47)).
 
