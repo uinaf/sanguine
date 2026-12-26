@@ -5,7 +5,7 @@ Test: packages/room/test/opening.test.ts > a log without its beginning does not 
 
 --- a/packages/room/src/opening.ts
 +++ b/packages/room/src/opening.ts
-@@ -258,7 +258,7 @@
+@@ -259,7 +259,7 @@
      }
  
      if (reading.tag !== "entries") {

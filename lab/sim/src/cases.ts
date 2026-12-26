@@ -168,6 +168,7 @@ const others: Cases<string> = {
 const snapshots: Cases<string> = {
   ...allOften([
     ...["a canvas opens from a snapshot", "older entries come from the journal"],
+    "a room reads what it no longer keeps",
     "a canvas can only be read",
     "canvas not opened, the journal gave no answer",
     ...["snapshot begun: done", "snapshot part written: done", "snapshot published: done"],
