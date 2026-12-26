@@ -12,6 +12,7 @@ export function openInnerTab({ join, ...rest }: Parts): Tab {
   return {
     ...rest,
     random: Math.random,
+    newName: () => crypto.getRandomValues(new Uint8Array(16)),
     device: {
       load: async () => kept,
       keep: async (next) => {

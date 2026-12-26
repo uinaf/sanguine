@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { deflateRawSync } from "node:zlib";
 
 import { CoreTrapped } from "@sanguine.build/core";
@@ -66,7 +67,10 @@ test("a new client asks for an id, and changes nothing before it has one", async
   expect(line.said).toEqual([
     {
       oldestOpenEdit: 1,
-      kind: { case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } },
+      kind: {
+        case: "hello",
+        value: { protocol: 5, clientId: "", historyId: "", position: 0, page: tab.page },
+      },
     },
   ]);
   line.tell(welcome());
@@ -434,7 +438,15 @@ test("an entry outranks a refusal that the device remembers, but only for the sa
 
   const refusedEdit = (clientId: string, number: number, digest: Uint8Array) => ({
     ...{ how: refusal, historyId: "history" },
-    edit: { clientId, number, digest, changes: [set("card", "x", 9)], run: 0, countsIn: "" },
+    edit: {
+      clientId,
+      number,
+      digest,
+      changes: [set("card", "x", 9)],
+      run: 0,
+      countsIn: "",
+      ...largestName,
+    },
   });
 
   const { client, device, line } = await newTab(
@@ -481,7 +493,15 @@ test("an edit that is sent again and not kept hides the first one, also when tha
         {
           how: { state: "refused", reason: RefusalReason.unavailable },
           historyId: "history",
-          edit: { clientId: "A", number: 1, digest: digestOf("x"), changes, run: 0, countsIn: "" },
+          edit: {
+            clientId: "A",
+            number: 1,
+            digest: digestOf("x"),
+            changes,
+            run: 0,
+            countsIn: "",
+            ...largestName,
+          },
         },
       ],
     }),
@@ -617,7 +637,7 @@ test("a mark goes back when everything before it is loaded, and not before", asy
 });
 
 test("a lost connection sends the same edits again, and names the oldest open one", async () => {
-  const { client, clock, server, line } = await liveTab();
+  const { client, clock, server, line, page } = await liveTab();
 
   await client.add(work([set("card", "x", 64)]));
   await client.add(work([set("card", "x", 128)]));
@@ -636,7 +656,13 @@ test("a lost connection sends the same edits again, and names the oldest open on
       oldestOpenEdit: 2,
       kind: {
         case: "hello",
-        value: { protocol: 4, clientId: "A", historyId: "history", position: 1 },
+        value: {
+          protocol: 5,
+          clientId: "A",
+          historyId: "history",
+          position: 1,
+          page,
+        },
       },
     },
   ]);
@@ -993,6 +1019,33 @@ test("a full device does not hold back what the server saved", async () => {
   expect(edit(reloaded.client, 1)).toEqual({ state: "saved", position: 2 });
 });
 
+test("a saved edit that was dismissed stays away while the device is full", async () => {
+  const { client, clock, device, server } = await liveTab();
+  const keys = () => client.picture().list.map(({ key, state }) => `${key} ${state}`);
+
+  await client.add(work([set("card", "x", 64)]));
+  await client.add(work([set("card", "y", 64)]));
+
+  const mine = mineIn(server, 64);
+
+  device.isFull = true;
+  server.tell(answer(1, { case: "saved", value: { position: 2 } }));
+  server.tell(entries(1, mine));
+  server.tell(refused(2, "changed"));
+  await sees(() => keys(), ["A/1 saved", "A/2 waiting"]);
+  await client.seen("A/1");
+  expect(keys(), "at once").toEqual(["A/2 waiting"]);
+  clock.pass(patience.fullMs);
+  await settle();
+  server.tell(entries(2, bytesOf(entry("B1/b", "bob", [created("other")]))));
+  await sees(() => client.picture().objects.has("other"), true);
+  expect(keys(), "after the next refused note").toEqual(["A/2 waiting"]);
+  device.isFull = false;
+  clock.pass(patience.fullMs);
+  await sees(() => keys(), ["A/2 refused"]);
+  expect(device.kept?.edits).toEqual([]);
+});
+
 test("a tab with a full device shows the canvas, and takes no edit", async () => {
   const device = newDevice();
 
@@ -1036,6 +1089,7 @@ test("a tab with a core of another version does not open, and connects to nobody
         device: newDevice(),
       },
       ...{ clock: newClock(), random: Math.random, report: () => {} },
+      newName: () => new Uint8Array(16),
       digest: async () => new Uint8Array(32),
       connect: () => {
         lines.push("a connection");

@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { objectSize } from "./document.ts";
 import { idLimit } from "./messages.ts";
 import type { Author, Change, Edit, Field, Proposal, RunRequest, Value } from "./messages.ts";
@@ -121,6 +122,7 @@ export class Story {
         changes: [],
         run,
         countsIn: "",
+        ...largestName,
         ...edit,
       },
     };

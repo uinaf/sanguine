@@ -22,7 +22,7 @@ import {
 } from "../../../proto/gen/v1.ts";
 import { instance, is, number, parse } from "valibot";
 import { fill, fullObjects, largestObject, objectSize } from "./entries.ts";
-import { refusalOf } from "./values.ts";
+import { editName, refusalOf } from "./values.ts";
 
 const digest = new Uint8Array(32).fill(7);
 const longText = "x".repeat(65_536);
@@ -42,7 +42,7 @@ const create = (id: string): Change => ({
 const proposal = (number: number, changes: ReadonlyArray<Change>): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit: 1,
-  edit: { clientId: "c1", number, digest, changes, run: 0, countsIn: "" },
+  edit: { clientId: "c1", number, digest, changes, run: 0, countsIn: "", ...editName },
 });
 
 const preview = (count: number): CoreInput => ({
@@ -163,7 +163,7 @@ test("the writer stops before its buffer passes the limit", () => {
   const changes = Array.from({ length: 1000 }, (_, index) => create(`o${index}`));
 
   const alone = largestBuffer(() => {
-    assert.deepEqual(refusalOf(encodeEditContent({ changes, run: 0, countsIn: "" })), {
+    assert.deepEqual(refusalOf(encodeEditContent({ changes, run: 0, countsIn: "", ...editName })), {
       reason: "message_too_large",
       field: "EditContent",
     });
@@ -201,6 +201,7 @@ for (const [kind, copy] of [
       changes: [],
       run: 0,
       countsIn: "",
+      ...editName,
     });
 
     assert.ok(written.ok);

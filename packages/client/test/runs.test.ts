@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import type { Edit, Entry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -111,6 +112,7 @@ const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edi
     changes: [],
     run: 0,
     countsIn: "",
+    ...largestName,
   },
   request: {
     kind:
@@ -121,7 +123,14 @@ const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edi
 });
 
 const moveOf = (clientId: string, number: number): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, countsIn: "" },
+  ...{
+    clientId,
+    number,
+    digest: new Uint8Array(32).fill(number),
+    run: 0,
+    countsIn: "",
+    ...largestName,
+  },
   changes: [set("one", "x", number)],
 });
 
@@ -183,6 +192,29 @@ test("the undo of somebody else ends the one that waits here", async () => {
   tab.server.tell(answer(1, { case: "undone", value: { position: 5 } }));
   await settle();
   expect(listOf(tab), "after the late answer").toEqual(["A/1 saved"]);
+});
+
+test("an undo that stopped the server pauses the page, also when it is done already", async () => {
+  const tab = await liveWithRun();
+  const { client, clock, server } = tab;
+
+  await client.add(undo);
+  server.tell(entries(log.length, bytesOf(bens)));
+  await sees(() => listOf(tab), ["A/1 saved"]);
+  server.tell(refused(1, "trapped"));
+  await sees(() => client.picture().isPaused, true);
+  await client.add({ kind: "changes", changes: [set("one", "x", 7)] });
+  clock.pass(patience.trappedMs - 1);
+  await settle();
+  expect(wordsOf(server).filter((word) => word.startsWith("edit"))).toEqual(["edit 1"]);
+  expect(listOf(tab), "after the late answer").toEqual(["A/1 saved", "A/2 waiting"]);
+
+  const next = server.state === "open" ? server : await reconnected(tab);
+
+  next.tell(welcome(log.length + 1));
+  clock.pass(1);
+  await sees(() => wordsOf(next).at(-1), "edit 2");
+  expect(client.picture().isPaused).toBe(false);
 });
 
 test("the answer undone waits for the entry that it names", async () => {

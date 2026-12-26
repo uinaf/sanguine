@@ -5,7 +5,7 @@ Test: packages/room/test/held.test.ts > an edit that reaches the core damaged is
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -615,10 +615,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -756,10 +756,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
      const wrong = findWrongBatch(output.value, proposals, savedAt);
  
@@ -17,4 +17,4 @@ Test: packages/room/test/held.test.ts > an edit that reaches the core damaged is
 +      return setAside(group, wrong ?? "");
      }
  
-     const outcome = await store(
+     const edits = group.flatMap(({ named }, index) => {

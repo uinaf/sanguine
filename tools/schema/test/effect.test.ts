@@ -161,7 +161,10 @@ test("what the codec alone can count is refused with its reason", () => {
   const field = `{"name":"n","value":{"kind":{"case":"unknown"}}}`;
   const create = `{"kind":{"case":"create","value":{"objectId":"o","type":"t","fields":[${Array(1015).fill(field).join()}]}},"seenUpTo":0}`;
   const changes = [...Array(4).fill(create), ...Array(12).fill(change)].join();
-  const json = readJson(`{"changes":[${changes}],"run":0,"countsIn":""}`);
+
+  const json = readJson(
+    `{"changes":[${changes}],"run":0,"countsIn":"","madeIn":"history","madeAt":0,"random":"AAAAAAAAAAAAAAAAAAAAAA=="}`,
+  );
 
   assert.deepEqual(effectOf("EditContent").fromJson(json), {
     ok: false,

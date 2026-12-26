@@ -6,6 +6,7 @@ import { readBuilt } from "../../../tools/built.ts";
 import { ask, openCore } from "../../core/src/core.ts";
 import { create, decide, edit, set, stored } from "../../core/test/words.ts";
 import { takeGroup } from "../src/groups.ts";
+import { named } from "./harness.ts";
 
 const module = await WebAssembly.compile(await readBuilt("core"));
 const mib = 1024 * 1024;
@@ -46,7 +47,10 @@ test.each([
       ask(core, stored(card + 1));
     }
 
-    const waiting = replacing(texts, cards).map(arrived);
+    const waiting = replacing(texts, cards)
+      .map((each) => ({ ...each, edit: named(each.edit) }))
+      .map(arrived);
+
     const taken = takeGroup(waiting);
     const group = taken.map(({ proposal }) => proposal);
     const left = waiting[0]?.bytes ?? 0;

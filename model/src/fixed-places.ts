@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { damages, frameDamages, lateDamages, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { lastNumber, valueLimit } from "./messages.ts";
@@ -38,6 +39,7 @@ const proposal = (
     changes,
     run: 0,
     countsIn: "",
+    ...largestName,
     ...edit,
   },
 });
