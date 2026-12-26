@@ -366,7 +366,7 @@ export const sayEntry = ({ changes, writers, about, did }: Stored): string =>
       if (kind.case === "fieldSet") {
         const { replaced, replacedWriter } = kind.value;
 
-        return `${sayChange(change)}, before: ${replacedWriter === 0 ? "nothing" : `${plain(replaced)} by ${sayWriter(writers[replacedWriter - 1])}`}`;
+        return `${sayChange(change)}, before: ${replacedWriter === 0 && replaced.kind.case === "nothing" ? "nothing" : `${plain(replaced)} by ${sayWriter(writers[replacedWriter - 1])}`}`;
       }
 
       if (kind.case === "moved") {
@@ -391,8 +391,13 @@ export const sayEntry = ({ changes, writers, about, did }: Stored): string =>
       if (kind.case === "deleted") {
         const { object, ancestors } = kind.value;
         const whole = withWriters({ objects: [object], writers });
+        const names = object.fields.map(({ name }) => name);
 
-        return `${sayChange(change)}, before: ${whole.map((each) => sayCard(each.id, cardOf(each))).join()}${sayAncestors(ancestors.map(({ id, point }) => [id, sayPoint(point)]))}`;
+        const isSorted = names.every(
+          (name, index) => index === 0 || (names[index - 1] ?? "") < name,
+        );
+
+        return `${sayChange(change)}, before: ${whole.map((each) => sayCard(each.id, cardOf(each))).join()}${sayAncestors(ancestors.map(({ id, point }) => [id, sayPoint(point)]))}${isSorted ? "" : ", with its fields in a wrong order"}`;
       }
 
       return sayChange(change);

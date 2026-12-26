@@ -241,7 +241,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       said.state === "saved" &&
       devices.of(edit.tab).behind.has(devices.of(edit.tab).held.get(edit)?.tab ?? "")
     ) {
-      return stepOf(now) >= steps.indexOf("sent");
+      return edit.isRestored || stepOf(now) >= steps.indexOf("sent");
     }
 
     if (said.state === "sent" && goesByItself(edit)) {

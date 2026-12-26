@@ -102,7 +102,7 @@ function storedAs(
             case: "fieldSet",
             value: {
               ...kind.value,
-              replaced: old?.value ?? text(""),
+              replaced: old?.value ?? { kind: { case: "nothing", value: {} } },
               replacedWriter: old === undefined ? 0 : placeOf(old.writer),
             },
           },
@@ -112,7 +112,9 @@ function storedAs(
       case "delete": {
         const object = {
           ...{ id: kind.value.objectId, type: "card" },
-          fields: fields.map((field) => ({ ...field, writer: placeOf(field.writer) })),
+          fields: fields
+            .toSorted((one, other) => (one.name < other.name ? -1 : 1))
+            .map((field) => ({ ...field, writer: placeOf(field.writer) })),
           ...{ place: { parentId: "", order: Uint8Array.of(128) }, point: { x: 0, y: 0 } },
           placeWriter: placeOf(before?.placeWriter ?? writer),
           pointWriter: placeOf(before?.pointWriter ?? writer),

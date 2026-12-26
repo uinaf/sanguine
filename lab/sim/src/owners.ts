@@ -1203,12 +1203,15 @@ export function watchOwners(
         trapped.add(`${server} ${hex(only)}`);
       }
     },
-    arrived: ({ tab, line, server, bytes }) => {
+    arrived: ({ tab, client, line, server, bytes }) => {
       const message = decodeClientMessage(bytes);
       const load = loads.get(line);
       const bytesBefore = load?.at === time() ? load.bytes : 0;
 
-      lastLines.set(tab, line);
+      if (client === 1) {
+        lastLines.set(tab, line);
+      }
+
       loads.set(line, { at: time(), bytes: bytesBefore + bytes.length });
 
       if (message.ok && message.value.kind.case === "hello") {
