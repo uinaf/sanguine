@@ -14,7 +14,7 @@ const { windows, memory, coreBytes } = smallHost;
 
 const limit = 128_000_000;
 
-test("the numbers of a small host leave 24 MiB of 128 MB for the log and JavaScript", () => {
+test("the numbers of a small host leave 20 MiB of 128 MB for JavaScript", () => {
   const most = {
     core: coreBytes,
     "edits without an answer": memory.connections * memory.placeBytes + memory.sharedBytes,
@@ -25,6 +25,7 @@ test("the numbers of a small host leave 24 MiB of 128 MB for the log and JavaScr
     "pieces for pages that are behind": memory.keptPieceBytes,
     "drags that were shown, 272 bytes each": memory.connections * memory.dragObjects * 272,
     "names of the newest edits, 256 bytes each": looks.kept * 256,
+    "the newest entries": memory.keptLogBytes,
   };
 
   const inMiB = Object.entries(most).map(([name, bytes]) => [name, Math.round(bytes / MiB)]);
@@ -37,11 +38,12 @@ test("the numbers of a small host leave 24 MiB of 128 MB for the log and JavaScr
     "pieces for pages that are behind": 2,
     "drags that were shown, 272 bytes each": 3,
     "names of the newest edits, 256 bytes each": 1,
+    "the newest entries": 4,
   });
 
   const together = Object.values(most).reduce((sum, bytes) => sum + bytes, 0);
 
-  expect(Math.floor((limit - together) / MiB)).toBe(24);
+  expect(Math.floor((limit - together) / MiB)).toBe(20);
 });
 
 test("a small host keeps no more edits than it says, and takes an edit of 1 MiB", () => {
