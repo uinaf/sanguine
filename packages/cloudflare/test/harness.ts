@@ -21,7 +21,6 @@ const main :Workerd.Worker = (
     (name = "core.wasm", wasm = embed "core.wasm"),
   ],
   compatibilityDate = "2026-12-01",
-  compatibilityFlags = ["nodejs_compat"],
   bindings = [(name = "CANVAS", durableObjectNamespace = "Canvas")],
   durableObjectNamespaces = [(className = "Canvas", uniqueKey = "canvas", enableSql = true)],
   durableObjectStorage = (localDisk = "disk"),

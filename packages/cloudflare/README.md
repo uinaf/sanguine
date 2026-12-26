@@ -23,7 +23,6 @@ export default { fetch: app.fetch };
   "name": "plan",
   "main": "worker.ts",
   "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": "dist" },
   "durable_objects": { "bindings": [{ "name": "CANVAS", "class_name": "Canvas" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Canvas"] }],
@@ -31,7 +30,7 @@ export default { fetch: app.fetch };
 ```
 
 - **The names `CANVAS` and `Canvas` are fixed,** and the class needs SQLite.
-- **The flag `nodejs_compat` is needed.** The room computes the digest of each edit with `node:crypto`, because the `crypto.subtle` of a Worker answers only later.
+- **The compatibility date is 2026-08-04 or later.** From then on a Worker has `node:crypto`, with which the room computes the digest of each edit. An older date needs the flag `nodejs_compat`.
 - **`person` says who sent a request.** It has no default, because everybody whom it gives an id can read and change every canvas. Its answer `{ id }` is the author of what this person changes. `null` refuses the request with 403.
 - **A page has the paths of [the local server](../server/README.md#agents):** the canvas `plan` is at `/sanguine/canvas/plan`, and the agents are at `/sanguine/agents`. Give every request that begins with `/sanguine/` to `app.fetch`.
 - **Only a page of the same address can open a canvas or start an agent.** The browser says in `Origin` where a page is from. The list of agents asks only `person`.
