@@ -48,6 +48,8 @@ export interface HeldPass {
   readonly enter: (canvas: OpenCanvas) => boolean;
   /** Ask it for every operation, and before every message in both directions. */
   readonly may: (operation: Operation) => "yes" | "not_allowed" | "pass_needed";
+  /** When the pass that counts now ends, or 0 without one. */
+  readonly endsAt: () => number;
   /** Before every message, and after an entry that ends passes, so a quiet connection ends too. */
   readonly look: () => void;
   /** The connection is gone. */
@@ -215,6 +217,7 @@ export function holdPass(options: HoldOptions): HeldPass {
 
       return state.tag === "held" ? answer(state.pass, operation) : "pass_needed";
     },
+    endsAt: () => (state.tag === "held" ? state.pass.endsAt : 0),
     look,
     leave: stop,
   };

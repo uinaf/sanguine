@@ -188,12 +188,13 @@ test("an edit that waits when its pass ends is neither saved nor refused, and is
   await hears(ben, "B1 saved");
   await settle();
   expect(here.batches.at(-1)?.expectedHead).toBe(0);
-  expect(ann.heard.at(-1)).toBe(passNeeded);
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "rights canView canEdit", passNeeded]);
 
   const again = await enters(here);
 
   again.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
   await hears(again, "A1 saved");
+  expect(here.batches).toHaveLength(2);
 });
 
 test("an edit that waits behind a refusal is not decided either when its pass has ended", async () => {
@@ -473,6 +474,101 @@ test("a host that signs itself renews the pass, and the page is never asked", as
   ]);
   expect(tab.heard).not.toContain("passWanted");
   expect(tab.connection()).toBe("open");
+});
+
+const dragOf = (x: number) =>
+  ({
+    case: "drag",
+    value: {
+      ...{ objectId: "card", nextEdit: 1 },
+      fields: [{ name: "x", value: { kind: { case: "whole", value: x } } }],
+    },
+  }) as const;
+
+test("the waiting edit of a page that left is not decided after the end of its pass", async () => {
+  const { here } = world();
+  const iat = here.clock.now() / 1000;
+  const ann = await enters(here, { iat, exp: iat + 4 });
+  const ben = await joined(here, "B", { author: "ben" });
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ben.edit(edit("B1/x", "ben", [create("card")]));
+  await becomes(() => here.batches.length, 1);
+  ann.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
+  await settle();
+  ann.leaves();
+  here.clock.pass(4000);
+  stored.resolve(undefined);
+  await hears(ben, "B1 saved");
+  await settle();
+  expect(here.batches).toHaveLength(1);
+
+  const again = await enters(here);
+
+  again.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
+  await hears(again, "A1 saved");
+});
+
+test("a smaller pass ends the drag that the others see", async () => {
+  const { here } = world();
+  const ben = await joined(here, "B", { author: "ben" });
+  const ann = await enters(here);
+
+  ann.say(dragOf(1));
+  await becomes(() => ben.heard.length, 2);
+  ann.say(dragOf(2));
+  ann.say({ case: "newPass", value: { pass: passOf(here, { scope: "view" }) } });
+  await becomes(() => ann.heard.at(-1), "rights canView");
+  await passesMs(here, 1000);
+  expect(ben.heard).toEqual([
+    "welcome ben as B at 0",
+    "A drags card to 1",
+    "A ends its drag of card",
+  ]);
+});
+
+test("without a timer, a hold and a drag end with the pass, also when their page is quiet", async () => {
+  const { here } = world({ watches: false });
+  const iat = here.clock.now() / 1000;
+  const ben = await joined(here, "B", { author: "ben" });
+  const bot = await joined(here, "C", { author: "bot for ben" });
+
+  ben.edit(edit("B1/x", "ben", [create("card")]));
+  bot.edit(asks("C1/x", "bot for ben", startRun("Tidy up")));
+  await hears(bot, "C1 saved");
+
+  const ann = await enters(here, { iat, exp: iat + 3 });
+
+  ann.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
+  await hears(ann, `hold 1 for ${holdMs}`);
+  here.clock.pass(3000);
+  bot.edit(edit("C2/x", "bot 2/ben", [set("card", "y", 1)]));
+  await hears(bot, "C2 saved");
+  expect(ann.connection()).toBe("closed");
+});
+
+test("a page that still joins when its pass is half over is asked for a new one", async () => {
+  const known = Promise.withResolvers<boolean>();
+
+  const here = openWorld({
+    passes: usual,
+    clients: { knows: () => known.promise, remember: async () => {} },
+  });
+
+  const iat = here.clock.now() / 1000;
+  const ann = visits(here, passOf(here, { iat, exp: iat + 8 }));
+
+  await settle();
+  here.clock.pass(5000);
+  await settle();
+  known.resolve(true);
+  await hears(ann, "passWanted");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "rights canView canEdit", "passWanted"]);
 });
 
 test("until the core checks what a pass allows, a server with passes opens to no network", () => {

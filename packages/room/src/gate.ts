@@ -25,7 +25,7 @@ export type Passes = {
 export type Reached = { readonly history: string; readonly position: number };
 
 /** What the room asks and tells the pass of one connection. */
-export type PeerPass = Pick<HeldPass, "may" | "leave"> & {
+export type PeerPass = Pick<HeldPass, "may" | "leave" | "endsAt"> & {
   readonly enter: (
     canvas: OpenCanvas,
     room: { readonly wanted: () => void; readonly ended: () => void },
@@ -67,12 +67,11 @@ export function openGate(outside: Outside): Gate {
       room.wanted();
     },
     end: (why) => {
-      tell(why);
-
       try {
         send(encode({ case: "reconnect", value: { reason: ReconnectReason.passNeeded } }));
       } finally {
         room.ended();
+        tell(why);
       }
     },
   });
@@ -100,7 +99,7 @@ export function openGate(outside: Outside): Gate {
         : { id: agent.id, agent: { personId: person.id } };
     },
     pass: {
-      ...{ may: held.may, leave: held.leave, sign },
+      ...{ may: held.may, leave: held.leave, endsAt: held.endsAt, sign },
       enter: (open, next) => {
         room = next;
 

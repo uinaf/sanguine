@@ -260,6 +260,7 @@ export function openRooms(host: Host): Rooms {
         waitsNoMore(canvas, visitor);
         stopWaiting?.();
         gate?.pass.leave();
+        signed.resolve("");
       };
 
       const turnAway = () => {

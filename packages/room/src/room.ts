@@ -187,6 +187,8 @@ type Connection = {
   stopWaiting: () => void;
   line: Line | undefined;
   debtor: Debtor | undefined;
+  isPassWanted: boolean;
+  countsUntil: number;
 };
 
 type Submission = Waiting & {
@@ -459,6 +461,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       holds.leaves(connection);
     }
 
+    connection.countsUntil = peer.pass?.endsAt() ?? Infinity;
     connection.state = "offline";
     connection.peer = nobody;
     connection.stopWaiting();
@@ -485,11 +488,16 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     peer.pass === undefined || peer.pass.may("read") === "yes";
 
   function endOfPass(connection: Connection): void {
-    if (connection.state === "live") {
-      forgetWaiting(connection.client);
-    }
-
+    forgetWaiting(({ from }) => from === connection);
     drop(connection);
+  }
+
+  function endOldPasses(): void {
+    [...connections].forEach(isWelcome);
+
+    if (waiting.some(({ from }) => clock.now() >= from.countsUntil)) {
+      forgetWaiting(({ from }) => clock.now() >= from.countsUntil);
+    }
   }
 
   async function renew(connection: Connection, pass: PeerPass, signed: string): Promise<void> {
@@ -498,8 +506,17 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
         holds.leaves(connection);
       }
 
+      if (pass.may("drag") !== "yes") {
+        drags.leaves(connection.client);
+      }
+
       connection.reader?.note("rights", rightsOf(pass));
     }
+  }
+
+  function askForPass(connection: Connection): void {
+    connection.isPassWanted = connection.reader === undefined;
+    connection.reader?.note("passWanted", () => ({ case: "passWanted", value: {} }));
   }
 
   const reached = (): Reached => ({ history: claim.history, position: log.length });
@@ -666,15 +683,16 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     void stepDown();
   }
 
-  function forgetWaiting(clientId: string): void {
-    const others = waiting.filter(({ proposal }) => proposal.edit.clientId !== clientId);
+  function forgetWaiting(isIts: (submission: Submission) => boolean): void {
+    const [gone, others] = [waiting.filter(isIts), waiting.filter((each) => !isIts(each))];
 
-    for (const each of waiting) {
-      if (each.proposal.edit.clientId === clientId) {
+    for (const each of gone) {
+      if (waitingByName.get(each.name) === each) {
         waitingByName.delete(each.name);
-        forget(each);
-        each.cost(0);
       }
+
+      forget(each);
+      each.cost(0);
     }
 
     waiting.length = 0;
@@ -695,7 +713,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     }
 
     forget(submission);
-    forgetWaiting(edit.clientId);
+    forgetWaiting(({ proposal }) => proposal.edit.clientId === edit.clientId);
 
     for (const connection of connections) {
       if (connection.client === edit.clientId) {
@@ -907,8 +925,10 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     let isConfirmed = false;
 
     while (waiting.length > 0 && !isConfirmed && stopping === undefined) {
-      for (const from of new Set(waiting.map((each) => each.from))) {
-        isWelcome(from);
+      endOldPasses();
+
+      if (waiting.length === 0) {
+        break;
       }
 
       const group = takeGroup(waiting);
@@ -980,10 +1000,13 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     clock,
     stopped.signal,
     report,
-    () =>
-      [...connections].flatMap(({ state: isAt, client, reader }) =>
+    () => {
+      endOldPasses();
+
+      return [...connections].flatMap(({ state: isAt, client, reader }) =>
         isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
-      ),
+      );
+    },
     pending,
   );
 
@@ -1055,6 +1078,10 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       },
       pass === undefined ? undefined : rightsOf(pass),
     );
+
+    if (connection.isPassWanted) {
+      askForPass(connection);
+    }
   }
 
   function payAndTake(connection: Connection, { proposal, bytes }: Arrived): void {
@@ -1359,6 +1386,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       const connection: Connection = {
         ...{ peer, state: "hello", client: "", reader: undefined, line: undefined, held: [] },
         ...{ hasDropped: false, isFull: false, isHeld: false, debtor: undefined },
+        ...{ isPassWanted: false, countsUntil: Infinity },
         stopWaiting: () => {},
       };
 
@@ -1411,7 +1439,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
             if (pass?.sign === undefined) {
               queueMicrotask(() => {
-                connection.reader?.note("passWanted", () => ({ case: "passWanted", value: {} }));
+                askForPass(connection);
               });
             } else {
               signAgain(connection, pass, pass.sign).catch((cause: unknown) => {
