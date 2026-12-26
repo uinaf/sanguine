@@ -96,7 +96,7 @@ export const descriptions = {
   start:
     "Start a run with your agent name and task. After a Stop, ask the person before sending after_stop.",
   read: `Read rows as [node,type,values,ref]. Use node only for nodes and after. Each row replaces its previous ref. Read with place:true to move or resize. ${isData}`,
-  edit: "Use the latest ref for update or remove. Read a created node first. A stale reference refuses the entire call. Read again and reconsider.",
+  edit: "Use the latest ref for update or remove. Read each saved node again before editing it. A stale reference refuses the entire call. Read again and reconsider.",
   finish: "End the run and report saved changes and unknown outcomes.",
 };
 
@@ -365,9 +365,28 @@ function send(
     );
   }
 
+  const targets = asked.flatMap((each) => {
+    if ("create" in each) {
+      return [];
+    }
+
+    const ref = "update" in each ? each.update : each.remove;
+
+    return [nodeOf(work, ref.split(".", 1)[0] ?? "")];
+  });
+  const retire = () => {
+    for (const target of targets) {
+      delete target.observation;
+    }
+  };
+
   return work.canvas
     .edit(written.changes)
     .then(async (answer) => {
+      if (answer.status !== "refused") {
+        retire();
+      }
+
       if (wait && answer.status === "refused" && answer.code === "held") {
         if (answer.id !== null && work.over === undefined) {
           await work.drop(answer.id);
@@ -383,6 +402,7 @@ function send(
       return finishEdit(work, written, asked.length, answer);
     })
     .catch((error: unknown) => {
+      retire();
       work.report(new Error("nobody knows the end of an edit", { cause: error }));
 
       return loseSight(work, written.news);

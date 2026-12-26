@@ -381,6 +381,18 @@ test("an undo of an open run counts as a Stop, and one of a finished run does no
   expect((await call("start", claude)).text).toContain("stopped_by_person");
 });
 
+test("E15: a saved edit retires its reference even when the reply is lost", async () => {
+  const { port, page, call } = await openWeeks("Paint");
+  const run = runIn(await call("start", claude));
+  const update = refIn(await call("read", { run, ...all }));
+  const change = { run, changes: [{ update, set: { week: 3 } }] };
+
+  await discard(port, "edit", change);
+  await sees(() => page.list(Task)[0]?.week, 3);
+  expect((await call("edit", change)).text).toContain("stale_observation");
+  expect((await call("edit", { run, changes: [{ remove: update }] })).status).toBe(409);
+});
+
 test("an agent overwrites nothing that changed after it read, and can read again", async () => {
   const { page, call } = await openWeeks("Paint");
   const run = runIn(await call("start", claude));
