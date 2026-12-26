@@ -23,6 +23,7 @@ export type PageFile = { readonly type: string; readonly body: Uint8Array };
 
 type Options = {
   readonly flags?: ReadonlyArray<string>;
+  readonly memoryMb?: number;
   readonly secrets?: Readonly<Record<string, string>>;
   readonly processEnv?: Readonly<Record<string, string>>;
   readonly page?: ReadonlyMap<string, PageFile>;
@@ -30,7 +31,7 @@ type Options = {
 
 const configFor = (
   port: number,
-  { flags = [], secrets = {}, page }: Options,
+  { flags = [], memoryMb, secrets = {}, page }: Options,
 ) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
@@ -45,13 +46,22 @@ const main :Workerd.Worker = (
     (name = "core.wasm", wasm = embed "core.wasm"),
   ],
   compatibilityDate = "2026-12-01",
-  compatibilityFlags = ${JSON.stringify(flags)},
+  compatibilityFlags = ${JSON.stringify(flags)},${
+    memoryMb === undefined
+      ? ""
+      : `
+  limits = (memoryMb = ${memoryMb}),`
+  }
   bindings = [
-    (name = "CANVAS", durableObjectNamespace = "Canvas"),${Object.entries(secrets)
+    (name = "CANVAS", durableObjectNamespace = "Canvas"),
+    (name = "CHECKER", durableObjectNamespace = "Checker"),${Object.entries(secrets)
       .map(([name, text]) => `\n    (name = "${name}", text = ${JSON.stringify(text)}),`)
       .join("")}
   ],
-  durableObjectNamespaces = [(className = "Canvas", uniqueKey = "canvas", enableSql = true)],
+  durableObjectNamespaces = [
+    (className = "Canvas", uniqueKey = "canvas", enableSql = true),
+    (className = "Checker", uniqueKey = "checker", enableSql = true),
+  ],
   durableObjectStorage = (localDisk = "disk"),
 );
 ${
