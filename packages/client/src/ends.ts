@@ -193,6 +193,23 @@ export function readEnd(item: Item): End | undefined {
       : runIsOver;
   }
 
+  if (item.old === "unproven") {
+    return {
+      ...undecided(
+        "unknown",
+        "This undo was asked for in another version of the app. Nobody knows yet if it was done.",
+        "Look at the run. If you do not need this note any more, drop it.",
+      ),
+      canSendAgain: false,
+    };
+  }
+
+  if (item.old === "ended") {
+    const old = readAny(item);
+
+    return old && { ...old, canSendAgain: false, next: "Look at the run. Then drop this note." };
+  }
+
   const end = readAny(item);
 
   return end === undefined || item.work.kind === "changes" ? end : readRequest(item, end);

@@ -3,7 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import { bytesOf, created, entry, set, started } from "../../core/test/words.ts";
 import { patience, places } from "../src/budget.ts";
-import type { Kept, OpenEdit, Work } from "../src/client.ts";
+import { type Kept, type OpenEdit, undoMeaning, type Work } from "../src/client.ts";
 import { nextToSend } from "../src/places.ts";
 import {
   edit,
@@ -121,7 +121,11 @@ test("after a new connection, the same 64 and the stop go out again, and no othe
 });
 
 test("an undo keeps its turn, and needs none of the 64 places", async () => {
-  const undo = openEdit(66, { case: "undoRun", value: { run: 2 } });
+  const undo = {
+    ...openEdit(66, { case: "undoRun", value: { run: 2 } }),
+    undoMeans: undoMeaning,
+  };
+
   const tab = await backWith(kept([undo, openEdit(67)], 65));
 
   expect(sentOn(tab.server), "one change still waits before it").toEqual(upTo(64));

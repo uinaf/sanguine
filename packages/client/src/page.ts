@@ -7,6 +7,7 @@ import {
   type OpenEdit,
   type Picture,
   personOf,
+  setOldAside,
   type Tab,
 } from "./client.ts";
 import { lookMs } from "./budget.ts";
@@ -242,18 +243,23 @@ export async function openPage(
     person: string,
     isTheirs: () => boolean,
   ): Promise<"done" | "goes on" | "no room"> {
-    const kept = await closed.device.load();
+    const loaded = await closed.device.load();
 
-    if (kept === undefined) {
+    if (loaded === undefined) {
       return "done";
     }
+
+    const kept = setOldAside(loaded);
 
     const { edits, unseen, ...rest } = kept;
     const sent = edits.filter(isGoingOut);
 
     const left = edits
       .filter((each) => !isGoingOut(each))
-      .map(({ edit }) => ({ edit, how: { state: "left" }, historyId: kept.historyId }) as const);
+      .map(
+        ({ state: _, ...named }) =>
+          ({ ...named, how: { state: "left" }, historyId: kept.historyId }) as const,
+      );
 
     const asked = [...unseen, ...left];
 

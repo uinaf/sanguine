@@ -19,7 +19,7 @@ import {
 } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
-import type { Kept, Work } from "../src/client.ts";
+import { type Kept, undoMeaning, type Work } from "../src/client.ts";
 import { readEnd } from "../src/ends.ts";
 import {
   answer,
@@ -491,7 +491,7 @@ test("a closed tab leaves a question about its undo, and its stop goes out", asy
   const store = storeOf({
     one: recordOf("A", {
       edits: [
-        { edit: requestOf("A", 1, "undo"), state: "open" },
+        { edit: requestOf("A", 1, "undo"), state: "open", undoMeans: undoMeaning },
         { edit: requestOf("A", 2, "stop"), state: "open" },
       ],
     }),

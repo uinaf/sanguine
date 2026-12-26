@@ -3,7 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import { bytesOf, ended, entryOf, started, set } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
-import type { Kept } from "../src/client.ts";
+import { type Kept, undoMeaning } from "../src/client.ts";
 import { openOn, startRun } from "../src/inside.ts";
 import {
   closedTabsOf,
@@ -304,7 +304,8 @@ async function comesBackWith(what: keyof typeof byHand, keptIn: string) {
   const { tab, line, lines, clock } = newWires(
     newDevice({
       ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 9 },
-      ...{ edits: [], unseen: [{ edit, how: { state: "left" }, historyId: keptIn }] },
+      edits: [],
+      unseen: [{ edit, how: { state: "left" }, historyId: keptIn, undoMeans: undoMeaning }],
     }),
   );
 
