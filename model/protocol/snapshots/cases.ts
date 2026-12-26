@@ -34,14 +34,18 @@ const holds = (
   name: string,
   setting: Setting,
   [states, steps]: readonly [states: number, steps: number],
+  guard?: Guard,
 ): Case => {
   const { mustEnd = false, isWide = false } = setting;
-  const model = snapshotsModel(configOf(setting));
+  const config = configOf(setting);
+  const without = guard ? [guard] : [];
+  const model = snapshotsModel({ ...config, without: new Set(without) });
 
   return caseOf({
     name,
     model,
-    guarded: model,
+    guarded: guard ? snapshotsModel(config) : model,
+    without,
     expected: { tag: "holds", states, steps },
     mustEnd,
     isWide,
@@ -290,5 +294,65 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     "the verdict about a snapshot counts for a later one",
     { faults: { goBack: 1, wrong: 1, crash: 1 } },
     "the verdict counts only for the snapshot with this name",
+  ),
+  holds(
+    "a start takes an older snapshot",
+    { faults: { crash: 1 }, hasReader: false },
+    [629, 1015],
+    "a start takes the newest usable snapshot",
+  ),
+  holds(
+    "a start looks before the log",
+    { faults: { damage: 2, crash: 1 }, edits: 4, hasReader: false },
+    [86_080, 198_965],
+    "a start takes no snapshot from before the start of the log",
+  ),
+  holds(
+    "three snapshots can wait",
+    { hasReader: false },
+    [48_377, 103_587],
+    "a snapshot waits for no other one",
+  ),
+  holds(
+    "two snapshots can have the same position",
+    { hasReader: false },
+    [16_443, 30_328],
+    "a snapshot is newer than the last checked one",
+  ),
+  holds(
+    "a part can be written again after publication",
+    { faults: { lostAnswer: 1, crash: 1, takeover: 1 }, hasReader: false },
+    [23_851, 74_810],
+    "a part is written only before the snapshot is stored",
+  ),
+  holds(
+    "a check may use a newer snapshot",
+    { hasReader: false },
+    [94, 124],
+    "a check starts from a snapshot that is not newer",
+  ),
+  holds(
+    "the entry at the older snapshot can go",
+    { hasReader: false },
+    [139, 199],
+    "the entry at the older snapshot stays",
+  ),
+  holds(
+    "two whole snapshots suffice",
+    { faults: { damage: 1 }, edits: 5, hasReader: false },
+    [21_728, 49_979],
+    "both snapshots are usable, and not only whole",
+  ),
+  holds(
+    "a reader looks before the log",
+    { faults: { goBack: 1, damage: 1 }, edits: 4, isWide: true },
+    [7_030_261, 30_049_451],
+    "a reader takes no snapshot from before the start of the log",
+  ),
+  holds(
+    "a damaged snapshot can go before the next check",
+    { faults: { damage: 2 }, hasReader: false },
+    [1707, 3106],
+    "a damaged snapshot stays when the next one cannot be checked",
   ),
 ];
