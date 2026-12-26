@@ -302,3 +302,6 @@ export async function playSteps<S>(all: ReadonlyArray<Step<S>>, stage: S): Promi
 
   return { reached: all.length, next: "nothing" };
 }
+
+/** How far the demo gets today. */
+export const mark = { reached: 9, next: "nothing" };

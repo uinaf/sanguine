@@ -41,7 +41,7 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A room that opens stores an edit that the log has, and does not name it to the journal](../lab/guard/breaks/a-new-room-stores-an-old-edit-again.patch)
 - Checked by: [a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts)
   - Caught this mistake: [A second undo of a run gets an entry of its own](../lab/guard/breaks/a-second-undo-is-saved.patch)
-- Checked by: [a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/demo.test.ts)
+- Checked by: [a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/device.test.ts)
   - Caught this mistake: [A write that waited too long still lands after the page said that it is not kept](../lab/guard/breaks/a-write-lands-after-not-kept.patch)
 - Checked by: [an edit that the log has is never stored again](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [The journal stores an edit again that the log has](../lab/guard/breaks/an-edit-is-stored-a-second-time.patch)
@@ -195,7 +195,7 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 - Checked by: [an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts)
   - Caught this mistake: [A late edit of a run that has ended is saved](../lab/guard/breaks/an-ended-run-saves.patch)
-- Checked by: [Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts)
+- Checked by: [Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/postgres.test.ts)
   - Caught this mistake: [In the main demo, a change that the agent sends after Stop is saved](../lab/guard/breaks/the-demo-takes-a-late-change.patch)
 
 #### After Stop or undo, the agent stops its work
@@ -467,7 +467,7 @@ What an app can expect of our packages, and what an operator can.
 | E2 | [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept) |
 | E3 | [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts) (kept)<br>[nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts) (kept) |
 | E4 | [the floor forgets every number below it, never above the edit's own number](../packages/core/test/refusals.test.ts)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
-| E5 | [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts) (kept)<br>[a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts) (kept)<br>[a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/demo.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
+| E5 | [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts) (kept)<br>[a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts) (kept)<br>[a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/device.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | E6 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E7 | [a page that goes on under a new client id gives up what still waits under the old one](../packages/room/test/look.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts) (kept) |
 | E8 | [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept) |
@@ -490,7 +490,7 @@ What an app can expect of our packages, and what an operator can.
 | S5 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S6 | [who may only look sends no drag and holds nothing, also what they held before](../packages/room/test/gate.test.ts)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S7 | [an agent never has more than its person](../packages/access/test/pass.test.ts) (kept) |
-| S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
+| S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/postgres.test.ts) (kept) |
 | S9 | [a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S10 | [a new pass for another person ends the connection](../packages/access/test/held.test.ts) |
 | S11 | [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept) |

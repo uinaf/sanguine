@@ -1,7 +1,7 @@
 Break: In the main demo, a change that the agent sends after Stop is saved
 Promise: stop-is-final
 Rule: S8, SPEC 4
-Test: examples/main-demo/test/demo.test.ts > Promise on Postgres: the main demo gets exactly as far as its mark
+Test: examples/main-demo/test/postgres.test.ts > Promise on Postgres: the main demo gets exactly as far as its mark
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood

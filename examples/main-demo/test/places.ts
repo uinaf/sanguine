@@ -247,3 +247,5 @@ export const ways: ReadonlyArray<Way> = [
   { name: "Effect on Postgres", sdk: effect, openPlace: onPostgres },
   { name: "Effect on Cloudflare", sdk: effect, openPlace: onCloudflare },
 ];
+
+export const waysOnPostgres = ways.filter(({ name }) => name.endsWith("Postgres"));
