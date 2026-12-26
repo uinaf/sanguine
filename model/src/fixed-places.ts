@@ -202,7 +202,11 @@ const unknownParts: ReadonlyArray<Op> = [
 ];
 
 const isSmall = (what: StrangeInput): boolean =>
-  what.startsWith("unknown_in") || isBadInput(what) || isBadChange(what);
+  what === "entry_of_no_bytes" ||
+  what.startsWith("unknown_in") ||
+  what.startsWith("end_access") ||
+  isBadInput(what) ||
+  isBadChange(what);
 
 const strangeParts: ReadonlyArray<Op> = [
   decide([proposal(1, [create("o", "t", [])])]),
