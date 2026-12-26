@@ -63,7 +63,17 @@ test("a page that says hello while another server has the canvas waits, and open
 
   const ann = newTab(here);
 
-  ann.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  ann.say({
+    case: "hello",
+    value: {
+      protocol: 5,
+      clientId: "",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
+  });
   await passesMs(here, claims.lastsMs - 1000);
   expect([ann.connection(), ann.heard.length], "while the claim lives").toEqual(["open", 0]);
   await passesMs(here, 1000 + claims.askMs);

@@ -21,7 +21,7 @@ import {
 } from "../../../proto/gen/v1.ts";
 import { below, seeded } from "./random.ts";
 import { roots } from "./roots.ts";
-import { makeMessage, messageOf, refusalOf } from "./values.ts";
+import { editName, makeMessage, messageOf, refusalOf } from "./values.ts";
 import { inOtherLibrary, schema } from "./schema.ts";
 import { fromTop } from "./tree.ts";
 
@@ -44,6 +44,7 @@ const anEdit: Edit = {
   changes: [{ kind: { case: "delete", value: { objectId: "o1", ...fromTop } }, seenUpTo: 0 }],
   run: 0,
   countsIn: "",
+  ...editName,
 };
 
 test("every root has a codec in this test", () => {
@@ -111,7 +112,10 @@ test("the five kinds of value stay different", () => {
       seenUpTo: 0,
     };
 
-    const data = encoded(encodeEditContent({ changes: [change], run: 0, countsIn: "" }));
+    const data = encoded(
+      encodeEditContent({ changes: [change], run: 0, countsIn: "", ...editName }),
+    );
+
     const back = decodeEditContent(data);
     assert.ok(back.ok);
     const [first] = back.value.changes;
@@ -176,10 +180,11 @@ test("what a newer peer sends is kept", () => {
   assert.ok(back.ok);
   assert.deepEqual(encoded(encodeEdit(back.value)), join(first, newField, bytes(0x98, 0x06, 5)));
 
-  const newKind = decodeEditContent(bytes(10, 3, 0x4a, 1, 65));
+  const change = join(bytes(10, 3, 0x4a, 1, 65), contentName);
+  const newKind = decodeEditContent(change);
   assert.ok(newKind.ok);
   assert.equal(newKind.value.changes[0]?.kind.case, "unknown");
-  assert.deepEqual(encoded(encodeEditContent(newKind.value)), bytes(10, 3, 0x4a, 1, 65));
+  assert.deepEqual(encoded(encodeEditContent(newKind.value)), change);
 
   const futureReason = bytes(26, 10, 10, 1, 99, 16, 1, 34, 3, 8, 0xe7, 0x07);
   const newReason = decodeServerMessage(futureReason);
@@ -203,6 +208,8 @@ const client = join(bytes(10, 2), text("c1"));
 const numbered = bytes(16, 1);
 const digested = join(bytes(26, 32), digest);
 
+const contentName = join(bytes(18, 7), text("history"), bytes(34, 16), new Uint8Array(16));
+
 const reads: ReadonlyArray<readonly [string, Uint8Array, ReadRefusal]> = [
   ["nothing at all", bytes(), { reason: "missing", at: 0 }],
   ["no digest", join(client, numbered), { reason: "missing", at: 6 }],
@@ -222,7 +229,7 @@ const reads: ReadonlyArray<readonly [string, Uint8Array, ReadRefusal]> = [
   ["text that is not UTF-8", bytes(10, 2, 0xc3, 0x28), { reason: "bad_text", at: 2 }],
   ["half a surrogate pair", bytes(10, 3, 0xed, 0xa0, 0x80), { reason: "bad_text", at: 2 }],
   ["field number 0", bytes(2, 0), { reason: "bad_key", at: 0 }],
-  ["a group", bytes(0x43, 0x44), { reason: "bad_key", at: 0 }],
+  ["a group", bytes(0x5b, 0x5c), { reason: "bad_key", at: 0 }],
   [
     "65 bytes of client id",
     join(bytes(10, 65), text("x".repeat(65))),
@@ -299,7 +306,7 @@ test("reading refuses two different members of one oneof", () => {
     const set = join(bytes(10, 1, 111, 18, field.length), field);
     const change = join(bytes(18, set.length), set);
 
-    return join(bytes(10, change.length), change);
+    return join(bytes(10, change.length), change, contentName);
   };
 
   assert.ok(decodeEditContent(value(flag)).ok);

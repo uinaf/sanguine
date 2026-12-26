@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { expect, test } from "vite-plus/test";
 
 import { set } from "../../core/test/words.ts";
@@ -90,7 +91,11 @@ test("work that ended before a restore says so, and work after it does not", asy
 
   next.tell({
     ...{ case: "answer" },
-    value: { clientId: "N", editNumber: numberIn(key), outcome: { case: "forgotten", value: {} } },
+    value: {
+      clientId: "N",
+      editNumber: numberIn(key),
+      outcome: { case: "forgotten", value: { upTo: 0 } },
+    },
   });
   await sees(() => agesOf(tab).at(-2), `${key} unknown`, "the one after the restore");
   await tab.client.close();
@@ -115,6 +120,7 @@ const recordOf = (clientId: string, historyId: string): Kept => ({
         changes: [set("card", "x", 1)],
         run: 0,
         countsIn: "",
+        ...largestName,
       },
       state: "open",
     },

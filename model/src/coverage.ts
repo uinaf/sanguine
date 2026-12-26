@@ -543,8 +543,12 @@ export type Case = (typeof cases)[number];
 export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused canvasFull", "it needs 2^53 - 1 entries"],
   ["refused trapped", "only the host gives it"],
+  ["refused otherContent", "only the host gives it"],
+  ["refused placeAboveHead", "only the host gives it"],
   ["refused unavailable", "its number is only reserved"],
   ["refused fieldsOnly", "its number is only reserved"],
+  ["refused notAllowed", "the core checks no pass yet (#47)"],
+  ["refused startNeedsNewPass", "the core checks no pass yet (#47)"],
 ]);
 
 const sizeOf = ({ document }: Copy, ids: ReadonlyArray<string>): number =>
@@ -961,6 +965,8 @@ export class Coverage implements Watcher {
     for (const { outcome } of output.answers) {
       if (outcome.case === "refused") {
         this.#saw(`refused ${nameIn(RefusalReason, reasonNames, outcome.value.reason)}`);
+      } else if (outcome.case === "cannotTell") {
+        throw new Error("the core said cannotTell, and only the host does");
       } else if (outcome.case !== "unknown") {
         this.#saw(`answer ${outcome.case}`);
       }

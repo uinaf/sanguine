@@ -24,6 +24,7 @@ function rowsIn(database: DatabaseSync): number {
 }
 
 let rowsOfClosed = 0;
+let transactions = 0;
 
 const { prototype } = DatabaseSync;
 const real = Object.getOwnPropertyDescriptors(prototype);
@@ -37,6 +38,7 @@ function watch(database: DatabaseSync): void {
 
 prototype.exec = function watched(sql) {
   watch(this);
+  transactions += sql.startsWith("BEGIN") ? 1 : 0;
   real.exec.value?.call(this, sql);
 };
 
@@ -101,10 +103,10 @@ async function giveMarks(): Promise<void> {
   isGivingMarks = false;
 }
 
-function isMark(data: InferOutput<typeof Data>): boolean {
+function kindOf(data: InferOutput<typeof Data>): string | undefined {
   const message = decodeClientMessage(new Uint8Array(data));
 
-  return message.ok && message.value.kind.case === "mark";
+  return message.ok ? message.value.kind.case : undefined;
 }
 
 const realSend = Object.getOwnPropertyDescriptors(WebSocket.prototype).send.value;
@@ -128,10 +130,12 @@ WebSocket.prototype.emit = function watched(name: string | symbol, ...given: Arr
     EventEmitter.prototype.emit.call(this, name, ...given);
   };
 
-  if (isCounted && isMark(parse(Data, given[0]))) {
+  const kind = kindOf(parse(Data, given[0]));
+
+  if (isCounted && kind === "mark") {
     marks.push(deliver);
     void giveMarks();
-  } else if (isHolding) {
+  } else if (isHolding && kind === "edit") {
     held.push(deliver);
   } else {
     deliver();
@@ -169,6 +173,7 @@ const look = (): Inside => {
   return {
     ...cores.look(),
     rows: [...open].reduce((sum, database) => sum + rowsIn(database), rowsOfClosed),
+    transactions,
     clockMs: Date.now(),
     nextMs: clock.next(),
     held: held.length,
