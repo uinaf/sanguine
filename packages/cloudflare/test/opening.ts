@@ -40,6 +40,8 @@ export class Canvas {
   }
 }
 
+export { Checker } from "../src/checker.ts";
+
 export default {
   fetch: (request: Request, { CANVAS }: Bindings) => CANVAS.getByName("plan").fetch(request),
 };

@@ -98,6 +98,7 @@ export function openRooms(host: Host, out: Out): Rooms & Newest;
 export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Newest {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
+  const ending = new Map<string, Promise<void>>();
   const traps = new Map<string, Traps>();
   const waiting = new Map<string, Set<Peer | Stranger>>();
   const unknown = new Set<Peer | Stranger>();
@@ -202,7 +203,37 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
     }
   }
 
+  function endRoom(canvas: string, room: Room): Promise<void> {
+    const known = ending.get(canvas);
+
+    if (known !== undefined) {
+      return known;
+    }
+
+    const over = room.stop().finally(() => ending.delete(canvas));
+
+    ending.set(canvas, over);
+
+    return over;
+  }
+
+  async function nextRoomOf(canvas: string, over: Promise<void>): Promise<Room> {
+    await over;
+
+    if (closed.signal.aborted) {
+      throw new Error("the server is closed");
+    }
+
+    return roomOf(canvas);
+  }
+
   function roomOf(canvas: string): Promise<Room> {
+    const over = ending.get(canvas);
+
+    if (over !== undefined) {
+      return nextRoomOf(canvas, over);
+    }
+
     const known = opening.get(canvas);
 
     if (known !== undefined) {
@@ -223,7 +254,17 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
       }
     };
 
-    const shared = { traps: remembered, place };
+    const shared = {
+      ...{ traps: remembered, place },
+      isAwaited: () => waiting.has(canvas),
+      unused: () => {
+        const room = open.get(canvas);
+
+        if (room !== undefined) {
+          void endRoom(canvas, room);
+        }
+      },
+    };
 
     const next = openRoom(canvas, host, shared, closed.signal).then((room) => {
       open.set(canvas, room);
@@ -248,6 +289,8 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
       const room = await roomOf(canvas);
 
       if (!closed.signal.aborted && !room.door.ended.aborted) {
+        room.isUsed();
+
         return room;
       }
     }
@@ -279,18 +322,19 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
     reopen: async (canvas) => {
       const room = await opening.get(canvas)?.catch(() => undefined);
 
-      await room?.stop();
+      await (room === undefined ? ending.get(canvas) : endRoom(canvas, room));
     },
     stop: async () => {
       closed.abort();
       [...reading.keys()].forEach(endReading);
-      await Promise.all(
-        [...opening.values()].map(async (each) => {
+      await Promise.all([
+        ...ending.values(),
+        ...[...opening.values()].map(async (each) => {
           const room = await answerTo(() => each, clock, new AbortController().signal);
 
           await room?.stop();
         }),
-      );
+      ]);
       await host.claims.stop();
     },
     join: (canvas, visitor) => {

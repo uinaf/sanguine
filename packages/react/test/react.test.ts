@@ -76,6 +76,8 @@ const All = () => {
   ];
 };
 
+const Counts = () => JSON.stringify([useLeftOut(Task), useLeftOut(Note), useLeftOut()]);
+
 type Options = { readonly children?: ReactNode; readonly isStrict?: boolean };
 
 async function newPage({ children, isStrict = false }: Options = {}) {
@@ -178,6 +180,21 @@ async function newPage({ children, isStrict = false }: Options = {}) {
 
   return { place, rendered, problems, wires, events, load, leave, show };
 }
+
+test("a page counts what does not fit for one type, and for all", async () => {
+  const page = await newPage({ children: createElement(Counts) });
+
+  await page.load(
+    stored(
+      1,
+      created("late", { width: 180 * px, height: 80 * px, title: "Paint", week: 54 }, "task"),
+      ...["odd", "other"].map((id) =>
+        created(id, { width: 100 * px, height: 100 * px, text: 1 }, "note"),
+      ),
+    ),
+  );
+  expect(page.place.textContent).toBe("[1,2,3]");
+});
 
 test("a page shows nothing of the canvas before all of it is there", async () => {
   const page = await newPage({ children: createElement(Count) });

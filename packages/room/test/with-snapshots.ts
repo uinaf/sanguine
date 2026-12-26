@@ -76,6 +76,8 @@ export type Changed = {
   host?: Partial<Host>;
   journal?: (really: Journal & Snapshots) => Partial<Snapshots>;
   check?: (really: CheckSnapshot) => CheckSnapshot;
+  /** Each room reads it when it opens. */
+  growth?: { leastBytes: number };
 };
 
 export type Opened = World & {
@@ -86,6 +88,7 @@ export function openWith({
   host = {},
   journal = () => ({}),
   check = (really) => really,
+  growth,
 }: Changed = {}): Opened {
   let isPacking = false;
 
@@ -118,6 +121,7 @@ export function openWith({
         },
       },
       check: check(honest(really)),
+      ...(growth && { growth }),
     };
   });
 

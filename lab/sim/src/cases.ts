@@ -140,6 +140,7 @@ const others: Cases<string> = {
     "stored after an undo, because an older server had refused it",
     ...["message of a silent server", "page left with a silent server"],
     ...["a canvas was given back", "a server stood still"],
+    "a canvas that nobody used left the memory",
     "a planned stop with a save on its way",
     ...[
       "server died after it closed",
@@ -159,6 +160,7 @@ const others: Cases<string> = {
 const snapshots: Cases<string> = {
   ...allOften([
     ...["a canvas opens from a snapshot", "older entries come from the journal"],
+    "a room reads what it no longer keeps",
     "a canvas can only be read",
     "canvas not opened, the journal gave no answer",
     ...["snapshot begun: done", "snapshot part written: done", "snapshot published: done"],

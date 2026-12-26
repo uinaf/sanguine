@@ -12,4 +12,6 @@ const app = cloudflareServer<Bindings>({
 
 export const { Canvas } = app;
 
+export { Checker } from "../src/checker.ts";
+
 export default { fetch: app.fetch };

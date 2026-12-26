@@ -34,14 +34,15 @@ import {
   eachBytes,
   heldPeople,
   leastMessageBytes,
+  limits,
+  logPageBytes,
   openEdits,
-  type Memory,
   openNumbers,
   quiet as quietTimes,
   rate,
   silenceMs,
+  type Memory,
   type Windows,
-  logPageBytes,
 } from "./budget.ts";
 import { type Clock, later, withOwnSignals } from "./clock.ts";
 import type { Claims, Kept } from "./claims.ts";
@@ -68,6 +69,7 @@ import { newTimes } from "./times.ts";
 import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
 import type { Passes, PeerPass, Reached } from "./gate.ts";
 import { type Line, newTurns } from "./turns.ts";
+import { whenUnused } from "./unused.ts";
 import { openReader, type Reader, windowsOf } from "./window.ts";
 
 export type { Clock } from "./clock.ts";
@@ -122,6 +124,8 @@ export type Host = {
   readonly grantsHolds: boolean;
   /** Without it, the canvas gets no snapshots. */
   readonly snapshots?: SnapshotHost | undefined;
+  /** `true` on a host that takes an unused canvas out of the memory itself. Then no room does. */
+  readonly keepsUnused?: boolean;
 };
 
 /** One connection, as the network gives it. `close` can be called more than once. */
@@ -154,6 +158,8 @@ export interface Room {
   readonly newest: () => Promise<number>;
   /** The position of the last entry that ended the passes of a person, or 0. */
   readonly endedAt: (personId: string) => number;
+  /** Somebody used the room without a connection, so its time without use starts again. */
+  readonly isUsed: () => void;
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
   readonly stepDown: () => void;
   /**
@@ -309,7 +315,12 @@ function releasedFrom(output: CoreOutputKind): Released {
   return output.value;
 }
 
-type Shared = { readonly traps: Traps; readonly place: Place };
+type Shared = {
+  readonly traps: Traps;
+  readonly place: Place;
+  readonly isAwaited: () => boolean;
+  readonly unused: () => void;
+};
 
 function isDragPlace(bytes: Uint8Array): boolean {
   if (bytes.length > dragBytes) {
@@ -353,6 +364,7 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
     ...{ canvas, core, openCore: host.openCore, clock: host.clock },
     claim: { history: claim.history, fence: claim.fence },
     ...{ journal: host.journal, snapshots: host.snapshots },
+    keptLogBytes: memoryOf(host.memory).keptLogBytes,
     report: (error) => {
       host.report({ canvas, error });
     },
@@ -385,7 +397,8 @@ type Start = {
   host: Host;
 } & Shared;
 
-function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Room {
+function runRoom(start: Start): Room {
+  const { canvas, claim, kept, opened, host, traps, place } = start;
   const { core, log } = opened;
   const { clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
@@ -437,6 +450,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   let state: RoomState = "serving";
   let isDeciding = false;
+  let mostEdits = limits.proposals;
+  let needsTurn = false;
   let hasNews = false;
   let deciding: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
@@ -560,6 +575,14 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     return false;
   }
 
+  function noteUse(): void {
+    if (connections.size > 0) {
+      unused?.isOver();
+    } else {
+      unused?.begins();
+    }
+  }
+
   function drop(connection: Connection): void {
     const { peer } = connection;
 
@@ -576,6 +599,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     connection.line?.close();
     connection.debtor?.close();
     connections.delete(connection);
+    noteUse();
     waiters.leave(connection);
     forgetRefusals(connection);
 
@@ -1097,6 +1121,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   function keepOnly(group: Array<Submission>, count: number): void {
     const others = group.splice(count);
+    const most = others.length > 0 ? 0 : mostEdits;
+
+    mostEdits = Math.min(Math.max(most, count * limits.growth), limits.proposals);
 
     if (others.length > 0) {
       putBack(others);
@@ -1312,7 +1339,10 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
     saving.add(sent);
 
-    const { tag } = await sent.finally(() => saving.delete(sent));
+    const { tag } = await sent.finally(() => {
+      saving.delete(sent);
+      noteUse();
+    });
 
     if (tag === "stepped down" || tag === "known") {
       void stepDown();
@@ -1338,18 +1368,29 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       positions: ReadonlyArray<number>;
     }> = [];
 
+    const startedAt = clock.now();
+    const isOver = () => Math.abs(clock.now() - startedAt) >= limits.roundMs;
     let isConfirmed = false;
+    let hasGroup = false;
 
-    while (!isConfirmed && stopping === undefined) {
+    while (!isConfirmed && stopping === undefined && !(hasGroup && isOver())) {
+      if (needsTurn && waiting.length > 0) {
+        await host.nextTurn();
+        needsTurn = false;
+
+        continue;
+      }
+
       endOldPasses();
 
-      const taken = takeGroup(waiting, isReady);
+      const taken = takeGroup(waiting, isReady, mostEdits);
 
       if (taken.length === 0) {
         break;
       }
 
       hasDecided = true;
+      hasGroup = true;
 
       for (const each of taken) {
         if (waitingByName.get(each.name) === each) {
@@ -1372,7 +1413,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       const { released, isOwner, positions } = await decide(group);
 
       holds.closed();
-
+      needsTurn = true;
       isConfirmed = isOwner;
 
       if (released !== undefined && decided.length === 0 && released.answers.every(needsNoClaim)) {
@@ -1441,6 +1482,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   async function decideAll(): Promise<void> {
     gaps.begin();
+    needsTurn = false;
 
     try {
       while (hasNews && stopping === undefined) {
@@ -1913,15 +1955,34 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
           },
         });
 
+  const unused =
+    host.keepsUnused === true
+      ? undefined
+      : whenUnused({
+          ...{ clock, stopped: stopped.signal, end: start.unused },
+          isBusy: () =>
+            isDeciding ||
+            waiting.length + saving.size > 0 ||
+            keeper?.isAtWork() === true ||
+            start.isAwaited(),
+        });
+
+  noteUse();
+
   return {
     state: () => state,
     ...{ ended, reached, newest, endedAt },
+    isUsed: noteUse,
     stepDown: () => {
       void stepDown();
     },
     stop: () => (stopping ??= stop()),
     door: {
-      ...{ owner, ended: stopped.signal, renew: confirmClaim, send: sendSave },
+      ...{ owner, ended: stopped.signal, send: sendSave },
+      renew: async () => {
+        noteUse();
+        await confirmClaim();
+      },
       isOpen: () =>
         stopping === undefined && opened.unreadUpTo === undefined && !stopped.signal.aborted,
     },
@@ -1945,6 +2006,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
           drop(connection);
         });
         connections.add(connection);
+        noteUse();
       }
 
       const line = turns.open(
