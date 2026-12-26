@@ -137,7 +137,7 @@ export const RefusalReason = {
 export type RefusalReason = number;
 
 export const isKnownRefusalReason = (value: number): value is (typeof RefusalReason)[keyof typeof RefusalReason] =>
-  Number.isInteger(value) && value >= 0 && value < 27;
+  Number.isInteger(value) && value >= 0 && value < 31 && value !== 19 && value !== 20 && value !== 21 && value !== 22;
 
 export const ReconnectReason = {
   unspecified: 0,
