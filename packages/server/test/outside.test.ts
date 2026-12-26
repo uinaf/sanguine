@@ -420,6 +420,70 @@ const Note = defineNode("note", {
 
 const Mixed = defineCanvas("weeks", { nodes: [Task, Note] });
 
+test("E15: changed names a reverted target beside a visible change", async () => {
+  const { page, call } = await openWeeks("Paint", "Lights");
+  const run = runIn(await call("start", claude));
+  const readOne = (title: string) => call("read", { run, ...all, where: { title } });
+  const paint = refIn(await readOne("Paint"));
+  const lights = refIn(await readOne("Lights"));
+  const task = page.list(Task).find(({ title }) => title === "Paint") ?? expect.fail("Paint");
+  await page.edit(Task.update(task, { week: 20 }));
+  await page.edit(
+    page.list(Task).map((each) => Task.update(each, { week: each.title === "Paint" ? 1 : 20 })),
+  );
+
+  const move = (one: string, two: string) =>
+    call("edit", {
+      run,
+      changes: [one, two].map((update) => ({ update, set: { week: 4 } })),
+    });
+
+  const refusal = await move(paint, lights);
+  expect(refusal.status).toBe(409);
+  expect(rowsIn(refusal)).toEqual([
+    ["n2", "task", { title: "Lights", week: 20 }, expect.any(String)],
+  ]);
+  expect(refusal.text).toContain("Read these nodes separately: n1.");
+  expect((await move(refIn(await readOne("Paint")), refIn(refusal))).status).toBe(200);
+});
+
+test.each([false, true])(
+  "E15: changed omits a large row without advancing it (another row: %s)",
+  async (mixed) => {
+    const { page, call } = await openWeeks(...(mixed ? ["Paint", "Lights"] : ["Paint"]));
+    const run = runIn(await call("start", claude));
+    const readOne = (title: string) => call("read", { run, ...all, where: { title } });
+    const paint = refIn(await readOne("Paint"));
+    const refs = mixed ? [paint, refIn(await readOne("Lights"))] : [paint];
+    const large = String.fromCharCode(1).repeat(12_000);
+    expect(
+      await page.edit(
+        page.list(Task).map((each) =>
+          Task.update(each, {
+            week: 20,
+            title: each.title === "Paint" ? large : each.title,
+          }),
+        ),
+      ),
+    ).toMatchObject({ status: "saved" });
+
+    const move = (targets: Array<string>) =>
+      call("edit", { run, changes: targets.map((update) => ({ update, set: { week: 3 } })) });
+
+    const refusal = await move(refs);
+    expect(refusal.status).toBe(409);
+    expect(rowsIn(refusal).map(([short]) => short)).toEqual(mixed ? ["n2"] : []);
+    expect(refusal.text).toContain("Read these nodes separately: n1.");
+    expect(refusal.text).not.toContain("values do not show");
+    expect(refusal.text).toContain("did not fit");
+    expect(refusal.text).not.toMatch(/n1\.[\w-]+/u);
+    expect((await move([paint])).text).toContain("Not saved: changed.");
+    const again = await call("read", { run, ...all, nodes: ["n1"] });
+    expect(rowsIn(again)[0]?.[2]["title"]).toBe(large);
+    expect((await move([refIn(again), ...rowsIn(refusal).map((row) => row[3])])).status).toBe(200);
+  },
+);
+
 test("E15: mixed changed rows replace only the references they show", async () => {
   const { port } = await open({ canvases: [Mixed] });
   const page = await openPage(port, Mixed);

@@ -285,6 +285,7 @@ function changed(work: Work, asked: Input<"edit">["changes"]): Answer {
 
   const rows: Array<string> = [];
   const more: Array<string> = [];
+  let tooLarge = false;
   let bytes = 0;
 
   for (const ref of refs) {
@@ -300,12 +301,14 @@ function changed(work: Work, asked: Input<"edit">["changes"]): Answer {
     const row = rowOf(known, node, observation.place);
 
     if (row.digest === observation.digest) {
+      more.push(short);
       continue;
     }
 
     const size = Buffer.byteLength(row.text);
 
     if (bytes + size > call.answerBytes) {
+      tooLarge = true;
       more.push(short);
       continue;
     }
@@ -316,11 +319,10 @@ function changed(work: Work, asked: Input<"edit">["changes"]): Answer {
 
   return refused(
     "Not saved: changed. Nothing of this call was saved.",
-    ...(rows.length === 0
-      ? ["Read the nodes again. The server saw a change that these values do not show."]
-      : [descriptions.read, asData(rows)]),
+    ...(rows.length === 0 ? [] : [descriptions.read, asData(rows)]),
+    ...(tooLarge ? ["Some rows did not fit in this reply."] : []),
     ...(more.length === 0 ? [] : [`Read these nodes separately: ${more.join(", ")}.`]),
-    "Now: Decide whether the task still fits before using the new references.",
+    "Now: Reconsider the task with a fresh reference for each target.",
   );
 }
 
