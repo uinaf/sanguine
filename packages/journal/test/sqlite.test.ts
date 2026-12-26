@@ -11,6 +11,7 @@ import "../../core/test/whole.ts";
 import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { sqliteFile } from "./sqlite-file.ts";
 import { digestOf } from "./digest.ts";
+import { formatsInUse } from "./formats.ts";
 import { testSnapshots } from "./snapshot-suite.ts";
 import {
   bytes,
@@ -418,7 +419,7 @@ test("a server stores nothing more once another process has moved the tables on"
   expect(await journal.commit(next)).toMatchObject({ tag: "stored" });
 });
 
-test("a change of the tables gives them a new version", () => {
+test("a change of the tables or of a format gives them a new version", async () => {
   const database = newFile()();
 
   startWith(database);
@@ -428,7 +429,7 @@ test("a change of the tables gives them a new version", () => {
     database.prepare("SELECT * FROM journal").get(),
   );
 
-  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("5: 9e65314d903500b8");
+  expect(`${version} for ${await formatsInUse()}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("5 for entries of format 5 and snapshots of format 1: 9e65314d903500b8");
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {

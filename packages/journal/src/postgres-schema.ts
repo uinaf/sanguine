@@ -436,7 +436,7 @@ BEGIN
   END IF;
 
   IF present IS DISTINCT FROM ${version} THEN
-    RAISE EXCEPTION 'the tables of the journal in this database have the version %, and this server needs ${version}. Nothing was changed',
+    RAISE EXCEPTION 'the tables of the journal in this database have the version %, and this server needs ${version}. They are from an older release. Start with a new database, or go on with the older release. Nothing was changed',
       coalesce(present::text, 'none');
   END IF;
 

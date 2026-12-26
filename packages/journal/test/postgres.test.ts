@@ -20,6 +20,7 @@ import { fail, holdAt, pidOf, postgresIn, unconfirmed } from "./postgres-store.t
 import { testSnapshots } from "./snapshot-suite.ts";
 import { startNetwork } from "./silent.ts";
 import { digestOf } from "./digest.ts";
+import { formatsInUse } from "./formats.ts";
 import {
   bytes,
   claimed,
@@ -469,7 +470,7 @@ const whatIsIn = async (client: pg.Client) => {
 };
 
 const other = (version: string): string =>
-  `the tables of the journal in this database have the version ${version}, and this server needs 9. Nothing was changed`;
+  `the tables of the journal in this database have the version ${version}, and this server needs 9. They are from an older release. Start with a new database, or go on with the older release. Nothing was changed`;
 
 test("a database with tables of another version is refused, and stays as it was", async () => {
   const { store, client } = await opened();
@@ -532,12 +533,12 @@ test("a table of somebody else in the schema stops nothing", async () => {
   expect(await answer).toBe('"opened"');
 });
 
-test("a change of the schema gives it a new version", async () => {
+test("a change of the schema or of a format gives it a new version", async () => {
   const { client } = await opened();
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("9: a058e3abd48877c1");
+  expect(`${row?.version} for ${await formatsInUse()}: ${digestOf(schema)}`).toBe("9 for entries of format 5 and snapshots of format 1: DIGEST");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
