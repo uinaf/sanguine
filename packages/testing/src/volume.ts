@@ -46,11 +46,28 @@ export type SmallVolume = Disposable & {
   readonly makeSpace: () => void;
 };
 
+function insist(work: () => void): void {
+  for (let left = 4; ; left -= 1) {
+    try {
+      work();
+
+      return;
+    } catch (error) {
+      if (left === 0) {
+        throw error;
+      }
+    }
+  }
+}
+
 function mount(image: string, folder: string): () => void {
   if (process.platform === "darwin") {
     const name = basename(dirname(image));
+    const size = `${megabytes}m`;
 
-    run("hdiutil", "create", "-size", `${megabytes}m`, "-fs", "APFS", "-volname", name, image);
+    insist(() => {
+      run("hdiutil", "create", "-ov", "-size", size, "-fs", "APFS", "-volname", name, image);
+    });
     run("hdiutil", "attach", "-nobrowse", "-mountpoint", folder, image);
 
     return () => {

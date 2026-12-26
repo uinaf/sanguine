@@ -35,13 +35,13 @@ const journal = openSqliteJournal(database, () => crypto.randomUUID());
 
 `commit` and the steps of a snapshot then answer with the reason `full`, and the room sends the same batch again. Nothing that was saved is lost.
 
-| Journal        | Its answer                                                                                                                                   |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| SQLite         | Mostly `unknown`, because it writes when it commits. `failed` when it notices before                                                         |
-| Postgres       | `failed`, when the disk of its tables is full. When the disk of its own log (`pg_wal`) is full, Postgres stops, and the answer has no reason |
-| Durable Object | No reason yet ([#449](https://github.com/uinaf/sanguine/issues/449))                                                                         |
+| Journal        | Its answer                                                                                                                                                                                                                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SQLite         | Mostly `unknown`, because it writes when it commits. `failed` when it notices before                                                                                                                                                                                 |
+| Postgres       | `failed`, when the disk of its tables is full. Small saves, claims and reads can still work then. When the disk of its own log (`pg_wal`) is full, [Postgres stops](https://www.postgresql.org/docs/current/continuous-archiving.html), and the answer has no reason |
+| Durable Object | No reason yet ([#449](https://github.com/uinaf/sanguine/issues/449))                                                                                                                                                                                                 |
 
-Every other call throws an error, `claim` too. So a canvas that is not open yet does not open before there is space.
+Every other call that finds no space throws an error, `claim` too. Then a canvas that is not open yet does not open before there is space.
 
 ## Postgres
 
