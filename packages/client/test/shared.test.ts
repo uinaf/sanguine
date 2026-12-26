@@ -617,6 +617,13 @@ test("a card that is deleted after an undo is in its list only for who has seen 
   b.server.tell(entries(undoneRun.length, deletion));
   await sees(() => goneIn(b), ["card"]);
   expect(runOf(b)).toBe(runOf(a));
+
+  const { state } = runOf(a) ?? expect.fail("there is no run");
+  const kept = state.case === "undone" ? state.kept : [];
+
+  expect([runOf(a), state, kept, kept[0]].map((each) => Object.isFrozen(each))).toEqual([
+    ...[true, true, true, true],
+  ]);
 });
 
 test("a restore begins with new runs, also while another agent still has the old ones", async () => {

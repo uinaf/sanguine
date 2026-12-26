@@ -101,6 +101,16 @@ export function touch(
   }
 }
 
+function freeze(run: Run): Run {
+  if (run.state.case === "undone") {
+    Object.freeze(run.state.kept).forEach((part) => Object.freeze(part));
+  }
+
+  Object.freeze(run.state);
+
+  return Object.freeze(run);
+}
+
 export function newLedger(): Ledger {
   const written = new Map<string, Map<string, Written>>();
   const gone = new Map<string, WrittenObject>();
@@ -236,7 +246,7 @@ export function newLedger(): Ledger {
         return known.position === position ? known.run : run;
       }
 
-      newest.set(run.number, { run, position });
+      newest.set(run.number, { run: freeze(run), position });
 
       return run;
     },
