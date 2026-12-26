@@ -791,7 +791,11 @@ const damageUndo = (entry: Entry, earlier: Earlier, kind: UndoDamage): Entry => 
 };
 
 const withNumberOf = (entry: Entry, before: Entry | undefined): Entry => {
-  if (before === undefined || before.kind.case === "unknown") {
+  if (
+    before === undefined ||
+    before.kind.case === "unknown" ||
+    before.kind.case === "accessEnded"
+  ) {
     return entry;
   }
 
@@ -826,6 +830,7 @@ const withNumbers = (entry: Entry, change: (now: Numbers) => Partial<Numbers>): 
 
     case "undo":
       return { ...entry, kind: { case: "undo", value: { ...kind.value, ...change(kind.value) } } };
+    case "accessEnded":
     case "unknown":
       return entry;
   }

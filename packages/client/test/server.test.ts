@@ -279,6 +279,29 @@ test("a page that only looks notices a dead connection, and is live again on the
   expect(lines).toHaveLength(2);
 });
 
+test("a page whose edit waits for space stays connected for 10 minutes, and sends it once", async () => {
+  const { client, clock, lines, server } = await liveTab();
+
+  await client.add(work([set("card", "x", 64)]));
+  await sees(() => wordsOf(server), ["hello", "edit 1"]);
+
+  for (let passed = 0; passed < 600_000; passed += 5000) {
+    server.tell({ case: "later", value: { editNumber: 1, reason: LaterReason.storageFull } });
+    await settle();
+    clock.pass(5000);
+    await settle();
+    expect(client.picture(), `after ${passed} ms`).toMatchObject({
+      connection: "live",
+      whyLate: "storage_full",
+    });
+  }
+
+  expect(lines).toHaveLength(1);
+  expect(wordsOf(server).filter((word) => word.startsWith("edit"))).toEqual(["edit 1"]);
+  server.tell(saved(1, 2));
+  await sees(() => client.picture().whyLate, null);
+});
+
 test("a quiet page asks the host when the connection has one, and never the room", async () => {
   const tab = await liveTab();
   const { client, clock, network } = tab;

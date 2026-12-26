@@ -12,7 +12,7 @@ node lab/sim/main.ts --help                # every option and exit code
 
 On 4 cores it plays about 2,000 stories a minute, and about 1,000 with `--real`.
 
-It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays up to 24,000 new stories with one server and 12,000 with two each day, in four parts beside each other. Each part stops after a fixed time and says how many it played and from which seed. The run is red when a story breaks a promise, when a part played less than half of its stories, or when a case occurred in none of the parts. Then its output is kept with the token.
+It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays up to 24,000 new stories with one server and 12,000 with two each day, in four parts beside each other. Each part stops after a fixed time and says how many it played and from which seed. The run is red when a story breaks a promise, when a part played less than a quarter of its stories, which counts as no answer, or when a case occurred in none of the parts. Then its output is kept with the token.
 
 ## When it finds something
 
@@ -33,6 +33,8 @@ A story has one canvas or two, and all its pages share the servers. Each canvas 
 In three of ten stories, a server nearly loses its claim. It stands still for up to 10 seconds while its clocks go on, or an extension of its claim fails, comes late or gets no answer, or it stops while a save is on its way. With two servers, some pages go to the other one meanwhile, so that it takes the canvas. In one of ten stories, a server also cannot reach the journal for up to 46 seconds.
 
 In three of ten stories, one of the people is an agent that works for another one. It starts a run, edits, finishes or is stopped by a person, and can crash in between. In most of these stories, people also undo a run, often two at once or right after a reload. Often it writes from an old reading. The judge has its own rules for the end of a run and for `changed` (E15).
+
+More than half of the stories have groups. People and agents put cards into them, take them out, move and delete whole groups, and try to put a group into itself. The judge follows the parent, the order and the point of each card, and who wrote them, by [section 5 of the specification](../../model/SPEC.md) and not by the core. Each move carries the id of its edit in its point.
 
 In every story the servers take, check and replace snapshots, from 250 bytes of log on, and a server that starts again opens the canvas from the newest one (P8). A story can damage a part of the newest one or of all, lose the answer to a step, and kill or stop the server before or after each step. An entry can stop every core that loads it, so the canvas can only be read (R4) until the bad day is over. The log always starts at entry 1.
 
@@ -96,6 +98,7 @@ These are limits of the method. Another check must cover them.
 - Whether the server looks into the log before it decides (E3). No page sends an edit under a new number yet, and with the same number the server knows it from the log anyway. So stories stay green without the look. Until step B of [#39](https://github.com/uinaf/sanguine/issues/39), only the five written orders in [the tests of the room](../../packages/room/test/orders.test.ts) cover it.
 - Two edits of one client with the same number and content, after a device went back. When a server forgot one of them, the page may call the other one "unknown" too, and the judge accepts it.
 - Whether a server passed over an edit that it could have refused since it came, when a later one of the same client is refused and the server never stores the earlier one. "a page that comes again keeps the order of its edits" in [the tests of the room](../../packages/room/test/refusals.test.ts) covers it.
+- A server that stores an undo before an earlier edit of the same page, never hears about that undo, and then loses the canvas. From outside, it looks like a refusal that nobody heard, which E14 allows. The judge finds the same mistake when the server does hear about the undo. No edit is lost.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
 - What a server may still show after its claim ran out (O3). The judge only looks at what a server says once another one has the canvas. That a room is quiet before that is shown by the tests of the room.
 - Whether pages that lose one server come back at different moments. Each page alone is right. A test of the client loop compares two.
