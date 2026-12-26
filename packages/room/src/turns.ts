@@ -14,10 +14,11 @@ export type Turns = {
     client: () => string,
     read: (message: Uint8Array) => void,
     lose: (message: Uint8Array, isFirst: boolean) => void,
+    isSpare: (message: Uint8Array) => boolean,
   ) => Line;
 };
 
-type Waiting = { readonly message: Uint8Array; readonly free: () => void };
+type Waiting = { readonly message: Uint8Array; readonly free: () => void; isSpare?: boolean };
 
 /**
  * Lets the connections of a room take turns, so that nobody waits for all messages of another one.
@@ -68,7 +69,7 @@ export function newTurns(
   };
 
   return {
-    open: (client, read, lose) => {
+    open: (client, read, lose, isSpare) => {
       const waiting: Array<Waiting> = [];
       let used = 0;
       let usedIn = 0;
@@ -104,6 +105,26 @@ export function newTurns(
         return waiting.length > 0;
       };
 
+      const forgetOldest = (): boolean => {
+        const at = waiting.findIndex((each) => (each.isSpare ??= isSpare(each.message)));
+
+        for (const { free } of at < 0 ? [] : waiting.splice(at, 1)) {
+          free();
+        }
+
+        return at >= 0;
+      };
+
+      const takePlace = (bytes: number): (() => void) | undefined => {
+        let free = shares.take(client(), bytes, true);
+
+        while (free === undefined && forgetOldest()) {
+          free = shares.take(client(), bytes, true);
+        }
+
+        return free;
+      };
+
       return {
         arrive: (message) => {
           if (isFull) {
@@ -121,7 +142,11 @@ export function newTurns(
             return;
           }
 
-          const free = shares.take(client(), message.length + eachBytes, true);
+          const free = takePlace(message.length + eachBytes);
+
+          if (free === undefined && isSpare(message)) {
+            return;
+          }
 
           if (free === undefined) {
             isFull = true;

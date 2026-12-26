@@ -5,11 +5,18 @@ import { newDevice, type TestDevice } from "../../client/test/harness.ts";
 import { newCore } from "../../core/test/words.ts";
 import { becomes, settle, type World } from "./harness.ts";
 
-export type Person = { client: Client; device: TestDevice; dials: () => number };
+export type Person = {
+  client: Client;
+  device: TestDevice;
+  dials: () => number;
+  /** Sends something else on the newest connection of this page. */
+  says: (message: Uint8Array) => void;
+};
 
 export async function arrives(here: World, author: string, kept?: Kept): Promise<Person> {
   const device = newDevice(kept);
   let dials = 0;
+  let says: Person["says"] | undefined;
 
   const client = await openClient(
     {
@@ -28,6 +35,7 @@ export async function arrives(here: World, author: string, kept?: Kept): Promise
         });
 
         dials += 1;
+        says = seat.receive;
         queueMicrotask(opened);
 
         return { send: seat.receive, close: seat.leave };
@@ -44,7 +52,7 @@ export async function arrives(here: World, author: string, kept?: Kept): Promise
   onTestFinished(() => client.close());
   await becomes(() => client.picture().connection, "live");
 
-  return { client, device, dials: () => dials };
+  return { client, device, dials: () => dials, says: (message) => says?.(message) };
 }
 
 const never = async () => false;

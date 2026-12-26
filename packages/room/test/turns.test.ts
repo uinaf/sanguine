@@ -3,6 +3,9 @@ import { encodeClientMessage } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, readEdits, set } from "../../core/test/words.ts";
+import { eachBytes, usualMemory } from "../src/budget.ts";
+import { newShares } from "../src/shares.ts";
+import { newTurns } from "../src/turns.ts";
 import { becomes, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
 import { passes } from "./people.ts";
 
@@ -172,3 +175,31 @@ test(
     expect(saved.length).toBeLessThan(20);
   },
 );
+
+const firstOf = (message: Uint8Array): string => new TextDecoder().decode(message.subarray(0, 2));
+
+test("only spare messages are forgotten when there is no room, the oldest first, and the others keep their order", async () => {
+  const turn = Promise.withResolvers<void>();
+  const read: Array<string> = [];
+  const lost: Array<string> = [];
+  const messageOf = (name: string) => new TextEncoder().encode(name.padEnd(turnBytes));
+
+  const line = newTurns(
+    async () => turn.promise,
+    newShares({ ...usualMemory, connections: 1, sharedBytes: 3 * (turnBytes + eachBytes) }),
+    (problem) => expect.fail(problem.message),
+  ).open(
+    () => "ann",
+    (message) => void read.push(firstOf(message)),
+    (message) => void lost.push(firstOf(message)),
+    (message) => firstOf(message).startsWith("p"),
+  );
+
+  for (const name of ["e0", "p1", "e2", "p3", "e4", "p5", "e6", "p7", "e8"]) {
+    line.arrive(messageOf(name));
+  }
+
+  turn.resolve();
+  await becomes(() => read.length, 5);
+  expect({ read, lost }).toEqual({ read: ["e0", "e2", "e4", "e6", "e8"], lost: [] });
+});

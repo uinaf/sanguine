@@ -30,6 +30,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import {
+  dragBytes,
   eachBytes,
   heldPeople,
   leastMessageBytes,
@@ -334,6 +335,18 @@ async function readLog(
 }
 
 type Shared = { readonly traps: Traps; readonly place: Place };
+
+function isDragPlace(bytes: Uint8Array): boolean {
+  if (bytes.length > dragBytes) {
+    return false;
+  }
+
+  const message = decodeClientMessage(bytes);
+
+  return (
+    message.ok && message.value.kind.case === "drag" && message.value.kind.value.fields.length > 0
+  );
+}
 
 /** Compares the versions of our packages before it takes the canvas. Claims first and reads second (O1). */
 export async function openRoom(
@@ -1627,6 +1640,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
             drop(connection);
           }
         },
+        isDragPlace,
       );
 
       connection.line = line;
