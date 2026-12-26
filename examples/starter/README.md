@@ -14,6 +14,18 @@ The first start takes longer, because it installs and builds everything. Later, 
 
 Open <http://localhost:4000>, add the cards and press **Move every task one week later**. When the agent has finished, change a week, and then press **Undo**: your change stays. Open a second tab to see both.
 
+## Use Effect instead
+
+The default starter uses Promises and installs no Effect. Once the packages are on npm, run these commands in a fresh copy of this folder:
+
+```sh
+cp effect/*.ts .
+npm install @sanguine.build/effect 'effect@^4.2.0'
+npm start
+```
+
+The copy replaces `plan.ts`, `planner.ts` and `server.ts`. The same React page opens the Promise client with the Effect definitions.
+
 ## Where to begin
 
 | You want to                               | Change                                   |
