@@ -269,6 +269,8 @@ export const eachInputDuring = (copy: Target, number: number): ReadonlyArray<Op>
     interrupt(copy, stored),
     interrupt(copy, load({ proposals: third })),
     interrupt(copy, { tag: "endAccess", personId: "zoe", endsRuns: true }),
+    interrupt(copy, { tag: "dropped", headOff: 0, answer: "forget" }),
+    interrupt(copy, { tag: "forgetClients", savedAt: lastNumber }),
     { tag: "dropped", headOff: 0, answer: "forget" },
     ...unreadable.map((what) => interrupt(copy, { tag: "strange", what })),
   ];
