@@ -8,6 +8,11 @@ test.each([
   ["W5: a mark after 32 answers", markEach.answers, 32],
   ["W6: 10 seconds without progress", silenceMs, 10_000],
   ["W8: 512 connections", usualMemory.connections, 512],
-])("the room has the number of the rule %s", (_, ours, inTheRule) => {
-  expect(ours).toBe(inTheRule);
+  [
+    "memory: 8 MiB of pieces for the readers that are behind",
+    usualMemory.keptPieceBytes,
+    8_388_608,
+  ],
+])("the room keeps the number of %s", (_, ours, agreed) => {
+  expect(ours).toBe(agreed);
 });
