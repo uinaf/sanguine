@@ -945,7 +945,7 @@ export class Coverage implements Watcher {
 
     const { kind } = entry.value;
 
-    if (kind.case === "unknown") {
+    if (kind.case === "unknown" || kind.case === "accessEnded") {
       return false;
     }
 
@@ -1752,6 +1752,7 @@ export class Coverage implements Watcher {
         }
 
         break;
+      case "accessEnded":
       case "unknown":
     }
   }

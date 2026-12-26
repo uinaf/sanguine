@@ -1485,7 +1485,7 @@
             "$ref": "#/$defs/Author"
           },
           "maxItems": 4077,
-          "description": "Everybody whom this entry names, each once, in the order of the first use. The first one made it."
+          "description": "Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded has none."
         },
         "savedAt": {
           "type": "integer",
@@ -1563,6 +1563,23 @@
               "type": "object",
               "properties": {
                 "case": {
+                  "const": "accessEnded"
+                },
+                "value": {
+                  "$ref": "#/$defs/AccessEnded"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false,
+              "description": "No server writes it yet, and the core does not load it (#48)."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
                   "const": "unknown"
                 }
               },
@@ -1591,7 +1608,7 @@
       "additionalProperties": false
     },
     "SavedEdit": {
-      "description": "In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39).",
+      "description": "In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39).",
       "type": "object",
       "properties": {
         "clientId": {
@@ -1943,6 +1960,46 @@
         "run",
         "oldestOpenEdit",
         "objects"
+      ],
+      "additionalProperties": false
+    },
+    "AccessEnded": {
+      "description": "Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it.",
+      "type": "object",
+      "properties": {
+        "personId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "endsRuns": {
+          "type": "boolean",
+          "description": "It also ends every open run that works for this person. True for a removal, and false when somebody only gets other permissions."
+        },
+        "requestId": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{20}[A-Za-z0-9+/][AQgw]==$",
+          "description": "Random bytes of the caller, so that a request that comes again is found in the log (S2). 16 bytes."
+        },
+        "by": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Who did it, as the backend says. It can be empty. At most 64 bytes in UTF-8."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "personId",
+        "endsRuns",
+        "requestId",
+        "by"
       ],
       "additionalProperties": false
     },

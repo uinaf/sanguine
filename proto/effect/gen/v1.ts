@@ -56,6 +56,7 @@ import type {
   KeptJson,
   UndoneObjectJson,
   UndoJson,
+  AccessEndedJson,
   EntriesJson,
   SnapshotFieldJson,
   SnapshotObjectJson,
@@ -142,6 +143,7 @@ export type {
   KeptJson,
   UndoneObjectJson,
   UndoJson,
+  AccessEndedJson,
   EntriesJson,
   SnapshotFieldJson,
   SnapshotObjectJson,
@@ -486,10 +488,10 @@ export const StoredChange: Schema.Codec<v1.StoredChange, StoredChangeJson> = mes
   ]),
 });
 
-/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
+/** In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export type SavedEdit = v1.SavedEdit;
 
-/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
+/** In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export const SavedEdit: Schema.Codec<v1.SavedEdit, SavedEditJson> = message("SavedEdit", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
@@ -560,6 +562,17 @@ export const Undo: Schema.Codec<v1.Undo, UndoJson> = message("Undo", {
   objects: list(UndoneObject, 4053),
 });
 
+/** Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it. */
+export type AccessEnded = v1.AccessEnded;
+
+/** Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it. */
+export const AccessEnded: Schema.Codec<v1.AccessEnded, AccessEndedJson> = message("AccessEnded", {
+  personId: text(1, 64),
+  endsRuns: flag,
+  requestId: bytes(16, 16),
+  by: text(0, 64),
+});
+
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export type Entry = v1.Entry;
 
@@ -573,6 +586,7 @@ export const Entry: Schema.Codec<v1.Entry, EntryJson> = message("Entry", {
     option("runStarted", RunStarted),
     option("runEnded", RunEnded),
     option("undo", Undo),
+    option("accessEnded", AccessEnded),
     noOption,
   ]),
 }).check(fits(v1.encodeEntry));

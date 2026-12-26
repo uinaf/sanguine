@@ -525,6 +525,7 @@ export const entrySize = ({ kind }: Pick<Entry, "kind">): number => {
     case "undo":
       return undoSize(kind.value.objects);
     case "runEnded":
+    case "accessEnded":
     case "unknown":
       return 1024;
   }

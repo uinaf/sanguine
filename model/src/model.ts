@@ -331,6 +331,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
     case "stopSnapshot":
     case "loadPart":
     case "comparePart":
+    case "endAccess":
     case "unknown":
       return fault(Fault.unreadable);
   }
@@ -647,7 +648,11 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
     return null;
   }
 
-  if (kind.case === "unknown" || entrySize(received) > maxSize.entry) {
+  if (kind.case === "unknown" || kind.case === "accessEnded") {
+    return null;
+  }
+
+  if (entrySize(received) > maxSize.entry) {
     return null;
   }
 
@@ -679,7 +684,7 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
 
 const applyKind = (
   { head, document, runs }: Copy,
-  kind: Exclude<Entry["kind"], { readonly case: "unknown" }>,
+  kind: Exclude<Entry["kind"], { readonly case: "unknown" | "accessEnded" }>,
   writers: ReadonlyArray<Author>,
   author: Author,
 ): Partial<Copy> | null => {

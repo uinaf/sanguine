@@ -320,6 +320,7 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
         }
         .LoadPart(asked) => c.load_part(asked.part)?
         .ComparePart(asked) => c.compare_part(move going, asked.part)?
+        .EndAccess(_) => fail Failed { fault: .Unreadable }
         .Unknown => fail Failed { fault: .Unreadable }
     }
 }
