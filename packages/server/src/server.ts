@@ -31,6 +31,7 @@ import { type Access, openLocalAccess } from "./access.ts";
 import { goodbyeMs, lowBelow, lowDisk, mostUnreadBytes, pageMs } from "./budget.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
+import { openPackedCore } from "./packed-core.ts";
 import { openPasses } from "./passes.ts";
 import { Refusal } from "./refusal.ts";
 import { type AnyAgent, openRuns } from "./runs.ts";
@@ -233,6 +234,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
   const module = await WebAssembly.compile(await readFile(wasm));
+  const packedCore = openPackedCore(wasm);
   const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
 
   parts.defer(() => sayGoodbye(sockets));
@@ -289,6 +291,21 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   const forPage = createServer();
 
+  function answerPage(page: Page, request: IncomingMessage, response: ServerResponse): void {
+    const coding = packedCore.codingFor(request);
+
+    if (coding === undefined) {
+      page.middlewares(request, response);
+
+      return;
+    }
+
+    packedCore.send(request, response, coding).catch((cause: unknown) => {
+      options.report(new Error("core.wasm goes to the page without compression", { cause }));
+      page.middlewares(request, response);
+    });
+  }
+
   function openDoor(person: Person) {
     const door: { access?: Access } = {};
 
@@ -328,7 +345,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
           'The server runs, but it has no page. Give it one with the option "page".',
         );
       } else {
-        shown.page.middlewares(request, response);
+        answerPage(shown.page, request, response);
       }
     });
 

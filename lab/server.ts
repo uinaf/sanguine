@@ -10,16 +10,14 @@ import { openCore } from "@sanguine.build/core";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { type Clock, keepWithTimer, openRooms, type SnapshotHost } from "@sanguine.build/room";
-import pg from "pg";
 import { instance, parse } from "valibot";
 import { WebSocketServer } from "ws";
 
 import { openAgent } from "./agent.ts";
 import { person, planner } from "./authors.ts";
 import { agentPauseMs, agentWaitMs, poolTimes } from "./budget.ts";
-import { bundlePages } from "./bundle.ts";
-import { openPostgresStorage } from "./postgres.ts";
-import { openStorage } from "./storage.ts";
+import type { File } from "./bundle.ts";
+import { openStorage, type Storage } from "./storage.ts";
 import { watchFile, watchStorage } from "./watch.ts";
 
 const host = "127.0.0.1";
@@ -51,21 +49,36 @@ if (connectionString === "") {
 
 const folder = setting("SANGUINE_STORAGE");
 
+const isBare = process.env["SANGUINE_BARE"] === "on";
+
+async function openPostgres(address: string): Promise<Storage> {
+  const { default: pg } = await import("pg");
+  const { openPostgresStorage } = await import("./postgres.ts");
+
+  return openPostgresStorage(
+    new pg.Pool({ connectionString: address, ...poolTimes }),
+    newId,
+    (problem) => {
+      console.error(problem);
+    },
+  );
+}
+
+async function buildPages(): Promise<Map<string, File>> {
+  const { bundlePages } = await import("./bundle.ts");
+
+  return bundlePages();
+}
+
 const opened =
   connectionString === undefined
     ? openStorage(join(folder, "lab.db"), newId)
-    : await openPostgresStorage(
-        new pg.Pool({ connectionString, ...poolTimes }),
-        newId,
-        (problem) => {
-          console.error(problem);
-        },
-      );
+    : await openPostgres(connectionString);
 
-const storage = watchStorage(join(folder, watchFile), opened);
+const storage = isBare ? opened : watchStorage(join(folder, watchFile), opened);
 const core = await readFile(join(import.meta.dirname, "../blood/dist/core.wasm"));
 const module = await WebAssembly.compile(core);
-const files = await bundlePages();
+const files = isBare ? new Map<string, File>() : await buildPages();
 const origins = new Set([`http://${host}:${port}`, `http://localhost:${port}`]);
 
 const clock: Clock = {

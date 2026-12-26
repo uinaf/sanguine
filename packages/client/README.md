@@ -130,8 +130,7 @@ const page = await openPage(tab, () => draw());
 - **`core.wasm` is found without a setting** in Vite 8 and on a page without a bundler. The dev server of Vite 7 does not find it. Then give its address: `import coreUrl from "@sanguine.build/core/core.wasm?url"`. The server must send it as `application/wasm`.
 - **Close the page when a person leaves the canvas.** `page.close()` waits until the device has every change, and then gives the record back. If the same page opens the canvas again, it waits for that and goes on with the same unsent work. A part that opens a canvas that is still open gets an error.
 - **An error with the name `DeviceUnavailable`** says that this browser keeps nothing for the page, for example in a private window.
-- **An error with the name `KeptUnreadable`** comes from `openPage` and `openOn`. The device has work of this page that this version cannot read, and it stays there as it is.
-- **Work of a closed tab that this version cannot read** stays on the device too, and the page goes on. `picture().isClosedTabUnreadable` is true then, but only for the person who made the change.
+- **Work that this version cannot read** stays on the device as it is, and the page opens without it. `report` hears of it when this tab had made it. `picture().isClosedTabUnreadable` is true then, but only for the person who made the change.
 
 ## Saving a change
 
@@ -170,7 +169,7 @@ const item = client.picture().list.find((each) => each.key === key);
 - **`picture().isFull`** says that the canvas has as many people as the server takes. The page goes on trying, and a free place lets it in. With `openOn` this is `saveState().why`, which is `too_many_people`.
 - **At most 64 edits are on their way at once.** The others are at the step `kept`, and a stop goes before them ([W4](../../docs/rules.md)).
 - **`picture().whyLate`** says why the server has edits of this page and does not save them yet. Nothing is lost, and the page need not do anything. With `openOn` this is `saveState().why`.
-- **`server_quiet`**: the server does not know if the canvas is still its own ([O3](../../docs/rules.md)). It saves the edits later, or another server does. **`read_only`**: people can read the canvas, and nobody can save until the operator has repaired it ([R4](../../docs/rules.md)). **`storage_full`**: the server has no space left. The edits stay on this device, and the server saves them by itself when there is space.
+- **`server_quiet`**: the server does not know if the canvas is still its own ([O3](../../docs/rules.md)). It saves the edits later, or another server does. **`read_only`**: people can read the canvas, and nobody can save until the operator has repaired it ([R4](../../docs/rules.md)). `openOn` says this also when nothing waits, and `saveState().isOlder` is true while newer changes are saved but missing on this page. Without `openOn`, compare `picture().unreadUpTo` with `confirmed().position`. **`storage_full`**: the server has no space left. The edits stay on this device, and the server saves them by itself when there is space.
 - **`too_fast`**: the author saves more than everybody can follow. One person can save 32 KiB a second, after 256 KiB at once. All their agents together get the same again: that is about six busy agents that save 5 KiB a second each. So a large paste takes its time: 1 MiB needs about 24 seconds.
 
 ### Stop and undo a run
