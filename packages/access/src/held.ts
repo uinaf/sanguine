@@ -84,7 +84,7 @@ export function holdPass(options: HoldOptions): HeldPass {
   let state: State = { tag: "empty" };
   let open: OpenCanvas | undefined;
   let isReading = false;
-  let quietUntil = 0;
+  let quietUntil = -Infinity;
 
   function stop(): boolean {
     if (state.tag === "ended") {
@@ -96,7 +96,7 @@ export function holdPass(options: HoldOptions): HeldPass {
     }
 
     state = { tag: "ended" };
-    quietUntil = 0;
+    quietUntil = -Infinity;
 
     return true;
   }
@@ -192,7 +192,7 @@ export function holdPass(options: HoldOptions): HeldPass {
     const askAt = pass.endsAt - Math.min(renewal.askBefore * 1000, left / 2);
 
     state = { tag: "held", pass, askAt, hasAsked: false, replaced };
-    quietUntil = 0;
+    quietUntil = -Infinity;
 
     if (!watches) {
       return pass;
