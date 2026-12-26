@@ -22,6 +22,7 @@ import {
   open,
   openCountedTab,
   openTab,
+  readLog,
   sees,
   startApp,
   startAppWith,
@@ -496,7 +497,14 @@ test("neither the secret nor a pass leaves the process", async () => {
   const hello = encodeClientMessage({
     kind: {
       case: "hello",
-      value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+      value: {
+        protocol: 5,
+        clientId: "",
+        historyId: "",
+        position: 0,
+        pass: "",
+        page: new Uint8Array(16),
+      },
     },
     oldestOpenEdit: 1,
   });
@@ -536,7 +544,7 @@ test("a computer that sleeps past the end of a pass connects each page once more
     vi.restoreAllMocks();
   });
 
-  const { port, problems, notes } = await open();
+  const { port, file, server, problems, notes } = await open();
   const [ann, quiet] = [await openCountedTab(port), await openCountedTab(port)];
 
   await sees(() => [ann, quiet].map(({ tab }) => tab.picture().connection), ["live", "live"]);
@@ -554,6 +562,9 @@ test("a computer that sleeps past the end of a pass connects each page once more
   expect([ann.connections(), quiet.connections()]).toEqual([2, 2]);
   expect([...ann.states(), ...quiet.states()]).not.toContain("refused");
   expect([problems, notes]).toEqual([[], []]);
+
+  await server[Symbol.asyncDispose]();
+  expect(readLog(file)).toHaveLength(3);
 });
 
 test("a page hears that its server ends", async () => {
@@ -603,7 +614,14 @@ function helloFrame(): Buffer {
     oldestOpenEdit: 1,
     kind: {
       case: "hello",
-      value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+      value: {
+        protocol: 5,
+        clientId: "",
+        historyId: "",
+        position: 0,
+        pass: "",
+        page: new Uint8Array(16),
+      },
     },
   });
 

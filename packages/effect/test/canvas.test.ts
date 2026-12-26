@@ -429,3 +429,33 @@ test("wrong uses of a canvas do not compile", async () => {
 
   expect(wrong).toHaveLength(6);
 });
+
+test("a hold ends with its scope, and a page can watch it", async () => {
+  const { canvas, server } = await livePlan(task("one"));
+  const scope = runSync(Scope.make());
+  const [one] = await runPromise(canvas.list(Task));
+
+  const hand = await runPromise(
+    canvas.hold([one?.id ?? expect.fail("there is no task")]).pipe(Scope.provide(scope)),
+  );
+
+  const seen: Array<boolean> = [];
+
+  const watching = runFork(
+    Stream.runForEach(canvas.watch(hand.isGranted), (is) => Effect.sync(() => seen.push(is))),
+  );
+
+  const said = () =>
+    server.said.flatMap(({ kind }) =>
+      kind.case === "hold" ? [`${kind.value.over ? "over" : "hold"} ${kind.value.grab}`] : [],
+    );
+
+  expect(said()).toEqual(["hold 1"]);
+  await sees(() => seen, [false]);
+  server.tell({ case: "holdGranted", value: { grab: 1, lifeMs: 4000 } });
+  await sees(() => seen, [false, true]);
+  await runPromise(Scope.close(scope, Exit.void));
+  await sees(() => seen, [false, true, false]);
+  await sees(said, ["hold 1", "over 1"]);
+  await runPromise(Fiber.interrupt(watching));
+});

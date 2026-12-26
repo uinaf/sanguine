@@ -4,9 +4,11 @@ import { dragBytes, dragObjects, dragRoomBytes, dragsMs, leastMessageBytes } fro
 import type { Clock } from "./clock.ts";
 import type { Pending } from "./pending.ts";
 import { Broken, encode } from "./sending.ts";
+import type { Shares } from "./shares.ts";
 
 type Dragged = {
-  place: PeerDrag | undefined;
+  place: Uint8Array | undefined;
+  arrived: number;
   nextEdit: number;
   isShown: boolean;
   isOver: boolean;
@@ -18,6 +20,7 @@ type Mine = {
   readonly sender: PeerDrag["sender"];
   readonly objects: Map<string, Dragged>;
   newestAnswer: number;
+  kept: number;
 };
 
 type Next = { readonly message: Uint8Array; readonly sent: () => void };
@@ -36,6 +39,8 @@ export type Drags = {
   readonly answered: (edit: Edit, isSaved: boolean) => void;
   /** Ends every drag of a client that is gone. */
   readonly leaves: (client: string) => void;
+  /** Forgets the oldest places until all fit beside the edits. An end that is due stays. */
+  readonly makeRoom: (client: string) => void;
 };
 
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
@@ -48,7 +53,9 @@ const hasNews = ({ objects }: Mine): boolean =>
 const touches = ({ changes }: Edit, objectId: string): boolean =>
   changes.some(({ kind }) => kind.case !== "unknown" && kind.value.objectId === objectId);
 
-function nextOf({ client, sender, objects }: Mine, most: number): Next | undefined {
+function nextOf(mine: Mine, most: number): Next | undefined {
+  const { client, sender, objects } = mine;
+
   for (const [objectId, dragged] of objects) {
     if (isDue(dragged)) {
       const drag = { objectId, fields: [], nextEdit: dragged.nextEdit };
@@ -63,33 +70,35 @@ function nextOf({ client, sender, objects }: Mine, most: number): Next | undefin
   }
 
   for (const [objectId, dragged] of [...objects]) {
-    if (dragged.place === undefined) {
+    const message = dragged.place;
+
+    if (message === undefined) {
       continue;
     }
-
-    const message = encode({ case: "drag", value: dragged.place });
 
     if (costOf(message) <= most) {
       return {
         message,
         sent: () => {
+          mine.kept -= costOf(message);
           objects.delete(objectId);
           objects.set(objectId, { ...dragged, place: undefined, isShown: true });
         },
       };
     }
 
-    forgetPlace(objects, objectId, dragged);
+    forgetPlace(mine, objectId, dragged);
   }
 
   return undefined;
 }
 
-function forgetPlace(objects: Mine["objects"], objectId: string, dragged: Dragged): void {
+function forgetPlace(mine: Mine, objectId: string, dragged: Dragged): void {
+  mine.kept -= dragged.place === undefined ? 0 : costOf(dragged.place);
   dragged.place = undefined;
 
   if (!dragged.isShown) {
-    objects.delete(objectId);
+    mine.objects.delete(objectId);
   }
 }
 
@@ -106,9 +115,30 @@ export function relayDrags(
   report: (error: Error) => void,
   openRound: () => ReadonlyArray<RoundReader>,
   pending: Pending,
+  left: Shares["left"],
 ): Drags {
   const clients = new Map<string, Mine>();
   let isRunning = false;
+  let arrivals = 0;
+
+  const isAllTooMuch = (all: number): boolean =>
+    clients.values().reduce((sum, { kept }) => sum + kept, 0) > all;
+
+  function shrink(mine: Mine): void {
+    const { own, all } = left(mine.client);
+
+    while (mine.kept > 0 && (mine.kept > own || isAllTooMuch(all))) {
+      const [oldest] = [...mine.objects]
+        .filter(([, { place }]) => place !== undefined)
+        .toSorted(([, one], [, other]) => one.arrived - other.arrived);
+
+      if (oldest === undefined) {
+        return;
+      }
+
+      forgetPlace(mine, ...oldest);
+    }
+  }
 
   function sendRound(): void {
     const readers = openRound();
@@ -127,6 +157,7 @@ export function relayDrags(
 
       if (others.length === 0) {
         mine.objects.clear();
+        mine.kept = 0;
       }
 
       const next = nextOf(mine, most);
@@ -191,20 +222,29 @@ export function relayDrags(
     }
   }
 
-  function show({ objects }: Mine, place: PeerDrag): void {
-    const { objectId, nextEdit } = place.drag;
+  function show(mine: Mine, value: PeerDrag): void {
+    const { objects } = mine;
+    const { objectId, nextEdit } = value.drag;
     const known = objects.get(objectId);
 
-    if (known !== undefined) {
-      Object.assign(known, { place, nextEdit, isOver: false, drop: undefined });
-    } else if (objects.size < dragObjects) {
-      objects.set(objectId, {
-        ...{ place, nextEdit, isShown: false, isOver: false, drop: undefined },
-      });
+    if (known === undefined && objects.size >= dragObjects) {
+      return;
     }
+
+    const place = encode({ case: "drag", value });
+    const before = known?.place;
+
+    arrivals += 1;
+    mine.kept += costOf(place) - (before === undefined ? 0 : costOf(before));
+    objects.set(objectId, {
+      ...{ place, nextEdit, arrived: arrivals, isOver: false, drop: undefined },
+      isShown: known?.isShown ?? false,
+    });
+    shrink(mine);
   }
 
-  function end({ objects, newestAnswer }: Mine, { objectId, nextEdit }: PeerDrag["drag"]): void {
+  function end(mine: Mine, { objectId, nextEdit }: PeerDrag["drag"]): void {
+    const { objects, newestAnswer } = mine;
     const dragged = objects.get(objectId);
 
     if (dragged === undefined) {
@@ -218,13 +258,19 @@ export function relayDrags(
     }
 
     dragged.isOver = true;
-    forgetPlace(objects, objectId, dragged);
+    forgetPlace(mine, objectId, dragged);
   }
 
   return {
     take: (place, bytes) => {
       const { sender, clientId: client, drag } = place;
-      const mine = clients.get(client) ?? { client, sender, objects: new Map(), newestAnswer: 0 };
+
+      const mine = clients.get(client) ?? {
+        ...{ client, sender, newestAnswer: 0, kept: 0 },
+        objects: new Map(),
+      };
+
+      clients.set(client, mine);
 
       if (drag.fields.length === 0) {
         end(mine, drag);
@@ -235,15 +281,16 @@ export function relayDrags(
       goOn(mine);
     },
     passedBy: ({ clientId, number, changes }) => {
-      const objects = clients.get(clientId)?.objects;
+      const mine = clients.get(clientId);
+      const objects = mine?.objects;
 
       for (const { kind } of changes) {
         const objectId = kind.case === "unknown" ? "" : kind.value.objectId;
         const dragged = objects?.get(objectId);
 
-        if (objects !== undefined && dragged !== undefined && number >= dragged.nextEdit) {
+        if (mine !== undefined && dragged !== undefined && number >= dragged.nextEdit) {
           dragged.drop = number;
-          forgetPlace(objects, objectId, dragged);
+          forgetPlace(mine, objectId, dragged);
         }
       }
     },
@@ -259,6 +306,7 @@ export function relayDrags(
 
       for (const [objectId, dragged] of [...mine.objects]) {
         if (dragged.drop === number && isSaved && touches(edit, objectId)) {
+          forgetPlace(mine, objectId, dragged);
           mine.objects.delete(objectId);
         } else if (dragged.drop === number) {
           dragged.drop = undefined;
@@ -280,10 +328,21 @@ export function relayDrags(
         }
 
         dragged.isOver = true;
-        forgetPlace(mine.objects, objectId, dragged);
+        forgetPlace(mine, objectId, dragged);
       }
 
       goOn(mine);
+    },
+    makeRoom: (client) => {
+      const mine = clients.get(client);
+
+      if (mine !== undefined) {
+        shrink(mine);
+      }
+
+      if (isAllTooMuch(left(client).all)) {
+        clients.values().forEach(shrink);
+      }
     },
   };
 }

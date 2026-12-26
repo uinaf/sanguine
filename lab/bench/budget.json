@@ -6,35 +6,37 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 1,
-          "bytes to the server": 84,
+          "bytes to the server": 102,
           "messages to the tabs": 1,
           "bytes to the tabs": 91,
           "writes to the devices": 1,
           "disk syncs": 10,
+          "database transactions": 9,
           "database rows written": 8,
           "allocations in the server's core": 2056,
           "allocations in the tabs' cores": 5
         }
       },
       "a new person opens 200 objects": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 3,
-          "bytes to the server": 34,
+          "bytes to the server": 52,
           "messages to the tabs": 7,
           "bytes to the tabs": 29018,
           "writes to the devices": 2,
           "disk syncs": 8,
+          "database transactions": 7,
           "database rows written": 8,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 3238
         }
       },
       "the server stops at the end": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -42,92 +44,98 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
+          "database transactions": 0,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "peak KiB of the server's core": 1600,
-          "peak KiB of the largest tab's core": 1728
+          "peak KiB of the largest tab's core": 1600
         }
       }
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 53,
-          "bytes to the server": 11146,
+          "bytes to the server": 14046,
           "messages to the tabs": 153,
           "bytes to the tabs": 27344,
           "writes to the devices": 200,
           "disk syncs": 57,
-          "database rows written": 157,
-          "allocations in the server's core": 2607,
-          "allocations in the tabs' cores": 10263
+          "database transactions": 57,
+          "database rows written": 207,
+          "allocations in the server's core": 2705,
+          "allocations in the tabs' cores": 10480
         }
       },
       "move 100 objects, one by one": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 106,
-          "bytes to the server": 13465,
+          "bytes to the server": 19288,
           "messages to the tabs": 306,
           "bytes to the tabs": 40388,
           "writes to the devices": 400,
           "disk syncs": 107,
-          "database rows written": 307,
-          "allocations in the server's core": 4700,
-          "allocations in the tabs' cores": 19200
+          "database transactions": 107,
+          "database rows written": 407,
+          "allocations in the server's core": 4900,
+          "allocations in the tabs' cores": 19600
         }
       },
       "write 50 texts, one by one": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 53,
-          "bytes to the server": 16844,
+          "bytes to the server": 19794,
           "messages to the tabs": 153,
           "bytes to the tabs": 42784,
           "writes to the devices": 200,
           "disk syncs": 57,
-          "database rows written": 157,
-          "allocations in the server's core": 2550,
-          "allocations in the tabs' cores": 10304
+          "database transactions": 57,
+          "database rows written": 207,
+          "allocations in the server's core": 2651,
+          "allocations in the tabs' cores": 10503
         }
       },
       "delete 20 objects, one by one": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 22,
-          "bytes to the server": 1909,
+          "bytes to the server": 3109,
           "messages to the tabs": 62,
           "bytes to the tabs": 19360,
           "writes to the devices": 80,
-          "disk syncs": 27,
-          "database rows written": 67,
-          "allocations in the server's core": 932,
-          "allocations in the tabs' cores": 3433
+          "disk syncs": 30,
+          "database transactions": 27,
+          "database rows written": 87,
+          "allocations in the server's core": 972,
+          "allocations in the tabs' cores": 3516
         }
       },
       "change 40 objects in one edit": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 2,
-          "bytes to the server": 1185,
+          "bytes to the server": 1244,
           "messages to the tabs": 4,
           "bytes to the tabs": 3120,
           "writes to the devices": 4,
           "disk syncs": 8,
-          "database rows written": 10,
-          "allocations in the server's core": 354,
+          "database transactions": 8,
+          "database rows written": 11,
+          "allocations in the server's core": 356,
           "allocations in the tabs' cores": 1748
         }
       },
       "the server stops at the end": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -135,92 +143,98 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
+          "database transactions": 0,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the whole workload": {
-        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "peak KiB of the server's core": 1600,
-          "peak KiB of the largest tab's core": 1664
+          "peak KiB of the largest tab's core": 1600
         }
       }
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 9,
-          "bytes to the server": 1199,
+          "bytes to the server": 1721,
           "messages to the tabs": 17,
           "bytes to the tabs": 6654,
           "writes to the devices": 26,
           "disk syncs": 9,
-          "database rows written": 20,
-          "allocations in the server's core": 292,
-          "allocations in the tabs' cores": 2425
+          "database transactions": 9,
+          "database rows written": 29,
+          "allocations in the server's core": 310,
+          "allocations in the tabs' cores": 2503
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 69,
-          "bytes to the server": 8720,
+          "bytes to the server": 12492,
           "messages to the tabs": 81,
           "bytes to the tabs": 47994,
           "writes to the devices": 142,
           "disk syncs": 9,
-          "database rows written": 76,
-          "allocations in the server's core": 1750,
-          "allocations in the tabs' cores": 34287
+          "database transactions": 9,
+          "database rows written": 141,
+          "allocations in the server's core": 1881,
+          "allocations in the tabs' cores": 36652
         }
       },
       "refuse 10 edits on 400 objects": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 10,
-          "bytes to the server": 1772,
+          "bytes to the server": 2352,
           "messages to the tabs": 10,
           "bytes to the tabs": 460,
           "writes to the devices": 40,
           "disk syncs": 7,
+          "database transactions": 7,
           "database rows written": 7,
-          "allocations in the server's core": 227,
-          "allocations in the tabs' cores": 410
+          "allocations in the server's core": 280,
+          "allocations in the tabs' cores": 490
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 3,
-          "bytes to the server": 403,
+          "bytes to the server": 577,
           "messages to the tabs": 11,
           "bytes to the tabs": 2262,
           "writes to the devices": 14,
           "disk syncs": 9,
-          "database rows written": 14,
-          "allocations in the server's core": 124,
-          "allocations in the tabs' cores": 909
+          "database transactions": 9,
+          "database rows written": 17,
+          "allocations in the server's core": 130,
+          "allocations in the tabs' cores": 929
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 11,
-          "bytes to the server": 1348,
+          "bytes to the server": 1928,
           "messages to the tabs": 19,
           "bytes to the tabs": 5356,
           "writes to the devices": 34,
           "disk syncs": 9,
-          "database rows written": 18,
-          "allocations in the server's core": 269,
-          "allocations in the tabs' cores": 2282
+          "database transactions": 9,
+          "database rows written": 25,
+          "allocations in the server's core": 295,
+          "allocations in the tabs' cores": 2415
         }
       },
       "the server stops at the end": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -228,64 +242,68 @@
           "bytes to the tabs": 16,
           "writes to the devices": 0,
           "disk syncs": 3,
+          "database transactions": 0,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the whole workload": {
-        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "peak KiB of the server's core": 1664,
-          "peak KiB of the largest tab's core": 1792
+          "peak KiB of the largest tab's core": 1728
         }
       }
     },
     "crowded": {
       "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 39,
-          "bytes to the server": 230113,
+          "bytes to the server": 230291,
           "messages to the tabs": 113,
           "bytes to the tabs": 585427,
           "writes to the devices": 14,
           "disk syncs": 10,
-          "database rows written": 16,
-          "allocations in the server's core": 215,
-          "allocations in the tabs' cores": 1394
+          "database transactions": 10,
+          "database rows written": 19,
+          "allocations in the server's core": 221,
+          "allocations in the tabs' cores": 1365
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 9,
-          "bytes to the server": 202956,
+          "bytes to the server": 203488,
           "messages to the tabs": 11,
           "bytes to the tabs": 701,
           "writes to the devices": 36,
           "disk syncs": 8,
-          "database rows written": 10,
-          "allocations in the server's core": 566,
-          "allocations in the tabs' cores": 5064
+          "database transactions": 8,
+          "database rows written": 11,
+          "allocations in the server's core": 607,
+          "allocations in the tabs' cores": 5385
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 40,
-          "bytes to the server": 41366,
+          "bytes to the server": 43314,
           "messages to the tabs": 58,
           "bytes to the tabs": 106627,
           "writes to the devices": 102,
           "disk syncs": 13,
-          "database rows written": 52,
-          "allocations in the server's core": 2396,
-          "allocations in the tabs' cores": 67912
+          "database transactions": 13,
+          "database rows written": 85,
+          "allocations in the server's core": 2463,
+          "allocations in the tabs' cores": 70726
         }
       },
       "the server stops at the end": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -293,22 +311,23 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
+          "database transactions": 0,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the whole workload": {
-        "why": "the core looks for held objects, and an edit names no counted position any more",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
-          "peak KiB of the server's core": 8768,
-          "peak KiB of the largest tab's core": 12992
+          "peak KiB of the server's core": 8832,
+          "peak KiB of the largest tab's core": 13184
         }
       }
     },
     "idle": {
       "nobody does anything for an hour": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 480,
           "bytes to the server": 1920,
@@ -316,13 +335,14 @@
           "bytes to the tabs": 1920,
           "writes to the devices": 0,
           "disk syncs": 3616,
+          "database transactions": 3607,
           "database rows written": 3607,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the server stops at the end": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -330,22 +350,23 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
+          "database transactions": 0,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the whole workload": {
-        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "peak KiB of the server's core": 1600,
-          "peak KiB of the largest tab's core": 1664
+          "peak KiB of the largest tab's core": 1600
         }
       }
     },
     "restart": {
       "stop the server": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -353,41 +374,44 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
+          "database transactions": 0,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "it starts again, and two people come back": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 2,
-          "bytes to the server": 168,
+          "bytes to the server": 204,
           "messages to the tabs": 2,
           "bytes to the tabs": 182,
           "writes to the devices": 2,
           "disk syncs": 10,
+          "database transactions": 9,
           "database rows written": 8,
           "allocations in the server's core": 2257,
           "allocations in the tabs' cores": 8
         }
       },
       "move one object": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 1,
-          "bytes to the server": 133,
+          "bytes to the server": 191,
           "messages to the tabs": 3,
           "bytes to the tabs": 400,
           "writes to the devices": 4,
           "disk syncs": 8,
-          "database rows written": 10,
-          "allocations in the server's core": 48,
-          "allocations in the tabs' cores": 192
+          "database transactions": 8,
+          "database rows written": 11,
+          "allocations in the server's core": 50,
+          "allocations in the tabs' cores": 196
         }
       },
       "the server stops at the end": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -395,50 +419,92 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
+          "database transactions": 0,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the whole workload": {
-        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "peak KiB of the server's core": 1600,
-          "peak KiB of the largest tab's core": 1664
+          "peak KiB of the largest tab's core": 1600
+        }
+      }
+    },
+    "again": {
+      "one person makes 40 edits, and the server starts, looks for them and saves them": {
+        "why": "the core forgets the old preview before it makes the next one",
+        "counts": {
+          "messages to the server": 43,
+          "bytes to the server": 7873,
+          "messages to the tabs": 47,
+          "bytes to the tabs": 16292,
+          "writes to the devices": 47,
+          "disk syncs": 11,
+          "database transactions": 11,
+          "database rows written": 90,
+          "allocations in the server's core": 2234,
+          "allocations in the tabs' cores": 41528
+        }
+      },
+      "the server stops at the end": {
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "counts": {
+          "messages to the server": 0,
+          "bytes to the server": 0,
+          "messages to the tabs": 2,
+          "bytes to the tabs": 8,
+          "writes to the devices": 0,
+          "disk syncs": 3,
+          "database transactions": 0,
+          "database rows written": 1,
+          "allocations in the server's core": 0,
+          "allocations in the tabs' cores": 0
+        }
+      },
+      "the whole workload": {
+        "why": "the core forgets the old preview before it makes the next one",
+        "counts": {
+          "peak KiB of the server's core": 1600,
+          "peak KiB of the largest tab's core": 1600
         }
       }
     },
     "small": {
       "create 400 objects in one edit": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 7,
-          "bytes to the server": 57368,
+          "bytes to the server": 57424,
           "messages to the tabs": 21,
           "bytes to the tabs": 114940,
           "writes to the devices": 5,
           "disk syncs": 8,
-          "database rows written": 10,
-          "allocations in the server's core": 4980,
-          "allocations in the tabs' cores": 27255
+          "database transactions": 8,
+          "database rows written": 11,
+          "allocations in the server's core": 4982,
+          "allocations in the tabs' cores": 27111
         }
       },
       "move 10 objects, one by one": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 11,
-          "bytes to the server": 1346,
+          "bytes to the server": 1926,
           "messages to the tabs": 31,
           "bytes to the tabs": 4020,
           "writes to the devices": 40,
           "disk syncs": 17,
-          "database rows written": 37,
-          "allocations in the server's core": 472,
-          "allocations in the tabs' cores": 1923
+          "database transactions": 17,
+          "database rows written": 47,
+          "allocations in the server's core": 492,
+          "allocations in the tabs' cores": 1963
         }
       },
       "the server stops at the end": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -446,92 +512,98 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
+          "database transactions": 0,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the whole workload": {
-        "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "peak KiB of the server's core": 2880,
-          "peak KiB of the largest tab's core": 3328
+          "peak KiB of the largest tab's core": 3008
         }
       }
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 199,
-          "bytes to the server": 1433836,
+          "bytes to the server": 1435284,
           "messages to the tabs": 555,
           "bytes to the tabs": 2872472,
           "writes to the devices": 125,
           "disk syncs": 128,
-          "database rows written": 178,
-          "allocations in the server's core": 132791,
-          "allocations in the tabs' cores": 700485
+          "database transactions": 128,
+          "database rows written": 203,
+          "allocations in the server's core": 132511,
+          "allocations in the tabs' cores": 701485
         }
       },
       "move 10 objects, one by one": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core forgets the old preview before it makes the next one",
         "counts": {
           "messages to the server": 11,
-          "bytes to the server": 1350,
+          "bytes to the server": 1930,
           "messages to the tabs": 31,
           "bytes to the tabs": 4028,
           "writes to the devices": 40,
           "disk syncs": 17,
-          "database rows written": 37,
-          "allocations in the server's core": 472,
-          "allocations in the tabs' cores": 1923
+          "database transactions": 17,
+          "database rows written": 47,
+          "allocations in the server's core": 492,
+          "allocations in the tabs' cores": 1963
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 88,
-          "bytes to the server": 1224,
+          "bytes to the server": 1242,
           "messages to the tabs": 267,
           "bytes to the tabs": 1437485,
           "writes to the devices": 2,
           "disk syncs": 8,
+          "database transactions": 7,
           "database rows written": 8,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 157151
         }
       },
       "restart the server, and three people come back": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 3,
-          "bytes to the server": 252,
+          "bytes to the server": 306,
           "messages to the tabs": 6,
           "bytes to the tabs": 285,
           "writes to the devices": 3,
           "disk syncs": 13,
+          "database transactions": 10,
           "database rows written": 9,
           "allocations in the server's core": 107121,
           "allocations in the tabs' cores": 13
         }
       },
       "refuse 10 edits on 10,000 objects": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 10,
-          "bytes to the server": 1779,
+          "bytes to the server": 2359,
           "messages to the tabs": 10,
           "bytes to the tabs": 460,
           "writes to the devices": 40,
           "disk syncs": 7,
+          "database transactions": 7,
           "database rows written": 7,
-          "allocations in the server's core": 231,
-          "allocations in the tabs' cores": 410
+          "allocations in the server's core": 284,
+          "allocations in the tabs' cores": 490
         }
       },
       "the server stops at the end": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -539,6 +611,7 @@
           "bytes to the tabs": 12,
           "writes to the devices": 0,
           "disk syncs": 3,
+          "database transactions": 0,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
@@ -554,33 +627,35 @@
     },
     "snapshot": {
       "move 25 objects, one by one, while a snapshot is taken and checked": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 26,
-          "bytes to the server": 3348,
+          "bytes to the server": 4798,
           "messages to the tabs": 76,
           "bytes to the tabs": 10042,
           "writes to the devices": 100,
           "disk syncs": 49,
-          "database rows written": 99,
-          "allocations in the tabs' cores": 4804
+          "database transactions": 70,
+          "database rows written": 124,
+          "allocations in the tabs' cores": 4904
         }
       },
       "move 25 others, one by one, without a snapshot": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 27,
-          "bytes to the server": 3361,
+          "bytes to the server": 4833,
           "messages to the tabs": 77,
           "bytes to the tabs": 10125,
           "writes to the devices": 100,
           "disk syncs": 32,
-          "database rows written": 82,
-          "allocations in the tabs' cores": 4800
+          "database transactions": 32,
+          "database rows written": 107,
+          "allocations in the tabs' cores": 4900
         }
       },
       "the server stops at the end": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -588,6 +663,7 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
+          "database transactions": 0,
           "database rows written": 1,
           "allocations in the tabs' cores": 0
         }

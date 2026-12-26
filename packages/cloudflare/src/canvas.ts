@@ -1,0 +1,169 @@
+import { createHash } from "node:crypto";
+
+import { openCore } from "@sanguine.build/core";
+import module from "@sanguine.build/core/core.wasm";
+import type { AnyCanvas } from "@sanguine.build/core/define";
+import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
+import { type Clock, openRooms, type Rooms } from "@sanguine.build/room";
+import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
+import { instance, is } from "valibot";
+
+import { keepWithObject } from "./claims.ts";
+import { type ObjectState, openSocket } from "./platform.ts";
+import { openQuestions } from "./questions.ts";
+import { type AgentState, type Asked, readAsked } from "./asked.ts";
+
+type Parts = {
+  readonly canvases: ReadonlyArray<AnyCanvas>;
+  readonly agents: ReadonlyArray<AnyAgent>;
+};
+
+const clock: Clock = {
+  now: Date.now,
+  sleep: (ms, stopped) =>
+    new Promise((resolve) => {
+      if (stopped.aborted) {
+        resolve();
+
+        return;
+      }
+
+      const over = () => {
+        clearTimeout(timer);
+        stopped.removeEventListener("abort", over);
+        resolve();
+      };
+
+      const timer = setTimeout(over, ms);
+
+      stopped.addEventListener("abort", over);
+    }),
+};
+
+const newId = () => crypto.randomUUID();
+
+function report(canvas: string, error: Error): void {
+  // oxlint-disable-next-line no-console -- The logs of the Worker are where its operator looks.
+  console.error(`The canvas "${canvas}":`, error);
+}
+
+function note(line: string): void {
+  // oxlint-disable-next-line no-console -- The logs of the Worker are where its operator looks.
+  console.log(line);
+}
+
+function seat(rooms: Rooms, { canvas, person }: Asked): Response {
+  const { answer, socket } = openSocket();
+  const answerText = openQuestions(socket);
+
+  socket.accept();
+
+  const { receive, leave } = rooms.join(canvas, {
+    sender: { id: person },
+    send: (message) => {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(new Uint8Array(message));
+      }
+    },
+    close: () => {
+      socket.close();
+    },
+  });
+
+  socket.binaryType = "arraybuffer";
+  socket.addEventListener("message", ({ data }) => {
+    if (is(instance(ArrayBuffer), data)) {
+      receive(new Uint8Array(data));
+
+      return;
+    }
+
+    const problem = answerText(String(data));
+
+    if (problem !== undefined) {
+      leave();
+      socket.close(1008, problem);
+    }
+  });
+  socket.addEventListener("close", () => {
+    leave();
+    socket.close();
+  });
+  socket.addEventListener("error", leave);
+
+  return answer;
+}
+
+/** A class whose own fields stay out of the types of an app. */
+export type CanvasClass = new (state: ObjectState) => {
+  readonly fetch: (request: Request) => Promise<Response>;
+};
+
+/** Makes the class of the Durable Object. Each canvas has one, and its agents work in it. */
+export function canvasClass({ canvases, agents }: Parts): CanvasClass {
+  return class Canvas {
+    readonly #rooms: Rooms;
+    readonly #runs: Runs;
+
+    constructor({ storage }: ObjectState) {
+      const journal = openObjectJournal(storage, newId);
+
+      const rooms = openRooms({
+        claims: keepWithObject({ journal, now: Date.now, newId }),
+        journal,
+        grantsHolds: false,
+        clients: openObjectClients(storage),
+        clock,
+        newId,
+        newMark: () => crypto.getRandomValues(new Uint8Array(8)),
+        digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
+        nextTurn: () =>
+          new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          }),
+        openCore: () => openCore(module),
+        report: ({ canvas, error }) => {
+          report(canvas, error);
+        },
+      });
+
+      this.#rooms = rooms;
+      this.#runs = openRuns({
+        ...{ agents, canvases, note },
+        openTab: (canvas, sender) =>
+          openInnerTab({
+            ...{ clock, openCore: () => openCore(module) },
+            join: (peer) => rooms.join(canvas, { ...peer, sender }),
+            report: (error) => {
+              report(canvas, error);
+            },
+          }),
+      });
+    }
+
+    async fetch(request: Request): Promise<Response> {
+      const asked = readAsked(request.url);
+
+      if (asked.agent === undefined && request.headers.get("upgrade") === "websocket") {
+        return seat(this.#rooms, asked);
+      }
+
+      const ours = agents.filter(({ canvas }) => canvas.name === asked.canvas);
+
+      if (asked.agent === undefined) {
+        const states: ReadonlyArray<AgentState> = ours.map((agent) => ({
+          isWorking: this.#runs.isWorking(agent),
+          run: this.#runs.runOf(agent),
+        }));
+
+        return Response.json(states);
+      }
+
+      const agent = ours.find(({ name }) => name === asked.agent);
+
+      return agent !== undefined && this.#runs.start(agent, asked.person)
+        ? new Response(`${asked.agent} starts.\n`, { status: 202 })
+        : new Response(`${asked.agent} still works.\n`, { status: 409 });
+    }
+  };
+}

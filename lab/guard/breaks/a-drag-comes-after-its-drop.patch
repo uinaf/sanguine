@@ -5,12 +5,12 @@ Test: packages/room/test/readers.test.ts > a drag never comes after the entry of
 
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
-@@ -245,8 +245,7 @@
+@@ -289,8 +289,7 @@
          const dragged = objects?.get(objectId);
  
-         if (objects !== undefined && dragged !== undefined && number >= dragged.nextEdit) {
+         if (mine !== undefined && dragged !== undefined && number >= dragged.nextEdit) {
 -          dragged.drop = number;
--          forgetPlace(objects, objectId, dragged);
+-          forgetPlace(mine, objectId, dragged);
 +          dragged.drop = undefined;
          }
        }

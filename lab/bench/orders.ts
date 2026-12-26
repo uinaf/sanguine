@@ -17,6 +17,7 @@ export const Inside = object({
   allocations: number(),
   peakKiB: number(),
   rows: number(),
+  transactions: number(),
   load: Load,
   clockMs: number(),
   nextMs: optional(number()),

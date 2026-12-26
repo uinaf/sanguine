@@ -3,7 +3,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
-import { claims, holdMs, maxConnections, strangers } from "../src/budget.ts";
+import { claims, holdMs, strangers, usualMemory } from "../src/budget.ts";
 import type { Passes, Reached } from "../src/rooms.ts";
 import {
   becomes,
@@ -70,7 +70,7 @@ function visits(here: World, pass: string, clientId = "A") {
 
   tab.say({
     case: "hello",
-    value: { protocol: 4, clientId, historyId: "", position: 0, pass },
+    value: { protocol: 5, clientId, historyId: "", position: 0, pass, page: new Uint8Array(16) },
   });
 
   return tab;
@@ -365,7 +365,14 @@ test("a new pass before the hello, and a second hello, end the connection", asyn
 
   ann.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "", position: 0, pass: passOf(here) },
+    value: {
+      protocol: 5,
+      clientId: "A",
+      historyId: "",
+      position: 0,
+      pass: passOf(here),
+      page: new Uint8Array(16),
+    },
   });
   await becomes(ann.connection, "closed");
 });
@@ -447,7 +454,14 @@ function signsFor(here: World) {
 
   tab.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "", position: 0, pass: "not read" },
+    value: {
+      protocol: 5,
+      clientId: "A",
+      historyId: "",
+      position: 0,
+      pass: "not read",
+      page: new Uint8Array(16),
+    },
   });
 
   return { tab, asked };
@@ -514,6 +528,43 @@ test("the waiting edit of a page that left is not decided after the end of its p
   await hears(again, "A1 saved");
 });
 
+test("an edit that waits for a look into the log is not decided after the end of its pass", async () => {
+  const { here } = world({ watches: false });
+  const ben = await joined(here, "B", { author: "ben" });
+
+  ben.edit(edit("B1/x", "ben", [create("card")]));
+  await hears(ben, "B1 saved");
+  await here.another();
+  ben.edit(edit("B2/x", "ben", [create("late")]));
+  await hears(ben, "reconnect");
+
+  const looked = Promise.withResolvers<undefined>();
+
+  here.finds(async (really) => {
+    await looked.promise;
+
+    return really();
+  });
+
+  const iat = here.clock.now() / 1000;
+  const [ann, before] = [await enters(here, { iat, exp: iat + 4 }), here.batches.length];
+  const looks = here.looks.length;
+
+  ann.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
+  await becomes(() => here.looks.length, looks + 1);
+  here.clock.pass(4000);
+  looked.resolve(undefined);
+  await becomes(ann.connection, "closed");
+  await settle();
+  expect(ann.heard.at(-1)).toBe(passNeeded);
+  expect(here.batches).toHaveLength(before);
+
+  const again = await enters(here);
+
+  again.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
+  await hears(again, "A1 saved");
+});
+
 test("a smaller pass ends the drag that the others see", async () => {
   const { here } = world();
   const ben = await joined(here, "B", { author: "ben" });
@@ -554,16 +605,24 @@ test("without a timer, a hold and a drag end with the pass, also when their page
 
 test("a page that still joins when its pass is half over is asked for a new one", async () => {
   const known = Promise.withResolvers<boolean>();
+  let questions = 0;
 
   const here = openWorld({
     passes: usual,
-    clients: { knows: () => known.promise, remember: async () => {} },
+    clients: {
+      knows: () => {
+        questions += 1;
+
+        return known.promise;
+      },
+      remember: async () => {},
+    },
   });
 
   const iat = here.clock.now() / 1000;
   const ann = visits(here, passOf(here, { iat, exp: iat + 8 }));
 
-  await settle();
+  await becomes(() => questions, 1);
   here.clock.pass(5000);
   await settle();
   known.resolve(true);
@@ -613,7 +672,7 @@ test("a stranger who leaves, is refused or gets in gives the place back", async 
 
 test("strangers who name a canvas do not take the places of those who wait for it", async () => {
   const { here } = world();
-  const silent = Array.from({ length: maxConnections }, () => newTab(here, null));
+  const silent = Array.from({ length: usualMemory.connections }, () => newTab(here, null));
 
   await enters(here);
   expect(silent.every((tab) => tab.connection() === "open")).toBe(true);

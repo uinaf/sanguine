@@ -1,19 +1,35 @@
 import {
+  type AnswerOutcome,
   type ClientMessageKind,
   encodeServerMessage,
+  type Entry,
   LaterReason,
   ReconnectReason,
   RefusalReason,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
-import { bytesOf, created, entry } from "../../../packages/core/test/words.ts";
+import {
+  bytesOf,
+  created,
+  deleted,
+  ended,
+  entry,
+  fieldSet,
+  goneLine,
+  line as undoneLine,
+  object,
+  started,
+  undone,
+} from "../../../packages/core/test/words.ts";
 
 export type Line = {
   readonly tell: (kind: ServerMessageKind) => void;
   /** Says it now, and again until the connection ends. */
   readonly repeat: (kind: ServerMessageKind) => void;
   readonly close: () => void;
+  /** Does it once the page shows the canvas. */
+  readonly whenShown: (act: () => void) => void;
 };
 
 /** What the server does with one message, on the connection with this number. The first is 1. */
@@ -22,7 +38,12 @@ export type Script = (message: ClientMessageKind, line: Line, connection: number
 /** Whether the server takes the connection with this number at all. */
 export type Door = (connection: number) => boolean;
 
-export type Server = { readonly door?: Door; readonly script: Script };
+export type Server = {
+  readonly door?: Door;
+  readonly script: Script;
+  /** What it says about its agent. Without it, it has none. */
+  readonly agent?: { readonly isWorking: boolean };
+};
 
 export function encode(kind: ServerMessageKind): Uint8Array {
   const message = encodeServerMessage({ kind });
@@ -42,27 +63,64 @@ const cards = titles.map((title, index) =>
     entry(`S${index + 1}/s`, "you", [
       created(
         `card-${index + 1}`,
-        { height: 80 * px, title, week: 10, width: 194 * px, x: 210 * px * index, y: 0 },
+        {
+          height: 80 * px,
+          title,
+          week: 10,
+          width: 194 * px,
+          x: 210 * px * (titles.length - 1 - index),
+          y: 0,
+        },
         "task",
       ),
     ]),
   ),
 );
 
+const run = cards.length + 1;
+export const planner = `Planner ${run}/you`;
+
+/** The planner has moved two of the three cards that it wanted to move. */
+export const openRun = [
+  ...cards,
+  bytesOf(started("P1/p", planner, "Move every task one week later", 3)),
+  bytesOf(
+    entry("P2/p", planner, [
+      fieldSet("card-1", "week", 11, 10, "you"),
+      fieldSet("card-2", "week", 11, 10, "you"),
+    ]),
+  ),
+];
+
+const olderRun = [
+  ...openRun.slice(0, run),
+  bytesOf(entry("P2/p", planner, [fieldSet("card-1", "week", 11, 10, "you")])),
+];
+
 const stranger = bytesOf(entry("S4/s", "you", [created("stranger", { title: "No week" }, "task")]));
 
-const welcome = (position: number): ServerMessageKind => ({
+const welcome = (position: number, clientId = "", historyId = "history"): ServerMessageKind => ({
   case: "welcome",
-  value: { you: { id: "you" }, clientId: "page", historyId: "history", position },
+  value: { you: { id: "you" }, clientId: clientId || "page", historyId, position },
 });
 
-const refuse = (editNumber: number, reason: RefusalReason): ServerMessageKind => ({
+const answer = (editNumber: number, outcome: AnswerOutcome): ServerMessageKind => ({
   case: "answer",
-  value: {
-    ...{ clientId: "page", editNumber },
-    outcome: { case: "refused", value: { reason } },
-  },
+  value: { clientId: "page", editNumber, outcome },
 });
+
+const refuse = (editNumber: number, reason: RefusalReason): ServerMessageKind =>
+  answer(editNumber, { case: "refused", value: { reason } });
+
+const holds =
+  (script: Script): Script =>
+  (message, line, connection) => {
+    if (message.case === "hold" && !message.value.over) {
+      line.tell({ case: "holdGranted", value: { grab: message.value.grab, lifeMs: 4000 } });
+    }
+
+    script(message, line, connection);
+  };
 
 type OnEdit = (editNumber: number, line: Line) => void;
 
@@ -70,7 +128,7 @@ const serves =
   (log: ReadonlyArray<Uint8Array>, onEdit: OnEdit = () => {}): Script =>
   (message, line) => {
     if (message.case === "hello") {
-      line.tell(welcome(log.length));
+      line.tell(welcome(log.length, message.value.clientId));
 
       if (log.length > 0 && message.value.position === 0) {
         line.tell({ case: "entries", value: { after: 0, entries: [...log] } });
@@ -90,8 +148,8 @@ const turnsAway =
     }
   };
 
-const thenLoses = (next: Script): Script => {
-  const first = serves(cards);
+const thenLoses = (next: Script, log: ReadonlyArray<Uint8Array> = cards): Script => {
+  const first = serves(log);
 
   return (message, line, connection) => {
     if (connection > 1) {
@@ -103,7 +161,7 @@ const thenLoses = (next: Script): Script => {
     first(message, line, connection);
 
     if (message.case === "hello") {
-      setTimeout(line.close, 300);
+      line.whenShown(line.close);
     }
   };
 };
@@ -127,6 +185,7 @@ export const servers = {
   slow: { script: slow },
   empty: { script: serves([]) },
   cards: { script: serves(cards) },
+  holds: { script: holds(serves(cards)) },
   stranger: { script: serves([...cards, stranger]) },
   full: { script: turnsAway(ReconnectReason.full) },
   newer: { script: turnsAway(ReconnectReason.pageTooOld) },
@@ -142,4 +201,100 @@ export const servers = {
   owes: savesLater(LaterReason.tooFast),
   quiet: savesLater(LaterReason.quiet),
   readOnly: savesLater(LaterReason.readOnly),
+  /** Its connection ends, and the canvas comes back from an older copy. */
+  restored: {
+    door: (connection) => connection !== 2,
+    script: thenLoses((message, line) => {
+      if (message.case === "hello") {
+        line.tell(welcome(olderRun.length, "new", "restored"));
+        line.tell({ case: "entries", value: { after: 0, entries: [...olderRun] } });
+      }
+    }, openRun),
+  },
+  /** With the first change of the page comes one of Ben, who puts the first card behind the others. */
+  moves: {
+    script: serves(cards, (number, line) => {
+      if (number === 1) {
+        const moved = entry("B1/b", "Ben", [fieldSet("card-3", "x", 630 * px, 0, "you")]);
+
+        line.tell({ case: "entries", value: { after: cards.length, entries: [bytesOf(moved)] } });
+      }
+    }),
+  },
+  forgets: {
+    script: serves(cards, (number, line) => {
+      if (number === 1) {
+        line.tell(answer(number, { case: "forgotten", value: { upTo: 0 } }));
+      }
+    }),
+  },
+  agent: { script: serves(cards), agent: { isWorking: false } },
+  agentAtWork: { script: serves(openRun), agent: { isWorking: true } },
+  run: { script: serves(openRun) },
+  agentThenLoses: {
+    door: (connection) => connection === 1,
+    script: thenLoses(() => {}),
+    agent: { isWorking: false },
+  },
+  runThenLoses: { door: (connection) => connection === 1, script: thenLoses(() => {}, openRun) },
 } satisfies Record<string, Server>;
+
+/** It refuses the first edit of a page, and is silent after that. */
+export const refuses = (reason: RefusalReason, log: ReadonlyArray<Uint8Array> = cards): Server => ({
+  script: serves(log, (number, line) => {
+    if (number === 1) {
+      line.tell(refuse(number, reason));
+    }
+  }),
+});
+
+/** The page has the run first, and hears these entries a moment later. */
+export const thenHears = (...news: ReadonlyArray<Entry>): Server => {
+  const first = serves(openRun);
+
+  return {
+    script: (message, line, connection) => {
+      first(message, line, connection);
+
+      if (message.case === "hello" && message.value.position === 0) {
+        line.whenShown(() => {
+          line.tell({
+            case: "entries",
+            value: { after: openRun.length, entries: news.map(bytesOf) },
+          });
+        });
+      }
+    },
+  };
+};
+
+export const ends = (by: string, reason: "finished" | "stopped" | "failed"): Entry =>
+  ended("E1/e", by, run, reason);
+
+export const bensWeek = entry("B1/b", "Ben", [fieldSet("card-2", "week", 20, 11, planner)]);
+
+export const bensRemoval = entry("B2/b", "Ben", [
+  deleted(
+    object(
+      "card-1",
+      {
+        ...{ height: [80 * px, "you"], title: ["Choose the date", "you"], week: [11, planner] },
+        ...{ width: [194 * px, "you"], x: [420 * px, "you"], y: [0, "you"] },
+      },
+      "task",
+    ),
+  ),
+]);
+
+const back = undoneLine("card-1", { week: [11, 10, "you"] });
+
+export const undoneBy = (who: string): Entry =>
+  undone("E1/e", who, run, back, undoneLine("card-2", { week: [11, 10, "you"] }));
+
+export const undoneInPart = undone(
+  "E1/e",
+  "you",
+  run,
+  goneLine("card-1"),
+  undoneLine("card-2", {}, { week: "Ben" }),
+);
