@@ -1259,6 +1259,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     pending,
     mayShow,
     shares.left,
+    memory.dragObjects,
   );
 
   function borrow(): (() => void) | undefined {
