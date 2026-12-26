@@ -78,9 +78,9 @@ test("two runs at the same time keep a folder each", async () => {
 
   first.send("go on");
   await firstEnded;
-  await expect.poll(() => readdir(parent), { message: "only the folder of the first one goes" }).toEqual([
-    theirs,
-  ]);
+  await expect
+    .poll(() => readdir(parent), { message: "only the folder of the first one goes" })
+    .toEqual([theirs]);
   expect(await readdir(join(parent, theirs))).toHaveLength(3);
 
   const secondEnded = once(second, "exit");
@@ -93,7 +93,13 @@ test("two runs at the same time keep a folder each", async () => {
 test("a run removes what an older one left a day ago, and nothing else", async () => {
   const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
 
-  for (const name of ["sanguine-run-old", "sanguine-guard-old", "sanguine-blood-old", "sanguine-review", "notes"]) {
+  for (const name of [
+    "sanguine-run-old",
+    "sanguine-guard-old",
+    "sanguine-blood-old",
+    "sanguine-review",
+    "notes",
+  ]) {
     await mkdir(join(parent, name, "inside"), { recursive: true });
     await utimes(join(parent, name), old, old);
   }

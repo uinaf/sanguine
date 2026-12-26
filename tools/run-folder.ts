@@ -16,7 +16,6 @@ const cleanUp = `
   done
 `;
 
-/** The guard makes its copies read-only. What still gets new files here goes with the next try. */
 function remove(folder: string): void {
   spawnSync("chmod", ["-R", "u+w", folder]);
 
