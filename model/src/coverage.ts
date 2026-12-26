@@ -110,6 +110,7 @@ const treeReasons = [
 const earlierKinds = ["made", "object", "ancestors", "move", "order", "point", "field"] as const;
 
 const seenKinds = ["setPoint", "setOrder", "move", "delete"] as const;
+const namingKinds = ["setField", ...seenKinds] as const;
 
 const startRights = [
   "canComment",
@@ -437,6 +438,11 @@ const cases = [
   "from in a parent is right",
   "from after a change of the parent in the same edit",
   ...seenKinds.map((name) => `refused moved: ${name}` as const),
+  ...namingKinds.map((name) => `refused wrong type: ${name}` as const),
+  "refused wrong type: and moved too",
+  "refused wrong type: and the new parent is not there",
+  "refused wrong type: an object of the same edit",
+  "refused wrong type: after a good change",
   "the same place again",
   "the same point again",
   "the same order key again",
@@ -1687,6 +1693,41 @@ export class Coverage implements Watcher {
     }
   }
 
+  #sawWrongType(
+    { objects, deleted }: Document,
+    { kind }: Change,
+    isLater: boolean,
+    changes: ReadonlyArray<Change>,
+  ): void {
+    const name = namingKinds.find((one) => one === kind.case);
+
+    if (name === undefined || kind.case === "unknown" || kind.case === "create") {
+      return;
+    }
+
+    const { objectId } = kind.value;
+    const object = objects.get(objectId);
+    this.#saw(`refused wrong type: ${name}`);
+    this.#saw("refused wrong type: after a good change", isLater);
+
+    this.#saw(
+      "refused wrong type: an object of the same edit",
+      changes.some((one) => one.kind.case === "create" && one.kind.value.objectId === objectId),
+    );
+
+    if (kind.case !== "setField") {
+      const { from } = kind.value;
+      const isMoved = from !== undefined && from.parentId !== object?.place.parentId;
+      this.#saw("refused wrong type: and moved too", isMoved);
+    }
+
+    if (kind.case === "move") {
+      const { parentId } = kind.value.place;
+      const isGone = parentId !== "" && (deleted.has(parentId) || !objects.has(parentId));
+      this.#saw("refused wrong type: and the new parent is not there", isGone);
+    }
+  }
+
   #sawRefusedPlace(
     start: Document,
     author: Author,
@@ -1702,6 +1743,10 @@ export class Coverage implements Watcher {
       if (next.tag === "changed") {
         document = next.document;
         continue;
+      }
+
+      if (reason === RefusalReason.wrongType) {
+        return this.#sawWrongType(document, change, document !== start, changes);
       }
 
       if (reason === RefusalReason.moved) {

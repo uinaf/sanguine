@@ -16,7 +16,7 @@ const times = (count: number, piece: Uint8Array): Uint8Array =>
 const fieldOf = (tag: number): Uint8Array =>
   part(tag, join(text(1, "x"), part(2, part(1, new Uint8Array()))));
 
-const set = part(4, part(2, join(text(1, "o"), fieldOf(2))));
+const set = part(4, part(2, join(text(1, "o"), fieldOf(2), text(3, "t"))));
 
 const key = Uint8Array.from([128]);
 const topPlace = part(4, part(2, key));
@@ -71,17 +71,26 @@ const pointWith = (bytes: ReadonlyArray<number> = []): Uint8Array =>
   part(3, Uint8Array.from(bytes));
 
 const badChanges = {
-  from_missing_on_a_point: part(5, join(id, pointWith())),
-  from_missing_on_an_order: part(6, join(id, part(3, key))),
-  from_missing_on_a_delete: part(3, id),
+  from_missing_on_a_point: part(5, join(id, pointWith(), text(4, "t"))),
+  from_missing_on_an_order: part(6, join(id, part(3, key), text(4, "t"))),
+  from_missing_on_a_delete: part(3, join(id, text(3, "t"))),
   place_missing: part(1, join(id, text(2, "t"), zeroPoint)),
   point_missing: part(1, join(id, text(2, "t"), topPlace)),
-  moved_without_a_point: part(4, join(id, part(3, part(2, key)))),
-  moved_without_a_place: part(4, join(id, part(4, new Uint8Array()))),
-  order_missing: part(6, join(id, top)),
-  order_too_long: part(6, join(id, top, part(3, new Uint8Array(maxCount.orderKey + 1)))),
-  point_too_far_right: part(5, join(id, top, pointWith(tooFar.right))),
-  point_too_far_left: part(5, join(id, top, pointWith(tooFar.left))),
+  moved_without_a_point: part(4, join(id, part(3, part(2, key)), text(5, "t"))),
+  moved_without_a_place: part(4, join(id, part(4, new Uint8Array()), text(5, "t"))),
+  order_missing: part(6, join(id, top, text(4, "t"))),
+  order_too_long: part(
+    6,
+    join(id, top, part(3, new Uint8Array(maxCount.orderKey + 1)), text(4, "t")),
+  ),
+  point_too_far_right: part(5, join(id, top, pointWith(tooFar.right), text(4, "t"))),
+  point_too_far_left: part(5, join(id, top, pointWith(tooFar.left), text(4, "t"))),
+  type_missing_on_a_field: part(2, join(id, fieldOf(2))),
+  type_missing_on_a_delete: part(3, join(id, top)),
+  type_missing_on_a_move: part(4, join(id, part(3, part(2, key)), part(4, new Uint8Array()))),
+  type_missing_on_a_point: part(5, join(id, top, pointWith())),
+  type_missing_on_an_order: part(6, join(id, top, part(3, key))),
+  type_empty: part(2, join(id, fieldOf(2), text(3, ""))),
 } as const;
 
 export type BadChange = keyof typeof badChanges;

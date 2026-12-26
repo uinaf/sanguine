@@ -308,7 +308,7 @@ test("reading refuses two different members of one oneof", () => {
   const value = (...members: ReadonlyArray<Uint8Array>): Uint8Array => {
     const kind = join(...members);
     const field = join(bytes(10, 1, 110, 18, kind.length), kind);
-    const set = join(bytes(10, 1, 111, 18, field.length), field);
+    const set = join(bytes(10, 1, 111, 18, field.length), field, bytes(26, 1, 116));
     const change = join(bytes(18, set.length), set);
 
     return join(bytes(10, change.length), change, contentName);

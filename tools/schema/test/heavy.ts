@@ -28,7 +28,7 @@ export const MEBIBYTE = 1_048_576;
 const EMPTY = 2 * MEBIBYTE;
 
 /** What the comments in the schema promise, in bytes for each item and in MiB for the whole. */
-export const PER_ITEM = { edit: 1384, coreInput: 2363, entry: 1536 };
+export const PER_ITEM = { edit: 1506, coreInput: 2363, entry: 1536 };
 export const PEAK = { clientMessage: 8, coreInput: 324, entry: 44, load: 160 };
 
 const rule = (bytes: number, items: number, perItem: number): number => 3 * bytes + perItem * items;

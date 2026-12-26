@@ -127,6 +127,7 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
     new Random(seed ^ 0x17_17_17_17),
     new Random(seed ^ 0x2b_2b_2b_2b),
     new Random(seed ^ 0x71_71_71_71),
+    new Random(seed ^ 0x35_35_35_35),
     kind,
   );
 
@@ -190,6 +191,7 @@ class World {
   readonly #random: Random;
   readonly #frames: Random;
   readonly #seen: Random;
+  readonly #types: Random;
   readonly #holds: Random;
   readonly #hasHolds: boolean;
   readonly #parts: Random;
@@ -216,6 +218,7 @@ class World {
     holds: Random,
     trees: Random,
     passes: Random,
+    types: Random,
     kind: Kind,
   ) {
     this.#passes = passes;
@@ -224,6 +227,7 @@ class World {
     this.#trees = trees;
     this.#frames = frames;
     this.#seen = seen;
+    this.#types = types;
     this.#parts = parts;
     this.#holds = holds;
     this.#hasHolds = holds.chance(60);
@@ -859,8 +863,34 @@ class World {
       ...anyPass,
       sender,
       oldestOpenEdit: this.#oldestOpen(client, number),
-      edit: random.chance(8) ? this.#withUnknownPart(edit, before) : edit,
+      edit: this.#withTypes(random.chance(8) ? this.#withUnknownPart(edit, before) : edit, before),
     });
+  }
+
+  #withTypes(edit: Edit, before: ReadonlyArray<Proposal>): Edit {
+    const random = this.#types;
+    const types = new Map(this.#liveObjects(before).map(({ id, type }) => [id, type] as const));
+
+    const changes = edit.changes.map((change): Change => {
+      const { kind } = change;
+
+      if (kind.case === "unknown") {
+        return change;
+      }
+
+      if (kind.case === "create") {
+        types.set(kind.value.objectId, types.get(kind.value.objectId) ?? kind.value.type);
+
+        return change;
+      }
+
+      const own = types.get(kind.value.objectId) ?? "t";
+      const type = random.chance(3) ? random.pick(["t", "card", "Card", "no such type"]) : own;
+
+      return withType(change, type);
+    });
+
+    return { ...edit, changes };
   }
 
   #withSeen(proposal: Proposal): Proposal {
@@ -1717,6 +1747,26 @@ const cheapInputs = strangeInputs.filter(
 );
 
 const create = (value: Create): Change => ({ kind: { case: "create", value }, seenUpTo: 0 });
+
+const withType = (change: Change, type: string): Change => {
+  const { kind } = change;
+
+  switch (kind.case) {
+    case "setField":
+      return { ...change, kind: { ...kind, value: { ...kind.value, type } } };
+    case "setPoint":
+      return { ...change, kind: { ...kind, value: { ...kind.value, type } } };
+    case "setOrder":
+      return { ...change, kind: { ...kind, value: { ...kind.value, type } } };
+    case "move":
+      return { ...change, kind: { ...kind, value: { ...kind.value, type } } };
+    case "delete":
+      return { ...change, kind: { ...kind, value: { ...kind.value, type } } };
+    case "create":
+    case "unknown":
+      return change;
+  }
+};
 
 const set = (objectId: string, name: string, value: Value): Change => ({
   kind: { case: "setField", value: { type: "t", objectId, field: { name, value } } },

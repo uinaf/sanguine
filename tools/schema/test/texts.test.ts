@@ -32,7 +32,7 @@ const inOther = (texts: ReadonlyArray<string>): Buffer => {
   const type = inOtherLibrary("EditContent");
 
   const changes = texts.map((text) => ({
-    setField: { objectId: "o", field: { name: "n", value: { text } } },
+    setField: { type: "t", objectId: "o", field: { name: "n", value: { text } } },
   }));
 
   return Buffer.from(type.encode({ changes, ...editName }).finish());
@@ -124,7 +124,7 @@ const bytesOf = (sets: ReadonlyArray<SetText>): Buffer => {
   const type = inOtherLibrary("EditContent");
 
   const changes = sets.map(({ objectId, name, text }) => ({
-    setField: { objectId, field: { name, value: { text } } },
+    setField: { type: "t", objectId, field: { name, value: { text } } },
   }));
 
   return Buffer.from(type.encode({ changes, ...editName }).finish());

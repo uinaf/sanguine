@@ -13,6 +13,7 @@ import { runCases } from "./fixed-runs.ts";
 import { undoCases } from "./fixed-undo.ts";
 import { seenCases } from "./fixed-seen.ts";
 import { treeCases } from "./fixed-tree.ts";
+import { typeCases } from "./fixed-types.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
 import { repeatedWrites } from "./generate.ts";
 import { objectSize } from "./document.ts";
@@ -565,6 +566,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...passCases,
   ...partCases,
   ...seenCases,
+  ...typeCases,
   ...holdCases,
   ...heldTreeCases,
   ...treeCases,

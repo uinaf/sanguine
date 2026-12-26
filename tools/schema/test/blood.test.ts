@@ -91,7 +91,7 @@ for (const [x, reason] of signedNumbers) {
   test(`both codecs ${reason === undefined ? "read" : "refuse"} ${x} as the x of a point`, () => {
     const number = varint(x < 0n ? -2n * x - 1n : 2n * x);
     const point = [26, 1 + number.length, 8, ...number];
-    const setPoint = [10, 1, 111, 18, 0, ...point];
+    const setPoint = [10, 1, 111, 18, 0, ...point, 34, 1, 116];
     const change = [42, setPoint.length, ...setPoint];
     const rest = encodeEditContent({ changes: [], run: 0, countsIn: "", ...editName });
     assert.ok(rest.ok);

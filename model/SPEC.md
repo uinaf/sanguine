@@ -474,31 +474,32 @@ More about step 2:
 
 Each change sees the result of the changes before it in the same edit.
 
-| Change    | Carries                                                       | Refused with, in this order                 | When                                                                         |
-| --------- | ------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------- |
-| Create    | Object id, type, place, point, fields with a name and a value | `object_deleted`                            | The id is among the deleted ids                                              |
-|           |                                                               | `object_exists`                             | An object has this id                                                        |
-|           |                                                               | `parent_deleted`                            | The id of the parent is among the deleted ids                                |
-|           |                                                               | `parent_missing`                            | No object has the id of the parent. Also when it is the id of the new object |
-|           |                                                               | `too_deep`                                  | The new object would be on level 65                                          |
-|           |                                                               | `field_twice`                               | Two of the fields have the same name                                         |
-|           |                                                               | `object_too_large`                          | The new object would be above the object limit                               |
-| Set point | Object id, `from`, point                                      | `object_deleted`                            | The id is among the deleted ids                                              |
-|           |                                                               | `object_missing`                            | No object has this id                                                        |
-|           |                                                               | `moved`                                     | The object does not lie in `from`                                            |
-| Set order | Object id, `from`, order key                                  | `object_deleted`, `object_missing`, `moved` | As for set point                                                             |
-| Move      | Object id, place, point, and `from` or none                   | `object_deleted`, `object_missing`          | As for set point                                                             |
-|           |                                                               | `moved`                                     | There is a `from`, and the object does not lie in it                         |
-|           |                                                               | `parent_deleted`                            | The id of the new parent is among the deleted ids                            |
-|           |                                                               | `parent_missing`                            | No object has the id of the new parent                                       |
-|           |                                                               | `would_loop`                                | The new parent is the object itself, or lies inside it on any level          |
-|           |                                                               | `too_deep`                                  | The object, or something inside it, would be on level 65                     |
-| Set       | Object id, field name, value                                  | `object_deleted`, `object_missing`          | As for set point                                                             |
-|           |                                                               | `object_too_large`                          | The object would be above the object limit after this change                 |
-| Delete    | Object id, `from`                                             | `object_deleted`, `object_missing`, `moved` | As for set point                                                             |
-|           |                                                               | `has_children`                              | An object lies in this one                                                   |
+| Change    | Carries                                                       | Refused with, in this order                               | When                                                                         |
+| --------- | ------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Create    | Object id, type, place, point, fields with a name and a value | `object_deleted`                                          | The id is among the deleted ids                                              |
+|           |                                                               | `object_exists`                                           | An object has this id                                                        |
+|           |                                                               | `parent_deleted`                                          | The id of the parent is among the deleted ids                                |
+|           |                                                               | `parent_missing`                                          | No object has the id of the parent. Also when it is the id of the new object |
+|           |                                                               | `too_deep`                                                | The new object would be on level 65                                          |
+|           |                                                               | `field_twice`                                             | Two of the fields have the same name                                         |
+|           |                                                               | `object_too_large`                                        | The new object would be above the object limit                               |
+| Set point | Object id, type, `from`, point                                | `object_deleted`                                          | The id is among the deleted ids                                              |
+|           |                                                               | `object_missing`                                          | No object has this id                                                        |
+|           |                                                               | `wrong_type`                                              | The object has another type than the change says                             |
+|           |                                                               | `moved`                                                   | The object does not lie in `from`                                            |
+| Set order | Object id, type, `from`, order key                            | `object_deleted`, `object_missing`, `wrong_type`, `moved` | As for set point                                                             |
+| Move      | Object id, type, place, point, and `from` or none             | `object_deleted`, `object_missing`, `wrong_type`          | As for set point                                                             |
+|           |                                                               | `moved`                                                   | There is a `from`, and the object does not lie in it                         |
+|           |                                                               | `parent_deleted`                                          | The id of the new parent is among the deleted ids                            |
+|           |                                                               | `parent_missing`                                          | No object has the id of the new parent                                       |
+|           |                                                               | `would_loop`                                              | The new parent is the object itself, or lies inside it on any level          |
+|           |                                                               | `too_deep`                                                | The object, or something inside it, would be on level 65                     |
+| Set       | Object id, type, field name, value                            | `object_deleted`, `object_missing`, `wrong_type`          | As for set point                                                             |
+|           |                                                               | `object_too_large`                                        | The object would be above the object limit after this change                 |
+| Delete    | Object id, type, `from`                                       | `object_deleted`, `object_missing`, `wrong_type`, `moved` | As for set point                                                             |
+|           |                                                               | `has_children`                                            | An object lies in this one                                                   |
 
-So the order is: the object itself, then what the person saw, then the new place, then content and size.
+So the order is: the object itself, then its type, then what the person saw, then the new place, then content and size.
 
 - **Create** makes the object with exactly this place, this point and these fields. The writer of each is the author of the edit. A field that is given as nothing is stored too, with the value nothing and the author as its writer. So somebody wrote it, exactly as if it had been set to nothing later.
 - **Set point** writes the point and its writer. **Set order** writes the order key, keeps the parent, and writes the writer of the place. Neither touches the other property.
@@ -508,6 +509,8 @@ So the order is: the object itself, then what the person saw, then the new place
 - **The same again.** Writing the value, the place, the order key or the point that is already there is a normal change: it is saved, and the writer changes.
 - **`from`** names the parent that the person saw, or the top. The top is a value of its own. A set point, a set order and a delete always have it, also at the top. An edit without it is not an input of the schema. Only a move may leave it out: then the person wanted the new parent, whatever the old one was. It is not stored in the entry.
 
+- **The type** is the one that the writer means (E16). The core compares it with the type of the object, byte for byte, and changes nothing in it. So two texts that look the same can differ. It does this only when the object is there at that moment, also when an earlier change of the same edit created it. A create gives the type, and nothing is compared. The type of a parent is never compared. The core needs no list of types for this: a type that nobody knows is as good as every other one. Neither the entry nor a snapshot holds the type of a change.
+
 **Several changes in one edit.** The tree must be right after each change, not only after the last one. So:
 
 - A parent is created before its children, and deleted after them.
@@ -515,7 +518,7 @@ So the order is: the object itself, then what the person saw, then the new place
 - `from` is compared with the parent at that moment, so also with a parent from an earlier change of the same edit.
 - A reason describes the edit at the change where it stopped, not the canvas afterwards. Deleting `p` and creating `p` again in one edit gives `object_deleted`, and `p` is still there.
 
-The core does not check yet whether a type, a field name or a kind of value makes sense for the app (#31).
+The core does not check whether a type, a field name or a kind of value makes sense for the app. That is for the app (#31).
 
 ## 5a. Requests about a run
 
@@ -774,6 +777,7 @@ A mark on the whole object, or that it goes, is inside the 64 of its line. An un
 | `object_deleted`   | yes                       |
 | `object_exists`    | yes                       |
 | `object_missing`   | yes                       |
+| `wrong_type`       | yes                       |
 | `moved`            | yes                       |
 | `parent_deleted`   | yes                       |
 | `parent_missing`   | yes                       |
@@ -1063,6 +1067,19 @@ After step 5, the view has `x` = 3 and `z` = 1 by bot 4/ann, and `y` = 1, the pl
 | 7    | bot moves `s` from `q` to the top. `q` is held                                              | `held`                                |
 | 8    | In one group: ann moves `r` into `q`, then bot sets a field of `r`. `q` is held             | Saved, then `held`                    |
 | 9    | bot sets the point of `r`, but has not seen step 8, with the top as `from`. Nothing is held | `changed`, which comes before `moved` |
+
+**The type of an object.** `card` has the type `card`, and `list` has the type `list` with `inside`, a card, in it. All are by ann. `gone` was deleted. `bot` works for ann in an open run. Every group is stored at once.
+
+| Step | Input                                                                                  | Answer                                                 |
+| ---- | -------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| 1    | ben sets a field of `card` as a `list`                                                 | `wrong_type`                                           |
+| 2    | ben sets the same field of `card` as a `Card`                                          | `wrong_type`. The bytes differ                         |
+| 3    | ben sets a field of `gone` as a `list`                                                 | `object_deleted`                                       |
+| 4    | ben sets the point of `inside` as a `list`, with the top as `from`                     | `wrong_type`, which comes before `moved`               |
+| 5    | ben moves `card` as a `list` into `gone`                                               | `wrong_type`, which comes before `parent_deleted`      |
+| 6    | ben creates `new` as a `card`, and sets a field of `card` as a `list`                  | `wrong_type`. `new` does not exist                     |
+| 7    | ben creates `new` as a `card` in `card`, whose type the edit does not name             | Saved. The type of a parent is not compared            |
+| 8    | ann sets a field of `card`. bot has not seen that, and sets the same field as a `list` | Saved, then `changed`, which comes before `wrong_type` |
 
 **A late copy**
 
