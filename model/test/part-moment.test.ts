@@ -19,6 +19,30 @@ for (const op of fixedCases["snapshot: wrong records of a run"] ?? []) {
 
 const parts = partsOfCopy(run.core.state().confirmed).map(({ part }) => part);
 
+test("a missing ancestor list is known to be missing when the next run starts", () => {
+  const first = readPart(parts[0] ?? new Uint8Array());
+  const second = readPart(parts[1] ?? new Uint8Array());
+  const head = second?.items[0];
+
+  if (!first || !second || head?.tag !== "run" || !head.author.agent) {
+    throw new Error("the second part must continue a run");
+  }
+
+  const opened = openWith(null, first);
+
+  if (!opened || !("next" in opened)) {
+    throw new Error("the first part must fit");
+  }
+
+  const items = second.items.filter(
+    (item) => item.tag !== "earlier" || item.what.case !== "ancestors",
+  );
+
+  const next = { ...head, author: { ...head.author, agent: { ...head.author.agent, run: 6 } } };
+  expect(openWith(opened, { ...second, more: true, items })).not.toBeNull();
+  expect(openWith(opened, { ...second, more: true, items: [...items, next] })).toBeNull();
+});
+
 const wrong = [
   "home_and_an_order",
   "home_and_a_point",
