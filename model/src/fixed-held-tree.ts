@@ -198,6 +198,24 @@ const treeInOneGroup = told(({ edit, undo }) => [
   reloaded,
 ]);
 
+const oneOfTwoLeaves = (leave: Change): ReadonlyArray<Op> =>
+  told(({ edit }) => [
+    runsOf(bot(1)),
+    each(edit(ann, make("g"), make("f", "g"), make("a", "f"), make("aa"), make("b", "f"))),
+    held(
+      ["a", "aa", "b"],
+      edit(bot(1), x("f")),
+      edit(ann, leave),
+      edit(bot(1), x("f", 2)),
+      edit(bot(1), x("g")),
+      edit(ann, move("b", "f", "")),
+      edit(bot(1), x("f", 3)),
+      edit(bot(1), x("g", 2)),
+    ),
+    stored,
+    reloaded,
+  ]);
+
 const intoWhatIsNew = told(({ edit }) => [
   runsOf(bot(1)),
   each(edit(ann, ...small)),
@@ -390,6 +408,10 @@ export const heldTreeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "held tree: from the first level to the last": everyLevel,
   "held tree: before and after every other reason": everyReason,
   "held tree: moves in the same group": treeInOneGroup,
+  "held tree: one of two held children moves away, and another id lies between them":
+    oneOfTwoLeaves(move("a", "f", "")),
+  "held tree: one of two held children is deleted, and another id lies between them":
+    oneOfTwoLeaves(remove("a", "f")),
   "held tree: into objects of the same edit": intoWhatIsNew,
   "held tree: an undo while a child is held": undoWhile(["p"], ben),
   "held tree: an undo while the outer one is held": undoWhile(["q"], cat(2)),

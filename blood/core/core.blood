@@ -123,14 +123,18 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     let entries: Vec<Vec<u8>> = []
     let names: Vec<schema.v1.Decided> = []
     let expected_head = c.confirmed.head
+    let work = core.work.Work.new()
+    let is_alone = asked.proposals.len() == 1
     for proposal in asked.proposals {
+        if !is_alone && !work.takes(c.confirmed, layer, proposal.edit) && names.len() > 0 { break }
         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
         answers.push(answer_to(proposal, decided.outcome))
         let core.decide.Decided { saved, .. } = move decided
         let position = if saved is .Some(_) { expected_head + entries.len() + 1 } else { 0 }
         names.push(schema.v1.Decided { client_id: proposal.edit.client_id.clone(), edit_number: proposal.edit.number, position })
         let .Some(new) = move saved else { continue }
-        let core.decide.Saved { kind, writers } = move new
+        let core.decide.Saved { kind, writers, size } = move new
+        work.store(size)
         let entry = schema.v1.Entry { format: FORMAT, writers: writers.to_schema(), saved_at: asked.saved_at, kind: move kind }
         entries.push(encoded(entry, mut c.space))
         core.runs.follow(c.confirmed, mut layer, entry.kind, writers)
@@ -142,8 +146,10 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
         return released(move answers)
     }
     let to_store = entries.clone()
+    let proposals = move asked.proposals
+    while proposals.len() > names.len() { let _ = proposals.try_pop() }
     c.layer = move layer
-    c.group = .Some(Group { proposals: move asked.proposals, answers: move answers, entries: move entries })
+    c.group = .Some(Group { proposals: move proposals, answers: move answers, entries: move entries })
     .ToStore(schema.v1.Batch { expected_head, entries: move to_store, decided: move names })
 }
 

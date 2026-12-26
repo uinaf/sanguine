@@ -6,7 +6,7 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "each object has a place and a point with their writers, and the core looks at both",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 102,
@@ -16,12 +16,12 @@
           "disk syncs": 10,
           "database transactions": 9,
           "database rows written": 8,
-          "allocations in the server's core": 2342,
+          "allocations in the server's core": 2341,
           "allocations in the tabs' cores": 5
         }
       },
       "a new person opens 200 objects": {
-        "why": "each object has a place and a point with their writers, and the core looks at both",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 52,
@@ -29,14 +29,14 @@
           "bytes to the tabs": 27570,
           "writes to the devices": 1,
           "disk syncs": 8,
-          "database transactions": 7,
+          "database transactions": 8,
           "database rows written": 8,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 3835
         }
       },
       "the server stops at the end": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -44,7 +44,7 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
@@ -60,7 +60,7 @@
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "each object has a place and a point with their writers, and the core looks at both",
         "counts": {
           "messages to the server": 53,
           "bytes to the server": 13681,
@@ -71,7 +71,7 @@
           "database transactions": 57,
           "database rows written": 207,
           "allocations in the server's core": 2760,
-          "allocations in the tabs' cores": 10915
+          "allocations in the tabs' cores": 10917
         }
       },
       "move 100 objects, one by one": {
@@ -90,7 +90,7 @@
         }
       },
       "write 50 texts, one by one": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "each object has a place and a point with their writers, and the core looks at both",
         "counts": {
           "messages to the server": 53,
           "bytes to the server": 19794,
@@ -101,11 +101,11 @@
           "database transactions": 57,
           "database rows written": 207,
           "allocations in the server's core": 2701,
-          "allocations in the tabs' cores": 11003
+          "allocations in the tabs' cores": 11004
         }
       },
       "delete 20 objects, one by one": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 22,
           "bytes to the server": 3149,
@@ -116,11 +116,11 @@
           "database transactions": 27,
           "database rows written": 87,
           "allocations in the server's core": 1012,
-          "allocations in the tabs' cores": 3683
+          "allocations in the tabs' cores": 3682
         }
       },
       "change 40 objects in one edit": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 1295,
@@ -130,12 +130,12 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 436,
-          "allocations in the tabs' cores": 2303
+          "allocations in the server's core": 435,
+          "allocations in the tabs' cores": 2299
         }
       },
       "the server stops at the end": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -143,7 +143,7 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
@@ -159,7 +159,7 @@
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1487,
@@ -169,12 +169,12 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 29,
-          "allocations in the server's core": 329,
-          "allocations in the tabs' cores": 2746
+          "allocations in the server's core": 334,
+          "allocations in the tabs' cores": 2741
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 69,
           "bytes to the server": 10802,
@@ -184,8 +184,8 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 141,
-          "allocations in the server's core": 2011,
-          "allocations in the tabs' cores": 40814
+          "allocations in the server's core": 2031,
+          "allocations in the tabs' cores": 40816
         }
       },
       "refuse 10 edits on 400 objects": {
@@ -204,7 +204,7 @@
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "each object has a place and a point with their writers, and the core looks at both",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 499,
@@ -214,12 +214,12 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 17,
-          "allocations in the server's core": 136,
+          "allocations in the server's core": 141,
           "allocations in the tabs' cores": 1001
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "each object has a place and a point with their writers, and the core looks at both",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1654,
@@ -229,12 +229,12 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 25,
-          "allocations in the server's core": 309,
-          "allocations in the tabs' cores": 2611
+          "allocations in the server's core": 315,
+          "allocations in the tabs' cores": 2612
         }
       },
       "the server stops at the end": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -242,7 +242,7 @@
           "bytes to the tabs": 16,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
@@ -258,7 +258,7 @@
     },
     "crowded": {
       "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 39,
           "bytes to the server": 230291,
@@ -268,12 +268,12 @@
           "disk syncs": 10,
           "database transactions": 10,
           "database rows written": 19,
-          "allocations in the server's core": 220,
-          "allocations in the tabs' cores": 1439
+          "allocations in the server's core": 230,
+          "allocations in the tabs' cores": 1476
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 203336,
@@ -283,27 +283,27 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 605,
-          "allocations in the tabs' cores": 6039
+          "allocations in the server's core": 635,
+          "allocations in the tabs' cores": 6103
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "these 40 cards have more than 8 MiB together, so each edit is a group of its own, and gets its own disk sync. This keeps the memory of the core bounded",
         "counts": {
-          "messages to the server": 40,
-          "bytes to the server": 43314,
-          "messages to the tabs": 58,
-          "bytes to the tabs": 106627,
-          "writes to the devices": 93,
-          "disk syncs": 13,
-          "database transactions": 13,
-          "database rows written": 85,
-          "allocations in the server's core": 2656,
-          "allocations in the tabs' cores": 80828
+          "messages to the server": 41,
+          "bytes to the server": 43328,
+          "messages to the tabs": 84,
+          "bytes to the tabs": 106789,
+          "writes to the devices": 103,
+          "disk syncs": 40,
+          "database transactions": 40,
+          "database rows written": 139,
+          "allocations in the server's core": 13068,
+          "allocations in the tabs' cores": 104789
         }
       },
       "the server stops at the end": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -311,17 +311,17 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the whole workload": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
-          "peak KiB of the server's core": 9664,
-          "peak KiB of the largest tab's core": 13248
+          "peak KiB of the server's core": 8512,
+          "peak KiB of the largest tab's core": 12992
         }
       }
     },
@@ -342,7 +342,7 @@
         }
       },
       "the server stops at the end": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -350,7 +350,7 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
@@ -366,7 +366,7 @@
     },
     "restart": {
       "stop the server": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -374,14 +374,14 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "it starts again, and two people come back": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "each object has a place and a point with their writers, and the core looks at both",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 204,
@@ -391,7 +391,7 @@
           "disk syncs": 10,
           "database transactions": 9,
           "database rows written": 8,
-          "allocations in the server's core": 2504,
+          "allocations in the server's core": 2502,
           "allocations in the tabs' cores": 8
         }
       },
@@ -411,7 +411,7 @@
         }
       },
       "the server stops at the end": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -419,7 +419,7 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
@@ -435,7 +435,7 @@
     },
     "again": {
       "one person makes 40 edits, and the server starts, looks for them and saves them": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 43,
           "bytes to the server": 6833,
@@ -445,12 +445,12 @@
           "disk syncs": 11,
           "database transactions": 11,
           "database rows written": 90,
-          "allocations in the server's core": 2457,
-          "allocations in the tabs' cores": 46960
+          "allocations in the server's core": 2474,
+          "allocations in the tabs' cores": 46969
         }
       },
       "the server stops at the end": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -458,7 +458,7 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
@@ -474,7 +474,7 @@
     },
     "small": {
       "create 400 objects in one edit": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 7,
           "bytes to the server": 54513,
@@ -484,8 +484,8 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 5793,
-          "allocations in the tabs' cores": 32889
+          "allocations in the server's core": 5791,
+          "allocations in the tabs' cores": 32892
         }
       },
       "move 10 objects, one by one": {
@@ -504,7 +504,7 @@
         }
       },
       "the server stops at the end": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -512,14 +512,14 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the whole workload": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "peak KiB of the server's core": 2560,
           "peak KiB of the largest tab's core": 2880
@@ -528,7 +528,7 @@
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "messages to the server": 199,
           "bytes to the server": 1362559,
@@ -538,12 +538,12 @@
           "disk syncs": 128,
           "database transactions": 128,
           "database rows written": 203,
-          "allocations in the server's core": 143948,
-          "allocations in the tabs' cores": 820876
+          "allocations in the server's core": 143937,
+          "allocations in the tabs' cores": 820757
         }
       },
       "move 10 objects, one by one": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "each object has a place and a point with their writers, and the core looks at both",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1656,
@@ -554,11 +554,11 @@
           "database transactions": 17,
           "database rows written": 47,
           "allocations in the server's core": 512,
-          "allocations in the tabs' cores": 2083
+          "allocations in the tabs' cores": 2084
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 88,
           "bytes to the server": 1242,
@@ -566,14 +566,14 @@
           "bytes to the tabs": 1364388,
           "writes to the devices": 1,
           "disk syncs": 8,
-          "database transactions": 7,
+          "database transactions": 8,
           "database rows written": 8,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 184113
+          "allocations in the tabs' cores": 184104
         }
       },
       "restart the server, and three people come back": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 306,
@@ -581,9 +581,9 @@
           "bytes to the tabs": 285,
           "writes to the devices": 0,
           "disk syncs": 13,
-          "database transactions": 10,
+          "database transactions": 11,
           "database rows written": 9,
-          "allocations in the server's core": 113265,
+          "allocations in the server's core": 113282,
           "allocations in the tabs' cores": 13
         }
       },
@@ -603,7 +603,7 @@
         }
       },
       "the server stops at the end": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -611,14 +611,14 @@
           "bytes to the tabs": 12,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the whole workload": {
-        "why": "Blood 0.0.23 makes other allocations for the same work",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas",
         "counts": {
           "peak KiB of the server's core": 5440,
           "peak KiB of the largest tab's core": 8512
@@ -655,7 +655,7 @@
         }
       },
       "the server stops at the end": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
@@ -663,7 +663,7 @@
           "bytes to the tabs": 8,
           "writes to the devices": 0,
           "disk syncs": 3,
-          "database transactions": 0,
+          "database transactions": 1,
           "database rows written": 1,
           "allocations in the tabs' cores": 0
         }
