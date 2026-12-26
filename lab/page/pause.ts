@@ -1,5 +1,21 @@
 import type { PagePicture } from "@sanguine.build/client/page";
 
+export function loadProblem({ cannotLoad, list, hasMore }: PagePicture): string | undefined {
+  if (!cannotLoad) {
+    return undefined;
+  }
+
+  const waiting = list.filter((item) => item.state === "waiting");
+
+  const warning = waiting.some((item) => item.step === "keeping")
+    ? " Do not close this tab"
+    : waiting.length > 0 || hasMore
+      ? " Your changes wait on this device."
+      : "";
+
+  return `This page cannot show the canvas right now. A saved change stops it. It tries again by itself.${warning}`;
+}
+
 type Paused = Pick<PagePicture, "isPaused" | "isClosedTabPaused" | "whyLate">;
 
 const late = {
