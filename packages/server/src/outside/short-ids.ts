@@ -8,6 +8,7 @@ export type Known = {
   readonly type: AnyNode;
   /** Whether the agent has seen where the node lies, when it read it last. */
   sawPlace: boolean;
+  shown?: string;
 };
 
 export type ShortIds = {
