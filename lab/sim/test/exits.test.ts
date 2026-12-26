@@ -123,6 +123,18 @@ test.each([
     says: "Broken promise every-edit-ends: refused a good edit",
   },
   {
+    name: "a run whose time is over before it has played enough",
+    code: 6,
+    args: ["--minutes", "0.001", "--least", "3", "--stories", "5", "--partial"],
+    says: "too few stories: 1 in 0.001 minutes, and it needs 3",
+  },
+  {
+    name: "a run whose time is over after it has played enough",
+    code: 0,
+    args: ["--minutes", "0.001", "--least", "1", "--stories", "5", "--partial"],
+    says: "1 stories from seed 1,",
+  },
+  {
     name: "there is no core",
     code: 2,
     args: ["--core", "nowhere.wasm"],

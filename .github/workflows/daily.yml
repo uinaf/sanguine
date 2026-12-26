@@ -179,7 +179,7 @@ jobs:
         id: play
         shell: bash
         run: timeout 30m pnpm exec vp run "@sanguine.build/sim#daily" 2>&1 | tee simulator.txt
-        # it took 7 and 14 minutes
+        # the stories end by themselves after 25 minutes at most
         timeout-minutes: 35
 
       - name: Keep the story that failed
