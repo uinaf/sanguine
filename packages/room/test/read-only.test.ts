@@ -6,6 +6,7 @@ import { secret, signByHand } from "../../access/test/by-hand.ts";
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import { create, edit, newCore, readEdits, set } from "../../core/test/words.ts";
 import { settledIn } from "@sanguine.build/core";
+import { endAccess } from "../src/out.ts";
 import type { Host } from "../src/rooms.ts";
 import {
   eventually,
@@ -229,48 +230,68 @@ test("when a core stops while it loads and the next one does not, the canvas has
   ]);
 });
 
-test("whoever is new comes in to read, with a pass for the newest stored entry", async () => {
-  const here = await broken(4, false, [], {
-    passes: { secrets: [secret], watches: true, reach: "this_computer" },
+async function comes(here: World, position: number, sub = "bo"): Promise<Tab> {
+  const tab = newTab(here, null);
+  const iat = Math.floor(here.clock.now() / 1000);
+
+  const pass = signByHand({
+    ...{ sub, name: "Bo", canvas: "canvas", history: "history", position },
+    ...{ scope: "view", iat, exp: iat + 600 },
   });
 
-  const comes = async (position: number): Promise<Tab> => {
-    const tab = newTab(here, null);
-    const iat = Math.floor(here.clock.now() / 1000);
+  tab.say({
+    case: "hello",
+    value: {
+      ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass },
+      page: new Uint8Array(16),
+    },
+  });
+  await eventually("an answer to the hello", () => {
+    here.clock.pass(0);
 
-    const pass = signByHand({
-      ...{ sub: "bo", name: "Bo", canvas: "canvas", history: "history", position },
-      ...{ scope: "view", iat, exp: iat + 600 },
-    });
+    return tab.heard.length > 0;
+  });
 
-    tab.say({
-      case: "hello",
-      value: {
-        ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass },
-        page: new Uint8Array(16),
-      },
-    });
-    await eventually("an answer to the hello", () => {
-      here.clock.pass(0);
+  return tab;
+}
 
-      return tab.heard.length > 0;
-    });
+const withPasses: Partial<Host> = {
+  passes: { secrets: [secret], watches: true, reach: "this_computer" },
+};
 
-    return tab;
-  };
+test("whoever is new comes in to read, with a pass for the newest stored entry", async () => {
+  const here = await broken(4, false, [], withPasses);
 
   const at = await here.rooms.reached("canvas");
 
   expect(at).toEqual({ history: "history", position: 5 });
 
-  const bo = await comes(at.position);
+  const bo = await comes(here, at.position);
 
   await hears(bo, "entry 3 is A3");
   expect(bo.heard).toContain("rights canView");
   expect(bo.connection()).toBe("open");
 
-  const ahead = await comes(at.position + 1);
+  const ahead = await comes(here, at.position + 1);
 
   expect([ahead.reason(), ahead.connection()]).toEqual([ReconnectReason.passNeeded, "closed"]);
   await expect(here.rooms.door("canvas")).rejects.toThrow("can only be read");
+});
+
+test("on a canvas that can only be read, a removal shuts out here and does not say that it is stored", async () => {
+  const here = await broken(4, false, [], withPasses);
+  const { position } = await here.rooms.reached("canvas");
+  const ann = await comes(here, position, "ann");
+  const ben = await comes(here, position, "ben");
+  const batches = here.batches.length;
+
+  await hears(ben, "entry 3 is A3");
+  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  expect([ann.connection(), ben.connection()]).toEqual(["open", "closed"]);
+
+  const again = await comes(here, position, "ben");
+
+  expect([again.reason(), again.connection()]).toEqual([ReconnectReason.passNeeded, "closed"]);
+  await hears(await comes(here, position, "bo"), "entry 3 is A3");
+  expect(here.batches).toHaveLength(batches);
 });
