@@ -6,12 +6,13 @@ import type {
   SnapshotPlace,
   Snapshots,
 } from "@sanguine.build/journal";
-import { packPart } from "@sanguine.build/proto/v1/pack";
+import { packPart, type Unpacked, unpackPart } from "@sanguine.build/proto/v1/pack";
 
 import { snapshots as budget } from "./budget.ts";
 import type { Clock } from "./clock.ts";
 import { answerTo, pauseAfter } from "./commit.ts";
 import type { Gaps } from "./gaps.ts";
+import type { Log } from "./log.ts";
 import type { Place } from "./place.ts";
 import { Broken } from "./sending.ts";
 
@@ -33,13 +34,36 @@ export type CheckSnapshot = (
   stopped: AbortSignal,
 ) => Promise<{ readonly outcome: Finding; readonly damaged: ReadonlySet<string> }>;
 
-export type SnapshotHost = { readonly journal: Snapshots; readonly check: CheckSnapshot };
+/** Packs with gzip, and unpacks at most 256 KiB. */
+export type Packer = {
+  readonly pack: (part: Uint8Array) => Promise<Uint8Array>;
+  readonly unpack: (packed: Uint8Array) => Promise<Unpacked>;
+};
+
+/** How much the log grows before the next snapshot (P1). */
+export type Growth = {
+  readonly leastBytes: number;
+  /** For each part of the newest checked snapshot. */
+  readonly partBytes: number;
+};
+
+export type SnapshotHost = {
+  readonly journal: Snapshots;
+  readonly check: CheckSnapshot;
+  /** Without it, the room packs with the streams of the web. */
+  readonly packer?: Packer;
+  /** Without a number here, the room takes its own. */
+  readonly growth?: Partial<Growth>;
+};
+
+export const usualPacker: Packer = { pack: packPart, unpack: unpackPart };
 
 type Parts = {
   readonly host: SnapshotHost;
   readonly owner: Owner;
   readonly core: Core;
-  readonly log: ReadonlyArray<Uint8Array>;
+  readonly log: Log;
+  readonly damaged: ReadonlySet<string>;
   readonly gaps: Gaps;
   readonly place: Place;
   readonly clock: Clock;
@@ -117,12 +141,14 @@ const sizeOf = (entries: ReadonlyArray<Uint8Array>): number =>
  */
 export function keepSnapshots(parts: Parts): Keeper {
   const { host, owner, core, log, gaps, place, clock, stopped, report } = parts;
-  const { journal, check } = host;
+  const { journal, check, packer = usualPacker } = host;
+  const { leastBytes, partBytes } = { ...budget, ...host.growth };
   const { canvas, history, fence } = owner;
   const told = new Set<string>();
 
-  let grown = sizeOf(log);
-  let needed = budget.leastBytes;
+  let damaged = parts.damaged;
+  let grown = sizeOf(log.after(log.base));
+  let needed = damaged.size > 0 ? 0 : leastBytes;
   let isRunning = false;
   let failedAt: number | undefined;
   let isTaking = false;
@@ -219,7 +245,7 @@ export function keepSnapshots(parts: Parts): Keeper {
     const name = parts.newId();
 
     try {
-      const first = await gaps.run(() => ({ part: readPart(0), position: log.length }), signal);
+      const first = await gaps.run(() => ({ part: readPart(0), position: log.head() }), signal);
       let { part } = first;
       let number = 0;
 
@@ -227,7 +253,7 @@ export function keepSnapshots(parts: Parts): Keeper {
 
       for (;;) {
         const { more } = part;
-        const written = { canvas, name, number, bytes: await packPart(part.bytes) };
+        const written = { canvas, name, number, bytes: await packer.pack(part.bytes) };
 
         signal.throwIfAborted();
 
@@ -349,6 +375,15 @@ export function keepSnapshots(parts: Parts): Keeper {
     tell(() => journal.listSnapshots({ canvas, history, fence }), signal);
 
   async function round(): Promise<void> {
+    if (damaged.size > 0) {
+      await within(budget.takeMs, "the removal of a snapshot", async (signal) => {
+        for (const name of damaged) {
+          await tell(() => journal.removeSnapshot(owner, name, "damaged"), signal);
+        }
+      });
+      damaged = new Set();
+    }
+
     const { snapshots } = await within(budget.takeMs, "the list of snapshots", listed);
     const unchecked = snapshots.find(({ state }) => state === "stored");
     const wrong = snapshots.filter(({ state }) => state === "wrong");
@@ -363,8 +398,8 @@ export function keepSnapshots(parts: Parts): Keeper {
         replace(oldest, checked.slice(0, 2), signal),
       );
     } else {
-      grown = sizeOf(log.slice(newest?.position ?? 0));
-      needed = Math.max(budget.leastBytes, (newest?.parts ?? 0) * budget.partBytes);
+      grown = sizeOf(log.after(newest?.position ?? 0));
+      needed = Math.max(leastBytes, (newest?.parts ?? 0) * partBytes);
 
       if (grown >= needed && wrong.length > 1) {
         const names = wrong.map(({ name }) => `"${name}"`).join(" and ");
