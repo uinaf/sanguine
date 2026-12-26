@@ -3,14 +3,26 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { CouldNotRun, exit, runMain } from "../../exit.ts";
+import useRunFolder from "../../run-folder.ts";
+import { keepNames } from "./names.ts";
 import { packAll } from "./pack.ts";
 import { keepSizes, measure } from "./sizes.ts";
 
 await runMain(async () => {
+  useRunFolder();
+
   const [target = "", ...others] = process.argv.slice(2);
 
   if (target === "" || others.length > 0) {
-    throw new CouldNotRun("use: node tools/pack/src/main.ts FOLDER, or --accept-sizes");
+    throw new CouldNotRun(
+      "use: node tools/pack/src/main.ts FOLDER, or --accept-sizes, or --accept-names",
+    );
+  }
+
+  if (target === "--accept-names") {
+    await keepNames();
+
+    return exit.ok;
   }
 
   if (target === "--accept-sizes") {

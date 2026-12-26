@@ -10,6 +10,7 @@ import type { Edit, Entries, Sender } from "@sanguine.build/proto/v1";
 import { Broken, type Copy, type CopyOptions, loadInto, previewIn, readEntries } from "./copy.ts";
 import { isListOf, isOf, type Listed, newNodes, type Nodes, type SharedNodes } from "./nodes.ts";
 import { differenceOf, isEqual, readNews } from "./objects.ts";
+import { type Ledger, newLedger } from "./ledger.ts";
 import { newRuns, type Runs } from "./runs.ts";
 import type { Confirmed } from "./seen.ts";
 
@@ -24,6 +25,7 @@ type Layer = Map<string, WrittenObject | undefined>;
 type Base<C extends AnyCanvas> = {
   readonly objects: ReadonlyMap<string, WrittenObject>;
   readonly nodes: Nodes<C>;
+  readonly ledger: Ledger;
   readonly unread: Set<Layer>;
   readonly loaded: () => number;
   readonly shown: () => number;
@@ -46,7 +48,7 @@ export type Copies<C extends AnyCanvas> = { readonly seat: () => Seat<C> };
 
 type Part<C extends AnyCanvas> = {
   position: number;
-  readonly runs: Runs;
+  runs: Runs;
   historyId: string;
   base: Base<C> | undefined;
 };
@@ -148,7 +150,7 @@ function openBase<C extends AnyCanvas>(
   }
 
   return {
-    ...{ objects, nodes, unread, refresh, leave },
+    ...{ objects, nodes, unread, refresh, leave, ledger: newLedger() },
     loaded: () => loaded,
     shown: () => shown,
     hasFault: () => fault !== undefined,
@@ -374,6 +376,7 @@ function newSeat<C extends AnyCanvas>({ enter, exit, join }: Room<C>): Seat<C> {
 
           held.add(base);
           part.base = base;
+          part.runs = newRuns(base.ledger);
           failures = 0;
         } catch (error) {
           failures += 1;
