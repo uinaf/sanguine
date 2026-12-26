@@ -28,6 +28,8 @@ export type Profile = {
   readonly slowDown: (ms: number, until: number) => void;
   /** The device is an older copy of itself again. */
   readonly goBack: (copy: Records) => Promise<void>;
+  /** The device is a copy of that one now. */
+  readonly become: (of: number, copy: Records) => Promise<void>;
   /** No more faults, except that a device which stays full is still full. */
   readonly calmDown: () => void;
 };
@@ -134,6 +136,16 @@ export function newProfile(number: number, { stage, browser, judge }: Setting): 
       records = copy;
       judge.goesBack(number, structuredClone(copy));
       stage.saw(isOlder ? "device went back to older numbers" : "device went back");
+    },
+    become: async (of, copy) => {
+      await browser.goBack(copy);
+      records = copy;
+      judge.copies(number, of, structuredClone(copy));
+      stage.saw(
+        [...copy.values()].some(({ edits }) => edits.length > 0)
+          ? "device copied with open edits"
+          : "device copied",
+      );
     },
     calmDown: () => {
       isFull = isFull === Infinity ? isFull : 0;

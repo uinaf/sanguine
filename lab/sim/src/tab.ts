@@ -35,6 +35,8 @@ export type Tab = {
   readonly close: (crashes: boolean, forGood: boolean) => void;
   /** After a while, the device is again as it is now. */
   readonly goBackLater: (ms: number) => void;
+  /** The device is a copy of that one now, and the page opens again. */
+  readonly become: (of: number, records: Records) => void;
   /** The person sends or drops an edit that ended without them. */
   readonly decide: (how: Choice["how"], item: number, id: number) => void;
   readonly edit: (act: Act, card: number, id: number) => void;
@@ -662,6 +664,11 @@ export function newTab(number: number, room: Room): Tab {
           stage.after(1, `${name} opens the page again`, open);
         }
       });
+    },
+    become: (of, records) => {
+      close(true, false);
+      stage.wait(profile.become(of, structuredClone(records)));
+      stage.after(1, `${name} opens the page again`, open);
     },
     decide: (how, item, id) => {
       const me = process;

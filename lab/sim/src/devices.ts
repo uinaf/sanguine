@@ -29,6 +29,8 @@ export type Devices = {
   readonly tries: (tab: number, record: string, isKept: boolean) => void;
   /** The device is an older copy of itself again. */
   readonly goesBack: (tab: number, records: Records) => void;
+  /** The device of this tab is a copy of that one now. */
+  readonly copies: (tab: number, of: number, records: Records) => void;
   /** The edit of this person that a record or a message holds. */
   readonly own: (tab: number, held: Asked) => Edit | undefined;
   readonly saidOf: (tab: number, edit: Edit) => Said | undefined;
@@ -310,5 +312,17 @@ export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
     keeps(tab, records);
   }
 
-  return { of, keeps, tries, goesBack, own, saidOf, twinsOf, isUsed };
+  function copies(tab: number, from: number, records: Records): void {
+    const mine = new Set(editsOf(tab).map(({ name }) => name));
+
+    for (const edit of of(from).held.keys()) {
+      if (!mine.has(edit.name)) {
+        books.addTwin(tab, edit);
+      }
+    }
+
+    goesBack(tab, records);
+  }
+
+  return { of, keeps, tries, goesBack, copies, own, saidOf, twinsOf, isUsed };
 }

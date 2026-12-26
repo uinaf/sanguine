@@ -210,6 +210,7 @@ const Step = variant("do", [
     forGood: optional(boolean(), false),
   }),
   object({ do: literal("old copy"), at: whole, tab: place, lasts: whole }),
+  object({ do: literal("copy"), at: whole, tab: place, of: place }),
   object({
     do: literal("decide"),
     at: whole,
@@ -376,6 +377,8 @@ export function inWords(step: Step): string {
       return `${step.which === "all" ? "every checked snapshot" : "the newest checked snapshot"} of "${nameOfCanvas(step.canvas)}" loses a part: ${step.how}`;
     case "close":
       return `${nameOf(step.tab)}'s page ${step.crashes ? "crashes" : "closes"} and opens again after ${seconds(step.lasts)}${step.forGood ? ", in a new tab" : ""}`;
+    case "copy":
+      return `the device of ${nameOf(step.tab)} becomes a copy of the one of ${nameOf(step.of)}, and both go on`;
     case "old copy":
       return `after ${seconds(step.lasts)}, the device of ${nameOf(step.tab)} is again as it is now`;
     case "decide":

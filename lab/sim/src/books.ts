@@ -36,6 +36,8 @@ export type Said = {
 
 export type Edit = {
   readonly id: number;
+  /** The same edit on the device that this one is a copy of. */
+  readonly twinOf: Edit | undefined;
   readonly tab: number;
   readonly sender: Sender;
   readonly task: Task;
@@ -90,6 +92,8 @@ export type Books = {
   /** The canvas after each number of entries. */
   readonly canvases: ReadonlyArray<Canvas>;
   readonly add: (tab: number, id: number, task: Task, replaces: Edit | undefined) => void;
+  /** The device of this tab has a copy of an edit from another device. */
+  readonly addTwin: (tab: number, edit: Edit) => void;
   /** The person sends the same edit again. */
   readonly addAgain: (edit: Edit) => void;
   readonly editsOf: (tab: number) => Array<Edit>;
@@ -134,6 +138,8 @@ export function digestOf(task: Task, name: Name = largestName): string {
 
 const isPoison = ({ kind }: Change): boolean =>
   kind.case === "setField" && kind.value.field.name === poison;
+
+const twinsFrom = 100_000;
 
 const sayDigest = (digest: string): string => digest.slice(0, 8);
 
@@ -272,6 +278,7 @@ export function openBooks(
       edits.set(id, {
         ...{
           id,
+          twinOf: undefined,
           tab,
           sender: senderOf(story, tab),
           task: own,
@@ -287,6 +294,17 @@ export function openBooks(
         ...{ before: undefined, isDenied: false, isUntold: false, isKnownSaved: false },
         ...{ askedAt: entries.length, replaces, choice: undefined, said: undefined },
         ...{ refusals: new Set(), refusedAt: [] },
+      });
+    },
+    addTwin: (tab, edit) => {
+      const first = edit.twinOf ?? edit;
+      const id = tab * twinsFrom + first.id;
+
+      first.isRestored = true;
+      edits.set(id, {
+        ...{ ...first, id, tab, twinOf: first, replaces: undefined, before: undefined },
+        ...{ refusals: new Set(first.refusals), refusedAt: [], said: undefined },
+        older: { refusals: new Set(first.older.refusals), isDenied: first.older.isDenied },
       });
     },
     addAgain: (edit) => {
@@ -310,7 +328,7 @@ export function openBooks(
       edits.set(edit.id, edit);
     },
     editsOf: (tab) => [...edits.values()].filter((edit) => edit.tab === tab),
-    placeOf: ({ id }) => places.get(id),
+    placeOf: ({ id, twinOf }) => places.get(twinOf?.id ?? id),
     floorOf: (client, position) =>
       entries.slice(0, position).findLast(({ entry }) => entry.clientId === client)?.entry
         .oldestOpenEdit ?? 1,

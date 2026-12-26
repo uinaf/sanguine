@@ -11,7 +11,7 @@ import { newServer, Planted, type Server } from "./server.ts";
 import { newRun } from "./stage.ts";
 import { openMemory, openSqlite } from "./storage.ts";
 import { newProfile, type Profile } from "./profile.ts";
-import { canvasesOf, canvasOf, nameOfCanvas, type Step, type Story } from "./story.ts";
+import { canvasesOf, canvasOf, nameOfCanvas, senderOf, type Step, type Story } from "./story.ts";
 import { newTab, type Tab } from "./tab.ts";
 import type { Trouble } from "./verdict.ts";
 import { memoryWires, socketWires } from "./wire.ts";
@@ -260,6 +260,19 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       case "old copy":
         tabs.get(step.tab)?.goBackLater(step.lasts);
         break;
+      case "copy": {
+        const other = profiles.get(step.of);
+
+        const isSamePerson = senderOf(story, step.tab).id === senderOf(story, step.of).id;
+        const isSameCanvas = canvasOf(story, step.tab) === canvasOf(story, step.of);
+
+        if (other !== undefined && step.tab !== step.of && isSamePerson && isSameCanvas) {
+          tabs.get(step.tab)?.become(step.of, other.records());
+        }
+
+        break;
+      }
+
       case "decide":
         tabs.get(step.tab)?.decide(step.how, step.item, step.id);
         break;

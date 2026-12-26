@@ -25,6 +25,7 @@ type Fault = Exclude<
   | "edit"
   | "run"
   | "old copy"
+  | "copy"
   | "decide"
   | "still"
   | "outage"
@@ -70,6 +71,8 @@ const whileStartingOver = [
 const changing = ["adds an edit", "marks an edit", "removes an edit"] as const;
 
 type Moment = Extract<Step, { do: "moment" }>;
+
+const firstCopiedId = 900;
 
 function newMoment(
   { between, pick }: Random,
@@ -341,6 +344,44 @@ function newLogFaults(
   ];
 }
 
+function newCopies(
+  seed: number,
+  authors: ReadonlyArray<number> | undefined,
+  lengthMs: number,
+  firstId: number,
+): Array<Step> {
+  const second = authors?.findIndex((author, index) => author !== index + 1) ?? -1;
+  const first = authors?.[second];
+
+  if (first === undefined || luckOf(seed, "copy") >= 0.5) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `copy ${name}`) * most);
+  const at = 500 + upTo(lengthMs, "at");
+  const [tab, of] = luckOf(seed, "copy way") < 0.5 ? [second + 1, first] : [first, second + 1];
+
+  const edit = (index: number, by: number, when: number): Step => ({
+    ...{ do: "edit", at: when, tab: by, id: firstId + index },
+    act: luckOf(seed, `copy act ${index}`) < 0.4 ? "create" : "move",
+    card: 1 + upTo(5, `card ${index}`),
+  });
+
+  const away: Step =
+    luckOf(seed, "copy away") < 0.5
+      ? { do: "slow", at: at - 200, tab: of, ms: 300 + upTo(4000, "slow"), lasts: 3000 }
+      : { do: "cut", at: at - 50, tab: of, how: cuts[upTo(cuts.length, "cut")] ?? "clean" };
+
+  return [
+    ...(luckOf(seed, "copy calm") < 0.3 ? [] : [away]),
+    ...[0, 1, 2].map((index) => edit(index, of, at - upTo(300, `before ${index}`))),
+    { do: "copy", at, tab, of },
+    ...[3, 4, 5, 6].map((index) =>
+      edit(index, index % 2 === 0 ? tab : of, at + upTo(5000, `after ${index}`)),
+    ),
+  ];
+}
+
 type Around = {
   readonly tabs: number;
   readonly authors: ReadonlyArray<number> | undefined;
@@ -561,6 +602,8 @@ export function newStory(seed: number, servers: number): Story {
   const lasts =
     Math.max(lengthMs, ...[...steps, ...claimFaults].map(({ at }) => at)) + between(1, 3000);
 
+  const copies = newCopies(seed, authors, lengthMs, firstCopiedId);
+
   const agent = newAgent(seed, { tabs, authors, lengthMs, firstId: editCount + steps.length + 1 });
 
   const decided = steps.map((step, index): Step => {
@@ -580,7 +623,7 @@ export function newStory(seed: number, servers: number): Story {
     ...(homes && { homes }),
     ...(authors && { authors }),
     ...(agent && { agents: agent.agents }),
-    lasts: Math.max(lasts, ...(agent?.steps ?? []).map(({ at }) => at + 1)),
+    lasts: Math.max(lasts, ...[...copies, ...(agent?.steps ?? [])].map(({ at }) => at + 1)),
     steps: [
       ...edits.map(spoil),
       ...decided,
@@ -589,6 +632,7 @@ export function newStory(seed: number, servers: number): Story {
       ...newSnapshotFaults(seed, lengthMs, servers, homes !== undefined),
       ...claimFaults,
       ...newLogFaults(seed, lengthMs, servers, homes !== undefined),
+      ...copies,
       ...(agent?.steps ?? []),
     ].toSorted((one, other) => one.at - other.at),
   };
