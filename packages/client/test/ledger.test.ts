@@ -1,21 +1,38 @@
+import { ask } from "@sanguine.build/core";
 import type { Entry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import {
+  asks,
+  create,
   created,
+  decide,
   deleted,
+  edit,
   ended,
   entry,
   fieldSet,
   goneLine,
   line,
+  move,
   type NamedLine,
+  newCore,
   object,
+  readEntries,
+  remove,
+  seenUpTo,
+  setOrder,
+  setPoint,
   started,
+  startRun,
+  stored,
   undone,
+  undoRun,
 } from "../../core/test/words.ts";
 import { newLedger } from "../src/ledger.ts";
+import { newRunList } from "../src/run-list.ts";
 import { newRuns } from "../src/runs.ts";
+import { place, Plan } from "./plan.ts";
 
 function newDice(start: number) {
   let seed = start;
@@ -112,6 +129,115 @@ function newReader(log: ReadonlyArray<Entry>, ledger = newLedger()) {
     },
   };
 }
+
+const card = create("card", { ...place, title: "Cups" }, "task");
+
+test.each([
+  ["creation", card, 0, 128],
+  ["creation without fields", create("card"), 0, 128],
+  ["move", move("card", { x: 64, order: "90" }, ""), 64, 144],
+  ["point", setPoint("card", 128), 128, 128],
+  ["order", setOrder("card", "a0"), 0, 160],
+] as const)(
+  "a deletion after an agent's %s keeps the last object across reload",
+  async (_, change, x, order) => {
+    for (const restore of [false, true]) {
+      const core = await newCore();
+      const log: Array<Entry> = [];
+      const ledger = newLedger();
+      const live = newRuns(ledger);
+      const read = newRunList(Plan);
+
+      function save(proposal: ReturnType<typeof edit>) {
+        const said = ask(core, decide(proposal));
+
+        if (said.case !== "toStore") {
+          throw new Error(`no entry after ${log.length}: ${JSON.stringify(said)}`);
+        }
+
+        for (const entry of readEntries(said.value.entries)) {
+          log.push(entry);
+          live.read(entry, log.length);
+        }
+
+        ask(core, stored(log.length));
+      }
+
+      function check(deleted: boolean) {
+        const reload = newRuns();
+
+        log.forEach((entry, index) => reload.read(entry, index + 1));
+
+        for (const runs of [live, reload]) {
+          const state = runs.get(2)?.state;
+          const kept = state?.case === "undone" ? state.kept : [];
+
+          expect(kept).toMatchObject([{ object: "card", why: "deleted" }]);
+          const gone = kept[0]?.gone;
+
+          if (deleted) {
+            expect(gone).toMatchObject({
+              id: "card",
+              point: { x, y: 0 },
+              place: { order: Uint8Array.of(order) },
+            });
+          } else {
+            expect(gone).toBeUndefined();
+          }
+
+          if (change.kind.case === "create" && change.kind.value.fields.length === 0) {
+            if (deleted) {
+              expect(gone?.fields).toEqual([]);
+            }
+          } else {
+            const list = read({ runs: runs.list(), objects: new Map(), list: [] });
+            const run = list.find(({ number }) => number === 2);
+
+            expect(run?.state).toMatchObject({
+              kept: [
+                {
+                  node: "card",
+                  why: "removed",
+                  gone: deleted ? { title: "Cups", x: x / 64 } : undefined,
+                },
+              ],
+            });
+          }
+        }
+      }
+
+      const others = [create("other")];
+
+      if (change.kind.case !== "create") {
+        others.push(card);
+      }
+
+      save(edit("A1/a", "ann", others));
+      save(asks("P1/p", "bot for ann", startRun()));
+      save(seenUpTo(2, edit("P2/p", "bot 2/ann", [change])));
+
+      if (restore) {
+        save(asks("D1/d", "cat for ben", startRun()));
+        save(seenUpTo(4, edit("D2/d", "cat 4/ben", [remove("card"), remove("other")])));
+      } else {
+        save(edit("B1/b", "ben", [remove("card"), remove("other")]));
+      }
+
+      const deletion = log.length;
+
+      save(asks("A2/a", "ann", undoRun(2)));
+      check(true);
+      expect(ledger.goneAt(deletion).map(({ id }) => id)).toEqual(["card"]);
+
+      if (restore) {
+        save(asks("B1/b", "ben", undoRun(4)));
+        check(false);
+        save(edit("B2/b", "ben", [remove("other")]));
+        expect(ledger.goneAt(log.length)).toEqual([]);
+      }
+    }
+  },
+);
 
 test("readers of one ledger each see the runs of their own position", () => {
   const seen = { undone: 0, kept: 0, gone: 0, late: 0 };

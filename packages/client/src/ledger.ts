@@ -150,7 +150,7 @@ function freeze(run: Run): Run {
 }
 
 export function newLedger(): Ledger {
-  const written = new Map<string, Map<string, Written>>();
+  const written = new Map<string, Map<string, Written> | undefined>();
   const gone = new Map<string, WrittenObject>();
   const touched = new Map<number, Touched>();
   const keptAt = new Map<number, ReadonlyArray<KeptPart>>();
@@ -168,6 +168,12 @@ export function newLedger(): Ledger {
       throw new RangeError("the log has a change that nobody knows");
     }
 
+    if (kind.case === "deleted") {
+      return written.delete(kind.value.object.id)
+        ? withWriters({ objects: [kind.value.object], writers })
+        : none;
+    }
+
     if (kind.case === "fieldSet") {
       const { objectId, field } = kind.value;
       const fields = written.get(objectId) ?? new Map<string, Written>();
@@ -176,15 +182,19 @@ export function newLedger(): Ledger {
         fields.set(field.name, { value: field.value, writer });
         written.set(objectId, fields);
       }
+    } else if (writer.agent !== undefined && !written.has(kind.value.objectId)) {
+      written.set(kind.value.objectId, undefined);
     }
 
-    return kind.case === "deleted" && written.delete(kind.value.object.id)
-      ? withWriters({ objects: [kind.value.object], writers })
-      : none;
+    return none;
   }
 
   function comeBack({ object }: Returned, writers: ReadonlyArray<Author>): void {
-    const fields = object?.fields.flatMap(({ name, value, writer: place }) => {
+    if (object === undefined || !gone.delete(object.id)) {
+      return;
+    }
+
+    const fields = object.fields.flatMap(({ name, value, writer: place }) => {
       const writer = writers[place - 1];
 
       return value === undefined || writer === undefined
@@ -192,10 +202,7 @@ export function newLedger(): Ledger {
         : [[name, { value, writer }] as const];
     });
 
-    if (object !== undefined && fields !== undefined) {
-      written.set(object.id, new Map(fields));
-      gone.delete(object.id);
-    }
+    written.set(object.id, new Map(fields));
   }
 
   function readUndo(
