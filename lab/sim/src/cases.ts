@@ -109,6 +109,7 @@ const answers: Cases<string> = {
 
 const others: Cases<string> = {
   ...{ "refused for a hold that waited for an edit": "rare", "undo left a held card": "rare" },
+  ...{ "undo left a card held only by the allowance": "rare" },
   "undo has to wait: no connection": "rare",
   "a dismissed note is still on the device": "often",
   ...allOften([

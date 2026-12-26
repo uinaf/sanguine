@@ -631,6 +631,14 @@ export function watchHands(
                 `entry ${seen} leaves ${card} as held, and nobody has held it at its server since the undo came`,
                 { about: card },
               );
+            } else if (
+              ![...hands].some((hand) => {
+                const canvas = canvases[seen - 1] ?? empty;
+
+                return counts(hand) && meets(canvas, { ids: [card], parents: [] }, hand.cards);
+              })
+            ) {
+              saw("undo left a card held only by the allowance");
             }
           }
         }
