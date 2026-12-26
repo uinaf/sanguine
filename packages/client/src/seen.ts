@@ -53,9 +53,9 @@ export function newSeen(): Seen {
       changes.map((change) => {
         const { kind } = change;
 
-        return kind.case === "setField" || kind.case === "delete"
-          ? { ...change, seenUpTo: positionOf(kind.value.objectId) }
-          : change;
+        return kind.case === "create" || kind.case === "unknown"
+          ? change
+          : { ...change, seenUpTo: positionOf(kind.value.objectId) };
       }),
   };
 }

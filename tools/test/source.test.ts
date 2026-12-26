@@ -28,6 +28,7 @@ import { download, installSource } from "../install.ts";
 const aDay = "2026-01-01T00:00:00Z";
 let root = "";
 let repository = "";
+let archives = "";
 let server: Server;
 let calls = 0;
 let answer: (response: ServerResponse, call: number) => void | Promise<void> = () => {};
@@ -35,6 +36,7 @@ let answer: (response: ServerResponse, call: number) => void | Promise<void> = (
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "sanguine-source-"));
   repository = join(root, "repository");
+  archives = join(root, "archives");
   calls = 0;
   server = createServer((_, response) => {
     calls += 1;
@@ -45,6 +47,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   server.closeAllConnections();
   server.close();
@@ -137,8 +140,8 @@ test.each([1, 9])(
       response.end(gzipSync(archiveOf(source.commit), { level }));
     };
 
-    await installSource(root, source);
-    await installSource(root, source);
+    await installSource(root, archives, source);
+    await installSource(root, archives, source);
 
     const folder = sourceFolder(root, source);
 
@@ -157,10 +160,105 @@ test("a source without one of its folders is taken again", async () => {
     response.end(gzipSync(archiveOf(source.commit)));
   };
 
-  await installSource(root, source);
+  await installSource(root, archives, source);
   await rm(join(folder, "std"), { recursive: true });
-  await installSource(root, source);
+  await installSource(root, archives, source);
   expect((await readdir(folder)).toSorted()).toEqual(["compiler", "pkg", "std"]);
+});
+
+test("a kept source whose files are wrong is downloaded once, and wrong again is an error", async () => {
+  const said = listen();
+  const source = await commitFiles();
+  const right = gzipSync(archiveOf(source.commit));
+
+  answer = (response) => {
+    response.end(right);
+  };
+
+  await installSource(join(root, "first"), archives, source);
+  await installSource(join(root, "second"), archives, source);
+  expect(calls, "the second checkout downloads nothing").toBe(1);
+
+  const [name = ""] = await readdir(archives);
+
+  await writeFile(join(repository, "std/one-more"), "must not stay for the next try");
+  git("add", "--all");
+  git("commit", "--quiet", "--message", "two");
+
+  const wrong = gzipSync(archiveOf(source.commit, "HEAD"));
+
+  await writeFile(join(archives, name), wrong);
+  await installSource(join(root, "third"), archives, source);
+  expect(calls).toBe(2);
+  expect(await readFile(join(archives, name))).toEqual(right);
+
+  await writeFile(join(archives, name), right.subarray(0, right.length / 2));
+  answer = (response) => {
+    response.end(wrong);
+  };
+
+  expect(await endOf(installSource(join(root, "fourth"), archives, source))).toContain(
+    "Error: URL has other files in std than commit",
+  );
+  expect(calls).toBe(3);
+  expect(await readdir(archives)).toEqual([]);
+  expect(said.mock.calls.map(([line]) => String(line).split(":")[0])).toEqual([
+    "The kept archive of the source of blood 1 is removed and downloaded again",
+    "The kept archive of the source of blood 1 is removed and downloaded again",
+  ]);
+  expect(said.mock.calls.some(([line]) => String(line).includes("\n"))).toBe(false);
+});
+
+test.each([
+  ["that is no archive", () => gzipSync("only text")],
+  ["that is cut", (whole: Buffer) => whole.subarray(0, whole.length / 2)],
+  [
+    "without one of its folders",
+    (_: Buffer, commit: string) =>
+      gzipSync(git("archive", `--prefix=blood-${commit}/`, commit, "std", "compiler")),
+  ],
+])("a kept source %s is downloaded again", async (_, change) => {
+  const said = listen();
+  const source = await commitFiles();
+  const whole = gzipSync(archiveOf(source.commit));
+
+  answer = (response) => {
+    response.end(whole);
+  };
+
+  await installSource(join(root, "first"), archives, source);
+
+  const [name = ""] = await readdir(archives);
+
+  await writeFile(join(archives, name), change(whole, source.commit));
+  await installSource(join(root, "second"), archives, source);
+  expect(await readFile(join(archives, name))).toEqual(whole);
+  expect(calls).toBe(2);
+  expect(said.mock.calls.map(([line]) => String(line).replace(address(), "URL"))).toEqual([
+    "The kept archive of the source of blood 1 is removed and downloaded again: URL is damaged or not complete",
+  ]);
+});
+
+test("a kept source stays when tar is missing, and setup says that", async () => {
+  const said = listen();
+  const source = await commitFiles();
+
+  answer = (response) => {
+    response.end(gzipSync(archiveOf(source.commit)));
+  };
+
+  await installSource(join(root, "first"), archives, source);
+
+  const kept = await readdir(archives);
+
+  vi.stubEnv("PATH", root);
+  expect(await endOf(installSource(join(root, "second"), archives, source))).toBe(
+    "Error: spawn tar ENOENT",
+  );
+  vi.unstubAllEnvs();
+  expect(await readdir(archives)).toEqual(kept);
+  expect(said).not.toHaveBeenCalled();
+  expect(calls).toBe(1);
 });
 
 test("two installs at once leave the folder of the first one alone", async () => {
@@ -176,7 +274,7 @@ test("two installs at once leave the folder of the first one alone", async () =>
     waiting.push(response);
   };
 
-  const both = [installSource(root, source), installSource(root, source)];
+  const both = [installSource(root, archives, source), installSource(root, archives, source)];
 
   await expect.poll(() => waiting.length).toBe(2);
   send(waiting[0]);
@@ -211,7 +309,7 @@ test.each([
     response.end(gzipSync(archiveOf(source.commit, "HEAD")));
   };
 
-  expect(await endOf(installSource(root, source))).toBe(
+  expect(await endOf(installSource(root, archives, source))).toBe(
     `Error: URL has other files in ${folder} than commit ${source.commit}. Expected the tree ${source.folders[folder]}, got ${idOf(`HEAD:${folder}`)}`,
   );
   expect(await readdir(dirname(sourceFolder(root, source)))).toEqual([]);
