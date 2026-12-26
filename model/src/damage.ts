@@ -9,6 +9,7 @@ import {
   lastNumber,
   maxSize,
   valueLimit,
+  format,
 } from "./messages.ts";
 import type {
   Author,
@@ -65,8 +66,8 @@ const oneChange = [
 
 /** What is only wrong in the frame around the changes, or in the list of writers. */
 export const frameDamages = [
-  "format_6",
-  "format_8",
+  "format_older",
+  "format_newer",
   "unknown_entry",
   "author_other",
   "author_twice",
@@ -358,10 +359,10 @@ const damageFrame = (entry: Entry, kind: FrameDamage): Entry => {
   const { writers } = entry;
 
   switch (kind) {
-    case "format_6":
-      return { ...entry, format: 6 };
-    case "format_8":
-      return { ...entry, format: 8 };
+    case "format_older":
+      return { ...entry, format: format - 1 };
+    case "format_newer":
+      return { ...entry, format: format + 1 };
     case "unknown_entry":
       return { ...entry, kind: { case: "unknown" }, unknown: strangeField };
     case "author_other":
