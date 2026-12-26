@@ -510,6 +510,10 @@ export function newServer(number: number, setting: Setting): Server {
               unheard.delete(wanted);
             }
 
+            if (answer.tag === "claimed") {
+              judgeOf(wanted).hearsClaim(me.name, answer);
+            }
+
             resolve(answer);
           }, reject);
         });
@@ -553,11 +557,13 @@ export function newServer(number: number, setting: Setting): Server {
           ms,
         );
       },
-      giveBack: (owner) =>
+      giveBack: (owner, isFree) =>
         takeClaimTrouble("give back") === undefined
           ? toJournal("give back", async () => {
-              await journal.giveBack(owner);
-              stage.saw("a canvas was given back");
+              await journal.giveBack(owner, isFree);
+              stage.saw(
+                isFree ? "a canvas was given back" : "a canvas was given back, and agents wait",
+              );
               judgeOf(owner.canvas).givesBack(owner.fence);
             })
           : new Promise(() => {}),

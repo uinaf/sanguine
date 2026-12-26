@@ -58,7 +58,7 @@ function openStrange(database: DatabaseSync): ClaimingJournal {
       return answer.tag === "held" ? answer : { ...answer, fence: outside(answer.fence) };
     },
     extend: (owners) => extend(owners.map(ownerInside)),
-    giveBack: (owner) => giveBack(ownerInside(owner)),
+    giveBack: (owner, isFree) => giveBack(ownerInside(owner), isFree),
     read: async (from, after) => {
       const reading = await read(placeInside(from), after).catch(() => {
         throw new Error("another text");

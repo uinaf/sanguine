@@ -4,7 +4,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { strangeNames } from "../../access/test/names.ts";
 import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
-import { claims, holdMs, strangers, usualMemory } from "../src/budget.ts";
+import { claims, clockMarginMs, holdMs, strangers, usualMemory } from "../src/budget.ts";
 import type { Passes, Reached } from "../src/rooms.ts";
 import {
   becomes,
@@ -255,7 +255,7 @@ test("who may only look sends no drag and holds nothing, also what they held bef
   await hears(bot, "C1 saved");
 
   ann.say({ case: "hold", value: hold });
-  await hears(ann, `hold 1 for ${holdMs}`);
+  await hears(ann, `hold 1 for ${holdMs - clockMarginMs}`);
   ann.say({ case: "newPass", value: { pass: passOf(here, { scope: "view" }) } });
   await becomes(() => ann.heard.at(-1), "rights canView");
   ann.say({ case: "hold", value: { ...hold, grab: 2 } });
@@ -332,7 +332,7 @@ test("each tab of a person has the rights of its own pass", async () => {
   await becomes(() => one.heard.at(-1), "rights canView");
   one.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
   other.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
-  await hears(other, `hold 1 for ${holdMs}`);
+  await hears(other, `hold 1 for ${holdMs - clockMarginMs}`);
   expect(one.heard.at(-1)).toBe("rights canView");
 });
 
@@ -597,7 +597,7 @@ test("without a timer, a hold and a drag end with the pass, also when their page
   const ann = await enters(here, { iat, exp: iat + 3 });
 
   ann.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
-  await hears(ann, `hold 1 for ${holdMs}`);
+  await hears(ann, `hold 1 for ${holdMs - clockMarginMs}`);
   here.clock.pass(3000);
   bot.edit(edit("C2/x", "bot 2/ben", [set("card", "y", 1)]));
   await hears(bot, "C2 saved");
