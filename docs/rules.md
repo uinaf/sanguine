@@ -221,7 +221,7 @@ type Answer =
 - R1. A room keeps two copies: decided and confirmed. Joining clients, snapshots and followers see only the confirmed one.
 - R2. "Saved" and the new entries leave the server only after `stored`. Cloudflare does not enforce this. In the test it delivered "saved" and then failed the write, 20 times out of 20. Write first, then send.
 - R3. After a trap, the server claims again, reads the journal and rebuilds the room. It claims first, because the last batch can still be on its way. An edit that is already stored is never refused. The rest of the group then runs one input at a time, so that only the input that traps is refused. Its sender is blocked for a minute.
-- R4. If a stored entry traps during a rebuild, the canvas opens read-only, and raises an alert. It begins where every start begins (P8), and ends with the entry before the one that trapped. Edits stay "not saved" on the device, and the page says why. A sender cannot cause this with an input that was refused.
+- R4. If a stored entry traps during a rebuild, the canvas opens read-only, and raises an alert. It begins where every start begins (P8), and ends with the entry before the one that trapped. Edits stay "not saved" on the device, and the page says why. Everybody hears it with the welcome, also somebody who only looks, and a page that lacks newer saved entries says that it shows an older state. No agent starts a run there, and one that works stops. After the repair, the operator opens the canvas again without a restart of the server. A sender cannot cause this with an input that was refused.
 - R5. A room stores an entry only when its changes are those of the edit that it received. Otherwise it stores nothing of that edit and answers nothing, so the person still sees "not saved", and the operator hears of it once.
 
 ## 4. Edits and reconnecting
@@ -395,7 +395,6 @@ type Answer =
 - The page does not send or show drags yet (W9), only the server relays them. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
 - The numbers of section 11 on a real network. They come from a trial on one machine, where a program between the sockets lost packets. Cloudflare needs smaller ones, and nobody has tried a room there that sleeps while a mark is out.
 - All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
-- Somebody who only looks at a canvas that can only be read (R4). The page says it only once an edit waits, so nothing tells this person that newer changes are saved and missing here.
 - An entry that stops the core and stands before the newest snapshot. The server opens the canvas from that snapshot and never loads the entry. A page that has nothing still reads the whole log, and its own core stops.
 - Power loss. The tests killed processes. No disk lost power.
 - Undoing an undo, two undos, undo inside shared text.
