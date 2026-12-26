@@ -1,0 +1,15 @@
+The room asks for the canvas and never hears the answer, and no fault of the story explains it.
+
+diff --git a/packages/room/src/claims.ts b/packages/room/src/claims.ts
+index 06915818..9f37b99d 100644
+--- a/packages/room/src/claims.ts
++++ b/packages/room/src/claims.ts
+@@ -218,6 +218,8 @@ export function keepWithTimer(host: TimerHost): Claims {
+       try {
+         const answer = await journal.claim(canvas, address, attempt, why);
+ 
++        await new Promise(() => {});
++
+         if (answer.tag === "held") {
+           heard.resolve(answer);
+ 

@@ -179,6 +179,9 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       case "journal":
         servers.get(step.server)?.trouble(step.how, step.times);
         break;
+      case "still":
+        servers.get(step.server)?.standStill(step.lasts);
+        break;
       case "route":
         routes.set(step.tab, step.server);
         break;

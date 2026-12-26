@@ -1,0 +1,16 @@
+Break: A server never hears that another one has its canvas
+Promise: same-canvas
+Rule: O2, O9
+Script: lab/sim/main.ts --promise same-canvas --replay sim1_bY_NCsIwEITfZc45pD8q7KuIhzVZsBCtZLd6KH13SdBawdsy880OM0NFImjXdw6B0xVkeRIH47OCGgeV_JCsoNYhsVoVy6GgrvHeO6jJXUHHGXEEQW1ICQ5soL769cU2eOi7ZnFvPo-TyZf3tXzTDWpXNkz2l7yMz-Im4RtWWOLwofc_9BDrHA5WQlm49gfORV9Oyws
+
+--- a/packages/room/src/claims.ts
++++ b/packages/room/src/claims.ts
+@@ -82,8 +82,6 @@ export function keepWithTimer(host: TimerHost): Claims {
+ 
+         if (answer === "held") {
+           keeping.extended(asked);
+-        } else if (answer === "lost") {
+-          keeping.lose();
+         }
+       }
+     };
