@@ -7,8 +7,12 @@ import {
   type NodeProps,
   useAgentRuns,
   useCanvas,
+  useHold,
+  useLeftOut,
   useNode,
   useNodes,
+  useUnsaved,
+  useYou,
 } from "../src/react.ts";
 
 const size = { width: 1, height: 1 };
@@ -42,8 +46,18 @@ const wrong = [
   () => useAgentRuns(),
   // @ts-expect-error the answer of an undo comes later
   (): ReadonlyArray<{ status: string }> => useAgentRuns(Plan).map(({ undo }) => undo()),
+  // @ts-expect-error the type itself, and not its name
+  () => useLeftOut("task"),
+  // @ts-expect-error a text is no id before a node had it
+  () => useHold({ id: "one" }),
+  // @ts-expect-error a run stops only itself
+  () => useAgentRuns(Plan).map(({ stop }) => stop(2)),
+  // @ts-expect-error unsaved work drops only itself
+  () => useUnsaved().map(({ drop }) => drop("A/1")),
+  // @ts-expect-error at first nobody knows who this is
+  () => useYou().id,
 ];
 
 test("wrong uses of the React package do not compile", () => {
-  expect(wrong).toHaveLength(8);
+  expect(wrong).toHaveLength(13);
 });

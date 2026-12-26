@@ -46,6 +46,92 @@ const uses = (canvas: Live, task: NodeOf<typeof Task>, note: NodeOf<typeof Note>
   () => "number" satisfies keyof typeof field,
 ];
 
+type Method = Exclude<keyof Live, "canvas" | "id" | "loaded" | symbol>;
+
+const methods = (canvas: Live, task: NodeOf<typeof Task>, note: NodeOf<typeof Note>) =>
+  ({
+    get: [
+      // @ts-expect-error a text is no id before a node had it
+      () => canvas.get(Task, "one"),
+      // @ts-expect-error nobody knows if the node is there
+      (): NodeOf<typeof Task> => canvas.get(Task, task.id),
+    ],
+    list: [
+      // @ts-expect-error a task has no text
+      () => canvas.list(Task, ({ text }) => text === ""),
+      // @ts-expect-error a list belongs to everybody who reads it
+      (): Array<NodeOf<typeof Task>> => canvas.list(Task),
+    ],
+    leftOut: [
+      // @ts-expect-error the plan has no stickers
+      () => canvas.leftOut(Sticker),
+      // @ts-expect-error the type itself, and not its name
+      () => canvas.leftOut("task"),
+    ],
+    edit: [
+      // @ts-expect-error the node alone is no change
+      () => canvas.edit(note),
+      async (): Promise<{ week: number }> => {
+        const answer = await canvas.edit(Task.remove(task));
+
+        // @ts-expect-error a removed node has no week
+        return answer.status === "saved" ? answer.nodes[0] : { week: 1 };
+      },
+    ],
+    subscribe: [
+      // @ts-expect-error a listener is a function
+      () => canvas.subscribe("changed"),
+      // @ts-expect-error it hears what changed, and not the nodes
+      () => canvas.subscribe((nodes: ReadonlyArray<string>) => nodes),
+    ],
+    saveState: [
+      // @ts-expect-error there is no such state
+      () => canvas.saveState().state === "lost",
+    ],
+    unsaved: [
+      // @ts-expect-error only drop takes something off the list
+      (): Array<unknown> => canvas.unsaved(),
+    ],
+    runs: [
+      // @ts-expect-error a run is not stopped by hand
+      () => canvas.runs().map((run) => (run.canStop = false)),
+    ],
+    you: [
+      // @ts-expect-error at first nobody knows who this is
+      () => canvas.you().id,
+    ],
+    stop: [
+      // @ts-expect-error the number of the run
+      () => canvas.stop("2"),
+      // @ts-expect-error the run itself is not its number
+      () => canvas.runs().map((run) => canvas.stop(run)),
+    ],
+    undo: [
+      // @ts-expect-error the number of the run
+      () => canvas.undo("2"),
+      // @ts-expect-error the answer comes later
+      (): WriteResult => canvas.undo(2),
+    ],
+    hold: [
+      // @ts-expect-error a text is no id before a node had it
+      () => canvas.hold(["one"]),
+      // @ts-expect-error the id, and not the node
+      () => canvas.hold([task]),
+    ],
+    drop: [
+      // @ts-expect-error the id of the unsaved work
+      () => canvas.drop(1),
+      // @ts-expect-error the id, and not the work
+      () => canvas.unsaved().map((work) => canvas.drop(work)),
+    ],
+    sendAgain: [
+      // @ts-expect-error the id of the unsaved work
+      () => canvas.sendAgain(1),
+      // @ts-expect-error it can be refused again
+      (): Promise<{ status: "saved" }> => canvas.sendAgain("A/1"),
+    ],
+  }) satisfies Record<Method, ReadonlyArray<unknown>>;
+
 type Answer = EditResult<ReadonlyArray<string>>;
 
 const answers = [
@@ -62,5 +148,6 @@ const answers = [
 
 test("wrong uses of the Promise SDK do not compile", () => {
   expect(uses).toBeTypeOf("function");
+  expect(methods).toBeTypeOf("function");
   expect(answers).toHaveLength(4);
 });
