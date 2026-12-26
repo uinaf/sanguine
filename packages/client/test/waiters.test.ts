@@ -201,6 +201,93 @@ test("a saved answer behind the head does not prove an undo on a repaired canvas
 
 const conflict = { case: "refused", value: { reason: RefusalReason.otherContent } } as const;
 
+for (const state of ["open", "sent"] as const) {
+  test(`retry by key keeps the ${state} undo in place across restart`, async () => {
+    const page = await withWaiter(state);
+    const key = keyFor("A/2");
+    const retry = { kind: "undo", target: 3 } as const;
+    const before = structuredClone(page.device.kept ?? expect.fail());
+    expect(await page.client.add(retry, key)).toBe(key);
+    expect(page.device.kept).toEqual(before);
+    expect(sentOn(page.server)).toEqual([]);
+    await page.client.close();
+
+    const again = await liveWith(structuredClone(page.device.kept ?? expect.fail()));
+    expect(await again.client.add(retry, key)).toBe(key);
+    expect(again.device.kept).toEqual(before);
+    expect(again.client.picture().list).toMatchObject([
+      { old: "unproven" },
+      { key, state: "waiting", isHeldBack: true },
+    ]);
+
+    if (state === "sent") {
+      answers(again.server, later, notInLog);
+    }
+
+    answers(again.server, old, notInLog);
+    await settle();
+    expect(sentOn(again.server)).toEqual([]);
+    await again.client.seen(keyFor("A/1"));
+    await sees(() => randoms(again.server), [key]);
+    expect(sentOn(again.server)[0]?.digest).toEqual(later.digest);
+  });
+}
+
+test("retry by key leaves a sent start ahead of a waiting undo", async () => {
+  const first = asks("A", 4, start);
+
+  const page = await liveWith(
+    kept([
+      { edit: old, state: "sent" },
+      { edit: first, state: "sent" },
+      { edit: later, state: "open", ...today },
+    ]),
+  );
+
+  const key = keyFor("A/4");
+  const before = structuredClone(page.device.kept);
+  expect(await page.client.add({ kind: "start", name: "Third", plannedObjects: 0 }, key)).toBe(key);
+  expect(page.device.kept).toEqual(before);
+  await page.client.seen(keyFor("A/1"));
+  expect(sentOn(page.server)).toEqual([]);
+  answers(page.server, first, notInLog);
+  await sees(() => randoms(page.server), [key, keyFor("A/2")]);
+});
+
+test("only the confirmed identity conflict ends the old undo and releases its waiter", async () => {
+  const page = await liveWith(
+    kept(
+      [{ edit: later, state: "open", ...today }],
+      [{ edit: old, historyId: "history", how: { state: "refused", reason: "not saved" } }],
+    ),
+  );
+
+  expect(readEnd(page.client.picture().list[0] ?? expect.fail())).toMatchObject({
+    status: "undecided",
+    code: "unknown",
+    canSendAgain: false,
+  });
+  expect(sentOn(page.server)).toEqual([]);
+  answers(page.server, old, conflict);
+  await sees(() => randoms(page.server), [keyFor("A/2")]);
+  const item = page.client.picture().list.find(({ key }) => key === keyFor("A/1")) ?? expect.fail();
+  expect(item).toMatchObject({
+    old: "ended",
+    state: "refused",
+    reason: RefusalReason.otherContent,
+  });
+  expect(readEnd(item)).toMatchObject({
+    status: "refused",
+    canSendAgain: false,
+    message: "Another edit has the same id as this undo.",
+  });
+  page.server.tell(entries(3, bytesOf(undone("A1/B", "ann", 2))));
+  await settle();
+  expect(page.device.kept?.unseen).toMatchObject([
+    { edit: old, how: { state: "refused", reason: RefusalReason.otherContent } },
+  ]);
+});
+
 const colliding = (number: number): Edit => ({
   ...asks("Z", number, undoOf(2)),
   random: old.random,

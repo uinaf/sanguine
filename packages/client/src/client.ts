@@ -2078,6 +2078,7 @@ export async function openClient(
 
     const isKnown =
       edits.some(({ edit }) => keyOf(edit) === replaces) ||
+      unseen.some(({ edit, goesAfter }) => goesAfter && keyOf(edit) === replaces) ||
       saved.some((each) => each.key === replaces);
 
     if (replaces !== undefined && isKnown) {

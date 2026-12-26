@@ -151,6 +151,24 @@ test("a saved position and undo entry without the original id leave the question
   expect(page.device.kept?.unseen).toMatchObject([{ edit: undo }]);
 });
 
+for (const historyId of ["history", "earlier"]) {
+  test(`an older undo keeps the missing run refusal from ${historyId}`, async () => {
+    const how = { state: "refused", reason: RefusalReason.runMissing } as const;
+    const page = await newTab(newDevice(kept([], [{ edit: undo, how, historyId }])));
+    const server = await page.line(0);
+    greet(server);
+    await settle();
+    const item = page.client.picture().list[0] ?? expect.fail();
+    expect(readEnd(item)).toMatchObject({
+      status: "refused",
+      code: "missing",
+      message: "This page does not know that run.",
+      canSendAgain: false,
+    });
+    expect(sentOn(server)).toEqual([]);
+  });
+}
+
 test("what a server had said about an undo of another version stays, without another try", async () => {
   const unseen = [
     {
@@ -175,6 +193,7 @@ test("what a server had said about an undo of another version stays, without ano
     ["unknown", "ended"],
   ]);
   expect(list.map((item) => readEnd(item)?.canSendAgain)).toEqual([false, false]);
+  expect(readEnd(list[0] ?? expect.fail())?.message).toContain("only changed fields");
   server.tell(entries(2, bytesOf(undone("A1/1", "ann", 2))));
   await settle();
   expect(page.device.kept?.unseen).toEqual(unseen);

@@ -219,19 +219,21 @@ export function readEnd(item: Item): End | undefined {
     };
   }
 
-  if (item.old === "ended") {
-    const old = readAny(item);
-
-    return old && { ...old, canSendAgain: false, next: "Look at the run. Then drop this note." };
-  }
-
   const end = readAny(item);
 
-  return end === undefined || item.work.kind === "changes" ? end : readRequest(item, end);
+  if (end === undefined || item.work.kind === "changes") {
+    return end;
+  }
+
+  const request = readRequest(item, end);
+
+  return item.old === "ended"
+    ? { ...request, canSendAgain: false, next: "Look at the run. Then drop this note." }
+    : request;
 }
 
 function readRequest(item: Item, end: End): End {
-  if ("isFromBefore" in item && item.isFromBefore) {
+  if ("isFromBefore" in item && item.isFromBefore && item.old !== "ended") {
     return {
       ...{ ...end, canSendAgain: false },
       next: "Look at the runs that the canvas has now.",
@@ -248,6 +250,10 @@ function readRequest(item: Item, end: End): End {
 
   if (item.state === "refused") {
     switch (item.reason) {
+      case RefusalReason.otherContent:
+        return item.old === "ended"
+          ? { ...end, message: "Another edit has the same id as this undo." }
+          : end;
       case RefusalReason.fieldsOnly:
         return refused(
           "other",
