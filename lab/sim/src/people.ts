@@ -17,7 +17,7 @@ import {
 } from "./canvas.ts";
 import { about, type Devices, lineOf, nameOfReason, sayEnd } from "./devices.ts";
 import type { Stage } from "./stage.ts";
-import { nameOf } from "./story.ts";
+import { nameOf, presentHistory } from "./story.ts";
 import { idIn } from "./texts.ts";
 
 export type Watched = {
@@ -488,7 +488,8 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       )
       .toSorted(inOrder)
       .reduce((canvas, edit) => {
-        const decision = decide(canvas, edit);
+        const task = { ...edit.task, countsIn: presentHistory };
+        const decision = decide(canvas, { sender: edit.sender, task });
 
         return decision.ok && edit.task.request === undefined ? decision.canvas : canvas;
       }, canvases[position] ?? empty);

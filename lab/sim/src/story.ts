@@ -38,6 +38,9 @@ export const acts = [
 /** The name of the field that stops the core of a server. */
 export const poison = "poison";
 
+/** No story restores a canvas, so there is only this history. */
+export const presentHistory = "history";
+
 /** What happens to a run. An agent starts and finishes its own, and a person stops or undoes it. */
 export const runActs = ["start", "finish", "stop", "undo"] as const;
 

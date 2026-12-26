@@ -11,6 +11,7 @@ import { type State, states } from "../src/states.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const mostTabs = 30;
+const patienceMs = 15_000;
 let url = "";
 let close = async () => {};
 let browser: Browser | undefined;
@@ -28,9 +29,10 @@ beforeAll(async () => {
 
 afterAll(() => close());
 
-async function open({ name }: State, width = 1000) {
+async function open({ name }: State) {
   const page = await (browser ?? expect.fail("no browser runs")).newPage({
-    viewport: { width, height: 700 },
+    viewport: { width: 1000, height: 700 },
+    ...{ locale: "en-GB", timezoneId: "UTC" },
   });
 
   onTestFinished(() => page.close());
@@ -45,7 +47,7 @@ async function open({ name }: State, width = 1000) {
 }
 
 const wordsOf = (page: Page): Promise<Array<string>> =>
-  page.locator("p").evaluateAll((all) =>
+  page.locator("p, .runs > li > span, .kept > li").evaluateAll((all) =>
     all.flatMap((each) => {
       const words = document.importNode(each, true);
 
@@ -57,26 +59,80 @@ const wordsOf = (page: Page): Promise<Array<string>> =>
     }),
   );
 
-const buttonsOf = (page: Page): Promise<Array<string>> =>
-  page.getByRole("button", { disabled: false }).allInnerTexts();
+const buttonsOf = (page: Page): Promise<Array<string | null>> =>
+  page
+    .getByRole("button", { disabled: false })
+    .evaluateAll((all) => all.map((each) => each.getAttribute("aria-label") ?? each.textContent));
 
-const says = async (page: Page, { says: wanted }: State): Promise<void> => {
-  await expect.poll(() => wordsOf(page), { timeout: 15_000 }).toEqual(wanted);
+const says = async (page: Page, wanted: ReadonlyArray<string>): Promise<void> => {
+  await expect.poll(() => wordsOf(page), { timeout: patienceMs }).toEqual(wanted);
 };
 
-test.for(states)("$name says how it is, and a screen reader hears it", async (state) => {
-  const { page, heard } = await open(state);
+test.for(states)(
+  "$name says how it is, a screen reader hears it, and it fits on a narrow screen",
+  async (state) => {
+    const { page, heard } = await open(state);
 
-  await says(page, state);
-  expect(await buttonsOf(page)).toEqual(state.buttons ?? []);
+    const { buttons = [], hears = state.says } = state;
 
-  if (state.group === "The canvas" || state.name === "before-opening") {
-    return;
-  }
+    await says(page, state.says);
+    expect(await buttonsOf(page)).toEqual(buttons.map(({ name }) => name));
 
-  const isHeard = () => state.says.every((words) => heard.some((each) => each.startsWith(words)));
+    const isHeard = () => hears.every((words) => heard.some((each) => each.startsWith(words)));
 
-  await expect.poll(isHeard, { timeout: 5000, message: `heard: ${heard.join(" | ")}` }).toBe(true);
+    await expect
+      .poll(isHeard, { timeout: 5000, message: `heard: ${heard.join(" | ")}` })
+      .toBe(true);
+
+    await page.setViewportSize({ width: 390, height: 700 });
+
+    const cutOff = await page
+      .locator("p, button, h1, .runs span, .kept li")
+      .evaluateAll((all) =>
+        all
+          .filter((each) => each.getBoundingClientRect().right > innerWidth)
+          .map(({ textContent }) => textContent),
+      );
+
+    expect(cutOff, "what a narrow screen cuts off").toEqual([]);
+  },
+);
+
+test("Tab goes through the cards as a person sees them, and a card that moves keeps the focus", async () => {
+  const page = await (browser ?? expect.fail("no browser runs")).newPage();
+
+  onTestFinished(() => page.close());
+
+  const focus = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+
+  const next = async () => {
+    await page.keyboard.press("Tab");
+
+    return focus();
+  };
+
+  await page.goto(`${url}/?state=canvas-card_moves`);
+  await says(page, ["Saved"]);
+  expect([await next(), await next(), await next()]).toEqual([
+    "Week of Borrow the tents",
+    "Week of Find a stage",
+    "Week of Choose the date",
+  ]);
+
+  const tents = page.getByLabel("Week of Borrow the tents");
+  const leftOf = async () => (await tents.boundingBox())?.x ?? 0;
+  const before = await leftOf();
+
+  await tents.focus();
+  await tents.selectOption("11");
+  await expect.poll(leftOf).toBe(before + 630);
+  expect(await focus(), "while the card moves").toBe("Week of Borrow the tents");
+  await page.locator("h1").focus();
+  expect([await next(), await next(), await next()], "after the move").toEqual([
+    "Week of Find a stage",
+    "Week of Choose the date",
+    "Week of Borrow the tents",
+  ]);
 });
 
 test("two tabs of one browser can show the same state", async () => {
@@ -88,7 +144,7 @@ test("two tabs of one browser can show the same state", async () => {
     const page = await context.newPage();
 
     await page.goto(`${url}/?state=canvas-with_cards`);
-    await expect.poll(() => wordsOf(page), { timeout: 15_000 }).toEqual(["Saved"]);
+    await expect.poll(() => wordsOf(page), { timeout: patienceMs }).toEqual(["Saved"]);
   }
 });
 
@@ -102,56 +158,40 @@ test("a reload leaves nothing of the visit before it in the browser", async () =
 
   for (const _ of ["first", "second"]) {
     await page.goto(`${url}/?state=canvas-with_cards`);
-    await expect.poll(() => wordsOf(page), { timeout: 15_000 }).toEqual(["Saved"]);
+    await expect.poll(() => wordsOf(page), { timeout: patienceMs }).toEqual(["Saved"]);
   }
 
   await expect.poll(kept).toBe(1);
 });
 
-test.for(states.filter(({ buttons = [] }) => buttons.length > 0))(
-  "in $name, each button can be pressed without a mouse, and the focus stays",
-  async (state) => {
-    for (const name of state.buttons ?? []) {
-      const { page } = await open(state);
-      const button = page.getByRole("button", { name, exact: true });
-
-      await says(page, state);
-
-      for (let tabs = 0; tabs < mostTabs; tabs += 1) {
-        if (await button.evaluate((element) => element === document.activeElement)) {
-          break;
-        }
-
-        await page.keyboard.press("Tab");
-      }
-
-      await page.keyboard.press("Enter");
-      await expect.poll(() => button.count(), { message: "the button did its work" }).toBe(0);
-
-      const isLost = await page.evaluate(() => document.activeElement === document.body);
-
-      expect(isLost ? "lost" : "stays", "the focus").toBe(
-        state.losesFocusAfter?.includes(name) === true ? "lost" : "stays",
-      );
-    }
-  },
+const presses = states.flatMap((state) =>
+  (state.buttons ?? []).map((button) => ({ state, button, name: state.name, press: button.name })),
 );
 
-test.for(states)("$name fits on a narrow screen", async (state) => {
-  const { page } = await open(state, 390);
+test.for(presses)(
+  'in $name, "$press" works without a mouse, and the focus stays',
+  async ({ state, button: { name, then } }) => {
+    const { page } = await open(state);
+    const button = page.getByRole("button", { name, exact: true });
 
-  await says(page, state);
+    await says(page, state.says);
 
-  const cutOff = await page
-    .locator("p, button, h1")
-    .evaluateAll((all) =>
-      all
-        .filter((each) => each.getBoundingClientRect().right > innerWidth)
-        .map(({ textContent }) => textContent),
-    );
+    for (let tabs = 0; tabs < mostTabs; tabs += 1) {
+      if (await button.evaluate((element) => element === document.activeElement)) {
+        break;
+      }
 
-  expect(cutOff).toEqual([]);
-});
+      await page.keyboard.press("Tab");
+    }
+
+    await page.keyboard.press("Enter");
+    await says(page, then);
+
+    const isLost = await page.evaluate(() => document.activeElement === document.body);
+
+    expect(isLost, "the focus is lost").toBe(false);
+  },
+);
 
 test.for(states)("the proof of $name is a test that exists", async ({ proof }) => {
   if ("gap" in proof) {
