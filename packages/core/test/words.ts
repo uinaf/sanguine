@@ -56,7 +56,7 @@ if (chosen !== undefined) {
   );
 }
 
-const module = await WebAssembly.compile(
+export const module = await WebAssembly.compile(
   await (chosen === undefined ? readBuilt("core") : readFile(chosen)),
 );
 
@@ -381,6 +381,24 @@ export const pointSet =
       value: { objectId, point: { x, y }, replaced, replacedWriter: place(writer) },
     },
   });
+
+/** One writer wrote both the place and the point that it replaced. */
+export const moved =
+  (objectId: string, spot: Spot, replaced: Spot, writer: string): NamedChange =>
+  (place) => {
+    const [now, before] = [spotted(spot), spotted(replaced)];
+
+    return {
+      kind: {
+        case: "moved",
+        value: {
+          ...{ objectId, ...now },
+          ...{ replacedPlace: before.place, replacedPlaceWriter: place(writer) },
+          ...{ replacedPoint: before.point, replacedPointWriter: place(writer) },
+        },
+      },
+    };
+  };
 
 export const fieldSet =
   (objectId: string, name: string, content: Plain, replaced: Plain, writer?: string): NamedChange =>
