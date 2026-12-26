@@ -34,7 +34,7 @@ In three of ten stories, a server nearly loses its claim. It stands still for up
 
 In three of ten stories, one of the people is an agent that works for another one. It starts a run, edits, finishes or is stopped by a person, and can crash in between. In most of these stories, people also undo a run, often two at once or right after a reload. Often it writes from an old reading. The judge has its own rules for the end of a run and for `changed` (E15).
 
-In every story the servers take, check and replace snapshots, from 250 bytes of log on, and a server that starts again opens the canvas from the newest one (P8). A story can damage a part of the newest one or of all, lose the answer to a step, and kill or stop the server before or after each step. The log always starts at entry 1.
+In every story the servers take, check and replace snapshots, from 250 bytes of log on, and a server that starts again opens the canvas from the newest one (P8). A story can damage a part of the newest one or of all, lose the answer to a step, and kill or stop the server before or after each step. An entry can stop every core that loads it, so the canvas can only be read (R4) until the bad day is over. The log always starts at entry 1.
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
@@ -63,6 +63,10 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 - A refusal needs its reason at the server that gives it, after the edit first came there. What happened at another server excuses nothing.
 - A refusal also needs the word of the journal that the claim still holds (J8). It counts only when the server asked, or first sent the stored batch, after the edit came on that connection. A second refusal there needs an answer from after the second copy. The judge cannot see when the server decided, so a question between the two passes.
 - A refusal because of the canvas must also hold with the edits that came to the same room earlier and still wait there. An edit whose end nobody could hear does not count as waiting.
+- The judge follows each edit by its id: `made_at` and the random bytes, as they came to a server (E3).
+  - A batch that is stored must name each of its edits with the right position and digest. The next server finds an edit only by this.
+  - "Forgotten" and "not in the log" name a position. The log may not have the edit up to there, and may not be shorter.
+  - A server that sends an edit which the log or the same batch already has breaks the promise too, although the journal turns it down.
 - Three orders look wrong and are allowed, each only for its own reason:
   - An edit is refused without an earlier one of another client that waited for the look into the log (E3). The judge accepts it when the server heard the answer for that edit, or for an older one of its client, after the refused edit had come. It cannot see when the server decided.
   - An edit is stored after an undo that the person asked for later (E14). An older server must have refused it, before the undo was stored. The answer can leave later, because it waits for the journal. So when that server stored a later edit of the same client, the judge takes the refusal as decided before that edit.
@@ -103,7 +107,7 @@ These promises have another check:
 - The end of a run with a restore (E11), and what an agent has seen before one (E15): the tests of the room and of the client. No story restores a canvas.
 - Two agents with runs at the same time, and a position above the head (E15): the tests of the core.
 - How `openOn` says what an agent has seen: the tests of the client. The stories use the client below it.
-- A canvas that opens read-only (R4), an early claim (O5), holds and text are not in the stories yet. Each needs its stories here when it is.
+- An early claim (O5), holds and text are not in the stories yet. Each needs its stories here when it is.
 
 ## Known failures
 

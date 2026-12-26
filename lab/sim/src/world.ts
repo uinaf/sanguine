@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
-import { CoreTrapped } from "@sanguine.build/core";
+import { CoreTrapped, settledIn } from "@sanguine.build/core";
 
+import { hex } from "./books.ts";
 import { memoryBrowser, shippedBrowser } from "./browser.ts";
 import { chainOf, sayError } from "./errors.ts";
 import { type Judge, newJudge } from "./judge.ts";
@@ -14,6 +15,10 @@ import { canvasesOf, canvasOf, nameOfCanvas, type Step, type Story } from "./sto
 import { newTab, type Tab } from "./tab.ts";
 import type { Trouble } from "./verdict.ts";
 import { memoryWires, socketWires } from "./wire.ts";
+
+const repair = (server: number): Extract<Step, { do: "kill" }> => ({
+  ...{ do: "kill", at: 0, server, when: "now", down: 500, vanishes: false, gently: false },
+});
 
 const patienceMs = 600_000;
 
@@ -83,6 +88,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   const servers = new Map<number, Server>();
   const routes = new Map<number, number>();
   const damaged = new Set<string>();
+  const unreadable = new Set<string>();
   let ids = 0;
   let marks = 0;
 
@@ -141,6 +147,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
           digest: sha256,
           lost: network.loseServer,
           damaged,
+          unreadable,
         },
         newId: () => `id-${(ids += 1)}`,
         newMark: () => new Uint8Array(new BigUint64Array([BigInt((marks += 1))]).buffer),
@@ -213,6 +220,18 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       case "trap":
         servers.get(step.server)?.trap(step.how);
         break;
+      case "unreadable": {
+        const canvas = nameOfCanvas(step.canvas);
+        const log = canvases.includes(canvas) ? disk.read(canvas, 0) : [];
+        const last = log.flatMap((entry) => settledIn(entry) ?? []).at(-1);
+
+        if (last !== undefined) {
+          unreadable.add(hex(last.digest));
+        }
+
+        break;
+      }
+
       case "damage": {
         const canvas = nameOfCanvas(step.canvas);
         const met = canvases.includes(canvas) ? disk.damage(canvas, step.which, step.how) : 0;
@@ -291,6 +310,11 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       if (number !== story.last) {
         server.retire();
       }
+    }
+
+    if (unreadable.size > 0) {
+      unreadable.clear();
+      servers.get(story.last)?.kill(repair(story.last));
     }
 
     network.heal();
