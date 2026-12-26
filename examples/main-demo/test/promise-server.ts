@@ -1,5 +1,5 @@
+import { postgres } from "@sanguine.build/journal/postgres";
 import { type LocalServerOptions, startLocalServer } from "@sanguine.build/server";
-import { describe, openLocalServer, say, tell, tellTime } from "@sanguine.build/server/inside";
 import pg from "pg";
 
 import { Plan } from "../plan.ts";
@@ -15,13 +15,8 @@ const options = {
   ...(standsAfter < Infinity && { page }),
 } satisfies LocalServerOptions;
 
-if (connectionString === undefined) {
-  await startLocalServer(options);
-} else {
-  const { people } = await openLocalServer({
-    ...{ ...options, postgres: new pg.Pool({ connectionString }) },
-    ...{ report: tell, note: tellTime },
-  });
-
-  say(describe({ canvases: [Plan.name], people, file: "Postgres", agents: [promiseAgent] }));
-}
+await startLocalServer(
+  connectionString === undefined
+    ? options
+    : { ...options, storage: postgres(new pg.Pool({ connectionString })) },
+);

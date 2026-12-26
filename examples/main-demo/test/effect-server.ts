@@ -1,5 +1,5 @@
-import { onPostgres } from "@sanguine.build/effect/inside";
 import { LocalServer, runMain } from "@sanguine.build/effect/server";
+import { postgres } from "@sanguine.build/journal/postgres";
 import pg from "pg";
 
 import { Plan } from "../effect/plan.ts";
@@ -17,6 +17,6 @@ runMain(
   LocalServer.launch(
     connectionString === undefined
       ? options
-      : onPostgres(options, new pg.Pool({ connectionString })),
+      : { ...options, storage: postgres(new pg.Pool({ connectionString })) },
   ),
 );
