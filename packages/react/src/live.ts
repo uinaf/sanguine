@@ -1,4 +1,4 @@
-import { openCanvas } from "@sanguine.build/client/browser";
+import { type CanvasOptions, openCanvas } from "@sanguine.build/client/browser";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { createElement, type ReactNode } from "react";
 
@@ -18,6 +18,11 @@ export type LiveCanvasProps<C extends AnyCanvas> = {
   readonly url?: string | URL;
   /** Where `core.wasm` is, when the page does not find it by itself. */
   readonly coreUrl?: string | URL;
+  /**
+   * Asks your backend for a signed pass of the person who is signed in. `null`: no access. The canvas
+   * keeps the function that it opened with.
+   */
+  readonly getPass?: CanvasOptions["getPass"];
   /** Hears what a developer should see. Without it, the console of the browser. */
   readonly report?: (problem: Error) => void;
   /** Stands before the nodes, inside the canvas, once everything that was saved is there. */
@@ -43,11 +48,24 @@ function numberOf(canvas: AnyCanvas): number {
 
 /** Shows one canvas and keeps it live. Give `views` and `canvas` from outside of a component. */
 export function LiveCanvas<C extends AnyCanvas>(props: LiveCanvasProps<C>): ReactNode {
-  const { canvas, views, children, coreUrl, id = canvas.name, report = reportError } = props;
+  const {
+    canvas,
+    views,
+    children,
+    coreUrl,
+    getPass,
+    id = canvas.name,
+    report = reportError,
+  } = props;
+
   const url = String(props.url ?? `/sanguine/canvas/${encodeURIComponent(canvas.name)}`);
 
   const open = (): Promise<Opened> =>
-    openCanvas(canvas, { ...{ url, id, report }, ...(coreUrl === undefined ? null : { coreUrl }) });
+    openCanvas(canvas, {
+      ...{ url, id, report },
+      ...(coreUrl === undefined ? null : { coreUrl }),
+      ...(getPass === undefined ? null : { getPass }),
+    });
 
   const key = JSON.stringify([numberOf(canvas), id, url, String(coreUrl ?? "")]);
 

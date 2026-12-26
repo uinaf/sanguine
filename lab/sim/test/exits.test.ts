@@ -29,7 +29,13 @@ const faultsAfterTheOpening = toToken({
   steps: [
     { do: "still", at: 15_000, server: 1, lasts: 1000 },
     { do: "journal", at: 20_000, server: 1, how: "extend unanswered", times: 5 },
+    { do: "outage", at: 22_000, server: 1, lasts: 3000 },
   ],
+});
+
+const standstillInTheOpening = toToken({
+  ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 40_000 },
+  steps: [{ do: "still", at: 12, server: 1, lasts: 6500 }],
 });
 
 const planted = (file: string) => ["--break", file, "--stories", "200", "--quick", "--partial"];
@@ -114,7 +120,7 @@ test.each([
     name: "the product throws",
     code: 3,
     args: planted(join(plants, "the-room-throws.patch")),
-    says: 'No verdict, crashed\n  Seen: server 1.2: the room "canvas" stopped, because a mistake in the room',
+    says: 'No verdict, crashed\n  Seen: server 1.1: the room "canvas" stopped, because a mistake in the room',
   },
   {
     name: "a server hears nothing about its claim, and the faults of the story come later",
@@ -122,6 +128,15 @@ test.each([
     args: [
       ...["--break", join(plants, "the-room-never-hears-its-claim.patch")],
       ...["--replay", faultsAfterTheOpening],
+    ],
+    says: 'No verdict, crashed\n  Seen: server 1.1: the room "canvas" does not open, because nobody answers who has the canvas "canvas"',
+  },
+  {
+    name: "a server hears nothing about its claim, and only its first question met a standstill",
+    code: 3,
+    args: [
+      ...["--break", join(plants, "the-room-never-hears-its-claim.patch")],
+      ...["--replay", standstillInTheOpening],
     ],
     says: 'No verdict, crashed\n  Seen: server 1.1: the room "canvas" does not open, because nobody answers who has the canvas "canvas"',
   },

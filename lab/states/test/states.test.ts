@@ -118,6 +118,8 @@ test("Tab goes through the cards as a person sees them, and a card that moves ke
 
   const next = async () => {
     await page.keyboard.press("Tab");
+    expect(await focus()).toMatch(/^Title of /u);
+    await page.keyboard.press("Tab");
 
     return focus();
   };

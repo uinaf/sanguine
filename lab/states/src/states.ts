@@ -1,7 +1,7 @@
 import type { SaveState } from "@sanguine.build/client/browser";
 
 import { runStates, agentStates } from "./agent-rows.ts";
-import { demo, lab, room, type Row } from "./row.ts";
+import { demo, lab, type Proof, room, type Row } from "./row.ts";
 import { servers } from "./script.ts";
 import { closedTabs, unsaved } from "./work-rows.ts";
 
@@ -11,12 +11,14 @@ type BeforeItOpens =
   | "opening"
   | "keeps_nothing"
   | "did_not_open"
-  | Extract<Why, "offline" | "page_too_old" | "too_many_people">;
+  | Extract<Why, "offline" | "page_too_old" | "too_many_people" | "no_pass" | "no_access">;
 
 const kill = demo("kill.test.ts", "a kill loses nothing of Ann");
 const mark = demo("demo.test.ts", "the main demo gets exactly as far");
 const tooManyPeople = room("window.test.ts", "the 513th person hears that the canvas is full");
 const tooOld = lab("versions.test.ts", "a page that is too old says so, stops trying");
+
+const noRoomAsks: Proof = { gap: "No room asks for a pass yet." };
 
 const beforeItOpens: Record<BeforeItOpens, Row> = {
   opening: {
@@ -40,6 +42,18 @@ const beforeItOpens: Record<BeforeItOpens, Row> = {
     says: ["This page is too old for its server. Load it again."],
     proof: tooOld,
   },
+  no_pass: {
+    server: servers.cards,
+    setup: { passes: "never" },
+    says: ["This page cannot check who you are right now. The canvas opens as soon as it can."],
+    proof: noRoomAsks,
+  },
+  no_access: {
+    server: servers.cards,
+    setup: { passes: "no access" },
+    says: ["You have no access to this canvas."],
+    proof: noRoomAsks,
+  },
   keeps_nothing: {
     server: servers.cards,
     setup: { device: "refuses" },
@@ -56,7 +70,14 @@ const beforeItOpens: Record<BeforeItOpens, Row> = {
   },
 };
 
-type Canvas = "empty" | "with_cards" | "card_moves" | "left_out" | "unreadable";
+type Canvas =
+  | "empty"
+  | "with_cards"
+  | "card_moves"
+  | "in_hand"
+  | "in_hand_without_answer"
+  | "left_out"
+  | "unreadable";
 
 const canvas: Record<Canvas, Row> = {
   empty: {
@@ -70,6 +91,20 @@ const canvas: Record<Canvas, Row> = {
   card_moves: {
     ...{ server: servers.moves, says: ["Saved"], hears: [] },
     proof: { gap: "No test of a room looks at the order of the Tab key." },
+  },
+  in_hand: {
+    server: servers.holds,
+    setup: { hand: "title" },
+    says: ["Saved", "Agents wait"],
+    hears: [],
+    proof: demo("demo.test.ts", "an agent waits for a card that Ann types in"),
+  },
+  in_hand_without_answer: {
+    server: servers.cards,
+    setup: { hand: "title" },
+    says: ["Saved"],
+    hears: [],
+    proof: { gap: "No test fills a real room with holds in a browser." },
   },
   left_out: {
     server: servers.stranger,
@@ -123,6 +158,23 @@ const whys: Record<Why, Row> = {
     server: servers.thenFull,
     says: ["Too many people are here. This page opens when somebody leaves"],
     proof: tooManyPeople,
+  },
+  no_pass: {
+    server: servers.leaves,
+    setup: { passes: "once" },
+    says: ["This page cannot check who you are right now. It tries again"],
+    proof: noRoomAsks,
+  },
+  no_access: {
+    server: servers.leaves,
+    setup: { passes: "once, then no access" },
+    says: ["You no longer have access to this canvas"],
+    proof: noRoomAsks,
+  },
+  view_only: {
+    server: servers.onlyShows,
+    says: ["You may only look at this canvas"],
+    proof: noRoomAsks,
   },
   too_many_unsaved: {
     server: servers.cards,

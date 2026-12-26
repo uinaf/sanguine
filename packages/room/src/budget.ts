@@ -14,6 +14,14 @@ export const claims = {
   most: 1000,
 };
 
+/**
+ * O3 and O7. A room that may not show anything says so after `tellAfterMs`, and then every `tellMs`. A page
+ * hangs up after 10 s without a word about its edit. When its save and the claim lose the database
+ * together, the room asks after 6.3 s at most. When the claim is extended after that, it can be too late.
+ * A shorter pause is no news for anybody. After `leaveMs` the room sends its pages away.
+ */
+export const quiet = { tellAfterMs: 2000, tellMs: 5000, leaveMs: 30_000 };
+
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**
@@ -180,7 +188,7 @@ export const usualWindows: Windows = {
  * For one canvas in a process with 128 MB, which are 122 MiB. `test/small-host.test.ts` has the sum. The
  * 320 connections are the 270 of the finish line (#1), and places for pages that come back while their
  * old connection still counts. The core is measured after each step, so one group can still take more
- * (#128). The log and the drags are not in the sum: the room keeps the whole log until #41.
+ * (#128). The log is not in the sum: the room keeps all of it until #41. Drags take what edits leave free.
  */
 export const smallHost = {
   windows: { bytes: 32 * 1024, openingBytes: 1024 * 1024, openingPlaces: 4 },
@@ -231,6 +239,18 @@ export const openEdits = 64;
 
 /** As many more for a Stop, as the page has for it. So it never waits for a confirmation (W4). */
 export const stopPlaces = 4;
+
+/** A page of the log, as the journal gives it. */
+export const logPageBytes = 1024 * 1024;
+
+/**
+ * How long an opening waits for one answer of the journal. A slow one is better than none, and then the
+ * pages come again.
+ */
+export const openingAnswerMs = 30_000;
+
+/** How often a snapshot may go away while a canvas opens from it. */
+export const openingTries = 5;
 
 /**
  * How the room looks for an edit in the log (E3). `kept`: the names of so many of its own newest entries,
