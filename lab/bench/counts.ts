@@ -32,6 +32,7 @@ const withoutRace = ({ takesSnapshots }: AnyWorkload, counts: Counts): Counts =>
 
 const ofClaims: Counts = {
   "disk syncs": restMs.counted / extendsEveryMs,
+  "database transactions": restMs.counted / extendsEveryMs,
   "database rows written": restMs.counted / extendsEveryMs,
 };
 

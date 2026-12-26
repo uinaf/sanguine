@@ -12,6 +12,7 @@ import {
   decideWhile,
   dropped,
   edit,
+  ended,
   entry,
   line,
   load,
@@ -170,4 +171,27 @@ test("an undo puts back what nobody holds, whoever asks for it", async () => {
       ["b", { x: 2, y: 3, z: 2 }],
     ]);
   }
+});
+
+test("an edit in a run that is over hears that first, also about a held object", async () => {
+  const { says } = await newLog(...begun, ended("B9/z", "bot 2/ann", 2));
+
+  expect(says(["card"], bot("B2/b", 3, week(11)))).toBe("B2 refused runEnded");
+});
+
+test("what an undo leaves in a held object does not count in its size", async () => {
+  const large = "a".repeat(65_536);
+  const longs = Object.fromEntries(["a", "b", "c"].map((name) => [name, large]));
+
+  const { says } = await newLog(
+    entry("S1/s", "ann", [created("card", { ...longs, d: "d".repeat(60_000) })]),
+    started("B1/a", "bot 2/ann"),
+  );
+
+  expect(says([], bot("B2/b", 2, set("card", "d", 1)))).toBe("B2 saved at 3");
+  expect(says([], edit("S2/b", "ann", [set("card", "e", "e".repeat(60_000))]))).toBe(
+    "S2 saved at 4",
+  );
+  expect(says([], asks("D1/a", "ben", undoRun(2)))).toBe("D1 refused objectTooLarge");
+  expect(says(["card"], asks("D2/b", "ben", undoRun(2)))).toBe("D2 saved at 5");
 });

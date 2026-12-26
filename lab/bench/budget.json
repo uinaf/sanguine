@@ -199,8 +199,8 @@
           "disk syncs": 7,
           "database transactions": 7,
           "database rows written": 7,
-          "allocations in the server's core": 247,
-          "allocations in the tabs' cores": 450
+          "allocations in the server's core": 280,
+          "allocations in the tabs' cores": 490
         }
       },
       "move 1 object, and 2 in the batch after it": {
@@ -229,8 +229,8 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 25,
-          "allocations in the server's core": 288,
-          "allocations in the tabs' cores": 2381
+          "allocations in the server's core": 295,
+          "allocations in the tabs' cores": 2412
         }
       },
       "the server stops at the end": {
@@ -283,8 +283,8 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 582,
-          "allocations in the tabs' cores": 5226
+          "allocations in the server's core": 607,
+          "allocations in the tabs' cores": 5487
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
@@ -298,8 +298,8 @@
           "disk syncs": 13,
           "database transactions": 13,
           "database rows written": 85,
-          "allocations in the server's core": 2453,
-          "allocations in the tabs' cores": 70513
+          "allocations in the server's core": 2463,
+          "allocations in the tabs' cores": 70845
         }
       },
       "the server stops at the end": {
@@ -320,8 +320,8 @@
       "the whole workload": {
         "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
         "counts": {
-          "peak KiB of the server's core": 8768,
-          "peak KiB of the largest tab's core": 13312
+          "peak KiB of the server's core": 8832,
+          "peak KiB of the largest tab's core": 13248
         }
       }
     },
@@ -598,8 +598,8 @@
           "disk syncs": 7,
           "database transactions": 7,
           "database rows written": 7,
-          "allocations in the server's core": 251,
-          "allocations in the tabs' cores": 450
+          "allocations in the server's core": 284,
+          "allocations in the tabs' cores": 490
         }
       },
       "the server stops at the end": {
