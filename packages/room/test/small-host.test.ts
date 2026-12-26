@@ -87,6 +87,7 @@ test("drags that wait and messages that nobody has read yet share the places of 
     (error) => expect.fail(String(error)),
     () => [reader],
     newPending(),
+    () => true,
     shares.left,
     memory.dragObjects,
   );
