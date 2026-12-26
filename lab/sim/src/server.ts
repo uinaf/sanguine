@@ -505,10 +505,7 @@ export function newServer(number: number, setting: Setting): Server {
 
         if (isElsewhere.has(canvas) && sayError(error).includes("another server has the canvas")) {
           stage.saw("canvas not opened, another server has it");
-        } else if (
-          isExplained &&
-          sayError(error).includes("nobody answers who has the canvas")
-        ) {
+        } else if (isExplained && sayError(error).includes("nobody answers who has the canvas")) {
           stage.saw("canvas not opened, the server heard no answer");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
