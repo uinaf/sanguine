@@ -109,9 +109,7 @@ async function openHost() {
 
         const { work } = started;
 
-        for (const { id } of work.canvas.list(Task)) {
-          work.nodes.add(Task, id);
-        }
+        await read(at, { run: work.name, type: "task", where: {}, place: false });
 
         return work;
       },
@@ -160,7 +158,8 @@ test.each(["quiet", "closing"] as const)(
 test("an edit that throws after it was saved is not called unsaved, and the next one works", async () => {
   const { ann, problems, openProcess } = await openHost();
   const { at, begin } = openProcess();
-  const { name: run, canvas } = await begin();
+  const { name: run, canvas, nodes } = await begin();
+  const update = nodes.find("n1")?.observation?.ref ?? expect.fail("missing read");
   const save = canvas.edit;
 
   Object.assign(canvas, {
@@ -179,7 +178,7 @@ test("an edit that throws after it was saved is not called unsaved, and the next
   expect(await toAnswer(() => edit(at, make(run)))).toMatchObject({
     ...{ tag: "invalid", text: expect.stringContaining("Nobody knows if an earlier call made") },
   });
-  expect(await edit(at, { run, changes: [{ update: "n1", set: { week: 4 } }] })).toMatchObject({
+  expect(await edit(at, { run, changes: [{ update, set: { week: 4 } }] })).toMatchObject({
     tag: "done",
   });
   await sees(
@@ -446,6 +445,47 @@ test("a start with a lost reply releases its canvas even after the journal store
   expect((await readLog())[1]).toMatch(/^2: Claude .*starts "Move every task"$/u);
 });
 
+test("E15: a held retry and a queued edit both recheck the reference after waiting", async () => {
+  const { ann, openProcess } = await openHost();
+  const { at, begin } = openProcess();
+  const work = await begin();
+  const run = work.name;
+  const update = work.nodes.find("n1")?.observation?.ref ?? expect.fail("missing read");
+  const [task = expect.fail("missing task")] = ann.list(Task);
+  const hold = ann.hold([task.id]);
+
+  await sees(hold.isGranted, true);
+
+  const waiting = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+
+  const waitForHold = () => {
+    waiting.resolve();
+
+    return resume.promise;
+  };
+
+  const change = () =>
+    toAnswer(() => edit({ ...at, waitForHold }, { run, changes: [{ update, set: { week: 3 } }] }));
+
+  const first = change();
+
+  await waiting.promise;
+  expect(work.live.unsaved()).toEqual([]);
+  const queued = change();
+  hold.letGo();
+  await ann.edit(Task.update(task, { week: 20 }));
+  await sees(() => work.live.get(Task, task.id)?.week, 20);
+  await read(at, { run, type: "task", where: {}, place: false });
+  resume.resolve();
+
+  for (const answer of await Promise.all([first, queued])) {
+    expect(answer.text).toContain("stale_observation");
+  }
+
+  expect(ann.get(Task, task.id)?.week).toBe(20);
+});
+
 test("an edit behind one without an answer says that it did nothing", async () => {
   const { openProcess } = await openHost();
   const { at, begin } = openProcess();
@@ -488,7 +528,9 @@ test("an undo of a stopped run is a new Stop, so the answer to the first one is 
   const { name: run } = await begin();
   const [{ id } = expect.fail("there is no task")] = ann.list(Task);
 
-  await edit(at, { run, changes: [{ update: "n1", set: { week: 4 } }] });
+  const row = await read(at, { run, type: "task", where: {}, place: false });
+  const update = /"(n1\.[\w-]+)"/u.exec(row.text)?.[1] ?? expect.fail(row.text);
+  await edit(at, { run, changes: [{ update, set: { week: 4 } }] });
   await sees(() => ann.get(Task, id)?.week, 4);
   await ann.stop(numberOf(run));
 

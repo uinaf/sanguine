@@ -1,3 +1,6 @@
+import { randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { EditResult } from "@sanguine.build/client/canvas";
 import type { AnyCanvas, AnyNode, NodeId, StoredValue } from "@sanguine.build/core/define";
 import { describeFields } from "@sanguine.build/core/inside";
@@ -23,7 +26,16 @@ import {
 
 import { call, nameBytes, outside, taskBytes } from "../budget.ts";
 import { endsWithin } from "../host.ts";
-import { nodeOf, TooManyNodes, typeOf, type Written, writeAll, WrongCall } from "./changes.ts";
+import {
+  nodeOf,
+  StaleObservation,
+  TooManyNodes,
+  typeOf,
+  type Written,
+  writeAll,
+  WrongCall,
+} from "./changes.ts";
+import type { Known } from "./short-ids.ts";
 import {
   type Answer,
   asData,
@@ -80,11 +92,20 @@ export const inputs = {
 
 type Input<Tool extends keyof typeof inputs> = InferOutput<(typeof inputs)[Tool]>;
 
+export const descriptions = {
+  start:
+    "Start a run with your agent name and task. After a Stop, ask the person before sending after_stop.",
+  read: `Read rows as [node,type,values,ref]. Use node only for nodes and after. Each row replaces its previous ref. Read with place:true to move or resize. ${isData}`,
+  edit: "Use the latest ref for update or remove. Read a created node first. A stale reference refuses the entire call. Read again and reconsider.",
+  finish: "End the run and report saved changes and unknown outcomes.",
+};
+
 type At = {
   readonly runs: OutsideRuns;
   readonly canvas: AnyCanvas;
   readonly person: string;
   readonly editMs?: number;
+  readonly waitForHold?: (signal: AbortSignal) => Promise<void>;
 };
 
 const Made = object({ id: string() });
@@ -116,6 +137,7 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
         `The canvas "${canvas.name}" has these types of node:`,
         ...canvas.nodes.map((type) => describeType(type, live.list(type).length)),
         "Each node also has x, y, width and height, in pixels. Read only what you need.",
+        descriptions.edit,
       );
     }
 
@@ -143,12 +165,21 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
   }
 }
 
-const rowOf = (type: AnyNode, short: string, node: object, place: boolean): string => {
+function rowOf({ type, short }: Known, node: object, place: boolean) {
   const values = valuesOf(node);
   const names = [...describeFields(type).map((field) => field.name), ...(place ? placeNames : [])];
+  const fields = Object.fromEntries(names.map((each) => [each, values.get(each) ?? null]));
+  const ref = `${short}.${randomBytes(16).toString("base64url")}`;
 
-  return JSON.stringify([short, ...names.map((each) => values.get(each) ?? null)]);
-};
+  return { text: JSON.stringify([short, type.name, fields, ref]), ref, place };
+}
+
+function show(work: Work, known: Known, row: ReturnType<typeof rowOf>): string {
+  known.observation = { ref: row.ref, place: row.place };
+  work.canvas.get(known.type, known.id);
+
+  return row.text;
+}
 
 function readNodes(work: Work, input: Input<"read">): Answer {
   const { where, nodes: wanted, after, place } = input;
@@ -202,17 +233,15 @@ function readNodes(work: Work, input: Input<"read">): Answer {
       continue;
     }
 
-    const row = rowOf(type, known.short, node, place);
+    const row = rowOf(known, node, place);
 
-    bytes += Buffer.byteLength(row);
+    bytes += Buffer.byteLength(row.text);
 
     if (bytes > call.answerBytes && rows.length > 0) {
       break;
     }
 
-    work.canvas.get(type, id);
-    known.sawPlace = place;
-    rows.push(row);
+    rows.push(show(work, known, row));
     lastShort = known.short;
   }
 
@@ -230,8 +259,7 @@ function readNodes(work: Work, input: Input<"read">): Answer {
     ...(leftOut === 0
       ? []
       : [`${leftOut} nodes of this type cannot be shown, because they do not fit it.`]),
-    `Each line: ${JSON.stringify(["node", ...names, ...(place ? placeNames : [])])}`,
-    isData,
+    descriptions.read,
     asData(rows),
   );
 }
@@ -314,10 +342,58 @@ const stillWaits = refused(
   "Now: Do not send it again. Wait a minute, then read these nodes to see if it is saved.",
 );
 
+const waitForHold = (signal: AbortSignal) =>
+  sleep(outside.heldMs, undefined, { signal }).catch((error: unknown) => {
+    if (!signal.aborted) {
+      throw error;
+    }
+  });
+
+function send(
+  work: Work,
+  asked: Input<"edit">["changes"],
+  wait?: At["waitForHold"],
+): Promise<Answer> {
+  const written = writeAll(work, asked);
+
+  if (written.changes.length === 0) {
+    return Promise.resolve(
+      done(
+        "Saved already: an earlier call made these nodes.",
+        ...written.old.map((as) => `${as} = ${work.made.get(as)}`),
+      ),
+    );
+  }
+
+  return work.canvas
+    .edit(written.changes)
+    .then(async (answer) => {
+      if (wait && answer.status === "refused" && answer.code === "held") {
+        if (answer.id !== null && work.over === undefined) {
+          await work.drop(answer.id);
+        }
+
+        await wait(work.ending.signal);
+
+        return work.over === undefined
+          ? answered(() => send(work, asked))
+          : runEnded({ why: work.over, tally: work.tally });
+      }
+
+      return finishEdit(work, written, asked.length, answer);
+    })
+    .catch((error: unknown) => {
+      work.report(new Error("nobody knows the end of an edit", { cause: error }));
+
+      return loseSight(work, written.news);
+    });
+}
+
 async function editNodes(
   work: Work,
   { changes: asked }: Input<"edit">,
   editMs: number = outside.editMs,
+  wait = waitForHold,
 ): Promise<Answer> {
   while (work.saving !== undefined) {
     if (!(await endsWithin(editMs, work.saving))) {
@@ -332,23 +408,7 @@ async function editNodes(
     return runEnded({ why: work.over, tally: work.tally });
   }
 
-  const written = writeAll(work, asked);
-
-  if (written.changes.length === 0) {
-    return done(
-      "Saved already: an earlier call made these nodes.",
-      ...written.old.map((as) => `${as} = ${work.made.get(as)}`),
-    );
-  }
-
-  const answered = work.canvas
-    .edit(written.changes)
-    .then((answer) => finishEdit(work, written, asked.length, answer))
-    .catch((error: unknown) => {
-      work.report(new Error("nobody knows the end of an edit", { cause: error }));
-
-      return loseSight(work, written.news);
-    });
+  const answered = send(work, asked, wait);
 
   work.saving = answered.then(() => {
     work.saving = undefined;
@@ -378,7 +438,7 @@ export const read = (at: At, input: Input<"read">) =>
   withRun(at, input.run, (work) => readNodes(work, input));
 
 export const edit = (at: At, input: Input<"edit">) =>
-  withRun(at, input.run, (work) => editNodes(work, input, at.editMs));
+  withRun(at, input.run, (work) => editNodes(work, input, at.editMs, at.waitForHold));
 
 export const finish = (at: At, input: Input<"finish">) =>
   withRun(at, input.run, async (work) => {
@@ -399,6 +459,13 @@ export async function answered(work: () => Answer | Promise<Answer>): Promise<An
   try {
     return await work();
   } catch (error) {
+    if (is(instance(StaleObservation), error)) {
+      return refused(
+        `Not saved: stale_observation. Read ${error.message} again before updating or removing it.`,
+        "Nothing of this call was saved. Decide again with the new values and use the latest ref.",
+      );
+    }
+
     if (is(instance(TooManyNodes), error)) {
       return refused(
         `Not done: too_many_nodes. This run can meet ${call.runNodes} nodes, and this call did nothing.`,

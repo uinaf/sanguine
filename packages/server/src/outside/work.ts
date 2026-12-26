@@ -40,6 +40,7 @@ export type Work = Who & {
   /** The names of new nodes in a call that nobody knows the end of. */
   readonly unsure: Set<string>;
   readonly tally: Tally;
+  readonly ending: AbortController;
   /** Forgets a refused edit, so that it takes no place. It never fails. */
   readonly drop: (id: string) => Promise<void>;
   readonly report: (problem: Error) => void;
@@ -165,6 +166,7 @@ export function openOutsideRuns({
 
     const close = (why: Why) => {
       work.over ??= why;
+      work.ending.abort();
       closing ??= end(work.over);
 
       return closing;
@@ -311,6 +313,7 @@ export function openOutsideRuns({
             made: new Map(),
             unsure: new Set(),
             tally: { saved: 0, unknown: 0 },
+            ending: new AbortController(),
             drop: (id) => live.drop(id).catch(report),
             report,
             saving: undefined,

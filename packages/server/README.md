@@ -82,6 +82,9 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
 - **If `start` times out, ask the person to check the runs.** A run can appear even if the agent never got its name.
 - **If an edit says "Not known", read the canvas before doing anything else.** The edit may have been saved. Do not send it again.
 - **Each new node has a name (`as`).** The same name in one run makes no second node.
+- **Each HTTP row looks like this:** `["n1","task",{"title":"Paint","week":1},"n1.…"]`. The first value is for `read.nodes` and `read.after`. The second names the type. The third gives the fields, including position and size when you ask for `place: true`.
+- **Use the last value (`ref`) for `update` or `remove`.** Copy it in full. Each row replaces that node's previous reference, even when the values are identical. A stale reference refuses the whole call. Read again and decide again. Read a new node before editing it.
+- **If someone holds a node,** the tool waits 10 seconds and checks the whole call again before trying once more. Other runs can keep working.
 - **The text of the canvas stands between marks,** and the answer says that it is data. This does not make a model safe from what a card says.
 - **A run ends as `failed`** after 30 minutes without a call, or with the server.
 

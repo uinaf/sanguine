@@ -6,8 +6,7 @@ export type Known = {
   readonly short: string;
   readonly id: NodeId;
   readonly type: AnyNode;
-  /** Whether the agent has seen where the node lies, when it read it last. */
-  sawPlace: boolean;
+  observation?: { readonly ref: string; readonly place: boolean };
 };
 
 export type ShortIds = {
@@ -33,7 +32,7 @@ export function newShortIds(most = call.runNodes): ShortIds {
         return before;
       }
 
-      const known = { short: `n${byId.size + 1}`, id, type, sawPlace: false };
+      const known = { short: `n${byId.size + 1}`, id, type };
 
       byId.set(id, known);
       byShort.set(known.short, known);
