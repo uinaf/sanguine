@@ -52,8 +52,10 @@ type Owner = {
   readonly claim: Claim;
   readonly tries: Array<Open>;
   readonly arrivals: Map<string, Arrival>;
+  readonly left: Map<string, Arrival>;
   readonly questions: Array<Question>;
   refusals: ReadonlyArray<Refusal>;
+  readonly gave: Set<string>;
   trusted: ReadonlyArray<Trusted>;
   readonly looked: Map<string, Looked>;
   lastLook: { readonly asked: number; readonly heardAt: number } | undefined;
@@ -117,6 +119,14 @@ const choicesOf = <T>(all: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> =>
 
 const sayRow = (id: string, { position, digest }: Known): string =>
   `${id} at ${position} as ${hex(digest)}`;
+
+const arrivalOf = (
+  owner: Owner | undefined,
+  { digest, client, number = 0 }: Edit,
+): Arrival | undefined =>
+  owner?.arrivals.get(`${digest} ${keyOf(client, number)}`) ??
+  owner?.left.get(`${digest} ${keyOf(client, number)}`) ??
+  [...(owner?.arrivals ?? [])].findLast(([key]) => key.startsWith(`${digest} `))?.[1];
 
 const patienceMs = 1000;
 
@@ -260,8 +270,8 @@ export function watchOwners(
         entry?.clientId === client && entry.number === number && hex(entry.digest) !== digest,
     );
 
-  const cameBefore = ({ arrivals: came }: Owner, first: number): Array<Arrival> =>
-    [...came.values()].filter(({ last }) => last < first);
+  const cameBefore = ({ arrivals: came }: Owner, first: number, { digest }: Edit): Array<Arrival> =>
+    [...came.values()].filter(({ last, edit: other }) => last < first && other?.digest !== digest);
 
   function whyPassed(
     owner: Owner,
@@ -288,7 +298,7 @@ export function watchOwners(
       return "a look";
     }
 
-    const cameAtTime = owner.arrivals.get(edit.digest)?.at ?? Infinity;
+    const cameAtTime = arrivalOf(owner, edit)?.at ?? Infinity;
 
     const waitedForTurn = older.at === cameAtTime && older.bytesBefore >= turnBytes;
 
@@ -364,7 +374,7 @@ export function watchOwners(
         ? (placeOf(each) ?? 0)
         : 0;
 
-    const places = cameBefore(owner, first)
+    const places = cameBefore(owner, first, edit)
       .filter((each) => whyPassed(owner, each, { edit, first, at: time() }) === undefined)
       .map(placeIn);
 
@@ -391,7 +401,7 @@ export function watchOwners(
     for (const refusal of owner.refusals) {
       const { tab, edit, reason, first, on } = refusal;
 
-      const waited = cameBefore(owner, first).flatMap((arrival) =>
+      const waited = cameBefore(owner, first, edit).flatMap((arrival) =>
         arrival.edit !== undefined && holds(open, arrival.edit)
           ? [{ each: arrival.edit, why: whyPassed(owner, arrival, refusal) }]
           : [],
@@ -441,7 +451,7 @@ export function watchOwners(
     }
 
     const owner = owners.get(server);
-    const arrival = owner?.arrivals.get(edit.digest);
+    const arrival = arrivalOf(owner, edit);
 
     if (owner === undefined || arrival === undefined) {
       return "it never came to this server";
@@ -471,7 +481,7 @@ export function watchOwners(
   }
 
   function olderOf({ line, tab, server }: Mail, edit: Edit): Array<Edit> {
-    const since = (each: Edit) => owners.get(server)?.arrivals.get(each.digest)?.waitsSince ?? 0;
+    const since = (each: Edit) => arrivalOf(owners.get(server), each)?.waitsSince ?? 0;
     const came = cameOn.get(line) ?? [];
 
     return came.slice(0, came.indexOf(edit.number ?? 0)).flatMap((number) => {
@@ -487,7 +497,7 @@ export function watchOwners(
   }
 
   function canHaveRefused(server: string, owner: Owner, edit: Edit): boolean {
-    const arrival = owner.arrivals.get(edit.digest);
+    const arrival = arrivalOf(owner, edit);
 
     if (
       arrival === undefined ||
@@ -560,7 +570,7 @@ export function watchOwners(
 
   function decisionOf(server: string, edit: Edit): Edit["refusedAt"][number] {
     const owner = owners.get(server);
-    const since = owner?.arrivals.get(edit.digest)?.first ?? Infinity;
+    const since = arrivalOf(owner, edit)?.first ?? Infinity;
 
     const later = [...(owner?.arrivals.values() ?? [])].flatMap(({ edit: each, first }) => {
       if (each === undefined || each.client !== edit.client || first <= since) {
@@ -579,7 +589,12 @@ export function watchOwners(
     };
   }
 
-  function refuse(mail: Mail, edit: Edit, value: number): void {
+  function refuse(
+    mail: Mail,
+    edit: Edit,
+    value: number,
+    under: { readonly client: string; readonly number: number },
+  ): void {
     const { tab, line, server } = mail;
 
     const [reason = String(value)] =
@@ -587,8 +602,42 @@ export function watchOwners(
 
     saw(`refused ${reason}`);
 
+    if (edit.client !== under.client || edit.number !== under.number) {
+      saw("refused under a number that the page has left");
+      edit.older.refusals.add(value);
+
+      const then = { ...edit, ...under };
+      const place = placeOf(edit);
+      const cameTo = arrivalOf(owners.get(server), then)?.entries ?? 0;
+      const wasStored = reason !== "numberReused" && place !== undefined && place <= cameTo;
+
+      const lie =
+        reason === "numberReused" || place === undefined || wasStored
+          ? lieIn(tab, server, then, reason)
+          : undefined;
+
+      if (lie !== undefined) {
+        const kind = wasStored ? "refused but stored" : "refused a good edit";
+
+        failRefusal(kind, tab, edit, reason, lie);
+      }
+
+      return;
+    }
+
     edit.refusals.add(value);
     edit.refusedAt.push(decisionOf(server, edit));
+
+    const gave = owners.get(server)?.gave;
+    const same = `${keyOf(edit.client, edit.number ?? 0)} ${edit.digest} ${reason}`;
+
+    if (gave?.has(same) === true && placeOf(edit) === undefined) {
+      saw("a refusal given again");
+
+      return;
+    }
+
+    gave?.add(same);
 
     const lie = lieIn(tab, server, edit, reason);
 
@@ -794,11 +843,7 @@ export function watchOwners(
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and the server knows of ${knows} stored entries`,
               position,
             );
-          } else if (
-            entry.clientId !== clientId ||
-            entry.number !== editNumber ||
-            hex(entry.digest) !== (digest ?? edit?.digest)
-          ) {
+          } else if (hex(entry.digest) !== (digest ?? edit?.digest)) {
             fail(
               "saved for another edit",
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and that entry is another edit`,
@@ -834,15 +879,14 @@ export function watchOwners(
             );
           }
         } else if (outcome.case === "refused" && edit?.digest === digest && edit !== undefined) {
-          refuse(mail, edit, outcome.value.reason);
+          refuse(mail, edit, outcome.value.reason, { client: clientId, number: editNumber });
         } else if (outcome.case === "forgotten" && edit?.digest === digest && edit !== undefined) {
           const floor = floorOf(clientId, knows);
 
           saw("answer forgotten");
           checkAbsence(tab, names.get(digest ?? ""), outcome.value.upTo, editNumber);
-          edit.isForgotten = editNumber < floor;
 
-          if (!edit.isForgotten) {
+          if (editNumber >= floor) {
             fail(
               "gave up on an edit",
               `${nameOf(tab)} is told that ${who(edit)} is forgotten, and its client still counts from ${floor}`,
@@ -853,7 +897,9 @@ export function watchOwners(
           saw(`answer ${outcome.case}`);
         }
 
-        const arrival = owners.get(server)?.arrivals.get(digest ?? "");
+        const arrival = owners
+          .get(server)
+          ?.arrivals.get(`${digest} ${keyOf(clientId, editNumber)}`);
 
         if (arrival !== undefined) {
           arrival.waitsSince = undefined;
@@ -864,8 +910,9 @@ export function watchOwners(
 
       case "found": {
         const { random, outcome, editNumber } = kind.value;
+        const edit = people.editNamed(tab, hex(random));
 
-        saw(`found: ${outcome.case}`);
+        saw(`found ${outcome.case}`);
 
         if (outcome.case === "notInLog") {
           checkAbsence(
@@ -874,6 +921,16 @@ export function watchOwners(
             outcome.value.upTo,
             editNumber,
           );
+        } else if (edit !== undefined && outcome.case === "saved") {
+          const { position } = outcome.value;
+
+          if (hex(entries[position - 1]?.entry.digest ?? new Uint8Array()) !== edit.digest) {
+            fail(
+              "saved for another edit",
+              `${nameOf(tab)} is told that ${who(edit)} is entry ${position}, and that is another edit`,
+              { tab, about: `edit ${edit.id}` },
+            );
+          }
         }
 
         break;
@@ -898,9 +955,10 @@ export function watchOwners(
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
-        ...{ claim, tries: [], arrivals: new Map(), questions: [], arrived: 0 },
+        ...{ claim, tries: [], arrivals: new Map(), left: new Map(), questions: [], arrived: 0 },
         ...{
           refusals: [],
+          gave: new Set(),
           trusted: [],
           looked: new Map(),
           lastLook: undefined,
@@ -1253,7 +1311,8 @@ export function watchOwners(
         names.set(hex(digest), nameOfEdit(name));
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));
 
-        const known = owner?.arrivals.get(hex(digest));
+        const arrivalKey = `${hex(digest)} ${keyOf(clientId, number)}`;
+        const known = owner?.arrivals.get(arrivalKey);
 
         if (owner !== undefined) {
           owner.arrived += 1;
@@ -1264,12 +1323,18 @@ export function watchOwners(
           known.line = line;
           known.waitsSince ??= owner.arrived;
         } else if (owner !== undefined) {
-          owner.arrivals.set(hex(digest), {
+          for (const [other, arrival] of owner.arrivals) {
+            if (arrival.edit?.tab === tab && other.startsWith(`${hex(digest)} `)) {
+              owner.left.set(other, arrival);
+              owner.arrivals.delete(other);
+            }
+          }
+
+          owner.arrivals.set(arrivalKey, {
+            ...{ edit: people.editAt(tab, clientId, number), name: nameOfEdit(name) },
             ...{ bytesBefore, line },
-            edit: people.editAt(tab, clientId, number),
-            name: nameOfEdit(name),
-            at: time(),
             ...{ first: owner.arrived, last: owner.arrived, waitsSince: owner.arrived },
+            at: time(),
             tries: owner.tries.length,
             entries: entries.length,
           });

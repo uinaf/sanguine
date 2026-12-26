@@ -13,3 +13,5 @@ export const Task = defineNode("task", {
 });
 
 export const Plan = defineCanvas("plan", { nodes: [Task] });
+
+export const Other = defineCanvas("other", { nodes: [Task] });
