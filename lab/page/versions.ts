@@ -30,8 +30,6 @@ export function sayProblem(name: string): string {
   switch (name) {
     case "DeviceUnavailable":
       return "The browser does not let this page keep your work";
-    case "KeptUnreadable":
-      return "This page cannot read changes that this device keeps. They stay on the device";
     default:
       return "This page cannot start";
   }

@@ -212,6 +212,11 @@ export type Picture = {
    * page need not send anything again.
    */
   whyLate: WhyLate | null;
+  /**
+   * The newest saved entry when the last welcome said that the canvas can only be read (R4), and 0
+   * otherwise. A page below it lacks saved work that nobody can show now.
+   */
+  unreadUpTo: number;
   /** Who this page is for the server. Nobody knows it before the first welcome. */
   you: Sender | undefined;
   /**
@@ -534,6 +539,7 @@ export async function openClient(
   let lacksRoom = false;
   let tooOld: Picture["tooOld"];
   let isFull = false;
+  let unreadUpTo = 0;
   let mayOnlyLook = false;
   let isWaitingForPass = false;
   let needsNewId = false;
@@ -1190,6 +1196,7 @@ export async function openClient(
     }
 
     sender = value.you;
+    unreadUpTo = value.unreadUpTo;
     now.state = "live";
     holds.began();
     now.newest = value.position;
@@ -1901,6 +1908,7 @@ export async function openClient(
           : null,
       isPaused: pause !== undefined,
       isDeviceFull: isKeepingLater,
+      unreadUpTo,
       you: sender,
       objects: copy.objects,
       list: listAll(),

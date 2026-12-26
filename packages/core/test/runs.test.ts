@@ -297,6 +297,64 @@ test("an undo gives back what was there, also nothing, and takes a new field awa
 
 const both = (id: string) => [set(id, "y", 2), set(id, "x", 2)];
 
+test("an undo takes back what the same group decided just before it", async () => {
+  const { core, log } = await newLog(...begun);
+
+  const said = tell(
+    core,
+    decide(
+      seenUpTo(log.length, edit("A2/b", "bot 2/ann", [set("card", "x", 2)])),
+      seenUpTo(log.length, asks("B1/a", "ann", undoRun(2))),
+    ),
+  );
+
+  expect(said).toMatchObject({
+    toStore: [expect.anything(), undone("B1/a", "ann", 2, line("card", { x: [2, 1, "ann"] }))],
+  });
+  tell(core, stored(log.length + 2));
+  expect(cardOf(core)).toEqual({ x: "1 by ann", y: "1 by ann" });
+});
+
+test("of two undos in one group, the second one works on what the first one left", async () => {
+  const { core, log, save } = await newLog(...begun, started("A2/b", "cat 3/ben"));
+
+  save(edit("A3/a", "bot 2/ann", [set("card", "x", 2)]));
+  save(edit("A4/b", "cat 3/ben", [set("card", "x", 3)]));
+
+  const said = tell(
+    core,
+    decide(
+      seenUpTo(log.length, asks("B1/a", "ben", undoRun(3))),
+      seenUpTo(log.length, asks("B2/b", "ann", undoRun(2))),
+    ),
+  );
+
+  expect(said).toMatchObject({
+    toStore: [
+      undone("B1/a", "ben", 3, line("card", { x: [3, 2, "bot 2/ann"] })),
+      undone("B2/b", "ann", 2, line("card", { x: [2, 1, "ann"] })),
+    ],
+  });
+});
+
+test("an undo leaves an object alone that the same group deleted just before it", async () => {
+  const { core, log, save } = await newLog(...begun);
+
+  save(edit("A2/b", "bot 2/ann", [set("card", "x", 2)]));
+
+  const said = tell(
+    core,
+    decide(
+      seenUpTo(log.length, edit("B1/a", "ben", [remove("card")])),
+      seenUpTo(log.length, asks("B2/b", "ben", undoRun(2))),
+    ),
+  );
+
+  expect(said).toMatchObject({
+    toStore: [expect.anything(), undone("B2/b", "ben", 2, goneLine("card"))],
+  });
+});
+
 test("an undo keeps what others wrote, and says who", async () => {
   const ids = ["a", "b", "c"];
 

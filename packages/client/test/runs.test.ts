@@ -740,6 +740,7 @@ test.each([
       value: {
         ...{ you: { id: "planner", agent: { personId } }, clientId: "A" },
         ...{ historyId: "history", position: log.length },
+        unreadUpTo: 0,
       },
     });
     server.tell(entries(0, ...log.map(bytesOf)));

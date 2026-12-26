@@ -18,6 +18,7 @@ const greeting = (position: number) =>
       clientId: "A",
       historyId: "history",
       position,
+      unreadUpTo: 0,
     },
   }) satisfies ReturnType<typeof welcome>;
 

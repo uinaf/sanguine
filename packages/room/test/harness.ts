@@ -477,6 +477,8 @@ export type Tab = {
   heard: Array<string>;
   /** Where each saved edit is in the log, such as `A1 at 1`, as often as the tab heard it. */
   savedAt: Array<string>;
+  /** What each welcome says about saved entries that the server cannot read. */
+  unreadUpTo: Array<number>;
   /** Up to where the log does not have each forgotten edit, such as `A1 up to 3`. */
   forgotten: Array<string>;
   /** A number for each message. Two messages have the same one when they share their bytes. */
@@ -633,6 +635,7 @@ export function newTab(
   let isBroken = false;
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
+  const unreadUpTo: Array<number> = [];
   const forgotten: Array<string> = [];
   const blocks: Array<number> = [];
   const marks: Array<Uint8Array> = [];
@@ -686,6 +689,10 @@ export function newTab(
         forgotten.push(`${clientId}${editNumber} up to ${outcome.value.upTo}`);
       }
 
+      if (kind.case === "welcome") {
+        unreadUpTo.push(kind.value.unreadUpTo);
+      }
+
       if (kind.case === "answer" && kind.value.outcome.case === "saved") {
         const { clientId, editNumber, outcome } = kind.value;
 
@@ -712,6 +719,7 @@ export function newTab(
   return {
     heard,
     savedAt,
+    unreadUpTo,
     forgotten,
     blocks,
     marks,

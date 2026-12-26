@@ -62,6 +62,7 @@ test("a change shows at once, and is answered when the server saved it", async (
     waiting: 1,
     why: null,
     hasUnreadable: false,
+    isOlder: false,
   });
   saves(plan.server, 1);
   expect(await answered).toEqual({ status: "saved", nodes: [first(plan)] });
@@ -375,7 +376,13 @@ test.for([
 
   expect(said).toMatchObject({ status: "refused", id: null, code: "too_many_unsaved" });
   expect(plan.canvas.saveState()).toEqual({
-    ...{ state: "saved", waiting: 0, why: "too_many_unsaved", hasUnreadable: false },
+    ...{
+      state: "saved",
+      waiting: 0,
+      why: "too_many_unsaved",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   expect(plan.canvas.unsaved()).toHaveLength(count);
   void plan.canvas.sendAgain(keyFor("A/1"));
@@ -464,7 +471,13 @@ test("after a restore, each edit says what the server found in the log", async (
   const unsent = plan.canvas.edit(Task.update(first(plan), { week: 5 }));
 
   await sees(() => plan.canvas.saveState(), {
-    ...{ state: "on_this_device", waiting: 2, why: "offline", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 2,
+      why: "offline",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   plan.clock.pass(10_000);
 
@@ -556,7 +569,13 @@ test("a closed tab that does not fit keeps its work until there is room", async 
   expect(plan.canvas.unsaved()).toHaveLength(300);
   expect(store.records.get("old")).toEqual(old);
   expect(plan.canvas.saveState()).toEqual({
-    ...{ state: "on_this_device", waiting: 1, why: "too_many_unsaved", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 1,
+      why: "too_many_unsaved",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   await Promise.all(
     own.unseen.slice(0, 100).map((_, at) => plan.canvas.drop(keyFor(`A/${at + 1}`))),
@@ -645,7 +664,13 @@ test("a page with more edits than may be on their way says that its device is fu
   }
 
   await sees(() => plan.canvas.saveState(), {
-    ...{ state: "on_this_device", waiting: 70, why: "offline", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 70,
+      why: "offline",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   plan.device.isFull = true;
   plan.clock.pass(patience.longestPauseMs);

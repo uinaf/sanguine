@@ -170,14 +170,14 @@ const swapKept = (bytes: Array<number>): Promise<Array<number>> =>
   });
 
 test(
-  "a page says that it cannot read a kept change, and leaves it on the device",
+  "a page opens without a kept change that it cannot read, says so, and leaves it on the device",
   { timeout: limitMs },
   ({ task }) =>
     withBoard(task.name, async (story) => {
       const { ann, version } = await getsOld(story);
 
       const cannot =
-        "This page cannot read changes that this device keeps. They stay on the device";
+        "A closed tab has changes that this page cannot read. They stay on this device";
 
       const ofLaterVersion = [255, 255];
       const kept = await ann.page.evaluate(swapKept, ofLaterVersion);
@@ -185,13 +185,22 @@ test(
       version.isOld = false;
       await ann.clicks(reload);
       expect(await lookFor(ann.status, cannot)).toBe(cannot);
+      expect(Object.keys(await ann.weeks()), "the cards on the page").toHaveLength(40);
+      await ann.sets(2, 20);
+      expect(await lookFor(() => weeksOfAnn(story.lab).join(), "card-02 on 20")).toBe(
+        "card-02 on 20",
+      );
+
+      await ann.page.reload();
+      expect(await lookFor(ann.status, cannot), "after one more reload").toBe(cannot);
       expect(await ann.page.evaluate(swapKept, kept), "what the device has").toEqual(
         ofLaterVersion,
       );
 
-      await ann.clicks(reload);
-      expect(await lookFor(() => weeksOfAnn(story.lab).join(), "card-01 on 20")).toBe(
-        "card-01 on 20",
+      expect(await lookFor(ann.status, "Needs your answer")).toBe("Needs your answer");
+      await ann.clicks("Try again");
+      expect(await lookFor(() => weeksOfAnn(story.lab).join(), "card-02 on 20,card-01 on 20")).toBe(
+        "card-02 on 20,card-01 on 20",
       );
     }),
 );
