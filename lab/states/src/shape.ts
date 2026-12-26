@@ -11,6 +11,7 @@ const Setup = object({
   closedTab: optional(picklist(["change", "stop", "undo", "others", "unreadable"])),
   isWithoutCore: optional(picklist(["yes"])),
   change: optional(picklist(["move", "flood", "wrong", "stop", "undo"])),
+  hand: optional(picklist(["title"])),
   changesOnce: optional(nullable(string())),
 });
 
