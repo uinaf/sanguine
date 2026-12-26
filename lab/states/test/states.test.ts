@@ -8,6 +8,7 @@ import { listenToThePage } from "../../../examples/main-demo/test/listen.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { startStates } from "../src/server.ts";
 import { type State, states } from "../src/states.ts";
+import { watchPage } from "./evidence.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const mostTabs = 30;
@@ -35,7 +36,15 @@ async function open({ name }: State) {
     ...{ locale: "en-GB", timezoneId: "UTC" },
   });
 
-  onTestFinished(() => page.close());
+  const evidence = await watchPage(page, name);
+
+  onTestFinished(async ({ task }) => {
+    if (task.result?.state === "fail") {
+      await evidence.keep();
+    }
+
+    await page.close();
+  });
 
   const heard: Array<string> = [];
 
