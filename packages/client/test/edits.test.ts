@@ -673,32 +673,45 @@ test("a page that waits for nothing says why it takes no edit on a full device",
     status: "refused",
   });
   expect(plan.canvas.saveState()).toMatchObject({ state: "saved", why: "device_full" });
+
+  const { asked } = plan.device;
+
+  plan.clock.pass(patience.fullMs);
+  await sees(() => plan.device.asked > asked, true);
+  await settle();
+  expect(plan.canvas.saveState().why, "after one more try").toBe("device_full");
   plan.device.isFull = false;
   plan.clock.pass(patience.fullMs);
   await sees(() => plan.canvas.saveState().why, null);
 });
 
-test("a full server and a full device: the page never says that the device keeps what it does not have", async () => {
-  const plan = await livePlan(task("one"));
-  const kept = plan.canvas.edit(Task.update(first(plan), { week: 4 }));
+test.each([
+  ["full", "isFull"],
+  ["blocked", "isBlocked"],
+] as const)(
+  "a full server and a %s device: the page never says that the device keeps what it does not have",
+  async (how, failing) => {
+    const plan = await livePlan(task("one"));
+    const kept = plan.canvas.edit(Task.update(first(plan), { week: 4 }));
 
-  await arrives(plan.server, 1);
-  plan.server.tell({ case: "later", value: { editNumber: 1, reason: LaterReason.storageFull } });
-  await sees(() => plan.canvas.saveState().why, "storage_full");
-  expect(plan.device.kept?.edits, "on the device").toHaveLength(1);
+    await arrives(plan.server, 1);
+    plan.server.tell({ case: "later", value: { editNumber: 1, reason: LaterReason.storageFull } });
+    await sees(() => plan.canvas.saveState().why, "storage_full");
+    expect(plan.device.kept?.edits, "on the device").toHaveLength(1);
 
-  plan.device.isFull = true;
-  expect(await plan.canvas.edit(Task.update(first(plan), { week: 5 }))).toMatchObject({
-    status: "refused",
-  });
-  expect(plan.canvas.saveState()).toMatchObject({ waiting: 1, why: "device_full" });
+    plan.device[failing] = true;
+    expect(await plan.canvas.edit(Task.update(first(plan), { week: 5 }))).toMatchObject({
+      status: "refused",
+    });
+    expect(plan.canvas.saveState()).toMatchObject({ waiting: 1, why: `device_${how}` });
 
-  plan.device.isFull = false;
-  plan.clock.pass(patience.fullMs);
-  await sees(() => plan.canvas.saveState().why, "storage_full");
-  saves(plan.server, 1);
-  expect(await kept).toMatchObject({ status: "saved" });
-});
+    plan.device[failing] = false;
+    plan.clock.pass(patience.fullMs);
+    await sees(() => plan.canvas.saveState().why, "storage_full");
+    saves(plan.server, 1);
+    expect(await kept).toMatchObject({ status: "saved" });
+  },
+);
 
 test("an edit goes out only once the device has noted it, and before every later one", async () => {
   const plan = await livePlan(task("one"));

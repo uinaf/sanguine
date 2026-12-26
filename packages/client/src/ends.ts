@@ -265,7 +265,7 @@ function readAny(item: Item): End | undefined {
     ? refused(
         "other",
         "This device could not keep the change.",
-        "Make room on this device, and send it again before you close the page.",
+        "Send it again before you close the page.",
         true,
       )
     : { ...readRefusal(item.reason), ...(item.held && { held: item.held.flatMap(readHeld) }) };
