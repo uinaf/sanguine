@@ -11,13 +11,14 @@ priv fn number(tape: [u8], at: u64) -> u64 fails { Cut } {
     tape[at].to_u64() + tape[at + 1].to_u64() * 256 + tape[at + 2].to_u64() * 65536 + tape[at + 3].to_u64() * 16777216
 }
 
-priv fn step(mut canvas: core.Core, input: [u8], wanted: [u8], mut got: Vec<u8>) fails { Different } {
+priv fn step(mut canvas: core.Core, input: [u8], wanted: [u8], mut got: std.bytes.Bytes) fails { Different } {
     let length = canvas.step(input)
     if length != wanted.len() { fail Different { why: "$length bytes in place of ${wanted.len()}" } }
-    while got.len() < length { got.push(0) }
-    canvas.take_output(mut got.items.slice_mut(0, length))
+    if got.len() < length { got = std.bytes.Bytes.zeroed(length) }
+    let out = got.slice_mut(0, length)
+    canvas.take_output(mut out)
     for i in 0..length {
-        if got[i] != wanted[i] { fail Different { why: "byte $i is ${got[i].to_u64()} and not ${wanted[i].to_u64()}" } }
+        if out[i] != wanted[i] { fail Different { why: "byte $i is ${out[i].to_u64()} and not ${wanted[i].to_u64()}" } }
     }
 }
 
@@ -25,7 +26,7 @@ fn play(tape: [u8], mut count: Count) fails { Cut, Bad, Different } {
     if tape.len() < 4 { fail Cut { why: "the tape is cut short" } }
     if tape[0] != 83 || tape[1] != 71 || tape[2] != 84 || tape[3] != 50 { fail Bad { why: "this is no tape" } }
     let canvas = core.Core.new()
-    let got: Vec<u8> = []
+    let got = std.bytes.Bytes.new()
     let pieces: Vec<(u64, u64)> = []
     let at: u64 = 4
     while at < tape.len() {
