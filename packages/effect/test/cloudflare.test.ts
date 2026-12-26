@@ -3,15 +3,7 @@ import { Effect } from "effect";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { startCloudflare } from "../../cloudflare/test/harness.ts";
-import {
-  addTask,
-  ask,
-  comeIn,
-  freePort,
-  openTab,
-  sees,
-  titles,
-} from "../../server/test/harness.ts";
+import { ask, comeIn, freePort, openTab, sees, titles } from "../../server/test/harness.ts";
 import { newTab } from "../../testing/src/tab.ts";
 import { type Bindings, cloudflareServer, type ServerOptions } from "../src/cloudflare.ts";
 import { Other, Plan, Task } from "./plan.ts";
