@@ -1,9 +1,10 @@
+import { undoMeaning } from "../src/meaning.ts";
 import { type Edit, ReconnectReason, type RunRequestKind } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, created, entry, set, started } from "../../core/test/words.ts";
 import { patience, places } from "../src/budget.ts";
-import { type Kept, type OpenEdit, undoMeaning, type Work } from "../src/client.ts";
+import type { Kept, OpenEdit, Work } from "../src/client.ts";
 import { nextToSend } from "../src/places.ts";
 import {
   edit,

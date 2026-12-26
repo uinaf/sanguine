@@ -17,6 +17,7 @@ import {
   newTab,
   notInLog,
   reconnected,
+  refused,
   sees,
   sentOn,
   type Store,
@@ -186,6 +187,55 @@ test("one that was sent before is asked for first, and the next one waits for it
   await sees(() => randoms(page.server), [keyFor("A/2"), keyFor("A/4")]);
 });
 
+test("a restart asks only for the waiter that left, and unknown ends only that one", async () => {
+  const first = await liveWith(
+    kept([
+      { edit: old, state: "sent" },
+      { edit: later, state: "sent", ...today },
+      { edit: asks("A", 4, start), state: "open" },
+    ]),
+  );
+
+  answers(first.server, old, { case: "saved", value: { position: 4 } });
+  await first.client.close();
+  const page = await liveWith(first.device.kept ?? expect.fail());
+
+  expect(page.server.said.filter(({ kind }) => kind.case === "question")).toHaveLength(2);
+  expect(sentOn(page.server)).toEqual([]);
+  await page.client.seen(keyFor("A/1"));
+  expect(sentOn(page.server)).toEqual([]);
+  answers(page.server, later, cannotTell);
+  await sees(() => randoms(page.server), [keyFor("A/4")]);
+  expect(page.device.kept?.unseen).toMatchObject([{ edit: later, how: { state: "unknown" } }]);
+});
+
+test("more than 2000 changes can pass a waiting undo", { timeout: 60_000 }, async () => {
+  const page = await liveWith(
+    kept([
+      { edit: old, state: "sent" },
+      { edit: later, state: "open", ...today },
+    ]),
+  );
+
+  for (let index = 0; index < 2001; index += 1) {
+    const key = await page.client.add({ kind: "changes", changes: [set("one", "x", index)] });
+    const message = page.server.said.at(-1);
+
+    if (message?.kind.case !== "edit") {
+      expect.fail("the change did not go out");
+    }
+
+    const { number, request } = message.kind.value;
+
+    expect(request).toBeUndefined();
+    expect(message.oldestOpenEdit).toBe(number);
+    page.server.tell(refused(number, "objectMissing"));
+    await page.client.seen(key);
+  }
+
+  expect(page.device.kept?.unseen).toMatchObject([{ edit: old }, { edit: later }]);
+});
+
 test("a click waits too, stays over a reload, and the person can drop it alone", async () => {
   const device = newDevice(kept([{ edit: old, state: "sent" }]));
   const page = await newTab(device);
@@ -238,6 +288,21 @@ test("nothing that waited before a restore goes by itself after it", async () =>
   await settle();
   expect(page.lines.flatMap(sentOn)).toEqual([]);
   expect(page.client.picture().list).toMatchObject([{ state: "left", isFromBefore: true }]);
+});
+
+test("the same run and position after a restore do not prove an earlier undo", async () => {
+  const page = await liveWith(kept([{ edit: old, state: "sent" }]));
+
+  answers(page.server, old, { case: "saved", value: { position: 4 } });
+  await settle();
+  const again = await reconnected(page);
+
+  greet(again, "B", "restored");
+  again.tell(entries(3, bytesOf(undone("Z9/z", "ann", 2))));
+  await settle();
+  expect(page.client.picture().list).toMatchObject([{ old: "unproven", isFromBefore: true }]);
+  await page.client.add({ kind: "undo", target: 3 });
+  expect(sentOn(again)).toEqual([]);
 });
 
 const sentIn = (clientId: string, number: number, run: number): OpenEdit => ({
@@ -295,7 +360,7 @@ const ended = (clientId: string): ReadonlyArray<UnseenEdit> =>
 
 test("an old undo in a closed tab that does not fit holds the others, and the person can drop it", async () => {
   const full = kept([{ edit: asks("C", 1, undoOf(2)), state: "sent" }], ended("C"), "C");
-  const store = newStore({ two: full });
+  const store = newStore({ one: kept([], ended("B").slice(0, 1), "B"), two: full });
   const own = kept([{ edit: later, state: "open", ...today }], ended("A"));
   const page = await newPage(store, newDevice(own, store));
   const server = await page.line(0);
@@ -304,10 +369,21 @@ test("an old undo in a closed tab that does not fit holds the others, and the pe
   await sees(() => page.client.picture().isClosedTabTooLarge, true);
   await settle();
   expect(sentOn(server)).toEqual([]);
+  expect(store.records.has("one")).toBe(false);
+  expect(store.records.get("own")?.unseen).toContainEqual(ended("B")[0]);
   expect(store.records.get("two")).toEqual(full);
   expect(page.client.picture().list.find(({ key }) => key === keyFor("C/1"))).toMatchObject({
     old: "unproven",
   });
+  store.before = async (name, step) => {
+    if (name === "two" && step === "keep") {
+      throw new Error("no room for the drop");
+    }
+  };
+  await expect(page.client.seen(keyFor("C/1"))).rejects.toThrow("no room for the drop");
+  expect(store.records.get("two")).toEqual(full);
+  expect(sentOn(server)).toEqual([]);
+  store.before = async () => {};
   await page.client.seen(keyFor("C/1"));
   await sees(() => randoms(server), [keyFor("A/2")]);
   expect(store.records.get("two")).toEqual({ ...full, edits: [] });

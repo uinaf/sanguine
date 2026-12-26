@@ -1,20 +1,16 @@
+import { type HoldBack, isStartOrUndo, isUnresolved, setOldAside, workOf } from "./meaning.ts";
 import {
   type Client,
   type Device,
   type Difference,
-  type HoldBack,
-  isStartOrUndo,
-  isUnresolved,
   type Item,
   keyOf,
   openClient,
   type OpenEdit,
   type Picture,
   personOf,
-  setOldAside,
   type Tab,
   type UnseenEdit,
-  workOf,
 } from "./client.ts";
 import { lookMs } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
@@ -165,7 +161,9 @@ export async function openPage(
       return "for an unresolved undo";
     }
 
-    return !hasLooked() || closedTabs.areHidden?.() === true ? "until it has looked" : "no";
+    return !hasLooked() || (hasMore && !isTooLarge) || closedTabs.areHidden?.() === true
+      ? "until it has looked"
+      : "no";
   }
 
   const holdHelperBack = (): HoldBack =>
@@ -206,13 +204,17 @@ export async function openPage(
     const found = await Promise.all(
       untouched.map(async (closed) => {
         const kept = await closed.device.load();
-        const undos = kept === undefined ? [] : setOldAside(kept).unseen.filter(isUnresolved);
+
+        const undos =
+          kept?.person !== personNow() || kept === undefined
+            ? []
+            : setOldAside(kept).unseen.filter(isUnresolved);
 
         return undos.map((undo) => ({ closed, undo }));
       }),
     );
 
-    blockers = found.flat();
+    blockers = found.flat().filter(({ closed }) => untouched.includes(closed));
   }
 
   async function dropBlocker({ closed }: Blocker, key: string): Promise<void> {
@@ -439,6 +441,7 @@ export async function openPage(
 
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
+    const held = holdOwnBack();
     const before = [hasMore, isTooLarge, isUnreadable, mayUndo()].join();
 
     try {
@@ -453,7 +456,7 @@ export async function openPage(
 
       looked = { person };
 
-      if (!had || hasMore) {
+      if (!had || hasMore || held !== holdOwnBack()) {
         goOnLater();
       }
 
@@ -576,7 +579,11 @@ export async function openPage(
       const blocker = blockers.find(({ undo }) => keyOf(undo.edit) === key);
 
       if (blocker !== undefined) {
-        await oneByOne(() => dropBlocker(blocker, key));
+        await oneByOne(() =>
+          blockers.some(({ closed, undo }) => closed === blocker.closed && keyOf(undo.edit) === key)
+            ? dropBlocker(blocker, key)
+            : own.seen(key),
+        );
         await goOnAll();
 
         return;

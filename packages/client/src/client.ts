@@ -1,3 +1,13 @@
+import {
+  type Named,
+  type HoldBack,
+  isOld,
+  isStartOrUndo,
+  isUnresolved,
+  setOldAside,
+  undoMeaning,
+  workOf,
+} from "./meaning.ts";
 import { type Core, requireSameVersion, type WrittenObject } from "@sanguine.build/core";
 import {
   type Hold as AskedHold,
@@ -40,8 +50,6 @@ export type { WrittenObject } from "@sanguine.build/core";
 
 const protocol = 6;
 
-export const undoMeaning = 1;
-
 /** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
  * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4).
  * `storage_full`: the server has no space left. */
@@ -60,8 +68,6 @@ function whyLateFor(reason: LaterReason): WhyLate {
       return "server_quiet";
   }
 }
-
-type Named = { edit: Edit; undoMeans?: number | undefined };
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -90,9 +96,6 @@ export type UnseenEdit = Named & {
   /** A start or an undo that goes out once every undo of another version is resolved (E14). */
   goesAfter?: boolean | undefined;
 };
-
-/** What the page knows beside this client: whether starts and undos have to wait. */
-export type HoldBack = "no" | "until it has looked" | "for an unresolved undo";
 
 /** What the device keeps, so that no edit is lost when the page closes. */
 export type Kept = {
@@ -417,34 +420,6 @@ function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
   }
 }
 
-const reasonOf = (reason: RunEnd): Extract<Work, { kind: "end" }>["reason"] =>
-  reason === RunEnd.finished ? "finished" : reason === RunEnd.failed ? "failed" : "stopped";
-
-export function workOf({ changes, run, request, countsIn }: Edit): Work {
-  const acting = { ...(run !== 0 && { run }), ...(countsIn !== "" && { countsIn }) };
-
-  if (request?.kind.case === "startRun") {
-    const { name, plannedObjects } = request.kind.value;
-
-    return { kind: "start", name, plannedObjects };
-  }
-
-  if (request?.kind.case === "endRun") {
-    const { run: target, reason } = request.kind.value;
-
-    return {
-      ...{ kind: "end", target, reason: reasonOf(reason) },
-      ...{ ...acting, countsIn },
-    };
-  }
-
-  if (request?.kind.case === "undoRun") {
-    return { kind: "undo", target: request.kind.value.run, ...acting, countsIn };
-  }
-
-  return { kind: "changes", changes, ...acting };
-}
-
 const withHistory = (work: Work, runOf: string | undefined): Work =>
   runOf === undefined ||
   runIn(work) === undefined ||
@@ -493,41 +468,11 @@ const named = (edit: Edit): Pick<Item, "key" | "work"> => ({
   work: workOf(edit),
 });
 
-const isOld = ({ edit, undoMeans }: Named): boolean =>
-  edit.request?.kind.case === "undoRun" && undoMeans !== undoMeaning;
-
-/** A start or an undo. Only these wait for an undo of another version. */
-export const isStartOrUndo = ({ edit: { request } }: Named): boolean =>
-  request?.kind.case === "startRun" || request?.kind.case === "undoRun";
-
-export const isUnresolved = (each: UnseenEdit): boolean =>
-  isOld(each) &&
-  (each.how.state === "asked" ||
-    each.how.state === "left" ||
-    (each.how.state === "refused" && each.how.reason === "not saved"));
-
-/** Takes every undo of another version out of the open edits, so that the page only asks for it. */
-export function setOldAside(kept: Kept): Kept {
-  const old = kept.edits.filter(isOld).map(({ state: _, ...named }): UnseenEdit => ({
-    ...named,
-    ...{ how: { state: "asked" }, historyId: kept.historyId },
-  }));
-
-  return {
-    ...kept,
-    edits: kept.edits.filter((each) => !isOld(each)),
-    unseen: [
-      ...kept.unseen.map((each) =>
-        isUnresolved(each) ? { ...each, how: { state: "asked" } as const } : each,
-      ),
-      ...old,
-    ],
-  };
-}
-
 const worthAsking = (ended: ReadonlyArray<UnseenEdit>): Array<Edit> =>
-  ended.flatMap(({ edit, how, isUnknown }) =>
-    how.state === "unknown" || isUnknown === true ? [] : [edit],
+  ended.flatMap(({ edit, how, isUnknown, goesAfter }) =>
+    how.state === "unknown" || isUnknown === true || (goesAfter && how.state === "left")
+      ? []
+      : [edit],
   );
 
 const itemOf = ({ edit, state }: OpenEdit): Item => ({
@@ -595,7 +540,7 @@ export async function openClient(
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
   const notInLog = new WeakSet<Edit>();
-  const savedAt = new WeakMap<Edit, number>();
+  let savedAt = new WeakMap<Edit, number>();
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<Saved> = [];
@@ -883,7 +828,10 @@ export async function openClient(
         ...{ how: { state: state === "open" ? "left" : "asked" }, historyId, goesAfter: true },
       })),
     ];
-    now.toAsk = [...now.toAsk, ...held.map(({ edit }) => edit)];
+    now.toAsk = [
+      ...now.toAsk,
+      ...held.filter(({ state }) => state === "sent").map(({ edit }) => edit),
+    ];
   }
 
   function letWaitersGo(): void {
@@ -1251,14 +1199,12 @@ export async function openClient(
 
     if (isUnresolved(mine)) {
       await hearOfOld(mine, outcome);
-      await sendNow();
 
       return;
     }
 
     if (mine.goesAfter === true && outcome.case === "notInLog") {
       notInLog.add(mine.edit);
-      await sendNow();
 
       return;
     }
@@ -1279,6 +1225,7 @@ export async function openClient(
 
     await keepIfPossible();
     showStates();
+
   }
 
   async function hearOfOld(mine: UnseenEdit, outcome: Found["outcome"]): Promise<void> {
@@ -1392,6 +1339,7 @@ export async function openClient(
     if (isOtherHistory) {
       await copy.follow(value.historyId, value.position);
       saved = [];
+      savedAt = new WeakMap();
       unseen = unseen.map((each) =>
         each.goesAfter === true ? { ...each, goesAfter: undefined } : each,
       );
@@ -2118,7 +2066,7 @@ export async function openClient(
 
     const mark = work.kind === "undo" ? { undoMeans: undoMeaning } : {};
 
-    const waits = isStartOrUndo({ edit }) && mustWait();
+    const waits = isStartOrUndo({ edit }) && (mustWait() || unseen.some((each) => each.goesAfter));
 
     const newest = waits
       ? ({ edit, ...mark, how: { state: "left" }, historyId, goesAfter: true } as const)
@@ -2268,7 +2216,13 @@ export async function openClient(
           [...edits, ...unseen].map(({ edit }) => keyOf(edit)).concat(saved.map(({ key }) => key)),
         );
 
-        const added = more.filter(({ edit }) => !known.has(keyOf(edit)));
+        const added = more
+          .filter(({ edit }) => !known.has(keyOf(edit)))
+          .map((each) =>
+            each.goesAfter && each.historyId !== historyId
+              ? { ...each, goesAfter: undefined }
+              : each,
+          );
 
         await putAside([...unseen, ...added], closed);
 

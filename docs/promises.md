@@ -222,6 +222,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 #### An undo sees all that its run changed until then, and never overtakes an earlier change of the same person on that page
 
+- Checked by: [nobody sends the undo of another version that a closed tab had sent](../packages/client/test/meaning.test.ts)
+  - Caught this mistake: [The page sends an unmarked undo from a closed tab](../lab/guard/breaks/an-older-undo-goes-out.patch)
 - Checked by: [an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts)
   - Caught this mistake: [The page takes an undo while a frozen tab hides what closed tabs left](../lab/guard/breaks/an-undo-goes-out-unseen.patch)
 - Checked by: [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts)

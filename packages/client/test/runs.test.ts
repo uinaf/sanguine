@@ -1,3 +1,4 @@
+import { undoMeaning } from "../src/meaning.ts";
 import type { Edit, Entry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -19,7 +20,7 @@ import {
 } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
-import { type Kept, undoMeaning, type Work } from "../src/client.ts";
+import type { Kept, Work } from "../src/client.ts";
 import { readEnd } from "../src/ends.ts";
 import {
   answer,
