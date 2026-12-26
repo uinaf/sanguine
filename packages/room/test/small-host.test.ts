@@ -1,9 +1,13 @@
+import { setImmediate } from "node:timers/promises";
+
 import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { leastMessageBytes, looks, openEdits, smallHost } from "../src/budget.ts";
+import { dragsMs, leastMessageBytes, looks, openEdits, smallHost } from "../src/budget.ts";
+import { relayDrags } from "../src/drags.ts";
+import { newPending } from "../src/pending.ts";
 import { newShares } from "../src/shares.ts";
-import { becomes, joined, newTab, openWorld } from "./harness.ts";
+import { becomes, joined, newClock, newTab, openWorld } from "./harness.ts";
 
 const [KiB, MiB] = [1024, 1024 * 1024];
 const { windows, memory, coreBytes } = smallHost;
@@ -58,6 +62,70 @@ test("a small host keeps no more edits than it says, and takes an edit of 1 MiB"
   }
 
   expect(kept).toBe(9 * MiB);
+});
+
+test("drags that wait and messages that nobody has read yet share the places of all clients", async () => {
+  const clock = newClock();
+  const names = Array.from({ length: memory.connections }, (_, index) => `client ${index}`);
+  const most = memory.connections * memory.placeBytes;
+  let sent = 0;
+
+  const reader = {
+    client: "reader",
+    send: ({ length }: Uint8Array) => {
+      sent += Math.max(length, leastMessageBytes);
+    },
+  };
+
+  const shares = newShares(memory, (client) => {
+    drags.makeRoom(client);
+  });
+
+  const drags = relayDrags(
+    clock,
+    new AbortController().signal,
+    (error) => expect.fail(String(error)),
+    () => [reader],
+    newPending(),
+    shares.left,
+    memory.dragObjects,
+  );
+
+  const fillWithDrags = () => {
+    for (const clientId of names) {
+      for (let object = 0; object < 8; object += 1) {
+        const value = { kind: { case: "text", value: "x".repeat(1900) } } as const;
+        const drag = { objectId: `${object}`, fields: [{ name: "x", value }], nextEdit: 1 };
+
+        drags.take({ sender: { id: "ann" }, clientId, drag }, 2000);
+      }
+    }
+  };
+
+  const waiting = async () => {
+    sent = 0;
+
+    while (clock.sleeping().length > 0) {
+      clock.pass(dragsMs);
+      await setImmediate();
+    }
+
+    return sent;
+  };
+
+  fillWithDrags();
+  expect(await waiting(), "without unread messages").toBeGreaterThan(0.9 * most);
+
+  fillWithDrags();
+
+  const unread = 14 * KiB;
+
+  expect(names.every((name) => shares.take(name, unread, true) !== undefined)).toBe(true);
+
+  const places = await waiting();
+
+  expect(places, "what still has room").toBeGreaterThan(0);
+  expect(places + names.length * unread).toBeLessThanOrEqual(most);
 });
 
 test("a small host turns away the page above its number of connections", async () => {
