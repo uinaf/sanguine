@@ -938,7 +938,7 @@ test("a room that hears its log after the stop welcomes nobody, and leaves the c
 
   early.say({
     case: "hello",
-    value: { protocol: 4, clientId: "", historyId: "", position: 0 },
+    value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
   });
   await becomes(() => reads, 1);
   await here.stops();
