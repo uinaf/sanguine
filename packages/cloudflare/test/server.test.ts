@@ -1,6 +1,14 @@
+import { once } from "node:events";
+
+import {
+  type ClientMessageKind,
+  decodeServerMessage,
+  encodeClientMessage,
+} from "@sanguine.build/proto/v1";
+import { instance, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 
-import { ask, comeIn, freePort, openTab, sees } from "../../server/test/harness.ts";
+import { ask, comeIn, freePort, knock, openTab, sees } from "../../server/test/harness.ts";
 import { testHost } from "../../server/test/host-suite.ts";
 import { startCloudflare } from "./harness.ts";
 
@@ -33,4 +41,33 @@ test("only somebody whom the app knows comes in, and nothing in the address chan
     id: "Maker",
     agent: { personId: "ben" },
   });
+});
+
+test("nobody gets a hold, because the object would forget it at its next start", async () => {
+  const port = await freePort();
+
+  await startCloudflare(port);
+
+  const socket = knock({ port, origin: `http://localhost:${port}` });
+  const heard: Array<string> = [];
+
+  const say = (kind: ClientMessageKind) => {
+    const message = encodeClientMessage({ oldestOpenEdit: 1, kind });
+
+    socket.send(message.ok ? message.bytes : expect.fail("the schema refuses it"));
+  };
+
+  socket.binaryType = "arraybuffer";
+  socket.on("message", (data) => {
+    const message = decodeServerMessage(new Uint8Array(parse(instance(ArrayBuffer), data)));
+
+    heard.push(message.ok ? message.value.kind.case : "damaged");
+  });
+  await once(socket, "open");
+  say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  await sees(() => heard.includes("welcome"), true);
+  say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
+  say({ case: "ping", value: {} });
+  await sees(() => heard.includes("pong"), true);
+  expect(heard).not.toContain("holdGranted");
 });

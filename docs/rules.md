@@ -405,6 +405,7 @@ type Answer =
 - J8 and J9 while two servers take a canvas from each other again and again. The model has them, the room follows them, and stories play servers that lose their claim or wait for one.
 - Going quiet after a lost claim (O3) while clients stay connected, and O7. [#38](https://github.com/uinaf/sanguine/issues/38) tests both.
 - Holds, in [#45](https://github.com/uinaf/sanguine/issues/45). The two models have H1 to H6 and H9 to H12, and the room has H1, H2, H4 and H8 to H12. No page asks for a hold yet, and the simulator has none. H3 and H5 need a room that knows when its claim ends, and [#38](https://github.com/uinaf/sanguine/issues/38) builds that. The 4 seconds and the clock margin are not measured. H7 waits for parents and children ([#30](https://github.com/uinaf/sanguine/issues/30)): until then a hold covers its object alone. T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
+- **Not built for Cloudflare: S2, S3 and H5.** After a start, an object does not ask the log who was removed, and a removal does not wait. It does not store until when a hold can exist, so it grants no hold at all. [#72](https://github.com/uinaf/sanguine/issues/72) builds both.
 - O6 and H5 on Cloudflare. They were measured on a real deployment, and [#71](https://github.com/uinaf/sanguine/issues/71) models them. Nobody can cut the network between Cloudflare's machines in a test.
 
 ## 11. What is on its way to a reader

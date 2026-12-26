@@ -108,6 +108,7 @@ export function canvasClass({ canvases, agents }: Parts): CanvasClass {
       const rooms = openRooms({
         claims: keepWithObject({ journal, now: Date.now, newId }),
         journal,
+        grantsHolds: false,
         clients: openObjectClients(storage),
         clock,
         newId,

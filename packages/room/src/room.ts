@@ -103,6 +103,11 @@ export type Host = {
    */
   readonly nextTurn: () => Promise<void>;
   readonly report: (problem: Problem) => void;
+  /**
+   * `false` on a host that forgets its holds at a start and does not wait after it (H5). Then nobody
+   * gets a hold, and an agent can change what a person drags.
+   */
+  readonly grantsHolds?: boolean;
   /** Without it, the canvas gets no snapshots. */
   readonly snapshots?: SnapshotHost | undefined;
 };
@@ -1220,6 +1225,10 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
       drags.take({ sender, clientId, drag: kind.value }, bytes);
     } else if (kind.case === "hold" && connection.state === "live") {
+      if (host.grantsHolds === false) {
+        return;
+      }
+
       const { client, reader } = connection;
       const tell = (granted: HoldGranted) => reader?.granted(granted);
 

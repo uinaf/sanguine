@@ -38,6 +38,14 @@ export default { fetch: app.fetch };
 
 ## Limits today
 
+**This host is not finished.** Use it only in tests. These parts are missing:
+
+- **Nobody can be removed for good** (S2 and S3 of [the rules](../../docs/rules.md)). After a start, the object does not ask its log who was removed.
+- **Nobody can hold an object** (H5). An agent can change what a person drags at that moment.
+- **The room has the numbers of a Node server,** and they can need more than the 128 MB of an object.
+
+And these limits hold:
+
 - **Do not put it on the internet yet.** For a moment, Cloudflare can run an old object beside a new one. The old one proves itself with a write at least every 5 seconds before it shows anything, and ends when that fails. This is tested only with a stand-in, and not on a real account ([#72](https://github.com/uinaf/sanguine/issues/72)).
 - **About 90,000 small edits in one canvas, calculated for a busy one.** The object keeps the whole log in memory, and it has 128 MB. After that, the canvas does not open any more. [#41](https://github.com/uinaf/sanguine/issues/41) removes this limit.
 - **An open page keeps its object awake,** and Cloudflare charges for that time. Objects that sleep come with [#73](https://github.com/uinaf/sanguine/issues/73).
