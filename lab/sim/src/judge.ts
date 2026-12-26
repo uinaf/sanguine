@@ -13,7 +13,7 @@ export type Judge = Omit<
   People,
   ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs") | ("recordsOf" | "isWelcome")
 > &
-  Pick<Devices, "keeps" | "goesBack"> &
+  Pick<Devices, "keeps" | "tries" | "goesBack"> &
   Pick<Talks, "hears"> &
   Omit<Owners, "arrived"> & {
     /** `replaces` is the key of the item that the person sends again. */
@@ -21,6 +21,17 @@ export type Judge = Omit<
     /** The person sends an item again as it is. Gives the edit, which stays the same one. */
     readonly asksAgain: (tab: number, key: string) => number | undefined;
     readonly doesNotTake: (id: number, error: Error) => void;
+    /** A person took these cards in the hand. `isGranted` asks the page, at any time. */
+    readonly holds: (
+      tab: number,
+      id: number,
+      cards: ReadonlyArray<string>,
+      isGranted: () => boolean,
+    ) => void;
+    /** The edits that the page made before this still belong to the hold. */
+    readonly letsGo: (tab: number, id: number) => void;
+    /** A side of the connection knows that it is over. */
+    readonly losesHolds: (tab: number) => void;
     readonly leavesPage: (mail: Omit<Mail, "server">) => void;
     readonly arrives: (mail: Mail) => void;
     readonly reported: (who: string, problem: Error, from?: From) => void;
@@ -58,7 +69,7 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
   return {
     ...people,
     ...owners,
-    ...{ keeps: devices.keeps, goesBack: devices.goesBack },
+    ...{ keeps: devices.keeps, tries: devices.tries, goesBack: devices.goesBack },
     hears: talks.hears,
     opens: (tab) => {
       people.opens(tab);
@@ -104,6 +115,9 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
         object("crashed", `${books.who(edit)}: ${sayError(error)}`);
       }
     },
+    holds: () => {},
+    letsGo: () => {},
+    losesHolds: () => {},
     leavesPage: talks.sends,
     arrives: owners.arrived,
     reported: (name, problem, from) => {

@@ -18,12 +18,15 @@ type Known = {
   readonly mine: Map<string, Edit>;
   readonly tried: Map<string, Edit>;
   readUpTo: number;
+  readonly behind: Set<string>;
   readonly answered: Set<Edit>;
 };
 
 export type Devices = {
   readonly of: (tab: number) => Known;
   readonly keeps: (tab: number, records: Records) => void;
+  /** The page tried to write this record. */
+  readonly tries: (tab: number, record: string, isKept: boolean) => void;
   /** The device is an older copy of itself again. */
   readonly goesBack: (tab: number, records: Records) => void;
   /** The edit of this person that a record or a message holds. */
@@ -67,7 +70,7 @@ export function undoAgain(edit: Edit): void {
 export const lineOf = (edit: Edit | undefined): ReadonlyArray<Edit> =>
   edit === undefined ? [] : [edit, ...lineOf(edit.replaces)];
 
-export function watchDevices({ fail }: Stage, books: Books): Devices {
+export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
   const { edits, entries, editsOf, placeOf, donePlacesOf, who } = books;
   const devices = new Map<number, Known>();
   const sharers = new Map<string, Set<string>>();
@@ -75,7 +78,7 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
   const of = (tab: number): Known => {
     const known = devices.get(tab) ?? {
       ...{ records: new Map(), held: new Map(), mine: new Map(), tried: new Map() },
-      ...{ readUpTo: 0, answered: new Set() },
+      ...{ readUpTo: 0, answered: new Set(), behind: new Set() },
     };
 
     devices.set(tab, known);
@@ -128,6 +131,43 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
   const isShared = (client: string, number: number): boolean =>
     (sharers.get(keyOf(client, number))?.size ?? 0) > 1;
 
+  function checkChoice({ held, behind }: Known, edit: Edit): void {
+    const now = held.get(edit);
+
+    if (edit.choice !== "done" || now === undefined) {
+      return;
+    }
+
+    if (
+      edit.state === "saved" &&
+      placeOf(edit) !== undefined &&
+      now.state !== "ended" &&
+      behind.has(now.tab)
+    ) {
+      saw("a dismissed note is still on the device");
+
+      return;
+    }
+
+    fail("a choice was lost", `the device still holds ${who(edit)}`, about(edit));
+  }
+
+  function tries(tab: number, record: string, isKept: boolean): void {
+    const device = of(tab);
+
+    if (!isKept) {
+      device.behind.add(record);
+
+      return;
+    }
+
+    device.behind.delete(record);
+
+    for (const edit of device.held.keys()) {
+      checkChoice(device, edit);
+    }
+  }
+
   function keeps(tab: number, records: Records): void {
     const device = of(tab);
     const before = device.held;
@@ -171,9 +211,7 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
 
     for (const edit of device.mine.values()) {
       if (held.has(edit)) {
-        if (edit.choice === "done") {
-          fail("a choice was lost", `the device still holds ${who(edit)}`, about(edit));
-        }
+        checkChoice(device, edit);
       } else if (
         edit.choice === "asked" &&
         before.has(edit) &&
@@ -266,5 +304,5 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
     keeps(tab, records);
   }
 
-  return { of, keeps, goesBack, own, saidOf, twinsOf, isUsed };
+  return { of, keeps, tries, goesBack, own, saidOf, twinsOf, isUsed };
 }

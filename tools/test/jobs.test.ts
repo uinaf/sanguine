@@ -76,7 +76,7 @@ const whole = await readScript("verify");
 const parts = await Promise.all(jobs.map((job) => readScript(`verify:${job}`)));
 
 async function filesOf(args: Array<string>, folder: string): Promise<Array<string>> {
-  const { stdout } = await run(vp, ["test", "list", "--filesOnly", "--json", ...args], {
+  const { stdout } = await run(vp, ["test", "list", ...args, "--filesOnly", "--json"], {
     cwd: folder,
   });
 
@@ -125,6 +125,7 @@ test("a test in a new folder runs in exactly one job", async () => {
     "model/a.test.ts",
     "model/new/deep/a.test.ts",
     "models/a.test.ts",
+    "new/a.disk.test.ts",
     "new/a.test.ts",
     "new/model/a.test.ts",
     "new/tools/blood-lint/a.test.ts",

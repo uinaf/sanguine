@@ -45,7 +45,6 @@ type Page = {
   shown: Set<Edit>;
   saved: Set<Edit>;
   told: Set<Edit>;
-  readonly behind: Set<string>;
 };
 
 export type People = {
@@ -54,8 +53,6 @@ export type People = {
   readonly finds: (tab: number, own: string, records: Records) => void;
   readonly closes: (tab: number) => void;
   readonly takes: (id: number, key: string) => void;
-  /** The device tried to write this record. */
-  readonly tries: (tab: number, record: string, isKept: boolean) => void;
   /** The person takes an item off the list. */
   readonly drops: (tab: number, key: string) => (isDone: boolean) => void;
   /** The page hears which objects differ since it heard so last. */
@@ -167,7 +164,6 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         saved: new Set(),
         told: new Set(),
       },
-      behind: new Set(),
     };
 
     pages.set(tab, next);
@@ -239,7 +235,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       return said.state === "keeping" || edit.isKnownSaved;
     }
 
-    if (said.state === "saved" && page.behind.has(devices.of(edit.tab).held.get(edit)?.tab ?? "")) {
+    if (
+      said.state === "saved" &&
+      devices.of(edit.tab).behind.has(devices.of(edit.tab).held.get(edit)?.tab ?? "")
+    ) {
       return stepOf(now) >= steps.indexOf("sent");
     }
 
@@ -705,16 +704,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       page.shown.clear();
       page.saved.clear();
       page.told.clear();
-      page.behind.clear();
-    },
-    tries: (tab, record, isKept) => {
-      const { behind } = pageOf(tab);
-
-      if (isKept) {
-        behind.delete(record);
-      } else {
-        behind.add(record);
-      }
+      devices.of(tab).behind.clear();
     },
     finds: (tab, name, records) => {
       const page = pageOf(tab);
@@ -731,8 +721,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       }
     },
     closes: (tab) => {
-      const { behind } = pageOf(tab);
-      const { held } = devices.of(tab);
+      const { behind, held } = devices.of(tab);
 
       for (const edit of editsOf(tab)) {
         const now = held.get(edit);
