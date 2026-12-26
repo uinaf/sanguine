@@ -1,0 +1,16 @@
+Break: A room answers from a batch that is not stored yet
+Promise: saved-stays-saved
+Rule: E3
+Test: packages/room/test/orders.test.ts > 4: a page asks for a refused edit and sends it again, and that batch fails, with a new number
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -958,6 +958,8 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
+       return position === 0 ? [] : [{ madeAt, random, digest, position }];
+     });
+ 
++    look.remember(edits.map((each) => ({ ...each, madeIn: owner.history })));
++
+     const outcome = await store(
+       journal,
+       { ...owner, log: "", expectedHead, batchId: newId(), entries, edits },
