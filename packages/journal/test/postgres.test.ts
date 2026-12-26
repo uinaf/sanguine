@@ -45,7 +45,8 @@ testJournal(adapter);
 testSnapshots(adapter);
 
 test("a full disk of Postgres is told apart, and the work is stored once there is space", async () => {
-  const { journal, batch, client } = await opened();
+  const { journal, batch, client, store } = await opened();
+  const snapshots = await store.open("canvas");
   const full = { tag: "failed", reason: "full" };
 
   await client.query(`
@@ -59,9 +60,9 @@ test("a full disk of Postgres is told apart, and the work is stored once there i
   expect(await journal.commit(batch)).toEqual(full);
   await client.query("DROP TRIGGER full_disk ON sanguine.entry");
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
-  expect(await journal.beginSnapshot(batch, "a", 2)).toEqual(full);
+  expect(await snapshots.beginSnapshot(batch, "a", 2)).toEqual(full);
   await client.query("DROP TRIGGER full_disk ON sanguine.snapshot");
-  expect(await journal.beginSnapshot(batch, "a", 2)).toEqual({ tag: "done" });
+  expect(await snapshots.beginSnapshot(batch, "a", 2)).toEqual({ tag: "done" });
 });
 
 async function opened() {
