@@ -164,7 +164,7 @@ const whyGone = {
   },
   "next person": {
     message: "Somebody else signed in before the server answered.",
-    next: "The change waits on this device for the person who made it. It goes out when that person signs in here again.",
+    next: "The change waits on this device for the person who made it. When that person signs in here again, it goes out, or it is on the list of unsaved changes.",
   },
 };
 

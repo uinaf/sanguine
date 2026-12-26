@@ -312,7 +312,7 @@ test("somebody else who signs in gets no list and no answer of the person before
   expect(await answered).toEqual({
     ...{ status: "undecided", id: "A/1" },
     message: "Somebody else signed in before the server answered.",
-    next: "The change waits on this device for the person who made it. It goes out when that person signs in here again.",
+    next: "The change waits on this device for the person who made it. When that person signs in here again, it goes out, or it is on the list of unsaved changes.",
   });
   expect(sentTo(next)).toEqual([]);
 });
