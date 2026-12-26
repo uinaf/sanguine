@@ -12,6 +12,8 @@
 export const patience = {
   ...{ answerMs: 10_000, longestPauseMs: 2000, coreTries: 5, pingMs: 80 },
   trappedMs: 60_000,
+  /** After two stops at the same entry, pick a wait between adjacent values. Repeat the last pair. */
+  loadAgainMs: [2000, 4000, 8000, 16_000, 32_000, 60_000],
   quietMs: 15_000,
   fullMs: 2000,
   otherPersonMs: 60_000,
