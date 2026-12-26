@@ -1,4 +1,5 @@
 import type { Watcher } from "./compare.ts";
+import { takenOf } from "./core.ts";
 import { damages, runsAsStored } from "./damage.ts";
 import {
   applyChanges,
@@ -8,6 +9,7 @@ import {
   plainValue,
   coverOf,
   emptyDocument,
+  findObject,
 } from "./document.ts";
 import type { Document, HeldObject } from "./document.ts";
 import {
@@ -55,6 +57,7 @@ import { sameAuthor } from "./writers.ts";
 import type { NamedObject } from "./writers.ts";
 import { hasUnknownKind, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same, textSize } from "./values.ts";
+import { mostWork, Work } from "./work.ts";
 
 type Name<T> = Exclude<Extract<keyof T, string>, "unspecified">;
 
@@ -331,6 +334,25 @@ const cases = [
   "group of 20 or more",
   "group with only refusals and repeats",
   "refusal held back with an entry",
+  "early end",
+  "early end: before an edit that opens nothing",
+  "early end: before an undo",
+  "early end: after an edit that is too much alone",
+  "early end: a refused edit counted",
+  "early end: without an entry",
+  "early end: then stored",
+  "early end: then forget",
+  "early end: then tooLarge",
+  "early end: then a new core",
+  "early end: the next group begins with an edit that is too much alone",
+  "early end: an agent is held when its edit comes again",
+  "no early end: the objects of an edit fill the work",
+  "no early end: the entry before it filled the work",
+  "no early end: an object twice in a group",
+  "no early end: an object that the group made",
+  "no early end: a preview",
+  "no early end: another undo of a run",
+  "early end: before an undo, because of the size of its run",
   "stored",
   "dropped forget",
   "dropped tooLarge",
@@ -523,6 +545,13 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused fieldsOnly", "its number is only reserved"],
 ]);
 
+const sizeOf = ({ document }: Copy, ids: ReadonlyArray<string>): number =>
+  ids.reduce((sum, id) => {
+    const object = findObject(document, id);
+
+    return object ? sum + objectSize({ ...object, fields: object.fields }) : sum;
+  }, 0);
+
 const isKept = ({ reason }: Kept): boolean => reason === KeptReason.held;
 
 type Line = Undo["objects"][number];
@@ -567,6 +596,7 @@ export class Coverage implements Watcher {
   edits = 0;
   changes = 0;
   #isPreviewed = false;
+  #putBack: ReadonlyArray<Proposal> = [];
   #hasMoreParts = false;
   #isOpen = false;
   #lastHead = 0;
@@ -588,6 +618,7 @@ export class Coverage implements Watcher {
     this.#twice.clear();
     this.#keepers.clear();
     this.#isPreviewed = false;
+    this.#putBack = [];
     this.#hasMoreParts = false;
     this.#isOpen = false;
     this.#lastHead = 0;
@@ -631,6 +662,7 @@ export class Coverage implements Watcher {
 
     const fate = op.landed ? "stored" : "lost";
     this.#saw("new core");
+    this.#saw("early end: then a new core", before.putBack.length > 0);
     this.#saw("new core loaded in parts", op.chunk > 0 && before.log.length > op.chunk);
 
     if (before.open.length > 0) {
@@ -1036,7 +1068,9 @@ export class Coverage implements Watcher {
   #sawInput(op: Op, { kind, isDamaged }: Sent, copy: Copy, { output, decided }: Seen): void {
     switch (kind?.case) {
       case "decide": {
-        const { proposals, savedAt, heldIds } = kind.value;
+        const { savedAt, heldIds } = kind.value;
+        const proposals = takenOf(kind.value.proposals, output);
+        this.#sawEnd(copy, kind.value, proposals.length, output.toStore !== null);
         this.#saw("as many held ids as the limit", heldIds.length === maxCount.heldIds);
 
         if (output.toStore) {
@@ -1060,17 +1094,19 @@ export class Coverage implements Watcher {
         const isInFront = decided.clients.slice(0, -1).some(({ settled }) => settled.length > 1000);
         this.#saw("client with more than 1,000 settled numbers in front of another", isInFront);
         this.#saw("more than 1,000 objects", decided.objects.length > 1000);
-        this.#sawEdits(copy, kind.value, saved > 0);
+        this.#sawEdits(copy, { proposals, heldIds }, saved > 0);
         break;
       }
 
       case "stored":
         this.#saw("stored");
+        this.#saw("early end: then stored", this.#putBack.length > 0);
         this.#lastHead = kind.value.head;
         break;
       case "dropped": {
         const answer = op.tag === "dropped" ? op.answer : "forget";
         this.#saw(`dropped ${answer}`);
+        this.#saw(`early end: then ${answer}`, this.#putBack.length > 0);
 
         const isRepeated = output.answers.some(
           ({ outcome }) =>
@@ -1121,9 +1157,89 @@ export class Coverage implements Watcher {
     this.#isPreviewed = kind?.case === "preview";
   }
 
+  #sawEnd(
+    start: Copy,
+    { proposals, heldIds }: Pick<Decide, "proposals" | "heldIds">,
+    taken: number,
+    hasEntry: boolean,
+  ): void {
+    const held = new Set(heldIds);
+    const work = new Work(start.document);
+    const opened = new Set<string>();
+    const wasPutBack = this.#putBack.length > 0;
+    const next = proposals[taken];
+    let copy = start;
+    let isRefused = false;
+
+    for (const [at, { edit }] of proposals.slice(0, taken + 1).entries()) {
+      const { runs, document } = copy;
+      const before = work.sum;
+      const opening = work.with(edit, runs);
+
+      const ids = edit.changes.flatMap(({ kind }) =>
+        "value" in kind ? [kind.value.objectId] : [],
+      );
+
+      const run = edit.request?.kind.case === "undoRun" && runs.get(edit.request.kind.value.run);
+
+      if (at === taken) {
+        this.#saw("early end");
+        this.#saw("early end: before an edit that opens nothing", opening === before);
+        this.#saw("early end: before an undo", run !== false && run !== undefined);
+        const size = run ? sizeOfRun(run).bytes : 0;
+        this.#saw(
+          "early end: before an undo, because of the size of its run",
+          size > 0 && opening - size <= mostWork,
+        );
+        this.#saw("early end: a refused edit counted", isRefused);
+        this.#saw("early end: without an entry", !hasEntry);
+        break;
+      }
+
+      const isAlone = at === 0 && opening > mostWork;
+      this.#saw("early end: after an edit that is too much alone", isAlone && next !== undefined);
+      this.#saw(
+        "early end: the next group begins with an edit that is too much alone",
+        isAlone && wasPutBack,
+      );
+
+      const isFull = opening === mostWork;
+      this.#saw("no early end: the objects of an edit fill the work", isFull && opening > before);
+      this.#saw("no early end: the entry before it filled the work", isFull && opening === before);
+
+      const isLast = at === proposals.length - 1;
+      const isTwice = ids.some((id) => opened.has(id) && start.document.objects.has(id));
+      this.#saw("no early end: an object twice in a group", isTwice);
+      const isMade = ids.some((id) => document.objects.has(id) && !start.document.objects.has(id));
+      this.#saw("no early end: an object that the group made", isMade);
+      const isLarge = run && before + sizeOf(start, [...(run.wrote?.keys() ?? [])]) > mostWork;
+      const isUndone = run && run.state.tag === "undone";
+      this.#saw("no early end: another undo of a run", isLarge && isUndone && !isLast);
+
+      const proposal = proposals[at];
+      const decided = proposal && decideEdit(copy, proposal, { held });
+
+      if (decided) {
+        const { outcome } = decided.answer;
+        const isIt = outcome.case === "refused";
+        isRefused ||= isIt && opening > before;
+        const isHeld = isIt && outcome.value.reason === RefusalReason.held;
+        const isAgain = this.#putBack.some((one) => same(one.edit.digest, edit.digest));
+        this.#saw("early end: an agent is held when its edit comes again", isHeld && isAgain);
+        work.take(edit, runs, decided.entry);
+        ({ copy } = decided);
+      }
+
+      ids.forEach((id) => opened.add(id));
+    }
+
+    this.#putBack = proposals.slice(taken);
+  }
+
   #sawPreview(start: Copy, proposals: ReadonlyArray<Proposal>): void {
     let copy = start;
     let isAfterRequest = false;
+    const work = new Work(start.document);
     const { head } = start;
 
     for (const [at, proposal] of proposals.entries()) {
@@ -1153,6 +1269,11 @@ export class Coverage implements Watcher {
         this.#saw(`preview refused ${reason}`, isIt && !settled);
       }
 
+      this.#saw(
+        "no early end: a preview",
+        work.with(proposal.edit, copy.runs) > mostWork && isEdit,
+      );
+      work.take(proposal.edit, copy.runs, decided.entry);
       copy = decided.copy;
     }
   }

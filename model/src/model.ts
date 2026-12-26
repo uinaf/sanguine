@@ -58,6 +58,7 @@ import { compareWith, itemsIn, openWith, partsOfCopy, readPart } from "./snapsho
 import type { Comparing, GivenPart, Opening } from "./snapshot.ts";
 import { hasUnknownKind, hasUnknownOutsideEdits, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same } from "./values.ts";
+import { mostWork, Work } from "./work.ts";
 import { plainAuthor } from "./writers.ts";
 
 type Settled = Pick<SettledNumber, "digest" | "outcome">;
@@ -230,6 +231,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
 
       const { copy, answers, saved, names } = decideAll(decided, proposals, {
         held: new Set(heldIds),
+        endsEarly: true,
       });
 
       const entries = saved.map((one) => encoded(one, input.value.savedAt));
@@ -244,7 +246,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
           decided: copy,
           confirmed,
           shown: confirmed,
-          open: { proposals, answers, entries },
+          open: { proposals: proposals.slice(0, answers.length), answers, entries },
         },
         output: {
           case: "toStore",
@@ -336,6 +338,7 @@ interface How {
   readonly refuseNew?: RefusalReason;
   readonly isGuess?: boolean;
   readonly held?: ReadonlySet<string>;
+  readonly endsEarly?: boolean;
 }
 
 const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = {}) => {
@@ -343,9 +346,17 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = 
   const answers: Array<Answer> = [];
   const saved: Array<NewEntry> = [];
   const names: Array<ToStore["decided"][number]> = [];
+  const work = new Work(before.document);
 
   for (const proposal of proposals) {
+    const { runs } = copy;
+
+    if (how.endsEarly && answers.length > 0 && work.with(proposal.edit, runs) > mostWork) {
+      break;
+    }
+
     const decided = decideEdit(copy, proposal, how);
+    work.take(proposal.edit, runs, decided.entry);
     copy = decided.copy;
     answers.push(decided.answer);
 
@@ -747,7 +758,12 @@ export const clientOf = (copy: Copy, clientId: string): Client =>
   copy.clients.get(clientId) ?? { floor: 1, settled: new Map() };
 
 const withFloor = (copy: Copy, clientId: string, floor: number): Copy => {
-  const { settled } = clientOf(copy, clientId);
+  const { floor: before, settled } = clientOf(copy, clientId);
+
+  if (floor === before) {
+    return copy;
+  }
+
   const kept = new Map([...settled].filter(([number]) => number >= floor));
 
   return withClient(copy, clientId, { floor, settled: kept });

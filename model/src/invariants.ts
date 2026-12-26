@@ -8,6 +8,7 @@ import {
   readShown,
   readView,
   send,
+  takenOf,
 } from "./core.ts";
 import type { Core, CopyView, Entries, OpenCore, Output } from "./core.ts";
 import { failureOf, RuleBroken } from "./failure.ts";
@@ -44,7 +45,7 @@ export const invariants = {
   shownResets: "the shown copy is the confirmed one unless a preview is in use",
   lastPreview: "an older preview leaves no trace",
   savedOnce: "an edit is saved at most once",
-  named: "a group names each of its edits in order, with the entry that it made",
+  named: "a group names each edit that it took in order, with the entry that it made",
   createdOnce: "an object id is created at most once",
   pageOrder: "a page out of turn is refused",
   deletable: "deleting one object is never refused for its size",
@@ -357,7 +358,9 @@ const checkEntries = (
     const { kind } = step.sent ?? {};
 
     if (kind?.case === "decide" && step.seen.output.fault === null) {
-      reader.checkGroup(open, kind.value, refusedSince(before, decided));
+      const taken = takenOf(kind.value.proposals, step.seen.output);
+      reader.checkEnd(open, kind.value.proposals, taken.length, confirmed);
+      reader.checkGroup(open, { ...kind.value, proposals: taken }, refusedSince(before, decided));
     }
 
     if (!same(expected, got)) {
@@ -486,7 +489,9 @@ const checkNames = (step: Step): Failure | null => {
 
   const isNamed = new Set<string>();
 
-  const expected = sent.kind.value.proposals.map(({ edit: { clientId, number } }) => {
+  const taken = takenOf(sent.kind.value.proposals, seen.output);
+
+  const expected = taken.map(({ edit: { clientId, number } }) => {
     const key = JSON.stringify([clientId, number]);
     const at = isNamed.has(key) ? -1 : makers.indexOf(key);
     isNamed.add(key);

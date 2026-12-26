@@ -49,6 +49,7 @@ interface Draft extends Document {
   readonly objects: Map<string, HeldObject>;
   readonly deleted: Set<string>;
   readonly children: Map<string, Set<string>>;
+  readonly own: Map<HeldObject["fields"], Map<string, Held>>;
 }
 
 export interface RefusedChange {
@@ -82,6 +83,7 @@ export const applyChanges = (
     objects: new Map(before.objects),
     deleted: new Set(before.deleted),
     children: childrenIn(before),
+    own: new Map(),
   };
 
   const stored: Array<StoredChange> = [];
@@ -144,11 +146,16 @@ const applyChange = (
     const { name, value } = kind.value.field;
     const old = object.fields.get(name);
     const held = { value: plainValue(value), writer: by.author, at: by.position };
-    const next = { ...object, fields: new Map(object.fields).set(name, held) };
+    const fields = document.own.get(object.fields) ?? new Map(object.fields);
+    const size = heldSize(objectId, object) + fieldSize(name, held.value) - sizeOfOld(name, old);
 
-    if (isTooLarge(viewObject(objectId, next))) {
+    if (size > maxSize.canvasObject) {
       return refused(RefusalReason.objectTooLarge);
     }
+
+    const next = { ...object, fields: fields.set(name, held) };
+    document.own.set(fields, fields);
+    heldSizes.set(next, size);
 
     const stored: StoredChange = {
       kind: {
@@ -503,9 +510,31 @@ export interface Sized {
   readonly fields: ReadonlyArray<Field>;
 }
 
+const fieldSize = (name: string, value: Value): number => 256 + textSize(name) + valueSize(value);
+
+const sizeOfOld = (name: string, old: Held | undefined): number =>
+  old ? fieldSize(name, old.value) : 0;
+
+const heldSizes = new WeakMap<HeldObject, number>();
+
+/** The same as `objectSize`. It is kept, because sorting and adding up all fields after each change is slow. */
+export const heldSize = (id: string, object: HeldObject): number => {
+  const known = heldSizes.get(object);
+
+  if (known !== undefined) {
+    return known;
+  }
+
+  const fields = [...object.fields].map(([name, { value }]) => ({ name, value }));
+  const size = objectSize({ id, type: object.type, fields });
+  heldSizes.set(object, size);
+
+  return size;
+};
+
 export const objectSize = ({ id, type, fields }: Sized): number =>
   fields.reduce(
-    (size, { name, value }) => size + 256 + textSize(name) + valueSize(value),
+    (size, { name, value }) => size + fieldSize(name, value),
     512 + textSize(id) + textSize(type),
   );
 

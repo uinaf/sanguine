@@ -364,6 +364,10 @@ class World {
   #opOverPages(): Op {
     const { log, open } = this.#run;
 
+    if (open.length === 0 && this.#objects().length > 0 && this.#random.chance(20)) {
+      return this.#decide(this.#muchWork());
+    }
+
     if (log.length > 0) {
       return this.#random.chance(65) ? this.#readOutOfTurn() : this.#chooseOp();
     }
@@ -540,6 +544,26 @@ class World {
         return withChanges(proposal, at + 1, changes);
       }),
     );
+  }
+
+  #muchWork(): ReadonlyArray<Proposal> {
+    const random = this.#random;
+    const [first] = this.#clients;
+
+    return this.#objects().flatMap(({ id, place, fields }) => {
+      const name = random.pickFrom(fields)?.name ?? "x";
+
+      const change = {
+        delete: remove(id, place.parentId),
+        shorten: set(id, name, this.#value()),
+        add: set(id, "new", nothing),
+        moved: remove(id, "elsewhere"),
+      }[random.weighted({ delete: 60, shorten: 15, add: 15, moved: 10 })];
+
+      return first
+        ? [withChanges(this.#newProposal(first, []), this.#number(first), [change])]
+        : [];
+    });
   }
 
   #proposals(count: number): ReadonlyArray<Proposal> {

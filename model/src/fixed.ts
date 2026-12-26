@@ -1,5 +1,6 @@
 import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
+import { groupCases } from "./fixed-group.ts";
 import { floorCases } from "./fixed-floor.ts";
 import { heldTreeCases } from "./fixed-held-tree.ts";
 import { holdCases } from "./fixed-holds.ts";
@@ -535,6 +536,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...placeCases,
   ...changesCases,
   ...frameCases,
+  ...groupCases,
   ...runCases,
   ...undoCases,
   ...floorCases,
