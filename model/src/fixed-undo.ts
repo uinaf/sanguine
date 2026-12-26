@@ -267,6 +267,21 @@ const back = {
     ],
     { before: [...canvas, make("s", "p", { point: { x: 50, y: 5 } })] },
   ),
+  "its parent is gone, and the next one is on the last level": story(
+    [
+      ["run", remove("s", "p")],
+      ["ben", remove("p", "q"), move("q", "r", `c${maxLevels.canvasObject - 1}`)],
+    ],
+    {
+      before: [
+        ...chain(maxLevels.canvasObject - 1),
+        make("r"),
+        make("q", "r"),
+        make("p", "q"),
+        make("s", "p"),
+      ],
+    },
+  ),
   "some of it is work of somebody else": story([
     ["run", x("p"), set("p", "y")],
     ["ben", x("p", 5), drag("p", "q", 77)],
