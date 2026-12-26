@@ -202,7 +202,7 @@ export type CoreInputKind =
   | { readonly case: "accessEnds"; readonly value: ReadAccessEnds }
   | { readonly case: "unknown" };
 
-/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries and parts.  Its items are the proposals, everything that counts for the edits in them and the held ids, or the entries to load. Any edit fits alone, also with every held id. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 2.1 KiB for each item, so any input takes less than 298 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 157 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
+/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries and parts.  Its items are the proposals, everything that counts for the edits in them and the held ids, or the entries to load. Any edit fits alone, also with every held id. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 2.4 KiB for each item, so any input takes less than 324 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 160 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
 export interface CoreInput {
   readonly kind: CoreInputKind;
   readonly unknown?: Uint8Array | undefined;

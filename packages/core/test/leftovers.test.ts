@@ -10,7 +10,7 @@ import {
   encodeCoreOutput,
 } from "../gen/core.ts";
 import { type Core, openCore } from "../src/core.ts";
-import { create, decide, dropped, edit, read, remove, set, stored } from "./words.ts";
+import { create, decide, dropped, edit, preview, read, remove, set, stored } from "./words.ts";
 
 const module = await WebAssembly.compile(await readBuilt("core"));
 const large = "large ".repeat(300);
@@ -291,6 +291,23 @@ test("a core that trapped gives no answer any more, not even the last one", asyn
   expect(() => core.sanguine_output(canvas, at, length + 1)).toThrow(WebAssembly.RuntimeError);
   expect(() => core.sanguine_output(canvas, at, length)).toThrow(WebAssembly.RuntimeError);
   expect(() => core.sanguine_step(canvas, at, 0)).toThrow(WebAssembly.RuntimeError);
+});
+
+test("the next preview takes the room of the one before it", async () => {
+  const cards = Array.from({ length: 40 }, (_, at) => `card ${at}`);
+  const canvas = cards.flatMap((id, at) => write(at + 1, [create(id, { x: 0, y: huge })]));
+  const open = cards.map((id, at) => edit(`B${at + 1}/x`, "ben", [set(id, "x", 1)]));
+
+  const sizes = await memoryAfterEach(
+    ...canvas,
+    ...Array.from({ length: 3 }, () => bytesOf(preview(...open))),
+  );
+
+  const [first = 0, ...next] = sizes.slice(canvas.length);
+  const grownKiB = (Math.max(...next) - first) / 1024;
+
+  expect(first - (sizes[canvas.length - 1] ?? 0)).toBeGreaterThan(2 ** 20);
+  expect(grownKiB < 256 ? "the same room" : `${grownKiB} KiB more`).toBe("the same room");
 });
 
 const write = (at: number, changes: ReadonlyArray<Change>): Array<Uint8Array> => [

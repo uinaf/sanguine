@@ -86,7 +86,14 @@ test("a client of the first protocol does not come in", async () => {
 
   const hello: ClientMessageKind = {
     case: "hello",
-    value: { protocol: 1, clientId: "", historyId: "", position: 0, pass: "" },
+    value: {
+      protocol: 1,
+      clientId: "",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   };
 
   old.say(hello);

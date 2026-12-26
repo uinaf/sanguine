@@ -451,6 +451,7 @@ Take these steps in order. The first one that gives an answer ends the work on t
 What the core remembers:
 
 - The answers of steps 4 to 12 settle the number, with the edit's digest. Among them is the answer `undone`. So does the refusal `too_large` from `dropped`.
+- Two reasons come only from the host, because the core does not see edit ids: `other_content` and `place_above_head`. The host looks into the log before it asks the core (E3). It also puts the position into `forgotten`, where the core says 0.
 - `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer, for as long as the core remembers it.
 
 **Which refusals stay.** `undone` counts as a refusal here, and a saved answer never does.

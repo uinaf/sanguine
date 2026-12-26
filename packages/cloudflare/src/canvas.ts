@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { openCore } from "@sanguine.build/core";
 import module from "@sanguine.build/core/core.wasm";
 import type { AnyCanvas } from "@sanguine.build/core/define";
@@ -114,6 +116,7 @@ export function canvasClass({ canvases, agents }: Parts): CanvasClass {
         clock,
         newId,
         newMark: () => crypto.getRandomValues(new Uint8Array(8)),
+        digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
         nextTurn: () =>
           new Promise((resolve) => {
             setTimeout(resolve, 0);

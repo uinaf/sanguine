@@ -74,6 +74,7 @@ export function newTab(findPage: () => string, canvas: string): Tab {
     digest: async (content) =>
       new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
     random: Math.random,
+    newName: () => crypto.getRandomValues(new Uint8Array(16)),
     report: (problem) => {
       throw problem;
     },

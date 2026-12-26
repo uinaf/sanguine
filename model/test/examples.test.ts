@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { expect, test } from "vite-plus/test";
 
 import {
@@ -89,6 +90,7 @@ const edit = (
     changes,
     run: authorOf(author).agent?.run ?? 0,
     countsIn: "",
+    ...largestName,
   },
 });
 
@@ -122,7 +124,7 @@ const made = (name: string, position: number) => ({
 const forgotten = (name: string): Answer => ({
   clientId: name.slice(0, 1),
   editNumber: Number(name.slice(1)),
-  outcome: { case: "forgotten", value: {} },
+  outcome: { case: "forgotten", value: { upTo: 0 } },
 });
 
 const refused = (name: string, reason: RefusalReason): Answer => ({

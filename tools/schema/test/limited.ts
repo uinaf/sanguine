@@ -1,3 +1,4 @@
+import { editName } from "./values.ts";
 import assert from "node:assert/strict";
 import type { CoreInput, CoreOutput } from "../../../packages/core/gen/core.ts";
 import type {
@@ -30,7 +31,7 @@ export const pad = (size: number): Uint8Array => {
 
 const digest = new Uint8Array(32);
 const author = { id: "a" };
-const edit = { clientId: "c", number: 1, digest, changes: [], run: 0, countsIn: "" };
+const edit = { clientId: "c", number: 1, digest, changes: [], run: 0, countsIn: "", ...editName };
 
 const noChanges = {
   number: 1,
@@ -116,6 +117,7 @@ export const limited: ReadonlyArray<Limited> = [
     changes: [],
     run: 0,
     countsIn: "",
+    ...editName,
     unknown,
   })),
   alone("Entry", 4_194_304, (unknown): Entry => ({ ...entry, unknown })),
@@ -226,7 +228,8 @@ export const limited: ReadonlyArray<Limited> = [
 ];
 
 const emptySizes = new Map([
-  ["Edit", 39],
+  ["Edit", 66],
+  ["EditContent", 27],
   ["Entry", 52],
   ["SnapshotPart", 2],
   ["Changes", 2],

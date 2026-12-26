@@ -1,3 +1,4 @@
+import { editName } from "./values.ts";
 import { deflateRawSync } from "node:zlib";
 import { expect, test } from "vite-plus/test";
 import { decodeEdit, encodeEdit, encodeServerMessage, maxBytes } from "../../../proto/gen/v1.ts";
@@ -28,6 +29,7 @@ const edit = written(
     changes: [{ kind: { case: "delete", value: { objectId: "o1", ...fromTop } }, seenUpTo: 0 }],
     run: 0,
     countsIn: "",
+    ...editName,
   }),
 );
 

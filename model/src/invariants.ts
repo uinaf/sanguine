@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import {
   askAllParts,
   comparePart,
@@ -694,6 +695,7 @@ const emptyEdit = {
   changes: [],
   run: 0,
   countsIn: "",
+  ...largestName,
 };
 
 const undoOf = (run: number) => ({ kind: { case: "undoRun", value: { run } } }) as const;

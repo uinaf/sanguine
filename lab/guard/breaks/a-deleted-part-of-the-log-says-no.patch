@@ -1,0 +1,16 @@
+Break: The room decides an edit that can be in a deleted part of the log
+Promise: every-edit-ends
+Rule: E12
+Test: packages/room/test/look.test.ts > when the log begins at 3, an edit that was made at 1 is: A9 cannotTell
+
+--- a/packages/room/src/look.ts
++++ b/packages/room/src/look.ts
+@@ -108,7 +108,7 @@ export function openLook(log: Log): Look {
+       return seen.found.position > head() ? { tag: "wait" } : sayFound(seen.found, named);
+     }
+ 
+-    if (lowest === undefined || (seen !== undefined && lowest < seen.start - 1)) {
++    if (lowest === undefined || (seen !== undefined && lowest < seen.start - 2)) {
+       return {
+         tag: "there",
+         outcome: { case: "cannotTell", value: {} },

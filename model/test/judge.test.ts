@@ -9,6 +9,7 @@ import { decodeCoreOutput, decodeEntry, encodeCoreOutput, encodeEntry } from "..
 import type { CoreOutput, StoredChange } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
 import { atTop } from "../src/placing.ts";
+import { anyPass } from "../src/passes.ts";
 import { printOps } from "../src/print.ts";
 import { Random } from "../src/random.ts";
 import type { Op } from "../src/run.ts";
@@ -57,6 +58,7 @@ const decide = (text: string, digest = 1): Op => ({
   tag: "decide",
   proposals: [
     {
+      ...anyPass,
       sender: { id: "ann" },
       oldestOpenEdit: 1,
       edit: {
@@ -94,7 +96,7 @@ const withWhole = (bytes: Uint8Array, wrongFor: ReadonlyMap<number, number>): Ui
   const { kind: edit } = entry.value;
 
   if (edit.case !== "edit") {
-    throw new Error("an entry without an edit");
+    return bytes;
   }
 
   const changes = edit.value.changes.map((change): StoredChange => {

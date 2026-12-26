@@ -128,7 +128,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     servers.set(
       number,
       newServer(number, {
-        ...{ stage, disk, judges, judgeOf, module, lost: network.loseServer },
+        ...{ stage, disk, judges, judgeOf, module, digest: sha256, lost: network.loseServer },
         newId: () => `id-${(ids += 1)}`,
         newMark: () => new Uint8Array(new BigUint64Array([BigInt((marks += 1))]).buffer),
       }),
@@ -178,6 +178,9 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         break;
       case "journal":
         servers.get(step.server)?.trouble(step.how, step.times);
+        break;
+      case "still":
+        servers.get(step.server)?.standStill(step.lasts);
         break;
       case "route":
         routes.set(step.tab, step.server);

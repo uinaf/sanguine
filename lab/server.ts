@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -92,6 +92,7 @@ const rooms = openRooms({
   }),
   ...{ journal: storage.journal, clients: storage.clients, newId, nextTurn },
   newMark: () => new Uint8Array(randomBytes(8)),
+  digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
   openCore: () => openCore(module),
   ...(process.env["SANGUINE_SNAPSHOTS"] !== "off" && { snapshots }),
   clock,

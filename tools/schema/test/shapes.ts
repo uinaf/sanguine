@@ -1,3 +1,4 @@
+import { editName } from "./values.ts";
 import {
   type CoreInput,
   maxItems as coreItems,
@@ -60,6 +61,7 @@ export const editOf = (changes: ReadonlyArray<Change>, unknown?: Uint8Array): Ed
   changes,
   run: 0,
   countsIn: "",
+  ...editName,
   unknown,
 });
 
