@@ -6,9 +6,15 @@ import type { Rooms } from "./rooms.ts";
  * Who is shut out of a canvas although no removal is stored (S17). It stands beside the rooms, so a room
  * that ends and opens again does not forget it. A connection without a pass is not asked, because its host
  * says who that is. So an agent inside the server can still go on.
+ *
+ * Nobody is forgotten when their time is over, because a clock that was ahead can go back, and then their
+ * old pass is good again.
  */
 export type Out = {
-  /** Counts anew from each call. Every connection with a pass at this canvas is asked at once. */
+  /**
+   * Counts from the last call, and never ends earlier than it did before. Every connection with a pass at
+   * this canvas is asked at once.
+   */
   readonly shut: (canvas: string, personId: string) => void;
   readonly has: (canvas: string, personId: string) => boolean;
   /** Calls `look` after each change. Gives what ends that. */
@@ -19,33 +25,29 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
   const people = new Map<string, Map<string, number>>();
   const watching = new Map<string, Set<() => void>>();
 
-  function forgetOld(): void {
-    for (const [canvas, untils] of people) {
-      for (const [personId, until] of untils) {
-        if (until <= now()) {
-          untils.delete(personId);
+  return {
+    shut: (canvas, personId) => {
+      const untils = people.get(canvas) ?? new Map<string, number>();
+
+      const until = Math.max(untils.get(personId) ?? -Infinity, now() + out.keptMs);
+
+      people.set(canvas, untils.set(personId, until));
+
+      const failures: Array<unknown> = [];
+
+      for (const look of [...(watching.get(canvas) ?? [])]) {
+        try {
+          look();
+        } catch (error) {
+          failures.push(error);
         }
       }
 
-      if (untils.size === 0) {
-        people.delete(canvas);
-      }
-    }
-  }
-
-  return {
-    shut: (canvas, personId) => {
-      forgetOld();
-
-      const untils = people.get(canvas) ?? new Map<string, number>();
-
-      people.set(canvas, untils.set(personId, now() + out.keptMs));
-
-      for (const look of [...(watching.get(canvas) ?? [])]) {
-        look();
+      if (failures.length > 0) {
+        throw new AggregateError(failures, "the connections of a canvas were not all asked");
       }
     },
-    has: (canvas, personId) => (people.get(canvas)?.get(personId) ?? 0) > now(),
+    has: (canvas, personId) => (people.get(canvas)?.get(personId) ?? -Infinity) > now(),
     watch: (canvas, look) => {
       const looks = watching.get(canvas) ?? new Set();
 
@@ -67,7 +69,7 @@ export class OnlyReadable extends Error {
 }
 
 /**
- * `out_here_only`: the canvas can only be read, so this server shuts the person out until it is repaired.
+ * `out_here_only`: the canvas can only be read, so this server shuts the person out for `out.keptMs`.
  * `not_yet`: nothing is stored. Neither is a success, and the call must be made again.
  */
 export type Removal = "out_here_only" | "not_yet";

@@ -342,7 +342,12 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
 
       const readPass = async (given: Promise<string>): Promise<Peer | undefined> => {
         const sender = await gate?.read(await given);
-        const { send, close } = visitor;
+        const { send } = visitor;
+
+        const close = () => {
+          stopWatching?.();
+          visitor.close();
+        };
 
         return gate === undefined || sender === undefined
           ? undefined
