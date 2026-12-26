@@ -1,6 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
-  existsSync,
   lstatSync,
   mkdtempSync,
   readdirSync,
@@ -33,16 +32,12 @@ function remove(folder: string): void {
   } catch {}
 }
 
+/** Another run may remove the same folder at this moment, so its file can be gone. */
 function isInUse(folder: string): boolean {
-  const file = join(folder, ownerFile);
-  const owner = existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
-
-  if (!(owner > 0)) {
-    return false;
-  }
-
   try {
-    return process.kill(owner, 0);
+    const owner = Number(readFileSync(join(folder, ownerFile), "utf8"));
+
+    return owner > 0 && process.kill(owner, 0);
   } catch {
     return false;
   }

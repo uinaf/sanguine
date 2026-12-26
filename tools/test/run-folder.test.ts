@@ -162,6 +162,10 @@ test("a run removes what an older one left a day ago, and nothing else", async (
     await utimes(join(parent, name), old, old);
   }
 
+  const unreadable = join(parent, "sanguine-run-noread");
+
+  await mkdir(join(unreadable, "owner.pid"), { recursive: true });
+  await utimes(unreadable, old, old);
   await symlink(outside, join(parent, "sanguine-run-linked"));
   await lutimes(join(parent, "sanguine-run-linked"), old, old);
   await writeFile(join(parent, "sanguine-run-isfile"), "");
