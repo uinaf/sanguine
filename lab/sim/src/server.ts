@@ -376,6 +376,7 @@ export function newServer(number: number, setting: Setting): Server {
     const address = `server ${number}`;
     const claimed = new Map<string, Claim>();
     const isElsewhere = new Set<string>();
+    const isUnanswered = new Set<string>();
 
     const guarded: ClaimingJournal = {
       claim: (wanted, ...question) => {
@@ -399,6 +400,10 @@ export function newServer(number: number, setting: Setting): Server {
           }
 
           isLost = answer.tag === "claimed" && takeClaimTrouble("claim") !== undefined;
+
+          if (isLost) {
+            isUnanswered.add(wanted);
+          }
 
           return answer;
         });
@@ -538,6 +543,11 @@ export function newServer(number: number, setting: Setting): Server {
       report: ({ canvas, error }) => {
         if (isElsewhere.has(canvas) && sayError(error).includes("another server has the canvas")) {
           stage.saw("canvas not opened, another server has it");
+        } else if (
+          (isUnanswered.has(canvas) || me.still !== undefined) &&
+          sayError(error).includes("nobody answers who has the canvas")
+        ) {
+          stage.saw("canvas not opened, no answer to the claim");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
