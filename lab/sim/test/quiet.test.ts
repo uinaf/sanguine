@@ -77,6 +77,6 @@ test("while two servers want one canvas, the page at its owner stays connected, 
 
   expect(began).toBeLessThan(2000);
   expect(after(ann, began, 12_000).filter((what) => !what.startsWith("live"))).toEqual([]);
-  expect(after(bo, 200, 12_000).filter((what) => what.startsWith("live"))).toEqual([]);
+  expect(after(bo, 0, 12_000).filter((what) => what.startsWith("live"))).toEqual([]);
   expect([ann.at(-1)?.what, bo.at(-1)?.what]).toEqual(["live, 0 not saved", "live, 0 not saved"]);
 });
