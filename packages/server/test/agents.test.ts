@@ -297,6 +297,63 @@ test("the undo of a run that has ended keeps what a person changed later", async
   expect(notes).toHaveLength(4);
 });
 
+test("an agent moves what somebody else made, but not from where it has not seen it", async () => {
+  const here = Promise.withResolvers<Tab>();
+
+  const mover = defineAgent(Weeks, {
+    ...{ name: "Mover", task: "Move beside a person" },
+    run: async (canvas) => {
+      const [before] = canvas.list(Task);
+      const tab = await here.promise;
+
+      if (before === undefined) {
+        throw new Error("there is no task");
+      }
+
+      const move = async (x: number) => {
+        const answer = await canvas.edit(Task.move(before, { x }));
+
+        return answer.status === "refused" ? answer.code : answer.status;
+      };
+
+      const answers = [await move(5)];
+      const point = { x: 640, y: 0 };
+
+      await tab.add({
+        kind: "changes",
+        changes: [
+          {
+            seenUpTo: 0,
+            kind: {
+              case: "setPoint",
+              value: { objectId: before.id, from: { parentId: "" }, point },
+            },
+          },
+        ],
+      });
+      await sees(() => tab.picture().list.at(-1)?.state, "saved");
+      answers.push(await move(6));
+      canvas.get(Task, before.id);
+      answers.push(await move(7));
+
+      return answers.join();
+    },
+  });
+
+  const { port, notes } = await open({
+    ...{ canvases: [Weeks], agents: [newMaker(1), mover] },
+  });
+
+  const tab = await agentTab(port);
+
+  await press(port, "Maker");
+  await sees(() => weeks(tab), [1]);
+  await press(port, "Mover");
+  here.resolve(tab);
+  await sees(() => notes.length, 4);
+  expect(notes.at(-1)).toContain("returned 'saved,changed,saved'");
+});
+
 test("an agent that does not listen can be asked again after a Stop", async () => {
   const held = defineAgent(Weeks, {
     ...{ name: "Held", task: "Never end" },
