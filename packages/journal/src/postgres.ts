@@ -44,6 +44,7 @@ import { schema } from "./postgres-schema.ts";
 import { openSnapshots } from "./postgres-snapshots.ts";
 import { missingTimes } from "./postgres-times.ts";
 import { writesOf } from "./postgres-turns.ts";
+import type { Storage } from "./storage.ts";
 
 const Claimed = pipe(
   object({
@@ -312,3 +313,12 @@ export const openPostgresClients = (pool: PostgresPool): ClientIds =>
       return known;
     },
   });
+
+/** Keeps canvases in the Postgres of this pool. Whoever made the pool ends it, after the server. */
+export const postgres = (pool: PostgresPool): Storage => ({
+  name: "Postgres",
+  open: async ({ newHistory, report }) => ({
+    journal: await openPostgresJournal(pool, newHistory, report),
+    clients: openPostgresClients(pool),
+  }),
+});
