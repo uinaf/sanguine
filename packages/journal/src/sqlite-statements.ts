@@ -136,7 +136,7 @@ function versionsIn(database: Database): InferOutput<typeof Versions> | "none" |
 
 function whyNot(present: ReturnType<typeof versionsIn>): string | undefined {
   if (present === undefined || present === "none" || present.version < version) {
-    const found = typeof present === "object" ? present.version : "none";
+    const found = present === undefined || present === "none" ? "none" : present.version;
 
     return `this file is from an older version: its tables have the version ${found}, and this server needs ${version}. Nothing was changed in it. Move it away to start with a new one, or go on with the older version`;
   }

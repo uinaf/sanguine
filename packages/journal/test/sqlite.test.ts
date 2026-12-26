@@ -429,7 +429,9 @@ test("the client ids of an older file are refused in the same words", async () =
   const database = newFile()();
 
   startWith(database);
-  database.exec("ALTER TABLE journal DROP COLUMN oldest; UPDATE journal SET version = 4");
+  database.exec(
+    "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (4)",
+  );
   await expect(openSqliteClients(database).remember("canvas", "1", { id: "ann" })).rejects.toThrow(
     "its tables have the version 4, and this server needs 5",
   );
