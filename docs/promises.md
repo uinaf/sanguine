@@ -286,6 +286,17 @@ Everybody gets the same changes in the same order, and what your page only guess
 - Checked by: [a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts)
   - Caught this mistake: [A page that is too old for its server tries again for ever](../lab/guard/breaks/an-old-page-tries-again-for-ever.patch)
 
+#### When your changes wait, the page says why
+
+- Checked by: [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts)
+  - Caught this mistake: [A page says that the browser is full while another tab holds it up](../lab/guard/breaks/a-blocked-device-is-called-full.patch)
+- Checked by: [says to somebody who only looks that the canvas can only be read and that newer changes are missing](../packages/client/test/canvas.test.ts)
+  - Caught this mistake: [A page does not say that its canvas can only be read](../lab/guard/breaks/a-canvas-to-read-gives-no-reason.patch)
+- Checked by: [a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts)
+  - Caught this mistake: [A page whose device takes nothing more does not say so](../lab/guard/breaks/a-full-device-gives-no-reason.patch)
+- Checked by: [a room without space says so at once and every 5 seconds, only to who waits, and saves once there is space](../packages/room/test/quiet.test.ts)
+  - Caught this mistake: [A server without space does not tell the page why its changes wait](../lab/guard/breaks/a-full-server-gives-no-reason.patch)
+
 ### Only the right people get in
 
 Nobody takes over the connection of another person. A canvas that asks for a pass opens only with a good one. Passes are not finished yet, so do not open a canvas to a network today.
@@ -449,7 +460,7 @@ What an app can expect of our packages, and what an operator can.
 | R1 | [an open group already shows its new floor in the decided copy only](../packages/core/test/refusals.test.ts) |
 | R2 | [a tab says saved only when the file has the move](../lab/test/browser.test.ts) (kept)<br>[a process that is killed after the commit leaves both an entry and what finds it, or neither](../packages/journal/test/object.test.ts) (kept)<br>[nobody hears anything before the batch is stored](../packages/room/test/room.test.ts) (kept)<br>the script [model/src/guard.ts](../model/src/guard.ts) (kept) |
 | R3 | [for a minute after a trap, only the new edits of its sender get no answer](../packages/room/test/room.test.ts) (kept) |
-| R4 | [on a canvas that can only be read, an edit is neither stored nor refused, and the page hears why again and again](../packages/room/test/read-only.test.ts) (kept) |
+| R4 | [on a canvas that can only be read, an edit is neither stored nor refused, and the page hears why again and again](../packages/room/test/read-only.test.ts) (kept)<br>[says to somebody who only looks that the canvas can only be read and that newer changes are missing](../packages/client/test/canvas.test.ts) (kept) |
 | R5 | [an edit that reaches the core damaged is not stored: another text](../packages/room/test/held.test.ts) (kept) |
 
 ### [4. Edits and reconnecting](rules.md#4-edits-and-reconnecting)
@@ -460,7 +471,7 @@ What an app can expect of our packages, and what an operator can.
 | E2 | [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept) |
 | E3 | [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts) (kept)<br>[nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts) (kept) |
 | E4 | [the floor forgets every number below it, never above the edit's own number](../packages/core/test/refusals.test.ts)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
-| E5 | [a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/demo.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
+| E5 | [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts) (kept)<br>[a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts) (kept)<br>[a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/demo.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | E6 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E7 | [a page that goes on under a new client id gives up what still waits under the old one](../packages/room/test/look.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts) (kept) |
 | E8 | [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept) |

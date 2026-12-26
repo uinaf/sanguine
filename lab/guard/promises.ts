@@ -219,6 +219,11 @@ export const promises: Array<Promised> = [
     promise: "A page that is too old for its server says so and stops trying",
   },
   {
+    id: "a-page-says-why-it-waits",
+    group: "truth",
+    promise: "When your changes wait, the page says why",
+  },
+  {
     id: "a-client-id-has-one-owner",
     group: "access",
     promise: "Nobody takes the connection of another person",

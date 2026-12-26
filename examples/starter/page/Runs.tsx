@@ -134,6 +134,11 @@ export function Runs() {
                 Undo
               </button>
             )}
+            {run.whyNoUndo !== null && (
+              <span className="why" aria-live="off">
+                No undo now. {run.whyNoUndo.message} {run.whyNoUndo.next}
+              </span>
+            )}
             {run.waiting !== null && (
               <span>{waitingWords[away.has(why) ? "offline" : "sent"][run.waiting]}</span>
             )}
