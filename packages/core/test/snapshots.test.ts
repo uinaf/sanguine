@@ -395,3 +395,26 @@ test("a new snapshot, a stop and a wrong number end the one before", async () =>
     33,
   ]);
 });
+
+test("a snapshot right after an undo opens, and keeps nothing for that run", async () => {
+  const core = await newCore();
+
+  const save = (at: number, asked: ReturnType<typeof edit>) => {
+    ask(core, decide(asked));
+    expect(ask(core, stored(at)).case).toBe("released");
+  };
+
+  save(1, edit("A1/x", "ann", [create("card", { x: 1 })]));
+  save(2, asks("B1/y", "bot for ann", startRun("work")));
+  save(3, seenUpTo(2, edit("B2/z", "bot 2/ann", [set("card", "x", 2)])));
+  save(4, asks("A2/y", "ann", undoRun(2)));
+
+  const opened = await newCore();
+
+  for (const part of takeAll(core)) {
+    expect(brief(opened, loadPart(part))).toBe("nothing");
+  }
+
+  expect(view(opened, "confirmed").whole.objects).toEqual(view(core, "confirmed").whole.objects);
+  expect(brief(opened, decide(asks("A3/x", "ann", undoRun(2))))).toBe("A3 undone at 4");
+});

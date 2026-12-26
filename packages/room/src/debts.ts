@@ -1,6 +1,6 @@
 import type { Sender } from "@sanguine.build/proto/v1";
 
-import { backlog, rate } from "./budget.ts";
+import { eachBytes, rate } from "./budget.ts";
 import type { Clock } from "./clock.ts";
 import type { Shares } from "./shares.ts";
 
@@ -182,7 +182,7 @@ export function newDebts(clock: Clock, shares: Shares, fail: (cause: unknown) =>
             return "full";
           }
 
-          const free = shares.take(client(), edit.bytes + backlog.eachBytes);
+          const free = shares.take(client(), edit.bytes + eachBytes);
 
           if (free === undefined) {
             return "full";

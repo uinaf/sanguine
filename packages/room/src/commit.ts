@@ -8,6 +8,7 @@ export type BatchState = "waiting" | "unsure";
 /** What a batch came to. Neither `unknown` nor `unavailable` is here, because they never end one. */
 export type Outcome = { tag: "stored"; head: number } | { tag: "stepped down" | "too large" };
 
+/** The answer, or nothing when it fails, comes too late, or the room stops before it. */
 export async function answerTo<Answer>(
   call: () => Promise<Answer>,
   clock: Clock,
@@ -44,7 +45,7 @@ export const pauseAfter = (attempt: number, clock: Clock, stopped: AbortSignal):
  * "stored" or a lost claim ends it.
  */
 export async function store(
-  journal: Journal,
+  journal: Pick<Journal, "commit">,
   batch: Batch,
   clock: Clock,
   stopped: AbortSignal,
@@ -86,7 +87,7 @@ export async function store(
 
 /** Asks until the journal says if the claim still holds (J8). After a stop it says no. */
 export async function stillOwns(
-  journal: Journal,
+  journal: Pick<Journal, "renew">,
   owner: Owner,
   clock: Clock,
   stopped: AbortSignal,

@@ -1,6 +1,6 @@
 import { writeSync } from "node:fs";
 
-import type { Journal } from "@sanguine.build/journal";
+import type { ClaimingJournal } from "@sanguine.build/journal";
 
 import { watchedDisk } from "./disk.ts";
 import { openReal } from "./real.ts";
@@ -21,7 +21,7 @@ function reach(step: string): void {
   }
 }
 
-const watched = (journal: Journal): Journal => ({
+const watched = (journal: ClaimingJournal): ClaimingJournal => ({
   ...journal,
   commit: async (batch) => {
     reach("before the entry");

@@ -4,6 +4,7 @@ import { groupCases } from "./fixed-group.ts";
 import { floorCases } from "./fixed-floor.ts";
 import { heldTreeCases } from "./fixed-held-tree.ts";
 import { holdCases } from "./fixed-holds.ts";
+import { refusalCases } from "./fixed-refusals.ts";
 import { partCases } from "./fixed-parts.ts";
 import { runCases } from "./fixed-runs.ts";
 import { seenCases } from "./fixed-seen.ts";
@@ -538,6 +539,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...groupCases,
   ...runCases,
   ...floorCases,
+  ...refusalCases,
   ...partCases,
   ...seenCases,
   ...holdCases,

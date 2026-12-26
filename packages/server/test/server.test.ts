@@ -1,15 +1,16 @@
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
-import { createServer as createGate, connect } from "node:net";
+import { createServer as createGate, connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { type Change, decodeServerMessage } from "@sanguine.build/proto/v1";
-import { instance, is } from "valibot";
+import { type Change, decodeServerMessage, encodeClientMessage } from "@sanguine.build/proto/v1";
+import { instance, is, nullable, number, object, parse, string } from "valibot";
 import { createServer } from "vite";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { WebSocket } from "ws";
 
+import { mostUnreadBytes } from "../src/budget.ts";
 import type { Options } from "../src/server.ts";
 import {
   ask,
@@ -54,6 +55,66 @@ test("an edit that is saved survives a kill, and the page goes on with the next 
 
   await sees(() => titles(other).toSorted(), ["one", "two"]);
   expect(second.texts.problems).toBe("");
+});
+
+const Canvas = object({ address: string(), extended: nullable(number()) });
+
+function claimIn(folder: string) {
+  const database = new DatabaseSync(join(folder, ".sanguine/canvas.db"), { readOnly: true });
+
+  try {
+    return parse(Canvas, database.prepare("SELECT address, extended FROM canvas").get());
+  } finally {
+    database.close();
+  }
+}
+
+test.each(["SIGINT", "SIGTERM"] as const)(
+  "%s gives the canvas back, so the next server does not wait",
+  async (signal) => {
+    const folder = newFolder();
+    const port = await freePort();
+    const app = startApp(folder, String(port));
+
+    await app.ready;
+
+    const tab = await openTab(port);
+
+    await sees(() => tab.picture().connection, "live");
+    await addTask(tab, "one");
+    app.kill(signal);
+    expect(await app.ended).toEqual({ code: 0, signal: null });
+    expect(claimIn(folder).address).not.toBe("");
+    expect(claimIn(folder).extended).toBeNull();
+  },
+);
+
+test("after a kill, the next server has the canvas before the old claim runs out", async () => {
+  const folder = newFolder();
+  const port = await freePort();
+  const first = startApp(folder, String(port));
+
+  await first.ready;
+
+  const tab = await openTab(port);
+
+  await sees(() => tab.picture().connection, "live");
+  first.kill("SIGKILL");
+  await first.ended;
+
+  const { extended } = claimIn(folder);
+  const second = startApp(folder, String(port));
+
+  await second.ready;
+
+  const other = await openTab(port);
+
+  await sees(() => other.picture().connection, "live");
+
+  const waited = Date.now() - (extended ?? expect.fail("the kill gave the canvas back"));
+
+  expect(waited).toBeGreaterThanOrEqual(2000);
+  expect(waited).toBeLessThan(5000);
 });
 
 test("Ctrl+C ends the server at once, also with an open tab, and says so", async () => {
@@ -442,6 +503,104 @@ test("the host answers the question of a quiet page, and closes on every other t
   socket.send("ping ");
   await sees(() => heard, ["pong", "closed"]);
   await server[Symbol.asyncDispose]();
+});
+
+const askingFrames = {
+  text: Buffer.from([0x81, 0x84, 0, 0, 0, 0, ...Buffer.from("ping")]),
+  protocol: Buffer.from([0x89, 0x80, 0, 0, 0, 0]),
+};
+
+function helloFrame(): Buffer {
+  const hello = encodeClientMessage({
+    oldestOpenEdit: 1,
+    kind: {
+      case: "hello",
+      value: { protocol: 4, clientId: "", historyId: "", position: 0 },
+    },
+  });
+
+  if (!hello.ok || hello.bytes.length > 125) {
+    throw new Error("the hello does not fit into a short frame");
+  }
+
+  return Buffer.from([0x82, 0x80 | hello.bytes.length, 0, 0, 0, 0, ...hello.bytes]);
+}
+
+async function floodedBy(frame: Buffer) {
+  const seated = Promise.withResolvers<Socket>();
+
+  const page: Options["page"] = async () => ({
+    middlewares: (request, response) => {
+      seated.resolve(request.socket);
+      response.end();
+    },
+    close: async () => {},
+  });
+
+  const { port } = await open({ page });
+  const socket = connect(port, "127.0.0.1");
+
+  onTestFinished(() => {
+    socket.destroy();
+  });
+  socket.on("error", () => {});
+  socket.write(`GET / HTTP/1.1\r\nHost: localhost:${port}\r\n\r\n`);
+
+  const seat = await seated.promise;
+
+  await once(socket, "data");
+  socket.write(
+    [
+      ...["GET /sanguine/canvas/plan HTTP/1.1", `Host: localhost:${port}`],
+      ...[`Origin: http://localhost:${port}`, "Connection: Upgrade", "Upgrade: websocket"],
+      ...["Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: c2FuZ3VpbmUgcXVpZXQhIQ==", "", ""],
+    ].join("\r\n"),
+  );
+  expect(String((await once(socket, "data"))[0])).toMatch(/^HTTP\/1\.1 101 /u);
+  socket.write(helloFrame());
+  await once(socket, "data");
+  socket.pause();
+  seat.cork();
+
+  const many = Buffer.concat(Array.from({ length: 50_000 }, () => frame));
+
+  const flood = async (): Promise<void> => {
+    const goal = seat.bytesRead + many.length;
+
+    socket.write(many);
+    await sees(() => seat.destroyed || seat.bytesRead >= goal, true);
+  };
+
+  return { socket, seat, flood };
+}
+
+test("a page that asks all the time and reads nothing costs the host no more memory", async () => {
+  const { socket, seat, flood } = await floodedBy(askingFrames.text);
+
+  await flood();
+  await flood();
+  expect(seat.writableLength).toBeLessThan(2 * mostUnreadBytes);
+  expect(seat.destroyed).toBe(false);
+
+  let last = "";
+
+  socket.on("data", (bytes) => {
+    last = bytes.toString("latin1").slice(-4);
+  });
+  socket.resume();
+  seat.uncork();
+  await sees(() => seat.writableLength, 0);
+  last = "";
+  socket.write(askingFrames.text);
+  await sees(() => last, "pong");
+});
+
+test("a page that sends pings of the protocol and reads nothing loses its connection", async () => {
+  const { seat, flood } = await floodedBy(askingFrames.protocol);
+
+  await flood();
+
+  await sees(() => seat.destroyed, true);
 });
 
 test("the dev server of Vite reloads its page on our port", async () => {
