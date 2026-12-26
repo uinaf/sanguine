@@ -1,3 +1,4 @@
+import { archivesFolder, removeUnused } from "./archives.ts";
 import { repairBrowser } from "./browser.ts";
 import { thisCheckout } from "./checkout.ts";
 import { CouldNotRun, exit, runMain } from "./exit.ts";
@@ -18,6 +19,7 @@ await runMain(async () => {
 
   const { root } = thisCheckout();
   const platform = currentPlatform();
+  const archives = archivesFolder(root);
   const node = await checkNode(root);
 
   if (node.tag === "wrong") {
@@ -27,17 +29,19 @@ await runMain(async () => {
   }
 
   if (isForBuild) {
-    await Promise.all([tools.blood, tools.wasi].map((tool) => install(root, tool, platform)));
-    await removeOldVersions(root, platform);
+    await Promise.all(
+      [tools.blood, tools.wasi].map((tool) => install(root, tool, platform, archives)),
+    );
+    await Promise.all([removeOldVersions(root, platform), removeUnused(archives)]);
 
     return exit.ok;
   }
 
   await Promise.all([
-    ...Object.values(tools).map((tool) => install(root, tool, platform)),
-    installSource(root),
+    ...Object.values(tools).map((tool) => install(root, tool, platform, archives)),
+    installSource(root, archives),
   ]);
-  await removeOldVersions(root, platform);
+  await Promise.all([removeOldVersions(root, platform), removeUnused(archives)]);
 
   const browser = await repairBrowser(root);
 
