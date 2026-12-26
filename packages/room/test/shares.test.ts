@@ -48,5 +48,7 @@ test("numbers with which an edit of 1 MiB never fits are refused", () => {
   expect(() => memoryOf({ connections: 0 })).toThrow(RangeError);
   expect(() => memoryOf({ placeBytes: -1 })).toThrow(RangeError);
   expect(() => memoryOf({ keptPieceBytes: Number.NaN })).toThrow(RangeError);
+  expect(() => memoryOf({ connections: 513 })).toThrow(RangeError);
+  expect(() => memoryOf({ sharedBytes: Number.POSITIVE_INFINITY })).toThrow(RangeError);
   expect(memoryOf({ connections: 3 })).toEqual({ ...usualMemory, connections: 3 });
 });
