@@ -590,9 +590,22 @@ const settledIn = (view: CopyView, clientId: string): ReadonlyArray<SettledNumbe
 
 const lastOf = (steps: Played["steps"]): Step => steps.at(-1) ?? steps[0];
 
+interface Place {
+  readonly clientId: string;
+  readonly at: number;
+  readonly edit: string;
+}
+
+const placesUpTo = (places: ReadonlyMap<string, Place>, upTo: number): ReadonlyArray<Place> => {
+  const young = new Set([...places.values()].flatMap((p) => (p.at > upTo ? [p.clientId] : [])));
+
+  return [...places.values()].filter(({ clientId }) => !young.has(clientId));
+};
+
 const checkLog = ({ steps, log }: Played): Failure | null => {
   const last = lastOf(steps);
-  const places = new Map<string, number>();
+  let places = new Map<string, Place>();
+  const forgotten = new Map<string, number>();
   const created = new Set<string>();
 
   for (const [at, { kind: entry }] of entriesOf(log).entries()) {
@@ -600,20 +613,32 @@ const checkLog = ({ steps, log }: Played): Failure | null => {
       return broken(last, invariants.reload, "a known entry", entry.case);
     }
 
-    if (entry.case === "accessEnded" || entry.case === "clientsForgotten") {
+    if (entry.case === "clientsForgotten") {
+      const gone = placesUpTo(places, entry.value.upTo);
+
+      for (const place of gone) {
+        forgotten.set(place.edit, place.at);
+      }
+
+      places = new Map([...places].filter(([, place]) => !gone.includes(place)));
       continue;
     }
 
-    const { clientId, number } = entry.value;
+    if (entry.case === "accessEnded") {
+      continue;
+    }
+
+    const { clientId, number, digest } = entry.value;
     const changes = entry.case === "edit" ? entry.value.changes : [];
     const key = JSON.stringify([clientId, number]);
-    const place = places.get(key);
+    const edit = JSON.stringify([clientId, String(digest)]);
+    const place = places.get(key)?.at ?? forgotten.get(edit);
 
     if (place !== undefined) {
       return broken(last, invariants.savedOnce, place, at + 1);
     }
 
-    places.set(key, at + 1);
+    places.set(key, { clientId, edit, at: at + 1 });
 
     for (const { kind } of changes) {
       if (kind.case !== "created") {
@@ -921,7 +946,7 @@ const checkAgain = async (open: OpenCore, steps: Played["steps"]): Promise<Failu
 
   const inputs = steps.filter((step) => !isQuestion(step));
 
-  const forgets = steps.some(
+  const forgetsAt = inputs.findIndex(
     ({ sent }) =>
       sent?.kind?.case === "forgetClients" ||
       (sent?.kind?.case === "load" && sent.kind.value.entries.some(isForgetting)),
@@ -943,8 +968,12 @@ const checkAgain = async (open: OpenCore, steps: Played["steps"]): Promise<Failu
       "everything",
       inputs,
     )) ??
-    (forgets
-      ? null
-      : await replay(invariants.lightTime, () => false, "previews", inputs, atAnotherTime))
+    (await replay(
+      invariants.lightTime,
+      () => false,
+      "previews",
+      forgetsAt === -1 ? inputs : inputs.slice(0, forgetsAt),
+      atAnotherTime,
+    ))
   );
 };

@@ -158,7 +158,7 @@ A new core has empty copies and no open group.
 
 ## 3. Inputs and outputs
 
-There are thirteen inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
+There are fourteen inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
 
 | Input            | Carries                                                                                                |
 | ---------------- | ------------------------------------------------------------------------------------------------------ |
@@ -277,7 +277,7 @@ It never gives an answer, and it settles no number. Edits of this person that ar
 
 ### `forget_clients`
 
-Forgets the clients that have saved nothing for more than 24 hours (E10). It makes one entry, or none.
+Forgets each client whose newest saved edit is more than 24 hours old (E10). A client of which nothing was ever saved stays. It makes one entry, or none.
 
 **Before it is sent:**
 
@@ -639,13 +639,14 @@ An entry stores results, never commands. It has:
 - the time
 - one kind. This page knows six: a saved **edit**, **run started**, **run ended**, **undo**, **access ended** and **clients forgotten**. Each of the first four has the client id, the number and the digest of its edit, and the **oldest open number:** the floor of this client from this entry on (E4)
 
-| Entry        | Carries besides                                                                                                                                                                                                      |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Edit         | One stored change for each change of the edit, in the same order. Two changes to the same field stay two stored changes                                                                                              |
-| Run started  | The name, and the planned number of objects, or none                                                                                                                                                                 |
-| Run ended    | The run and the reason                                                                                                                                                                                               |
-| Undo         | The run, one line for each object in which something went back, went away or stays, and each object that came back, whole. Both lists are in byte order of the id                                                    |
-| Access ended | The person, whether their runs end, the 16 bytes of the request, and who did it, or an empty text. All four are copies from the input. No edit made it, so it has no client id, number, digest or oldest open number |
+| Entry             | Carries besides                                                                                                                                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edit              | One stored change for each change of the edit, in the same order. Two changes to the same field stay two stored changes                                                                                              |
+| Run started       | The name, and the planned number of objects, or none                                                                                                                                                                 |
+| Run ended         | The run and the reason                                                                                                                                                                                               |
+| Undo              | The run, one line for each object in which something went back, went away or stays, and each object that came back, whole. Both lists are in byte order of the id                                                    |
+| Access ended      | The person, whether their runs end, the 16 bytes of the request, and who did it, or an empty text. All four are copies from the input. No edit made it, so it has no client id, number, digest or oldest open number |
+| Clients forgotten | The position up to which it forgets. No edit made it either, so it has nothing of an edit                                                                                                                            |
 
 **The first writer of every entry is its author,** also when nothing else in it names it. Only an access ended and a clients forgotten have no author, and their list of writers is empty: no person made them. The core cannot know if the name in an access ended is a person of this canvas. In an edit, after it come the replaced writers and the writers in deleted objects, in the order of the changes. Within one change, first come those of the fields, then that of the place, then that of the point. So a drag and then a new order of one object name the writer of the point first. The writers of the fields in a deleted object come in byte order of the names. The order in which the fields were created or set never counts.
 
@@ -697,7 +698,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 - **Edit, run ended and undo:** when the author is an agent, an open run has exactly this author.
 - **Run ended:** its target run is open, and the reason is known.
 - **Access ended:** nothing else. It fits every copy, also when the person has no open run or was never seen. **Its bytes and its position say whose passes end,** without a copy, a writer or an earlier entry. A host reads it this way when a core cannot come so far (R4). Every later format keeps this. Only which runs end with it needs the copy.
-- **Clients forgotten:** its position is that of the newest saved edit of a client that the copy has. For each client whose newest saved edit is there or before, the time is more than 86,400,000 milliseconds below the time of this entry. It does not have to reach as far as `forget_clients` would.
+- **Clients forgotten:** the position that it names is that of the newest saved edit of a client that the copy has. Take each client whose newest saved edit is there or before: the time of that edit is more than 86,400,000 milliseconds below the time of this entry. The entry may forget fewer clients than `forget_clients` would, but never one that is younger.
 - **Undo:** the copy has a record of its target run, with its earlier values, and the run is not undone. Its lines and objects are right:
   - The ids are in byte order in both lists, and none is twice in one list. The names are in byte order among the fields that went back, and also among those that stay, and no name is in both.
   - **Every line has something** (see above), and no part has a mark that its row in the table of section 5a does not allow.
@@ -735,6 +736,7 @@ Sizes are counted from the content, so nobody has to look at an encoding. The si
 | Run started              | 1024, plus the name                                                                  |
 | Run ended                | 1024                                                                                 |
 | Access ended             | 1024                                                                                 |
+| Clients forgotten        | 1024                                                                                 |
 
 The fixed amounts cover writers, the author, the client id, the numbers, the digest and the encoding. So the size does not depend on who writes. The list of writers therefore counts nothing. An id in it has at most 64 bytes, so each fixed amount has room for the longest writers of the part that it counts: those of the place and the point in an object, the one of a field, the one that a set, a drag or a new order replaces, and the two that a move replaces.
 
@@ -843,14 +845,14 @@ A view of the shown copy has the objects and nothing else, in the same order. It
 
 **What `changes` lists.** An input lists the ids of the objects that it may have changed in the shown copy:
 
-| Input without a fault            | Lists                                                                                                                                                                    |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `load`                           | The object of each stored change in its entries, each object of an undo that came back or goes, or in which something went back, and the ids of the preview that it ends |
-| `preview`                        | The ids of the preview before it, and its own                                                                                                                            |
-| `decide`, `end_access`           | The ids of the preview that it ends. Not those of its group, because nobody may see them yet                                                                             |
-| `stored`                         | The same for the entries of the group                                                                                                                                    |
-| `dropped`                        | Nothing: the confirmed objects are as before                                                                                                                             |
-| `read`, `changes`, `access_ends` | Nothing, on no page                                                                                                                                                      |
+| Input without a fault                    | Lists                                                                                                                                                                    |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `load`                                   | The object of each stored change in its entries, each object of an undo that came back or goes, or in which something went back, and the ids of the preview that it ends |
+| `preview`                                | The ids of the preview before it, and its own                                                                                                                            |
+| `decide`, `end_access`, `forget_clients` | The ids of the preview that it ends. Not those of its group, because nobody may see them yet                                                                             |
+| `stored`                                 | The same for the entries of the group                                                                                                                                    |
+| `dropped`                                | Nothing: the confirmed objects are as before                                                                                                                             |
+| `read`, `changes`, `access_ends`         | Nothing, on no page                                                                                                                                                      |
 
 - **The object of a change** is the one that it creates or deletes, or whose place, order key, point or field it writes. No other id in a change counts: no parent, old or new, and nothing inside a moved object. After a moved group, the host itself works out the screen places of what is inside, and the children of both parents. A line of an undo that has only marks lists nothing.
 - **The ids of a preview** are the objects of all changes in the edits that it applied. An edit that is refused adds none, also not for its first changes. An edit that the confirmed copy already knows adds none.
@@ -891,11 +893,11 @@ It never holds a refusal or the answer `undone`, because no entry has them. So a
 
 **A snapshot does not grow with each run for ever:** the open runs and the newest 1,000 closed ones are in it. A run has at most 4 MiB of earlier values. #128 limits those of all runs together. Deleted ids stay until #39.
 
-**A client that was forgotten is not in it** (E10), and no part says that it was there.
+**The record of a client that was forgotten is not in it** (E10), and no part says that it was there. When the same client saves again, its new record is in it like every other one.
 
 **Without the last Stops and the ends of access,** a core from a snapshot would take an old pass again: an agent that somebody stopped could start, and somebody who was removed could write.
 
-**The host keeps beside it** what the core does not know: the history id, the digest and the time of the entry at this position, and the position of the last forgetting.
+**The host keeps beside it** what the core does not know: the history id, and the digest and the time of the entry at this position.
 
 ### Parts
 
@@ -940,7 +942,7 @@ The output is empty after each part.
 - No deleted id is the id of an object. No object is above the object limit.
 - Each position is from 1 to the position of the snapshot, also those of the last Stops and of the ends of access. A gone position can be 0.
 - With the last part, the rule about runs that closed together holds (below), and the objects of all parts are a tree as section 2 says: each parent is one of them, none lies inside itself, and none is on a level above 64. The objects are in the order of their ids, so a child can come before its parent, and nobody can know this earlier.
-- Each saved number has its place at the floor or above it. Each client has a time. The core does not compare it with anything.
+- Each saved number has its place at the floor or above it. Each client has a time. `load_part` does not compare it with anything.
 - The author of a run is an agent, and its run is from 1 to the position of the snapshot. A closed run has the position at which it closed, which is above the number of the run, and an open one has 0. At most 1,000 are closed. When two closed at the same position, both are ended and work for the same person, and the end of access of this person is that position or a later one. An undone run, and one that has given up its earlier values, has none and the size 0. An open run has not given them up.
 
 - **The earlier values of a run can be read as section 2 has them.** An object with a home has no earlier key and no earlier point. A deleted object and its ancestors come together, and only for an id that is among the deleted ones. An own writer stands only in a home, on one side of it, or in a deleted object. The fields of a deleted object are in byte order of the name, and it is not above the object limit.
@@ -977,7 +979,7 @@ These follow from the sections above. A test can check them without the model.
 - Where the core cuts a reading into pages is free. Fixed are the joined pages and the rules for pages in section 3. For `changes`, the joined pages are the number, whole, the objects with the author of each property, and the removed ids.
 - After any input without a fault that is not a `preview`, a `read` or a `changes`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
 - Read the entries alone, from position 1 to the confirmed head, and note who wrote each property. An undo gives back the writers that it names. These are the writers in the view of the confirmed copy. Go on with the entries of the open group, and they are those of the decided copy. The shown copy is a guess, so nothing is promised for it.
-- Give each `decide` another time: all answers and views stay the same, and the entries differ only in the time.
+- Take the inputs before the first one that forgets a client, and give each `decide` another time: all answers and views stay the same, and the entries differ only in the time. After that a time can decide who is forgotten.
 - Take a saved change of an agent, except a create, and the copy before its edit. Every property that it wrote had the agent itself as its author, or a position that is not above the `seen_up_to` of the change. If it wrote a field that was not there, or deleted the object, the gone position was not above that number either.
 - Take a saved change of an agent, and the copy before its edit. If its object was there, it was not covered by a hold (section 4). If the change put it into a parent that was there, nobody held that parent or an ancestor of it.
 - An edit of a person is never refused with `held` or `changed`.
@@ -990,7 +992,7 @@ These follow from the sections above. A test can check them without the model.
 - If `compare_part` finds every part equal and the last one was there, `load_part` takes the same parts in a new core.
 - **A group ends where its work gets too large, and nowhere else.** The entries, the confirmed copy before the group and the edits say where that is.
 - Send the edits that a group did not take again, in front of the next ones. Then each edit gets the same answer as in groups that never end early, if nobody holds something new, nothing else comes in between, and no old refusal goes (section 4).
-- An edit is saved at most once.
+- An edit is saved at most once, if the host never sends one that the log has and the core has forgotten. A new edit can have the number of an edit from before its client was forgotten.
 - An object id is created at most once. It is there again only after an undo.
 - In every copy, also the shown one, each parent is an object of the same copy, nothing lies inside itself, and no level is above 64.
 - A saved set point, set order or delete found its object in the parent that the person saw.

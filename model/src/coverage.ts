@@ -707,6 +707,7 @@ export class Coverage implements Watcher {
     this.#keepers.clear();
     this.#isPreviewed = false;
     this.#isOfAccess = false;
+    this.#isOfForgetting = false;
     this.#putBack = [];
     this.#hasMoreParts = false;
     this.#isOpen = false;

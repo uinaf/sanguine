@@ -44,6 +44,8 @@ const from = (oldestOpenEdit: number, proposal: Proposal): Proposal => ({
   oldestOpenEdit,
 });
 
+const digestOf = (byte: number): Uint8Array => new Uint8Array(32).fill(byte);
+
 const whoIsOld = (): ReadonlyArray<Op> => {
   const a = new Story("A");
   const b = new Story("B");
@@ -137,6 +139,60 @@ const tooEarly = (): ReadonlyArray<Op> => {
   ];
 };
 
+const numbersAgain = (): ReadonlyArray<Op> => {
+  const [a, again] = [new Story("A"), new Story("A")];
+  const made = a.edit(ann, make("card"));
+  const later = a.edit(ann, set("card", "x"));
+  const one = again.with(ben, { digest: digestOf(1), changes: [set("card", "y")] });
+  const two = again.with(ben, { digest: digestOf(2), changes: [set("card", "y", whole(2))] });
+
+  return [
+    ...at(first, made, later),
+    ...at(first + 1, one),
+    forgetClients(dayAfter(first) + 1),
+    stored,
+    preview(one),
+    ...at(dayAfter(first) + 2, one),
+    ...at(dayAfter(first) + 3, made, one, two),
+    ...snapshot,
+    ...at(dayAfter(first) + 4, later, one, two),
+    reloaded,
+    forgetClients(lastNumber),
+    stored,
+    ...at(lastNumber, made, later, one, two),
+  ];
+};
+
+const onlyRefused = (): ReadonlyArray<Op> => {
+  const [a, r, other] = [new Story("A"), new Story("R"), new Story("R")];
+  const refused = r.edit(ben, set("gone", "x"));
+
+  return [
+    ...at(first, a.edit(ann, make("card")), refused),
+    forgetClients(dayAfter(first) + 1),
+    stored,
+    ...at(
+      dayAfter(first) + 2,
+      other.with(ben, { digest: digestOf(1), changes: [set("card", "x")] }),
+    ),
+    ...at(dayAfter(first) + 3, refused),
+  ];
+};
+
+const olderThanTheEntryBefore = (): ReadonlyArray<Op> => {
+  const [a, b] = [new Story("A"), new Story("B")];
+
+  return [
+    ...at(first, a.edit(ann, make("card"))),
+    ...at(dayAfter(first) + 500, b.edit(ben, set("card", "x"))),
+    load(1, dayAfter(first)),
+    load(1, dayAfter(first) + 1),
+    ...snapshot,
+    forgetClients(dayAfter(first) + 1),
+    ...at(dayAfter(first) + 2, a.edit(ann, set("card", "y"))),
+  ];
+};
+
 const loaded = (): ReadonlyArray<Op> => {
   const [a, b] = [new Story("A"), new Story("B")];
   const old = dayAfter(first);
@@ -167,5 +223,8 @@ export const forgetCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "forget: an old client behind a younger one": oldBehindYoung(),
   "forget: only the newest saved edit counts": newestCounts(),
   "forget: too early, with edits on their way": tooEarly(),
+  "forget: a new edit with a number from before": numbersAgain(),
+  "forget: a client with only refusals stays": onlyRefused(),
+  "forget: with an older time than the entry before": olderThanTheEntryBefore(),
   "forget: loaded, also wrong ones": loaded(),
 };
