@@ -47,7 +47,7 @@ function refused({ server, words, proof, ...more }: Refused): Row {
   return {
     ...{ server, setup, proof, hears: [says], says: [says, ...rest] },
     buttons: [
-      { name: "Drop it", then: rest, losesFocus: "yes" },
+      { name: "Drop it", then: rest },
       ...others.map(({ name, then }) => ({ name, then: [says, ...then] })),
     ],
   };
@@ -55,7 +55,7 @@ function refused({ server, words, proof, ...more }: Refused): Row {
 
 const again = (row: Row, ...then: ReadonlyArray<string>): Row => ({
   ...row,
-  buttons: [{ name: "Send again", then, losesFocus: "yes" }, ...(row.buttons ?? [])],
+  buttons: [{ name: "Send again", then }, ...(row.buttons ?? [])],
 });
 
 type Code = Exclude<Unsaved["code"], "too_many_unsaved">;
