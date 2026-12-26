@@ -1,7 +1,7 @@
 Break: `stored` accepts a head above the one of the group
 Promise: saved-stays-saved
 Rule: R2, SPEC 3
-Script: model/src/guard.ts saved-stays-saved 3506
+Script: model/src/guard.ts saved-stays-saved 3501
 
 diff --git a/blood/core/core.blood b/blood/core/core.blood
 --- a/blood/core/core.blood

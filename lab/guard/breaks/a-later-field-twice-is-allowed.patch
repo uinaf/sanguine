@@ -1,7 +1,7 @@
 Break: Only the first two fields of a new object are compared with each other
 Promise: wrong-edits-change-nothing
 Rule: SPEC 5
-Script: model/src/guard.ts wrong-edits-change-nothing 3517
+Script: model/src/guard.ts wrong-edits-change-nothing 3543
 
 diff --git a/blood/core/document.blood b/blood/core/document.blood
 --- a/blood/core/document.blood
