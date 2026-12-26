@@ -32,7 +32,7 @@ pub struct Refusals { priv queue: Vec<Refusal>, priv first: u64, priv count: u64
 pub struct State {
     pub head: u64
     pub document: core.document.Document
-    pub clients: std.BTreeMap<str, Client>
+    pub clients: core.map.Map<Client>
     pub refusals: Refusals
     /// In the order of their numbers.
     pub runs: Vec<core.runs.Run>
@@ -42,19 +42,21 @@ pub struct State {
 pub struct Layer {
     pub head: u64
     pub document: core.document.Layer
-    pub clients: std.BTreeMap<str, Client>
+    pub clients: core.map.Map<Client>
     /// In the order in which the edits were decided.
     pub refused: Vec<Refusal>
     pub runs: Vec<core.runs.Changed>
 }
 
 pub fn State.new(head: u64) -> State {
-    State { head, document: core.document.Document.new(), clients: std.BTreeMap.new(), refusals: Refusals { queue: [], first: 0, count: 0 }, runs: [] }
+    State { head, document: core.document.Document.new(), clients: core.map.Map.new(), refusals: Refusals { queue: [], first: 0, count: 0 }, runs: [] }
 }
 
 pub fn Layer.new(head: u64) -> Layer {
-    Layer { head, document: core.document.Layer.new(), clients: std.BTreeMap.new(), refused: [], runs: [] }
+    Layer { head, document: core.document.Layer.new(), clients: core.map.Map.new(), refused: [], runs: [] }
 }
+
+impl std.Default for Client { fn default() -> Self { Client.new(1) } }
 
 priv fn Client.new(floor: u64) -> Client { Client { floor, settled: [] } }
 
@@ -179,7 +181,7 @@ priv fn joined(move below: Vec<Numbered>, move above: Vec<Numbered>) -> Vec<Numb
 
 /// Changes a client's record in the layer. A record that starts there has the floor that the client
 /// already has.
-priv fn change(mut layer: std.BTreeMap<str, Client>, base: std.BTreeMap<str, Client>, id: str, floor: u64, answer: Option<Numbered>) {
+priv fn change(mut layer: core.map.Map<Client>, base: core.map.Map<Client>, id: str, floor: u64, answer: Option<Numbered>) {
     let client = match layer.remove(id) {
         .Some(changed) => move changed
         .None => match base.get_view(id) {
@@ -217,7 +219,7 @@ priv fn refusals_in(settled: Vec<Numbered>, below: u64) -> u64 {
 }
 
 /// A number below the floor never comes back, so a refusal is gone exactly when its number is below.
-priv fn is_kept(clients: std.BTreeMap<str, Client>, refusal: Refusal) -> bool {
+priv fn is_kept(clients: core.map.Map<Client>, refusal: Refusal) -> bool {
     let .Some(client) = clients.get_view(refusal.client_id) else { return false }
     refusal.number >= client.floor
 }
@@ -252,7 +254,7 @@ priv fn State.forget_refusals(mut base: State) {
     base.tidy()
 }
 
-priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTreeMap<str, Client>, mut count: u64, mut snapshot: core.snapshot.Snapshot) {
+priv fn absorb_clients(mut below: core.map.Map<Client>, move above: core.map.Map<Client>, mut count: u64, mut snapshot: core.snapshot.Snapshot) {
     while above.pop_first() is .Some(entry) {
         let (id, changed) = move entry
         let client = match below.remove(id) {
