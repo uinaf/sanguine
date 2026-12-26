@@ -56,7 +56,15 @@ type Outside = {
 
 export function openGate(outside: Outside): Gate {
   const { canvas, passes, sign, clock, send, turnAway, tell, report } = outside;
-  let room = { wanted: () => {}, ended: turnAway };
+  let isWanted = false;
+
+  let room = {
+    wanted: () => {
+      isWanted = true;
+    },
+    ended: turnAway,
+  };
+
   let can: ReadonlySet<Permission> = new Set();
 
   const held = holdPass({
@@ -103,7 +111,13 @@ export function openGate(outside: Outside): Gate {
       enter: (open, next) => {
         room = next;
 
-        return held.enter(open);
+        const isGood = held.enter(open);
+
+        if (isGood && isWanted) {
+          next.wanted();
+        }
+
+        return isGood;
       },
       renew: async (signed) => (await take(signed)) !== undefined,
       rights: () => ({
