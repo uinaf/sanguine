@@ -216,6 +216,7 @@ priv fn Opening.earlier(mut o: Opening, each: schema.v1.Earlier, authors: Vec<co
         }
         .Point(earlier) => {
             fits(!open.past.is_home)?
+            fits(earlier.writer != 0 || !open.past.has_order() || open.past.order_back())?
             let point = match earlier.point {
                 .Some(known) => core.document.Point.from_schema(known)
                 .None => core.document.Point { x: 0, y: 0 }

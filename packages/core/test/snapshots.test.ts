@@ -264,6 +264,88 @@ test.each([false, true])(
   },
 );
 
+test("a second empty half contradicts the first as soon as its part arrives", async () => {
+  const bot = authorOf("bot 2/ann");
+  const ann = authorOf("ann");
+
+  const order: Earlier = {
+    objectId: "card",
+    kind: { case: "order", value: { order: new Uint8Array(), writer: 0 } },
+  };
+
+  const empty: Earlier = { objectId: "card", kind: { case: "point", value: { writer: 0 } } };
+
+  const point: Earlier = {
+    objectId: "card",
+    kind: { case: "point", value: { point: { x: 1, y: 2 }, writer: 2 } },
+  };
+
+  const run = {
+    ...emptyRun(1),
+    undoSize: 1024 + 3 * 160 + 64 + 4 + 48 + 64 + 32,
+    undoItems: 4,
+  };
+
+  const start = { position: 5, deletedIds: ["card"], writers: [bot], more: true };
+  const first = encoded({ ...start, runs: [{ ...run, earlier: [order] }] });
+
+  const second = encoded({
+    position: 5,
+    number: 1,
+    more: true,
+    writers: [bot],
+    runs: [{ ...run, earlier: [empty] }],
+  });
+
+  const together = encoded({ ...start, runs: [{ ...run, earlier: [order, empty] }] });
+
+  const valid = encoded({
+    ...start,
+    more: false,
+    writers: [bot, ann],
+    runs: [{ ...run, earlier: [order, point] }],
+  });
+
+  const checker = await newCore();
+
+  expect(brief(checker, loadPart(valid))).toBe("nothing");
+  expect(brief(checker, comparePart(together))).toBe("fault badPart");
+  expect(answerTo(checker, first)).toEqual({ equal: true, more: true });
+  expect(answerTo(checker, second)).toEqual({ equal: false, more: true });
+
+  const core = await newCore();
+
+  expect(brief(core, loadPart(together))).toBe("fault badPart");
+  expect(brief(core, loadPart(first))).toBe("nothing");
+  expect(brief(core, loadPart(second))).toBe("fault badPart");
+
+  const next = encoded({
+    position: 5,
+    number: 1,
+    more: true,
+    writers: [authorOf("cat 4/ann")],
+    runs: [emptyRun(1)],
+  });
+
+  for (const half of [order, empty]) {
+    const undoSize = 1024 + 2 * 160 + 64 + 4 + (half === order ? 48 + 64 : 32);
+    const alone = { ...run, undoSize, undoItems: 3, earlier: [half] };
+
+    expect(brief(core, loadPart(encoded({ ...start, runs: [alone] })))).toBe("nothing");
+    expect(brief(core, loadPart(next))).toBe("fault badPart");
+  }
+
+  const complete = encoded({
+    position: 5,
+    number: 1,
+    writers: [bot, ann],
+    runs: [{ ...run, earlier: [point] }],
+  });
+
+  expect(brief(core, loadPart(first))).toBe("nothing");
+  expect(brief(core, loadPart(complete))).toBe("nothing");
+});
+
 async function loaded(...entries: ReadonlyArray<Uint8Array>): Promise<Core> {
   const core = await newCore();
 
