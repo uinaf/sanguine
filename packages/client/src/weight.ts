@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { encodeEditContent } from "@sanguine.build/proto/v1";
 
 import { unsaved as limits } from "./budget.ts";
@@ -14,7 +15,7 @@ export function weigh({ changes, run = 0, countsIn = "" }: Changes): number {
     return before;
   }
 
-  const content = encodeEditContent({ changes, run, countsIn });
+  const content = encodeEditContent({ changes, run, countsIn, ...largestName });
   const bytes = content.ok ? content.bytes.length : limits.bytes;
 
   known.set(changes, bytes);

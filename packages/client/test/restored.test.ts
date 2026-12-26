@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, type Entry, RunEnd } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -231,6 +232,7 @@ test("work in a run that names no history does not get one when it is sent again
 
   const edit = {
     ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes, run: 2, countsIn: "" },
+    ...largestName,
   };
 
   const { canvas, server, device } = await comesBack([
@@ -253,6 +255,7 @@ test("a change by hand is sent again after a restore, also when it names run 0 a
 
   const edit = {
     ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes, run: 0, countsIn: "old" },
+    ...largestName,
   };
 
   const { canvas, server } = await comesBack([
@@ -283,7 +286,7 @@ function shows(server: Line, clientId: string, historyId: string): void {
 async function comesBackWith(what: keyof typeof byHand, keptIn: string) {
   const edit: Edit = {
     ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes: [] },
-    ...{ run: 0, countsIn: "", request: byHand[what] },
+    ...{ run: 0, countsIn: "", ...largestName, request: byHand[what] },
   };
 
   const { tab, line, lines, clock } = newWires(

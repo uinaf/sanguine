@@ -2,7 +2,7 @@ import type { Sender } from "@sanguine.build/proto/v1";
 import type { Listener, Socket } from "@sanguine.build/client";
 import type { Peer, Seat } from "@sanguine.build/room";
 
-import type { Process, Stage } from "./stage.ts";
+import { type Process, type Stage, whenAwake } from "./stage.ts";
 import type { Step } from "./story.ts";
 import type { End, Wire, Wires } from "./wire.ts";
 
@@ -140,14 +140,16 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     };
 
     const serverHears = () => {
-      if (states.server !== "closed") {
-        states.server = "closed";
-        finish();
+      whenAwake(stage, line.server, "news", () => {
+        if (states.server !== "closed") {
+          states.server = "closed";
+          finish();
 
-        if (line.server.isAlive) {
-          seat?.leave();
+          if (line.server.isAlive) {
+            seat?.leave();
+          }
         }
-      }
+      });
     };
 
     const closeWire = (by: End) => {
@@ -205,11 +207,13 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       const at = Math.max(pipe.last, stage.now() + delayOf(tab, way) + extra);
 
       const forget = stage.after(at - stage.now(), `${name}: ${way} arrives`, () => {
-        pipe.items.delete(item);
+        whenAwake(stage, way === "up" ? line.server : process, "news", () => {
+          pipe.items.delete(item);
 
-        if (!isDead) {
-          deliver(way, item);
-        }
+          if (!isDead) {
+            deliver(way, item);
+          }
+        });
       });
 
       const item: Item = { bytes, forget };
@@ -396,9 +400,11 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
           states.server = "closed";
           put("down", "close");
           stage.after(stage.delay("close"), `${name}: the server is told of its close`, () => {
-            if (line.server.isAlive) {
-              seat?.leave();
-            }
+            whenAwake(stage, line.server, "news", () => {
+              if (line.server.isAlive) {
+                seat?.leave();
+              }
+            });
           });
         }
       },
@@ -416,7 +422,8 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     } else {
       wire = wires.connect();
       stage.wait(wire.opened);
-      stage.after(stage.delay("dial"), `${name}: reaches ${address.process.name}`, () => {
+
+      const reach = () => {
         if (isDead || states.tab === "closed" || states.server === "closed") {
           return;
         }
@@ -437,6 +444,10 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
             listener.opened();
           }
         });
+      };
+
+      stage.after(stage.delay("dial"), `${name}: reaches ${address.process.name}`, () => {
+        whenAwake(stage, address.process, "news", reach);
       });
     }
 

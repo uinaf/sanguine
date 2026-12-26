@@ -12,7 +12,7 @@ node lab/sim/main.ts --help                # every option and exit code
 
 On 4 cores it plays about 2,000 stories a minute, and about 1,000 with `--real`.
 
-It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays 24,000 new stories each day, and keeps the output with the token when one fails.
+It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays 24,000 new stories with one server and 12,000 with two each day, and keeps the output with the token when one fails.
 
 ## When it finds something
 
@@ -29,6 +29,8 @@ Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 ## The parts of the judge
 
 A story has one canvas or two, and all its pages share the servers. Each canvas has a judge of its own, and both use the same names for their cards, so that a mix shows. A server names the canvas of each problem, and the judge of that canvas takes it. Any report that no fault explains is a failure of the story. Two pages can belong to one author with two devices, also on two canvases. A message of the judge names the page, not the author. Three authors are one agent, in two runs and for two people, so the judge sees when one of these parts is lost. Each server start has a clock of its own, up to 10 s apart from the others.
+
+In three of ten stories, a server nearly loses its claim. It stands still for up to 10 seconds while its clocks go on, or an extension of its claim fails, comes late or gets no answer, or it stops while a save is on its way. With two servers, some pages go to the other one meanwhile, so that it takes the canvas.
 
 In three of ten stories, one of the people is an agent that works for another one. It starts a run, edits, finishes or is stopped by a person, and can crash in between. In most of these stories, people also undo a run, often two at once or right after a reload. Often it writes from an old reading. The judge has its own rules for the end of a run and for `changed` (E15).
 
@@ -82,6 +84,7 @@ These are limits of the method. Another check must cover them.
 - Two edits of one client with the same number and content, after a device went back. When a server forgot one of them, the page may call the other one "unknown" too, and the judge accepts it.
 - Whether a server passed over an edit that it could have refused since it came, when a later one of the same client is refused and the server never stores the earlier one. "a page that comes again keeps the order of its edits" in [the tests of the room](../../packages/room/test/refusals.test.ts) covers it.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
+- What a server may still show after its claim ran out (O3). The room does not go quiet yet ([#38](https://github.com/uinaf/sanguine/issues/38)), and the judge does not look for it.
 - Whether pages that lose one server come back at different moments. Each page alone is right. A test of the client loop compares two.
 - What no story does. A seed is a sample and proves nothing about the others. [`src/cases.ts`](src/cases.ts) says what must occur, and what cannot.
 

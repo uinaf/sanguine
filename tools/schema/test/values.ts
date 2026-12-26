@@ -226,3 +226,6 @@ export const places = (schema: Schema, message: Message, value: Plain): Readonly
 export const refusalOf = <Refusal>(
   result: { readonly ok: true } | { readonly ok: false; readonly refusal: Refusal },
 ): Refusal | "accepted" => (result.ok ? "accepted" : result.refusal);
+
+/** What names an edit, and what every EditContent and every Edit has. */
+export const editName = { madeIn: "history", madeAt: 0, random: new Uint8Array(16) };

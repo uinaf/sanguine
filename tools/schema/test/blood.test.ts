@@ -20,7 +20,7 @@ import { listsOf, wrapped } from "./lists.ts";
 import { rootOf, roots } from "./roots.ts";
 import { editOf, groupOf, mostItems, times } from "./shapes.ts";
 import { spoiledMessage } from "./spoil.ts";
-import { makeMessage, messageOf, places, plainOf } from "./values.ts";
+import { editName, makeMessage, messageOf, places, plainOf } from "./values.ts";
 import { inOtherLibrary, schema } from "./schema.ts";
 import { fromTop } from "./tree.ts";
 
@@ -93,7 +93,14 @@ for (const [x, reason] of signedNumbers) {
     const point = [26, 1 + number.length, 8, ...number];
     const setPoint = [10, 1, 111, 18, 0, ...point];
     const change = [42, setPoint.length, ...setPoint];
-    const answer = compare("EditContent", Uint8Array.of(10, change.length, ...change));
+    const rest = encodeEditContent({ changes: [], run: 0, countsIn: "", ...editName });
+    assert.ok(rest.ok);
+
+    const answer = compare(
+      "EditContent",
+      Buffer.concat([Uint8Array.of(10, change.length, ...change), rest.bytes]),
+    );
+
     assert.equal(answer.kind === "unreadable" ? answer.reason : undefined, reason);
     assert.equal(answer.kind, reason === undefined ? "value" : "unreadable");
   });
@@ -239,7 +246,7 @@ test("Blood refuses a length that lies before it allocates", async () => {
 
   assert.deepEqual(
     [...roots.keys()].filter((name) => reasons.has(`${name} too_long`)),
-    ["Edit", "CoreInput", "CoreOutput", "ClientMessage"],
+    ["Edit", "EditContent", "CoreInput", "CoreOutput", "ClientMessage"],
   );
 
   assert.equal(fresh.memory(), before);
@@ -284,15 +291,26 @@ test("Blood stops reading at the item that is too many", () => {
   const entry = encodeEntry(mostInEntry);
   assert.ok(entry.ok);
   const edit = encodeEdit(full);
-  const content = encodeEditContent({ changes: full.changes, run: 0, countsIn: "" });
+
+  const content = encodeEditContent({
+    changes: full.changes,
+    run: 0,
+    countsIn: "",
+    ...editName,
+  });
+
   assert.ok(edit.ok);
   assert.ok(content.ok);
+
+  const none = encodeEditContent({ changes: [], run: 0, countsIn: "", ...editName });
+  assert.ok(none.ok);
+  const emptyChanges = new Uint8Array(2 * 4076).map((_, at) => (at % 2 === 0 ? 0x0a : 0));
 
   const lists: ReadonlyArray<readonly [string, number, Uint8Array]> = [
     ["Edit", 0x22, edit.bytes],
     ["EditContent", 0x0a, content.bytes],
     ["Entry", 0x12, entry.bytes],
-    ["EditContent", 0x0a, new Uint8Array(2 * 4076).map((_, at) => (at % 2 === 0 ? 0x0a : 0))],
+    ["EditContent", 0x0a, Buffer.concat([none.bytes, emptyChanges])],
   ];
 
   for (const [name, key, most] of lists) {
