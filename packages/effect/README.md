@@ -121,6 +121,7 @@ Effect.runFork(page.pipe(Effect.provide(CanvasClient.browser())));
 
 - **`url` is a function,** because one page can open several canvases. It gets the name and the id of a canvas and gives its address, such as `(name, id) => "/canvas/" + id`. Without it, the page asks the server that it came from, as `startLocalServer` wants it.
 - **`coreUrl` is where `core.wasm` stands,** when [the page does not find it by itself](https://github.com/uinaf/sanguine/blob/main/packages/client/README.md#in-a-browser).
+- **`getPass` brings a signed pass** to a server that checks people, as in the [Promise SDK](../client/README.md#people-who-sign-in). Like `url`, it gets the name and the id of the canvas, because one page can open several canvases. A function without arguments fits too. The page asks it again for each connection and each renewal, and never stores or reports the pass.
 - **`CanvasNotOpened` says why** a canvas did not open, for example in a private window. Its `cause` then has the name `DeviceUnavailable`.
 - **`openCanvas` takes a time limit,** such as `Effect.timeout`. A new try waits until the one before it is gone, because a page can have a canvas open only once. So give the new try enough time.
 - **What goes wrong later** goes to the log of Effect.
