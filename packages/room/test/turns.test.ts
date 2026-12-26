@@ -30,10 +30,15 @@ function sizeOf({ edit: value, oldestOpenEdit }: Proposal): number {
 
 function heldTurns(): { here: World; goOn: () => void } {
   const gate = Promise.withResolvers<void>();
+  let isReading = false;
 
   const here = openWorld({
     nextTurn: async () => {
-      await gate.promise;
+      if (!isReading) {
+        isReading = true;
+        await gate.promise;
+      }
+
       await new Promise((resolve) => {
         setImmediate(resolve);
       });
