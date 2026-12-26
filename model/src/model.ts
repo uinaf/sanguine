@@ -805,7 +805,6 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
     return writers.length === 0 && copy.head < lastNumber ? withoutAccess(copy, kind.value) : null;
   }
 
-<<<<<<< HEAD
   if (kind.case === "clientsForgotten") {
     const clients = withoutClients(copy.clients, kind.value.upTo, received.savedAt);
     const isRight = writers.length === 0 && copy.head < lastNumber;
@@ -814,14 +813,6 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
   }
 
   if (!author || kind.case === "unknown" || entrySize(received) > maxSize.entry) {
-=======
-  if (
-    !author ||
-    kind.case === "unknown" ||
-    kind.case === "clientsForgotten" ||
-    entrySize(received) > maxSize.entry
-  ) {
->>>>>>> lane/35-forget-messages
     return null;
   }
 
