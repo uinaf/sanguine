@@ -26,8 +26,8 @@ export type Holds = {
   readonly ask: (connection: object, who: Holder, hold: Hold) => void;
   readonly leaves: (connection: object) => void;
   /**
-   * Call it right before the core decides this group. Gives what is held then. Until `closed`, nobody
-   * gets a new hold when the group has a change of an agent or an undo (H2).
+   * Call it right before the core decides this group. Gives what is held then. While a change of an agent
+   * or an undo is in the open group, nobody gets a new hold (H2). `tookOnly` and `closed` can end that.
    */
   readonly opened: (group: ReadonlyArray<Proposal>) => HeldNow;
   /** The core took only these of the group. The others keep nobody away any more. */

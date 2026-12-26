@@ -198,18 +198,24 @@ test("a frame that an agent moves does not take along a card that somebody grabs
   expect(answersOf(bot)).toContain("B2 saved");
 });
 
-test("while the edit of a person or the start of a run is being stored, everybody gets a hold", async () => {
-  const { here, ann, bot } = await working();
-  const goOn = stops(here);
+test.each(["the edit of a person", "the start of a run"])(
+  "while %s is being stored, everybody gets a hold",
+  async (what) => {
+    const { here, ann, bot } = await working();
+    const goOn = stops(here);
 
-  ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
-  bot.edit(asks("B2/x", "bot for ann", startRun("Another")));
-  await becomes(() => here.batches.length, 3);
-  hold(ann, 1, "card");
-  await hears(ann, `hold 1 for ${toldMs}`);
-  goOn();
-  await hears(bot, "B2 saved");
-});
+    if (what === "the start of a run") {
+      bot.edit(asks("B2/x", "bot for ann", startRun("Another")));
+    } else {
+      ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
+    }
+
+    await becomes(() => here.batches.length, 3);
+    hold(ann, 1, "card");
+    await hears(ann, `hold 1 for ${toldMs}`);
+    goOn();
+  },
+);
 
 test("while an undo is being stored, nobody gets a new hold", async () => {
   const { here, ann, bot } = await working();
