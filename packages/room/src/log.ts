@@ -25,7 +25,7 @@ export type Log = {
    */
   readonly bytesAfter: (position: number) => number;
   readonly push: (entries: ReadonlyArray<Uint8Array>) => void;
-  /** Whether the log has this edit at this position. */
+  /** For an edit that this room stored just now. For an older one, `look` asks the journal first. */
   readonly has: (position: number, edit: Named) => boolean;
   /** The edit that the log has under this number. A snapshot leaves out what its client has settled. */
   readonly find: (edit: Named) => Place | undefined;
