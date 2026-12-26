@@ -182,11 +182,26 @@ A `load` without a fault always ends the preview, also with no entries: the show
 - There is one time for a group. When the host sends the same batch to the journal again, it keeps the same bytes, so also the time.
 
 1. If a group is open, the fault is `batch_open` (J1).
-2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit gives exactly one answer.
-3. If there is at least one entry, the group is now open. The output has only the part **to store**. Each entry has the time of this `decide`. Beside the entries, every edit of the group is named in its order, with its client id, its number and the position of the entry that it made. The position is 0 when it made none: it was refused, or it was decided before, also earlier in the same group. So the host sees before it stores anything that no edit is missing. This is no answer. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
-4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one. The output has all answers. No group is open.
+2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit that the group **takes** gives exactly one answer. The group ends early when its **work** would get too large (below).
+3. If there is at least one entry, the group is now open. The output has only the part **to store**. Each entry has the time of this `decide`. Beside the entries, every edit that the group took is named in its order, with its client id, its number and the position of the entry that it made. The position is 0 when it made none: it was refused, or it was decided before, also earlier in the same group. So the host sees before it stores anything that no edit is missing. This is no answer. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
+4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one. The output has all answers, one for each edit that the group took. No group is open.
 
 An empty group is allowed. Its output is empty, and it opens nothing.
+
+**When a group ends early.** A delete of 70 bytes stores the whole object, so a small group can make a core open and store a whole canvas. That is why the core adds up the **work** of a group. It begins at 0, and all sizes are those of section 6.
+
+- **The objects of an edit** are the objects of its changes (section 8). For an undo of a run that is not undone and wrote nothing but fields, they are also the objects of which the run wrote a field, as the decided copy has the run at that moment. Each counts once.
+- **Before each edit,** take those of its objects that the confirmed copy has and that no earlier edit of this group had. Add their sizes in the confirmed copy to the work. If the result is above 8,388,608 (8 MiB) and this is not the first edit of the group, the group ends before this edit. It takes neither this edit nor any later one.
+- **After each edit** that made an entry, add the size of the entry.
+- The answer does not matter: the objects of an edit that is refused, or was decided before, count too.
+
+An edit that the group did not take has no answer and leaves no trace: no settled number, no floor, no change. The core does not remember it. The edits that the group took are always the first ones, in order, and at least one. So the length of the list beside the entries, or the number of answers when there is no entry, says where the group ended. **Chosen here.**
+
+**What the host does with the others:** it puts them back in front of all edits that wait, in their order, and sends them with the next `decide`. That one has its own time and its own held ids.
+
+- **They get no answer until then.** If the host stops for good before that, they never get one from it, and their clients send them again (E6).
+- **A hold can be granted in between, and then an agent's edit that was put back is refused with `held`. This is right and wanted:** a hold that waits goes before the next group (H12), and an edit is held to what is held when it is decided (H1).
+- **An edit that was put back needs no second look into the log for its edit id (E3).** Only this host stores, and an edit id never stands twice in a group, so what the group stored cannot be this edit.
 
 **The core copies the time and does nothing else with it.** It never compares two times, and no answer depends on one. Only the position says which one came first.
 
@@ -213,13 +228,14 @@ An empty group is allowed. Its output is empty, and it opens nothing.
 **Before it is sent:**
 
 - `too_large`: the batch is certainly not stored and can never be stored later.
-- `forget`: nobody has heard an answer of this group. If the batch may still be stored, this core gets no more inputs. If it is certainly not stored, the core can go on, also with the same edits in smaller groups.
+- The edits of the group are those that it took.
+- `forget`: nobody has heard an answer of this group. If the batch may still be stored, this core gets no more inputs. If it is certainly not stored, the core can go on, also with the same edits in smaller groups. The host sends them before the edits that this group did not take.
 
 1. If no group is open, the fault is `no_batch`.
 2. If the head is not the decided head, the fault is `wrong_head`.
 3. The decided copy becomes equal to the confirmed one. The group closes.
 4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors of its entries. So a number that such an entry made it forget has its answer again.
-5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one. The output has the answers.
+5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one. The output has the answers. This never ends early: each edit is refused before the core looks at an object, so it opens none and makes no entry, and the objects that the group had opened are gone since step 3.
 
 **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
 
@@ -236,6 +252,8 @@ The core does not compare `counts_in` with the present history. So after a resto
 3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 2 of section 4. A request changes no object, no record of a run and not the head in the shown copy, and the next edit continues. Its number is settled, and it moves no floor, because the guess does not know if the server saves it. So an edit in a run that only this preview starts is refused in the guess, with `run_ended`.
 4. The decided and the confirmed copy do not change, and neither does any floor in them. No group opens. The shown copy has floors of its own: they begin equal to the confirmed ones, and an edit with changes that is saved in the guess moves them as section 4 says. So a later edit of the same preview whose number is below such a floor is `forgotten` in the guess and changes no object. The next preview begins with the confirmed floors again.
 5. The output has, under **known**, the answers that the confirmed copy already has. Look at each edit alone, in order: if step 1 or 2 of section 4 gives an answer on the confirmed copy, this answer is known. It moves no floor, so an edit that occurs twice is answered twice, each time from the same copy. A client's core can only give saved at a position, `number_reused`, or `forgotten`, because the entries say its floor. A core that has decided edits can also give `undone` and other refusals. What only this preview saved or refused is not known, because a guess is never an answer.
+
+**A preview never ends early,** however much work it is. A person must see all of their open work: otherwise a deleted object would come back on the screen while its delete still waits.
 
 Every other input that gives no fault ends the preview, except `read`, `changes`, `snapshot`, `stop_snapshot` and `compare_part`. After a `load`, the client sends `preview` again with the edits that are still open.
 
@@ -740,6 +758,8 @@ These follow from the sections above. A test can check them without the model.
 - **A core that opens from a snapshot goes on as the one that gave it.** Load the entries after it, and give both the same inputs: they give the same entries, faults, views and answers. Only a number that was refused or answered with `undone` before the snapshot is decided again, and until then the views of the opened core do not have it.
 - Change one thing in the joined parts: `compare_part` finds a part that is not equal, or a part that cannot be read.
 - If `compare_part` finds every part equal and the last one was there, `load_part` takes the same parts in a new core.
+- **A group ends where its work gets too large, and nowhere else.** The entries, the confirmed copy before the group and the edits say where that is.
+- Send the edits that a group did not take again, in front of the next ones. Then each edit gets the same answer as in groups that never end early, if nobody holds something new and nothing else comes in between.
 - An edit is saved at most once.
 - An object id is created at most once.
 - In every copy, also the shown one, each parent is an object of the same copy, nothing lies inside itself, and no level is above 64.
@@ -765,6 +785,14 @@ These follow from the sections above. A test can check them without the model.
 | 3    | `stored` with head 2                                                                                                                         | Answers: A1 saved at 1, B1 saved at 2, A2 refused `object_exists`, A1 saved at 1. To send: entries 1 and 2                                                       |
 | 4    | `decide`: A2/z again, A2/q                                                                                                                   | Answers: A2 refused `object_exists`, A2 refused `number_reused`                                                                                                  |
 | 5    | `stored` with head 2                                                                                                                         | Fault `no_batch`                                                                                                                                                 |
+
+**A group that ends early.** `c1` to `c17` exist and are saved at 1 to 17. `c1` to `c15` have the largest size, 262,144. `c16` has 200,000 and `c17` has 107,904. A delete makes an entry of 1,024 more than its object, because the objects lie at the top. So the work after 15 deletes is 15 × 525,312 = 7,879,680.
+
+| Step | Input                                                               | Output                                                                                                                       |
+| ---- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `decide`: B1 to B17 by ann delete `c1` to `c17`. B18 creates `note` | To store: entries 18 to 34. B1 to B17 are named, and B18 is not. With `c17` the work was 8,388,608, which is not above 8 MiB |
+| 2    | `stored` with head 34. `decide`: B18 again                          | Answers: B1 to B17 saved. Then to store: entry 35, B18 at 35                                                                 |
+| 1b   | Or `c17` has 107,905 at step 1                                      | To store: entries 18 to 33. B1 to B16 are named. B17 and B18 have no answer, and nothing is settled for them                 |
 
 **A refusal that depended on a dropped entry.** `card` exists and is saved.
 
