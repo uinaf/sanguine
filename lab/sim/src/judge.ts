@@ -183,7 +183,7 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       const isOver = sayError(error).includes("before the canvas was restored");
 
       if (isOver && edit.task.countsIn !== people.welcomedIn(edit.tab)) {
-        edit.state = "gone";
+        edit.state = edit.said?.state ?? "gone";
       } else if (isHeldBack) {
         saw("undo turned away at the click");
       } else if (!early.has(id) && !isPlanted(error)) {

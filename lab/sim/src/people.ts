@@ -47,6 +47,7 @@ type Page = {
   shown: Set<Edit>;
   saved: Set<Edit>;
   told: Set<Edit>;
+  settled: Set<Edit>;
 };
 
 export type People = {
@@ -175,6 +176,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         shown: new Set(),
         saved: new Set(),
         told: new Set(),
+        settled: new Set(),
       },
     };
 
@@ -407,6 +409,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           edit.state = "gone";
         }
 
+        if (page.settled.has(edit) && (edit.state === "waiting" || edit.state === "saved")) {
+          edit.state = "gone";
+        }
+
         if (!isAway(page, all, edit, hasMore)) {
           fail(
             "the page forgot an edit",
@@ -448,6 +454,11 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           isProblem(before) &&
           said.state === "saved" &&
           (edit.isRestored || before.state === "unknown" || isDone(edit, said))
+        ) &&
+        !(
+          before.state === "saved" &&
+          before.position === undefined &&
+          (edit.isRestored || page.goalIn !== page.history)
         ) &&
         (isEnd(before) || stepOf(said) < stepOf(before))
       ) {
@@ -737,25 +748,16 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       devices.of(tab).readUpTo = 0;
 
       for (const edit of editsOf(tab)) {
-        const isEnded = edit.state === "waiting" || edit.state === "saved";
-
-        if (!isEnded) {
-          continue;
-        }
-
         const was = within(page.history, () => placeOf(edit));
 
-        if (was === undefined || edit.task.request !== undefined) {
+        if (was === undefined) {
           continue;
         }
+
+        page.settled.add(edit);
 
         if (placeOf(edit) === undefined) {
           saw("a restore took a saved edit");
-          edit.state = "gone";
-        } else if (edit.state !== "saved") {
-          edit.state = "saved";
-          edit.said = { state: "saved", position: was };
-          edit.isKnownSaved = true;
         }
       }
     }
