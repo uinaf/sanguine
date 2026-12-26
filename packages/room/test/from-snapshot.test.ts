@@ -125,10 +125,13 @@ test("a room opens from the newest checked snapshot, and reads its last entry an
   expect(here.problems).toEqual([]);
 });
 
-test("a canvas never opens from a snapshot that nobody has checked", async () => {
+test.each([
+  ["nobody has checked", "stored"],
+  ["a check has found wrong", "wrong"],
+])("a canvas never opens from a snapshot that %s", async (_, state) => {
   const here = await closed();
 
-  here.database.exec("UPDATE snapshot SET state = 'stored'");
+  here.database.prepare("UPDATE snapshot SET state = ?").run(state);
 
   const ann = await comesBack(here);
 
