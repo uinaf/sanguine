@@ -382,6 +382,29 @@ function court(authors?: Array<number>) {
 
       return arrives;
     },
+    comesAs: (number: number, act: Act, id: number) => {
+      const changes = changesOf(act, 1, number);
+
+      const edit = {
+        ...{ clientId: "id", number, digest: digestOf(changes, number), changes },
+        ...{ run: 0, countsIn: "", ...nameOf(id) },
+      };
+
+      const bytes = must(
+        encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value: edit } }),
+      );
+
+      judge.arrives({ tab: 1, client: 1, line, server, bytes });
+    },
+    asksAbout: (editNumber: number, madeAt: number) => {
+      const question = { ...nameOf(1), editNumber, madeAt, digest: new Uint8Array(32) };
+
+      const bytes = must(
+        encodeClientMessage({ oldestOpenEdit: 9, kind: { case: "question", value: question } }),
+      );
+
+      judge.arrives({ tab: 1, client: 1, line, server, bytes });
+    },
     stores: (entry: Uint8Array) => {
       log.push(entry);
       judge.look();
@@ -519,6 +542,19 @@ function goesBackToARefusal(now: Court): void {
   now.gives();
 }
 
+const rowOf = (position: number, act: Act) => ({
+  ...nameOf(position),
+  ...{ position, digest: digestOf(changesOf(act, 1, position), position) },
+});
+
+const notInLog = (editNumber: number): ServerMessageKind => ({
+  case: "found",
+  value: {
+    ...{ editNumber, random: nameOf(1).random },
+    outcome: { case: "notInLog", value: { upTo: 1 } },
+  },
+});
+
 const batch = (fence: number) => ({
   ...{ canvas: "canvas", log: "", history: "history", fence, expectedHead: 0, batchId: "batch" },
   entries: [new Uint8Array([1])],
@@ -612,7 +648,45 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.asks(1, "create");
     now.sends(1);
     now.log.push(entryOf(1, "create"));
+    now.judge.reached({ ...batch(1), edits: [rowOf(1, "create")] }, 0, { tag: "stored", head: 1 });
+  },
+  "one id for two entries": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.asks(2, "move");
+    now.sends(2);
+    now.comesAs(2, "move", 1);
+    now.log.push(entryOf(1, "create"));
+    now.log.push(entryOf(2, "move", { before: card("card 1", "edit 1") }));
+
+    now.judge.reached(
+      { ...batch(1), edits: [rowOf(1, "create"), { ...rowOf(2, "move"), ...nameOf(1) }] },
+      0,
+      {
+        ...{ tag: "stored", head: 2 },
+      },
+    );
+  },
+  "stored without its id": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.log.push(entryOf(1, "create"));
     now.judge.reached(batch(1), 0, { tag: "stored", head: 1 });
+  },
+  "tried to store it again": (now) => {
+    savesOne(now);
+    now.asks(2, "move");
+    now.sends(2);
+
+    now.judge.reached({ ...batch(1), expectedHead: 1, edits: [rowOf(1, "create")] }, 1, {
+      tag: "known",
+      edits: [{ position: 1, digest: rowOf(1, "create").digest }],
+    });
+  },
+  "says that it is not in the log": (now) => {
+    savesOne(now);
+    now.asksAbout(1, 0);
+    now.hears(notInLog(1));
   },
   "turned the newest server away": (now) => {
     now.judge.reached(batch(1), 0, { tag: "fenced", fence: 2 });
@@ -1845,6 +1919,33 @@ test("a trap counts only when the client has taken the answer", () => {
   now.passes(6000);
   now.asks(2, "create", 2);
   now.sends(2);
+
+  expect(whats(now)).toEqual([]);
+});
+
+test("an edit with the same random bytes and another place is another edit", () => {
+  const now = court();
+
+  savesOne(now);
+  now.asksAbout(2, 1);
+  now.hears(notInLog(2));
+
+  expect(whats(now)).toEqual([]);
+});
+
+test("a batch may name its edits in any order", () => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.asks(2, "move");
+  now.sends(2);
+  now.log.push(entryOf(1, "create"));
+  now.log.push(entryOf(2, "move", { before: card("card 1", "edit 1") }));
+
+  now.judge.reached({ ...batch(1), edits: [rowOf(2, "move"), rowOf(1, "create")] }, 0, {
+    ...{ tag: "stored", head: 2 },
+  });
 
   expect(whats(now)).toEqual([]);
 });
