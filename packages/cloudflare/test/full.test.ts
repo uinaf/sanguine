@@ -44,6 +44,10 @@ test("an object that is nearly full stays up and can be read, and saves everythi
   await add(ann, "small");
   await sees(() => isSaved(ann), true);
   await ask({ port, path: "/fill?leave=100000" });
+  expect(says("The object has only 8 MB of 16 MB left."), "before the next save").toBe(0);
+  await add(ann, "middle");
+  await sees(() => isSaved(ann), true);
+  expect(says("The object has only 8 MB of 16 MB left."), "after it").toBe(1);
   expect((await ask({ port, path: "/save-many" })).text, "a save that needs the reserve").toBe(
     "stored, far above the line",
   );
@@ -58,12 +62,13 @@ test("an object that is nearly full stays up and can be read, and saves everythi
   expect(isSaved(ann), "an edit that does not fit").toBe(false);
 
   expect(ann.picture().whyLate, "the page says why").toBe("storage_full");
-  expect(says('set "objectBytes" higher'), "the operator hears it once").toBe(1);
+  expect(says("The object is nearly full."), "the operator hears it once").toBe(1);
   expect(says("The object has only"), "and once before that").toBe(1);
+  expect(says('set "objectBytes" higher'), "both name the number to set").toBe(2);
 
   const late = await openTab(port);
 
-  await sees(() => idsOf(late), ["small"]);
+  await sees(() => idsOf(late), ["middle", "small"]);
   await host.kill();
   await host.start();
   await sees(() => ann.picture().connection, "live");
@@ -71,7 +76,7 @@ test("an object that is nearly full stays up and can be read, and saves everythi
   await ask({ port, path: "/empty" });
   await sees(() => isSaved(ann), true);
 
-  const wanted = ["large", "small"];
+  const wanted = ["large", "middle", "small"];
 
   for (const tab of [ann, reader, late, await openTab(port)]) {
     await sees(() => idsOf(tab), wanted);
