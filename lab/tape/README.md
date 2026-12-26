@@ -25,8 +25,24 @@ Save this pilot as `.sanguine/tape/plan.json`. Replace `COMMIT` with the same fu
   "schema": "sanguine-tape-plan/2",
   "commit": "COMMIT",
   "scope": "pilot",
+  "targetSentEdits": 500,
+  "shards": [
+    { "id": "pilot-a", "seedStart": 3300001, "stories": 4, "steps": 60 },
+    { "id": "pilot-b", "seedStart": 3300005, "stories": 4, "steps": 60 },
+    { "id": "pilot-c", "seedStart": 3300010, "stories": 1, "steps": 300 }
+  ]
+}
+```
+
+For the long pilot, use separate plan, data and result paths with the same build:
+
+```json
+{
+  "schema": "sanguine-tape-plan/2",
+  "commit": "COMMIT",
+  "scope": "pilot",
   "targetSentEdits": 1,
-  "shards": [{ "id": "pilot-a", "seedStart": 3300001, "stories": 1, "steps": 60 }]
+  "shards": [{ "id": "step2000", "seedStart": 3300020, "stories": 1, "steps": 2000 }]
 }
 ```
 
@@ -34,6 +50,7 @@ Save this pilot as `.sanguine/tape/plan.json`. Replace `COMMIT` with the same fu
 - `sentEdits` counts proposals in decodable `decide` inputs from the main comparison, including faulting requests and untaken suffixes. The gate reconstructs `recordedSentEdits` from the tape. Invariant checks and extra probes contribute zero. All outputs still have to match.
 - `takenEdits` comes from `Coverage.edits`. The gate independently derives `recordedTakenEdits` from the matching replies: `toStore.decided` or `released.answers` gives the length of the taken prefix. A fault takes none. The two counts must agree in every shard.
 - `repeatedSubmissions` counts later occurrences of the same client ID, edit number and digest within a story. It includes retries and deliberate repeats. It does not change either threshold.
+- `savedEdits` counts entries newly confirmed by `stored` in the main comparison. `editEntries` is the subset with kind `edit`; the rest start or end runs or record undo. `savedAnswers` counts every saved reply. `replayedSavedAnswers` counts replies beyond the first for each newly confirmed position, including replies for older positions. The gate checks these counts against the tape and counts `probeSteps` separately. Use fresh data for metadata version 3.
 - Shard raw tape is capped at 64 MiB (`lab/tape/limits.ts`). Record aborts above the cap; gate and replay refuse an oversized shard. Keep one 2,000-step story per shard and split smaller stories so each shard stays under the cap.
 
 ## Record, replay and gate
@@ -46,6 +63,7 @@ node lab/tape/gate.ts --plan .sanguine/tape/plan.json --data .sanguine/tape/data
 
 - Both commands accept `--slice k/n` (zero-based, by plan order). Only `record.ts` accepts `--shard <id>`. Share one plan and build across slices. Collect the data and results under their original paths before gating. Resume verifies selected tapes and completed results before skipping them. Keep inputs immutable during replay.
 - `replay.ts --host all` runs the full six-host matrix one shard at a time; native paths are batched to stay under argv limits.
+- Replay exits 1 on a difference. It keeps the result and reports it again on resume. Use a separate results directory for another attempt. Use a filesystem with hard links for atomic publication. A player launch, transport or timeout failure exits 2. Fix the cause and rerun the same command to resume. `--timeout-ms` can shorten the five-minute wait for a reply.
 - `gate.ts` checks plan, meta, tapes, result coverage, all six hosts and the release threshold. It rejects missing, duplicate or damaged results and any wrong output byte.
 
 ## Controls
@@ -58,7 +76,7 @@ pnpm exec vp test lab/tape/test
 
 They cover plan validation, slices, native argv bounds, the shard byte cap, independent proposal counting, inflated header and meta, probe exclusion and zero-step stories.
 
-The full controls need a built native player and real tapes:
+Run the full controls on the nine-story pilot with the native player, Chromium and workerd installed:
 
 ```sh
 node lab/tape/controls.ts --plan .sanguine/tape/plan.json --data .sanguine/tape/data --results .sanguine/tape/results --build .sanguine/tape/build

@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import {
@@ -24,7 +24,7 @@ import {
   maxShardTapeBytes,
   releaseSentEdits,
 } from "./limits.ts";
-import { decodeCoreInput, decodeCoreOutput } from "../../model/src/messages.ts";
+import { decodeCoreInput, decodeCoreOutput, decodeEntry } from "../../model/src/messages.ts";
 import { inspectTape } from "./tape.ts";
 
 export const lastSeed = 2 ** 32 - 1;
@@ -58,7 +58,7 @@ export const PlanSchema = object({
 });
 
 export const MetaSchema = object({
-  schema: literal("sanguine-tape-meta/2"),
+  schema: literal("sanguine-tape-meta/3"),
   shard: string(),
   seedStart: number(),
   stories: number(),
@@ -66,6 +66,10 @@ export const MetaSchema = object({
   sentEdits: number(),
   takenEdits: number(),
   savedEdits: number(),
+  editEntries: number(),
+  savedAnswers: number(),
+  replayedSavedAnswers: number(),
+  probeSteps: number(),
   tapeSteps: number(),
   tapeBytes: number(),
   tapeDigest: string(),
@@ -368,16 +372,90 @@ export function checkTape(tape: Uint8Array, meta: Meta, shard: PlanShard): TapeC
   let total = 0;
   let taken = 0;
   let repeatedSubmissions = 0;
+  let savedEdits = 0;
+  let editEntries = 0;
+  let savedAnswers = 0;
+  let replayedSavedAnswers = 0;
+  let probeSteps = 0;
   let story = -1;
   const submitted = new Set<string>();
 
   for (const step of steps) {
-    if (step.role === "comparison") {
+    if (step.role === "probe") {
+      probeSteps += 1;
+    } else {
       comparisonSteps[step.story] = (comparisonSteps[step.story] ?? 0) + 1;
       const { offset, length } = step.input;
       const input = decodeCoreInput(tape.subarray(offset, offset + length));
 
-      if (input.ok && input.value.kind.case === "decide") {
+      if (!input.ok || !["decide", "stored", "dropped"].includes(input.value.kind.case)) {
+        continue;
+      }
+
+      const output = decodeCoreOutput(
+        tape.subarray(step.output.offset, step.output.offset + step.output.length),
+      );
+
+      if (!output.ok) {
+        errors.push(
+          `tape ${shard.id} seed ${step.seed} core ${step.core} step ${step.step} has an unreadable decision output`,
+        );
+        continue;
+      }
+
+      const reply = output.value.kind;
+
+      if (reply.case === "released") {
+        const sent = reply.value.toSend;
+        const positions = new Set<number>();
+
+        if (sent) {
+          const request = input.value.kind;
+
+          if (
+            request.case !== "stored" ||
+            request.value.head !== sent.after + sent.entries.length
+          ) {
+            errors.push(`tape ${shard.id} has entries without a matching stored head`);
+          }
+
+          for (const [index, bytes] of sent.entries.entries()) {
+            const entry = decodeEntry(bytes);
+
+            if (
+              !entry.ok ||
+              entry.value.kind.case === "unknown" ||
+              entry.value.kind.case === "accessEnded"
+            ) {
+              errors.push(`tape ${shard.id} has an invalid committed edit entry`);
+              continue;
+            }
+
+            positions.add(sent.after + index + 1);
+            savedEdits += 1;
+
+            if (entry.value.kind.case === "edit") {
+              editEntries += 1;
+            }
+          }
+        }
+
+        for (const { outcome } of reply.value.answers) {
+          if (outcome.case === "saved") {
+            savedAnswers += 1;
+
+            if (!positions.delete(outcome.value.position)) {
+              replayedSavedAnswers += 1;
+            }
+          }
+        }
+
+        if (positions.size) {
+          errors.push(`tape ${shard.id} has a committed entry without a saved answer`);
+        }
+      }
+
+      if (input.value.kind.case === "decide") {
         if (story !== step.story) {
           submitted.clear();
           story = step.story;
@@ -401,19 +479,6 @@ export function checkTape(tape: Uint8Array, meta: Meta, shard: PlanShard): TapeC
 
           submitted.add(key);
         }
-
-        const output = decodeCoreOutput(
-          tape.subarray(step.output.offset, step.output.offset + step.output.length),
-        );
-
-        if (!output.ok) {
-          errors.push(
-            `tape ${shard.id} seed ${step.seed} core ${step.core} step ${step.step} has an unreadable decision output`,
-          );
-          continue;
-        }
-
-        const reply = output.value.kind;
 
         if (reply.case === "fault") {
           continue;
@@ -473,6 +538,24 @@ export function checkTape(tape: Uint8Array, meta: Meta, shard: PlanShard): TapeC
     );
   }
 
+  const totals = { savedEdits, editEntries, savedAnswers, replayedSavedAnswers, probeSteps };
+
+  for (const field of [
+    "savedEdits",
+    "editEntries",
+    "savedAnswers",
+    "replayedSavedAnswers",
+    "probeSteps",
+  ] as const) {
+    if (meta[field] !== totals[field]) {
+      errors.push(`meta ${shard.id} reports ${field} ${meta[field]}, tape has ${totals[field]}`);
+    }
+  }
+
+  if ((meta.counts["answer saved"] ?? 0) !== savedAnswers) {
+    errors.push(`meta ${shard.id} coverage differs from ${savedAnswers} saved answers`);
+  }
+
   if (steps.length !== meta.tapeSteps) {
     errors.push(`tape ${shard.id} has ${steps.length} steps, not meta's ${meta.tapeSteps}`);
   }
@@ -481,7 +564,16 @@ export function checkTape(tape: Uint8Array, meta: Meta, shard: PlanShard): TapeC
 }
 
 export async function writeResult(resultsDir: string, host: Host, result: Result): Promise<void> {
-  await writeAtomic(resultPath(resultsDir, host, result.shard), `${JSON.stringify(result)}\n`);
+  const file = resultPath(resultsDir, host, result.shard);
+  const temp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  await mkdir(dirname(file), { recursive: true });
+
+  try {
+    await writeFile(temp, `${JSON.stringify(result)}\n`, { flag: "wx" });
+    await link(temp, file);
+  } finally {
+    await rm(temp, { force: true });
+  }
 }
 
 export type HostSummary = {
@@ -507,6 +599,10 @@ export type GateReport = {
   readonly repeatedSubmissions: number;
   readonly targetSentEdits: number;
   readonly savedEdits: number;
+  readonly editEntries: number;
+  readonly savedAnswers: number;
+  readonly replayedSavedAnswers: number;
+  readonly probeSteps: number;
   readonly tapeSteps: number;
   readonly tapeBytes: number;
   readonly hosts: Partial<Record<Host, HostSummary>>;
@@ -569,6 +665,10 @@ export async function gate({
       repeatedSubmissions: 0,
       targetSentEdits: plan.targetSentEdits,
       savedEdits: 0,
+      editEntries: 0,
+      savedAnswers: 0,
+      replayedSavedAnswers: 0,
+      probeSteps: 0,
       tapeSteps: 0,
       tapeBytes: 0,
       hosts: {},
@@ -585,6 +685,10 @@ export async function gate({
   let recordedTakenEdits = 0;
   let repeatedSubmissions = 0;
   let savedEdits = 0;
+  let editEntries = 0;
+  let savedAnswers = 0;
+  let replayedSavedAnswers = 0;
+  let probeSteps = 0;
   let tapeSteps = 0;
   let tapeBytes = 0;
 
@@ -664,6 +768,10 @@ export async function gate({
     stories += meta.stories;
     sentEdits += meta.sentEdits;
     savedEdits += meta.savedEdits;
+    editEntries += meta.editEntries;
+    savedAnswers += meta.savedAnswers;
+    replayedSavedAnswers += meta.replayedSavedAnswers;
+    probeSteps += meta.probeSteps;
     tapeSteps += meta.tapeSteps;
     tapeBytes += meta.tapeBytes;
   }
@@ -827,6 +935,10 @@ export async function gate({
     repeatedSubmissions,
     targetSentEdits: plan.targetSentEdits,
     savedEdits,
+    editEntries,
+    savedAnswers,
+    replayedSavedAnswers,
+    probeSteps,
     tapeSteps,
     tapeBytes,
     hosts: summaries,

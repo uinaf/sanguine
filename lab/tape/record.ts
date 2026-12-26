@@ -97,6 +97,9 @@ async function recordShard(options: RecordOptions, identity: SourceIdentity): Pr
   let sentEdits = 0;
   let takenEdits = 0;
   let savedEdits = 0;
+  let editEntries = 0;
+  let savedAnswers = 0;
+  let probeSteps = 0;
   let inputs = 0;
   let changes = 0;
 
@@ -185,6 +188,12 @@ async function recordShard(options: RecordOptions, identity: SourceIdentity): Pr
           coverage.restarted(op, before);
         },
         stepped: (wholeOp, sent, before, seen, after) => {
+          if (sent.kind?.case === "stored" && seen.output.toSend) {
+            const { entries } = seen.output.toSend;
+            savedEdits += entries.length;
+            editEntries += entries.filter((entry) => entry.kind.case === "edit").length;
+          }
+
           if (sent.kind?.case === "decide") {
             storySent += sent.kind.value.proposals.length;
           } else if (sent.kind === null) {
@@ -222,7 +231,7 @@ async function recordShard(options: RecordOptions, identity: SourceIdentity): Pr
 
       sentEdits += storySent;
       takenEdits += coverage.edits;
-      savedEdits += coverage.counts.get("answer saved") ?? 0;
+      savedAnswers += coverage.counts.get("answer saved") ?? 0;
       inputs += coverage.inputs;
       changes += coverage.changes;
 
@@ -232,6 +241,10 @@ async function recordShard(options: RecordOptions, identity: SourceIdentity): Pr
 
       for (const core of cores) {
         tapeSteps += core.records.length;
+
+        if (core.role === "probe") {
+          probeSteps += core.records.length;
+        }
       }
 
       const storyBytes = Buffer.concat(
@@ -273,7 +286,7 @@ async function recordShard(options: RecordOptions, identity: SourceIdentity): Pr
   const seconds = (performance.now() - start) / 1000;
 
   const meta: Meta = {
-    schema: "sanguine-tape-meta/2",
+    schema: "sanguine-tape-meta/3",
     shard,
     seedStart,
     stories,
@@ -281,6 +294,10 @@ async function recordShard(options: RecordOptions, identity: SourceIdentity): Pr
     sentEdits,
     takenEdits,
     savedEdits,
+    editEntries,
+    savedAnswers,
+    replayedSavedAnswers: savedAnswers - savedEdits,
+    probeSteps,
     tapeSteps,
     tapeBytes,
     tapeDigest,

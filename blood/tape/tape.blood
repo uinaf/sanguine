@@ -67,6 +67,7 @@ fn play(tape: [u8], mut count: Count) fails { Cut, Bad, Different } {
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let failed: u8 = 0
+    let index: u64 = 0
     for file in std.os.args() {
         let tape = try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => return 2 }
         let count = Count { stories: 0, sent_edits: 0, steps: 0, seed: 0, cores: 0, step: 0 }
@@ -81,7 +82,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
             Different { why } => "{\"seed\":${count.seed},\"core\":${count.cores},\"step\":${count.step},\"why\":\"$why\"}",
         }
         if wrong != "null" { failed = 1 }
-        let _ = try std.sys.Stdio.write_out("{\"host\":\"native\",\"file\":\"$file\",\"stories\":${count.stories},\"sentEdits\":${count.sent_edits},\"steps\":${count.steps},\"wrong\":$wrong}\n")
+        let _ = try std.sys.Stdio.write_out("{\"host\":\"native\",\"index\":$index,\"stories\":${count.stories},\"sentEdits\":${count.sent_edits},\"steps\":${count.steps},\"wrong\":$wrong}\n")
+        index += 1
+        if failed == 1 { return failed }
     }
     failed
 }

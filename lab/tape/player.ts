@@ -83,13 +83,7 @@ export async function play(module: WebAssembly.Module, tape: Uint8Array): Promis
       pieces.push(tape.subarray(at, at + length));
       at += length;
     } else if (kind === 2 || kind === 5) {
-      try {
-        core = await openCore(module);
-      } catch (error) {
-        return bad(
-          `the core could not open: ${Error.isError(error) ? error.message : String(error)}`,
-        );
-      }
+      core = await openCore(module);
 
       cores += 1;
       step = 0;

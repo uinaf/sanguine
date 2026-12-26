@@ -1,11 +1,9 @@
 /// <reference lib="webworker" />
 import { play } from "./player.ts";
 
-const modulePromise = WebAssembly.compileStreaming(fetch("/core.wasm"));
-
 self.onmessage = async (event: MessageEvent<string>) => {
   try {
-    const module = await modulePromise;
+    const module = await WebAssembly.compileStreaming(fetch("/core.wasm"));
     const response = await fetch(event.data);
 
     if (!response.ok) {
@@ -18,17 +16,6 @@ self.onmessage = async (event: MessageEvent<string>) => {
 
     self.postMessage({ ...result, seconds: (performance.now() - start) / 1000 });
   } catch (error) {
-    self.postMessage({
-      stories: 0,
-      sentEdits: 0,
-      steps: 0,
-      seconds: 0,
-      wrong: {
-        seed: 0,
-        core: 0,
-        step: 0,
-        why: error instanceof Error ? error.message : String(error),
-      },
-    });
+    self.postMessage({ failure: error instanceof Error ? error.message : String(error) });
   }
 };

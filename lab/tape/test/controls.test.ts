@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 
 import { expect, test } from "vite-plus/test";
 
-import { encodeCoreInput, encodeCoreOutput, Fault } from "../../../model/src/messages.ts";
+import {
+  encodeCoreInput,
+  encodeCoreOutput,
+  encodeEntry,
+  Fault,
+} from "../../../model/src/messages.ts";
 import {
   maxNativeArgBytes,
   maxNativeArgFiles,
@@ -136,18 +141,14 @@ const shardOf = (overrides: Partial<PlanShard> = {}): PlanShard => ({
   ...overrides,
 });
 
-const metaFor = (
-  tape: Uint8Array,
-  shard: PlanShard,
-  overrides: { readonly tapeBytes?: number; readonly takenEdits?: number } = {},
-): Meta => {
+const metaFor = (tape: Uint8Array, shard: PlanShard, overrides: Partial<Meta> = {}): Meta => {
   const info = inspectTape(tape);
   const stories = info.ok ? info.info.stories : [];
   const steps = info.ok ? info.info.steps.length : 0;
 
   return parseMeta(
     JSON.stringify({
-      schema: "sanguine-tape-meta/2",
+      schema: "sanguine-tape-meta/3",
       shard: shard.id,
       seedStart: shard.seedStart,
       stories: shard.stories,
@@ -155,6 +156,10 @@ const metaFor = (
       sentEdits: stories.reduce((sum, story) => sum + story.sentEdits, 0),
       takenEdits: 0,
       savedEdits: 0,
+      editEntries: 0,
+      savedAnswers: 0,
+      replayedSavedAnswers: 0,
+      probeSteps: 0,
       tapeSteps: steps,
       tapeBytes: tape.byteLength,
       tapeDigest: createHash("sha256").update(tape).digest("hex"),
@@ -335,6 +340,85 @@ test("faults take no proposals and a corrupt decision reply fails the gate", () 
   expect(check(Uint8Array.of(255)).errors.join()).toContain("unreadable decision output");
 });
 
+const saved = (clientId: string, position: number) => ({
+  clientId,
+  editNumber: 1,
+  outcome: { case: "saved" as const, value: { position } },
+});
+
+test("SPEC 10: A1, B1, A1 again confirm two entries and return three saved answers", () => {
+  const entries = ["A", "B"].map((clientId) => {
+    const encoded = encodeEntry({
+      format: 5,
+      writers: [],
+      savedAt: 1000,
+      kind: {
+        case: "edit",
+        value: {
+          clientId,
+          number: 1,
+          digest: new Uint8Array(32),
+          oldestOpenEdit: 1,
+          changes: [],
+        },
+      },
+    });
+
+    if (!encoded.ok) {
+      throw new Error(encoded.refusal.reason);
+    }
+
+    return encoded.bytes;
+  });
+
+  const step = {
+    input: encodeInput({ kind: { case: "stored", value: { head: 2 } } }),
+    output: encodeOutput({
+      kind: {
+        case: "released",
+        value: {
+          answers: [saved("A", 1), saved("B", 2), saved("A", 1)],
+          toSend: { after: 0, entries },
+        },
+      },
+    }),
+  };
+
+  const tape = makeTape([
+    {
+      seed: 1,
+      headerSentEdits: 0,
+      cores: [
+        { role: "comparison", steps: [step] },
+        { role: "probe", steps: [step] },
+      ],
+    },
+  ]);
+
+  const shard = shardOf();
+
+  const meta = metaFor(tape, shard, {
+    savedEdits: 2,
+    editEntries: 2,
+    savedAnswers: 3,
+    replayedSavedAnswers: 1,
+    probeSteps: 1,
+    counts: { "answer saved": 3 },
+  });
+
+  expect(checkTape(tape, meta, shard).errors).toEqual([]);
+
+  for (const field of [
+    "savedEdits",
+    "editEntries",
+    "savedAnswers",
+    "replayedSavedAnswers",
+    "probeSteps",
+  ]) {
+    expect(checkTape(tape, { ...meta, [field]: -1 }, shard).errors.join()).toContain(field);
+  }
+});
+
 test("gate counts decide proposals in main comparison cores and excludes probe cores", () => {
   const shard = shardOf();
 
@@ -355,7 +439,7 @@ test("gate counts decide proposals in main comparison cores and excludes probe c
     },
   ]);
 
-  const checked = checkTape(tape, metaFor(tape, shard, { takenEdits: 1 }), shard);
+  const checked = checkTape(tape, metaFor(tape, shard, { takenEdits: 1, probeSteps: 1 }), shard);
 
   expect(checked.errors).toEqual([]);
   expect(checked.recordedSentEdits).toBe(1);
@@ -372,7 +456,7 @@ test("gate counts decide proposals in main comparison cores and excludes probe c
     },
   ]);
 
-  const probeChecked = checkTape(probeOnly, metaFor(probeOnly, shard), shard);
+  const probeChecked = checkTape(probeOnly, metaFor(probeOnly, shard, { probeSteps: 1 }), shard);
 
   expect(probeChecked.errors).toEqual([]);
   expect(probeChecked.recordedSentEdits).toBe(0);

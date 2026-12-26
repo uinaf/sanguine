@@ -1,10 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { type InferOutput, literal, nullable, number, object, parse, string } from "valibot";
+import { type InferOutput, literal, nullable, number, object, parse } from "valibot";
 
 import { CouldNotRun } from "../../tools/exit.ts";
 import { sha256 } from "./digest.ts";
@@ -25,6 +27,7 @@ import {
   sliceShards,
   tapePath,
   validatePlan,
+  writeResult,
   WrongSchema,
 } from "./shards.ts";
 import { inspectTape } from "./tape.ts";
@@ -62,7 +65,7 @@ const scratch = await mkdtemp(join(tmpdir(), "sanguine-tape-controls-"));
 
 const NativeLine = object({
   host: literal("native"),
-  file: string(),
+  index: number(),
   stories: number(),
   sentEdits: number(),
   steps: number(),
@@ -100,6 +103,7 @@ const runNode = (
 ): { code: number | null; output: string } => {
   const ended = spawnSync(process.execPath, [join(import.meta.dirname, script), ...args], {
     encoding: "utf8",
+    timeout: 60_000,
   });
 
   if (ended.error !== undefined) {
@@ -123,7 +127,7 @@ const messageOf = (output: string): string => {
 };
 
 const nativePlay = (file: string): { code: number | null; line: NativeLineRead } => {
-  const ended = spawnSync(native, [file], { encoding: "utf8" });
+  const ended = spawnSync(native, [file], { encoding: "utf8", timeout: 60_000 });
 
   if (ended.error !== undefined) {
     throw ended.error;
@@ -194,6 +198,211 @@ await control("changed-result", async () => {
   );
 
   return `Node and native found seed ${targetStep.seed}, core ${targetStep.core}, step ${targetStep.step}: ${wrong.why}`;
+});
+
+const replayFirst = (
+  host: string,
+  results: string,
+  build = buildDir,
+  data = dataDir,
+  ms = 30_000,
+) =>
+  runNode("replay.ts", [
+    "--host",
+    host,
+    "--slice",
+    `0/${plan.shards.length}`,
+    "--plan",
+    planFile,
+    "--data",
+    data,
+    "--results",
+    results,
+    "--build",
+    build,
+    "--timeout-ms",
+    String(ms),
+  ]);
+
+await control("quoted-folder", async () => {
+  const data = join(scratch, 'run"1');
+  await cp(dataDir, data, { recursive: true });
+  const replay = replayFirst("native", join(scratch, "quoted-results"), buildDir, data);
+  expect(replay.code === 0, replay.output);
+
+  return 'played run"1';
+});
+
+await control("launch-error", async () => {
+  const build = join(scratch, "no-execute");
+  await cp(buildDir, build, { recursive: true });
+  await chmod(join(build, "native"), 0o644);
+  const results = join(scratch, "launch-results");
+  const replay = replayFirst("native", results, build);
+  expect(replay.code === 2 && replay.output.includes("EACCES"), replay.output);
+  expect(!existsSync(resultPath(results, "native", firstShard.id)), "persisted a launch failure");
+  expect(replayFirst("native", results).code === 0, "native did not resume");
+
+  return "EACCES left the tape pending; resumed";
+});
+
+for (const [scenario, host, wanted] of [
+  ["silent-worker", "chromium", "timed out"],
+  ["fetch-failed", "chromium", "tape answered 500"],
+  ["stalled-native", "native", "timed out"],
+  ["bad-line", "native", "JSON"],
+  ["failed-exit", "native", "ended with 2"],
+  ["duplicate-line", "native", "unexpected native result"],
+  ["workerd-failed", "workerd", "workerd answered 500"],
+] as const) {
+  await control(scenario, async () => {
+    const results = join(scratch, scenario);
+    await cp(resultsDir, results, { recursive: true });
+    const last = plan.shards.at(-1);
+
+    if (!last || firstShard.id === last.id) {
+      throw new Error("use the nine-story pilot to check partial resume");
+    }
+
+    const previous = resultPath(results, host, firstShard.id);
+    const pending = resultPath(results, host, last.id);
+    const before = await readFile(previous, "utf8");
+    const answer = parseResult(await readFile(pending, "utf8"));
+    await rm(pending);
+    const fixture = join(results, "transport.mjs");
+    const pid = join(results, "player.pid");
+    await writeFile(
+      fixture,
+      `
+import cp from "node:child_process";
+import fs from "node:fs/promises";
+import {syncBuiltinESMExports} from "node:module";
+const scenario = ${JSON.stringify(scenario)};
+const read = fs.readFile;
+const spawn = cp.spawn;
+let reads = 0;
+fs.readFile = async (file, options) => {
+  if (options === "utf8" && String(file).endsWith("browser-worker.js") && scenario === "silent-worker")
+    return "onmessage = () => close()";
+  if (options === "utf8" && String(file).endsWith("workerd.js") && scenario === "workerd-failed")
+    return "export default {fetch(){return new Response('unavailable',{status:500})}}";
+  if (file === ${JSON.stringify(tapePath(dataDir, last.id))} && scenario === "fetch-failed" && ++reads === 2)
+    throw new Error("tape unavailable");
+  return read(file,options);
+};
+cp.spawn = (program,args,options) => {
+  if (program === ${JSON.stringify(native)}) {
+    const line = ${JSON.stringify(JSON.stringify({ ...answer, index: 0 }))};
+    const reply = 'console.log(' + JSON.stringify(line) + ');';
+    const code = 'require("node:fs").writeFileSync(process.argv[1],String(process.pid));' +
+      (scenario === "failed-exit" ? reply + 'process.exitCode=2;' :
+      scenario === "duplicate-line" ? reply + reply :
+      (scenario === "bad-line" ? 'console.log("invalid JSON");' : '') + 'setInterval(()=>{},60000)');
+    return spawn(process.execPath,["-e",code,${JSON.stringify(pid)}],options);
+  }
+  return spawn(program,args,options);
+};
+syncBuiltinESMExports();
+`,
+    );
+
+    const args = [
+      join(import.meta.dirname, "replay.ts"),
+      "--host",
+      host,
+      "--plan",
+      planFile,
+      "--data",
+      dataDir,
+      "--results",
+      results,
+      "--build",
+      buildDir,
+    ];
+
+    const failed = spawnSync(
+      process.execPath,
+      ["--import", pathToFileURL(fixture).href, ...args, "--timeout-ms", "3000"],
+      { encoding: "utf8", timeout: 30_000 },
+    );
+
+    expect(
+      failed.status === 2 && failed.stderr.includes(wanted),
+      `${scenario}: ${failed.stderr} ${String(failed.error)}`,
+    );
+    expect(!existsSync(pending), `wrote a result after ${scenario}`);
+
+    if (host === "native") {
+      const child = Number(await readFile(pid, "utf8"));
+      let gone = false;
+
+      try {
+        process.kill(child, 0);
+      } catch (error) {
+        gone = Error.isError(error) && "code" in error && error.code === "ESRCH";
+      }
+
+      expect(gone, "native child still present");
+    }
+
+    const resumed = runNode("replay.ts", args.slice(1));
+    expect(resumed.code === 0 && resumed.output.includes('"recorded":1'), resumed.output);
+    expect((await readFile(previous, "utf8")) === before && existsSync(pending), "lost prior work");
+
+    return `${wanted}: exit 2, resumed only ${last.id}`;
+  });
+}
+
+await control("persistent-difference", async () => {
+  const data = join(scratch, "difference-data");
+  const results = join(scratch, "difference-results");
+  await cp(dataDir, data, { recursive: true });
+  await writeFile(tapePath(data, firstShard.id), mutated);
+  const file = join(data, "meta", `${firstShard.id}.json`);
+  const meta = parseMeta(await readFile(file, "utf8"));
+  await writeFile(file, JSON.stringify({ ...meta, tapeDigest: sha256(mutated) }));
+  const filename = resultPath(results, "native", firstShard.id);
+  const first = replayFirst("native", results, buildDir, data);
+  expect(first.code === 1 && first.output.includes("byte 0"), first.output);
+  const evidence = await readFile(filename, "utf8");
+  const again = replayFirst("native", results, buildDir, data);
+  expect(again.code === 1 && again.output.includes("byte 0"), again.output);
+  const result = parseResult(evidence);
+  let refused = false;
+
+  try {
+    await writeResult(results, "native", { ...result, wrong: null });
+  } catch (error) {
+    refused = Error.isError(error) && "code" in error && error.code === "EEXIST";
+  }
+
+  expect(refused && (await readFile(filename, "utf8")) === evidence, "overwrote a mismatch");
+
+  return first.output.trim();
+});
+
+await control("saved-counts", async () => {
+  const copy = join(scratch, "saved-counts");
+  await cp(dataDir, copy, { recursive: true });
+  const file = join(copy, "meta", `${firstShard.id}.json`);
+  const meta = parseMeta(await readFile(file, "utf8"));
+
+  for (const field of [
+    "savedEdits",
+    "savedAnswers",
+    "replayedSavedAnswers",
+    "editEntries",
+    "probeSteps",
+  ]) {
+    await writeFile(file, JSON.stringify({ ...meta, [field]: -1 }));
+    const report = await gate({ plan, dataDir: copy, resultsDir, buildDir });
+    expect(
+      !report.ok && report.errors.some((reason) => reason.includes(`${field} -1`)),
+      `accepted ${field} -1`,
+    );
+  }
+
+  return "recounted commits, edit entries, saved and replayed answers, and probe steps";
 });
 
 await control("missing-shard", async () => {
@@ -449,7 +658,6 @@ await control("wrong-result-on-resume", async () => {
   for (const change of [
     { steps: original.steps + 1 },
     { sentEdits: original.sentEdits + 1 },
-    { wrong: { seed: firstShard.seedStart, core: 1, step: 1, why: "different byte" } },
     { artifactDigest: "0".repeat(64) },
   ]) {
     await writeFile(file, JSON.stringify({ ...original, ...change }));
@@ -468,12 +676,12 @@ await control("wrong-result-on-resume", async () => {
     ]);
 
     expect(
-      replay.code !== 0 && replay.output.includes("is stale"),
+      replay.code === 2 && replay.output.includes("is stale"),
       `resume accepted ${JSON.stringify(change)}`,
     );
   }
 
-  return "refused inconsistent counts, a mismatch and a stale artifact";
+  return "refused inconsistent counts and a stale artifact";
 });
 
 await control("changed-tape-before-replay", async () => {
