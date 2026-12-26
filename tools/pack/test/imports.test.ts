@@ -28,7 +28,9 @@ const namedIn = (file: string, source: string): Array<string> => {
   return [
     ...(text.match(/@sanguine\.build\/[\w./-]+/gu) ?? []),
     ...(text.match(/(?:[\w.@-]+\/)*\.\.\/[^\s"'`()<>]*/gu) ?? []),
-    ...(text.match(/\/[^\s"'`()<>]*\/packages\/[^\s"'`()<>]*/gu) ?? []),
+    ...(text.match(
+      /(?:(?<=file:\/\/)|(?<![\w:/.]))\/(?!\/)[^\s"'`()<>]*\/packages\/[^\s"'`()<>]*/gu,
+    ) ?? []),
   ];
 };
 
@@ -45,7 +47,7 @@ function problemOf(app: string, file: string, from: string | null): Array<string
 
   const isPath = /^\.{1,2}\/|\/\.\.\//u.test(from);
 
-  const isOutside = from.startsWith("/")
+  const isOutside = /^\/(?!\/)/u.test(from)
     ? from.includes("/packages/")
     : isPath && relative(app, join(dirname(file), from)).startsWith("..");
 
@@ -120,6 +122,8 @@ test.each([
   ["page/package.json", `{ "imports": { "#x": "@sanguine.build/proto" } }`, notADependency],
   ["page/bad.ts", `import "/work/packages/room/src/room.ts";`, notHere],
   ["page/vite.config.ts", `export default { x: "/work/packages/room/src/room.ts" };`, notHere],
+  ["page/index.html", `<script src="file:///work/packages/room/src/room.ts"></script>`, notHere],
+  ["page/style.css", `@import url(/work/packages/room/src/room.ts);`, notHere],
   ["page/package.json", `{ "dependencies": { "x": "file:${outside}" } }`, notThere],
   ["page/index.html", `<script type="module" src="${outside}"></script>`, notThere],
   ["page/style.css", `@import url(${outside});`, notThere],
@@ -134,6 +138,10 @@ test.each([
   ["page/good.ts", `import { join } from "node:path"; await import("./late.ts");`],
   ["page/good.ts", `import coreUrl from "@sanguine.build/core/core.wasm?url";`],
   ["page/index.html", `<script type="module" src="/page/main.tsx"></script>`],
+  ["page/index.html", `<link rel="stylesheet" href="https://cdn.example.com/packages/a.css">`],
+  ["page/index.html", `<link rel="stylesheet" href="//cdn.example.com/x/packages/a.css">`],
+  ["page/style.css", `@import url(https://cdn.example.com/npm/packages/a.css);`],
+  ["page/good.ts", `await import("https://cdn.example.com/npm/packages/a.js");`],
   ["package.json", `{ "dependencies": { "@sanguine.build/client": "workspace:*" } }`],
 ])("%s with %s is right", (name, source) => {
   expect(problemsIn("examples/starter", `examples/starter/${name}`, source)).toEqual([]);
