@@ -459,8 +459,11 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     return items;
   }
 
-  const isAsked = (edit: Edit): boolean =>
-    devices.of(edit.tab).held.get(edit)?.how?.state === "asked";
+  const isAsked = (edit: Edit): boolean => {
+    const held = devices.of(edit.tab).held.get(edit);
+
+    return held?.state === "ended" && held.how.state === "asked";
+  };
 
   function layersOf(
     tab: number,
