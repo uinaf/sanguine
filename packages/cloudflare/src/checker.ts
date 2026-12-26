@@ -1,4 +1,3 @@
-/// <reference path="./wasm.d.ts" />
 import { type Core, openCore } from "@sanguine.build/core";
 import { version } from "@sanguine.build/core/inside";
 import module from "@sanguine.build/core/core.wasm";
