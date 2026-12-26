@@ -132,7 +132,7 @@ async function commit(way: Way, batch: Batch): Promise<Answer> {
     }
 
     case "refused":
-      return { tag: "failed", reason: "unavailable" };
+      return { tag: "failed", reason: heard.reason };
     case "unheard":
       return { tag: "unknown" };
   }

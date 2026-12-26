@@ -177,14 +177,18 @@ export type Batch = Owner & {
  * the batch, and not in the log, has `undefined` there.
  *
  * An adapter says `too_large` only when a smaller batch could be stored.
+ *
+ * `full` says that the storage has no space left. It changes nothing for the batch: after `failed` it is
+ * not stored, and after `unknown` nobody knows, as without a reason. SQLite says it mostly with `unknown`,
+ * because it writes when it commits.
  */
 export type Answer =
   | { tag: "stored"; head: number }
   | { tag: "fenced"; fence: number }
   | { tag: "conflict"; head: number }
   | { tag: "known"; edits: ReadonlyArray<Known | undefined> }
-  | { tag: "failed"; reason: "unavailable" | "too_large" }
-  | { tag: "unknown" };
+  | { tag: "failed"; reason: "unavailable" | "too_large" | "full" }
+  | { tag: "unknown"; reason?: "full" };
 
 /** While the last position is below `head`, the caller reads on from there. */
 export type Reading =
