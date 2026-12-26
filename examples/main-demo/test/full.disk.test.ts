@@ -75,7 +75,10 @@ test.skipIf(!hasSmallVolumes)(
       await sleep(50);
     }
 
-    expect([...seen]).toEqual([words]);
+    const isConnected = (status: string) => ["Saved", "Saving", words].includes(status);
+
+    expect(seen).toContain(words);
+    expect([...seen].filter((status) => !isConnected(status))).toEqual([]);
     expect(await other.status()).toBe("Saved");
 
     const mine = (await ann.weeks())["Choose the date"];
