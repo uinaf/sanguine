@@ -504,7 +504,9 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           edit.number !== undefined &&
           edit.client === client &&
           !isHidden(edit) &&
-          (page.saved.has(edit) || (item?.state === "waiting" && item.step !== "keeping"))
+          item !== undefined &&
+          ((item.state === "waiting" && item.step !== "keeping") ||
+            (item.state === "saved" && item.position === undefined))
         );
       })
       .toSorted(inOrder);
@@ -538,7 +540,8 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     return layer
       .filter(
         (edit) =>
-          (placeOf(edit) ?? Infinity) > position && (getsNewId || !isBelowFloor(edit, position)),
+          (placeOf(edit) ?? Infinity) > position &&
+          (getsNewId || (!isBelowFloor(edit, position) && !isUsed(edit, position))),
       )
       .toSorted(inOrder)
       .reduce((canvas, edit) => {
