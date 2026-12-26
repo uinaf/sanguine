@@ -46,7 +46,7 @@ const kindBytes = 5;
 
 export type Plain = null | boolean | number | string | Uint8Array;
 
-type Fields = Readonly<Record<string, Plain>>;
+export type Fields = Readonly<Record<string, Plain>>;
 
 const chosen = process.env["SANGUINE_CORE"];
 
@@ -621,6 +621,24 @@ export const plainFields = ({
   id,
   Object.fromEntries(fields.map((field) => [field.name, plain(field.value)])),
 ];
+
+/** Saves all edits as a host does: what a group does not take goes with the next one. */
+export function saveAll(core: Core, ...proposals: ReadonlyArray<Proposal>): void {
+  let left = proposals;
+
+  while (left.length > 0) {
+    const said = ask(core, decide(...left));
+
+    if (said.case !== "toStore") {
+      throw new Error(`the core gave ${said.case}`);
+    }
+
+    const { expectedHead, entries, decided } = said.value;
+
+    ask(core, stored(expectedHead + entries.length));
+    left = left.slice(decided.length);
+  }
+}
 
 /** The same in one line, so that a failed test shows at once what the core did in its place. */
 export function brief(core: Core, input: CoreInputKind): string {
