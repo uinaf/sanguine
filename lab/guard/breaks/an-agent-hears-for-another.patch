@@ -4,11 +4,11 @@ Rule: #72
 Test: packages/client/test/shared.test.ts > an agent hears only on its own connection that its edit is saved
 
 diff --git a/packages/client/src/shared.ts b/packages/client/src/shared.ts
-index 2dcfc2b4..fdb1091f 100644
+index 23ae0bc9..9239eeee 100644
 --- a/packages/client/src/shared.ts
 +++ b/packages/client/src/shared.ts
-@@ -180,6 +180,8 @@ function openBase<C extends AnyCanvas>(
-   };
+@@ -190,6 +190,8 @@ async function openChecked(openCore: () => Promise<Core>): Promise<Core> {
+   return core;
  }
  
 +const hears = new WeakMap<object, Set<Parameters<Copy["load"]>[1]>>();
@@ -16,7 +16,7 @@ index 2dcfc2b4..fdb1091f 100644
  export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
    type Known = { readonly users: Set<object>; readonly base: Promise<Base<C>> };
  
-@@ -412,7 +414,12 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
+@@ -476,7 +478,12 @@ function newSeat<C extends AnyCanvas>({ enter, exit, join }: Room<C>): Seat<C> {
              base.load({ after: base.loaded(), entries: more });
            }
  
