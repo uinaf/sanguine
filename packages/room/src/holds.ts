@@ -233,7 +233,6 @@ export function newHolds(now: () => number, pending: Pending): Holds {
     },
     tookOnly: (group) => {
       open = openedBy(group);
-      grant();
     },
     closed: () => {
       open = new Set();

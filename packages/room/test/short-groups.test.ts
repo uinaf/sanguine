@@ -7,9 +7,10 @@ import { becomes, hears, joined, openWorld, settle, type Tab, type World } from 
 
 type Options = NonNullable<Parameters<typeof openWorld>[0]>;
 
-/** A real core that takes at most `most` edits of a group, and what it was asked to decide. */
-function shortCore(most: number) {
+/** A real core that takes at most `most.edits` of a group, and what it was asked to decide. */
+function shortCore(edits: number) {
   const groups: Array<string> = [];
+  const most = { edits };
 
   const openCore = async (): Promise<Core> => {
     const core = await newCore();
@@ -30,7 +31,7 @@ function shortCore(most: number) {
         );
 
         const less = encodeCoreInput({
-          kind: { case: "decide", value: { ...value, proposals: value.proposals.slice(0, most) } },
+          kind: { case: "decide", value: { ...value, proposals: value.proposals.slice(0, most.edits) } },
         });
 
         return core.step(less.ok ? less.bytes : bytes);
@@ -38,7 +39,7 @@ function shortCore(most: number) {
     };
   };
 
-  return { groups, openCore };
+  return { groups, most, openCore };
 }
 
 function holdsBack(here: World) {
@@ -199,4 +200,45 @@ test("a room that ends says nothing about what waits again", async () => {
   again.resolve(undefined);
   await isOver;
   expect(answers(ann)).toEqual(["A1 saved", "A2 saved", "A3 saved", "A4 saved"]);
+});
+
+test("what the core did not take goes before what did not fit into the group", async () => {
+  const { groups, openCore } = shortCore(1);
+  const here = openWorld({ openCore });
+  const text = "t".repeat(65_536);
+  const names = ["ann", "ben", "cem", "dee"];
+  const tabs = await Promise.all(names.map((author) => joined(here, author, { author })));
+  const [ann, ...others] = tabs;
+  const goOn = holdsBack(here);
+
+  ann?.edit(edit("ann1/x", "ann", [create("card")]));
+  await becomes(() => here.batches.length, 1);
+
+  for (const [index, tab] of others.entries()) {
+    const name = names[index + 1] ?? "";
+    const large = Array.from({ length: 15 }, (_, at) => create(`${name}-${at}`, { text }));
+
+    tab.edit(edit(`${name}1/x`, name, large));
+    await settle();
+  }
+
+  goOn();
+  await becomes(() => here.batches.length, 4);
+  await settle();
+  expect(groups).toEqual(["ann1", "ben1 cem1", "cem1 dee1", "dee1"]);
+});
+
+test("a core that answers nothing of a group is wrong, and the room does not ask for ever", async () => {
+  const { groups, most, openCore } = shortCore(9);
+  const here = openWorld({ openCore });
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(ann, "A1 saved");
+  most.edits = 0;
+  ann.edit(move(2));
+  await becomes(() => here.problems.length, 1);
+  await settle();
+  expect(String(here.problems[0])).toContain('does not store edit 2 of client "A"');
+  expect(groups).toEqual(["A1", "A2"]);
 });
