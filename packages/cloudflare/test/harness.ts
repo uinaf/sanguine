@@ -18,7 +18,10 @@ import type { Hosted } from "../../server/test/host-suite.ts";
 
 const Built = array(object({ output: array(object({ code: string() })) }));
 
-const configFor = (port: number) => `using Workerd = import "/workerd/workerd.capnp";
+const configFor = (
+  port: number,
+  flags: ReadonlyArray<string>,
+) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [(name = "main", worker = .main), (name = "disk", disk = (path = "disk", writable = true))],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
@@ -29,6 +32,7 @@ const main :Workerd.Worker = (
     (name = "core.wasm", wasm = embed "core.wasm"),
   ],
   compatibilityDate = "2026-12-01",
+  compatibilityFlags = ${JSON.stringify(flags)},
   bindings = [(name = "CANVAS", durableObjectNamespace = "Canvas")],
   durableObjectNamespaces = [(className = "Canvas", uniqueKey = "canvas", enableSql = true)],
   durableObjectStorage = (localDisk = "disk"),
@@ -54,14 +58,18 @@ async function bundle(file: string): Promise<string> {
 const workers = new Map<string, Promise<string>>();
 
 /** Our Worker in the server that Cloudflare publishes. It ends with the test. */
-export async function startCloudflare(port: number, file = "worker.ts"): Promise<Hosted> {
+export async function startCloudflare(
+  port: number,
+  file = "worker.ts",
+  flags: ReadonlyArray<string> = [],
+): Promise<Hosted> {
   const worker = workers.get(file) ?? bundle(file);
 
   workers.set(file, worker);
 
   const server = await startWorkerd({
     ...{ "worker.js": await worker, "core.wasm": await readBuilt("core") },
-    "config.capnp": configFor(port),
+    "config.capnp": configFor(port, flags),
   });
 
   onTestFinished(server.stop);
