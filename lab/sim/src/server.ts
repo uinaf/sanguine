@@ -558,7 +558,15 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       commit: (batch) => commit(journal, me, batch),
-      find: (from, ids) => toJournal("find", () => journal.find(from, ids), stage.delay("read")),
+      find: async (from, ids) => {
+        const hears = judgeOf(from.canvas).looks(me.name, ids);
+
+        const finding = await toJournal("find", () => journal.find(from, ids), stage.delay("read"));
+
+        hears();
+
+        return finding;
+      },
       renew: (owner) => {
         const hears = judgeOf(owner.canvas).asksIfOwner(me.name);
         const trouble = isCutOff() ? "question unanswered" : takeTrouble(isAboutQuestion);
