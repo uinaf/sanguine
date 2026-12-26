@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { openLocalServer, tell } from "@sanguine.build/server/inside";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
+import { browserName } from "../../../tools/browser.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { page } from "../page.ts";
 import { Plan } from "../plan.ts";
@@ -260,7 +261,12 @@ test("each person sees who asked the agent, who changed a card and who undid the
   expect(await ben.kept()).toBe("Choose the date: week 20, by Ann");
 });
 
-test("a person without a mouse and without a screen can do all of it", async () => {
+/** As macOS comes, Tab skips buttons in WebKit, and only Option+Tab reaches them. */
+const isTabForTextOnly = process.platform === "darwin" && browserName() === "webkit";
+
+test("a person without a mouse and without a screen can do all of it", async ({ skip }) => {
+  skip(isTabForTextOnly, "Tab skips buttons in WebKit on a Mac");
+
   const { ann } = await setStage(promiseOnSqlite);
   const ask = "Move every task one week later";
   const line = `Planner, for you: ${ask}.`;
