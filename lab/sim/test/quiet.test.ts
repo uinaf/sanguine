@@ -69,3 +69,14 @@ test("a page keeps its edit through an outage, says why, and does not come and g
   ).toBeLessThan(5);
   expect(seen.at(-1)?.what).toBe("live, 0 not saved");
 });
+
+test("while two servers want one canvas, the page at its owner stays connected, and the other one gets in later", async () => {
+  const name = "two servers with one page each settle on one owner";
+  const [ann, bo] = await Promise.all([watch(name, 1), watch(name, 2)]);
+  const began = ann.find(({ what }) => what.startsWith("live"))?.at ?? Infinity;
+
+  expect(began).toBeLessThan(1000);
+  expect(after(ann, began).filter((what) => !what.startsWith("live"))).toEqual([]);
+  expect(after(bo, 200, 12_000).filter((what) => what.startsWith("live"))).toEqual([]);
+  expect([ann.at(-1)?.what, bo.at(-1)?.what]).toEqual(["live, 0 not saved", "live, 0 not saved"]);
+});
