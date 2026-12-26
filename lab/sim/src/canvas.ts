@@ -174,8 +174,8 @@ const sayField = (name: string, { value, writer }: Field): string =>
 const sayBack = (id: string, name: string, from: string, to: Omit<Field, "position"> | undefined) =>
   `${name} of ${id} goes from ${from} back to ${to === undefined ? "nothing" : `${to.value} by ${to.writer}`}`;
 
-const sayStays = (id: string, name: string, writer: string): string =>
-  `${name} of ${id} stays by ${writer}`;
+const sayStays = (id: string, name: string, writer: string, reason: "changed" | "held"): string =>
+  `${name} of ${id} stays by ${writer}, because it is ${reason}`;
 
 const sayIsDeleted = (id: string): string => `${id} stays deleted`;
 
@@ -193,7 +193,10 @@ const sayUndone = ({ objects }: Undo, writers: ReadonlyArray<Author>): string =>
       ...keptParts.map(({ field, reason, writer }) =>
         reason === KeptReason.deleted
           ? sayIsDeleted(id)
-          : sayStays(id, field, sayWriter(writers[writer - 1])),
+          : sayStays(
+              ...([id, field, sayWriter(writers[writer - 1])] as const),
+              reason === KeptReason.held ? "held" : "changed",
+            ),
       ),
     ])
     .toSorted()
@@ -482,9 +485,9 @@ function decideUndo(
     if (card === undefined) {
       stored.add(sayIsDeleted(id));
     } else if (now?.writer !== past.author) {
-      stored.add(sayStays(id, name, now?.writer ?? "nobody"));
+      stored.add(sayStays(id, name, now?.writer ?? "nobody", "changed"));
     } else if (held.has(id)) {
-      stored.add(sayStays(id, name, now.writer));
+      stored.add(sayStays(id, name, now.writer, "held"));
     } else {
       const to = past.writes.findLast(
         (write) => write.id === id && write.name === name && write.before?.writer !== past.author,

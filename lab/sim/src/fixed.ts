@@ -47,7 +47,17 @@ const inHand = (at: number, card: number, lasts: number, id: number): Step => ({
   ...{ do: "hold", at, tab: 1, cards: [card], lasts, id },
 });
 
+const between = (from: number, count: number, gap: number, id: (index: number) => number) =>
+  Array.from({ length: count }, (_, index) => edit(from + index * gap, "Bo", id(index), "move", 2));
+
 export const heldStories = {
+  toldLate: withAgent(
+    { do: "stall", at: 2500, tab: 1, way: "down", lasts: 6000 },
+    ...between(2600, 2, 60, (index) => 12 * (index + 1)),
+    ...between(2720, 30, 20, (index) => 1001 + 3 * index),
+    inHand(3500, 1, 6000, 5),
+    ...between(3540, 4, 60, (index) => 2002 + 3 * index),
+  ),
   releasedEarly: withAgent(
     inHand(3000, 1, 3000, 5),
     { do: "journal", at: 4900, server: 1, how: "question unanswered", times: 2 },
@@ -945,6 +955,11 @@ export const fixed: ReadonlyArray<Fixed> = [
     name: "a person grabs a card while the undo of its change is being stored",
     rule: "H2",
     story: heldStories.grabbedMeanwhile,
+  },
+  {
+    name: "a page that reads nothing hears late of its hold, and an agent goes on beside it",
+    rule: "H12",
+    story: heldStories.toldLate,
   },
   {
     name: "a person grabs a card beside an agent that never stops",

@@ -13,6 +13,7 @@ import {
   encodeEntry,
   encodeServerMessage,
   type Hello,
+  KeptReason,
   RefusalReason,
   type RefusedHeld,
   type SavedEdit,
@@ -87,11 +88,13 @@ function storedAs(
   let fields = before?.fields ?? [];
 
   const placeOf = (one: Author): number => {
-    if (writers.every((each) => each.id !== one.id)) {
+    const isIt = (each: Author) => each.id === one.id && each.agent?.run === one.agent?.run;
+
+    if (!writers.some(isIt)) {
       writers.push(one);
     }
 
-    return writers.findIndex((each) => each.id === one.id) + 1;
+    return writers.findIndex(isIt) + 1;
   };
 
   const stored = changes.map(({ kind }): StoredChange => {
@@ -2423,8 +2426,8 @@ const asksToHold = (now: Court, grab: number, over = false, oldest = 1): void =>
   now.says({ case: "hold", value: { grab, objectIds: over ? [] : ["card 1"], over } }, oldest);
 };
 
-const grants = (now: Court, grab: number): void => {
-  now.hears({ case: "holdGranted", value: { grab, lifeMs: 3750 } });
+const grants = (now: Court, grab: number, lifeMs = 3750): void => {
+  now.hears({ case: "holdGranted", value: { grab, lifeMs } });
 };
 
 test("an agent may change a card when nobody counts on a hold of it", () => {
@@ -2563,4 +2566,253 @@ test("an agent gets no hold", () => {
   asksToHold(now, 1);
   grants(now, 1);
   expect(whats(now)).toEqual(["granted what nobody asked for"]);
+});
+
+test("a grant that the page hears after its server ended the connection brings no hold back", () => {
+  const now = court();
+  const { agentMoves } = sharesWithAnAgent(now);
+
+  asksToHold(now, 1, false, 9);
+  now.judge.holds(1, 50, ["card 1"], () => true);
+  grants(now, 1);
+  now.judge.losesHolds(1, "server");
+  now.hearsAgain({ case: "holdGranted", value: { grab: 1, lifeMs: 3750 } });
+  agentMoves();
+  expect(whats(now)).toEqual([]);
+});
+
+function undoesTheRun(now: Court, isRead = false) {
+  const undo = { kind: "undo", target: 1 } as const;
+  const asked = taskOf(undo, "history");
+  const run = { ...Bo, agent: { personId: Ann.id, run: 1 } };
+
+  if (!isRead) {
+    now.gives(now.log.length - 1);
+  }
+
+  now.judge.asks(1, 2, asked);
+  now.keeps([{ edit: { ...asked, ...nameOf(2), ...requestOf(2, undo) }, state: "sent" }]);
+  now.draws({
+    objects: mapOf([
+      isRead ? card("card 1", "edit 5", Bo, Ann) : card("card 1", "edit 4", run, Ann),
+    ]),
+    list: [
+      ...now.listed(2, undefined),
+      { key: keyFor(2), work: undo, state: "waiting", step: "sent" },
+    ],
+  });
+
+  return {
+    comes: () => {
+      now.leaves(2);
+    },
+    isStored: (reason: KeptReason, server = "server", fence = 1, writer: Author = run) => {
+      const keptParts = ["mark", "place"].map((field) => ({ field, reason, writer: 2 }));
+
+      const entry = must(
+        encodeEntry({
+          ...{ format: 4, savedAt: 2, writers: [Ann, writer] },
+          kind: {
+            case: "undo",
+            value: {
+              ...{ ...requestOf(2, undo), run: 1 },
+              objects: [{ objectId: "card 1", back: [], keptParts }],
+            },
+          },
+        }),
+      );
+
+      now.judge
+        .sends(server, batchOf(fence, "the undo", entry, now.log.length))
+        .hears({ tag: "stored", head: now.log.length + 1 });
+      now.log.push(entry);
+      now.judge.look();
+    },
+  };
+}
+
+test.each([
+  ["the server that stores it", false, []],
+  ["the server before it", true, ["refused for no hold"]],
+])("an undo leaves a card that was held at %s", (_, isTakenOver, found) => {
+  const now = court();
+
+  sharesWithAnAgent(now).agentMoves();
+
+  const undo = undoesTheRun(now);
+
+  asksToHold(now, 1, false, 2);
+  grants(now, 1);
+  undo.comes();
+
+  if (isTakenOver) {
+    now.judge.claims("next", { ...claim, fence: 2, head: now.log.length });
+    now.judge.hasRead("next", now.log.length);
+    now.goesTo("next");
+    undo.comes();
+    undo.isStored(KeptReason.held, "next", 2);
+  } else {
+    undo.isStored(KeptReason.held);
+  }
+
+  expect(whats(now)).toEqual(found);
+});
+
+test("a grab that got no answer before the takeover excuses no undo", () => {
+  const now = court();
+
+  sharesWithAnAgent(now).agentMoves();
+
+  const undo = undoesTheRun(now);
+
+  asksToHold(now, 1, false, 2);
+  now.judge.claims("next", { ...claim, fence: 2, head: now.log.length });
+  now.judge.hasRead("next", now.log.length);
+  now.goesTo("next");
+  undo.comes();
+  undo.isStored(KeptReason.held, "next", 2);
+  expect(whats(now)).toEqual(["refused for no hold"]);
+});
+
+test.each([
+  ["changed", KeptReason.changed, []],
+  ["held", KeptReason.held, ["stored something else"]],
+])("an undo calls a held field that somebody else has written since %s", (_, reason, found) => {
+  const now = court();
+
+  sharesWithAnAgent(now).agentMoves();
+  const run = { ...Bo, agent: { personId: Ann.id, run: 1 } };
+
+  now.gives(now.log.length - 1);
+  now.agents[1] = 0;
+  now.getsFromBo(5, "move", card("card 1", "edit 4", run, Ann));
+
+  const undo = undoesTheRun(now, true);
+
+  asksToHold(now, 1, false, 2);
+  grants(now, 1);
+  undo.comes();
+  undo.isStored(reason, "server", 1, Bo);
+  expect(whats(now)).toEqual(found);
+});
+
+test.each([
+  ["the time less the margin", 3750, []],
+  ["the whole time", 4000, ["granted what nobody asked for"]],
+])("the page of a hold is told %s", (_, lifeMs, found) => {
+  const now = court();
+
+  asksToHold(now, 1);
+  grants(now, 1, lifeMs);
+  expect(whats(now)).toEqual(found);
+});
+
+test.each([
+  ["since it was open", false, ["granted what nobody asked for"]],
+  ["from before", true, []],
+])(
+  "a grant leaves while a change of an agent is open, for a page that asked %s",
+  (_, isFirst, found) => {
+    const now = court();
+
+    sharesWithAnAgent(now);
+    now.agents[0] = 1;
+
+    const bytes = entryOf(7, "create", {}, 2);
+
+    if (isFirst) {
+      asksToHold(now, 1, false, 9);
+    }
+
+    now.asks(7, "create", 2);
+    now.sends(7);
+    now.judge.sends("server", batchOf(1, "of an agent", bytes, now.log.length));
+
+    if (!isFirst) {
+      asksToHold(now, 1, false, 9);
+    }
+
+    now.agents[0] = 0;
+    grants(now, 1);
+    expect(whats(now).filter((what) => what === "granted what nobody asked for")).toEqual(found);
+  },
+);
+
+test.each([
+  ["still holds it", false, []],
+  ["let it go before the edit came", true, ["refused for no hold"]],
+])("a refusal names somebody who %s", (_, isOver, found) => {
+  const now = court();
+
+  savesOne(now);
+  asksToHold(now, 1, false, 9);
+  grants(now, 1);
+  now.says({ case: "hold", value: { grab: 2, objectIds: ["card 1"], over: false } }, 9);
+  grants(now, 2);
+
+  if (isOver) {
+    asksToHold(now, 1, true, 9);
+    asksToHold(now, 2, true, 9);
+    now.passes(1);
+  }
+
+  now.agents[0] = 2;
+  now.asks(2, "move");
+  now.sends(2);
+
+  now.hears(
+    heldFor(2, [
+      { objectId: "card 1", holder: { id: senderOf(now.run.stage.story, 1).id }, leftMs: 10 },
+    ]),
+  );
+  expect(whats(now).filter((what) => what === "refused for no hold")).toEqual(found);
+});
+
+test.each([
+  ["held", RefusalReason.held, []],
+  ["changed", RefusalReason.changed, ["refused a good edit"]],
+])("an agent with an old reading of a held card hears %s", (_, reason, found) => {
+  const now = court();
+  const start = { kind: "start", name: "edit 3", plannedObjects: 0 } as const;
+
+  asksToHold(now, 1, false, 9);
+  grants(now, 1);
+  now.passes(1);
+  now.agents[0] = 2;
+
+  const agent = { ...Ann, agent: { personId: Bo.id, run: 1 } };
+  const value = { ...requestOf(3, start), name: "edit 3", plannedObjects: 0 };
+
+  now.judge.asks(1, 3, taskOf(start));
+  now.stores(
+    must(
+      encodeEntry({
+        ...{ format: 4, savedAt: 2, writers: [agent] },
+        kind: { case: "runStarted", value },
+      }),
+    ),
+  );
+  now.gives();
+  now.getsFromBo(1, "create");
+  now.getsFromBo(2, "move", card("card 1", "edit 1", Bo));
+
+  const changes = changesOf("move", 1, 4).map((change) => ({ ...change, seenUpTo: 2 }));
+  const task = { changes, run: 1, countsIn: "history" };
+  const content = must(encodeEditContent({ ...task, ...nameOf(4) }));
+  const digest = createHash("sha256").update(content).digest();
+
+  now.judge.asks(1, 4, task);
+  now.keeps([
+    { edit: { ...task, ...nameOf(4), clientId: "id", number: 4, digest }, state: "sent" },
+  ]);
+  now.leaves(4);
+  now.hears(
+    reason === RefusalReason.held
+      ? heldFor(4)
+      : {
+          case: "answer",
+          value: { clientId: "id", editNumber: 4, outcome: refusedFor(reason) },
+        },
+  );
+  expect(refusals(now)).toEqual(found);
 });

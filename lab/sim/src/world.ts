@@ -290,7 +290,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
   let isOver = false;
   const waiting = new Set(tabs.keys());
-  const grabbing = new Map<number, ReturnType<Page["hold"]>>();
+  const grabbing = new Map<number, { hand: ReturnType<Page["hold"]>; askedAt: number }>();
   const hasHolds = story.steps.some((step) => step.do === "hold");
 
   for (const step of story.steps) {
@@ -383,7 +383,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
             const hand = tabs.get(number)?.page()?.hold(["card 1"]);
 
             if (hand !== undefined && senderOf(story, number).agent === undefined) {
-              grabbing.set(number, hand);
+              grabbing.set(number, { hand, askedAt: stage.now() });
             }
           }
 
@@ -393,10 +393,10 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
           }
         }
 
-        for (const [number, hand] of grabbing) {
+        for (const [number, { hand, askedAt }] of grabbing) {
           const isGranted = hand.isGranted();
 
-          if (isGranted || stage.now() > story.lasts + liveMs) {
+          if (isGranted || stage.now() - askedAt > liveMs) {
             judgeFor(number).mustHold(number, isGranted);
             hand.letGo();
             grabbing.delete(number);

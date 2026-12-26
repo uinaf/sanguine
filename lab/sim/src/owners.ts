@@ -166,7 +166,7 @@ export function watchOwners(
   { fail, object, saw, now: time }: Stage,
   { entries, canvases, readNew, who, placeOf, floorOf }: Books,
   people: People,
-  hands: Pick<Hands, "sends" | "lieAboutHold">,
+  hands: Pick<Hands, "lieAboutHold" | "isSurelyHeld" | "sends" | "settled" | "tries">,
   canvas: string,
 ): Owners {
   const owners = new Map<string, Owner>();
@@ -457,6 +457,13 @@ export function watchOwners(
 
     if (owner === undefined || arrival === undefined) {
       return "it never came to this server";
+    }
+
+    if (
+      reason === "changed" &&
+      hands.isSurelyHeld({ server, since: arrival.at, entries: arrival.entries, edit })
+    ) {
+      return "somebody has held it since it came, which counts first (H9)";
     }
 
     if (canvasReasons.has(reason)) {
@@ -1092,13 +1099,12 @@ export function watchOwners(
 
         const now = owner.open;
 
-        if (
+        hands.sends(
+          server,
           [...owner.arrivals.values()].some(
             ({ edit }) => edit !== undefined && canMeetHold(edit) && holds(now, edit),
-          )
-        ) {
-          hands.sends(server);
-        }
+          ),
+        );
       }
 
       const now = owner.open;
@@ -1127,6 +1133,7 @@ export function watchOwners(
           }
 
           triesOf.set(hex(saved.digest), now);
+          hands.tries(server, saved.digest, bytes);
         }
       }
 
@@ -1134,6 +1141,13 @@ export function watchOwners(
         isOld: () => owner.open !== now || now?.attempts.at(-1) !== attempt,
         hears: (answer) => {
           attempt.heard = answer.tag;
+
+          if (
+            answer.tag !== "unknown" &&
+            (answer.tag !== "failed" || answer.reason === "too_large")
+          ) {
+            hands.settled(server, answer.tag === "stored", time() - sentAt);
+          }
 
           if (answer.tag === "failed" && answer.reason === "too_large" && now !== undefined) {
             now.isTooLarge = true;

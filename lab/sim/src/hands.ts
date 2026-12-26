@@ -35,6 +35,10 @@ function meets(
 }
 
 const holdMs = 4000;
+const marginMs = 250;
+const claimMs = 5000;
+
+const waitsAfterCutMs = 10_000;
 
 /** "held" has a message of its own, and it is an answer like any other. */
 export const plainAnswer = (kind: ServerMessageKind): ServerMessageKind =>
@@ -69,9 +73,13 @@ type Grab = {
   readonly cards: ReadonlyArray<string>;
   from: number;
   isGranted: boolean;
+  group: number;
+  isDue: boolean;
+  grantedAt: number;
+  wasBehind: boolean;
   until: number;
   isOver: boolean;
-  isCutOff: boolean;
+  cutAt: number | undefined;
   isInTime: boolean;
   after: ReadonlySet<number>;
   endedAt: number | undefined;
@@ -100,10 +108,16 @@ export type Hands = {
   readonly hears: (mail: Mail) => void;
   readonly arrives: (mail: Mail) => void;
   readonly left: (mail: Mail) => void;
-  /** A server sends a new batch, and one of its edits can meet a hold. */
-  readonly sends: (server: string) => void;
+  /** A server sends a new batch. `canMeet` when one of its edits can meet a hold. */
+  readonly sends: (server: string, canMeet: boolean) => void;
+  /** The server heard how its batch ended. `tookMs` is the time since it sent it. */
+  readonly settled: (server: string, isStored: boolean, tookMs: number) => void;
+  /** An entry as this server sends it. */
+  readonly tries: (server: string, digest: Uint8Array, bytes: Uint8Array) => void;
   /** Why nobody can have held one of these cards since the edit came, or undefined. */
   readonly lieAboutHold: (refused: Refused) => string | undefined;
+  /** Whether somebody held a card in its way for all the time since the edit came. */
+  readonly isSurelyHeld: (refused: Refused) => boolean;
   readonly look: () => void;
   /** Everything is well, and this page has asked for a while. */
   readonly mustHold: (tab: number, isGranted: boolean) => void;
@@ -121,6 +135,10 @@ export function watchHands(
   const lineOf = new Map<number, string>();
   const undecided = new Map<string, Set<number>>();
   const cameAt = new Map<string, number>();
+  const cameAs = new Map<string, number>();
+  const triedBy = new Map<string, Array<{ server: string; bytes: Uint8Array }>>();
+  const groups = new Map<string, { number: number; at: number; isOpen: boolean }>();
+  const marks = new Map<string, ReadonlyArray<string>>();
   const cameIn = new Map<string, number>();
   let grabs: Array<Grab> = [];
   const serverOf = new Map<string, string>();
@@ -132,6 +150,8 @@ export function watchHands(
     placeOf(edit) !== undefined ||
     edit.refusals.size > 0 ||
     !["asking", "waiting"].includes(edit.state);
+
+  const isBehind = (line: string): boolean => (marks.get(line)?.length ?? 0) > 0;
 
   const openOf = (server: string, client: string): Set<number> =>
     undecided.get(`${server} ${client}`) ?? new Set();
@@ -169,7 +189,7 @@ export function watchHands(
 
   function settle(): void {
     for (const grab of grabs) {
-      if ((grab.isOver || grab.isCutOff) && grab.endedAt === undefined) {
+      if ((grab.isOver || grab.cutAt !== undefined) && grab.endedAt === undefined) {
         const open = openOf(grab.server, grab.client);
 
         const waits = [...grab.after].some((number) => {
@@ -185,16 +205,16 @@ export function watchHands(
     }
   }
 
-  const endOf = ({ isOver, isCutOff, isGranted, endedAt, until }: Grab): number => {
+  const endOf = ({ isOver, cutAt, isGranted, endedAt, until, line }: Grab): number => {
     if (isOver) {
       return endedAt ?? Infinity;
     }
 
-    if (isCutOff) {
-      return Math.max(until, endedAt ?? Infinity);
+    if (cutAt !== undefined) {
+      return isGranted ? Math.max(until, endedAt ?? Infinity) : until;
     }
 
-    return isGranted ? until : Infinity;
+    return isGranted || !isBehind(line) ? until : Infinity;
   };
 
   function release(isIts: (grab: Grab) => boolean): void {
@@ -203,6 +223,7 @@ export function watchHands(
         const wasOver = endOf(grab) < now();
 
         grab.isOver = true;
+        grab.wasBehind = !grab.isGranted && isBehind(grab.line);
         grab.isInTime = grab.isGranted && !wasOver;
         grab.after = new Set(openOf(grab.server, grab.client));
         grab.endedAt = undefined;
@@ -217,11 +238,17 @@ export function watchHands(
     settle();
   }
 
-  const couldHold = (since: number, before: number, met: Met): ReadonlyArray<Grab> => {
+  const couldHold = (
+    server: string,
+    since: number,
+    before: number,
+    met: Met,
+  ): ReadonlyArray<Grab> => {
     settle();
 
     return grabs.filter(
       (grab) =>
+        grab.server === server &&
         endOf(grab) >= since &&
         canvases.slice(before).some((canvas) => meets(canvas, met, grab.cards) !== undefined),
     );
@@ -262,12 +289,12 @@ export function watchHands(
         ended.add(line);
 
         for (const grab of grabs) {
-          if (grab.line === line && !grab.isOver && !grab.isCutOff) {
+          if (grab.line === line && !grab.isOver && grab.cutAt === undefined) {
             if (grab.isGranted && grab.until > now()) {
               saw("a connection ended with a hold");
             }
 
-            grab.isCutOff = true;
+            grab.cutAt = now();
             grab.after = new Set(openOf(grab.server, grab.client));
           }
         }
@@ -316,7 +343,7 @@ export function watchHands(
         });
       }
     },
-    hears: ({ tab, client, bytes }) => {
+    hears: ({ tab, client, line, bytes }) => {
       const message = decodeServerMessage(bytes);
 
       if (client !== 1 || !message.ok || message.value.kind.case !== "holdGranted") {
@@ -331,6 +358,10 @@ export function watchHands(
       }
 
       question.until = Math.max(question.until, question.asked + lifeMs);
+
+      if (ended.has(line)) {
+        return;
+      }
 
       for (const hand of hands) {
         if (hand.tab === tab && hand.before === undefined) {
@@ -355,10 +386,18 @@ export function watchHands(
         const key = `${server} ${clientId}`;
 
         undecided.set(key, openOf(server, clientId).add(number));
-        cameAt.set(hex(digest), cameAt.get(hex(digest)) ?? now());
-        cameIn.set(hex(digest), cameIn.get(hex(digest)) ?? entries.length);
+        const at = `${server} ${hex(digest)}`;
+
+        cameAt.set(at, cameAt.get(at) ?? now());
+        cameIn.set(at, cameIn.get(at) ?? entries.length);
+        cameAs.set(`${key} ${number}`, cameAs.get(`${key} ${number}`) ?? now());
+      } else if (kind.case === "mark") {
+        const waiting = marks.get(line) ?? [];
+
+        marks.set(line, waiting.slice(waiting.indexOf(hex(kind.value.bytes)) + 1));
       } else if (kind.case === "hold") {
         const { grab: number, objectIds, over } = kind.value;
+        const group = groups.get(server)?.number ?? 0;
         const known = grabs.find((grab) => grab.line === line && grab.number === number);
 
         if (over) {
@@ -369,9 +408,13 @@ export function watchHands(
             ...{ cards: [...objectIds], from: now(), until: 0 },
             ...{
               isGranted: false,
+              group,
+              isDue: false,
+              grantedAt: 0,
+              wasBehind: false,
               isOver: false,
               isInTime: false,
-              isCutOff: ended.has(line),
+              cutAt: ended.has(line) ? now() : undefined,
               after: new Set(),
               endedAt: undefined,
             },
@@ -380,6 +423,7 @@ export function watchHands(
           known.until = now() + holdMs;
         } else {
           known.isGranted = false;
+          known.group = group;
           known.from = now();
         }
       }
@@ -398,8 +442,7 @@ export function watchHands(
       } else if (kind.case === "answer" || kind.case === "refusedHeld") {
         const { clientId, editNumber } = kind.value;
 
-        openOf(server, clientId).delete(editNumber);
-        settle();
+        const cameSince = cameAs.get(`${server} ${clientId} ${editNumber}`) ?? 0;
 
         const named = kind.case === "refusedHeld" ? kind.value.held : [];
 
@@ -409,10 +452,14 @@ export function watchHands(
             !grabs.some(
               (grab) =>
                 grab.server === server &&
+                endOf(grab) >= cameSince &&
                 grab.cards.includes(objectId) &&
                 senderOf(story, grab.tab).id === holder.id,
             ),
         );
+
+        openOf(server, clientId).delete(editNumber);
+        settle();
 
         if (named.length > 0) {
           saw("refused with the names of who holds");
@@ -425,6 +472,8 @@ export function watchHands(
             { tab, about: `number ${editNumber}` },
           );
         }
+      } else if (kind.case === "mark") {
+        marks.set(line, [...(marks.get(line) ?? []), hex(kind.value.bytes)]);
       } else if (kind.case === "holdGranted") {
         const { grab: number, lifeMs } = kind.value;
         const grab = grabs.find((each) => each.line === line && each.number === number);
@@ -433,29 +482,52 @@ export function watchHands(
 
         const isAgent = senderOf(story, tab).agent !== undefined;
 
-        if (grab === undefined || grab.isOver || isAgent || lifeMs > holdMs) {
+        const group = groups.get(server);
+
+        const why =
+          grab === undefined
+            ? "nobody asked for it"
+            : grab.isOver && !grab.wasBehind
+              ? "it is over"
+              : isAgent
+                ? "an agent gets none"
+                : lifeMs > holdMs - marginMs
+                  ? "no page may count that long (H6)"
+                  : !grab.isGranted && group?.isOpen === true && grab.group === group.number
+                    ? "a change of an agent or an undo was open since before it asked (H2)"
+                    : undefined;
+
+        if (why !== undefined) {
           fail(
             "granted what nobody asked for",
-            `${server} grants grab ${number} of ${nameOf(tab)} for ${lifeMs} ms, and ${grab === undefined ? "nobody asked for it" : grab.isOver ? "it is over" : isAgent ? "an agent gets none" : "no hold is that long"}`,
+            `${server} grants grab ${number} of ${nameOf(tab)} for ${lifeMs} ms, and ${why}`,
             { tab, about: `grab ${number}` },
           );
         }
 
         if (grab !== undefined && !grab.isOver) {
+          grab.grantedAt = grab.isGranted ? grab.grantedAt : now();
           grab.isGranted = true;
+          grab.isDue = false;
           grab.until = now() + holdMs;
         }
       }
     },
-    sends: (server) => {
+    sends: (server, canMeet) => {
+      const number = (groups.get(server)?.number ?? 0) + 1;
+
+      groups.set(server, { number, at: now(), isOpen: canMeet });
+
       const late = grabs.find(
         (grab) =>
+          canMeet &&
           grab.server === server &&
+          grab.isDue &&
           !grab.isGranted &&
           !grab.isOver &&
-          !grab.isCutOff &&
-          senderOf(story, grab.tab).agent === undefined &&
-          grab.from < now(),
+          grab.cutAt === undefined &&
+          !isBehind(grab.line) &&
+          senderOf(story, grab.tab).agent === undefined,
       );
 
       if (late !== undefined) {
@@ -466,10 +538,43 @@ export function watchHands(
         );
       }
     },
+    settled: (server, isStored, tookMs) => {
+      const group = groups.get(server);
+
+      if (group === undefined) {
+        return;
+      }
+
+      group.isOpen = false;
+
+      for (const grab of grabs) {
+        if (grab.server === server && isStored) {
+          grab.isDue ||= !grab.isGranted && grab.from < now() && tookMs < claimMs - holdMs;
+
+          if (grab.cutAt !== undefined && group.at - grab.cutAt > waitsAfterCutMs) {
+            grab.endedAt ??= now();
+          }
+        }
+      }
+    },
+    tries: (server, digest, bytes) => {
+      triedBy.set(hex(digest), [...(triedBy.get(hex(digest)) ?? []), { server, bytes }]);
+    },
+    isSurelyHeld: ({ server, since, entries: before, edit }) =>
+      grabs.some(
+        (grab) =>
+          grab.server === server &&
+          grab.isGranted &&
+          !grab.isOver &&
+          grab.cutAt === undefined &&
+          grab.grantedAt < since &&
+          grab.until > now() &&
+          canvases
+            .slice(before)
+            .every((canvas) => meets(canvas, metBy(edit.task.changes), grab.cards) !== undefined),
+      ),
     lieAboutHold: ({ server, since, entries: before, edit }) => {
-      const could = couldHold(since, before, metBy(edit.task.changes)).filter(
-        (grab) => grab.server === server,
-      );
+      const could = couldHold(server, since, before, metBy(edit.task.changes));
 
       if (could.length === 0) {
         return "nobody has held anything that it touches since it came";
@@ -484,7 +589,7 @@ export function watchHands(
     look: () => {
       settle();
 
-      for (const { entry } of entries.slice(seen)) {
+      for (const { entry, bytes } of entries.slice(seen)) {
         seen += 1;
 
         const isUndo = entry.heldBack !== undefined;
@@ -506,17 +611,24 @@ export function watchHands(
         }
 
         if (entry.heldBack !== undefined && entry.heldBack.size > 0) {
-          const since = cameAt.get(hex(entry.digest)) ?? 0;
+          const servers = (triedBy.get(hex(entry.digest)) ?? []).flatMap((each) =>
+            hex(each.bytes) === hex(bytes) ? [each.server] : [],
+          );
 
           saw("undo left a held card");
 
           for (const card of entry.heldBack) {
-            const before = cameIn.get(hex(entry.digest)) ?? 0;
+            const isRight = servers.some((server) => {
+              const at = `${server} ${hex(entry.digest)}`;
+              const met = { ids: [card], parents: [] };
 
-            if (couldHold(since, before, { ids: [card], parents: [] }).length === 0) {
+              return couldHold(server, cameAt.get(at) ?? 0, cameIn.get(at) ?? 0, met).length > 0;
+            });
+
+            if (!isRight) {
               fail(
                 "refused for no hold",
-                `entry ${seen} leaves ${card} as held, and nobody has held it since the undo came`,
+                `entry ${seen} leaves ${card} as held, and nobody has held it at its server since the undo came`,
                 { about: card },
               );
             }
