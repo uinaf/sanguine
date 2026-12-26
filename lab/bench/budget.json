@@ -258,22 +258,22 @@
     },
     "crowded": {
       "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
+        "why": "the room gives others a turn after each group, so edits that arrive meanwhile go into the next group, and one group less is stored",
         "counts": {
           "messages to the server": 39,
           "bytes to the server": 230291,
           "messages to the tabs": 113,
           "bytes to the tabs": 585427,
           "writes to the devices": 11,
-          "disk syncs": 10,
-          "database transactions": 10,
-          "database rows written": 19,
-          "allocations in the server's core": 220,
+          "disk syncs": 9,
+          "database transactions": 9,
+          "database rows written": 17,
+          "allocations in the server's core": 184,
           "allocations in the tabs' cores": 1444
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
+        "why": "the room gives others a turn after each group, so edits that arrive meanwhile go into the next group",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 203336,
@@ -283,12 +283,12 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 624,
+          "allocations in the server's core": 590,
           "allocations in the tabs' cores": 6076
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "these 40 cards have more than 8 MiB together, so each edit is a group of its own, and gets its own disk sync. This keeps the memory of the core bounded; Blood 0.0.23 makes other allocations for the same work",
+        "why": "these 40 cards have more than 8 MiB together, so each edit is a group of its own, and gets its own disk sync. This keeps the memory of the core bounded; after such a short group, the core gets only a few edits more than it took, so fewer come back undecided",
         "counts": {
           "messages to the server": 41,
           "bytes to the server": 43328,
@@ -298,7 +298,7 @@
           "disk syncs": 40,
           "database transactions": 40,
           "database rows written": 139,
-          "allocations in the server's core": 13005,
+          "allocations in the server's core": 12628,
           "allocations in the tabs' cores": 104665
         }
       },
@@ -318,9 +318,9 @@
         }
       },
       "the whole workload": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
+        "why": "the room gives others a turn after each group, so edits that arrive meanwhile go into the next group",
         "counts": {
-          "peak KiB of the server's core": 9728,
+          "peak KiB of the server's core": 9408,
           "peak KiB of the largest tab's core": 13248
         }
       }
