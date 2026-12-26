@@ -9,6 +9,7 @@ export type PageName = (typeof pageNames)[number];
 
 /** Each guard is a sentence of the rules. A case takes some of them out. */
 export const guards = [
+  "an updated page only asks about an incompatible edit",
   "a server looks into the log before it decides",
   "a look-up checks the history",
   "a look-up checks the head",
@@ -68,6 +69,8 @@ export interface Budget {
 export type Fault = keyof Budget;
 
 export interface Config {
+  readonly updated?: boolean;
+  readonly copiedBeforeUpdate?: boolean;
   /** Both need that Bo has made the card. An object can be created only while it does not exist. */
   readonly edit: "creates an object" | "sets a field";
   /** The position that the edit names as its origin. A false one is above the head. */
@@ -184,7 +187,7 @@ export interface LookUp {
 }
 
 /** What the page shows about its edit. */
-export type View = "open" | "refused" | "not in the log" | "saved" | "unknown";
+export type View = "open" | "checking" | "refused" | "not in the log" | "saved" | "unknown";
 
 export interface Page {
   readonly at: ServerName | null;
@@ -199,6 +202,7 @@ export interface Page {
 
 /** What happened and leaves no other trace. */
 export type Slip =
+  | "an updated page sends an incompatible edit"
   | "a page hears `refused`, although the log has the edit"
   | "a page hears that the edit is not in the log, but it is"
   | "a page hears `saved`, but the canvas does not have the edit"
@@ -244,20 +248,22 @@ export const startOf = (config: Config): State => {
   const { budget, before, madeAt } = config;
   const copy: Copy = { history: 1, fence: 1, log: before, start: 1, firstId: 1, backTo: [] };
 
+  const page: Page = {
+    at: null,
+    connection: 0,
+    number: 1,
+    nextNumber: 2,
+    madeAt,
+    view: "open",
+    loadedAt: before.length,
+  };
+
   return {
     journal: { ...copy, requests: [], unsure: null },
     servers: { A: newServer(config, copy), B: { phase: "down" } },
     pages: {
-      "page 1": {
-        at: null,
-        connection: 0,
-        number: 1,
-        nextNumber: 2,
-        madeAt,
-        view: "open",
-        loadedAt: before.length,
-      },
-      "page 2": null,
+      "page 1": config.updated ? { ...page, view: "checking" } : page,
+      "page 2": config.copiedBeforeUpdate ? page : null,
     },
     messages: [],
     story: { oldCopy: null, othersSaved: 0, left: budget, slips: [] },

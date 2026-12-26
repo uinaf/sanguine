@@ -25,9 +25,14 @@ export const resendModel = (
         ({ name, next }) => ({ name, next: forget(rules, next) }),
       ),
     broken: (state) =>
-      [...(editsIn(state) > 1 ? [twice] : []), ...state.story.slips].filter(
-        (promise) => !passed.some((each) => each === promise),
-      ),
+      [
+        ...(editsIn(state) > 1 ? [twice] : []),
+        ...(config.updated &&
+        state.messages.some(({ page, kind }) => page === "page 1" && kind === "edit")
+          ? ["an updated page sends an incompatible edit"]
+          : []),
+        ...state.story.slips,
+      ].filter((promise) => !passed.some((each) => each === promise)),
     isDone: (state) =>
       state.messages.length === 0 && pageNames.every((name) => isRight(state, name)),
     openBook,

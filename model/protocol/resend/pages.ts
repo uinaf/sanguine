@@ -60,14 +60,18 @@ const connects = (rules: Rules, state: State, name: PageName, page: Page): Steps
 
     const step = `${name} connects to ${at}`;
 
-    if (page.view === "open") {
+    if (
+      page.view === "open" ||
+      (page.view === "checking" &&
+        !rules.has("an updated page only asks about an incompatible edit"))
+    ) {
       const tried = page.connection === 0 ? connected : triedAgain(rules, connected);
 
       return [{ name: `${step} and sends its edit`, next: sendEdit(met, name, tried) }];
     }
 
     const asks =
-      (page.view === "refused" || page.view === "not in the log") &&
+      (page.view === "checking" || page.view === "refused" || page.view === "not in the log") &&
       rules.has("a page asks again after each new connection");
 
     return asks
@@ -97,7 +101,13 @@ const hearsEntry = (rules: Rules, state: State, name: PageName, page: Page): Ste
 };
 
 const sendsAgain = (rules: Rules, state: State, name: PageName, page: Page): Steps =>
-  state.story.left.sendAgain > 0 && (page.view === "refused" || page.view === "not in the log")
+  !(
+    rules.updated &&
+    name === "page 1" &&
+    rules.has("an updated page only asks about an incompatible edit")
+  ) &&
+  state.story.left.sendAgain > 0 &&
+  (page.view === "refused" || page.view === "not in the log")
     ? [
         {
           name: `the person at ${name} sends the edit again`,

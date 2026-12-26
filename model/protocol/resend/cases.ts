@@ -46,6 +46,7 @@ const holds = (
     name,
     model,
     guarded: model,
+    mustEnd: setting.updated ?? false,
     expected: { tag: "holds", states, steps },
     isWide,
   });
@@ -175,6 +176,28 @@ const slowFailover: Setting = {
 };
 
 export const resendCases: ReadonlyArray<Case> = [
+  holds(
+    "an older copy can still save after the updated page asks",
+    { updated: true, copiedBeforeUpdate: true, faults: { drop: 1, sendAgain: 1, otherEdit: 1 } },
+    [424, 873],
+  ),
+  holds(
+    "an updated page asks about a saved edit after a cut",
+    {
+      updated: true,
+      before: ["card", "edit @1", "note"],
+      faults: { cut: 3, drop: 1, dropId: 2, forget: 1 },
+    },
+    [771, 2501],
+  ),
+  holds(
+    "an updated page asks again after the canvas goes back",
+    { updated: true, before: ["card", "edit @1"], faults: { goBack: 1, drop: 1, sendAgain: 1 } },
+    [200, 327],
+  ),
+  breaks("an update sends an older edit", { updated: true, faults: {} }, [
+    "an updated page only asks about an incompatible edit",
+  ]),
   holds("a page loses its connection, and its device is copied", copied, [286, 557]),
   holds("an edit that creates an object", created, [286, 557]),
   holds(

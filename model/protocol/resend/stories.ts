@@ -2,6 +2,10 @@ import type { SavedStories } from "../case.ts";
 
 /** The shortest story for each missing guard. */
 export const resendStories: SavedStories = {
+  "an update sends an older edit": {
+    promise: "an updated page sends an incompatible edit",
+    story: ["page 1 connects to A and sends its edit"],
+  },
   "no look into the log": {
     promise: "a page hears `refused`, although the log has the edit",
     story: [
