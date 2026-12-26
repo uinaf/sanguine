@@ -63,8 +63,13 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 - A refusal needs its reason at the server that gives it, after the edit first came there. What happened at another server excuses nothing.
 - A refusal also needs the word of the journal that the claim still holds (J8). It counts only when the server asked, or first sent the stored batch, after the edit came on that connection. A second refusal there needs an answer from after the second copy. The judge cannot see when the server decided, so a question between the two passes.
 - A refusal because of the canvas must also hold with the edits that came to the same room earlier and still wait there. An edit whose end nobody could hear does not count as waiting.
-- Three orders look wrong and are allowed, each only for its own reason:
-  - An edit is refused without an earlier one of another client that waited for the look into the log (E3). The judge accepts it when the server heard the answer for that edit, or for an older one of its client, after the refused edit had come. It cannot see when the server decided.
+- The judge follows each edit by its id: `made_at` and the random bytes, as they came to a server (E3).
+  - A batch that is stored must name each of its edits with the right position and digest. The next server finds an edit only by this.
+  - "Forgotten" and "not in the log" name a position. The log may not have the edit up to there, and may not be shorter.
+  - A server that sends an edit which the log or the same batch already has breaks the promise too, although the journal turns it down.
+- Four orders look wrong and are allowed, each only for its own reason:
+  - An edit is refused without an earlier one of another client that waited for the look into the log (E3). The judge accepts it when that edit, or an older one of its client, was looked for in time: the question began before the refusal left, and its answer came after the refused edit. A question that follows another one at once counts from the beginning of that one, because the room has one question open at a time.
+  - An edit is refused without an earlier one of another client that waited because of H5. The server must have taken the canvas from an owner that had not given it back as free, and the refused edit must have come at most 5.25 s after the answer to that claim. The passed edit, or an older one of its client, must be a change of an agent or an undo.
   - An edit is stored after an undo that the person asked for later (E14). An older server must have refused it, before the undo was stored. The answer can leave later, because it waits for the journal. So when that server stored a later edit of the same client, the judge takes the refusal as decided before that edit.
   - An edit that the person has settled is still on the device (E5). It must be saved, and the last write of that record must have failed.
 - A page may call a stored edit refused only after its device went back, and only until it is live.

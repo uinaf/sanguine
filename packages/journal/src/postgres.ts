@@ -48,10 +48,10 @@ import { writesOf } from "./postgres-turns.ts";
 const Claimed = pipe(
   object({
     ...{ history: string(), fence: Whole, head: Whole },
-    ...{ earlier: array(string()), back_to: array(Whole) },
+    ...{ earlier: array(string()), back_to: array(Whole), was_free: boolean() },
   }),
-  transform(({ earlier, back_to: positions, ...claim }) => ({
-    ...claim,
+  transform(({ earlier, back_to: positions, was_free: wasFree, ...claim }) => ({
+    ...{ ...claim, wasFree },
     earlier: earlier.map((history, index) => ({ history, backTo: positions[index] ?? 0 })),
   })),
 );
@@ -280,9 +280,9 @@ export async function openPostgresJournal(
 
       return answers;
     },
-    giveBack: async ({ canvas, history, fence }) => {
-      await rowOf(writes, unknown(), "SELECT sanguine.give_back($1, $2, $3)", [
-        ...[canvas, history, fence],
+    giveBack: async ({ canvas, history, fence }, isFree) => {
+      await rowOf(writes, unknown(), "SELECT sanguine.give_back($1, $2, $3, $4)", [
+        ...[canvas, history, fence, isFree],
       ]);
     },
   }));

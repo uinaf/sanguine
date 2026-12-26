@@ -68,9 +68,10 @@ export interface ClaimingJournal extends Journal {
   readonly extend: (owners: ReadonlyArray<Owner>) => Promise<ReadonlyArray<Extension>>;
   /**
    * Ends this claim, so that the next server need not wait. It raises the fence, so nothing that is
-   * still on its way counts any more. An owner that is not the newest changes nothing.
+   * still on its way counts any more. An owner that is not the newest changes nothing. With `isFree`
+   * the owner says that no person can still count on a hold, so the next `claim` hears `wasFree` (H5).
    */
-  readonly giveBack: (owner: Owner) => Promise<void>;
+  readonly giveBack: (owner: Owner, isFree: boolean) => Promise<void>;
 }
 
 /** Whom a client id belongs to: a person, or an agent of a person in any of its runs. */
@@ -116,6 +117,12 @@ export type Claim = {
   fence: number;
   head: number;
   earlier: ReadonlyArray<Restore>;
+  /**
+   * True when no person can still count on a hold from before this claim: the canvas is new, or its
+   * last owner gave it back as free. False when it gave it back in another way, when a claim ran out, was taken or was ended by a restore, and in every answer to a
+   * repeated question, because the journal does not remember what was there before (H5).
+   */
+  wasFree: boolean;
 };
 
 /**

@@ -60,6 +60,9 @@ export function keepWithObject({ journal, now, newId }: Parts): Claims {
 
         return asking;
       },
+      leftMs: () => (lost.signal.aborted ? 0 : provenMs - (now() - proven)),
+      agentsWaitMs: () => 0,
+      steady: now,
       extending: () => {
         const asked = now();
 
@@ -90,10 +93,10 @@ export function keepWithObject({ journal, now, newId }: Parts): Claims {
         throw new Error(`another call in this object claims the canvas "${canvas}"`);
       }
 
-      const { history, fence, head, earlier } = answer;
+      const { history, fence, head, earlier, wasFree } = answer;
 
       return {
-        claim: { history, fence, head, earlier },
+        claim: { history, fence, head, earlier, wasFree },
         kept: keep({ canvas, history, fence }, asked),
       };
     },
