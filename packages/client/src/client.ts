@@ -977,6 +977,7 @@ export async function openClient(
     keeping = [];
     [person, clientId, nextNumber] = [undefined, "", 1];
     [edits, unseen, saved, notKept] = [[], [], [], []];
+    pause = undefined;
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
     sender = newcomer;
@@ -1008,6 +1009,10 @@ export async function openClient(
 
     if (isOtherClient || isOtherHistory) {
       endAll();
+    }
+
+    if (isOtherClient) {
+      pause = undefined;
     }
 
     ({ clientId, historyId } = value);
