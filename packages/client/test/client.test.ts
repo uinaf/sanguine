@@ -993,6 +993,33 @@ test("a full device does not hold back what the server saved", async () => {
   expect(edit(reloaded.client, 1)).toEqual({ state: "saved", position: 2 });
 });
 
+test("a saved edit that was dismissed stays away while the device is full", async () => {
+  const { client, clock, device, server } = await liveTab();
+  const keys = () => client.picture().list.map(({ key, state }) => `${key} ${state}`);
+
+  await client.add(work([set("card", "x", 64)]));
+  await client.add(work([set("card", "y", 64)]));
+
+  const mine = mineIn(server, 64);
+
+  device.isFull = true;
+  server.tell(answer(1, { case: "saved", value: { position: 2 } }));
+  server.tell(entries(1, mine));
+  server.tell(refused(2, "changed"));
+  await sees(() => keys(), ["A/1 saved", "A/2 waiting"]);
+  await client.seen("A/1");
+  expect(keys(), "at once").toEqual(["A/2 waiting"]);
+  clock.pass(patience.fullMs);
+  await settle();
+  server.tell(entries(2, bytesOf(entry("B1/b", "bob", [created("other")]))));
+  await sees(() => client.picture().objects.has("other"), true);
+  expect(keys(), "after the next refused note").toEqual(["A/2 waiting"]);
+  device.isFull = false;
+  clock.pass(patience.fullMs);
+  await sees(() => keys(), ["A/2 refused"]);
+  expect(device.kept?.edits).toEqual([]);
+});
+
 test("a tab with a full device shows the canvas, and takes no edit", async () => {
   const device = newDevice();
 
