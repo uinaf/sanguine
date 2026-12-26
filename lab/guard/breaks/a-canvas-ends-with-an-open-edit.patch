@@ -1,6 +1,6 @@
 Break: A canvas leaves the memory before the edit of a person who left is stored
 Promise: every-edit-ends
-Rule: #37
+Rule: R6
 Test: packages/room/test/unused.test.ts > a canvas with an edit that is not stored yet stays until it is
 
 --- a/packages/room/src/room.ts

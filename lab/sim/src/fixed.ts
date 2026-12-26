@@ -696,7 +696,7 @@ export const fixed: ReadonlyArray<Fixed> = [
   },
   {
     name: "everybody leaves for longer than a minute, one of them with an edit on its way",
-    rule: "#37",
+    rule: "R6",
     story: {
       ...calm(1, 1, [
         ...fill(1000, 5, 1),
