@@ -1,0 +1,327 @@
+import { type Core, CoreTrapped } from "@sanguine.build/core";
+import type { ServerMessageKind } from "@sanguine.build/proto/v1";
+import { expect, onTestFinished, test } from "vite-plus/test";
+
+import {
+  bytesOf,
+  create,
+  created,
+  entry,
+  fieldSet,
+  newCore,
+  plainFields,
+  set,
+  withEdit,
+} from "../../core/test/words.ts";
+import { settle } from "../../room/test/harness.ts";
+import { patience } from "../src/budget.ts";
+import { openClient } from "../src/client.ts";
+import { openOn } from "../src/inside.ts";
+import { openCopies } from "../src/shared.ts";
+import {
+  digestIn,
+  entries,
+  type Line,
+  listOf,
+  newDevice,
+  newWires,
+  refused,
+  sees,
+  taken,
+  welcome,
+  wordsOf,
+  work,
+} from "./harness.ts";
+import { Plan, stored, Task, task } from "./plan.ts";
+
+const card = bytesOf(entry("S1/s", "ann", [created("card", { x: 0 })]));
+
+const moved = (number: number, x: number, before: number): Uint8Array =>
+  bytesOf(entry(`S${number}/s`, "ann", [fieldSet("card", "x", x, before, "ann")]));
+
+function newProcess() {
+  const { seat } = openCopies(Plan);
+  const process = { cores: 0, stops: false, isBroken: false };
+
+  const openCore = async (): Promise<Core> => {
+    if (process.isBroken) {
+      throw new Error("no core");
+    }
+
+    const core = await newCore();
+
+    process.cores += 1;
+
+    return {
+      ...core,
+      step: (input) => {
+        if (process.stops) {
+          process.stops = false;
+
+          return {
+            ...core,
+            step: () => {
+              throw new CoreTrapped("planted");
+            },
+          }.step();
+        }
+
+        return core.step(input);
+      },
+    };
+  };
+
+  async function join(name: string, all: ReadonlyArray<Uint8Array> = [card]) {
+    const { tab, ...wires } = newWires(newDevice(), openCore);
+    const client = await openClient({ ...tab, joinCopy: seat().joinCopy }, () => {});
+
+    onTestFinished(() => client.close());
+
+    const shows = () => Object.fromEntries([...client.picture().objects.values()].map(plainFields));
+
+    const greet = async (
+      index: number,
+      list: ReadonlyArray<Uint8Array> = all,
+      history = "history",
+    ): Promise<Line> => {
+      const line = await wires.line(index);
+
+      line.tell(welcome(list.length, name, history, name));
+
+      if (list.length > 0) {
+        line.tell(entries(0, ...list));
+      }
+
+      await sees(() => client.picture().connection, "live");
+
+      return line;
+    };
+
+    const agent = { ...wires, client, shows, greet };
+
+    return { ...agent, server: await greet(0) };
+  }
+
+  return { process, join };
+}
+
+type Agent = Awaited<ReturnType<ReturnType<typeof newProcess>["join"]>>;
+
+const isLive = ({ client }: Agent): string => client.picture().connection;
+
+async function passes(agent: Agent, ms: number): Promise<void> {
+  await settle();
+  agent.clock.pass(ms);
+  await settle();
+}
+
+const madePin = (name: string, server: Line): Uint8Array =>
+  bytesOf(
+    withEdit(entry(`${name}1/x`, name, [created("pin", { x: 1 })]), { digest: digestIn(server) }),
+  );
+
+test("all agents of a process share one core, and it goes when the last one leaves", async () => {
+  const { process, join } = newProcess();
+  const [a, b] = [await join("A"), await join("B")];
+
+  expect(process.cores).toBe(1);
+  a.server.tell(entries(1, moved(2, 5, 0)));
+  b.server.tell(entries(1, moved(2, 5, 0)));
+  await sees(() => [a.shows(), b.shows()], [{ card: { x: 5 } }, { card: { x: 5 } }]);
+  expect(a.client.picture().objects.get("card")).toBe(b.client.picture().objects.get("card"));
+  await a.client.close();
+  expect(a.shows(), "who has left has nothing any more").toEqual({});
+  b.server.tell(entries(2, moved(3, 6, 5)));
+  await sees(() => b.shows(), { card: { x: 6 } });
+  await b.client.close();
+  await join("C");
+  expect(process.cores).toBe(2);
+});
+
+test("an agent hears only on its own connection that its edit is saved", async () => {
+  const { join } = newProcess();
+  const [a, b] = [await join("A"), await join("B")];
+
+  await b.client.add(work([create("pin", { x: 1 })]));
+  await sees(() => wordsOf(b.server), ["hello", "edit 1"]);
+
+  const saved = madePin("B", b.server);
+
+  a.server.tell(entries(1, saved));
+  await sees(() => a.shows(), { card: { x: 0 }, pin: { x: 1 } });
+  await b.client.add(work([set("pin", "x", 2)]));
+  await b.client.add(work([set("card", "x", 3)]));
+  expect(b.shows(), "each edit is there once").toEqual({ card: { x: 3 }, pin: { x: 2 } });
+  expect(listOf(b)).toEqual(["B/1 waiting", "B/2 waiting", "B/3 waiting"]);
+  expect(a.shows(), "nobody sees what is open").toEqual({ card: { x: 0 }, pin: { x: 1 } });
+  b.server.tell(entries(1, saved));
+  await sees(() => listOf(b), ["B/1 saved", "B/2 waiting", "B/3 waiting"]);
+  expect(b.client.picture().list).toMatchObject([{ position: 2 }, {}, {}]);
+  expect(b.shows()).toEqual({ card: { x: 3 }, pin: { x: 2 } });
+  expect(b.problems).toEqual([]);
+});
+
+test("between two notices, an agent sees the same canvas, whatever the others bring", async () => {
+  const { join } = newProcess();
+  const [a, b] = [await join("A"), await join("B")];
+
+  a.server.tell(entries(1, moved(2, 5, 0)));
+  await sees(() => a.shows(), { card: { x: 5 } });
+  expect([b.shows(), b.client.confirmed().position]).toEqual([{ card: { x: 0 } }, 1]);
+  b.server.tell(entries(1, moved(2, 5, 0)));
+  await sees(() => [b.shows(), b.client.confirmed().position], [{ card: { x: 5 } }, 2]);
+});
+
+test.for(["leaves", "hangs"] as const)(
+  "an agent that %s in the middle of a large entry holds up nobody",
+  async (how) => {
+    const { process, join } = newProcess();
+    const [a, b] = [await join("A"), await join("B")];
+    const next = moved(2, 5, 0);
+
+    const part = (from: number, to: number): ServerMessageKind => ({
+      case: "part",
+      value: { position: 2, offset: from, size: next.length, bytes: next.slice(from, to) },
+    });
+
+    a.server.tell(part(0, 10));
+    await taken(a);
+
+    if (how === "leaves") {
+      await a.client.close();
+    }
+
+    b.server.tell(entries(1, next));
+    b.server.tell(entries(2, moved(3, 6, 5)));
+    await sees(() => b.shows(), { card: { x: 6 } });
+
+    if (how === "hangs") {
+      a.server.tell(part(10, next.length));
+      a.server.tell(entries(2, moved(3, 6, 5)));
+      await sees(() => [a.shows(), a.client.confirmed().position], [{ card: { x: 6 } }, 3]);
+      expect(a.problems).toEqual([]);
+    }
+
+    expect(process.cores).toBe(1);
+  },
+);
+
+test("an edit that stops the core is refused, and costs the others one new start", async () => {
+  const { process, join } = newProcess();
+  const [a, b, c] = [await join("A"), await join("B"), await join("C")];
+
+  await b.client.add(work([set("card", "x", 7)]));
+  process.stops = true;
+  await expect(a.client.add(work([set("card", "x", 8)]))).rejects.toThrow("does not take the edit");
+  expect(listOf(a)).toEqual(["new/1 refused"]);
+  expect([isLive(b), isLive(c)], "the others work on").toEqual(["live", "live"]);
+  expect(b.shows()).toEqual({ card: { x: 7 } });
+
+  const next = moved(2, 5, 0);
+
+  for (const other of [b, c]) {
+    other.server.tell(entries(1, next));
+    await sees(() => isLive(other), "offline");
+    await passes(other, patience.longestPauseMs);
+    await other.greet(1, [card, next]);
+  }
+
+  await passes(a, patience.longestPauseMs);
+  await a.greet(1, [card, next]);
+  expect([a, b, c].map((each) => each.shows()["card"])).toEqual([{ x: 5 }, { x: 7 }, { x: 5 }]);
+  expect(listOf(b), "no edit is lost").toEqual(["B/1 waiting"]);
+  expect(process.cores, "the first one, one for A alone, and one for all others").toBe(3);
+  process.stops = true;
+  await expect(a.client.add(work([set("card", "x", 8)]))).rejects.toThrow("does not take the edit");
+  await b.client.add(work([set("card", "x", 9)]));
+  expect(b.shows(), "A cannot stop the others again").toEqual({ card: { x: 9 } });
+  expect([isLive(b), isLive(c)]).toEqual(["live", "live"]);
+});
+
+test("an edit that the core never got disturbs nobody", async () => {
+  const { process, join } = newProcess();
+  const [a, b] = [await join("A"), await join("B")];
+  const tooLarge = Array.from({ length: 200_000 }, () => set("card", "x", 1));
+
+  await expect(a.client.add(work(tooLarge))).rejects.toThrow();
+  await b.client.add(work([set("card", "x", 9)]));
+  expect(b.shows()).toEqual({ card: { x: 9 } });
+  expect([isLive(a), isLive(b), process.cores]).toEqual(["live", "live", 1]);
+});
+
+test("after a restore, each agent changes over when its own connection says so", async () => {
+  const { process, join } = newProcess();
+  const [a, b] = [await join("A"), await join("B")];
+  const old = bytesOf(entry("S1/s", "ann", [created("card", { x: 40 })]));
+
+  await b.client.add(work([set("card", "x", 7)]));
+  a.server.cut();
+  await passes(a, patience.longestPauseMs);
+  await a.greet(1, [old], "restored");
+  expect(a.shows()).toEqual({ card: { x: 40 } });
+  expect(b.shows(), "nobody told B").toEqual({ card: { x: 7 } });
+  expect(listOf(b)).toEqual(["B/1 waiting"]);
+  b.server.cut();
+  await passes(b, patience.longestPauseMs);
+  await b.greet(1, [old], "restored");
+  expect(b.shows()).toEqual({ card: { x: 40 } });
+  expect(process.cores).toBe(2);
+});
+
+test("a refused edit goes from the picture of its agent", async () => {
+  const { join } = newProcess();
+  const [a, b] = [await join("A"), await join("B")];
+
+  await a.client.add(work([set("card", "x", 7)]));
+  a.server.tell(refused(1, "unavailable"));
+  await sees(() => listOf(a), ["A/1 refused"]);
+  expect([a.shows(), b.shows()]).toEqual([{ card: { x: 0 } }, { card: { x: 0 } }]);
+});
+
+test("when no core opens, everybody tries again", async () => {
+  const { process, join } = newProcess();
+  const a = await join("A");
+
+  process.stops = true;
+  a.server.tell(entries(1, moved(2, 5, 0)));
+  await sees(() => isLive(a), "offline");
+  process.isBroken = true;
+  await passes(a, patience.longestPauseMs);
+  expect(isLive(a)).toBe("offline");
+  process.isBroken = false;
+  await passes(a, patience.longestPauseMs);
+  await a.greet(1, [card, moved(2, 5, 0)]);
+  expect(a.shows()).toEqual({ card: { x: 5 } });
+});
+
+test("agents get the same nodes and lists, and none can write into them", async () => {
+  const copies = openCopies(Plan);
+  const all = [stored(task("one"), task("two"))];
+
+  const open = async () => {
+    const wires = newWires(newDevice());
+    const canvas = await openOn(Plan, "plan-1", { ...wires.tab, copies });
+
+    onTestFinished(() => canvas[Symbol.asyncDispose]());
+
+    const server = await wires.line(0);
+
+    server.tell(welcome(all.length, `C${Math.random()}`));
+    server.tell(entries(0, ...all));
+    await canvas.loaded;
+
+    return { canvas, server };
+  };
+
+  const [a, b] = [(await open()).canvas, (await open()).canvas];
+  const [one] = a.list(Task);
+
+  expect(a.list(Task)).toHaveLength(2);
+  expect(a.list(Task)).toBe(b.list(Task));
+  expect(Object.isFrozen(one)).toBe(true);
+  expect(Object.isFrozen(a.list(Task))).toBe(true);
+  void a.edit([Task.update(one ?? expect.fail("there is no node"), { week: 9 })]);
+  await sees(() => a.get(Task, "one")?.week, 9);
+  expect(a.list(Task).map(({ week }) => week)).toEqual([9, 1]);
+  expect(b.list(Task).map(({ week }) => week)).toEqual([1, 1]);
+});
