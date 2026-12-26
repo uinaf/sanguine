@@ -26,6 +26,9 @@ import {
   sees,
   type Store,
   welcome,
+  keyFor,
+  tellFound,
+  cannotTell,
 } from "./harness.ts";
 import { Note, openPlan, Task, task } from "./plan.ts";
 
@@ -188,16 +191,24 @@ test("a stop that was not saved is on the list, and can be sent again", async ()
 
   await asks(plan.server, 1);
   plan.server.tell(refused(1, "canvasFull"));
-  expect(await answered).toMatchObject({ status: "refused", id: "A/1", code: "canvas_full" });
+  expect(await answered).toMatchObject({
+    status: "refused",
+    id: keyFor("A/1"),
+    code: "canvas_full",
+  });
 
   const [listed] = plan.canvas.unsaved();
 
-  expect(listed).toMatchObject({ id: "A/1", work: { kind: "stop", run: 2 }, canSendAgain: true });
+  expect(listed).toMatchObject({
+    id: keyFor("A/1"),
+    work: { kind: "stop", run: 2 },
+    canSendAgain: true,
+  });
   void plan.canvas.edit(Task.update(plan.canvas.list(Task)[0] ?? expect.fail(), { week: 4 }));
   await asks(plan.server, 2);
   expect(plan.canvas.unsaved()[0]).toBe(listed);
 
-  const again = plan.canvas.sendAgain("A/1");
+  const again = plan.canvas.sendAgain(keyFor("A/1"));
 
   await asks(plan.server, 3);
   adds(plan.server, 4, ended("A3/a", "ann", 2, "stopped"));
@@ -220,7 +231,7 @@ test.for([
   expect(plan.canvas.unsaved()).toMatchObject([
     { work: { kind: "undo", run: 2 }, canSendAgain: false },
   ]);
-  expect(await plan.canvas.sendAgain("A/1")).toMatchObject({ status: "refused", code });
+  expect(await plan.canvas.sendAgain(keyFor("A/1"))).toMatchObject({ status: "refused", code });
   await settle();
   expect(asked(plan.server)).toHaveLength(1);
 });
@@ -245,10 +256,15 @@ test("after a restore, nobody can send an old stop again, because its number can
   await asks(plan.server, 1);
   plan.server.cut();
   plan.clock.pass(10_000);
-  greet(await plan.line(1), "B", "another history");
-  expect(await answered).toMatchObject({ status: "undecided", id: "A/1" });
-  expect(plan.canvas.unsaved()).toMatchObject([{ id: "A/1", canSendAgain: false }]);
-  expect(await plan.canvas.sendAgain("A/1")).toMatchObject({ status: "undecided" });
+
+  const restored = await plan.line(1);
+
+  greet(restored, "B", "another history");
+  await sees(() => restored.said.length, 2);
+  tellFound(restored, cannotTell);
+  expect(await answered).toMatchObject({ status: "undecided", id: keyFor("A/1") });
+  expect(plan.canvas.unsaved()).toMatchObject([{ id: keyFor("A/1"), canSendAgain: false }]);
+  expect(await plan.canvas.sendAgain(keyFor("A/1"))).toMatchObject({ status: "undecided" });
   await settle();
   expect(asked(await plan.line(1))).toEqual([]);
 });
@@ -265,7 +281,7 @@ test("a refused stop on the list says after a restore that nobody can send it ag
   plan.clock.pass(10_000);
   greet(await plan.line(1), "B", "another history");
   await sees(() => plan.canvas.unsaved()[0]?.canSendAgain, false);
-  expect(plan.canvas.unsaved()[0]?.next).toContain("The canvas was restored since then.");
+  expect(plan.canvas.unsaved()[0]?.next).toContain("Look at the runs that the canvas has now.");
 });
 
 const closedTab: Kept = {

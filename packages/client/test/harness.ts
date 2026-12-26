@@ -1,6 +1,7 @@
 import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
+import { largestName } from "@sanguine.build/core/inside";
 import { afterEach, expect, vi } from "vite-plus/test";
 import {
   type Answer,
@@ -8,6 +9,8 @@ import {
   type ClientMessage,
   decodeClientMessage,
   encodeServerMessage,
+  type Edit,
+  type Found,
   RefusalReason,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
@@ -252,14 +255,14 @@ export function newWires(
   };
 
   const page = crypto.getRandomValues(new Uint8Array(16));
-  let hasPage = false;
+  let made = -1;
 
   const newName = () => {
-    const name = hasPage ? crypto.getRandomValues(new Uint8Array(16)) : page;
+    made += 1;
 
-    hasPage = true;
+    const { clientId = "", nextNumber = 1 } = device.kept ?? {};
 
-    return name;
+    return made === 0 ? page : nameOf(`${clientId}/${nextNumber}`);
   };
 
   const tab: Tab = {
@@ -347,6 +350,28 @@ export const answer = (editNumber: number, outcome: Answer["outcome"]): ServerMe
   value: { clientId: "A", editNumber, outcome },
 });
 
+/** Says how the edits ended about which the page has asked on this line, in the order of its questions. */
+export function tellFound(line: Line, ...outcomes: ReadonlyArray<Found["outcome"]>): void {
+  const asked = line.said.flatMap(({ kind }) => (kind.case === "question" ? [kind.value] : []));
+
+  expect(asked, "questions").toHaveLength(outcomes.length);
+
+  for (const [index, { editNumber, random }] of asked.entries()) {
+    line.tell({
+      case: "found",
+      value: { editNumber, random, outcome: outcomes[index] ?? cannotTell },
+    });
+  }
+}
+
+/** The edits that left on this line, in their order. */
+export const sentOn = ({ said }: Line): Array<Edit> =>
+  said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value] : []));
+
+export const notInLog = { case: "notInLog", value: { upTo: 1 } } as const;
+
+export const cannotTell = { case: "cannotTell", value: {} } as const;
+
 export const refused = (number: number, reason: keyof typeof RefusalReason) =>
   answer(number, { case: "refused", value: { reason: RefusalReason[reason] } });
 
@@ -385,7 +410,23 @@ export function digestIn({ said }: Line): Uint8Array {
   return sent.value.digest;
 }
 
-export const numberIn = (key: string): number => Number(key.split("/")[1]);
+/** The random bytes of an edit in a test say for which client id and under which number it was made. */
+export const nameOf = (label: string): Uint8Array =>
+  new TextEncoder().encode(label.padEnd(16)).slice(0, 16);
+
+/** What a kept edit says of itself, when it was made for this client id and under this number. */
+export const madeAs = (clientId: string, number: number) => ({
+  ...largestName,
+  random: nameOf(`${clientId}/${number}`),
+});
+
+/** The key of an edit that was made as `A/1`. It stays the same under every later number. */
+export const keyFor = (label: string): string => Buffer.from(nameOf(label)).toString("hex");
+
+export const labelOf = (key: string): string =>
+  key.includes("/") ? key : Buffer.from(key, "hex").toString().trim();
+
+export const numberIn = (key: string): number => Number(labelOf(key).split("/")[1]);
 
 const numberOf = ({ key }: Item): number => numberIn(key);
 
@@ -455,7 +496,7 @@ export const pauseOf = ({ picture }: Pick<Shown, "picture">): string =>
   picture().isPaused ? "pauses" : "sends";
 
 export const listOf = ({ client }: { client: Pick<Shown, "picture"> }): Array<string> =>
-  client.picture().list.map(({ key, state }) => `${key} ${state}`);
+  client.picture().list.map(({ key, state }) => `${labelOf(key)} ${state}`);
 
 /** The list as the page saw it each time that it heard of a change. */
 export function sightsOf(tab: {

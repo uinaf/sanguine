@@ -1191,13 +1191,24 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     };
   }
 
+  const isOpenElsewhere = (client: string, page: string): boolean =>
+    connections
+      .values()
+      .some((each) => each.state === "live" && each.client === client && each.page !== page);
+
   async function admit(
     connection: Connection,
     hello: Hello,
     oldestOpenEdit: number,
   ): Promise<void> {
     const { sender } = connection.peer;
-    const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId, sender));
+    const page = hello.page.join();
+
+    const isKnown =
+      hello.clientId !== "" &&
+      !isOpenElsewhere(hello.clientId, page) &&
+      (await clients.knows(canvas, hello.clientId, sender));
+
     const client = isKnown ? hello.clientId : newId();
 
     if (!isKnown) {
@@ -1209,7 +1220,6 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     }
 
     const after = hello.historyId === claim.history ? hello.position : 0;
-    const page = hello.page.join();
 
     if (after > log.length) {
       drop(connection);

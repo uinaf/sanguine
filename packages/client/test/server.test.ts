@@ -38,6 +38,8 @@ import {
   welcome,
   wordsOf,
   work,
+  tellFound,
+  cannotTell,
 } from "./harness.ts";
 
 const saved = (number: number, position: number): ServerMessageKind =>
@@ -103,7 +105,8 @@ test("the entry of another edit is not an own one, also when only the last byte 
     entries(1, bytesOf(withEdit(byOther, { digest: own.with(31, (own.at(31) ?? 0) ^ 1) }))),
   );
   await taken(tab);
-  expect(statesOf(tab)[0]).toBe("unknown");
+  expect(statesOf(tab)[0]).toBe("sent");
+  expect(tab.shows()).toEqual({ card: { x: 64 } });
 });
 
 test("an answer is about one edit of one client", async () => {
@@ -199,7 +202,7 @@ test("an edit of an older client is saved as soon as its entry loads", async () 
 
   again.tell(welcome(3, "B"));
   await taken(tab);
-  expect(statesOf(tab)[0], "under the new client id").toBe("unknown");
+  expect(statesOf(tab)[0], "under the new client id").toBe("sent");
   again.tell(entries(1, own));
   await taken(tab);
   expect(statesOf(tab)[0], "before the last entry").toBe("saved");
@@ -540,7 +543,11 @@ test("a reload forgets the minute, and its edits are saved when the room answers
       line.tell(entries(0, card));
     }
 
-    await sees(() => wordsOf(line), ["hello", "edit 2", "edit 3"], `connection ${index}`);
+    await sees(
+      () => wordsOf(line),
+      ["hello", "edit 2", "edit 3", "question"],
+      `connection ${index}`,
+    );
 
     return line;
   };
@@ -697,7 +704,8 @@ test("another history says nothing of what the old one saved, and is not left ag
   restored.tell(welcome(1, "A", "restored"));
   restored.tell(entries(0, card));
   await taken(tab);
-  expect(statesOf(tab), "in the restored one").toEqual(["gone", "unknown", "gone"]);
+  expect(statesOf(tab), "in the restored one").toEqual(["gone", "sent", "gone"]);
+  tellFound(restored, cannotTell);
   await client.add(work([set("card", "x", 65)]));
 
   const again = await reconnected(tab);
@@ -718,7 +726,7 @@ test("a tab is not live with an entry that its core refuses", async () => {
   await loadsAll(tab);
 });
 
-const byOther = bytesOf(entry("A3/y", "ann", [created("other")]));
+const byOther = bytesOf(entry("B3/y", "bob", [created("other")]));
 
 async function withOlderPicture(
   tab: LiveTab,
@@ -755,7 +763,7 @@ test("all own saved cards stay while the log loads again", async () => {
   again.tell(welcome(4));
   again.tell(entries(0, card));
   await taken(tab);
-  expect(tab.shows()).toEqual({ card: { x: 0 }, one: {}, two: {}, other: {} });
+  expect(tab.shows()).toEqual({ card: { x: 0, y: 1 }, one: {}, two: {}, other: {} });
 });
 
 test("a card that a restore took away does not stay on the screen", async () => {
@@ -792,6 +800,7 @@ test("a restored canvas shows no older edit when the device is full", async () =
   expect(tab.shows(), "while the device is full").toEqual({ card: { x: 0 } });
   tab.device.isFull = false;
   tab.clock.pass(patience.fullMs);
+  tellFound(restored, cannotTell);
   await sees(() => statesOf(tab)[0], "unknown");
   expect(tab.shows(), "once it has room").toEqual({ card: { x: 0 } });
 });

@@ -1,4 +1,3 @@
-import { largestName } from "@sanguine.build/core/inside";
 import type { Edit, Entry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -37,6 +36,10 @@ import {
   type Store,
   welcome,
   wordsOf,
+  keyFor,
+  tellFound,
+  cannotTell,
+  madeAs,
 } from "./harness.ts";
 
 const planner = "planner 2/ann";
@@ -112,7 +115,7 @@ const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edi
     changes: [],
     run: 0,
     countsIn: "",
-    ...largestName,
+    ...madeAs(clientId, number),
   },
   request: {
     kind:
@@ -129,7 +132,7 @@ const moveOf = (clientId: string, number: number): Edit => ({
     digest: new Uint8Array(32).fill(number),
     run: 0,
     countsIn: "",
-    ...largestName,
+    ...madeAs(clientId, number),
   },
   changes: [set("one", "x", number)],
 });
@@ -275,11 +278,12 @@ test("after a restore, an undo of the old history does nothing any more", async 
 
   greet(next, "N", "restored", [...log, bens]);
   await sees(() => tab.client.picture().connection, "live");
-  expect(wordsOf(next)).toEqual(["hello"]);
-  expect(listOf(tab)).toEqual(["A/1 unknown"]);
+  expect(wordsOf(next)).toEqual(["hello", "question"]);
+  tellFound(next, cannotTell);
+  await sees(() => listOf(tab), ["A/1 unknown"]);
   expect(tab.client.picture().list).toMatchObject([{ isFromBefore: true }]);
-  await expect(tab.client.add(undo, "A/1")).rejects.toThrow("from before the restore");
-  expect(wordsOf(next)).toEqual(["hello"]);
+  await expect(tab.client.add(undo, keyFor("A/1"))).rejects.toThrow("from before the restore");
+  expect(wordsOf(next)).toEqual(["hello", "question"]);
 });
 
 test("the list of an undo shows the values at its position", async () => {
@@ -366,7 +370,6 @@ test("an undo waits for what a closed tab sent, and not for what it never sent",
   const own = await page.line(0);
 
   greet(own, "N");
-  greet(await lineOf(page, "N"), "N");
   await sees(() => page.client.picture().mayUndo, "saving first");
   await expect(page.client.add(undo)).rejects.toThrow("saved first");
 
@@ -375,13 +378,9 @@ test("an undo waits for what a closed tab sent, and not for what it never sent",
   greet(other, "A");
   await sees(() => wordsOf(other), ["hello", "edit 1"]);
   expect(page.lines.flatMap(wordsOf), "nothing but the old edit").toEqual([
-    ...["hello", "hello", "hello", "edit 1"],
+    ...["hello", "question", "hello", "edit 1"],
   ]);
-
-  const before = page.lines.length;
-
   other.tell(refused(1, "unavailable"));
-  greet(await lineOf(page, "N", before), "N");
   await sees(() => page.client.picture().mayUndo, "yes");
   expect(listOf(page)).toEqual(["A/2 left", "A/1 refused"]);
   await page.client.add(undo);
@@ -538,15 +537,7 @@ test("after somebody else signs in, an undo waits for what their closed tab sent
   theirs.tell(entries(0, ...log.map(bytesOf)));
   await sees(() => wordsOf(theirs), ["hello", "edit 1"]);
   expect(page.client.picture().mayUndo).toBe("saving first");
-
-  const before = page.lines.length;
-
   theirs.tell(refused(1, "unavailable"));
-
-  const again = await lineOf(page, "M", before);
-
-  again.tell(welcome(4, "M", "history", "bob"));
-  again.tell(entries(0, ...log.map(bytesOf)));
   await sees(() => page.client.picture().mayUndo, "yes");
 });
 

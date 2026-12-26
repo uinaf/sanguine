@@ -162,7 +162,7 @@ export async function openPage(
 
     return [
       ...list,
-      ...saved,
+      ...saved.filter(({ key }) => !known.has(key)),
       ...helpers
         .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
         .filter(({ key }) => !known.has(key) && !settled.has(key)),

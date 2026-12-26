@@ -48,7 +48,7 @@ export const sayEnd = ({ state, position, reason }: Said): string =>
 const saidOfKept = (how: Problem): Said =>
   how.state === "refused"
     ? { state: how.state, reason: nameOfReason(how.reason) }
-    : { state: how.state };
+    : { state: how.state === "asked" ? "sent" : how.state };
 
 const isSame = ({ task, content, digest }: Edit, held: Asked): boolean =>
   sayTask(task) === sayTask(held) &&
