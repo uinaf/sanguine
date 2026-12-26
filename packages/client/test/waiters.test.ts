@@ -1,4 +1,10 @@
-import { type Edit, RunEnd, type RunRequestKind } from "@sanguine.build/proto/v1";
+import {
+  type Edit,
+  type Found,
+  RefusalReason,
+  RunEnd,
+  type RunRequestKind,
+} from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, created, digestOf, entry, set, started, undone } from "../../core/test/words.ts";
@@ -67,11 +73,7 @@ const randoms = (line: Line) =>
 
 const nameOf = ({ random }: Edit) => Buffer.from(random).toString("hex");
 
-const answers = (
-  line: Line,
-  { random }: Edit,
-  outcome: typeof notInLog | typeof cannotTell | { case: "saved"; value: { position: number } },
-) => {
+const answers = (line: Line, { random }: Edit, outcome: Found["outcome"]) => {
   const asked = line.said.findLast(
     ({ kind }) => kind.case === "question" && kind.value.random.join() === random.join(),
   );
@@ -145,11 +147,11 @@ test("the entry of the undo of another version lets the others go", async () => 
   answers(page.server, old, { case: "saved", value: { position: 4 } });
   await settle();
   expect(sentOn(page.server), "saved, and the entry is not there").toEqual([]);
-  page.server.tell(entries(3, bytesOf(undone(`A1/${"\u0042"}`, "ann", 2))));
+  page.server.tell(entries(3, bytesOf(undone("A1/B", "ann", 2))));
   await sees(() => randoms(page.server), [keyFor("A/2")]);
 });
 
-test("a canvas that has reached the position of a saved undo lets the others go", async () => {
+test("a different entry at the reported position leaves the undo unresolved", async () => {
   const page = await newTab(
     newDevice(
       kept([
@@ -168,7 +170,75 @@ test("a canvas that has reached the position of a saved undo lets the others go"
   expect(page.device.kept?.unseen).toHaveLength(2);
   expect(sentOn(server)).toEqual([]);
   server.tell(entries(0, ...log.map(bytesOf)));
+  await settle();
+  expect(sentOn(server)).toEqual([]);
+  server.tell(entries(3, bytesOf(undone("A1/B", "ann", 2))));
   await sees(() => randoms(server), [keyFor("A/2")]);
+});
+
+const withWaiter = (state: "sent" | "open") =>
+  liveWith(
+    kept([
+      { edit: old, state: "sent" },
+      { edit: later, state, ...today },
+    ]),
+  );
+
+test("a saved answer behind the head does not prove an undo on a repaired canvas", async () => {
+  const page = await withWaiter("open");
+  answers(page.server, old, { case: "saved", value: { position: 3 } });
+  await page.client.add({ kind: "changes", changes: [set("one", "x", 9)] });
+  expect(sentOn(page.server).map(({ request }) => request)).toEqual([undefined]);
+  expect(page.device.kept?.unseen).toMatchObject([{ edit: old }, { edit: later }]);
+});
+
+const conflict = { case: "refused", value: { reason: RefusalReason.otherContent } } as const;
+
+test("a different undo of the same run is not the entry of the old edit", async () => {
+  const page = await withWaiter("open");
+  page.server.tell(entries(3, bytesOf(undone("Z1/z", "ann", 2))));
+  await settle();
+  expect(sentOn(page.server)).toEqual([]);
+  expect(page.device.kept?.unseen).toMatchObject([{ edit: old }, { edit: later }]);
+});
+
+test("a late answer cannot consume the question for a different number", async () => {
+  const page = await withWaiter("open");
+  page.server.tell({
+    case: "found",
+    value: { random: old.random, editNumber: old.number + 1, outcome: cannotTell },
+  });
+  answers(page.server, old, conflict);
+  await sees(() => randoms(page.server), [keyFor("A/2")]);
+});
+
+test("a late conflict and a place above the head prove nothing", async () => {
+  const page = await withWaiter("open");
+  page.server.tell({
+    case: "found",
+    value: { random: old.random, editNumber: old.number + 1, outcome: conflict },
+  });
+  answers(page.server, old, { case: "refused", value: { reason: RefusalReason.placeAboveHead } });
+  await settle();
+  expect(sentOn(page.server)).toEqual([]);
+  const again = await reconnected(page);
+  again.tell(welcome(log.length));
+  await settle();
+  answers(again, old, conflict);
+  await sees(() => randoms(again), [keyFor("A/2")]);
+});
+
+test("a new owner must answer for a sent waiter even if the last one found nothing", async () => {
+  const page = await withWaiter("sent");
+  answers(page.server, later, notInLog);
+  await settle();
+  const again = await reconnected(page);
+  again.tell(welcome(log.length, "N"));
+  await settle();
+  await page.client.seen(keyFor("A/1"));
+  expect(sentOn(again)).toEqual([]);
+  answers(again, later, notInLog);
+  await sees(() => randoms(again), [keyFor("A/2")]);
 });
 
 test("one that was sent before is asked for first, and the next one waits for its answer", async () => {

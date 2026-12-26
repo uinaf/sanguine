@@ -201,8 +201,9 @@ An undo keeps the meaning it had when the person clicked. If the mark is missing
 even with “send again”. Keep the note visible until the person drops it or the page has proof.
 
 While the answer is uncertain, starts and undos wait. Changes and Stop can still go out.
-“Not in the log” and a new `unknown` leave the wait in place. After “saved”, the page waits until
-the canvas reaches that position. A server refusal or an `unknown` already on the device stays final.
+“Not in the log” and a new `unknown` leave the wait in place. After “saved”, the page waits for
+the undo entry with the original digest and run. The position alone proves nothing. A server
+refusal or an `unknown` already on the device stays final.
 If a closed tab does not fit, its work stays there. The person can still drop the older undo.
 
 This covers readable records of the same person and canvas. An unreadable record or a tab still

@@ -327,6 +327,7 @@ type Connection = {
   isAsking: boolean;
   toAsk: ReadonlyArray<Edit>;
   readonly questions: Map<string, Edit>;
+  readonly notInLog: WeakSet<Edit>;
   unfinished: Unfinished | undefined;
   parts: number;
   later: number;
@@ -542,8 +543,6 @@ export async function openClient(
   let clientId = kept?.clientId ?? "";
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
-  const notInLog = new WeakSet<Edit>();
-  let savedAt = new WeakMap<Edit, number>();
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<Saved> = [];
@@ -837,11 +836,11 @@ export async function openClient(
     ];
   }
 
-  function letWaitersGo(): void {
+  function letWaitersGo(now: Connection): void {
     for (const each of unseen.filter(({ goesAfter }) => goesAfter === true)) {
       const { how: _, historyId: _its, goesAfter: _after, isUnknown: _not, ...rest } = each;
 
-      if (each.how.state === "asked" && !notInLog.has(each.edit)) {
+      if (each.how.state === "asked" && !now.notInLog.has(each.edit)) {
         return;
       }
 
@@ -868,7 +867,7 @@ export async function openClient(
     if (mustWait()) {
       holdWaiters(now);
     } else if (holdBack() === "no") {
-      letWaitersGo();
+      letWaitersGo(now);
     }
 
     if (unseen === before.unseen) {
@@ -1189,9 +1188,17 @@ export async function openClient(
     }
   }
 
-  async function hearFound(now: Connection, { random: bytes, outcome }: Found): Promise<void> {
+  async function hearFound(
+    now: Connection,
+    { editNumber, random: bytes, outcome }: Found,
+  ): Promise<void> {
     const name = textOf(bytes);
     const asked = now.questions.get(name);
+
+    if (asked?.number !== editNumber) {
+      return;
+    }
+
     const mine = unseen.find(({ edit }) => edit === asked);
 
     now.questions.delete(name);
@@ -1207,7 +1214,7 @@ export async function openClient(
     }
 
     if (mine.goesAfter === true && outcome.case === "notInLog") {
-      notInLog.add(mine.edit);
+      now.notInLog.add(mine.edit);
 
       return;
     }
@@ -1235,17 +1242,11 @@ export async function openClient(
       unseen = unseen.map((each) => (each === mine ? next : each));
     };
 
-    if (outcome.case === "saved" && outcome.value.position <= copy.newest().position) {
-      endSaved(mine, outcome.value.position);
-    } else if (outcome.case === "cannotTell") {
+    if (outcome.case === "cannotTell") {
       replace({ ...mine, isUnknown: true });
     } else if (outcome.case === "refused" && outcome.value.reason === RefusalReason.otherContent) {
       replace({ ...mine, how: { state: "refused", reason: outcome.value.reason } });
     } else {
-      if (outcome.case === "saved") {
-        savedAt.set(mine.edit, outcome.value.position);
-      }
-
       return;
     }
 
@@ -1280,6 +1281,7 @@ export async function openClient(
     const known = new Set(clicks.map(({ key }) => key));
 
     const sent = unseen
+      .filter((each) => !isUnresolved(each))
       .filter(({ edit, historyId: its }) => isEnded({ work: workOf(edit), historyId: its }))
       .map(({ edit }) => ({ ...named(edit), position }));
 
@@ -1342,7 +1344,6 @@ export async function openClient(
     if (isOtherHistory) {
       await copy.follow(value.historyId, value.position);
       saved = [];
-      savedAt = new WeakMap();
       unseen = unseen.map((each) =>
         each.goesAfter === true ? { ...each, goesAfter: undefined } : each,
       );
@@ -1383,7 +1384,17 @@ export async function openClient(
   function settle(kind: KnownKind, position: number): void {
     const { clientId: writer, number, digest: stored } = kind.value;
 
-    const ended = unseen.find(({ edit }) => isSame(edit.digest, stored));
+    const ended = unseen.find((each) => {
+      const { digest, request } = each.edit;
+
+      return (
+        isSame(digest, stored) &&
+        (!isUnresolved(each) ||
+          (kind.case === "undo" &&
+            request?.kind.case === "undoRun" &&
+            request.kind.value.run === kind.value.run))
+      );
+    });
 
     if (ended !== undefined) {
       endSaved(ended, position);
@@ -1414,14 +1425,6 @@ export async function openClient(
 
     copy.load(entries, settle, reader.load);
     reader.loaded(copy.newest().position);
-
-    for (const each of unseen.filter(isUnresolved)) {
-      const position = savedAt.get(each.edit);
-
-      if (position !== undefined && position <= copy.newest().position) {
-        endSaved(each, position);
-      }
-    }
 
     const isLoaded = copy.newest().position >= now.newest;
 
@@ -1854,7 +1857,7 @@ export async function openClient(
       newest: 0,
       loaded: Promise.withResolvers(),
       ...{ onWay: new Set(), late: new Set(), asked: new Set(), isAsking: false },
-      ...{ toAsk: [], questions: new Map() },
+      ...{ toAsk: [], questions: new Map(), notInLog: new WeakSet() },
       ...{ unfinished: undefined, parts: 0, later: 0, whyLate: "too_fast", told: 0 },
       ...{ quiet: new AbortController(), over: new AbortController() },
     };
