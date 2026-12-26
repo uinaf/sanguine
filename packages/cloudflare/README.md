@@ -45,11 +45,14 @@ export default { fetch: app.fetch };
 - **Nobody can hold an object** (H5). An agent can change what a person drags at that moment.
 - **An old object can go on showing its canvas.** For a moment, Cloudflare can run an old object beside a new one. The old one cannot save. But the room does not yet ask before it shows something (O3, [#38](https://github.com/uinaf/sanguine/issues/38)), so its pages can see an old canvas until its next save fails.
 - **The canvas gets no snapshots** (P1, P2 and P7). Every start reads the whole log.
-- **The room has the numbers of a Node server,** and they can need more than the 128 MB of an object.
+- **Nothing stops a canvas from growing too large.** 10 MiB are planned for an object of 128 MB ([#128](https://github.com/uinaf/sanguine/issues/128)).
 
 And these limits hold:
 
 - **Do not put it on the internet yet,** because of what is missing, and because nobody has tried it on a real account ([#72](https://github.com/uinaf/sanguine/issues/72)).
 - **About 90,000 small edits in one canvas, calculated for a busy one.** The object keeps the whole log in memory, and it has 128 MB. After that, the canvas does not open any more. [#41](https://github.com/uinaf/sanguine/issues/41) removes this limit.
+- **320 connections for each canvas,** and a Node server takes 512. Beside the log, the room holds at most 98 MiB, unless one group of edits makes the core larger ([#128](https://github.com/uinaf/sanguine/issues/128)).
+- **Who drags more than 32 objects at once** shows only 32 of them moving to the others. The rest jump when they are dropped. A Node server shows 100.
+- **Agents take much memory.** Each one that works has its own copy of the canvas in the same object. In Node this was 4.5 MiB for 1,000 small cards and 26 MiB for 10,000. So 20 agents on 10,000 cards do not fit. Nothing limits that yet.
 - **An open page keeps its object awake,** and Cloudflare charges for that time. Objects that sleep come with [#73](https://github.com/uinaf/sanguine/issues/73).
 - **`person` is asked once for each connection.** Whoever may not come in any more keeps the one that is open ([#47](https://github.com/uinaf/sanguine/issues/47)).

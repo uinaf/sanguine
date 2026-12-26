@@ -5,7 +5,9 @@ import {
   decodeServerMessage,
   encodeClientMessage,
   ReconnectReason,
+  type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
+import { smallHost } from "@sanguine.build/room";
 import { instance, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 
@@ -13,7 +15,7 @@ import { ask, comeIn, freePort, knock, openTab, sees } from "../../server/test/h
 import { testHost } from "../../server/test/host-suite.ts";
 import { startCloudflare } from "./harness.ts";
 
-testHost("on Cloudflare", startCloudflare);
+testHost("on Cloudflare", (port) => startCloudflare(port));
 
 test("only somebody whom the app knows comes in, and nothing in the address changes who that is", async () => {
   const port = await freePort();
@@ -44,13 +46,9 @@ test("only somebody whom the app knows comes in, and nothing in the address chan
   });
 });
 
-test("nobody gets a hold, because the object would forget it at its next start", async () => {
-  const port = await freePort();
-
-  await startCloudflare(port);
-
+async function openPage(port: number) {
   const socket = knock({ port, origin: `http://localhost:${port}` });
-  const heard: Array<string> = [];
+  const heard: Array<ServerMessageKind> = [];
 
   const say = (kind: ClientMessageKind) => {
     const message = encodeClientMessage({ oldestOpenEdit: 1, kind });
@@ -62,18 +60,33 @@ test("nobody gets a hold, because the object would forget it at its next start",
   socket.on("message", (data) => {
     const message = decodeServerMessage(new Uint8Array(parse(instance(ArrayBuffer), data)));
 
-    heard.push(message.ok ? message.value.kind.case : "damaged");
+    heard.push(message.ok ? message.value.kind : expect.fail("the page cannot read it"));
   });
   await once(socket, "open");
+
+  const page = crypto.getRandomValues(new Uint8Array(16));
+
   say({
     case: "hello",
-    value: { protocol: 5, clientId: "", historyId: "", position: 0, page: new Uint8Array(16) },
+    value: { protocol: 5, clientId: "", historyId: "", position: 0, pass: "", page },
   });
-  await sees(() => heard.includes("welcome"), true);
+  await sees(() => heard.length > 0, true);
+
+  return { say, heard, cases: () => heard.map((kind) => kind.case) };
+}
+
+test("nobody gets a hold, because the object would forget it at its next start", async () => {
+  const port = await freePort();
+
+  await startCloudflare(port);
+
+  const { say, cases } = await openPage(port);
+
+  expect(cases()).toContain("welcome");
   say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
   say({ case: "ping", value: {} });
-  await sees(() => heard.includes("pong"), true);
-  expect(heard).not.toContain("holdGranted");
+  await sees(() => cases().includes("pong"), true);
+  expect(cases()).not.toContain("holdGranted");
 });
 
 test("a page that finds no free place hears that the canvas is full", async () => {
@@ -81,22 +94,38 @@ test("a page that finds no free place hears that the canvas is full", async () =
 
   await startCloudflare(port);
 
-  const come = () => knock({ port, origin: `http://localhost:${port}` });
-  const others = Array.from({ length: 512 }, come);
+  const welcomed: Array<string> = [];
 
-  await Promise.all(others.map((socket) => once(socket, "open")));
+  for (let group = 0; group < smallHost.memory.connections / 64; group += 1) {
+    const pages = await Promise.all(Array.from({ length: 64 }, () => openPage(port)));
+
+    welcomed.push(...pages.flatMap(({ heard: [first] }) => first?.case ?? []));
+  }
+
+  expect(new Set(welcomed)).toEqual(new Set(["welcome"]));
+  expect((await openPage(port)).heard).toEqual([
+    { case: "reconnect", value: { reason: ReconnectReason.full } },
+  ]);
+});
+
+test("a page that comes while the room opens, and finds no free place, hears that the canvas is full", async () => {
+  const port = await freePort();
+
+  await startCloudflare(port, "opening.ts");
+
+  const come = () => knock({ port, origin: `http://localhost:${port}` });
+
+  await once(come(), "open");
 
   const late = come();
+  const heard: Array<unknown> = [];
 
   late.binaryType = "arraybuffer";
+  late.on("message", (data) => {
+    const message = decodeServerMessage(new Uint8Array(parse(instance(ArrayBuffer), data)));
 
-  const [data] = await once(late, "message");
-  const message = decodeServerMessage(new Uint8Array(parse(instance(ArrayBuffer), data)));
-
-  expect(message).toMatchObject({
-    value: { kind: { case: "reconnect", value: { reason: ReconnectReason.full } } },
+    heard.push(message.ok ? message.value.kind : "damaged");
   });
-  others.forEach((socket) => {
-    socket.terminate();
-  });
+  await once(late, "close");
+  expect(heard).toEqual([{ case: "reconnect", value: { reason: ReconnectReason.full } }]);
 });

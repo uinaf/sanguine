@@ -38,7 +38,14 @@ test.for([
       oldestOpenEdit: 1,
       kind: {
         case: "hello",
-        value: { protocol, clientId: "", historyId: "", position: 0, page: new Uint8Array(bytes) },
+        value: {
+          protocol,
+          clientId: "",
+          historyId: "",
+          position: 0,
+          pass: "",
+          page: new Uint8Array(bytes),
+        },
       },
     });
 

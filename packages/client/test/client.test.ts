@@ -69,7 +69,7 @@ test("a new client asks for an id, and changes nothing before it has one", async
       oldestOpenEdit: 1,
       kind: {
         case: "hello",
-        value: { protocol: 5, clientId: "", historyId: "", position: 0, page: tab.page },
+        value: { protocol: 5, clientId: "", historyId: "", position: 0, pass: "", page: tab.page },
       },
     },
   ]);
@@ -661,6 +661,7 @@ test("a lost connection sends the same edits again, and names the oldest open on
           clientId: "A",
           historyId: "history",
           position: 1,
+          pass: "",
           page,
         },
       },
