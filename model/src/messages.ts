@@ -19,6 +19,8 @@ export type {
   CoreOutput,
   CoreOutputKind,
   Decide,
+  EndAccess,
+  OpenEdit,
   Proposal,
   Read,
   ReadChanges,
@@ -40,6 +42,7 @@ export {
 } from "@sanguine.build/proto/v1";
 
 export type {
+  AccessEnd,
   Ancestor,
   Answer,
   Author,
@@ -90,7 +93,7 @@ export const maxCount = {
 } as const;
 
 /** The format of every entry that this version writes and reads. */
-export const format = 6;
+export const format = 7;
 
 export const valueLimit = 65_536;
 

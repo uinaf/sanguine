@@ -4,6 +4,7 @@ import type { Author, Change, Edit, Field, Proposal, RunRequest, Value } from ".
 import { atTop } from "./placing.ts";
 import type { InputOp, Op } from "./run.ts";
 import { nothing, valueOf } from "./values.ts";
+import { anyPass } from "./passes.ts";
 
 export { remove } from "./placing.ts";
 
@@ -84,6 +85,13 @@ export const preview = (...proposals: ReadonlyArray<Proposal>): InputOp => ({
   proposals,
 });
 
+export const endAccess = (personId: string, endsRuns = true): InputOp => ({
+  tag: "endAccess",
+  personId,
+  endsRuns,
+  by: "backend",
+});
+
 /** Each in a group of its own, and stored. */
 export const each = (...proposals: ReadonlyArray<Proposal>): ReadonlyArray<Op> =>
   proposals.flatMap((one) => [decide(one), stored]);
@@ -118,6 +126,7 @@ export class Story {
     const run = agent?.run ?? 0;
 
     return {
+      ...anyPass,
       sender: agent ? { id, agent: { personId: agent.personId } } : { id },
       oldestOpenEdit: 1,
       edit: {

@@ -32,13 +32,15 @@ import { isWriter0 } from "./raw.ts";
 import { clientOf, openModel } from "./model.ts";
 import type { Model } from "./model.ts";
 import { Random } from "./random.ts";
-import { changesTurns, checkTurns, generatedTurns, Run, strangeInputs } from "./run.ts";
+import { changesTurns, endsTurns, checkTurns, generatedTurns, Run, strangeInputs } from "./run.ts";
 import { isOpen } from "./runs.ts";
 import { upTo } from "./seen.ts";
 import type { Question } from "./host.ts";
 import type { Op, Wrong } from "./run.ts";
 import { byBytes, nothing, same, sortedIds, textSize, valueOf } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
+import { anyPass, lastStopOf, onlyTo, personOf, under } from "./passes.ts";
+import type { Right } from "./passes.ts";
 
 type Kind = "plain" | "deep" | "pages" | "crowd" | "large" | "work";
 
@@ -123,6 +125,7 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
     new Random(seed ^ 0x69_69_69_69),
     new Random(seed ^ 0x17_17_17_17),
     new Random(seed ^ 0x2b_2b_2b_2b),
+    new Random(seed ^ 0x71_71_71_71),
     kind,
   );
 
@@ -172,6 +175,16 @@ interface Sight {
   readonly screen: Parents;
 }
 
+const rights: ReadonlyArray<Right> = [
+  "canView",
+  "canComment",
+  "canSuggest",
+  "canEdit",
+  "canApprove",
+  "canExport",
+  "canAdmin",
+];
+
 class World {
   readonly #random: Random;
   readonly #frames: Random;
@@ -180,6 +193,8 @@ class World {
   readonly #hasHolds: boolean;
   readonly #parts: Random;
   readonly #trees: Random;
+  readonly #passes: Random;
+  readonly #hasPasses: boolean;
   readonly #screens = new Map<string, Document>();
   readonly #kind: Kind;
   readonly #run = new Run<Model>(openModel());
@@ -199,8 +214,11 @@ class World {
     parts: Random,
     holds: Random,
     trees: Random,
+    passes: Random,
     kind: Kind,
   ) {
+    this.#passes = passes;
+    this.#hasPasses = passes.chance(60);
     this.#random = random;
     this.#trees = trees;
     this.#frames = frames;
@@ -241,7 +259,9 @@ class World {
   }
 
   nextOp(): Op {
-    const op = this.#kind === "pages" ? this.#opOverPages() : this.#chooseOp();
+    const isOverPages = this.#kind === "pages";
+    const next = isOverPages ? this.#opOverPages() : (this.#accessOp() ?? this.#chooseOp());
+    const op = this.#hasPasses ? this.#withPasses(next) : next;
     const work = this.#run.plan(op, openModel());
 
     if (op.tag === "read" && (op.copy === "changes" || op.turn === "changes_started")) {
@@ -257,6 +277,90 @@ class World {
     }
 
     return op;
+  }
+
+  #accessOp(): Op | null {
+    const passes = this.#passes;
+
+    if (!this.#hasPasses) {
+      return null;
+    }
+
+    if (passes.chance(2)) {
+      return { tag: "ends", turn: passes.pick(endsTurns) };
+    }
+
+    if (!passes.chance(this.#run.open.length > 0 ? 1 : 5)) {
+      return null;
+    }
+
+    const { runs, accessEnds } = this.#run.core.state().decided;
+
+    const open = [...runs].flatMap(([run, { author }]) =>
+      isOpen(runs, run) ? [personOf(author)] : [],
+    );
+
+    const from = passes.weighted({ open: 60, agents: 15, people: 15, again: 10 });
+
+    const personId =
+      passes.pickFrom(
+        {
+          open,
+          agents: this.#agents.map(personOf),
+          people: this.#people.map(personOf),
+          again: [...accessEnds.keys()],
+        }[from],
+      ) ?? "ann";
+
+    const ends = {
+      personId,
+      endsRuns: passes.chance(70),
+      by: passes.pick(["", "backend", passes.pick(strangeTexts)]),
+    };
+
+    return passes.chance(12)
+      ? { tag: "load", proposals: [], damage: "none", afterOff: 0, ends }
+      : { tag: "endAccess", ...ends, savedAt: this.#savedAt() };
+  }
+
+  #withPasses(op: Op): Op {
+    return op.tag === "decide"
+      ? { ...op, proposals: op.proposals.map((proposal) => this.#withPass(proposal)) }
+      : op;
+  }
+
+  #withPass(proposal: Proposal): Proposal {
+    const passes = this.#passes;
+    const state = this.#run.core.state().confirmed;
+    const { sender } = proposal;
+    const ended = state.accessEnds.get(personOf(sender)) ?? 0;
+    const stop = lastStopOf(state, sender);
+    const isStart = proposal.edit.request?.kind.case === "startRun";
+
+    const position = {
+      head: state.head,
+      stop,
+      before: stop - 1,
+      any: passes.between(0, state.head),
+      end: ended,
+      above: state.head + 3,
+    }[
+      isStart && stop > 0
+        ? passes.weighted({ head: 30, stop: 25, before: 40, any: 5 })
+        : passes.weighted({ head: 76, any: 16, end: 6, above: 2 })
+    ];
+
+    const isOver = passes.chance(4);
+    const can = passes.chance(88) ? anyPass.can : onlyTo(...this.#rights());
+
+    return under(proposal, {
+      can,
+      passPosition: Math.max(0, isOver ? position : Math.max(position, ended)),
+    });
+  }
+
+  #rights(): ReadonlyArray<Right> {
+    return rights.filter(() => this.#passes.chance(35));
   }
 
   questions(): ReadonlyArray<Op> {
@@ -750,6 +854,7 @@ class World {
     };
 
     return this.#withSeen({
+      ...anyPass,
       sender,
       oldestOpenEdit: this.#oldestOpen(client, number),
       edit: random.chance(8) ? this.#withUnknownPart(edit, before) : edit,

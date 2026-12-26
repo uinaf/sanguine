@@ -17,10 +17,12 @@ import {
   tooLarge,
   whole,
 } from "./story.ts";
+import { anyPass } from "./passes.ts";
 
 const by =
   (author: Author, clientId: string) =>
   (number: number, oldest: number, work: ReadonlyArray<Change> | Edit["request"]): Proposal => ({
+    ...anyPass,
     sender: author.agent
       ? { id: author.id, agent: { personId: author.agent.personId } }
       : { id: author.id },

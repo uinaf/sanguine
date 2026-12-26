@@ -4,6 +4,7 @@ import type { Question } from "./host.ts";
 import type { InputOp, Op } from "./run.ts";
 import { valueOf } from "./values.ts";
 import { make, remove } from "./placing.ts";
+import { anyPass } from "./passes.ts";
 
 const edit = (
   clientId: string,
@@ -11,6 +12,7 @@ const edit = (
   changes: ReadonlyArray<Change>,
   { digest = number, oldest = 1 } = {},
 ): Proposal => ({
+  ...anyPass,
   sender: { id: "ann" },
   oldestOpenEdit: oldest,
   edit: {

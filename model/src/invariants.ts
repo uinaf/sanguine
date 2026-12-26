@@ -27,6 +27,7 @@ import {
 import type { Author, Proposal, SettledNumber } from "./messages.ts";
 import { chunks, entriesOf, needsAnother, Run } from "./run.ts";
 import type { Comparison, Op, Seen, Sent } from "./run.ts";
+import { anyPass } from "./passes.ts";
 import { findDifference, same } from "./values.ts";
 import type { Part } from "./values.ts";
 import { clientsIn, fieldsIn, runRules, SecondReader } from "./second-reader.ts";
@@ -51,6 +52,7 @@ export const invariants = {
   pageOrder: "a page out of turn is refused",
   deletable: "deleting one object is never refused for its size",
   fields: "the entries alone say what each property is and who wrote it",
+  sameStops: "a new core knows each last Stop",
   sameRuns: "a new core gives the same answers about every run",
   lightSnapshot: "reading and comparing a snapshot changes nothing",
   sameSnapshot: "a replay finds each part of a snapshot equal",
@@ -181,6 +183,19 @@ const play = async (open: OpenCore, ops: ReadonlyArray<Op>): Promise<Played> => 
       continue;
     }
 
+    if (wanted.tag === "ends") {
+      const before = lastOf(steps).seen;
+      const seen = run.readEndsOutOfTurn(wanted.turn);
+
+      if (!same({ ...before, output: quiet }, seen)) {
+        const step: Step = { op, sent: null, seen };
+
+        return { steps, log: run.log, failure: broken(step, invariants.lightRead, before, seen) };
+      }
+
+      continue;
+    }
+
     if (wanted.tag === "part" || wanted.tag === "check") {
       const before = lastOf(steps).seen;
       const isPart = wanted.tag === "part";
@@ -293,7 +308,7 @@ const undosOf = (core: Core, log: ReadonlyArray<Uint8Array>): ReadonlyArray<Part
   runsIn(log).map(({ run }, at) => {
     const sender = { id: "ann" };
     const edit = { ...emptyEdit, number: at + 1, request: undoOf(run) };
-    const proposals = [{ sender, oldestOpenEdit: 1, edit }];
+    const proposals = [{ ...anyPass, sender, oldestOpenEdit: 1, edit }];
     const value = { proposals, savedAt: usualTime, heldIds: [] };
     const { answers, toStore } = send(core, encodeInput({ case: "decide", value })).output;
 
@@ -358,6 +373,10 @@ const checkEntries = (
     const got = { confirmed: fieldsIn(confirmed), decided: fieldsIn(decided) };
     const { kind } = step.sent ?? {};
 
+    if (kind?.case === "decide") {
+      reader.checkPasses(kind.value.proposals, step.seen.output.fault === Fault.accessEnded);
+    }
+
     if (kind?.case === "decide" && step.seen.output.fault === null) {
       const taken = takenOf(kind.value.proposals, step.seen.output);
       reader.checkEnd(open, kind.value.proposals, taken.length, confirmed);
@@ -366,6 +385,10 @@ const checkEntries = (
 
     if (!same(expected, got)) {
       return broken(step, invariants.fields, expected, got);
+    }
+
+    if (!same(reader.accessEnds(), confirmed.accessEnds)) {
+      return broken(step, invariants.access, reader.accessEnds(), confirmed.accessEnds);
     }
 
     const clients = { confirmed: reader.clients(), decided: reader.clients(open) };
@@ -410,7 +433,9 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
       isOpen = seen.output.toStore !== null;
     }
 
-    if (!isOpen && !same(seen.decided, seen.confirmed)) {
+    const { accessEnds } = seen.confirmed;
+
+    if (!isOpen && !same({ ...seen.decided, accessEnds }, seen.confirmed)) {
       return broken(step, invariants.equalCopies, seen.confirmed, seen.decided);
     }
 
@@ -494,7 +519,9 @@ const checkNames = (step: Step): Failure | null => {
   }
 
   const makers = toStore.entries.map(({ kind }) =>
-    kind.case === "unknown" ? "" : JSON.stringify([kind.value.clientId, kind.value.number]),
+    kind.case === "unknown" || kind.case === "accessEnded"
+      ? ""
+      : JSON.stringify([kind.value.clientId, kind.value.number]),
   );
 
   const isNamed = new Set<string>();
@@ -571,6 +598,10 @@ const checkLog = ({ steps, log }: Played): Failure | null => {
       return broken(last, invariants.reload, "a known entry", entry.case);
     }
 
+    if (entry.case === "accessEnded") {
+      continue;
+    }
+
     const { clientId, number } = entry.value;
     const changes = entry.case === "edit" ? entry.value.changes : [];
     const key = JSON.stringify([clientId, number]);
@@ -600,7 +631,12 @@ const checkLog = ({ steps, log }: Played): Failure | null => {
   return null;
 };
 
-const contentOf = ({ head, objects, deletedIds }: CopyView) => ({ head, objects, deletedIds });
+const contentOf = ({ head, objects, deletedIds, accessEnds }: CopyView) => ({
+  head,
+  objects,
+  deletedIds,
+  accessEnds,
+});
 
 const checkReload = async (open: OpenCore, { steps, log }: Played): Promise<Failure | null> => {
   const last = lastOf(steps);
@@ -671,6 +707,32 @@ const probesOf = (log: ReadonlyArray<Uint8Array>): ReadonlyArray<Proposal> => {
   return asked.flatMap(({ run, author }, at) => probe(run, author, 3 * at + 1));
 };
 
+const startsOf = (
+  log: ReadonlyArray<Uint8Array>,
+  { accessEnds }: CopyView,
+): ReadonlyArray<Proposal> => {
+  const last = Math.max(0, ...accessEnds.map(({ position }) => position));
+  const from = Math.max(last, log.length - 50);
+  const pairs = new Map(runsIn(log).map(({ author }) => [pairIn(author), author]));
+
+  return [...pairs.values()].slice(-5).flatMap(({ id, agent }, pair) =>
+    Array.from({ length: log.length - from + 1 }, (_, at) => ({
+      ...anyPass,
+      passPosition: from + at,
+      sender: { id, ...(agent && { agent: { personId: agent.personId } }) },
+      oldestOpenEdit: 1,
+      edit: {
+        ...emptyEdit,
+        clientId: "~start",
+        number: 51 * pair + at + 1,
+        request: { kind: { case: "startRun", value: { name: "a", plannedObjects: 0 } } },
+      },
+    })),
+  );
+};
+
+const pairIn = ({ id, agent }: Author): string => JSON.stringify([id, agent?.personId]);
+
 const mostProbed = 80;
 
 const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArray<Proposal> => {
@@ -685,16 +747,19 @@ const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArra
 
   return [
     {
+      ...anyPass,
       sender,
       oldestOpenEdit: 1,
       edit: { ...emptyEdit, number, changes: [nowhere], run },
     },
     {
+      ...anyPass,
       sender: ann,
       oldestOpenEdit: 1,
       edit: { ...emptyEdit, number: number + 1, request: end },
     },
     {
+      ...anyPass,
       sender: ann,
       oldestOpenEdit: 1,
       edit: { ...emptyEdit, number: number + 2, request: undoOf(run) },
@@ -737,6 +802,13 @@ const checkRuns = async (open: OpenCore, { steps, log, core }: Played): Promise<
     send(fresh, bytes);
   }
 
+  const starts = startsOf(log, last.seen.confirmed);
+  const started = [fresh, core].map((one) => answersTo(one, starts));
+
+  if (!same(started[0], started[1])) {
+    return broken(last, invariants.sameStops, started[0], started[1]);
+  }
+
   const proposals = probesOf(log);
   const expected = answersTo(fresh, proposals);
   const got = answersTo(core, proposals);
@@ -760,13 +832,21 @@ const withoutTimes = ({ entries }: Entries): Entries["entries"] =>
   entries.map((entry) => ({ ...entry, savedAt: usualTime }));
 
 const atAnotherTime: Change = {
-  inputOf: ({ kind, bytes }) =>
-    kind?.case === "decide"
-      ? encodeInput({
-          case: "decide",
-          value: { ...kind.value, savedAt: otherTime(kind.value.savedAt) },
-        })
-      : bytes,
+  inputOf: ({ kind, bytes }) => {
+    if (kind?.case === "decide") {
+      const savedAt = otherTime(kind.value.savedAt);
+
+      return encodeInput({ case: "decide", value: { ...kind.value, savedAt } });
+    }
+
+    if (kind?.case === "endAccess") {
+      const savedAt = otherTime(kind.value.savedAt);
+
+      return encodeInput({ case: "endAccess", value: { ...kind.value, savedAt } });
+    }
+
+    return bytes;
+  },
   partOf: (output) => ({
     ...output,
     toStore: output.toStore && { ...output.toStore, entries: withoutTimes(output.toStore) },

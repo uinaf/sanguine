@@ -104,31 +104,39 @@ export const startRun = (runs: Runs, position: number, author: Author): Runs =>
 
 const closedAt = ({ state }: Run): number => (state.tag === "open" ? 0 : state.position);
 
-/** Ends or undoes a run. The record of the run that closed longest ago can go. */
-export const closeRun = (
+const withoutOldRuns = ({ runs, forgottenRun }: Records): Records => {
+  const closed = [...runs]
+    .filter(([, { state }]) => state.tag !== "open")
+    .toSorted(([a, one], [b, other]) => closedAt(one) - closedAt(other) || a - b)
+    .map(([number]) => number);
+
+  const gone = closed.slice(0, Math.max(0, closed.length - mostClosedRuns));
+
+  return {
+    runs: new Map([...runs].filter(([number]) => !gone.includes(number))),
+    forgottenRun: Math.max(forgottenRun, ...gone),
+  };
+};
+
+/** Ends or undoes runs, all in the entry at this position. */
+export const closeRuns = (
   { runs, forgottenRun }: Records,
-  number: number,
+  numbers: ReadonlyArray<number>,
   tag: "ended" | "undone",
   position: number,
 ): Records => {
-  const run = runs.get(number);
+  const next = new Map(runs);
 
-  if (!run) {
-    return { runs, forgottenRun };
+  for (const number of numbers) {
+    const run = runs.get(number);
+
+    if (run) {
+      const wrote = tag === "undone" ? new Map() : run.wrote;
+      next.set(number, { ...run, state: { tag, position }, wrote });
+    }
   }
 
-  const wrote = tag === "undone" ? new Map() : run.wrote;
-  const next = new Map(runs).set(number, { ...run, state: { tag, position }, wrote });
-  const closed = [...next].filter(([, { state }]) => state.tag !== "open");
-
-  if (closed.length <= mostClosedRuns) {
-    return { runs: next, forgottenRun };
-  }
-
-  const [oldest] = closed.reduce((a, b) => (closedAt(a[1]) < closedAt(b[1]) ? a : b));
-  next.delete(oldest);
-
-  return { runs: next, forgottenRun: Math.max(forgottenRun, oldest) };
+  return withoutOldRuns({ runs: next, forgottenRun });
 };
 
 export const wroteNothing: Wrote = {

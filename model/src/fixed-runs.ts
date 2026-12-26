@@ -27,6 +27,7 @@ import {
   whole,
 } from "./story.ts";
 import { nothing } from "./values.ts";
+import { anyPass } from "./passes.ts";
 
 const told = (tell: (story: Story) => ReadonlyArray<ReadonlyArray<Op> | Op>): ReadonlyArray<Op> =>
   tell(new Story()).flat();
@@ -428,6 +429,7 @@ const numbersInAPreview: ReadonlyArray<Op> = told(({ edit, start, undo }) => {
     const { edit: next } = edit(ann, set("o", `y${at}`));
 
     return {
+      ...anyPass,
       sender: { id: "ann" },
       oldestOpenEdit: oldest,
       edit: { ...next, number: one.edit.number, digest: new Uint8Array(32).fill(9) },

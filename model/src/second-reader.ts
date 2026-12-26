@@ -1,6 +1,6 @@
 import type { CopyView } from "./core.ts";
 import { RuleBroken } from "./failure.ts";
-import { decodeEntry, KeptReason, RefusalReason } from "./messages.ts";
+import { decodeEntry, KeptReason, RefusalReason, RunEnd } from "./messages.ts";
 import type {
   Author,
   Change,
@@ -79,7 +79,11 @@ interface Read {
   readonly changed: ReadonlyMap<string, Changed>;
   readonly runs: ReadonlyMap<number, RunNotes>;
   readonly clients: ReadonlyMap<string, ClientNotes>;
+  readonly stops: ReadonlyMap<string, number>;
+  readonly ends: ReadonlyMap<string, number>;
 }
+
+type Canvas = Omit<Read, "clients" | "stops" | "ends">;
 
 /** Section 9 of SPEC.md, as far as the entries alone show it. */
 export const runRules = {
@@ -102,6 +106,12 @@ export const runRules = {
   seenParent: "a saved change found its object where the person saw it",
   held: "no agent and no undo changes what somebody holds",
   free: "only a hold stops an agent or an undo with the reason held",
+  access: "the entries alone say whose access ended",
+  over: "nothing is decided under a pass from before the end of access of its person",
+  allowed: "an edit is saved only if its pass allows it",
+  forbidden: "only an edit that its pass does not allow is refused because of it",
+  stopped: "after a Stop, an agent starts only with a newer pass",
+  unstopped: "only a Stop makes an agent need a newer pass",
   end: "a group ends where its work gets too large, and nowhere else",
 } as const;
 
@@ -126,6 +136,8 @@ const start: Read = {
   changed: new Map(),
   runs: new Map(),
   clients: new Map(),
+  stops: new Map(),
+  ends: new Map(),
 };
 
 const noteChanged = (
@@ -157,7 +169,7 @@ const isAlone = ({ changed }: Read, id: string, run: number, from: number): bool
 };
 
 const noteNumber = ({ clients, position }: Read, { kind }: Entry): Read["clients"] => {
-  if (kind.case === "unknown") {
+  if (kind.case === "unknown" || kind.case === "accessEnded") {
     return clients;
   }
 
@@ -171,15 +183,60 @@ const noteNumber = ({ clients, position }: Read, { kind }: Entry): Read["clients
   });
 };
 
-const follow = (read: Read, entry: Entry): Read => ({
-  ...followKind(read, entry),
-  clients: noteNumber(read, entry),
-});
+const follow = (read: Read, entry: Entry): Read => {
+  const { kind, writers } = entry;
 
-const followKind = (read: Read, { writers, kind: entry }: Entry): Omit<Read, "clients"> => {
+  if (kind.case === "accessEnded") {
+    expect(runRules.access, [], writers);
+
+    return endAccess(read, kind.value);
+  }
+
+  return {
+    ...followKind(read, entry),
+    stops: noteStop(read, entry),
+    ends: read.ends,
+    clients: noteNumber(read, entry),
+  };
+};
+
+const endAccess = (
+  read: Read,
+  { personId, endsRuns }: { readonly personId: string; readonly endsRuns: boolean },
+): Read => {
+  const position = read.position + 1;
+  const runs = new Map(read.runs);
+
+  for (const [run, notes] of read.runs) {
+    if (endsRuns && notes.state === "open" && notes.author.agent?.personId === personId) {
+      runs.set(run, { ...notes, state: "ended", closed: position });
+    }
+  }
+
+  return { ...read, position, runs, ends: new Map(read.ends).set(personId, position) };
+};
+
+const pairOf = (agent: string, person: string | undefined): string =>
+  `${Buffer.byteLength(agent)} ${agent} ${person}`;
+
+const noteStop = ({ stops, runs, position }: Read, { kind }: Entry): Read["stops"] => {
+  const isEnd = kind.case === "runEnded" && kind.value.reason === RunEnd.stopped;
+
+  if (!isEnd && kind.case !== "undo") {
+    return stops;
+  }
+
+  const { author, state } = runs.get(kind.value.run) ?? {};
+
+  return author && state === "open"
+    ? new Map(stops).set(pairOf(author.id, author.agent?.personId), position + 1)
+    : stops;
+};
+
+const followKind = (read: Read, { writers, kind: entry }: Entry): Canvas => {
   const [author] = writers;
 
-  if (entry.case === "unknown" || !author) {
+  if (entry.case === "unknown" || entry.case === "accessEnded" || !author) {
     throw new Error("a core loaded an entry of no kind or without an author");
   }
 
@@ -241,9 +298,13 @@ const withState = (
   closed: number,
 ): Read["runs"] => new Map(runs).set(run, { ...notes, state, closed });
 
-const isRecent = ({ runs }: Read, { state, closed }: RunNotes): boolean =>
+const isRecent = ({ runs }: Read, { state, closed, start: number }: RunNotes): boolean =>
   state === "open" ||
-  [...runs.values()].filter((one) => one.state !== "open" && one.closed > closed).length < 1000;
+  [...runs.values()].filter(
+    (one) =>
+      one.state !== "open" &&
+      (one.closed > closed || (one.closed === closed && one.start > number)),
+  ).length < 1000;
 
 const aboveIn = (trees: Read["trees"], parentId: string): Write["above"] => {
   const tree = trees.get(parentId);
@@ -255,7 +316,7 @@ const write = (
   read: Read,
   author: Author,
   changes: ReadonlyArray<StoredChange>,
-): Omit<Read, "position" | "clients"> => {
+): Omit<Canvas, "position"> => {
   const notes = new Map(read.notes);
   const places = new Map(read.places);
   const position = read.position + 1;
@@ -502,7 +563,7 @@ const undo = (
   { run, objects, returned }: Undo,
   target: RunNotes,
   writers: ReadonlyArray<Author>,
-): Omit<Read, "position" | "clients"> => {
+): Omit<Canvas, "position"> => {
   const notes = new Map(read.notes);
   const places = new Map(read.places);
   const trees = new Map(read.trees);
@@ -984,6 +1045,22 @@ export class SecondReader {
     expect(runRules.end, proposals.length, taken);
   }
 
+  accessEnds() {
+    return inOrder(this.#read.ends).map(([personId, position]) => ({ personId, position }));
+  }
+
+  /** `isFault` says whether the core found a pass that is over. */
+  checkPasses(proposals: ReadonlyArray<Proposal>, isFault: boolean): void {
+    const { ends } = this.#read;
+
+    const isOver = proposals.some(
+      ({ sender: { id, agent }, passPosition }) =>
+        passPosition < (ends.get(agent ? agent.personId : id) ?? 0),
+    );
+
+    expect(runRules.over, isOver, isFault);
+  }
+
   /**
    * Holds each answer of a group to what somebody held and what the agent had seen when its edit was
    * decided. An edit is saved when it has the next entry of the group. `refusedNow` gives the reason
@@ -1012,6 +1089,8 @@ export class SecondReader {
       if (next && entry) {
         expect(runRules.held, false, isStopped);
         expect(runRules.seen, false, missed);
+        expect(runRules.allowed, true, isAllowed(read, proposal));
+        expect(runRules.stopped, false, isBeforeStop(read, proposal));
         checkFrom(read, proposal);
         checkUndo(read, entry, held);
         read = after(read, [next]);
@@ -1023,6 +1102,15 @@ export class SecondReader {
 
       const { request } = proposal.edit;
       const asked = request?.kind.case === "undoRun" ? read.runs.get(request.kind.value.run) : null;
+
+      if (reason === RefusalReason.notAllowed) {
+        expect(runRules.forbidden, false, isAllowed(read, proposal));
+      }
+
+      if (reason === RefusalReason.startNeedsNewPass) {
+        expect(runRules.allowed, true, isAllowed(read, proposal));
+        expect(runRules.unstopped, true, isBeforeStop(read, proposal));
+      }
 
       if (reason === RefusalReason.runTooOld) {
         expect(runRules.recent, true, asked ? !isRecent(read, asked) : false);
@@ -1059,11 +1147,36 @@ export class SecondReader {
   }
 }
 
+const isAllowed = ({ runs }: Read, { sender, can, edit }: Proposal): boolean => {
+  const { kind } = edit.request ?? {};
+
+  if (kind?.case === "startRun") {
+    const { canView: _, unknown: __, ...others } = can;
+
+    return Object.values(others).includes(true);
+  }
+
+  if (kind?.case === "endRun") {
+    const { author, state } = runs.get(kind.value.run) ?? {};
+    const person = sender.agent ? sender.agent.personId : sender.id;
+    const isOfOther = state === "open" && author?.agent?.personId !== person;
+
+    return !isOfOther || can.canAdmin || can.canEdit;
+  }
+
+  return can.canEdit;
+};
+
+const isBeforeStop = ({ stops }: Read, { sender, passPosition, edit }: Proposal): boolean =>
+  edit.request?.kind.case === "startRun" &&
+  passPosition < (stops.get(pairOf(sender.id, sender.agent?.personId)) ?? 0);
+
 const entryOf = (bytes: Uint8Array, { edit }: Proposal): Entry | null => {
   const entry = decodeEntry(bytes);
 
   return entry.ok &&
     entry.value.kind.case !== "unknown" &&
+    entry.value.kind.case !== "accessEnded" &&
     entry.value.kind.value.clientId === edit.clientId &&
     entry.value.kind.value.number === edit.number
     ? entry.value
@@ -1141,6 +1254,7 @@ const sizeOfEntry = ({ kind }: Entry): number => {
     case "undo":
       return 0;
     case "runEnded":
+    case "accessEnded":
     case "unknown":
       return 1024;
   }

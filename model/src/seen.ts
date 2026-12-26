@@ -5,7 +5,7 @@ import { Run } from "./run.ts";
 import type { InputOp, Op, Seen } from "./run.ts";
 import type { Output } from "./core.ts";
 
-const nothing = { head: 0, objects: [], deletedIds: [], clients: [] };
+const nothing = { head: 0, objects: [], deletedIds: [], clients: [], accessEnds: [] };
 
 class Unread extends Run<Model> {
   override look(output: Output): Seen {

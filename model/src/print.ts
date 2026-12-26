@@ -13,8 +13,9 @@ import type {
   Value,
 } from "./messages.ts";
 import type { Op, Target, Wrong } from "./run.ts";
-import { isBytes } from "./values.ts";
+import { isBytes, same } from "./values.ts";
 import type { Part } from "./values.ts";
+import { anyPass } from "./passes.ts";
 
 export const printOps = (ops: ReadonlyArray<Op>): string =>
   ops.map((op, at) => `  ${at + 1}. ${printOp(op)}`).join("\n");
@@ -61,6 +62,14 @@ export const printOp = (op: Op): string => {
       return `read a page of ${printTarget(op.copy)} out of turn: ${op.turn}`;
     case "interrupt":
       return `between two pages of ${printTarget(op.copy)}, ${printOp(op.by)}`;
+    case "endAccess": {
+      const { personId, endsRuns, savedAt } = op;
+
+      return `the access of ${short(personId)} ends${endsRuns ? " with all runs" : ""}${printTime(savedAt)}`;
+    }
+
+    case "ends":
+      return `read whose access ended out of turn: ${op.turn}`;
     case "late_part":
       return "the first part of a snapshot, for a core that is open already";
     case "part":
@@ -149,7 +158,19 @@ const printProposals = (proposals: ReadonlyArray<Proposal>): string => {
     : [...printed, ...(left > 0 ? [`${left} more edits`] : [])].join(" | ");
 };
 
-const printProposal = ({ sender, oldestOpenEdit, edit }: Proposal): string => {
+const printPass = ({ can, passPosition }: Proposal): string => {
+  if (same({ can, passPosition }, anyPass)) {
+    return "";
+  }
+
+  const rights = Object.entries(can).flatMap(([name, is]) => (is === true ? [name.slice(3)] : []));
+
+  return ` under a pass from ${passPosition} to ${rights.join(", ") || "nothing"}`;
+};
+
+const printProposal = (proposal: Proposal): string => {
+  const { sender, oldestOpenEdit, edit } = proposal;
+
   const digest = Buffer.from(edit.digest)
     .toString("hex")
     .replace(/^(00)+(?=..)/, "");
@@ -159,7 +180,7 @@ const printProposal = ({ sender, oldestOpenEdit, edit }: Proposal): string => {
   const seen = [...new Set(edit.changes.map(({ seenUpTo }) => seenUpTo))].join(", ");
   const saw = sender.agent && edit.changes.length > 0 ? ` that has seen ${seen}` : "";
 
-  return `${edit.clientId}${edit.number}/${digest}${open} by ${printSender(sender, edit.run)}${saw}${extra}: ${printWork(edit)}`;
+  return `${edit.clientId}${edit.number}/${digest}${open} by ${printSender(sender, edit.run)}${saw}${printPass(proposal)}${extra}: ${printWork(edit)}`;
 };
 
 const printWork = ({ changes, request }: Edit): string => {

@@ -23,6 +23,7 @@ import {
   lastNumber,
   maxSize,
   RefusalReason,
+  RunEnd,
   StateCopy,
 } from "./messages.ts";
 import type {
@@ -32,7 +33,9 @@ import type {
   CoreInput,
   CoreOutputKind,
   Edit,
+  EndAccess,
   Entry,
+  OpenEdit,
   Proposal,
   Read,
   ReadChanges,
@@ -41,7 +44,7 @@ import type {
 import type { Core, ToStore } from "./core.ts";
 import {
   authorOf,
-  closeRun,
+  closeRuns,
   isAboveLimit,
   isOpen,
   mayAct,
@@ -57,6 +60,8 @@ import type { NamedView, Part } from "./pages.ts";
 import { compareWith, itemsIn, openWith, partsOfCopy, readPart } from "./snapshot.ts";
 import type { Comparing, GivenPart, Opening } from "./snapshot.ts";
 import { hasUnknownKind, hasUnknownOutsideEdits, hasUnknownPart } from "./unknown.ts";
+import { allows, isOver, lastStopOf, noAccess, openRunsOf, withStop } from "./passes.ts";
+import type { Access } from "./passes.ts";
 import { byBytes, same } from "./values.ts";
 import { mostWork, Work } from "./work.ts";
 import { plainAuthor } from "./writers.ts";
@@ -71,7 +76,7 @@ export interface Client {
   readonly settled: ReadonlyMap<number, Settled>;
 }
 
-export interface Copy extends Records {
+export interface Copy extends Records, Access {
   readonly head: number;
   readonly document: Document;
   readonly clients: ReadonlyMap<string, Client>;
@@ -100,6 +105,7 @@ type Reading =
       readonly page: number;
       readonly pages: ReadonlyArray<ReadonlyArray<Part>>;
     } & Omit<Answered, "parts">)
+  | { readonly of: "accessEnds"; readonly page: number }
   | ({ readonly of: "parts" } & Comparing);
 
 export interface State extends Copies {
@@ -132,6 +138,7 @@ const newCopy: Copy = {
   document: emptyDocument,
   clients: new Map(),
   ...noRecords,
+  ...noAccess,
   turns: 0,
 };
 
@@ -184,6 +191,10 @@ export const step = (state: State, input: CoreInput | null): Step => {
 
   if (input.kind.case === "changes") {
     return changesPage(state, input.kind.value);
+  }
+
+  if (input.kind.case === "accessEnds") {
+    return accessEndsPage(state, input.kind.value.page);
   }
 
   const next = change(state, input);
@@ -241,6 +252,10 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
 
       const { proposals, heldIds } = input.value;
 
+      if (proposals.some((proposal) => isOver(confirmed, proposal))) {
+        return fault(Fault.accessEnded);
+      }
+
       const { copy, answers, saved, names } = decideAll(decided, proposals, {
         held: new Set(heldIds),
         endsEarly: true,
@@ -263,6 +278,34 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
         output: {
           case: "toStore",
           value: { expectedHead: confirmed.head, entries, decided: names },
+        },
+      };
+    }
+
+    case "endAccess": {
+      if (open) {
+        return fault(Fault.batchOpen);
+      }
+
+      if (confirmed.head === lastNumber) {
+        return fault(Fault.wrongPosition);
+      }
+
+      const { savedAt, personId, endsRuns, requestId, by } = input.value;
+      const value = { personId, endsRuns, requestId, by };
+      const entries = [encoded({ writers: [], kind: { case: "accessEnded", value } }, savedAt)];
+
+      return {
+        tag: "changed",
+        copies: {
+          decided: withoutAccess(decided, value),
+          confirmed,
+          shown: confirmed,
+          open: { proposals: [], answers: [], entries },
+        },
+        output: {
+          case: "toStore",
+          value: { expectedHead: confirmed.head, entries, decided: [] },
         },
       };
     }
@@ -329,6 +372,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
 
     case "read":
     case "changes":
+    case "accessEnds":
     case "snapshot":
     case "stopSnapshot":
     case "loadPart":
@@ -336,6 +380,21 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
     case "unknown":
       return fault(Fault.unreadable);
   }
+};
+
+const withoutAccess = (
+  copy: Copy,
+  { personId, endsRuns }: Pick<EndAccess, "personId" | "endsRuns">,
+): Copy => {
+  const head = copy.head + 1;
+  const ended = endsRuns ? openRunsOf(copy.runs, personId) : [];
+
+  return {
+    ...copy,
+    ...closeRuns(copy, ended, "ended", head),
+    accessEnds: new Map(copy.accessEnds).set(personId, head),
+    head,
+  };
 };
 
 const dropRefusal = (reason: DropReason): RefusalReason | "unreadable" | null => {
@@ -353,7 +412,7 @@ interface How {
   readonly endsEarly?: boolean;
 }
 
-const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = {}) => {
+const decideAll = (before: Copy, proposals: ReadonlyArray<OpenEdit>, how: How = {}) => {
   let copy = before;
   const answers: Array<Answer> = [];
   const saved: Array<NewEntry> = [];
@@ -386,7 +445,7 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = 
 const encoded = ({ writers, kind }: NewEntry, savedAt: number): Uint8Array =>
   bytesOf(encodeEntry({ format, writers, savedAt, kind }));
 
-const knownAnswer = (confirmed: Copy, proposal: Proposal): ReadonlyArray<Answer> => {
+const knownAnswer = (confirmed: Copy, proposal: OpenEdit): ReadonlyArray<Answer> => {
   const { clientId, number } = proposal.edit;
   const { floor, settled } = clientOf(confirmed, clientId);
 
@@ -406,9 +465,10 @@ export interface Decided {
 
 export const decideEdit = (
   before: Copy,
-  { sender, oldestOpenEdit, edit }: Proposal,
+  proposal: OpenEdit | Proposal,
   { refuseNew, isGuess = false, held = nobodyHolds }: How = {},
 ): Decided => {
+  const { sender, oldestOpenEdit, edit } = proposal;
   const { clientId, number, digest, changes, request } = edit;
 
   const answer = (outcome: Answer["outcome"]): Answer => ({
@@ -462,6 +522,17 @@ export const decideEdit = (
   const position = before.head + 1;
   const author = authorOf(sender, edit, position);
   const isStart = request?.kind.case === "startRun";
+
+  if (!isGuess && "can" in proposal) {
+    if (!allows(proposal.can, sender, edit, before.runs)) {
+      return refuse(RefusalReason.notAllowed);
+    }
+
+    if (isStart && proposal.passPosition < lastStopOf(before, sender)) {
+      return refuse(RefusalReason.startNeedsNewPass);
+    }
+  }
+
   const target = request?.kind.case === "undoRun" ? before.runs.get(request.kind.value.run) : null;
 
   if (target?.state.tag === "undone") {
@@ -569,10 +640,11 @@ interface Saving {
 }
 
 const apply = (
-  { document, runs, forgottenRun }: Copy,
+  copy: Copy,
   { clientId, number, digest, changes, request }: Edit,
   { author, position, oldestOpenEdit, cover }: Saving,
 ): Applied => {
+  const { document, runs, forgottenRun } = copy;
   const about = { clientId, number, digest, oldestOpenEdit };
 
   switch (request?.kind.case) {
@@ -615,7 +687,7 @@ const apply = (
               writers: [author],
               kind: { case: "runEnded", value: { ...about, run, reason } },
             },
-            next: closeRun({ runs, forgottenRun }, run, "ended", position),
+            next: endOf(copy, run, reason, position),
           }
         : refused(RefusalReason.runEnded);
     }
@@ -634,13 +706,33 @@ const apply = (
       return {
         tag: "applied",
         entry: { writers, kind: { case: "undo", value: { ...about, run, objects, returned } } },
-        next: { document: result.document, ...closeRun(records, run, "undone", position) },
+        next: { document: result.document, ...undoneIn(copy, run, position) },
       };
     }
 
     case "unknown":
       return refused(RefusalReason.unknownKind);
   }
+};
+
+const endOf = (copy: Copy, run: number, reason: RunEnd, position: number): Partial<Copy> => {
+  const author = copy.runs.get(run)?.author;
+
+  return {
+    ...closeRuns(copy, [run], "ended", position),
+    ...(reason === RunEnd.stopped &&
+      author && { lastStops: withStop(copy.lastStops, author, position) }),
+  };
+};
+
+const undoneIn = (copy: Copy, run: number, position: number): Partial<Copy> => {
+  const author = copy.runs.get(run)?.author;
+
+  return {
+    ...closeRuns(copy, [run], "undone", position),
+    ...(isOpen(copy.runs, run) &&
+      author && { lastStops: withStop(copy.lastStops, author, position) }),
+  };
 };
 
 /** Applies entries as long as they fit. What is left starts with the first bad one. */
@@ -665,11 +757,15 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
   const { kind, writers } = received;
   const [author] = writers;
 
-  if (received.format !== format || hasUnknownKind(received) || !author) {
+  if (received.format !== format || hasUnknownKind(received)) {
     return null;
   }
 
-  if (kind.case === "unknown" || entrySize(received) > maxSize.entry) {
+  if (kind.case === "accessEnded") {
+    return writers.length === 0 && copy.head < lastNumber ? withoutAccess(copy, kind.value) : null;
+  }
+
+  if (!author || kind.case === "unknown" || entrySize(received) > maxSize.entry) {
     return null;
   }
 
@@ -700,11 +796,12 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
 };
 
 const applyKind = (
-  { head, document, runs, forgottenRun }: Copy,
-  kind: Exclude<Entry["kind"], { readonly case: "unknown" }>,
+  copy: Copy,
+  kind: Exclude<Entry["kind"], { readonly case: "unknown" | "accessEnded" }>,
   writers: ReadonlyArray<Author>,
   author: Author,
 ): Partial<Copy> | null => {
+  const { head, document, runs } = copy;
   const position = head + 1;
 
   switch (kind.case) {
@@ -736,11 +833,9 @@ const applyKind = (
         ? { runs: startRun(runs, position, author) }
         : null;
     case "runEnded": {
-      const { run } = kind.value;
+      const { run, reason } = kind.value;
 
-      return writers.length === 1 && isOpen(runs, run)
-        ? closeRun({ runs, forgottenRun }, run, "ended", position)
-        : null;
+      return writers.length === 1 && isOpen(runs, run) ? endOf(copy, run, reason, position) : null;
     }
 
     case "undo": {
@@ -759,7 +854,7 @@ const applyKind = (
       return (
         after && {
           document: after,
-          ...closeRun({ runs, forgottenRun }, kind.value.run, "undone", position),
+          ...undoneIn(copy, kind.value.run, position),
         }
       );
     }
@@ -907,6 +1002,28 @@ const readPage = (state: State, { copy, page }: Read): Step => {
   return {
     state: { ...state, nextPage: more ? { of: "copy", copy, page: page + 1 } : null },
     output,
+  };
+};
+
+const endsOnPage = 8;
+
+const accessEndsPage = (state: State, page: number): Step => {
+  const { nextPage } = state;
+
+  if (page !== 0 && !(nextPage?.of === "accessEnds" && nextPage.page === page)) {
+    return faultIn(state, Fault.readInterrupted);
+  }
+
+  const all = [...state.confirmed.accessEnds]
+    .toSorted(([a], [b]) => byBytes(a, b))
+    .map(([personId, position]) => ({ personId, position }));
+
+  const more = (page + 1) * endsOnPage < all.length;
+  const ends = all.slice(page * endsOnPage, (page + 1) * endsOnPage);
+
+  return {
+    state: { ...state, nextPage: more ? { of: "accessEnds", page: page + 1 } : null },
+    output: { case: "accessEnds", value: { ends, more } },
   };
 };
 

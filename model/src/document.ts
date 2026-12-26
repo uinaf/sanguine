@@ -556,6 +556,7 @@ export const entrySize = ({ kind }: Pick<Entry, "kind">): number => {
       return 1024 + textSize(kind.value.name);
     case "undo":
     case "runEnded":
+    case "accessEnded":
     case "unknown":
       return 1024;
   }

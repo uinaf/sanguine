@@ -41,6 +41,8 @@ import type {
   Kept,
   Place,
   Point,
+  EndAccess,
+  OpenEdit,
   Proposal,
   StoredChange,
   Undo,
@@ -49,14 +51,14 @@ import type {
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
 import type { Client, Copy, NewEntry, State } from "./model.ts";
 import { cutNames, misfitNames } from "./damage-parts.ts";
-import { badTurns, changesTurns, checkTurns, strangeInputs } from "./run.ts";
+import { badTurns, changesTurns, checkTurns, endsTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
-import { authorOf, mostClosedRuns, noteChanges, sizeOfRun, undoLimit } from "./runs.ts";
+import { authorOf, isOpen, mostClosedRuns, noteChanges, sizeOfRun, undoLimit } from "./runs.ts";
 import { sizeOfUndo } from "./undo.ts";
 import type { Run } from "./runs.ts";
 import { readPart } from "./snapshot.ts";
 import { sameAuthor } from "./writers.ts";
-import type { NamedObject } from "./writers.ts";
+import { isOver, lastStopOf, openRunsOf, pairOf, personOf } from "./passes.ts";
 import { hasUnknownKind, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same, textSize } from "./values.ts";
 import { mostWork, Work } from "./work.ts";
@@ -91,6 +93,7 @@ const interrupting = [
   "dropped",
   "unreadable",
   "undecodable",
+  "endAccess",
 ] as const;
 
 const longCopies = ["confirmed", "decided", "shown", "changes"] as const;
@@ -107,6 +110,15 @@ const treeReasons = [
 const earlierKinds = ["made", "object", "ancestors", "move", "order", "point", "field"] as const;
 
 const seenKinds = ["setPoint", "setOrder", "move", "delete"] as const;
+
+const startRights = [
+  "canComment",
+  "canSuggest",
+  "canEdit",
+  "canApprove",
+  "canExport",
+  "canAdmin",
+] as const;
 
 const cases = [
   "answer saved",
@@ -331,6 +343,48 @@ const cases = [
   "held: an object that is not there",
   "as many held ids as the limit",
 
+  ...(["changes", "start", "end", "undo"] as const).map(
+    (what) => `pass: ${what}, not allowed` as const,
+  ),
+  ...startRights.map((right) => `pass: a start with only ${right}` as const),
+  "pass: an end for somebody else with only canAdmin",
+  "pass: an end for somebody else with only canEdit",
+  "pass: an own end with only canView",
+  "pass: an end of a run that is not open with only canView",
+  "pass: not allowed comes before undone",
+  "pass: a position above the head",
+  "pass: a start exactly from the last Stop",
+  "pass: a start from before the last Stop",
+  "pass: a start from before the last Stop, in the group of the Stop",
+  "pass: a start from before a Stop for somebody else",
+  "pass: a start from before an undo of a run that had ended",
+  "pass: exactly from the end of access",
+  "pass: from before the end of access of somebody else",
+  "fault accessEnded beside somebody else",
+  "fault accessEnded for an edit that is settled",
+  "fault accessEnded for an edit that the group would not take",
+
+  "access ended with runs",
+  "access ended with 2 open runs or more",
+  "access ended without its open runs",
+  "access ended: nothing is open",
+  "access ended a second time",
+  "access ended while a run of somebody else is open",
+  "access ended: an old run goes",
+  "access ended: only some of the runs that closed together stay",
+  "access ended: then stored",
+  "access ended: then forget",
+  "access ended: then tooLarge",
+  "access ended: then a new core",
+  "access ended that ends a preview",
+  "fault batchOpen on endAccess",
+  "load of an end of access",
+  "ends of access: more than 1",
+  "ends of access: ids that JavaScript sorts in another order",
+  "ends of access: read while a group is open",
+  "ends of access: read while a preview is shown",
+  ...endsTurns.map((turn) => `ends of access out of turn: ${turn}` as const),
+
   "group of 0",
   "group of 1",
   "group of 20 or more",
@@ -520,6 +574,10 @@ const cases = [
   "snapshot: only written, a point",
   "snapshot: a home with one side of the run",
   "snapshot: a forgotten run",
+  "snapshot: a last Stop",
+  "snapshot: a last Stop of a run that is forgotten",
+  "snapshot: an end of access",
+  "snapshot: runs that closed together",
   "snapshot: a field that was not there before a run",
   "opened: with entries after it",
   "opened: with the last group",
@@ -600,6 +658,7 @@ export class Coverage implements Watcher {
   edits = 0;
   changes = 0;
   #isPreviewed = false;
+  #isOfAccess = false;
   #putBack: ReadonlyArray<Proposal> = [];
   #hasMoreParts = false;
   #isOpen = false;
@@ -622,6 +681,7 @@ export class Coverage implements Watcher {
     this.#twice.clear();
     this.#keepers.clear();
     this.#isPreviewed = false;
+    this.#isOfAccess = false;
     this.#putBack = [];
     this.#hasMoreParts = false;
     this.#isOpen = false;
@@ -666,6 +726,7 @@ export class Coverage implements Watcher {
 
     const fate = op.landed ? "stored" : "lost";
     this.#saw("new core");
+    this.#saw("access ended: then a new core", this.#isOfAccess);
     this.#saw("early end: then a new core", before.putBack.length > 0);
     this.#saw("new core loaded in parts", op.chunk > 0 && before.log.length > op.chunk);
 
@@ -720,6 +781,15 @@ export class Coverage implements Watcher {
     }
   };
 
+  readonly readEnds: Watcher["readEnds"] = (turn, { confirmed, open }) => {
+    this.#saw(`ends of access out of turn: ${turn}`);
+    this.#saw("ends of access: read while a group is open", open !== null);
+    this.#saw("ends of access: read while a preview is shown", this.#isPreviewed);
+    this.#saw("ends of access: more than 1", confirmed.accessEnds.size > 1);
+    const isOther = sortsDifferently([...confirmed.accessEnds.keys()].map((id) => ({ id })));
+    this.#saw("ends of access: ids that JavaScript sorts in another order", isOther);
+  };
+
   readonly paged: Watcher["paged"] = ({ deletedIds, clients, more }) => {
     this.#saw(
       "page that ends with a deleted id",
@@ -750,6 +820,27 @@ export class Coverage implements Watcher {
     this.#saw("snapshot: whole in one part", parts.length === 1);
     this.#saw("snapshot: whole in more than one part", parts.length > 1);
     this.#saw("snapshot: empty", items.length === 0);
+    const closed = items.flatMap((item) => (item.tag === "run" ? [item.closedAt] : []));
+    const isShared = closed.some((at, place) => at > 0 && closed.indexOf(at) !== place);
+    this.#saw("snapshot: runs that closed together", isShared);
+    const isStop = items.some(({ tag }) => tag === "stop");
+    this.#saw("snapshot: a last Stop", isStop);
+
+    const pairs = new Set(
+      items.flatMap((item) =>
+        item.tag === "run" ? [pairOf(item.author.id, personOf(item.author))] : [],
+      ),
+    );
+
+    const isForgotten = items.some(
+      (item) => item.tag === "stop" && !pairs.has(pairOf(item.agentId, item.personId)),
+    );
+
+    this.#saw("snapshot: a last Stop of a run that is forgotten", isForgotten);
+    this.#saw(
+      "snapshot: an end of access",
+      items.some(({ tag }) => tag === "access"),
+    );
     const { confirmed, decided } = seen;
     this.#saw("snapshot: while a group is open", decided.head !== confirmed.head);
     this.#saw("snapshot: while a preview is shown", this.#isPreviewed);
@@ -895,7 +986,7 @@ export class Coverage implements Watcher {
     this.#saw("too many listed ids by a preview", isPreview && after.watched.number === null);
   }
 
-  #sawKnown({ confirmed }: State, proposals: ReadonlyArray<Proposal>, seen: Seen): void {
+  #sawKnown({ confirmed }: State, proposals: ReadonlyArray<OpenEdit>, seen: Seen): void {
     const { known } = seen.output;
 
     for (const { outcome } of known) {
@@ -987,7 +1078,24 @@ export class Coverage implements Watcher {
     this.#sawInput(op, sent, before.confirmed, seen);
   };
 
+  #sawOver(copy: Copy, proposals: ReadonlyArray<Proposal>): void {
+    const over = proposals.filter((proposal) => isOver(copy, proposal));
+    this.#saw("fault accessEnded beside somebody else", over.length < proposals.length);
+
+    const isSettled = ({ edit: { clientId, number } }: Proposal): boolean =>
+      clientOf(copy, clientId).settled.has(number);
+
+    this.#saw("fault accessEnded for an edit that is settled", over.some(isSettled));
+    const first = proposals.findIndex((proposal) => isOver(copy, proposal));
+    const taken = takenBefore(copy, proposals.slice(0, first + 1));
+    this.#saw("fault accessEnded for an edit that the group would not take", taken <= first);
+  }
+
   #sawFault(op: Op, { kind, isDamaged }: Sent, copy: Copy, fault: Fault): void {
+    if (fault === Fault.accessEnded && kind?.case === "decide") {
+      return this.#sawOver(copy, kind.value.proposals);
+    }
+
     if (op.tag === "strange") {
       return this.#saw(`unreadable input: ${op.what}`);
     }
@@ -997,7 +1105,12 @@ export class Coverage implements Watcher {
     }
 
     if (fault === Fault.batchOpen) {
-      if (kind.case === "load" || kind.case === "decide" || kind.case === "preview") {
+      if (
+        kind.case === "load" ||
+        kind.case === "decide" ||
+        kind.case === "preview" ||
+        kind.case === "endAccess"
+      ) {
         this.#saw(`fault batchOpen on ${kind.case}`);
       }
     } else if (kind.case === "stored" || kind.case === "dropped") {
@@ -1042,7 +1155,7 @@ export class Coverage implements Watcher {
 
     const { kind } = entry.value;
 
-    if (kind.case === "unknown") {
+    if (kind.case === "unknown" || kind.case === "accessEnded") {
       return false;
     }
 
@@ -1102,14 +1215,22 @@ export class Coverage implements Watcher {
         break;
       }
 
+      case "endAccess":
+        this.#sawEndOfAccess(copy, kind.value);
+        this.#isOfAccess = true;
+        break;
       case "stored":
         this.#saw("stored");
+        this.#saw("access ended: then stored", this.#isOfAccess);
+        this.#isOfAccess = false;
         this.#saw("early end: then stored", this.#putBack.length > 0);
         this.#lastHead = kind.value.head;
         break;
       case "dropped": {
         const answer = op.tag === "dropped" ? op.answer : "forget";
         this.#saw(`dropped ${answer}`);
+        this.#saw(`access ended: then ${answer}`, this.#isOfAccess);
+        this.#isOfAccess = false;
         this.#saw(`early end: then ${answer}`, this.#putBack.length > 0);
 
         const isRepeated = output.answers.some(
@@ -1125,6 +1246,8 @@ export class Coverage implements Watcher {
 
       case "load": {
         const { length } = kind.value.entries;
+        const isEnd = op.tag === "load" && op.ends !== undefined;
+        this.#saw("load of an end of access", isEnd);
         this.#saw("load of 0", length === 0);
         this.#saw("load of 2 or more", length >= 2);
         this.#saw("load of 1,000 or more", length >= 1000);
@@ -1159,6 +1282,99 @@ export class Coverage implements Watcher {
     }
 
     this.#isPreviewed = kind?.case === "preview";
+  }
+
+  #sawEndOfAccess(copy: Copy, { personId, endsRuns }: EndAccess): void {
+    const { runs, accessEnds } = copy;
+    const own = openRunsOf(runs, personId);
+    this.#saw("access ended with runs", endsRuns && own.length > 0);
+    this.#saw("access ended with 2 open runs or more", endsRuns && own.length > 1);
+    this.#saw("access ended without its open runs", !endsRuns && own.length > 0);
+    this.#saw("access ended: nothing is open", own.length === 0);
+    this.#saw("access ended a second time", accessEnds.has(personId));
+    const open = [...runs.keys()].filter((run) => isOpen(runs, run));
+    this.#saw("access ended while a run of somebody else is open", open.length > own.length);
+    this.#saw("access ended that ends a preview", this.#isPreviewed);
+    const closed = runs.size - open.length;
+    const isFull = endsRuns && own.length > 0 && closed + own.length > mostClosedRuns;
+    this.#saw("access ended: an old run goes", isFull);
+    const isCut = endsRuns && own.length > mostClosedRuns;
+    this.#saw("access ended: only some of the runs that closed together stay", isCut);
+  }
+
+  #sawPass(copy: Copy, proposal: Proposal, { outcome }: Answer): void {
+    const { can, passPosition, sender, edit } = proposal;
+    const { kind } = edit.request ?? {};
+    const reason = outcome.case === "refused" ? outcome.value.reason : null;
+    const isSaved = outcome.case === "saved";
+    const { canView, unknown: _, ...rights } = can;
+    const all = Object.entries(rights).flatMap(([name, is]) => (is === true ? [name] : []));
+    const only = all.length === 1 ? all[0] : undefined;
+    const person = personOf(sender);
+    this.#saw("pass: a position above the head", isSaved && passPosition > copy.head);
+    const ended = copy.accessEnds.get(person);
+    this.#saw("pass: exactly from the end of access", isSaved && passPosition === ended);
+    const isBeforeOther = [...copy.accessEnds.values()].some((at) => at > passPosition);
+    this.#saw("pass: from before the end of access of somebody else", isSaved && isBeforeOther);
+
+    if (reason === RefusalReason.notAllowed) {
+      const names = { startRun: "start", endRun: "end", undoRun: "undo", unknown: "changes" };
+      this.#saw(`pass: ${what(kind ? names[kind.case] : "changes")}, not allowed`);
+      const target = kind?.case === "undoRun" ? copy.runs.get(kind.value.run) : undefined;
+      this.#saw("pass: not allowed comes before undone", target?.state.tag === "undone");
+    }
+
+    if (kind?.case === "endRun") {
+      const target = copy.runs.get(kind.value.run);
+      const isOther = target !== undefined && personOf(target.author) !== person;
+      const isOnlyView = canView && all.length === 0;
+      this.#saw(
+        "pass: an end for somebody else with only canAdmin",
+        isSaved && isOther && only === "canAdmin",
+      );
+      this.#saw(
+        "pass: an end for somebody else with only canEdit",
+        isSaved && isOther && only === "canEdit",
+      );
+      this.#saw("pass: an own end with only canView", isSaved && isOnlyView);
+      const isClosed = reason === RefusalReason.runEnded;
+      this.#saw("pass: an end of a run that is not open with only canView", isClosed && isOnlyView);
+    }
+
+    if (kind?.case !== "startRun") {
+      return;
+    }
+
+    const right = startRights.find((name) => name === only);
+
+    if (right && isSaved) {
+      this.#saw(`pass: a start with only ${right}`);
+    }
+
+    const stop = lastStopOf(copy, sender);
+    this.#saw("pass: a start exactly from the last Stop", isSaved && passPosition === stop);
+    const isBefore = reason === RefusalReason.startNeedsNewPass;
+    this.#saw("pass: a start from before the last Stop", isBefore);
+    this.#saw(
+      "pass: a start from before the last Stop, in the group of the Stop",
+      isBefore && stop > this.#groupHead,
+    );
+
+    const isOtherStop = [...copy.lastStops.values()].some(
+      ({ position }) => position > passPosition,
+    );
+
+    this.#saw("pass: a start from before a Stop for somebody else", isSaved && isOtherStop);
+
+    const isUndone = [...copy.runs.values()].some(
+      ({ author, state }) =>
+        state.tag === "undone" &&
+        state.position > passPosition &&
+        author.id === sender.id &&
+        personOf(author) === person,
+    );
+
+    this.#saw("pass: a start from before an undo of a run that had ended", isSaved && isUndone);
   }
 
   #sawEnd(
@@ -1240,7 +1456,7 @@ export class Coverage implements Watcher {
     this.#putBack = proposals.slice(taken);
   }
 
-  #sawPreview(start: Copy, proposals: ReadonlyArray<Proposal>): void {
+  #sawPreview(start: Copy, proposals: ReadonlyArray<OpenEdit>): void {
     let copy = start;
     let isAfterRequest = false;
     const work = new Work(start.document);
@@ -1378,6 +1594,7 @@ export class Coverage implements Watcher {
     const { outcome } = decided.answer;
     const author = authorOf(sender, edit, copy.head + 1);
 
+    this.#sawPass(copy, proposal, decided.answer);
     this.#sawSeen(copy, author, proposal, outcome);
     this.#sawHeld(copy, proposal, outcome, held);
 
@@ -1906,6 +2123,8 @@ export class Coverage implements Watcher {
         break;
       }
 
+      case "accessEnded":
+        break;
       case "undo": {
         const { run } = kind.value;
         const { state } = runs.get(run) ?? {};
@@ -2209,12 +2428,35 @@ const isActing = ({ runs }: Copy, author: Author): boolean => {
   return run?.state.tag === "open" && sameAuthor(run.author, author);
 };
 
-const objectIdsOf = (proposals: ReadonlyArray<Proposal>): ReadonlyArray<string> =>
+const whats = ["changes", "start", "end", "undo"] as const;
+
+const what = (name: string): (typeof whats)[number] =>
+  whats.find((one) => one === name) ?? "changes";
+
+const takenBefore = (start: Copy, proposals: ReadonlyArray<Proposal>): number => {
+  const work = new Work(start.document);
+  let copy = start;
+
+  for (const [at, proposal] of proposals.entries()) {
+    if (at > 0 && work.with(proposal.edit, copy.runs) > mostWork) {
+      return at;
+    }
+
+    const { runs } = copy;
+    const { entry, copy: next } = decideEdit(copy, proposal);
+    work.take(proposal.edit, runs, entry);
+    copy = next;
+  }
+
+  return proposals.length;
+};
+
+const objectIdsOf = (proposals: ReadonlyArray<OpenEdit>): ReadonlyArray<string> =>
   proposals.flatMap(({ edit }) =>
     edit.changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind.value.objectId])),
   );
 
-const sortsDifferently = (objects: ReadonlyArray<NamedObject>): boolean => {
+const sortsDifferently = (objects: ReadonlyArray<{ readonly id: string }>): boolean => {
   const ids = objects.map(({ id }) => id);
 
   return !same(ids.toSorted(), ids.toSorted(byBytes));

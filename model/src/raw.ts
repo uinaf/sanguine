@@ -31,7 +31,10 @@ const createWith = (fields: number): Uint8Array =>
 const proposalOf = (changes: Uint8Array, sender = text(1, "ann")): Uint8Array => {
   const edit = join(text(1, "A"), Uint8Array.from([16, 1]), part(3, new Uint8Array(32)), changes);
 
-  return part(1, join(part(1, sender), Uint8Array.from([16, 1]), part(3, edit)));
+  return part(
+    1,
+    join(part(1, sender), Uint8Array.from([16, 1]), part(3, edit), part(4, new Uint8Array())),
+  );
 };
 
 const time = (field: number, name: BadTime): Uint8Array =>
@@ -42,6 +45,17 @@ const decide = (
   savedAt: Uint8Array = Uint8Array.from([16, 1]),
   heldIds: Uint8Array = new Uint8Array(),
 ): Uint8Array => part(2, join(proposals, savedAt, heldIds));
+
+const endAccess = (person: string, request: number, savedAt: ReadonlyArray<number>): Uint8Array =>
+  part(12, join(text(1, person), part(3, new Uint8Array(request)), Uint8Array.from(savedAt)));
+
+/** The codec refuses to write these. */
+export const badEnds = {
+  right: endAccess("ann", 16, [40, 1]),
+  nobody: endAccess("", 16, [40, 1]),
+  shortRequest: endAccess("ann", 15, [40, 1]),
+  noTime: endAccess("ann", 16, []),
+} as const;
 
 const id = text(1, "o");
 const top = part(2, new Uint8Array());

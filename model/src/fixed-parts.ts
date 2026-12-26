@@ -1,6 +1,6 @@
 import { cutNames, misfitNames } from "./damage-parts.ts";
-import { idLimit } from "./messages.ts";
-import type { Change, Proposal } from "./messages.ts";
+import { idLimit, RunEnd } from "./messages.ts";
+import type { Author, Change, Proposal } from "./messages.ts";
 import { drag, move, reorder } from "./placing.ts";
 import { checkTurns } from "./run.ts";
 import type { Op, PartTurn, Wrong } from "./run.ts";
@@ -12,6 +12,7 @@ import {
   bot,
   decide,
   each,
+  endAccess,
   filled,
   forget,
   make,
@@ -41,6 +42,8 @@ const itself = (wrong: Wrong = { tag: "nothing" }): Op => ({ tag: "check", by: "
 const told = (tell: (story: Story) => ReadonlyArray<ReadonlyArray<Op> | Op>): ReadonlyArray<Op> =>
   tell(new Story()).flat();
 
+const forBen = (id: string, run: number): Author => ({ id, agent: { run, personId: "ben" } });
+
 const withFloor = (proposal: Proposal, oldestOpenEdit: number): Proposal => ({
   ...proposal,
   oldestOpenEdit,
@@ -66,6 +69,9 @@ const everything = ({ edit, start: begin, end, undo }: Story): ReadonlyArray<Op>
     ...each(other.edit(ben, set("card", "size")), withFloor(other.edit(ben, set("note", "b")), 2)),
     ...each(edit(ben, drag("card", "", 5)), edit(ben, reorder("note", "", "70"))),
     ...each(refused.edit(ann, set("missing", "x"))),
+    ...each(...[18, 19, 20].map((run) => begin(forBen("cat", run))), begin(forBen("bot", 21))),
+    ...each(end(ben, 20, RunEnd.stopped), undo(ben, 21)),
+    ...["ben", "zoe"].flatMap((person) => [endAccess(person), stored]),
   ];
 };
 

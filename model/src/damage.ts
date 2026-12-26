@@ -211,6 +211,7 @@ export const damages = [
   ...runDamages,
   ...runsAsStored,
   "created_deleted_id",
+  "access_with_writer",
 ] as const;
 
 export type Damage = (typeof damages)[number];
@@ -440,6 +441,8 @@ const damageEntry = (
     case "none":
     case "cut_short":
       return entry;
+    case "access_with_writer":
+      return entry.kind.case === "accessEnded" ? { ...entry, writers: [nobody] } : entry;
     case "no_changes":
       return withChanges(entry, []);
     case "number_twice":
@@ -1119,7 +1122,11 @@ const noLine: UndoneObject = {
 };
 
 const withNumberOf = (entry: Entry, before: Entry | undefined): Entry => {
-  if (before === undefined || before.kind.case === "unknown") {
+  if (
+    before === undefined ||
+    before.kind.case === "unknown" ||
+    before.kind.case === "accessEnded"
+  ) {
     return entry;
   }
 
@@ -1154,6 +1161,7 @@ const withNumbers = (entry: Entry, change: (now: Numbers) => Partial<Numbers>): 
 
     case "undo":
       return { ...entry, kind: { case: "undo", value: { ...kind.value, ...change(kind.value) } } };
+    case "accessEnded":
     case "unknown":
       return entry;
   }

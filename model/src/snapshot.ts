@@ -3,6 +3,8 @@ import type { Held, HeldObject } from "./document.ts";
 import { decodeSnapshotPart, encodeSnapshotPart, maxBytes, RunStage } from "./messages.ts";
 import type { Ancestor, Author, Place, Point, SnapshotPart, Value } from "./messages.ts";
 import type { Client, Copy } from "./model.ts";
+import { pairOf, personOf } from "./passes.ts";
+import type { LastStop } from "./passes.ts";
 import { isAboveLimit, mostClosedRuns, nameObject, onlyWritten, sizeOfRun } from "./runs.ts";
 import type { EarlierValue, Home, Run, Size, Wrote } from "./runs.ts";
 import { hasUnknownPart } from "./unknown.ts";
@@ -57,7 +59,9 @@ export type Item =
       readonly run: number;
       readonly objectId: string;
       readonly what: Known;
-    };
+    }
+  | ({ readonly tag: "stop" } & LastStop)
+  | { readonly tag: "access"; readonly personId: string; readonly position: number };
 
 type Of<T extends Item["tag"]> = Extract<Item, { readonly tag: T }>;
 
@@ -77,7 +81,7 @@ type Known =
 
 const kinds = ["made", "object", "ancestors", "move", "order", "point", "field"] as const;
 
-const formatOfParts = 2;
+const formatOfParts = 3;
 
 const runOf = (author: Author): number => author.agent?.run ?? 0;
 
@@ -137,7 +141,13 @@ const itemsOfRun = (run: Run): ReadonlyArray<Item> => {
 };
 
 /** A refusal and the answer `undone` are not in it, because no entry has them. */
-export const itemsIn = ({ document, clients, runs }: Copy): ReadonlyArray<Item> => [
+export const itemsIn = ({
+  document,
+  clients,
+  runs,
+  lastStops,
+  accessEnds,
+}: Copy): ReadonlyArray<Item> => [
   ...inOrder(document.objects).map(
     ([id, { type, goneAt, fields, placeAt, pointAt, ...tree }]): Item => ({
       tag: "object",
@@ -168,6 +178,14 @@ export const itemsIn = ({ document, clients, runs }: Copy): ReadonlyArray<Item> 
     return saved.length === 0 ? [] : [{ tag: "client", clientId, floor }, ...saved];
   }),
   ...[...runs].toSorted(([a], [b]) => a - b).flatMap(([, run]) => itemsOfRun(run)),
+  ...[...lastStops.values()]
+    .toSorted((a, b) => byBytes(a.agentId, b.agentId) || byBytes(a.personId, b.personId))
+    .map((stop): Item => ({ tag: "stop", ...stop })),
+  ...inOrder(accessEnds).map(([personId, position]): Item => ({
+    tag: "access",
+    personId,
+    position,
+  })),
 ];
 
 type Head = Of<"client" | "run">;
@@ -224,6 +242,8 @@ const packPart = (
   const deletedIds: Array<string> = [];
   const clients: Array<SnapshotPart["clients"][number]> = [];
   const runs: Array<SnapshotPart["runs"][number]> = [];
+  const lastStops: Array<SnapshotPart["lastStops"][number]> = [];
+  const accessEnds: Array<SnapshotPart["accessEnds"][number]> = [];
   let saved: Array<SnapshotPart["clients"][number]["saved"][number]> = [];
   let earlier: Array<SnapshotPart["runs"][number]["earlier"][number]> = [];
 
@@ -269,6 +289,15 @@ const packPart = (
 
       case "earlier":
         earlier.push({ objectId: item.objectId, kind: packKnown(item.what, writers) });
+        break;
+      case "stop": {
+        const { tag: _, ...stop } = item;
+        lastStops.push(stop);
+        break;
+      }
+
+      case "access":
+        accessEnds.push({ personId: item.personId, position: item.position });
     }
   }
 
@@ -280,6 +309,8 @@ const packPart = (
     deletedIds,
     clients,
     runs,
+    lastStops,
+    accessEnds,
   };
 };
 
@@ -449,7 +480,10 @@ export const readPart = (bytes: Uint8Array): ReadPart | null => {
   const { position, number, more, forgottenRun, writers, objects, deletedIds, clients, runs } =
     decoded.value;
 
-  const isEmpty = [objects, deletedIds, clients, runs].every(({ length }) => length === 0);
+  const { lastStops, accessEnds } = decoded.value;
+  const lists = [objects, deletedIds, clients, runs, lastStops, accessEnds];
+
+  const isEmpty = lists.every(({ length }) => length === 0);
 
   if (isEmpty && (more || number !== 0)) {
     return null;
@@ -514,6 +548,11 @@ export const readPart = (bytes: Uint8Array): ReadPart | null => {
     }
   }
 
+  items.push(
+    ...lastStops.map((stop): Item => ({ tag: "stop", ...stop })),
+    ...accessEnds.map((end): Item => ({ tag: "access", ...end })),
+  );
+
   const about = { position, number, more, forgottenRun };
   const right = packPart(items, about);
 
@@ -530,7 +569,16 @@ const added = (head: Item | undefined, { items }: ReadPart): ReadonlyArray<Item>
 
 const headOf = (items: ReadonlyArray<Item>): Head | undefined => items.findLast(isHead);
 
-const ranks = { object: 0, deleted: 1, client: 2, saved: 2, run: 3, earlier: 3 } as const;
+const ranks = {
+  object: 0,
+  deleted: 1,
+  client: 2,
+  saved: 2,
+  run: 3,
+  earlier: 3,
+  stop: 4,
+  access: 5,
+} as const;
 
 const padded = (number: number): string => String(number).padStart(16, "0");
 
@@ -551,6 +599,11 @@ const keyOf = (item: Item): ReadonlyArray<string> => {
 
       return [padded(run), objectId, String(kinds.indexOf(what.case)), name];
     }
+
+    case "stop":
+      return [item.agentId, item.personId];
+    case "access":
+      return [item.personId];
   }
 };
 
@@ -674,6 +727,9 @@ const areRight = (
         return isRightRun(item, last);
       case "earlier":
         return isKept(head) && isRightKnown(item, last);
+      case "stop":
+      case "access":
+        return isPlace(item.position);
     }
   };
 
@@ -777,6 +833,8 @@ const copyOf = (
   const clients = new Map<string, Client>();
   const runs = new Map<number, Run>();
   const heads: Array<Of<"run">> = [];
+  const lastStops = new Map<string, LastStop>();
+  const accessEnds = new Map<string, number>();
   const known = new Map<number, Array<Of<"earlier">>>();
   let settled = new Map<number, Settled>();
 
@@ -816,6 +874,15 @@ const copyOf = (
         break;
       case "earlier":
         known.get(item.run)?.push(item);
+        break;
+      case "stop": {
+        const { tag: _, ...stop } = item;
+        lastStops.set(pairOf(stop.agentId, stop.personId), stop);
+        break;
+      }
+
+      case "access":
+        accessEnds.set(item.personId, item.position);
     }
   }
 
@@ -835,11 +902,35 @@ const copyOf = (
     runs.set(runOf(one.author), run);
   }
 
-  const closed = heads.flatMap(({ closedAt }) => (closedAt === 0 ? [] : [closedAt]));
+  const access = { lastStops, accessEnds };
 
-  return closed.length <= mostClosedRuns && new Set(closed).size === closed.length
-    ? { head, document: { objects, deleted }, clients, runs, forgottenRun, turns: 0 }
+  return isRightlyClosed(heads, accessEnds)
+    ? { head, document: { objects, deleted }, clients, runs, forgottenRun, ...access, turns: 0 }
     : null;
+};
+
+const isRightlyClosed = (
+  heads: ReadonlyArray<Of<"run">>,
+  accessEnds: ReadonlyMap<string, number>,
+): boolean => {
+  const closed = heads.filter(({ closedAt }) => closedAt !== 0);
+  const first = new Map<number, Of<"run">>();
+
+  const isRight = ({ closedAt, stage, author }: Of<"run">, other: Of<"run">): boolean =>
+    stage === RunStage.ended &&
+    other.stage === RunStage.ended &&
+    personOf(author) === personOf(other.author) &&
+    (accessEnds.get(personOf(author)) ?? 0) >= closedAt;
+
+  return (
+    closed.length <= mostClosedRuns &&
+    closed.every((run) => {
+      const other = first.get(run.closedAt);
+      first.set(run.closedAt, run);
+
+      return !other || isRight(run, other);
+    })
+  );
 };
 
 /** The parts that a core has got so far. */

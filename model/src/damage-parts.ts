@@ -412,6 +412,21 @@ const withoutEarlier = (wanted: Of<"earlier">["what"]["case"]) =>
     return at === -1 ? null : items.toSpliced(at, 1);
   });
 
+const closedTogether = (items: Items): ReadonlyArray<Of<"run">> => {
+  const closed = items.filter(isA("run")).filter(({ closedAt }) => closedAt > 0);
+
+  return closed.filter((run) =>
+    closed.some((other) => other !== run && other.closedAt === run.closedAt),
+  );
+};
+
+const togetherAs = (other: (run: Of<"run">) => Item) =>
+  inItems((items) => {
+    const [run] = closedTogether(items);
+
+    return run ? items.with(items.indexOf(run), other(run)) : null;
+  });
+
 const misfits = {
   one_missing: (parts) => (parts.length > 2 ? parts.toSpliced(1, 1) : null),
   first_missing: (parts) => (parts.length > 1 ? parts.slice(1) : null),
@@ -432,7 +447,8 @@ const misfits = {
     parts.flatMap((one) => encoded({ ...messageOf(one), more: true }) ?? []),
   nothing_at_the_end: (parts) => {
     const last = messageOf(parts.at(-1) ?? new Uint8Array());
-    const none = { writers: [], objects: [], deletedIds: [], clients: [], runs: [] };
+    const lists = { objects: [], deletedIds: [], clients: [], runs: [] };
+    const none = { ...lists, writers: [], lastStops: [], accessEnds: [] };
     const more = encoded({ ...last, more: true });
     const empty = encoded({ ...last, ...none, number: last.number + 1 });
 
@@ -724,6 +740,44 @@ const misfits = {
       ? items.with(items.indexOf(first), { ...first, closedAt: second.closedAt })
       : null;
   }),
+  closed_together_and_undone: togetherAs((run) => ({
+    ...run,
+    stage: RunStage.undone,
+    undoSize: 0,
+    undoItems: 0,
+  })),
+  closed_together_for_another: togetherAs(({ author, ...run }) => ({
+    ...run,
+    author: { ...author, agent: { run: author.agent?.run ?? 0, personId: "~" } },
+  })),
+  closed_together_before_an_end: inItems((items) => {
+    const [run] = closedTogether(items);
+
+    return run
+      ? items.map((item) =>
+          item.tag === "access" && item.personId === run.author.agent?.personId
+            ? { ...item, position: run.closedAt - 1 }
+            : item,
+        )
+      : null;
+  }),
+  closed_together_without_an_end: inItems((items) => {
+    const [run] = closedTogether(items);
+
+    return run
+      ? items.filter(
+          (item) => item.tag !== "access" || item.personId !== run.author.agent?.personId,
+        )
+      : null;
+  }),
+  stops_swapped: swapped("stop"),
+  stop_twice: twice("stop"),
+  stop_comes_back: comesBack("stop"),
+  stop_after_the_snapshot: changed("stop", (stop) => ({ ...stop, position: above })),
+  ends_of_access_swapped: swapped("access"),
+  end_of_access_twice: twice("access"),
+  end_of_access_comes_back: comesBack("access"),
+  end_of_access_after_the_snapshot: changed("access", (end) => ({ ...end, position: above })),
   undone_and_too_old: changed("run", (run) =>
     run.stage === RunStage.undone ? { ...run, tooOld: true } : null,
   ),

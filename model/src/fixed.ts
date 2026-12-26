@@ -6,6 +6,7 @@ import { heldTreeCases } from "./fixed-held-tree.ts";
 import { holdCases } from "./fixed-holds.ts";
 import { refusalCases } from "./fixed-refusals.ts";
 import { partCases } from "./fixed-parts.ts";
+import { passCases } from "./fixed-passes.ts";
 import { runCases } from "./fixed-runs.ts";
 import { undoCases } from "./fixed-undo.ts";
 import { seenCases } from "./fixed-seen.ts";
@@ -20,6 +21,7 @@ import { badTurns, changesTurns } from "./run.ts";
 import type { BadTurn, InputOp, Op, Target } from "./run.ts";
 import type { CopyName } from "./core.ts";
 import { seeing } from "./seen.ts";
+import { anyPass } from "./passes.ts";
 import { nothing, valueOf } from "./values.ts";
 import { atTop, drag, make, remove } from "./placing.ts";
 
@@ -30,6 +32,7 @@ export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp 
   tag: "decide",
   proposals: [
     {
+      ...anyPass,
       sender: { id: "ann" },
       oldestOpenEdit: 1,
       edit: {
@@ -155,6 +158,7 @@ const groupLimit = 256;
 const refusedGroup = (client: number): Op => ({
   tag: "decide",
   proposals: Array.from({ length: groupLimit }, (_, at) => ({
+    ...anyPass,
     sender: { id: "ann" },
     oldestOpenEdit: 1,
     edit: {
@@ -204,6 +208,7 @@ const proposal = (
   changes: ReadonlyArray<Change>,
   { oldestOpenEdit = 1, digest = new Uint8Array(32).with(31, number & 255) } = {},
 ): Proposal => ({
+  ...anyPass,
   sender: { id: "ann" },
   oldestOpenEdit,
   edit: { clientId: "A", number, digest, changes, run: 0, countsIn: "" },
@@ -248,6 +253,7 @@ const digests = (): ReadonlyArray<Op> => {
 };
 
 const refusedOf = (clientId: string): Proposal => ({
+  ...anyPass,
   sender: { id: "ann" },
   oldestOpenEdit: 1,
   edit: {
@@ -542,6 +548,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...undoCases,
   ...floorCases,
   ...refusalCases,
+  ...passCases,
   ...partCases,
   ...seenCases,
   ...holdCases,

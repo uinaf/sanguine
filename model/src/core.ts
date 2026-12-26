@@ -3,6 +3,7 @@ import { findUnknown } from "@sanguine.build/schema-tool/strict/core";
 import { CoreStopped, RuleBroken } from "./failure.ts";
 import { decodeCoreOutput, decodeEntry, encodeCoreInput, Fault, StateCopy } from "./messages.ts";
 import type {
+  AccessEnd,
   Answer,
   Author,
   CanvasObject,
@@ -151,11 +152,11 @@ export const send = (core: Core, input: Uint8Array): Reply => {
       const { answers, toSend } = output.value;
       const entries = toSend?.entries ?? [];
 
-      if (answers.length === 0) {
+      const sent = toSend && readEntries(toSend.after, entries);
+
+      if (answers.length === 0 && sent?.entries[0]?.kind.case !== "accessEnded") {
         throw new RuleBroken("output.answers: at least one when released", 1, 0);
       }
-
-      const sent = toSend && readEntries(toSend.after, entries);
 
       return { output: { ...quiet, answers, toSend: sent ?? null }, entries };
     }
@@ -175,6 +176,7 @@ export const send = (core: Core, input: Uint8Array): Reply => {
     case "view":
     case "shown":
     case "changes":
+    case "accessEnds":
     case "part":
     case "compared":
     case "unknown":
@@ -386,6 +388,57 @@ export class ChangesReader {
   }
 }
 
+export type AccessPage = Extract<CoreOutputKind, { readonly case: "accessEnds" }>["value"];
+
+export const readAccessPage = (core: Core, page: number): PageReply<AccessPage> => {
+  const output = ask(core, encodeInput({ case: "accessEnds", value: { page } }));
+
+  if (output.case === "fault") {
+    return { tag: "fault", fault: output.value };
+  }
+
+  if (output.case === "accessEnds") {
+    return { tag: "page", page: output.value };
+  }
+
+  throw new RuleBroken("pages.accessEnds: the kind for this input", "a page", output.case);
+};
+
+/** Joins pages that follow each other. The order of the list is compared, and not checked here. */
+export const joinAccess = (
+  before: ReadonlyArray<AccessEnd>,
+  { ends, more }: AccessPage,
+  page: number,
+): ReadonlyArray<AccessEnd> => {
+  if (ends.length === 0 && (more || page > 0)) {
+    throw new RuleBroken("pages.accessEnds: somebody on every page of a longer list", 1, 0);
+  }
+
+  return [...before, ...ends];
+};
+
+export const readAccessEnds = (core: Core): ReadonlyArray<AccessEnd> => {
+  let all: ReadonlyArray<AccessEnd> = [];
+
+  for (let page = 0; ; page += 1) {
+    const reply = readAccessPage(core, page);
+
+    if (reply.tag === "fault" && reply.fault === Fault.opening && page === 0) {
+      return [];
+    }
+
+    if (reply.tag === "fault") {
+      throw new RuleBroken("pages.accessEnds: the page that follows", "a page", reply.fault);
+    }
+
+    all = joinAccess(all, reply.page, page);
+
+    if (!reply.page.more) {
+      return all;
+    }
+  }
+};
+
 export const readChanges = (core: Core, after: number): Changed => {
   const reader = new ChangesReader();
 
@@ -585,6 +638,8 @@ export interface CopyView {
   readonly objects: ReadonlyArray<NamedObject>;
   readonly deletedIds: ReadonlyArray<string>;
   readonly clients: ReadonlyArray<ClientRecord>;
+  /** Only for the confirmed copy. No core gives those of the decided one. */
+  readonly accessEnds: ReadonlyArray<AccessEnd>;
 }
 
 export const readView = (
@@ -594,7 +649,7 @@ export const readView = (
 ): CopyView => {
   const { head, ...rest } = readCopy(core, copy, watcher);
 
-  return { head: head ?? 0, ...rest };
+  return { head: head ?? 0, ...rest, accessEnds: copy === "confirmed" ? readAccessEnds(core) : [] };
 };
 
 export const readShown = (core: Core): ReadonlyArray<NamedObject> =>

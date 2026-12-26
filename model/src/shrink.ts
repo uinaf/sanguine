@@ -5,8 +5,9 @@ import type { Change, Edit, Field, From, Place, Point, Proposal, Value } from ".
 import { openModel } from "./model.ts";
 import { entriesOf, Run } from "./run.ts";
 import type { Op } from "./run.ts";
-import { sortedIds, valueOf } from "./values.ts";
+import { same, sortedIds, valueOf } from "./values.ts";
 import { keyOf, zero } from "./placing.ts";
+import { anyPass, under } from "./passes.ts";
 
 export interface Shrunk {
   /** The shortest sequence that still fails in the same way. */
@@ -187,6 +188,17 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
       ];
     }
 
+    case "endAccess": {
+      const { personId, endsRuns } = op;
+
+      return [
+        ...(op.savedAt === undefined && op.by === undefined
+          ? []
+          : [{ tag: op.tag, personId, endsRuns }]),
+        ...(endsRuns ? [{ ...op, endsRuns: false }] : []),
+      ];
+    }
+
     case "stored":
       return op.headOff === 0 ? [] : [{ ...op, headOff: 0 }];
     case "dropped":
@@ -224,6 +236,7 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
       ];
     case "strange":
     case "read":
+    case "ends":
     case "part":
     case "late_part":
       return [];
@@ -628,6 +641,9 @@ const allPasses: ReadonlyArray<Pass> = [
   renamed(({ sender }) => [sender.id], renameAuthor, ["ann", "bot"]),
   renamed(objectIdsOf, renameObject, ["card", "note", "box"], renameHeldId),
   renumbered,
+  eachProposal((proposal) =>
+    same(under(proposal, anyPass), proposal) ? [] : [under(proposal, anyPass)],
+  ),
   eachProposal(byHand),
   eachProposal(simplerRequests),
   eachProposal((proposal) =>

@@ -20,6 +20,7 @@ import {
 } from "./story.ts";
 import { nothing, valueOf } from "./values.ts";
 import { atTop, drag, fromTop, move, placeIn, remove, reorder } from "./placing.ts";
+import { anyPass } from "./passes.ts";
 
 const text = " Ae\u0301z ";
 const other = ` ${text}`;
@@ -30,6 +31,7 @@ const proposal = (
   name = "A",
   edit: Partial<Proposal["edit"]> = {},
 ): Proposal => ({
+  ...anyPass,
   sender: { id: name },
   oldestOpenEdit: 1,
   edit: {
@@ -260,6 +262,8 @@ export const eachInputDuring = (copy: Target, number: number): ReadonlyArray<Op>
     interrupt(copy, decide(second)),
     interrupt(copy, stored),
     interrupt(copy, load({ proposals: third })),
+    interrupt(copy, { tag: "endAccess", personId: "zoe", endsRuns: true }),
+    { tag: "dropped", headOff: 0, answer: "forget" },
     ...unreadable.map((what) => interrupt(copy, { tag: "strange", what })),
   ];
 };

@@ -20,6 +20,7 @@ import {
   Fault,
   KeptReason,
   RefusalReason,
+  RunEnd,
   usualTime,
 } from "../src/messages.ts";
 import type {
@@ -39,6 +40,8 @@ import type {
   Value,
 } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
+import { anyPass, onlyTo, under } from "../src/passes.ts";
+import type { Right } from "../src/passes.ts";
 import { upTo } from "../src/seen.ts";
 import { filled } from "../src/story.ts";
 import { atTop, drag, keyOf, make, move, placeIn, remove, reorder, zero } from "../src/placing.ts";
@@ -76,6 +79,7 @@ const edit = (
   changes: ReadonlyArray<Change>,
   oldest = 1,
 ): Proposal => ({
+  ...anyPass,
   sender: senderOf(authorOf(author)),
   oldestOpenEdit: oldest,
   edit: {
@@ -134,7 +138,7 @@ const entry = (
   savedAt = usualTime,
   oldest = 1,
 ): Entry => ({
-  format: 6,
+  format: 7,
   writers: writers.map(authorOf),
   savedAt,
   kind: {
@@ -1121,7 +1125,9 @@ test("what somebody holds", () => {
 });
 
 const partOf = (number: number, rest: Partial<SnapshotPart>): SnapshotPart => ({
-  format: 2,
+  lastStops: [],
+  accessEnds: [],
+  format: 3,
   position: 2,
   number,
   more: number < 2,
@@ -1282,4 +1288,126 @@ test("an input between two pages ends the reading", () => {
   readPage(core, "confirmed", 0);
   preview(core);
   expect(readPage(core, "confirmed", 1)).toEqual({ tag: "fault", fault: Fault.readInterrupted });
+});
+
+const endOf = (name: string, author: string, run: number, reason: RunEnd): Proposal =>
+  ask(name, author, { case: "endRun", value: { run, reason } });
+
+const answerTo = (core: Core, ...proposals: ReadonlyArray<Proposal>) => {
+  const { answers, toStore, fault } = decide(core, ...proposals).output;
+  const head = toStore ? toStore.after + toStore.entries.length : 0;
+
+  return toStore ? stored(core, head).output.answers : (fault ?? answers);
+};
+
+const endAccess = (core: Core, personId: string, endsRuns: boolean) => {
+  const requestId = new Uint8Array(16).fill(7);
+  const value = { personId, endsRuns, requestId, by: "ann", savedAt: usualTime };
+  const { output: first } = step(core, { case: "endAccess", value });
+  const head = (first.toStore?.after ?? 0) + 1;
+
+  return { first, second: stored(core, head).output };
+};
+
+const only = (...rights: ReadonlyArray<Right>) => ({ can: onlyTo(...rights) });
+const from = (passPosition: number) => ({ passPosition });
+
+test("what a pass allows", () => {
+  const core = openModel();
+  const week = [set("week", 1)];
+  const first = edit("A1/a", "ann", [create("card")]);
+  const [toBen, toAnn] = ["cat 0/ben", "cat 0/ann"];
+  answerTo(core, first);
+  answerTo(core, startOf("S1/s", "bot 0/ann"));
+  answerTo(core, startOf("S2/s", "cat 0/ben"));
+
+  const cat = (name: string, person: string, position: number) =>
+    under(startOf(name, person), from(position));
+
+  const steps: ReadonlyArray<readonly [ReadonlyArray<Proposal>, ReadonlyArray<Answer>]> = [
+    [[under(first, only("canView"))], [saved("A1", 1)]],
+    [
+      [under(edit("B1/b", "ben", week), only("canSuggest"))],
+      [refused("B1", RefusalReason.notAllowed)],
+    ],
+    [
+      [under(edit("B1/b", "ben", week), only("canEdit"))],
+      [refused("B1", RefusalReason.notAllowed)],
+    ],
+    [
+      [under(edit("B2/b", "ben", week), only("canAdmin"))],
+      [refused("B2", RefusalReason.notAllowed)],
+    ],
+    [
+      [under(endOf("B3/b", "ben", 2, RunEnd.finished), only("canView"))],
+      [refused("B3", RefusalReason.notAllowed)],
+    ],
+    [[under(endOf("B4/b", "ben", 2, RunEnd.finished), only("canAdmin"))], [saved("B4", 4)]],
+    [[under(endOf("B5/b", "ben", 3, RunEnd.stopped), only("canView"))], [saved("B5", 5)]],
+    [
+      [under(endOf("B6/b", "ben", 3, RunEnd.stopped), only("canView"))],
+      [refused("B6", RefusalReason.runEnded)],
+    ],
+    [[undoOf("B7/b", "ben", 2)], [saved("B7", 6)]],
+    [[under(undoOf("B8/b", "ben", 2), only("canView"))], [refused("B8", RefusalReason.notAllowed)]],
+    [[cat("C1/c", toBen, 4)], [refused("C1", RefusalReason.startNeedsNewPass)]],
+    [[cat("C2/c", toBen, 5)], [saved("C2", 7)]],
+    [[cat("C3/c", toAnn, 4)], [saved("C3", 8)]],
+    [[cat("C4/c", "bot 0/ann", 2)], [saved("C4", 9)]],
+    [[undoOf("B9/b", "ben", 9)], [saved("B9", 10)]],
+    [[cat("C5/c", "bot 0/ann", 9)], [refused("C5", RefusalReason.startNeedsNewPass)]],
+    [
+      [endOf("D1/b", "ben", 8, RunEnd.stopped), cat("D2/c", toAnn, 10)],
+      [saved("D1", 11), refused("D2", RefusalReason.startNeedsNewPass)],
+    ],
+  ];
+
+  for (const [proposals, answers] of steps) {
+    expect(answerTo(core, ...proposals)).toEqual(answers);
+  }
+});
+
+test("the end of access", () => {
+  const core = openModel();
+  answerTo(core, edit("A1/a", "ann", [create("card")]));
+  answerTo(core, startOf("S1/s", "bot 0/ben"));
+  answerTo(core, startOf("S2/s", "cat 0/ben"));
+  answerTo(core, startOf("S3/s", "bot 0/ann"));
+
+  const { first, second } = endAccess(core, "ben", true);
+  const about = { personId: "ben", requestId: new Uint8Array(16).fill(7), by: "ann" };
+
+  const entryOf = (endsRuns: boolean): Entry => ({
+    format: 7,
+    writers: [],
+    savedAt: usualTime,
+    kind: { case: "accessEnded", value: { ...about, endsRuns } },
+  });
+
+  const alone = { after: 4, entries: [entryOf(true)] };
+  expect(first).toEqual(output({ toStore: { ...alone, decided: [] } }));
+  expect(second).toEqual(output({ toSend: alone }));
+
+  const annSets = edit("A2/a", "ann", [set("week", 1)]);
+  const benSets = edit("B1/b", "ben", [set("week", 2)]);
+  expect(answerTo(core, annSets, under(benSets, from(4)))).toBe(Fault.accessEnded);
+  expect(answerTo(core, annSets)).toEqual([saved("A2", 6)]);
+  expect(answerTo(core, under(edit("C1/c", "bot 2/ben", [set("week", 3)]), from(5)))).toEqual([
+    refused("C1", RefusalReason.runEnded),
+  ]);
+  expect(answerTo(core, under(benSets, from(5)))).toEqual([saved("B1", 7)]);
+  expect(answerTo(core, undoOf("A3/a", "ann", 2))).toEqual([saved("A3", 8)]);
+  expect(answerTo(core, under(startOf("C2/c", "bot 0/ben"), from(7)))).toEqual([saved("C2", 9)]);
+
+  expect(endAccess(core, "ben", false).first).toEqual(
+    output({ toStore: { after: 9, entries: [entryOf(false)], decided: [] } }),
+  );
+
+  const botSets = upTo(edit("C3/c", "bot 9/ben", [set("week", 4)]), 10);
+  expect(answerTo(core, under(botSets, from(9)))).toBe(Fault.accessEnded);
+  expect(answerTo(core, under(botSets, from(10)))).toEqual([saved("C3", 11)]);
+  expect(answerTo(core, upTo(edit("C4/c", "bot 4/ann", [set("week", 5)]), 11))).toEqual([
+    saved("C4", 12),
+  ]);
+  expect(readView(core, "confirmed").accessEnds).toEqual([{ personId: "ben", position: 10 }]);
 });

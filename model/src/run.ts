@@ -8,6 +8,8 @@ import {
   itemsOf,
   quiet,
   readChanges,
+  readAccessEnds,
+  readAccessPage,
   readChangesPage,
   readPage,
   readShown,
@@ -41,6 +43,7 @@ import {
   badInputs,
   inputAbove,
   inputWithChange,
+  badEnds,
   inputWithFrame,
   isBadChange,
   isBadInput,
@@ -48,6 +51,7 @@ import {
 import { findDifference, same, valueOf } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
 import { atTop } from "./placing.ts";
+import { anyPass, isOver, withoutPass } from "./passes.ts";
 
 export const strangeInputs = [
   "cut_short",
@@ -71,6 +75,12 @@ export const strangeInputs = [
   "entry_of_no_bytes",
   "entry_of_too_many_bytes",
   "unknown_in_agent",
+  "unknown_in_rights",
+  "unknown_in_end_access",
+  "unknown_in_access_ends",
+  "end_access_of_nobody",
+  "end_access_with_a_short_request",
+  "end_access_at_no_time",
   ...badInputs,
   ...badChangeNames,
   ...aboveCounts,
@@ -142,6 +152,18 @@ interface BadReading extends Long {
   readonly turn: BadTurn;
 }
 
+/** Ways to ask for a page of the ends of access that is not the next one. */
+export const endsTurns = [
+  "no_start",
+  "past_the_end",
+  "skipped",
+  "interrupted",
+  "interrupts",
+  "changes_between",
+] as const;
+
+export type EndsTurn = (typeof endsTurns)[number];
+
 export type DropAnswer = "forget" | "tooLarge";
 
 export type Op =
@@ -162,6 +184,7 @@ export type Op =
       readonly landed: boolean;
     }
   | { readonly tag: "late_part" }
+  | { readonly tag: "ends"; readonly turn: EndsTurn }
   | { readonly tag: "check"; readonly by: "replay" | "itself"; readonly wrong: Wrong };
 
 /** `next` begins a snapshot when none goes on, or asks for a part that nobody can give. */
@@ -208,7 +231,14 @@ interface Around {
   readonly heldIds?: ReadonlyArray<string>;
 }
 
+export interface EndsAccess {
+  readonly personId: string;
+  readonly endsRuns: boolean;
+  readonly by?: string;
+}
+
 export type InputOp =
+  | ({ readonly tag: "endAccess"; readonly savedAt?: number | undefined } & EndsAccess)
   | ({ readonly tag: "decide"; readonly proposals: ReadonlyArray<Proposal> } & Around)
   | { readonly tag: "preview"; readonly proposals: ReadonlyArray<Proposal> }
   | { readonly tag: "stored"; readonly headOff: number }
@@ -217,6 +247,8 @@ export type InputOp =
       readonly tag: "load";
       readonly proposals: ReadonlyArray<Proposal>;
       readonly damage: Damage;
+      /** Loads this end of access, and no edits. */
+      readonly ends?: EndsAccess;
       readonly afterOff: number;
     } & Around)
   | { readonly tag: "log"; readonly first: number; readonly count: number }
@@ -315,12 +347,16 @@ export class Run<C extends Core> {
   /** `another` is a new core. Only an op that `needsAnother` uses it. */
   plan(op: Op, another?: Core): Work {
     switch (op.tag) {
-      case "decide":
-        return one(
-          groupOf({ ...op, proposals: [...this.putBack, ...op.proposals].slice(0, mostEdits) }),
-        );
+      case "decide": {
+        const proposals = [...this.#stillOpen(), ...op.proposals].slice(0, mostEdits);
+
+        return one(groupOf({ ...op, proposals }));
+      }
+
+      case "endAccess":
+        return one(endOfAccess(op));
       case "preview":
-        return one({ case: "preview", value: { proposals: op.proposals } });
+        return one({ case: "preview", value: { proposals: op.proposals.map(withoutPass) } });
       case "stored":
         return one({ case: "stored", value: { head: this.#head(op.headOff) } });
       case "dropped": {
@@ -365,6 +401,7 @@ export class Run<C extends Core> {
           inputs: askAllParts(replayed(this.log, another)).slice(0, 1).map(loadPart),
         };
       case "read":
+      case "ends":
       case "changes":
       case "part":
       case "check":
@@ -376,6 +413,18 @@ export class Run<C extends Core> {
         return { fresh, inputs: inputs.map((sent) => ({ ...sent, during, isLong })) };
       }
     }
+  }
+
+  #stillOpen(): ReadonlyArray<Proposal> {
+    if (this.putBack.length === 0) {
+      return [];
+    }
+
+    const accessEnds = new Map(
+      readAccessEnds(this.core).map(({ personId, position }) => [personId, position]),
+    );
+
+    return this.putBack.filter((proposal) => !isOver({ accessEnds }, proposal));
   }
 
   restart(core: C): Seen {
@@ -567,6 +616,10 @@ export class Run<C extends Core> {
         this.putBack = proposals.slice(this.#taken.length);
       }
 
+      if (kind.case === "endAccess") {
+        this.#taken = [];
+      }
+
       if (kind.case === "stored") {
         if (!same(entries, this.open)) {
           throw new RuleBroken("output.toSend: the bytes that were stored", this.open, entries);
@@ -708,6 +761,60 @@ export class Run<C extends Core> {
     return { fault, more, between, seen };
   }
 
+  readEndsOutOfTurn(turn: EndsTurn): Seen {
+    const pages = turn === "no_start" || turn === "interrupts" ? 0 : this.#endsUpTo(turn);
+
+    if (turn === "no_start") {
+      this.#interrupt();
+    }
+
+    if (turn === "interrupted") {
+      readPage(this.core, "shown", 0);
+    }
+
+    if (turn === "changes_between") {
+      readChangesPage(this.core, 0, 0);
+      this.host.leftOff();
+    }
+
+    if (turn === "interrupts") {
+      readPage(this.core, "shown", 0);
+      readAccessPage(this.core, 0);
+      this.#expectNoPage("shown", 1);
+
+      return this.look(quiet);
+    }
+
+    this.#expectNoEnds(turn === "past_the_end" ? pages : turn === "skipped" ? 2 : 1);
+    this.#expectNoEnds(1);
+
+    return this.look(quiet);
+  }
+
+  #endsUpTo(turn: EndsTurn): number {
+    for (let page = 0; ; page += 1) {
+      const reply = readAccessPage(this.core, page);
+
+      if (reply.tag === "fault") {
+        throw new RuleBroken("pages.accessEnds: the page that follows", "a page", reply.fault);
+      }
+
+      if (!reply.page.more || turn !== "past_the_end") {
+        return page + 1;
+      }
+    }
+  }
+
+  #expectNoEnds(page: number): void {
+    const reply = readAccessPage(this.core, page);
+    const got = reply.tag === "fault" ? reply.fault : "a page";
+
+    if (got !== Fault.readInterrupted) {
+      const rule = "pages.accessEnds: no page after the reading has ended";
+      throw new RuleBroken(rule, Fault.readInterrupted, got);
+    }
+  }
+
   #page(target: Target, page: number, after = this.host.after()) {
     return target === "changes"
       ? readChangesPage(this.core, after, page)
@@ -803,15 +910,18 @@ export class Run<C extends Core> {
     return Math.max(1, this.log.length + this.open.length + off);
   }
 
-  #elsewhere(group: Group, other: Core | undefined): ReadonlyArray<Entry> {
+  #elsewhere(
+    { ends, ...group }: Group & { readonly ends?: EndsAccess },
+    other: Core | undefined,
+  ): ReadonlyArray<Entry> {
     if (!other) {
       throw new Error("a load from elsewhere needs another core");
     }
 
     send(other, load(0, this.log).bytes);
-    const decide = encodeInput(groupOf(group));
+    const input = encodeInput(ends ? endOfAccess({ ...group, ...ends }) : groupOf(group));
 
-    return send(other, decide).output.toStore?.entries ?? [];
+    return send(other, input).output.toStore?.entries ?? [];
   }
 
   #strange(what: StrangeInput): Sent {
@@ -865,6 +975,14 @@ export class Run<C extends Core> {
 
         return withProposal("preview", { ...emptyProposal, sender: { id: "bot", agent } });
       },
+      unknown_in_rights: () =>
+        withProposal("decide", { ...emptyProposal, can: { ...anyPass.can, unknown } }),
+      unknown_in_end_access: () => endWith({ unknown }),
+      unknown_in_access_ends: () =>
+        encodeInput({ case: "accessEnds", value: { page: 0, unknown } }),
+      end_access_of_nobody: () => badEnds.nobody,
+      end_access_with_a_short_request: () => badEnds.shortRequest,
+      end_access_at_no_time: () => badEnds.noTime,
       entry_of_no_bytes: () => loadOf(0),
       entry_of_too_many_bytes: () => loadOf(maxBytes.entry + 1),
       too_many_changes: () => inputAbove("too_many_changes"),
@@ -927,7 +1045,28 @@ const groupOf = ({ proposals, savedAt = usualTime, heldIds = [] }: Group): CoreI
   value: { proposals, savedAt, heldIds },
 });
 
+const endOfAccess = ({
+  personId,
+  endsRuns,
+  by = "",
+  savedAt = usualTime,
+}: EndsAccess & Pick<Around, "savedAt">): CoreInputKind => ({
+  case: "endAccess",
+  value: { personId, endsRuns, by, savedAt, requestId: Buffer.from("sixteen bytes 16") },
+});
+
+const endWith = (more: { readonly unknown: Uint8Array }): Uint8Array => {
+  const kind = endOfAccess({ personId: "ann", endsRuns: false });
+
+  if (kind.case !== "endAccess") {
+    throw new Error("an end of access is one");
+  }
+
+  return encodeInput({ ...kind, value: { ...kind.value, ...more } });
+};
+
 const emptyProposal: Proposal = {
+  ...anyPass,
   sender: { id: "ann" },
   oldestOpenEdit: 1,
   edit: { clientId: "A", number: 1, digest: new Uint8Array(32), changes: [], run: 0, countsIn: "" },
@@ -937,7 +1076,7 @@ const withProposal = (kind: "decide" | "preview", proposal: Proposal): Uint8Arra
   encodeInput(
     kind === "decide"
       ? groupOf({ proposals: [proposal] })
-      : { case: "preview", value: { proposals: [proposal] } },
+      : { case: "preview", value: { proposals: [withoutPass(proposal)] } },
   );
 
 const loadOf = (entryBytes: number): Uint8Array => {

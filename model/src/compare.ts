@@ -13,6 +13,7 @@ import type {
   BadTurn,
   Begun,
   Comparison,
+  EndsTurn,
   Op,
   PageWatcher,
   PartTurn,
@@ -33,6 +34,7 @@ export interface Watcher extends PageWatcher {
   readonly readOutOfTurn: (copy: Target, turn: BadTurn, more: boolean) => void;
   /** `held` is what the host had before the answer. */
   readonly asked: (question: Question, held: Held, before: State, seen: Seen) => void;
+  readonly readEnds: (turn: EndsTurn, state: State) => void;
   /** `entries` came in since the snapshot began. */
   readonly took: (turn: PartTurn, taken: Taken, entries: number) => void;
   readonly compared: (op: Extract<Op, { readonly tag: "check" }>, comparison: Comparison) => void;
@@ -176,6 +178,18 @@ export const compare = async (
       watcher?.asked(op, held, before, expected);
 
       const failure = await check(expected, (run) => run.ask(op));
+
+      if (failure) {
+        return failure;
+      }
+
+      continue;
+    }
+
+    if (op.tag === "ends") {
+      const expected = model.readEndsOutOfTurn(op.turn);
+      watcher?.readEnds(op.turn, model.core.state());
+      const failure = await check(expected, (run) => run.readEndsOutOfTurn(op.turn));
 
       if (failure) {
         return failure;
