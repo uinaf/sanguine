@@ -679,7 +679,7 @@ export async function openClient(
   }
 
   const oldestOpenEdit = (): number =>
-    onDevice.clientId === clientId
+    !needsNewId && onDevice.clientId === clientId
       ? (onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber)
       : 1;
 
@@ -1772,6 +1772,7 @@ export async function openClient(
     replaces: string | undefined,
     clickedIn: string,
     runOf: string | undefined,
+    chosen: UnseenEdit | undefined,
   ): Promise<string> {
     const { key, work } = item;
     const by = sender;
@@ -1809,7 +1810,7 @@ export async function openClient(
     }
 
     const asked = contentOf(work, clickedIn, runOf);
-    const last = unseen.find(({ edit }) => keyOf(edit) === replaces);
+    const last = unseen.find(({ edit }) => keyOf(edit) === replaces) ?? chosen;
     const again = last?.how.state === "unknown" ? undefined : last?.edit;
     const same = again && (await signed(asked, again));
 
@@ -1900,6 +1901,7 @@ export async function openClient(
       const item = { key, work, state: "waiting", step: "keeping", replaces } as const;
       const clickedIn = isRequest(work) ? visible.historyId : historyId;
       const clickedAfter = peopleBefore;
+      const chosen = recorded.unseen.find(({ edit }) => keyOf(edit) === replaces);
 
       keeping = [...keeping, item];
       announce();
@@ -1912,7 +1914,7 @@ export async function openClient(
 
           requireHistory();
 
-          return take(item, replaces, clickedIn, runOf);
+          return take(item, replaces, clickedIn, runOf, chosen);
         });
       } catch (error) {
         if (clickedAfter !== peopleBefore) {

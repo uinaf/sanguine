@@ -205,7 +205,13 @@ export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
     device.records = records;
     device.held = held;
 
-    for (const edit of held.keys()) {
+    for (const [edit, { tab: owner }] of held) {
+      const last = before.get(edit)?.tab;
+
+      if (last !== undefined && last !== owner) {
+        edit.isKnownSaved = false;
+      }
+
       for (const older of lineOf(edit.replaces)) {
         older.choice = "done";
       }
@@ -223,6 +229,7 @@ export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
       } else if (
         before.has(edit) &&
         edit.state !== "gone" &&
+        !(edit.state === "asking" && edit.drops > 0) &&
         edit.choice === undefined &&
         !edit.isKnownSaved &&
         !device.answered.has(edit) &&

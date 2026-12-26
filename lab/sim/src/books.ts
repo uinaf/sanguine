@@ -258,13 +258,10 @@ export function openBooks(
     }
   }
 
-  function findEnd({ clientId, number, about }: Stored): Edit | undefined {
+  function findEnd({ digest, about }: Stored): Edit | undefined {
     const same = [...edits.values()].filter(
-      ({ client, number: own, task }) =>
-        client === clientId &&
-        own === number &&
-        task.request !== undefined &&
-        sayTask({ ...task, run: 0 }) === about,
+      ({ digest: own, task }) =>
+        own === hex(digest) && task.request !== undefined && sayTask({ ...task, run: 0 }) === about,
     );
 
     return same.find(({ id }) => !places.has(id)) ?? same[0];
