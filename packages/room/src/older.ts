@@ -1,4 +1,10 @@
-type Page = { readonly after: number; readonly entries: ReadonlyArray<Uint8Array> };
+import { eachEntryBytes } from "./budget.ts";
+
+type Page = {
+  readonly after: number;
+  readonly entries: ReadonlyArray<Uint8Array>;
+  readonly bytes: number;
+};
 
 /** The entries before the snapshot from which the room opened, for the readers that lack them. */
 export type Older = {
@@ -10,12 +16,12 @@ export type Older = {
 
 /**
  * Reads one page at a time, and readers at one place share it. Who waits longest is next. `read` gives
- * nothing when the room has ended.
+ * nothing when the room has ended. The newest page stays, and others as long as all together fit.
  */
 export function newOlder(
   read: (after: number) => Promise<ReadonlyArray<Uint8Array> | undefined>,
   arrived: () => void,
-  keptPages: number,
+  keptBytes: number,
 ): Older {
   const wanted = new Set<number>();
   let pages: ReadonlyArray<Page> = [];
@@ -23,6 +29,16 @@ export function newOlder(
 
   const find = (position: number): Page | undefined =>
     pages.find(({ after, entries }) => position > after && position <= after + entries.length);
+
+  function keep(all: ReadonlyArray<Page>): void {
+    let left = keptBytes;
+
+    pages = all.filter(({ bytes }, index) => {
+      left -= bytes;
+
+      return index === 0 || left >= 0;
+    });
+  }
 
   async function readNext(): Promise<void> {
     if (isReading) {
@@ -41,7 +57,9 @@ export function newOlder(
           return;
         }
 
-        pages = [{ after: position - 1, entries }, ...pages].slice(0, keptPages);
+        const bytes = entries.reduce((sum, { length }) => sum + length + eachEntryBytes, 0);
+
+        keep([{ after: position - 1, entries, bytes }, ...pages]);
         arrived();
       }
     }

@@ -81,6 +81,27 @@ In `plan`, keep `CANVAS` as it is. Replace the `CHECKER` binding with this one:
 
 The canvas still reads its log and snapshot parts and records the verdict ([P2](../../docs/rules.md)). If the core versions differ, Checker answers 409. In that case, or if the check stops without a verdict, the snapshot stays `stored`. The canvas can still save edits until the log reaches [its limit](#limits-today). While new edits wait at that limit, the canvas retries the check within a minute. Otherwise the first eligible edit after the wait starts another check.
 
+## Which cores share memory?
+
+The [inventory test](test/inventory.test.ts) opens one canvas and starts 20 agents on the same history. They all stay until a snapshot passes its check. The test counts distinct WebAssembly memories in each Worker as they open.
+
+| During the check in local `workerd` | Canvas Worker            | Separate Checker Worker |
+| ----------------------------------- | ------------------------ | ----------------------- |
+| Default                             | 3: room, agents, checker | None                    |
+| External `CHECKER` binding          | 2: room, agents          | 1: checker              |
+
+These are peak counts for this check. A page runs its own core outside the Worker.
+
+- The [room](src/canvas.ts) keeps its core while the canvas stays open. If a snapshot fails to load, the room can [open another core](../room/src/opening.ts) during the same startup.
+- The [agents](../client/src/shared.ts) share a core for one definition and history. A late arrival can use it while one agent remains. After the last one leaves, the next run opens a new core. Old and new histories can overlap, and a failed preview can leave an agent with a private copy.
+- The [checker](src/checker.ts) opens a core for a matching request and drops its reference when the socket closes or fails. Other canvases can check at the same time.
+
+Memory can remain until garbage collection. The room and checker [check their core sizes after each step](../core/src/core.ts). The agents' core has no such limit.
+
+The count says nothing about peak bytes. For example, undo can grow the room core. The [room](../room/src/room.ts) then holds the encoded entries while it waits for the journal. The agents' core can still be live throughout that wait. Adding peaks from separate runs cannot tell you how much memory the Worker used at once.
+
+The [one-Worker](https://github.com/uinaf/sanguine/issues/580#issuecomment-8090105454) and [two-Worker](https://github.com/uinaf/sanguine/issues/580#issuecomment-8090332915) trials sampled core memory, JavaScript heap and backing storage together. They can miss short peaks and leave native overhead unmeasured.
+
 ## Limits today
 
 **This host is not finished.** Use it only in tests. These parts are missing:
@@ -94,7 +115,7 @@ And these limits hold:
 - **Do not put it on the internet yet,** because of what is missing, and because nobody has tried it on a real account ([#72](https://github.com/uinaf/sanguine/issues/72)).
 - **A canvas takes 200,000 edits or 32 MiB of them after its last checked snapshot. Then new ones wait for the next snapshot** ([P11](../../docs/rules.md)), and the pages say so. It is taken at once, and when that fails, again each minute while somebody waits. The logs of the Worker say it at half of the limit and at the limit. The limit is far below what an object can open: in `workerd` with 128 MB, a canvas of 1,000,000 small edits without a snapshot opened with one page and nobody at work. The page had all of it after 12 seconds, and the memory was almost full. A page still reads the whole log, also when the object started from a snapshot ([#41](https://github.com/uinaf/sanguine/issues/41)).
 - **For up to 5 seconds, an old object can still show its canvas.** For a moment, Cloudflare can run an old object beside a new one. The old one cannot save. It shows something only when a write has proved within the last 5 seconds that it is still the object (O3 and O6). Nobody has seen this on a real account yet.
-- **320 connections for each canvas,** and a Node server takes 512. The [room subtotal](../room/test/small-host.test.ts) counts one core and estimates for queues and caches. The remaining 20 MiB of 128 MB must also cover JavaScript, other buffers, the agents' shared core and any checker in the same isolate. The agent core alone can exceed that remainder ([#580](https://github.com/uinaf/sanguine/issues/580)). The room checks its core size after each step, so one group of edits can take it over the limit ([#128](https://github.com/uinaf/sanguine/issues/128)). When thousands of pages leave while their last edits wait for an answer, the room keeps what they dragged until then.
+- **320 connections for each canvas,** and a Node server takes 512. The [room subtotal](../room/test/small-host.test.ts) counts one core and estimates for queues and caches, including 2 MiB for older entries. The remaining 18 MiB of 128 MB must also cover JavaScript, other buffers, the agents' shared core and any checker in the same isolate. The agent core alone can exceed that remainder ([#580](https://github.com/uinaf/sanguine/issues/580)). The room checks its core size after each step, so one group of edits can take it over the limit ([#128](https://github.com/uinaf/sanguine/issues/128)). When thousands of pages leave while their last edits wait for an answer, the room keeps what they dragged until then.
 - **Who drags more than 32 objects at once** shows only 32 of them moving to the others. The rest jump when they are dropped. A Node server shows 100.
 - **20 agents at once on 10,000 small cards fit for a minute, and not for ten.** In `workerd` with 128 MB, beside 50 people and 200 viewers, the memory was used up after about six minutes of work. The object started again, all connections closed and the agents ended. No confirmed edit was lost. All agents of an object share one copy of the canvas, but each keeps a list of its own that grows with the cards that agents change ([#526](https://github.com/uinaf/sanguine/issues/526)). All together made about 30 edits a second, each of one card. Nothing limits the number of agents yet.
 - **A canvas holds 1 GB until you say more.** On a paid plan, set `objectBytes: 10_000_000_000`, because the object cannot ask for its limit. Never set more than your plan gives: a full object starts again and again. A little before the limit, edits wait and the canvas can still be read. A Stop waits with them, and no edit of the agent is saved meanwhile. All are saved by themselves once there is space, or after a deploy with a larger number. The page of such an edit stays connected and says why. The logs of the Worker say once when a tenth is left, and again at the first save after each new start of the object. They say it once when saving stops, and once more when saving goes on. This is tested only in `workerd`, with a small limit.

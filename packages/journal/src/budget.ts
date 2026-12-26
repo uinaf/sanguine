@@ -3,6 +3,9 @@ export const rowBytes = 1024;
 /** A part of a log ends with the entry that reaches this size. */
 export const partBytes = 1024 * 1024;
 
+/** The same in a Durable Object. It has 128 MB for everything, and the way to its SQLite is short. */
+export const objectPartBytes = 64 * 1024;
+
 /**
  * Of a part of a snapshot, packed. It has at most 256 KiB before that, and what cannot be packed gets about
  * 100 bytes larger.

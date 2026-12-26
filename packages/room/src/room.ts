@@ -35,7 +35,6 @@ import {
   heldPeople,
   leastMessageBytes,
   limits,
-  logPageBytes,
   openEdits,
   type LongestLog,
   openNumbers,
@@ -941,7 +940,7 @@ function runRoom(start: Start): Room {
         reader?.more();
       }
     },
-    Math.max(1, Math.floor(memory.keptPieceBytes / logPageBytes)),
+    memory.keptPieceBytes,
   );
 
   async function readOlder(after: number): Promise<ReadonlyArray<Uint8Array> | undefined> {

@@ -26,6 +26,20 @@ export const guards = [
   "a piece is deleted only before the start in the database",
   "going back takes away every later snapshot",
   "nobody goes back to where the canvas cannot open",
+  "a start takes the newest usable snapshot",
+  "a start takes no snapshot from before the start of the log",
+  "a snapshot waits for no other one",
+  "a snapshot is newer than the last checked one",
+  "a snapshot is published only when all its parts are there",
+  "a part is written only before the snapshot is stored",
+  "a check starts from a whole snapshot",
+  "a check starts from a snapshot that the log still follows",
+  "a check starts from a snapshot that is not newer",
+  "the verdict counts only for the snapshot with this name",
+  "the entry at the older snapshot stays",
+  "both snapshots are usable, and not only whole",
+  "a reader takes no snapshot from before the start of the log",
+  "a damaged snapshot stays when the next one cannot be checked",
 ] as const;
 
 export type Guard = (typeof guards)[number];
@@ -149,7 +163,9 @@ export type Slip =
   | "a reader finds a hole"
   | "a reader misses entries and does not hear of it"
   | "a reader goes on from a damaged snapshot"
-  | "a reader calls a snapshot damaged that is not";
+  | "a reader calls a snapshot damaged that is not"
+  | "a right snapshot counts as wrong"
+  | "a check has nothing right to start from";
 
 /** What happened to the checked snapshots since the owner last looked at both. */
 export interface Damage {
