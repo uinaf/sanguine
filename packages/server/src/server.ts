@@ -34,8 +34,10 @@ import { checkNames } from "./names.ts";
 import { openPasses } from "./passes.ts";
 import { Refusal } from "./refusal.ts";
 import { type AnyAgent, openRuns } from "./runs.ts";
+import { isFull, openSpace } from "@sanguine.build/journal/full";
 import { openStorage, type Place } from "./storage.ts";
 import { openInnerTab } from "./tab.ts";
+import { diskIsFull, hasSpaceAgain } from "./words.ts";
 
 /** The name is the author of everything that this person changes. It protects nothing. */
 export type Person = { readonly name: string };
@@ -192,7 +194,29 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     }
   });
 
-  const { journal, clients, isAlone } = parts.use(await openStorage(options, options.report));
+  const storage = parts.use(await openStorage(options, options.report));
+  const { clients, isAlone } = storage;
+
+  const space = openSpace({
+    steady: () => performance.now(),
+    began: () => {
+      options.report(new Error(diskIsFull));
+    },
+    ended: () => {
+      options.note(hasSpaceAgain);
+    },
+  });
+
+  const journal = space.watch(storage.journal);
+
+  const report = (problem: Problem): void => {
+    if (isFull(problem.error)) {
+      space.hearFull(problem.canvas);
+    } else {
+      options.report(problem);
+    }
+  };
+
   const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
   const module = await WebAssembly.compile(await readFile(wasm));
   const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
@@ -215,7 +239,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   const rooms = openRooms({
     ...{ claims, passes },
     grantsHolds: true,
-    ...{ journal, clients, clock, newId: randomUUID, nextTurn, report: options.report },
+    ...{ journal, clients, clock, newId: randomUUID, nextTurn, report },
     newMark: () => new Uint8Array(randomBytes(8)),
     digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
     openCore: () => openCore(module),
@@ -239,7 +263,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
           ...{ clock, openCore: () => openCore(module) },
           join: (peer) => rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
           report: (error) => {
-            options.report({ canvas, error });
+            report({ canvas, error });
           },
         }),
     }),
