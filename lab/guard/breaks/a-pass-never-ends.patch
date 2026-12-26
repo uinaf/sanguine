@@ -1,0 +1,24 @@
+Break: A pass still counts after its end
+Promise: a-pass-that-is-over-counts-no-more
+Rule: S15
+Test: packages/room/test/gate.test.ts > without a timer, nothing goes to somebody whose pass is over
+
+diff --git a/packages/access/src/may.ts b/packages/access/src/may.ts
+index 4ca3da61..887b5826 100644
+--- a/packages/access/src/may.ts
++++ b/packages/access/src/may.ts
+@@ -70,13 +70,13 @@ export function may(
+   pass: Pass,
+   operation: Operation,
+   { now, position }: Moment,
+ ): "yes" | "not_allowed" | "pass_needed" {
+   const isKnown = Number.isFinite(now) && Number.isFinite(position);
+ 
+-  if (!isKnown || now >= pass.endsAt || pass.position < position) {
++  if (!isKnown || pass.position < position) {
+     return "pass_needed";
+   }
+ 
+   return isAllowed(pass, operation) ? "yes" : "not_allowed";
+ }
+ 

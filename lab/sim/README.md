@@ -104,7 +104,8 @@ These promises have another check:
 
 - `messages-are-checked` and `bad-log-is-refused`: the tests of the messages and of the core, with wrong and damaged bytes.
 - `a-trap-holds-back-its-sender`: the tests of the room. Stories play this minute, but the judge only checks that the page waits.
-- `removed-means-out`: the tests of the lab server, which refuse a page of another site. The rest of it is not built yet.
+- `only-our-own-page-comes-in`: the tests of the servers, which refuse a page of another site.
+- A removal (S1 to S5) is not built yet, so no story has one.
 - The end of a run with a restore (E11), and what an agent has seen before one (E15): the tests of the room and of the client. No story restores a canvas.
 - Two agents with runs at the same time, and a position above the head (E15): the tests of the core.
 - How `openOn` says what an agent has seen: the tests of the client. The stories use the client below it.

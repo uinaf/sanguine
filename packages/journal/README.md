@@ -66,7 +66,7 @@ const journal = await openPostgresJournal(
   - Without `connectionTimeoutMillis`, a connection that never opens keeps its place in the pool. When all places are lost, no canvas of this server saves any more, also after the network is back.
   - Without `statement_timeout`, or with 10 seconds or more, a question that the journal has given up can still wait for a lock, and it keeps a connection of the server.
 - **It refuses a database that may lose a confirmed save:** one with `synchronous_commit = off` or `fsync = off`, and a copy of another database. Some hosts, [Neon](https://neon.com/docs/reference/compatibility) for example, turn `fsync` off because their own storage keeps the data. The journal cannot check that, so it refuses them too.
-- **Its tables have a version.** A server that needs another version refuses the database when it opens, and changes nothing. There is no way yet to move a database on ([#244](https://github.com/uinaf/sanguine/issues/244)).
+- **Its tables have a version.** A server that needs another version refuses the database when it opens, and changes nothing. There is no way yet to move a database on ([#244](https://github.com/uinaf/sanguine/issues/244)). The tables also say which older servers they still take. So during a later move, a server of the release before can start again beside the new ones, and leaves the functions as they are.
 - **It needs the isolation level `read committed`,** which is what Postgres does when you change nothing.
 
 ### With a standby

@@ -30,7 +30,7 @@ type Parts = {
 };
 
 export interface Runs extends AsyncDisposable {
-  /** False while that agent still works, also when it works for somebody else. */
+  /** False while that agent still works, also when it works for somebody else, or its end is not saved yet. */
   readonly start: (agent: AnyAgent, personId: string) => boolean;
   readonly isWorking: (agent: AnyAgent) => boolean;
   /** The number of the run while it works. Before its start is saved, there is none yet. */
@@ -138,6 +138,12 @@ function describe(name: string, how: string, { saved, others, open, run }: Tally
   ].join("\n");
 }
 
+const ignoreResult = (work: Promise<unknown>): Promise<void> =>
+  work.then(
+    () => {},
+    () => {},
+  );
+
 function watchSpace(
   canvas: LiveCanvas<AnyCanvas>,
   { ms, saved, giveUp }: { ms: number; saved: () => number; giveUp: () => void },
@@ -175,9 +181,9 @@ export function openRuns(parts: Parts): Runs {
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Work>();
   const shared = new Map<AnyCanvas, Copies<AnyCanvas>>();
-  const ending = new Set<Promise<void>>();
+  const ending = new Map<AnyAgent, Promise<void>>();
 
-  function endLater(canvas: AsyncDisposable, ended: Promise<void>): void {
+  function endLater(agent: AnyAgent, canvas: AsyncDisposable, ended: Promise<void>): void {
     const over = Promise.withResolvers<void>();
 
     stopped.signal.addEventListener("abort", () => over.resolve(), { once: true });
@@ -185,10 +191,10 @@ export function openRuns(parts: Parts): Runs {
     const closed = Promise.race([ended, over.promise])
       .then(() => canvas[Symbol.asyncDispose]())
       .finally(() => {
-        ending.delete(closed);
+        ending.delete(agent);
       });
 
-    ending.add(closed);
+    ending.set(agent, closed);
   }
 
   checkAgents(parts);
@@ -272,8 +278,6 @@ export function openRuns(parts: Parts): Runs {
         endedOnPage();
       }
 
-      note(`${name} started on "${definition.name}".`);
-
       const either = AbortSignal.any([stopped.signal, run.stopped, full.signal]);
 
       if (either.aborted) {
@@ -282,6 +286,7 @@ export function openRuns(parts: Parts): Runs {
         return "was stopped";
       }
 
+      note(`${name} started on "${definition.name}".`);
       stopped.signal.addEventListener("abort", endNow, { once: true });
       full.signal.addEventListener("abort", endNow, { once: true });
 
@@ -311,10 +316,12 @@ export function openRuns(parts: Parts): Runs {
       cutLater();
     }
 
-    try {
-      const how = await Promise.race([finish(), cut.promise]);
+    const finished = finish();
 
-      if (full.signal.aborted && !stopped.signal.aborted && tally.run === "started") {
+    try {
+      const how = await Promise.race([finished, cut.promise]);
+
+      if (full.signal.aborted && !stopped.signal.aborted && tally.run !== "ended") {
         tally.run = "ending";
       }
 
@@ -328,8 +335,8 @@ export function openRuns(parts: Parts): Runs {
       unwatch();
       stopped.signal.removeEventListener("abort", cutLater);
 
-      if (tally.run === "ending" && ended !== undefined) {
-        endLater(canvas, ended);
+      if (tally.run === "ending") {
+        endLater(agent, canvas, ended ?? ignoreResult(finished));
       } else {
         await canvas[Symbol.asyncDispose]();
       }
@@ -351,9 +358,12 @@ export function openRuns(parts: Parts): Runs {
             (error: unknown) =>
               `${agent.name} could not work: ${Error.isError(error) ? error.message : inspect(error)}`,
           )
-          .then((line) => {
-            working.delete(agent);
+          .then(async (line) => {
             note(line);
+            await ending.get(agent);
+          })
+          .finally(() => {
+            working.delete(agent);
           }),
       };
 
@@ -366,7 +376,6 @@ export function openRuns(parts: Parts): Runs {
     [Symbol.asyncDispose]: async () => {
       stopped.abort();
       await Promise.all([...working.values()].map(({ done }) => done));
-      await Promise.all(ending);
     },
   };
 }

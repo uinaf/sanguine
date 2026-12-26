@@ -1,0 +1,16 @@
+Break: A Durable Object grants a hold and stores nothing, so after a restart an agent changes the card at once
+Promise: a-hand-keeps-its-card
+Rule: H5
+Test: packages/cloudflare/test/claims.test.ts > before a hold the object stores until when it can exist, and the next one waits so long
+
+--- a/packages/cloudflare/src/claims.ts
++++ b/packages/cloudflare/src/claims.ts
+@@ -49,7 +49,7 @@
+       const asked = now();
+ 
+       try {
+-        await storage.put(holdsKey, String(asked + provenMs));
++        await storage.get(holdsKey);
+       } catch {
+         lost.abort();
+       }

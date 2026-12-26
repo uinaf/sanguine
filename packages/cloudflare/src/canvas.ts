@@ -66,10 +66,31 @@ function note(line: string): void {
   console.log(line);
 }
 
-/** Gives a page its place in a room, or tells it why it gets none. */
-export function seat(rooms: Rooms, { canvas, person }: Asked): Response {
+/**
+ * Gives a page its place in a room, or tells it why it gets none. A handler that throws ends the
+ * object. Cloudflare would leave it open, with a room that did only half of something.
+ */
+export function seat(
+  rooms: Pick<Rooms, "join">,
+  end: ObjectState["abort"],
+  { canvas, person }: Asked,
+): Response {
   const { answer, socket } = openSocket();
   const answerText = openQuestions(socket);
+
+  const listen = <Kind extends keyof WebSocketEventMap>(
+    kind: Kind,
+    hear: (event: WebSocketEventMap[Kind]) => void,
+  ): void => {
+    socket.addEventListener(kind, (event) => {
+      try {
+        hear(event);
+      } catch (error) {
+        report(canvas, new Error("a handler broke, so this object ends", { cause: error }));
+        end("a handler broke");
+      }
+    });
+  };
 
   socket.accept();
 
@@ -86,7 +107,7 @@ export function seat(rooms: Rooms, { canvas, person }: Asked): Response {
   });
 
   socket.binaryType = "arraybuffer";
-  socket.addEventListener("message", ({ data }) => {
+  listen("message", ({ data }) => {
     if (is(instance(ArrayBuffer), data)) {
       receive(new Uint8Array(data));
 
@@ -100,11 +121,11 @@ export function seat(rooms: Rooms, { canvas, person }: Asked): Response {
       socket.close(1008, problem);
     }
   });
-  socket.addEventListener("close", () => {
+  listen("close", () => {
     leave();
     socket.close();
   });
-  socket.addEventListener("error", leave);
+  listen("error", leave);
 
   return answer;
 }
@@ -119,8 +140,11 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
   return class Canvas {
     readonly #rooms: Rooms;
     readonly #runs: Runs;
+    readonly #end: ObjectState["abort"];
 
-    constructor({ storage }: ObjectState) {
+    constructor(state: ObjectState) {
+      const { storage } = state;
+
       const limitBytes = objectBytes ?? objectSpace.usualBytes;
 
       const space = openSpace({
@@ -151,10 +175,10 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
       };
 
       const rooms = openRooms({
-        claims: keepWithObject({ journal, now: Date.now, newId }),
+        claims: keepWithObject({ journal, storage, now: Date.now, newId }),
         journal,
         ...{ windows, memory },
-        grantsHolds: false,
+        grantsHolds: true,
         clients: openObjectClients(storage, objectBytes),
         clock,
         newId,
@@ -171,6 +195,10 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
       });
 
       this.#rooms = rooms;
+      this.#end = (reason) => {
+        state.abort(reason);
+      };
+
       this.#runs = openRuns({
         ...{ agents, canvases, note },
         openTab: (canvas, sender) =>
@@ -188,7 +216,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
       const asked = readAsked(request.url);
 
       if (asked.agent === undefined && request.headers.get("upgrade") === "websocket") {
-        return seat(this.#rooms, asked);
+        return seat(this.#rooms, this.#end, asked);
       }
 
       const ours = agents.filter(({ canvas }) => canvas.name === asked.canvas);

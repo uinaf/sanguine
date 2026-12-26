@@ -1,6 +1,7 @@
 import { largestName } from "@sanguine.build/core/inside";
 import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
+import { groupCases } from "./fixed-group.ts";
 import { fullCases } from "./fixed-full.ts";
 import { floorCases } from "./fixed-floor.ts";
 import { heldTreeCases } from "./fixed-held-tree.ts";
@@ -540,6 +541,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...placeCases,
   ...changesCases,
   ...frameCases,
+  ...groupCases,
   ...runCases,
   ...floorCases,
   ...refusalCases,

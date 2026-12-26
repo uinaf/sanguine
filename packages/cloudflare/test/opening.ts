@@ -11,12 +11,15 @@ const newId = () => crypto.randomUUID();
 /** Its room never finishes opening, and one page may wait for it. */
 export class Canvas {
   readonly #rooms: Rooms;
+  readonly #state: ObjectState;
 
-  constructor({ storage }: ObjectState) {
+  constructor(state: ObjectState) {
+    const { storage } = state;
     const journal = openObjectJournal(storage, newId);
 
+    this.#state = state;
     this.#rooms = openRooms({
-      claims: keepWithObject({ journal, now: Date.now, newId }),
+      claims: keepWithObject({ journal, storage, now: Date.now, newId }),
       ...{ journal, newId, clients: openObjectClients(storage), memory: { connections: 1 } },
       grantsHolds: false,
       clock: { now: Date.now, sleep: () => new Promise(() => {}) },
@@ -29,7 +32,11 @@ export class Canvas {
   }
 
   async fetch(): Promise<Response> {
-    return seat(this.#rooms, { canvas: "plan", person: "you" });
+    const end = (reason: string) => {
+      this.#state.abort(reason);
+    };
+
+    return seat(this.#rooms, end, { canvas: "plan", person: "you" });
   }
 }
 

@@ -1,0 +1,23 @@
+Break: A part of a snapshot that the disk has damaged is read as good
+Promise: a-snapshot-is-checked-first
+Rule: P8
+Test: packages/journal/test/sqlite.test.ts > a part that is missing or changed is damaged, and the others are not (P8)
+
+diff --git a/packages/journal/src/sqlite-snapshots.ts b/packages/journal/src/sqlite-snapshots.ts
+index 6588a900..64ef3c07 100644
+--- a/packages/journal/src/sqlite-snapshots.ts
++++ b/packages/journal/src/sqlite-snapshots.ts
+@@ -276,12 +276,12 @@ export function openSnapshots(
+         if (at >= row.parts) {
+           throw new Error(`the snapshot "${name}" has ${row.parts} parts, and no part ${at}`);
+         }
+ 
+         const part = parse(optional(Part), find.get(from.canvas, name, at));
+ 
+-        return part === undefined || !digestOf(name, at, part.bytes).equals(part.digest)
++        return part === undefined || part.digest.length === 0
+           ? { tag: "damaged" as const }
+           : { tag: "part" as const, bytes: part.bytes };
+       }),
+   };
+ }

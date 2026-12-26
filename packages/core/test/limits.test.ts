@@ -29,6 +29,7 @@ import {
   readEntries,
   remove,
   set,
+  saveAll,
   shownObjects,
   started,
   stored,
@@ -491,7 +492,7 @@ test("as many objects as 256 edits in one input can make, and 1 more", async () 
   expect(() => ask(core, decide(...editsOf(most + 1)))).toThrow(
     "the schema refuses this input: too_many",
   );
-  save(core, ...editsOf(most));
+  saveAll(core, ...editsOf(most));
 
   const before = view(core, "confirmed").whole.objects;
 

@@ -88,6 +88,28 @@ test("nobody takes a card out of a hand but a person, and an agent hears who hol
   await hears(bot, "B4 saved");
 });
 
+test("an agent hears of 8 held objects at most", async () => {
+  const ids = Array.from({ length: 9 }, (_, index) => `card ${index + 1}`);
+  const { ann, bot } = await working(undefined, ids);
+
+  hold(ann, 1, ...ids);
+  await hears(ann, `hold 1 for ${toldMs}`);
+
+  const before = bot.heard.length;
+
+  bot.edit(
+    edit(
+      "B2/x",
+      "bot 2/ann",
+      ids.map((id) => set(id, "x", 2)),
+    ),
+  );
+  await settle();
+  expect(bot.heard.slice(before).map((line) => line.replaceAll(/ by ann for \d+/gu, ""))).toEqual([
+    `B2 refused held: ${ids.slice(0, 8).join(", ")}`,
+  ]);
+});
+
 test("a hold ends after 4 seconds, unless its page renews it", async () => {
   const { here, ann, bot } = await working();
 
@@ -530,9 +552,10 @@ test.each([
     ann.edit(edit("A1/x", "ann", [create("card")]));
     bot.edit(edit("B2/x", "bot 1/ann", [create("theirs")]));
     await passes(here, spaceMs);
-    expect(new Set([...ann.whyLater(), ...bot.whyLater()])).toEqual(
+    expect([new Set(ann.whyLater()), new Set(bot.whyLater())]).toEqual([
       new Set([LaterReason.storageFull]),
-    );
+      new Set([LaterReason.storageFull]),
+    ]);
     expect([answersOf(ann), answersOf(bot)]).toEqual([[], ["B1 saved"]]);
 
     here.answer(async (batch, really) => really(batch));
@@ -698,4 +721,77 @@ test.each([
   hold(ann, 1, "card");
   await settle();
   expect(ann.heard.slice(1)).toEqual(told);
+});
+
+const told = (tab: Tab) => tab.heard.filter((line) => line.startsWith("hold"));
+
+function hostThatStores() {
+  const answers: Array<(isSure: boolean) => void> = [];
+  let isSure = false;
+
+  const mayHold = () =>
+    isSure ||
+    new Promise<boolean>((resolve) => {
+      answers.push(resolve);
+    });
+
+  const here = openWorld({}, undefined, {
+    claims: (real) => ({
+      ...real,
+      open: async (...given) => {
+        const { claim, kept } = await real.open(...given);
+
+        return { claim, kept: { ...kept, mayHold, marginMs: 1000 } };
+      },
+    }),
+  });
+
+  return {
+    here,
+    asked: () => answers.length,
+    forgets: () => {
+      isSure = false;
+    },
+    answers: async (next: boolean) => {
+      isSure = next;
+      answers.at(-1)?.(next);
+      await settle();
+    },
+  };
+}
+
+test("a hold begins, and goes on, only after the host has stored it", async () => {
+  const { here, asked, answers, forgets } = hostThatStores();
+  const [ann, ben] = [await joined(here, "A"), await joined(here, "C", { author: "ben" })];
+
+  hold(ann, 1, "card");
+  hold(ben, 1, "other");
+  await settle();
+  expect([told(ann), told(ben), asked()], "one question for both").toEqual([[], [], 1]);
+  await answers(false);
+  expect(told(ann)).toEqual([]);
+  hold(ann, 1, "card");
+  await settle();
+  expect(asked()).toBe(2);
+  await answers(true);
+  expect([told(ann), told(ben)]).toEqual([["hold 1 for 3000"], ["hold 1 for 3000"]]);
+
+  forgets();
+  here.clock.pass(1500);
+  hold(ann, 1, "card");
+  await settle();
+  expect(told(ann)).toHaveLength(1);
+  await answers(true);
+  expect(told(ann)).toHaveLength(2);
+});
+
+test("a page that let go while the host stored gets no hold", async () => {
+  const { here, answers } = hostThatStores();
+  const ann = await joined(here, "A");
+
+  hold(ann, 1, "card");
+  await settle();
+  release(ann, 1);
+  await answers(true);
+  expect(ann.heard.slice(1)).toEqual([]);
 });

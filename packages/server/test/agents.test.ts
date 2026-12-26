@@ -483,7 +483,7 @@ test("the run of an agent ends when the server has no space for too long, and sa
   expect(heard).toEqual([
     "Error: The server has no space left. Nothing is saved until there is. Do not send it again.",
   ]);
-  expect(runs.isWorking(agent)).toBe(false);
+  expect([runs.isWorking(agent), runs.runOf(agent)], "its end waits too").toEqual([true, 1]);
   await runs[Symbol.asyncDispose]();
   expect(await read()).toHaveLength(2);
 });
@@ -502,6 +502,43 @@ test("once there is space, the last edit of such a run is saved and then its end
     "4: Writer 1 for you ends 1, stopped",
   ]);
   expect(notes).toHaveLength(2);
+});
+
+test("a run whose start waited for space too long ends as soon as it starts", async () => {
+  const { openTab: openAgentTab, fill, empty, readLog: read } = await newAgentTabs();
+  const notes: Array<string> = [];
+  let calls = 0;
+
+  const agent = defineAgent(Weeks, {
+    name: "Writer",
+    task: "Write until the end",
+    run: async () => {
+      calls += 1;
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs: 200 },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  fill();
+  runs.start(agent, "you");
+  await sees(() => notes.length, 1);
+  expect(notes[0]).toBe(
+    "Writer stopped, because the server has no space left. 0 edits saved.\nThe canvas says that this run has ended once there is space.",
+  );
+  expect(runs.start(agent, "you"), "a second click leaves no second start behind").toBe(false);
+  empty();
+  await sees(() => runs.isWorking(agent), false);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toEqual([
+    '1: Writer 1 for you starts "Write until the end"',
+    "2: Writer 1 for you ends 1, stopped",
+  ]);
+  expect([calls, notes.length]).toEqual([0, 1]);
 });
 
 test("the wait of an agent goes on when a full server also closes the canvas", async () => {
