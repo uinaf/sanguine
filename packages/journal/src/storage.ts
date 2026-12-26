@@ -21,7 +21,7 @@ export type StorageTools = {
 
 /**
  * A place for canvases. It opens when a server starts, and `name` is what the server prints. A journal
- * that has not passed `testJournal` of `@sanguine.build/testing` can lose the work of people.
+ * that has not passed `testJournal` of `@sanguine.build/testing/journal` can lose the work of people.
  */
 export type Storage = {
   readonly name: string;

@@ -71,46 +71,55 @@ function openFile(file: string): Opened {
   }
 }
 
+const call = function_();
+
 const Complete = object({
   journal: object({
-    commit: function_(),
-    read: function_(),
-    find: function_(),
-    renew: function_(),
-    claim: function_(),
-    extend: function_(),
-    giveBack: function_(),
-    beginSnapshot: function_(),
-    writePart: function_(),
-    publishSnapshot: function_(),
-    storeVerdict: function_(),
-    removeSnapshot: function_(),
-    allowSnapshots: function_(),
-    deleteLeftover: function_(),
-    listSnapshots: function_(),
-    readPart: function_(),
-  }),
-  clients: object({ remember: function_(), knows: function_() }),
+    commit: call,
+    read: call,
+    find: call,
+    renew: call,
+    claim: call,
+    extend: call,
+    giveBack: call,
+    beginSnapshot: call,
+    writePart: call,
+    publishSnapshot: call,
+    storeVerdict: call,
+    removeSnapshot: call,
+    allowSnapshots: call,
+    deleteLeftover: call,
+    listSnapshots: call,
+    readPart: call,
+  } satisfies Record<keyof Stores["journal"], typeof call>),
+  clients: object({ remember: call, knows: call } satisfies Record<
+    keyof Stores["clients"],
+    typeof call
+  >),
 });
 
-function checkCalls(name: string, stores: Stores): void {
-  const { issues } = safeParse(Complete, stores);
+function checkCalls(name: string, stores: Stores | undefined): Stores {
+  const { issues = [] } = safeParse(Complete, stores);
 
-  if (issues !== undefined) {
+  if (stores === undefined || issues.length > 0) {
+    const missing = issues.map((issue) => getDotPath(issue) ?? "journal, clients");
+
     throw new Refusal(
-      `The storage "${name}" cannot keep canvases without ${issues.map((issue) => getDotPath(issue)).join(", ")}. Test it with testJournal of @sanguine.build/testing/journal.`,
+      `The storage "${name}" cannot keep canvases without ${missing.join(", ")}. Test it with testJournal of @sanguine.build/testing/journal.`,
     );
   }
+
+  return stores;
 }
 
 async function openGiven(
   { name, open }: Storage,
   report: (problem: Error) => void,
 ): Promise<Opened> {
-  let stores: Stores;
+  let given: Stores | undefined;
 
   try {
-    stores = await open({ newHistory: randomUUID, report });
+    given = await open({ newHistory: randomUUID, report });
   } catch (error) {
     const reasons = is(NoAddress, error) ? error.cause.errors : [error];
 
@@ -122,14 +131,15 @@ async function openGiven(
   await using opened = new AsyncDisposableStack();
 
   opened.defer(async () => {
-    await stores.close?.();
+    await given?.close?.();
   });
-  checkCalls(name, stores);
+
+  const { journal, clients, isAlone } = checkCalls(name, given);
 
   const held = opened.move();
 
   return {
-    ...{ journal: stores.journal, clients: stores.clients, isAlone: stores.isAlone === true },
+    ...{ journal, clients, isAlone: isAlone === true },
     [Symbol.asyncDispose]: () => held.disposeAsync(),
   };
 }

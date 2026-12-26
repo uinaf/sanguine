@@ -88,6 +88,14 @@ test("a journal without a call that the server needs is refused by name, closed,
   await open({ port });
 });
 
+test("a storage in plain JavaScript that gives nothing back is refused with a sentence", async () => {
+  const storage: Storage = { name: "my store", open: Object.assign(async () => undefined) };
+
+  await expect(open({ storage })).rejects.toThrow(
+    'The storage "my store" cannot keep canvases without journal, clients.',
+  );
+});
+
 test("a storage that does not open is refused with its name and its reason", async () => {
   const storage: Storage = { name: "my store", open: () => Promise.reject(new Error("no key")) };
 
