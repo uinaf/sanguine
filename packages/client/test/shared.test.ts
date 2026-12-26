@@ -9,12 +9,14 @@ import {
   bytesOf,
   create,
   created,
+  deleted,
   entry,
   fieldSet,
   line,
   started,
   undone,
   newCore,
+  object,
   plainFields,
   set,
   withEdit,
@@ -583,4 +585,67 @@ test("an agent sees the undo of a run only on its own connection, and one that c
     state: { back: 0, kept: [{ object: "card", why: "changed", field: "x" }] },
   });
   expect([runOf(b), runOf(c)].map((run) => run === runOf(a))).toEqual([true, true]);
+});
+
+const undoneRun = [
+  card,
+  bytesOf(started("R1/r", planner)),
+  bytesOf(entry("R2/r", planner, [fieldSet("card", "x", 5, 0, "ann")])),
+  bytesOf(entry("S2/s", "ann", [fieldSet("card", "x", 9, 5, planner)])),
+  bytesOf(undone("B1/b", "ben", 2, line("card", {}, { x: "ann" }))),
+];
+
+const deletion = bytesOf(entry("S3/s", "ann", [deleted(object("card", { x: [9, "ann"] }))]));
+
+const goneIn = (agent: Agent): Array<string | undefined> => {
+  const state = runOf(agent)?.state;
+
+  return state?.case === "undone" ? state.kept.map(({ gone }) => gone?.id) : [];
+};
+
+test("a card that is deleted after an undo is in its list only for who has seen the deletion", async () => {
+  const { join } = newProcess();
+  const [a, b] = [await join("A", undoneRun), await join("B", undoneRun)];
+
+  a.server.tell(entries(undoneRun.length, deletion));
+  await sees(() => goneIn(a), ["card"]);
+  expect(goneIn(b)).toEqual([undefined]);
+
+  const c = await join("C", undoneRun);
+
+  expect(goneIn(c), "one that comes later and is not as far").toEqual([undefined]);
+  b.server.tell(entries(undoneRun.length, deletion));
+  await sees(() => goneIn(b), ["card"]);
+  expect(runOf(b)).toBe(runOf(a));
+});
+
+test("a restore begins with new runs, also while another agent still has the old ones", async () => {
+  const { join } = newProcess();
+  const [a, b] = [await join("A", undoneRun), await join("B", undoneRun)];
+  const restored = undoneRun.slice(0, 3);
+
+  for (const agent of [a, b]) {
+    agent.server.cut();
+    await passes(agent, patience.longestPauseMs);
+    await agent.greet(1, restored, "restored");
+    expect(runOf(agent)).toMatchObject({ changedObjects: 1, state: { case: "open" } });
+    expect(runOf(b)?.state.case, "B").toBe(agent === a ? "undone" : "open");
+  }
+
+  expect(runOf(a)).toBe(runOf(b));
+});
+
+test("an agent that joins after all others have left has every run", async () => {
+  const { join } = newProcess();
+  const [a, b] = [await join("A", undoneRun), await join("B", undoneRun)];
+  const before = runOf(a);
+
+  await a.client.close();
+  await b.client.close();
+
+  const c = await join("C", [...undoneRun, deletion]);
+
+  expect(goneIn(c)).toEqual(["card"]);
+  expect(before).toMatchObject({ number: 2, changedObjects: 1, state: { case: "undone" } });
+  expect(runOf(c)).toMatchObject({ number: 2, changedObjects: 1, state: { back: 0 } });
 });
