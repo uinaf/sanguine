@@ -792,7 +792,21 @@ export const fixed: ReadonlyArray<Fixed> = [
         { do: "full", at: 8600, tab: 1, times: 1, stays: true },
         { do: "decide", at: 12_000, tab: 1, how: "see", item: 0, id: 31 },
       ]),
-      ...{ seed: 29_177, calm: false, tabs: 1, lasts: 12_001 },
+      ...{ seed: 112, calm: false, tabs: 1, lasts: 12_001 },
+    },
+  },
+  {
+    name: "a person's edit is refused before a change of an agent that waits after a takeover",
+    rule: "H5",
+    story: {
+      ...calm(2, 2, [
+        { do: "run", at: 200, tab: 2, how: "start", of: 2, id: 31 },
+        killed(1600),
+        edit(1700, "Bo", 1, "create", 1),
+        edit(5000, "Ann", 2, "move", 1),
+        edit(9000, "Ann", 3, "move", 1),
+      ]),
+      ...{ seed: 8127, agents: [0, 1] },
     },
   },
 ];

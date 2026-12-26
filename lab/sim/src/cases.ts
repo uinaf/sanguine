@@ -65,6 +65,8 @@ const rooms: Cases<ReturnType<Rooms["state"]> | "down"> = {
   "stepped down": { never: "it needs a second server that lives" },
 };
 
+const noGroups = { never: "a story keeps its cards on the canvas itself" };
+
 const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   ...{ noChanges: "often", objectDeleted: "often", objectExists: "often", objectMissing: "often" },
   ...{ fieldTwice: "often", trapped: "often", tooLarge: "often" },
@@ -91,6 +93,8 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
     notAllowed: { never: "the core checks no pass yet (#47)" },
     startNeedsNewPass: { never: "the core checks no pass yet (#47)" },
   },
+  ...{ parentDeleted: noGroups, parentMissing: noGroups, wouldLoop: noGroups },
+  ...{ tooDeep: noGroups, moved: noGroups, hasChildren: noGroups },
   unknownKind: { never: "the page and the server have the same version" },
 };
 
@@ -133,6 +137,7 @@ const others: Cases<string> = {
     "undo has to wait: saving first",
     "refused again on one connection",
     "refused before an edit that waited for a look",
+    "refused before an edit that waited for holds",
     "stored after an undo, because an older server had refused it",
     ...["message of a silent server", "page left with a silent server"],
     ...["a canvas was given back", "a server stood still"],

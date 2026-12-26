@@ -418,8 +418,8 @@ const left = entry - undoOf(2000) - 1;
 
 const mostParts: ReadonlyArray<Op> = (() => {
   const story = new Story();
-  const names = shortNames(1015);
-  const [objects, gone] = [shortNames(1017).slice(0, 3), shortNames(1017).slice(3)];
+  const names = shortNames(1014);
+  const [objects, gone] = [shortNames(1020).slice(0, 3), shortNames(1020).slice(3)];
   const places = objects.flatMap((id) => names.map((name) => [id, name] as const));
   const writers = shortNames(places.length).map((id): Author => ({ id: `w${id}` }));
   const all = [...places, ...gone.map((id) => [id, "x"] as const)];
@@ -439,7 +439,7 @@ const mostParts: ReadonlyArray<Op> = (() => {
         all.map(([id, name]) => set(id, name, nothing)),
         story,
       ),
-      story.edit(ben, ...gone.map(remove)),
+      story.edit(ben, ...gone.map((id) => remove(id))),
     ),
     ask,
     ...each(story.undo(ann, 1)),
@@ -637,9 +637,9 @@ const lastEntries: ReadonlyArray<readonly [ReadonlyArray<Damage>, Last]> = [
     [...named(/^start/), "writer_unused", "no_writers"],
     ({ start }, first) => [start(bot(first + entriesOfAStory))],
   ],
-  [["number_twice", "format_3", "format_5"], ({ undo }, first) => [undo(ann, first)]],
-  [["number_twice", "format_3"], ({ end }, first) => [end(ann, first)]],
-  [["number_twice", "format_3"], ({ start }, first) => [start(bot(first + entriesOfAStory))]],
+  [["number_twice", "format_4", "format_6"], ({ undo }, first) => [undo(ann, first)]],
+  [["number_twice", "format_4"], ({ end }, first) => [end(ann, first)]],
+  [["number_twice", "format_4"], ({ start }, first) => [start(bot(first + entriesOfAStory))]],
   [["unknown_field", ...runsAsStored], ({ undo }, first) => [undo(ann, first)]],
   [["none"], ({ undo }, first) => [undo(ann, first + 1), undo(ann, first)]],
 ];

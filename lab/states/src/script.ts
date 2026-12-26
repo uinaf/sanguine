@@ -19,6 +19,7 @@ import {
   goneLine,
   line as undoneLine,
   object,
+  pointSet,
   started,
   undone,
 } from "../../../packages/core/test/words.ts";
@@ -68,10 +69,9 @@ const cards = titles.map((title, index) =>
           title,
           week: 10,
           width: 194 * px,
-          x: 210 * px * (titles.length - 1 - index),
-          y: 0,
         },
         "task",
+        { x: 210 * px * (titles.length - 1 - index) },
       ),
     ]),
   ),
@@ -234,7 +234,9 @@ export const servers = {
   moves: {
     script: serves(cards, (number, line) => {
       if (number === 1) {
-        const moved = entry("B1/b", "Ben", [fieldSet("card-3", "x", 630 * px, 0, "you")]);
+        const moved = entry("B1/b", "Ben", [
+          pointSet("card-3", 630 * px, 0, { x: 0, y: 0 }, "you"),
+        ]);
 
         line.tell({ case: "entries", value: { after: cards.length, entries: [bytesOf(moved)] } });
       }
@@ -298,9 +300,11 @@ export const bensRemoval = entry("B2/b", "Ben", [
       "card-1",
       {
         ...{ height: [80 * px, "you"], title: ["Choose the date", "you"], week: [11, planner] },
-        ...{ width: [194 * px, "you"], x: [420 * px, "you"], y: [0, "you"] },
+        width: [194 * px, "you"],
       },
       "task",
+      "you",
+      { x: 420 * px },
     ),
   ),
 ]);

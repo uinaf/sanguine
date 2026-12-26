@@ -796,7 +796,7 @@ test("the look remembers its newest edits, and asks for what is older", () => {
 
   const look = openLook({
     journal: { find: () => new Promise(() => {}) },
-    ...{ canvas: "canvas", claim: { history: "h", fence: 1, head: 0, earlier: [] } },
+    ...{ canvas: "canvas", claim: { history: "h", fence: 1, head: 0, earlier: [], wasFree: true } },
     ...{ clock: { now: () => 0, sleep: () => new Promise<void>(() => {}) } },
     ...{ stopped: new AbortController().signal, head: () => head },
     ...{ stepDown: () => {}, goOn: () => {}, beforeRetry: () => {}, nextTurn: async () => {} },

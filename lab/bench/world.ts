@@ -341,7 +341,7 @@ export async function openWorld(takesSnapshots: boolean, how: How): Promise<Watc
     const batch = { ...owner, log: "", expectedHead, batchId: randomUUID(), entries };
     const { tag } = await journal.commit(batch);
 
-    await journal.giveBack(owner);
+    await journal.giveBack(owner, true);
     close();
 
     if (tabs.all.length === 0) {

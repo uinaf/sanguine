@@ -81,15 +81,25 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
   const objectId = `card ${card}`;
   const mark = textOf(id);
 
+  const top = { place: { parentId: "", order: Uint8Array.of(128) }, point: { x: 0, y: 0 } };
+
   const create: Change = {
     seenUpTo: 0,
     kind: {
       case: "create",
-      value: { objectId, type: "card", fields: [field("place", mark), field("mark", mark)] },
+      value: {
+        objectId,
+        type: "card",
+        fields: [field("place", mark), field("mark", mark)],
+        ...top,
+      },
     },
   };
 
-  const remove: Change = { seenUpTo: 0, kind: { case: "delete", value: { objectId } } };
+  const remove: Change = {
+    seenUpTo: 0,
+    kind: { case: "delete", value: { objectId, from: { parentId: "" } } },
+  };
 
   switch (act) {
     case "create":
@@ -106,7 +116,12 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
           seenUpTo: 0,
           kind: {
             case: "create",
-            value: { objectId, type: "card", fields: [field("mark", mark), field("mark", mark)] },
+            value: {
+              objectId,
+              type: "card",
+              fields: [field("mark", mark), field("mark", mark)],
+              ...top,
+            },
           },
         },
       ];
@@ -122,7 +137,7 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
           seenUpTo: 0,
           kind: {
             case: "create",
-            value: { objectId: other, type: "card", fields: [field("mark", mark)] },
+            value: { objectId: other, type: "card", fields: [field("mark", mark)], ...top },
           },
         },
         ...[set(other, "place", mark), set(objectId, "mark", mark), set(objectId, "note", mark)],

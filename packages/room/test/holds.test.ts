@@ -1,8 +1,12 @@
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
+import { newHolds as newPageHolds } from "../../client/src/holds.ts";
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import { asks, create, edit, newCore, set, startRun, undoRun } from "../../core/test/words.ts";
+import { takes } from "../../testing/src/takes.ts";
 import {
+  claims,
+  clockMarginMs,
   holdMs,
   holdObjects,
   mostHeldObjects,
@@ -11,7 +15,10 @@ import {
   releasedMs,
 } from "../src/budget.ts";
 import { compareBytes } from "../src/holds.ts";
+import { openRooms } from "../src/rooms.ts";
 import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
+
+const toldMs = holdMs - clockMarginMs;
 
 const hold = (tab: Tab, grab: number, ...objectIds: Array<string>): void => {
   tab.say({ case: "hold", value: { grab, objectIds, over: false } });
@@ -67,7 +74,7 @@ test("nobody takes a card out of a hand but a person, and an agent hears who hol
   const ben = await joined(here, "C", { author: "ben" });
 
   hold(ann, 1, "card");
-  await hears(ann, `hold 1 for ${holdMs}`);
+  await hears(ann, `hold 1 for ${toldMs}`);
   here.clock.pass(1000);
   bot.edit(moves(2));
   await hears(bot, "B2 refused held: card by ann for 3000");
@@ -85,6 +92,7 @@ test("a hold ends after 4 seconds, unless its page renews it", async () => {
 
   hold(ann, 1, "card");
   here.clock.pass(holdMs - 1);
+  await settle();
   hold(ann, 1, "card");
   here.clock.pass(holdMs - 1);
   bot.edit(moves(2));
@@ -154,9 +162,9 @@ test("while the change of an agent is being stored, nobody gets a new hold on it
   hold(ann, 1, "card");
   hold(ann, 2, "other");
   await settle();
-  expect(grantsOf(ann)).toEqual([`hold 2 for ${holdMs}`]);
+  expect(grantsOf(ann)).toEqual([`hold 2 for ${toldMs}`]);
   goOn();
-  await hears(ann, `hold 1 for ${holdMs}`);
+  await hears(ann, `hold 1 for ${toldMs}`);
 });
 
 test("while an undo is being stored, nobody gets a new hold", async () => {
@@ -173,7 +181,7 @@ test("while an undo is being stored, nobody gets a new hold", async () => {
   await settle();
   expect(grantsOf(ann)).toEqual([]);
   goOn();
-  await hears(ann, `hold 1 for ${holdMs}`);
+  await hears(ann, `hold 1 for ${toldMs}`);
 });
 
 test("a hold that waits goes before the next group, also when an agent never stops", async () => {
@@ -187,7 +195,7 @@ test("a hold that waits goes before the next group, also when an agent never sto
   await settle();
   expect(grantsOf(ann)).toEqual([]);
   goOn();
-  await hears(ann, `hold 1 for ${holdMs}`);
+  await hears(ann, `hold 1 for ${toldMs}`);
   await hears(bot, `B3 refused held: card by ann for ${holdMs}`);
   expect(answersOf(bot)).toContain("B2 saved");
 });
@@ -255,7 +263,7 @@ test("one connection holds 100 objects, and a canvas as many as the core takes",
     hold(tab, 2, "one more");
   }
 
-  expect(tabs.map(grantsOf)).toEqual(tabs.map(() => [`hold 1 for ${holdMs}`]));
+  expect(tabs.map(grantsOf)).toEqual(tabs.map(() => [`hold 1 for ${toldMs}`]));
   hold(ann, 1, "card");
   await settle();
   expect(grantsOf(ann)).toEqual([]);
@@ -263,7 +271,7 @@ test("one connection holds 100 objects, and a canvas as many as the core takes",
   await hears(bot, "B2 saved");
   tabs[0]?.leaves();
   hold(ann, 1, "card");
-  await hears(ann, `hold 1 for ${holdMs}`);
+  await hears(ann, `hold 1 for ${toldMs}`);
 });
 
 test("what a page released counts for it until its last edits are decided", async () => {
@@ -280,11 +288,11 @@ test("what a page released counts for it until its last edits are decided", asyn
     release(ann, grab);
   }
 
-  expect(grantsOf(ann)).toEqual([`hold 1 for ${holdMs}`]);
+  expect(grantsOf(ann)).toEqual([`hold 1 for ${toldMs}`]);
   goOn();
   await hears(ann, "A2 saved");
   hold(ann, 6, ...namesOf("6"));
-  await hears(ann, `hold 6 for ${holdMs}`);
+  await hears(ann, `hold 6 for ${toldMs}`);
 });
 
 test("a released card does not wait for an edit for which the room had no place", async () => {
@@ -326,7 +334,7 @@ test("a second copy without a place does not free the card before the first one 
   const drop = edit("A2/x", "ann", [set("card", "x", 5)]);
 
   hold(ann, 1, "card");
-  await hears(ann, `hold 1 for ${holdMs}`);
+  await hears(ann, `hold 1 for ${toldMs}`);
   ben.edit(edit("C1/x", "ben", [set("other", "x", 1)]));
   await becomes(() => here.batches.length, 3);
   ann.edit(drop);
@@ -415,4 +423,243 @@ test("a refusal that is given again names no holds when nobody has them any more
   confirmed.resolve(undefined);
   await becomes(() => answersOf(again).length, 1);
   expect(answersOf(again)).toEqual(["B2 refused held"]);
+});
+
+function heldBySlowPage(here: World, tab: Tab, rate: number) {
+  const over = new AbortController();
+  const heard = tab.heard.length;
+
+  const page = newPageHolds({
+    clock: { now: () => here.clock.now() * rate, sleep: () => new Promise(() => {}) },
+    ...{ stopped: over.signal, newestEdit: async () => 0, openEdits: () => [] },
+    send: (value) => {
+      tab.say({ case: "hold", value });
+    },
+    announce: () => {},
+  });
+
+  page.began();
+
+  const mine = page.hold(["card"]);
+
+  return {
+    isGranted: mine.isGranted,
+    hears: async (): Promise<void> => {
+      await becomes(() => tab.heard.length > heard, true);
+
+      const [, grab, lifeMs] = /^hold (\d+) for (\d+)$/u.exec(tab.heard[heard] ?? "") ?? [];
+
+      page.granted({ grab: Number(grab), lifeMs: Number(lifeMs) });
+    },
+  };
+}
+
+test("a page with a slow clock stops believing in its hold before an agent gets the card", async () => {
+  const { here, ann, bot } = await working();
+  const slow = 1 - clockMarginMs / holdMs;
+  const page = heldBySlowPage(here, ann, slow);
+
+  await page.hears();
+  expect(page.isGranted()).toBe(true);
+  here.clock.pass(holdMs - clockMarginMs);
+  expect(page.isGranted(), "its clock is slow").toBe(true);
+  here.clock.pass(clockMarginMs - 1);
+  bot.edit(moves(2));
+  await hears(bot, "B2 refused held: card by ann for 1");
+  here.clock.pass(1);
+  expect(page.isGranted()).toBe(false);
+  bot.edit(moves(3));
+  await hears(bot, "B3 saved");
+});
+
+async function takenFromTheDead() {
+  const here = openWorld();
+
+  await takes(here.journal, "canvas");
+  here.database.exec("UPDATE canvas SET extended = extended - 5000");
+
+  return here;
+}
+
+const passes = async (here: World, ms: number): Promise<void> => {
+  for (let passed = 0; passed < ms; passed += 250) {
+    here.clock.pass(250);
+    await settle();
+  }
+};
+
+test("after a takeover, agents and undo wait for the holds of the last owner, and nobody else", async () => {
+  const here = await takenFromTheDead();
+  const ann = await joined(here, "A");
+  const bot = await joined(here, "B", { author: "bot for ann" });
+  const undoer = await joined(here, "C", { author: "ann" });
+
+  bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  await hears(bot, "B1 saved");
+  bot.edit(edit("B2/x", "bot 1/ann", [create("theirs")]));
+  bot.edit(edit("B3/x", "bot 1/ann", [set("theirs", "x", 3)]));
+  undoer.edit(asks("C1/x", "ann", undoRun(1)));
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(ann, "A1 saved");
+  hold(ann, 1, "card");
+  await becomes(() => ann.heard.some((line) => line.startsWith("hold 1")), true);
+  await passes(here, claims.lastsMs);
+  expect(answersOf(bot), "one claim lifetime").toEqual(["B1 saved"]);
+  expect(answersOf(undoer)).toEqual([]);
+  await passes(here, clockMarginMs);
+  await hears(bot, "B3 saved");
+  expect(answersOf(bot)).toEqual(["B1 saved", "B2 saved", "B3 saved"]);
+  await becomes(() => answersOf(undoer).length, 1);
+});
+
+test("after the last owner gave the canvas back, an agent waits for nothing", async () => {
+  const here = openWorld();
+
+  await here.another();
+
+  const bot = await joined(here, "B", { author: "bot for ann" });
+
+  bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  bot.edit(edit("B2/x", "bot 1/ann", [create("theirs")]));
+  await hears(bot, "B2 saved");
+});
+
+async function stopped(here: World) {
+  await here.stops();
+
+  const rooms = openRooms(here.host("the next server"));
+
+  onTestFinished(() => rooms.stop());
+
+  const next = { ...here, rooms };
+  const bot = await joined(next, "D", { author: "bot for ann" });
+
+  bot.edit(edit("D1/x", "bot 2/ann", [set("card", "x", 1)]));
+  await settle();
+
+  return { next, bot };
+}
+
+test("a page that does not hear of a planned stop keeps its card", async () => {
+  const { here, ann } = await working();
+  const page = heldBySlowPage(here, ann, 1);
+
+  await page.hears();
+
+  const { next, bot } = await stopped(here);
+
+  expect(page.isGranted(), "nobody told the page").toBe(true);
+  expect(answersOf(bot)).toEqual([]);
+  await passes(next, claims.lastsMs);
+  expect(page.isGranted()).toBe(false);
+  expect(answersOf(bot)).toEqual([]);
+  await passes(next, clockMarginMs);
+  await hears(bot, "D1 saved");
+});
+
+test("a hold counts at a planned stop, also when its connection was closed just before", async () => {
+  const { here, ann } = await working();
+
+  hold(ann, 1, "card");
+  await hears(ann, `hold 1 for ${toldMs}`);
+  ann.leaves();
+  await settle();
+
+  const { bot } = await stopped(here);
+
+  expect(answersOf(bot)).toEqual([]);
+});
+
+test.each(["let go", "ran out"])(
+  "a hold that was %s does not count at a planned stop",
+  async (how) => {
+    const { here, ann } = await working();
+
+    hold(ann, 1, "card");
+    await hears(ann, `hold 1 for ${toldMs}`);
+
+    if (how === "let go") {
+      release(ann, 1);
+    } else {
+      here.clock.pass(holdMs);
+    }
+
+    await settle();
+
+    const { bot } = await stopped(here);
+
+    await hears(bot, "D1 saved");
+  },
+);
+
+test("a drop that a planned stop leaves undecided keeps agents away on the next server", async () => {
+  const { here, ann } = await working();
+  const ben = await joined(here, "C", { author: "ben" });
+
+  hold(ann, 1, "card");
+  await hears(ann, `hold 1 for ${toldMs}`);
+
+  const goOn = stops(here);
+
+  ben.edit(edit("C1/x", "ben", [set("other", "x", 1)]));
+  await becomes(() => here.batches.length, 3);
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 5)]));
+  release(ann, 1);
+  await settle();
+
+  const stopping = here.rooms.stop();
+
+  goOn();
+  await stopping;
+
+  const { next, bot } = await stopped(here);
+
+  expect(answersOf(ann), "the drop was not decided").toEqual(["A1 saved"]);
+  expect(answersOf(bot)).toEqual([]);
+
+  const back = await joined(next, "A", { position: 3 });
+
+  back.edit(edit("A2/x", "ann", [set("card", "x", 5)]));
+  await hears(back, "A2 saved");
+  expect(answersOf(bot)).toEqual([]);
+});
+
+test("a server that stops before it has waited does not make the canvas free", async () => {
+  const here = await takenFromTheDead();
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(ann, "A1 saved");
+
+  const starter = await joined(here, "B", { author: "bot for ann" });
+
+  starter.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  await hears(starter, "B1 saved");
+  await passes(here, claims.lastsMs - 1000);
+
+  const { bot } = await stopped(here);
+
+  expect(answersOf(bot), "the holds of the first server").toEqual([]);
+});
+
+test.each([
+  { leftMs: 1000, told: [`hold 1 for ${1000 - clockMarginMs}`] },
+  { leftMs: clockMarginMs, told: [] },
+])("no hold outlives a claim with $leftMs ms left", async ({ leftMs, told }) => {
+  const here = openWorld({}, undefined, {
+    claims: (real) => ({
+      ...real,
+      open: async (...given) => {
+        const { claim, kept } = await real.open(...given);
+
+        return { claim, kept: { ...kept, leftMs: () => leftMs } };
+      },
+    }),
+  });
+
+  const ann = await joined(here, "A");
+
+  hold(ann, 1, "card");
+  await settle();
+  expect(ann.heard.slice(1)).toEqual(told);
 });

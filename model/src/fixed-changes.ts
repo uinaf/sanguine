@@ -4,6 +4,7 @@ import type { Change, Proposal } from "./messages.ts";
 import type { Question } from "./host.ts";
 import type { InputOp, Op } from "./run.ts";
 import { valueOf } from "./values.ts";
+import { make, remove } from "./placing.ts";
 
 const edit = (
   clientId: string,
@@ -24,21 +25,11 @@ const edit = (
   },
 });
 
-const make = (objectId: string): Change => ({
-  kind: { case: "create", value: { objectId, type: "t", fields: [] } },
-  seenUpTo: 0,
-});
-
 const set = (objectId: string, value = 1): Change => ({
   kind: {
     case: "setField",
     value: { objectId, field: { name: "x", value: valueOf({ case: "whole", value }) } },
   },
-  seenUpTo: 0,
-});
-
-const remove = (objectId: string): Change => ({
-  kind: { case: "delete", value: { objectId } },
   seenUpTo: 0,
 });
 
@@ -86,7 +77,7 @@ const short = (at: number): string => `n${at}`;
 export const longId = (at: number): string => String(at).padStart(idLimit, "0");
 
 export const guess = (from: number, to: number, name = short): ReadonlyArray<Proposal> =>
-  inEdits("A", numbers(from, to).map(name), 1500, (id) => [make(id), remove(id)]);
+  inEdits("A", numbers(from, to).map(name), 900, (id) => [make(id), remove(id)]);
 
 const limit = maxCount.listedIds;
 
@@ -281,7 +272,13 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
       ),
     ),
     ask,
-    load(edit("B", 2, ["\uff5e1", "\u{10000}1", "z"].map(remove))),
+    load(
+      edit(
+        "B",
+        2,
+        ["\uff5e1", "\u{10000}1", "z"].map((id) => remove(id)),
+      ),
+    ),
     ask,
   ],
   "changes: what the confirmed copy knows of a preview": [
@@ -333,9 +330,7 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
         const value = valueOf({ case: "text", value: "x".repeat(3000) });
         const fields = [{ name: "x", value }];
 
-        return edit("B", at + 1, [
-          { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 },
-        ]);
+        return edit("B", at + 1, [make(objectId, "", { fields })]);
       }),
     ),
     ...(["interrupted", "other_copy", "other_number_started"] as const).map((turn): Op => ({

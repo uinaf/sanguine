@@ -31,7 +31,7 @@ export type FieldType =
       readonly min: number;
       readonly max: number;
     }
-  | { readonly kind: "signed" }
+  | { readonly kind: "signed"; readonly max: number }
   | { readonly kind: "text" | "bytes"; readonly minBytes: number; readonly maxBytes: number }
   | {
       readonly kind: "enum";
@@ -74,6 +74,7 @@ export interface Message {
   readonly maxBytes: number | undefined;
   readonly maxSize: number | undefined;
   readonly maxItems: number | undefined;
+  readonly maxLevels: number | undefined;
   readonly unknownApart: boolean;
   readonly dropsUnknown: boolean;
   readonly root: { readonly maxBytes: number; readonly maxDepth: number } | undefined;
@@ -205,6 +206,10 @@ const scalarLimits = (type: string, repeated: boolean): ReadonlyArray<string> =>
     return ["min", "max"];
   }
 
+  if (type === "sint64") {
+    return ["max"];
+  }
+
   return count;
 };
 
@@ -231,7 +236,9 @@ const readType = (
   }
 
   if (type === "sint64") {
-    return { kind: "signed" };
+    const max = numberLimit(where, limits, "max") ?? MAX_NUMBER;
+
+    return max === 0 ? refuse(where, "max of a signed number is 0") : { kind: "signed", max };
   }
 
   if (type === "uint32" || type === "uint64") {
@@ -390,6 +397,7 @@ const readMessage = (type: protobuf.Type, names: Names): Message => {
     "max_depth",
     "max_size",
     "max_items",
+    "max_levels",
     "unknown_apart",
     "drops_unknown",
   ]);
@@ -437,6 +445,7 @@ const readMessage = (type: protobuf.Type, names: Names): Message => {
     maxBytes,
     maxSize: numberLimit(type.name, limits, "max_size"),
     maxItems: numberLimit(type.name, limits, "max_items"),
+    maxLevels: numberLimit(type.name, limits, "max_levels"),
     unknownApart: flagLimit(type.name, limits, "unknown_apart"),
     dropsUnknown,
     root:

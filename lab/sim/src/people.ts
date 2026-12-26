@@ -10,6 +10,7 @@ import {
   empty,
   objectIn,
   sayCanvas,
+  sayObject,
   sayTask,
   shown,
   taskOf,
@@ -613,19 +614,19 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     const isAsBefore = (id: string) => {
       const now = objects.get(id);
 
-      return now !== undefined && copy.get(id)?.said === sayCanvas(shown([now]));
+      return now !== undefined && copy.get(id)?.said === sayObject(now);
     };
 
     const put = (id: string, object: WrittenObject | undefined) => {
       if (object === undefined) {
         copy.delete(id);
       } else {
-        copy.set(id, { object, said: sayCanvas(shown([object])) });
+        copy.set(id, { object, said: sayObject(object) });
       }
     };
 
     for (const [id, { object, said }] of copy) {
-      if (sayCanvas(shown([object])) !== said) {
+      if (sayObject(object) !== said) {
         fail("changed in place", `${nameOf(tab)}'s page wrote over ${said}`, { tab });
         put(id, object);
       }

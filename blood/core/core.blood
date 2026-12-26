@@ -2,7 +2,7 @@
 namespace core
 
 /// The meaning of an entry. No older one is read.
-pub const FORMAT: u32 = 4
+pub const FORMAT: u32 = 5
 
 /// Edits that wait for `stored` or `dropped`.
 struct Group {
@@ -118,12 +118,13 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
 priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
     let layer = core.state.Layer.new(c.confirmed.head)
+    layer.document.cover = core.tree.Cover.new(asked.held_ids)
     let answers: Vec<schema.v1.Answer> = []
     let entries: Vec<Vec<u8>> = []
     let names: Vec<schema.v1.Decided> = []
     let expected_head = c.confirmed.head
     for proposal in asked.proposals {
-        let decided = core.decide.decide(c.confirmed, mut layer, asked.held_ids, proposal, .None)
+        let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
         answers.push(answer_to(proposal, decided.outcome))
         let core.decide.Decided { saved, .. } = move decided
         let position = if saved is .Some(_) { expected_head + entries.len() + 1 } else { 0 }
@@ -162,7 +163,7 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
     let answers: Vec<schema.v1.Answer> = []
     if always is .Some(_) {
         for proposal in group.proposals {
-            let decided = core.decide.decide(c.confirmed, mut layer, [], proposal, always)
+            let decided = core.decide.decide(c.confirmed, mut layer, proposal, always)
             answers.push(answer_to(proposal, decided.outcome))
         }
     }
@@ -181,7 +182,7 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
     for proposal in asked.proposals {
         if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before)) }
         let always: Option<schema.v1.RefusalReason> = if proposal.edit.request is .Some(_) { .Some(.NoChanges) } else { .None }
-        let _ = core.decide.decide(c.confirmed, mut layer, [], proposal, always)
+        let _ = core.decide.decide(c.confirmed, mut layer, proposal, always)
     }
     c.listed.add(layer.document)
     c.listed.keep_limit()
@@ -269,7 +270,7 @@ priv fn Core.load_part(mut c: Core, bytes: Vec<u8>) -> schema.v1.CoreOutputKind 
         c.loading = .Parts(move opening)
         return done()
     }
-    c.confirmed = (move opening).finish()
+    c.confirmed = try { (move opening).finish()? } catch { core.opening.BadPart {} => fail Failed { fault: .BadPart } }
     c.layer = core.state.Layer.new(c.confirmed.head)
     c.listed = core.changes.Listed.new()
     c.snapshot = core.snapshot.Snapshot.none()

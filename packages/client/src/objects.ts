@@ -16,7 +16,7 @@ export type Objects = {
   readonly takeDifference: () => Difference;
 };
 
-type News = {
+export type News = {
   number: number;
   isWhole: boolean;
   objects: ReadonlyArray<WrittenObject>;
@@ -69,9 +69,25 @@ const isFieldEqual = (one: WrittenField, other: WrittenField): boolean =>
   isValueEqual(one.value, other.value) &&
   isWriterEqual(one.writer, other.writer);
 
+type PlaceAndPoint = Pick<WrittenObject, "place" | "placeWriter" | "point" | "pointWriter">;
+
+const isPlaceEqual = (one: PlaceAndPoint, other: PlaceAndPoint): boolean =>
+  one.place.parentId === other.place.parentId &&
+  isSame(one.place.order, other.place.order) &&
+  isUnknownEqual(one.place, other.place) &&
+  isWriterEqual(one.placeWriter, other.placeWriter);
+
+const isPointEqual = (one: PlaceAndPoint, other: PlaceAndPoint): boolean =>
+  one.point.x === other.point.x &&
+  one.point.y === other.point.y &&
+  isUnknownEqual(one.point, other.point) &&
+  isWriterEqual(one.pointWriter, other.pointWriter);
+
 export const isEqual = (one: WrittenObject, other: WrittenObject): boolean =>
   one.id === other.id &&
   one.type === other.type &&
+  isPlaceEqual(one, other) &&
+  isPointEqual(one, other) &&
   one.fields.length === other.fields.length &&
   one.fields.every((field, index) => {
     const second = other.fields[index];
@@ -79,7 +95,7 @@ export const isEqual = (one: WrittenObject, other: WrittenObject): boolean =>
     return second !== undefined && isFieldEqual(field, second);
   });
 
-function readNews(core: Core, after: number): News {
+export function readNews(core: Core, after: number): News {
   const objects: Array<ReadonlyArray<WrittenObject>> = [];
   const removed: Array<ReadonlyArray<string>> = [];
 
@@ -99,6 +115,26 @@ function readNews(core: Core, after: number): News {
       return { number, isWhole, objects: objects.flat(), removed: removed.flat() };
     }
   }
+}
+
+type Look = (id: string) => WrittenObject | undefined;
+
+export function differenceOf(told: ReadonlyMap<string, WrittenObject | undefined>, look: Look) {
+  const [changed, appeared, went] = [new Set<string>(), new Set<string>(), new Set<string>()];
+
+  for (const [id, before] of told) {
+    const now = look(id);
+
+    if (before === undefined && now !== undefined) {
+      appeared.add(id);
+    } else if (before !== undefined && now === undefined) {
+      went.add(id);
+    } else if (before !== now) {
+      changed.add(id);
+    }
+  }
+
+  return { changed, appeared, went };
 }
 
 export function newObjects(): Objects {
@@ -158,23 +194,11 @@ export function newObjects(): Objects {
       ({ number } = news);
     },
     takeDifference: () => {
-      const [changed, appeared, went] = [new Set<string>(), new Set<string>(), new Set<string>()];
-
-      for (const [id, before] of told) {
-        const now = all.get(id);
-
-        if (before === undefined && now !== undefined) {
-          appeared.add(id);
-        } else if (before !== undefined && now === undefined) {
-          went.add(id);
-        } else if (before !== now) {
-          changed.add(id);
-        }
-      }
+      const difference = differenceOf(told, (id) => all.get(id));
 
       told.clear();
 
-      return { changed, appeared, went };
+      return difference;
     },
   };
 }

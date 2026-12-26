@@ -23,7 +23,9 @@ import {
   endRun,
   entry,
   fieldSet,
+  givePart,
   load,
+  loadPart,
   nameOfAuthor,
   newCore,
   object,
@@ -36,39 +38,13 @@ import {
   set,
   startRun,
   stored,
+  take,
+  takeAll,
   undoRun,
   view,
 } from "./words.ts";
 
-const givePart = (part: number): CoreInputKind => ({ case: "snapshot", value: { part } });
-const loadPart = (part: Uint8Array): CoreInputKind => ({ case: "loadPart", value: { part } });
 const comparePart = (part: Uint8Array): CoreInputKind => ({ case: "comparePart", value: { part } });
-
-function take(core: Core, number: number): { bytes: Uint8Array; more: boolean } {
-  const output = ask(core, givePart(number));
-
-  if (output.case !== "part") {
-    throw new Error(`the core gave ${output.case} and not part ${number}`);
-  }
-
-  return { bytes: output.value.part, more: output.value.more };
-}
-
-function takeAll(core: Core, between: (number: number) => void = () => {}): Array<Uint8Array> {
-  const parts: Array<Uint8Array> = [];
-
-  for (;;) {
-    const { bytes, more } = take(core, parts.length);
-
-    parts.push(bytes);
-
-    if (!more) {
-      return parts;
-    }
-
-    between(parts.length - 1);
-  }
-}
 
 function answerTo(core: Core, part: Uint8Array): { equal: boolean; more: boolean } {
   const output = ask(core, comparePart(part));
@@ -174,6 +150,11 @@ const second = entry("A2/x", "ann", [created("note")]);
 
 const third = entry("A4/x", "ann", [fieldSet("card", "x", 5, 1, "ann"), deleted(object("note"))]);
 
+const placedAt = (position: number) => ({
+  ...{ place: { parentId: "", order: Uint8Array.of(0x80) }, placeWriter: 1 },
+  ...{ placePosition: position, point: { x: 0, y: 0 }, pointWriter: 1, pointPosition: position },
+});
+
 const byHand = [
   encoded({
     more: true,
@@ -186,13 +167,15 @@ const byHand = [
           { name: "x", value: { kind: { case: "whole", value: 1 } }, writer: 1, position: 1 },
         ],
         gonePosition: 0,
+        ...placedAt(1),
       },
     ],
   }),
   encoded({
     number: 1,
     more: true,
-    objects: [{ id: "note", type: "card", fields: [], gonePosition: 0 }],
+    writers: [authorOf("ann")],
+    objects: [{ id: "note", type: "card", fields: [], gonePosition: 0, ...placedAt(2) }],
   }),
   encoded({
     number: 2,

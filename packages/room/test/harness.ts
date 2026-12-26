@@ -433,7 +433,7 @@ export function newWorld(
       const owner = { canvas: "canvas", history, fence };
 
       await work?.(owner);
-      await journal.giveBack(owner);
+      await journal.giveBack(owner, true);
     },
     answer: (next) => {
       commit = next;
@@ -745,7 +745,7 @@ async function arrives(
   tab.say({
     case: "hello",
     value: {
-      protocol: 5,
+      protocol: 6,
       clientId,
       historyId: position === 0 ? "" : "history",
       position,

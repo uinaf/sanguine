@@ -70,7 +70,7 @@ const log = [
   entry("B8/x", "bot", [created("card", { x: 1 })]),
   entry("B9/x", "bot", [created("note")]),
   entry("A1/x", "ann", [fieldSet("card", "x", 5, 1, "bot")]),
-  entry("B1/y", "bot", [deleted(object("note"))]),
+  entry("B1/y", "bot", [deleted(object("note", {}, "card", "bot"))]),
 ].map(bytesOf);
 
 test("reading only what changed, as in the specification", async () => {
@@ -305,8 +305,8 @@ test("removed ids that find no room behind large objects come on the next page",
     save([create(id, { text: "a".repeat(60_000) })]);
   }
 
-  for (let from = 0; from < removed.length; from += 1000) {
-    save(removed.slice(from, from + 1000).flatMap((id) => [create(id), remove(id)]));
+  for (let from = 0; from < removed.length; from += 500) {
+    save(removed.slice(from, from + 500).flatMap((id) => [create(id), remove(id)]));
   }
 
   const pages = pagesAfter(core, 1);

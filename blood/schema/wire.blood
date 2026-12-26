@@ -133,15 +133,18 @@ pub fn Reader.unsigned(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) 
     value
 }
 
-pub fn Reader.signed(mut r: Reader, data: [u8], end: u64) -> i64 fails { ReadRefused } {
+/// `max` is the largest distance from 0, and is at most `MAX_NUMBER`.
+pub fn Reader.signed(mut r: Reader, data: [u8], end: u64, max: u64) -> i64 fails { ReadRefused } {
     let start = r.at
     let value = r.bits(data, end)?
     let half = value >> 1
     if (value & 1) == 0 {
         if half > MAX_NUMBER { fail unreadable(.NumberTooLarge, start) }
+        if half > max { fail unreadable(.OutOfRange, start) }
         return half.to_i64()
     }
     if half >= MAX_NUMBER { fail unreadable(.NumberTooLarge, start) }
+    if half >= max { fail unreadable(.OutOfRange, start) }
     -1 - half.to_i64()
 }
 
@@ -426,8 +429,8 @@ pub fn Writer.unsigned(mut w: Writer, key: u32, value: u64, min: u64, max: u64, 
     let _ = w.pair(key, value, 0)?
 }
 
-pub fn Writer.signed(mut w: Writer, key: u32, value: i64, field: str) fails { WriteRefused } {
-    let limit = MAX_NUMBER.to_i64()
+pub fn Writer.signed(mut w: Writer, key: u32, value: i64, max: u64, field: str) fails { WriteRefused } {
+    let limit = max.to_i64()
     if value > limit || value < -limit { fail unwritable(.OutOfRange, field) }
     let bits = if value < 0 { ((-1 - value).to_u64() << 1) | 1 } else { value.to_u64() << 1 }
     let _ = w.pair(key, bits, 0)?

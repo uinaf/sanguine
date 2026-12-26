@@ -90,6 +90,7 @@ const create: Change = {
     value: {
       objectId: "card",
       type: "card",
+      ...{ place: { parentId: "", order: Uint8Array.of(128) }, point: { x: 0, y: 0 } },
       fields: Object.entries(start).map(([name, value]) => ({
         name,
         value: { kind: { case: "whole", value } },

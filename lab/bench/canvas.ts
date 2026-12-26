@@ -1,7 +1,7 @@
 import type { WrittenObject } from "@sanguine.build/core";
-import type { Change, Value } from "@sanguine.build/proto/v1";
+import type { Change, Point, Value } from "@sanguine.build/proto/v1";
 
-type Plain = { type: string; fields: Record<string, string> };
+type Plain = { type: string; point: string; fields: Record<string, string> };
 
 /** What a canvas must show. It is worked out here, without the core. */
 export type Canvas = Map<string, Plain>;
@@ -19,13 +19,15 @@ function show({ kind }: Value): string {
 
 const by = (value: Value, author: string): string => `${show(value)} by ${author}`;
 
+const at = ({ x, y }: Point, author: string): string => `at ${x} ${y} by ${author}`;
+
 export function apply(canvas: Canvas, { kind }: Change, author: string): void {
   switch (kind.case) {
     case "create": {
-      const { objectId, type, fields } = kind.value;
+      const { objectId, type, fields, point } = kind.value;
 
       canvas.set(objectId, {
-        type,
+        ...{ type, point: at(point, author) },
         fields: Object.fromEntries(fields.map(({ name, value }) => [name, by(value, author)])),
       });
       break;
@@ -43,12 +45,26 @@ export function apply(canvas: Canvas, { kind }: Change, author: string): void {
       break;
     }
 
+    case "setPoint": {
+      const { objectId, point } = kind.value;
+      const object = canvas.get(objectId);
+
+      if (object === undefined) {
+        throw new Error(`the workload moves ${objectId}, which is not there`);
+      }
+
+      object.point = at(point, author);
+      break;
+    }
+
     case "delete":
       canvas.delete(kind.value.objectId);
       break;
 
+    case "move":
+    case "setOrder":
     case "unknown":
-      throw new Error("the workload makes a change that does not exist");
+      throw new Error(`no workload makes a change of the kind ${kind.case}`);
   }
 }
 
@@ -56,7 +72,10 @@ export function apply(canvas: Canvas, { kind }: Change, author: string): void {
 export function hasChange(
   objects: ReadonlyMap<
     string,
-    { readonly fields: ReadonlyArray<{ readonly name: string; readonly value: Value }> }
+    {
+      readonly point: Point;
+      readonly fields: ReadonlyArray<{ readonly name: string; readonly value: Value }>;
+    }
   >,
   { kind }: Change,
 ): boolean {
@@ -72,6 +91,13 @@ export function hasChange(
       return shown !== undefined && show(shown.value) === show(field.value);
     }
 
+    case "setPoint": {
+      const { objectId, point } = kind.value;
+      const shown = objects.get(objectId)?.point;
+
+      return shown?.x === point.x && shown.y === point.y;
+    }
+
     default:
       throw new Error(`the bench cannot see a change of the kind ${kind.case}`);
   }
@@ -82,16 +108,18 @@ export type Difference = { expected: string; got: string };
 export const inByteOrder = (one: string, other: string): number =>
   Buffer.compare(Buffer.from(one), Buffer.from(other));
 
-const line = (id: string, type: string, fields: ReadonlyArray<readonly [string, string]>): string =>
-  `${type} ${id}: ${fields.map(([name, value]) => `${name} ${value}`).join(", ")}`;
+const line = (
+  { id, type, point }: Omit<Plain, "fields"> & { id: string },
+  fields: ReadonlyArray<readonly [string, string]>,
+): string =>
+  `${type} ${id} ${point}: ${fields.map(([name, value]) => `${name} ${value}`).join(", ")}`;
 
 const expectedLines = (canvas: Canvas): Array<string> =>
   [...canvas]
     .toSorted(([one], [other]) => inByteOrder(one, other))
-    .map(([id, { type, fields }]) =>
+    .map(([id, { type, point, fields }]) =>
       line(
-        id,
-        type,
+        { id, type, point },
         Object.entries(fields).toSorted(([one], [other]) => inByteOrder(one, other)),
       ),
     );
@@ -106,22 +134,21 @@ export function compare(
 ): Difference | undefined {
   const expected = expectedLines(canvas);
 
-  const got = objects.map(({ id, type, fields }) =>
+  const got = objects.map(({ id, type, point, pointWriter, fields }) =>
     line(
-      id,
-      type,
+      { id, type, point: at(point, pointWriter.id) },
       fields.map(({ name, value, writer }) => [name, by(value, writer.id)] as const),
     ),
   );
 
-  const at = Array.from({ length: Math.max(expected.length, got.length) }).findIndex(
+  const first = Array.from({ length: Math.max(expected.length, got.length) }).findIndex(
     (_, index) => expected[index] !== got[index],
   );
 
-  return at === -1
+  return first === -1
     ? undefined
     : {
-        expected: `object ${at + 1} of ${expected.length}: ${expected[at] ?? "nothing"}`,
-        got: `object ${at + 1} of ${got.length}: ${got[at] ?? "nothing"}`,
+        expected: `object ${first + 1} of ${expected.length}: ${expected[first] ?? "nothing"}`,
+        got: `object ${first + 1} of ${got.length}: ${got[first] ?? "nothing"}`,
       };
 }

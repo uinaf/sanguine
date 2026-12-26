@@ -35,13 +35,13 @@ import { Note, openPlan, Task, task } from "./plan.ts";
 const planner = "planner 2/ann";
 
 const log: ReadonlyArray<Entry> = [
-  entry("S1/s", "ann", [task("one", { week: 1 }), task("two", { week: 1, x: 640 })]),
+  entry("S1/s", "ann", [task("one", { week: 1 }), task("two", { week: 1, width: 640 })]),
   started("P1/p", planner, "Move by a week", 2),
   entry("P2/p", planner, [
     fieldSet("one", "week", 5, 1, "ann"),
-    fieldSet("two", "x", 1280, 640, "ann"),
+    fieldSet("two", "width", 1280, 640, "ann"),
   ]),
-  entry("B1/b", "ben", [fieldSet("two", "x", 1920, 1280, planner)]),
+  entry("B1/b", "ben", [fieldSet("two", "width", 1920, 1280, planner)]),
 ];
 
 const bensUndo = undone(
@@ -49,7 +49,7 @@ const bensUndo = undone(
   "ben",
   2,
   line("one", { week: [5, 1, "ann"] }),
-  line("two", {}, { x: "ben" }),
+  line("two", {}, { width: "ben" }),
 );
 
 const asked = ({ said }: Line) =>
@@ -111,7 +111,14 @@ test("an undo says what stayed in the words of the definition", async () => {
   expect(stateOf(plan)).toMatchObject({
     ...{ case: "undone", back: 1 },
     kept: [
-      { node: "two", gone: undefined, why: "changed", field: "x", value: 30, by: { id: "ben" } },
+      {
+        node: "two",
+        gone: undefined,
+        why: "changed",
+        field: "width",
+        value: 30,
+        by: { id: "ben" },
+      },
     ],
   });
   expect(plan.canvas.list(Task).map(({ week }) => week)).toEqual([1, 1]);
@@ -132,14 +139,18 @@ test("an undo says what stayed in the words of the definition", async () => {
     "two",
     {
       ...{ height: [5120, "ann"], title: ["two", "ann"], week: [1, "ann"] },
-      ...{ width: [11_520, "ann"], x: [1920, "ben"], y: [-32, "ann"] },
+      width: [1920, "ben"],
     },
     "task",
+    "ann",
+    { x: 64, y: -32 },
   );
 
   adds(plan.server, 6, entry("B4/b", "ben", [deleted(last)]));
   await sees(() => plan.canvas.runs() !== before, true);
-  expect(stateOf(plan)).toMatchObject({ kept: [{ node: "two", gone: { title: "two", x: 30 } }] });
+  expect(stateOf(plan)).toMatchObject({
+    kept: [{ node: "two", gone: { title: "two", x: 1, width: 30 } }],
+  });
 });
 
 test("after a reload, the run still says that its undo waits", async () => {
