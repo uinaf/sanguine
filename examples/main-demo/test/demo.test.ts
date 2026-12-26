@@ -221,7 +221,8 @@ test("a page that is loaded again beside a frozen one opens, and has its edits b
   expect(await lookFor(other.status, "No connection")).toBe("No connection");
   await other.sets("Choose the date", 30);
   expect(await lookFor(other.status, offline)).toBe(offline);
-  await ann.freezes(25_000);
+  // WebKit gives the device of a closed page back only when its freeze ends.
+  await ann.freezes(15_000);
   await start();
   await other.reloads();
   expect(await lookFor(weekOf(other, "Choose the date"), "10")).toBe("10");
