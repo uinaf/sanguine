@@ -121,7 +121,7 @@ export function newTurns(
             return;
           }
 
-          const free = shares.take(client(), message.length + eachBytes);
+          const free = shares.take(client(), message.length + eachBytes, true);
 
           if (free === undefined) {
             isFull = true;
