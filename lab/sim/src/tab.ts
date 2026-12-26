@@ -343,8 +343,12 @@ export function newTab(number: number, room: Room): Tab {
   let page: Page | undefined;
   let life = 0;
   let run = 0;
+  let runOf = "";
+  const starts = new Set<string>();
 
   let read = { historyId: "", position: 0 };
+
+  const isInRun = (work: Work): boolean => work.kind !== "start" && work.run !== undefined;
 
   const actingOn = (now: Page) => (run === 0 || now.history() === "" ? {} : { run });
 
@@ -698,22 +702,25 @@ export function newTab(number: number, room: Room): Tab {
   }
 
   function change(work: Work, id: number, now: Page, replaces?: string): void {
-    judge.asks(number, id, taskOf(work, now.history()), replaces);
+    judge.asks(number, id, taskOf(work, isInRun(work) ? runOf : now.history()), replaces);
     add(work, id, now, replaces);
   }
 
   function add(work: Work, id: number, now: Page, replaces?: string): void {
     const me = process;
-    const history = now.history();
-    const isInRun = work.kind !== "start" && work.run !== undefined;
 
-    now.add(work, replaces, isInRun ? history : undefined).then(
+    now.add(work, replaces, isInRun(work) ? runOf : undefined).then(
       (given) => {
         if (me.isAlive) {
           judge.takes(id, given);
         }
       },
       (error: unknown) => {
+        if (Error.isError(error) && error.name === "RunIsOver") {
+          stage.saw("the run of an agent ended with a restore");
+          run = 0;
+        }
+
         if (me.isAlive) {
           judge.doesNotTake(id, new Error("the page does not take it", { cause: error }));
         }
@@ -877,8 +884,14 @@ export function newTab(number: number, room: Room): Tab {
       const picture = page?.picture();
 
       for (const item of picture?.list ?? []) {
-        if (item.work.kind === "start" && item.state === "saved") {
-          run = Math.max(run, item.position ?? 0);
+        if (item.work.kind === "start" && item.state === "saved" && item.position !== undefined) {
+          const history = page?.history() ?? "";
+
+          if (!starts.has(item.key)) {
+            starts.add(item.key);
+            run = runOf === history ? Math.max(run, item.position ?? 0) : (item.position ?? 0);
+            runOf = history;
+          }
         }
       }
 

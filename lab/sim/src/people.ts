@@ -46,6 +46,7 @@ type Page = {
   seen: string;
   shown: Set<Edit>;
   saved: Set<Edit>;
+  asked: Map<Edit, number>;
   told: Set<Edit>;
 };
 
@@ -172,6 +173,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         seen: "",
         shown: new Set(),
         saved: new Set(),
+        asked: new Map(),
         told: new Set(),
       },
     };
@@ -425,7 +427,13 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           about(edit),
         );
       } else if (isKnown && sayEnd(before) === sayEnd(said)) {
-        if (isLive && !isBusy && isProblem(said) && edit.isKnownSaved) {
+        if (
+          isLive &&
+          !isBusy &&
+          isProblem(said) &&
+          edit.isKnownSaved &&
+          placeOf(edit) !== undefined
+        ) {
           fail(
             "refused but stored",
             `the page has heard of entry ${placeOf(edit)}, and still says that ${who(edit)} is ${sayEnd(said)}`,
@@ -462,7 +470,13 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   const isAsked = (edit: Edit): boolean => {
     const held = devices.of(edit.tab).held.get(edit);
 
-    return held?.state === "ended" && held.how.state === "asked";
+    return (
+      (held?.state === "ended" && held.how.state === "asked") ||
+      (held !== undefined &&
+        devices.of(edit.tab).behind.has(held.tab) &&
+        edit.number !== undefined &&
+        pageOf(edit.tab).asked.get(edit) === edit.number)
+    );
   };
 
   function layersOf(
@@ -715,12 +729,17 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       saw("a page follows a restore");
       page.position = 0;
       page.shown.clear();
+      page.saved.clear();
+      page.asked.clear();
       devices.of(tab).readUpTo = 0;
 
       for (const edit of editsOf(tab)) {
         if (edit.state === "saved" && placeOf(edit) === undefined && !donePlacesOf(edit).length) {
           saw("a restore took a saved edit");
-          page.saved.delete(edit);
+        }
+
+        if (edit.state === "waiting" && edit.number !== undefined) {
+          page.asked.set(edit, edit.number);
         }
       }
     }

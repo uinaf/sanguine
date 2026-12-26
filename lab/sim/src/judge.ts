@@ -171,7 +171,11 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       const isHeldBack =
         edit.task.request?.kind.case === "undoRun" && sayError(error).includes("are saved first");
 
-      if (isHeldBack) {
+      const isOver = sayError(error).includes("before the canvas was restored");
+
+      if (isOver && edit.task.countsIn !== people.historyOf(edit.tab)) {
+        edit.state = "gone";
+      } else if (isHeldBack) {
         saw("undo turned away at the click");
       } else if (!early.has(id) && !isPlanted(error)) {
         object("crashed", `${books.who(edit)}: ${sayError(error)}`);
