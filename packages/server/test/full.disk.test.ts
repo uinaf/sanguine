@@ -67,7 +67,7 @@ test.skipIf(!hasSmallVolumes)(
 
     await sees(() => tab.picture().connection, "live");
     await volume.fill();
-    await addTask(tab, "one");
+    await Promise.all(["one", "two", "three"].map((id) => addTask(tab, id, "x".repeat(30_000))));
     await sees(() => said("The disk is full. Nothing is saved until there is space."), 1);
     await sleep(3000);
     expect(said("The disk is full"), "after many tries").toBe(1);
