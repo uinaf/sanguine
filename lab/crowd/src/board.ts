@@ -17,7 +17,7 @@ export const Sign = defineNode("sign", {
   size: { width: 194, height: 80 },
 });
 
-/** The sign says it once all work is saved. So a page that shows it has everything before it. */
+/** The sign says it in the last edit before the server is killed. */
 export const workIsOver = "home";
 
 export const Board = defineCanvas("crowd", { nodes: [Card, Sign] });

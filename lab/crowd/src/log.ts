@@ -11,8 +11,8 @@ export type Stored = {
 
 export type ReadLog = {
   readonly stored: ReadonlyArray<Stored>;
-  /** What the canvas must look like. */
-  readonly picture: string;
+  /** What the canvas must look like after the entry `last` and after each one that follows. */
+  readonly pictures: ReadonlyArray<string>;
   /** One for each entry, in order. */
   readonly prints: ReadonlyArray<string>;
 };
@@ -43,9 +43,11 @@ function placeOf({ kind }: StoredChange): { id: string; point: Point; isNew: boo
 }
 
 /** Plays the log from the first entry on, without a core, so it cannot repeat a mistake of one. */
-export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
+export function readLog(entries: ReadonlyArray<Uint8Array>, last: number): ReadLog {
   const cards = new Map<string, Point>();
   const stored: Array<Stored> = [];
+  const pictures: Array<string> = [];
+  const draw = () => pictureOf([...cards].map(([id, { x, y }]) => [id, x, y]));
 
   for (const [at, bytes] of entries.entries()) {
     const entry = decodeEntry(bytes);
@@ -56,13 +58,9 @@ export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
 
     const { kind } = entry.value;
 
-    if (kind.case !== "edit") {
-      continue;
-    }
-
     const marks = new Map<number, Array<string>>();
 
-    for (const change of kind.value.changes) {
+    for (const change of kind.case === "edit" ? kind.value.changes : []) {
       const place = placeOf(change);
 
       if (place !== undefined) {
@@ -77,11 +75,15 @@ export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
     for (const [mark, ids] of marks) {
       stored.push({ mark, position: at + 1, ids });
     }
+
+    if (at + 1 >= last) {
+      pictures.push(draw());
+    }
   }
 
   return {
     stored,
-    picture: pictureOf([...cards].map(([id, { x, y }]) => [id, x, y])),
+    pictures,
     prints: entries.map(print),
   };
 }

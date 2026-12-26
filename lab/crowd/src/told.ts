@@ -75,8 +75,10 @@ export const Head = object({ position: number(), gone: Gone, again: number() });
 
 export const CrowdWork = object({ made: array(MadeGiven) });
 
+const Shown = object({ isAtTheEnd: boolean(), received: number(), picture: string() });
+
 export const CrowdSeen = object({
-  pictures: array(string()),
+  pages: array(Shown),
   behind: number(),
   gone: Gone,
   again: number(),
@@ -84,7 +86,7 @@ export const CrowdSeen = object({
 });
 
 export const TimedSeen = object({
-  pictures: array(string()),
+  pages: array(Shown),
   stored: array(
     object({
       mark: number(),
@@ -93,8 +95,8 @@ export const TimedSeen = object({
       isAsPlanned: boolean(),
     }),
   ),
-  picture: string(),
-  freshPicture: string(),
+  last: number(),
+  pictures: array(string()),
   changedAt: number(),
   heard: number(),
   kept: number(),

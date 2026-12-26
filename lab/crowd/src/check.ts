@@ -69,8 +69,14 @@ function compare(seen: Seen) {
   const known = new Set(marksOf(made));
   const saved = made.filter((each) => each.end === "saved");
   const refused = made.filter((each) => each.end !== "saved" && !isOpen(each));
-  const pictures = [...crowd.pictures, ...end.pictures, end.freshPicture];
-  const strange = pictures.filter((picture) => picture !== end.picture);
+  const pages = [...crowd.pages, ...end.pages];
+  const late = pages.filter(({ isAtTheEnd }) => !isAtTheEnd);
+
+  const strange = pages.filter(
+    ({ isAtTheEnd, received, picture }) =>
+      isAtTheEnd && !end.pictures.slice(0, received - end.last + 1).includes(picture),
+  );
+
   const planned = planOf(seen.plan);
 
   const isOther = ({ mark, cards }: Made): boolean => {
@@ -100,7 +106,10 @@ function compare(seen: Seen) {
       ...(end.changedAt > 0
         ? [`entry ${end.changedAt} is gone or changed since the readers got it`]
         : []),
-      ...say(strange, "pages show another canvas than the log gives"),
+      ...say(
+        strange.map(({ received, picture }) => `${picture} at entry ${received}`),
+        "pages show another canvas than the log gives",
+      ),
     ],
     unsure: [
       ...say(marksOf(made.filter(isOpen)), "edits have no answer that says how they ended"),
@@ -112,7 +121,11 @@ function compare(seen: Seen) {
         gone.map(({ name }) => name),
         "of them were not there all the time, so the server had less to do",
       ),
-      ...(crowd.behind > 0 ? [`${crowd.behind} of them did not get to the end`] : []),
+      ...say(
+        late.map(({ received }) => `at most entry ${received}`),
+        `pages did not show entry ${end.last}, the last edit before the kill`,
+      ),
+      ...(crowd.behind > 0 ? [`${crowd.behind} readers did not get to the end`] : []),
     ],
   };
 }

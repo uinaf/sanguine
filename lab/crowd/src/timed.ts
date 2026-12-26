@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { NodeId } from "@sanguine.build/core/define";
-import { parse, string } from "valibot";
+import { number, object, parse, string } from "valibot";
 
 import { Card, inOrder, partsOfAPixel, placeAtFirst, Sign, workIsOver } from "./board.ts";
 import { share } from "./check.ts";
@@ -244,7 +244,8 @@ serve({
     };
   },
 
-  look: async () => {
+  look: async (given) => {
+    const { position: last } = parse(object({ position: number() }), given);
     const kept: Array<Uint8Array> = [];
 
     const reader = openReader(doorOf(0), {
@@ -257,10 +258,10 @@ serve({
 
     await reader.loaded;
     await until(() => pages.every(({ canvas }) => canvas.saveState().state === "saved"));
-    await until(() => pages.every((page) => page.picture() === fresh.picture()));
+    await until(() => [...pages, fresh].every((page) => page.isAtTheEnd()));
 
-    const stored = readLog(kept);
-    const live = readLog(heard).prints;
+    const stored = readLog(kept, last);
+    const live = readLog(heard, last).prints;
     const changedAt = live.findIndex((print, at) => print !== stored.prints[at]) + 1;
 
     return {
@@ -268,8 +269,8 @@ serve({
         ...{ mark: each.mark, position: each.position, cards: each.ids.length },
         isAsPlanned: isAsPlanned(each),
       })),
-      ...{ picture: stored.picture, freshPicture: fresh.picture() },
-      pictures: pages.map((page) => page.picture()),
+      ...{ last, pictures: stored.pictures },
+      pages: [...pages, fresh].map((page) => page.shown()),
       ...{ changedAt, heard: heard.length, kept: kept.length },
     };
   },

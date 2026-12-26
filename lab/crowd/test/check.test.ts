@@ -13,6 +13,7 @@ const madeOf = ({ mark, cards, at }: Owned, who: Made["who"]): Made => ({
 
 function perfect(plan: Plan): Seen {
   const all = [...planOf(plan).values()];
+  const shown = { isAtTheEnd: true, received: all.length, picture: "same" };
   const isTimed = ({ kind, author }: Owned) => kind === "person" && author < plan.timed;
 
   return {
@@ -24,10 +25,10 @@ function perfect(plan: Plan): Seen {
       ...{ late: { most99: 1, longest: 5 }, deaf: { half: 1, most99: 2, longest: 3 } },
     },
     others: all.flatMap((each) => (isTimed(each) ? [] : [madeOf(each, each.kind)])),
-    crowd: { pictures: ["same"], behind: 0, gone: [], waits: 0, again: 0 },
+    crowd: { pages: [shown], behind: 0, gone: [], waits: 0, again: 0 },
     gone: [],
     end: {
-      ...{ pictures: ["same", "same"], picture: "same", freshPicture: "same" },
+      ...{ pages: [shown, shown], last: all.length, pictures: ["same", "later"] },
       ...{ changedAt: 0, heard: all.length, kept: all.length },
       stored: all.map(({ mark, cards }, at) => ({
         ...{ mark, cards: cards.length, position: at + 1, isAsPlanned: true },
@@ -38,6 +39,11 @@ function perfect(plan: Plan): Seen {
 
 const small = perfect(tiny);
 const full = perfect(goal);
+
+const withPage = (more: Partial<Seen["crowd"]["pages"][number]>): Seen => ({
+  ...small,
+  crowd: { ...small.crowd, pages: small.crowd.pages.map((page) => ({ ...page, ...more })) },
+});
 
 const ofAgent = (author: number, plan: Plan): ReadonlyArray<number> =>
   [...planOf(plan).values()].flatMap((each) =>
@@ -110,8 +116,13 @@ test.for<[string, Seen, string]>([
   ],
   [
     "a page with another canvas",
-    { ...small, crowd: { ...small.crowd, pictures: ["other"] } },
-    "1 pages show another canvas than the log gives: other",
+    withPage({ picture: "other" }),
+    `1 pages show another canvas than the log gives: other at entry ${small.end.last}`,
+  ],
+  [
+    "a page that shows what came later than all it got",
+    withPage({ picture: "later" }),
+    `1 pages show another canvas than the log gives: later at entry ${small.end.last}`,
   ],
 ])("finds %s", ([, seen, said]) => {
   expect(judge(seen)).toMatchObject({ broken: [said], unsure: [] });
@@ -124,12 +135,27 @@ test("a viewer who left and caught up again makes the run prove nothing", () => 
   });
 });
 
-test("a page with another canvas is found, also when somebody else is late", () => {
-  const crowd = { ...small.crowd, pictures: ["other"], behind: 1 };
+test("a page may show an entry that came after the last edit, once it got it", () => {
+  const seen = withPage({ picture: "later", received: small.end.last + 1 });
 
-  expect(judge({ ...small, crowd })).toMatchObject({
-    broken: ["1 pages show another canvas than the log gives: other"],
-    unsure: ["1 of them did not get to the end"],
+  expect(judge(seen)).toMatchObject({ broken: [], unsure: [] });
+});
+
+test("a page that is late proves nothing, whatever it shows", () => {
+  expect(judge(withPage({ picture: "early", isAtTheEnd: false, received: 7 }))).toMatchObject({
+    broken: [],
+    unsure: [
+      `1 pages did not show entry ${small.end.last}, the last edit before the kill: at most entry 7`,
+    ],
+  });
+});
+
+test("a page with another canvas is found, also when a reader is late", () => {
+  const { crowd } = withPage({ picture: "other" });
+
+  expect(judge({ ...small, crowd: { ...crowd, behind: 1 } })).toMatchObject({
+    broken: [expect.stringContaining("other at entry")],
+    unsure: ["1 readers did not get to the end"],
   });
 });
 

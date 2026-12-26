@@ -124,10 +124,6 @@ serve({
     await until(() => !readers.some(isBehind));
     await until(() => pages.every((page) => page.isAtTheEnd()));
 
-    const [there = [], late = []] = [true, false].map((isThere) =>
-      pages.filter((page) => page.isAtTheEnd() === isThere),
-    );
-
     const all = [
       ...people.map((reader, at) => ({
         name: `person ${about().plan.timed + at}`,
@@ -139,8 +135,8 @@ serve({
     ];
 
     return {
-      pictures: there.map((page) => page.picture()),
-      behind: readers.filter(isBehind).length + late.length,
+      pages: pages.map((page) => page.shown()),
+      behind: readers.filter(isBehind).length,
       gone: all.filter(({ lost }) => lost > 0),
       again:
         readers.reduce((sum, reader) => sum + reader.again(), 0) +

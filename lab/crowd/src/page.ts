@@ -1,5 +1,5 @@
 import { type LiveCanvas, openOn } from "@sanguine.build/client/inside";
-import { decodeClientMessage } from "@sanguine.build/proto/v1";
+import { decodeClientMessage, decodeServerMessage } from "@sanguine.build/proto/v1";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 
@@ -8,18 +8,51 @@ import { Board, Card, partsOfAPixel, Sign, workIsOver } from "./board.ts";
 import { type Door, knock } from "./door.ts";
 import { pictureOf } from "./log.ts";
 
+/**
+ * What a page shows. The page does not say which entry it has shown last, so its own wire does: it cannot
+ * have more than `received`. It has the last edit before the kill when `isAtTheEnd`.
+ */
+export type Shown = {
+  readonly isAtTheEnd: boolean;
+  readonly received: number;
+  readonly picture: string;
+};
+
+const keptMessages = 64;
+
+function lastEntryIn(messages: ReadonlyArray<Uint8Array>): number {
+  for (const bytes of messages.toReversed()) {
+    const message = decodeServerMessage(bytes);
+    const kind = message.ok ? message.value.kind : undefined;
+
+    switch (kind?.case) {
+      case "entries":
+        return kind.value.after + kind.value.entries.length;
+      case "part": {
+        const { position, offset, bytes: piece, size } = kind.value;
+
+        return offset + piece.length === size ? position : position - 1;
+      }
+
+      default:
+    }
+  }
+
+  throw new Error("the last messages of a page have no entry");
+}
+
 /** The shipped client with the real core, as a person has it in a browser. */
 export type ShippedPage = {
   readonly canvas: LiveCanvas<typeof Board>;
   /** `sent` says when an edit first went out, by its mark. */
   readonly wire: { readonly sent: Map<number, number>; closes: number; again: number };
-  readonly picture: () => string;
-  /** Whether it shows everything that was saved before the server is killed. */
   readonly isAtTheEnd: () => boolean;
+  readonly shown: () => Shown;
 };
 
 export async function openShippedPage(door: Door): Promise<ShippedPage> {
   const wire = { sent: new Map<number, number>(), closes: 0, again: 0 };
+  const messages: Array<Uint8Array> = [];
   let highest = 0;
 
   const canvas = await openOn(Board, Board.name, {
@@ -30,7 +63,11 @@ export async function openShippedPage(door: Door): Promise<ShippedPage> {
       socket.on("open", opened);
       socket.on("message", (data, isBinary) => {
         if (isBinary) {
-          received(new Uint8Array(parse(instance(ArrayBuffer), data)));
+          const message = new Uint8Array(parse(instance(ArrayBuffer), data));
+
+          messages.push(message);
+          messages.splice(0, messages.length - keptMessages);
+          received(message);
         } else if (String(data) === quietAnswer) {
           answered();
         }
@@ -71,12 +108,15 @@ export async function openShippedPage(door: Door): Promise<ShippedPage> {
 
   await canvas.loaded;
 
+  const isAtTheEnd = () => canvas.list(Sign).some(({ says }) => says === workIsOver);
+
   return {
-    ...{ canvas, wire },
-    isAtTheEnd: () => canvas.list(Sign).some(({ says }) => says === workIsOver),
-    picture: () =>
-      pictureOf(
+    ...{ canvas, wire, isAtTheEnd },
+    shown: () => ({
+      ...{ isAtTheEnd: isAtTheEnd(), received: lastEntryIn(messages) },
+      picture: pictureOf(
         canvas.list(Card).map(({ id, x, y }) => [id, x * partsOfAPixel, y * partsOfAPixel]),
       ),
+    }),
   };
 }

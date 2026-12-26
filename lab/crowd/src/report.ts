@@ -1,3 +1,4 @@
+import type { CrowdSeen } from "./told.ts";
 import {
   type Author,
   authorsOf,
@@ -102,7 +103,12 @@ function flowLines(
   ];
 }
 
-/** What a person reads. Every number says how many edits it rests on. */
+const pagesAt = (when: string, pages: CrowdSeen["pages"], last: number): string => {
+  const exact = pages.filter((page) => page.isAtTheEnd && page.received === last);
+
+  return `${exact.length} of ${pages.length} compared at exactly entry ${last}, the last edit, ${when}`;
+};
+
 export function describe(seen: Seen, about: About, { broken, unsure, slow }: Verdict): string {
   const { plan, timed, others, crowd, end } = seen;
   const wanted = wantedOf(plan);
@@ -185,6 +191,8 @@ export function describe(seen: Seen, about: About, { broken, unsure, slow }: Ver
       "Lost connections",
       `${seen.gone.reduce((sum, { lost }) => sum + lost, 0)} before the server was killed`,
     ),
+    line("Pages", pagesAt("before the kill", crowd.pages, end.last)),
+    line("", pagesAt("after it", end.pages, end.last)),
     line("Made anew", "never: whoever is refused goes on with the next edit of the list"),
     line("Snapshots", about.snapshots),
     "",

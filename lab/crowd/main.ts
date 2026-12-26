@@ -178,7 +178,7 @@ async function run(): Promise<number> {
   say("kills the server and looks again");
   await host.restart();
 
-  const end = await timed.ask("look", TimedSeen);
+  const end = await timed.ask("look", TimedSeen, { position: head.position });
   const gone = [...head.gone, ...crowdSeen.gone];
   const seen = { plan, from, timed: timedWork, others, crowd: crowdSeen, gone, end };
   const verdict = judge(seen);
