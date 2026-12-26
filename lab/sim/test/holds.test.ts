@@ -126,6 +126,7 @@ test.each([
   ["undone", "undo left a held card"],
   ["grabbedMeanwhile", "asked to undo a run"],
   ["alwaysAnAgent", "let go of a granted hold"],
+  ["releasedEarly", "refused for a hold that waited for an edit"],
 ] as const)("the story %s does what it is for: %s", async (name, what) => {
   const { counts, troubles } = await play(heldStories[name]);
 

@@ -2450,3 +2450,30 @@ test("a release waits for the edits that came before it, so a refusal is right u
   now.hears(heldFor(4));
   expect(refusals(now)).toEqual(["refused a good edit"]);
 });
+
+test("a release that came in time keeps an agent away until the edits before it are decided", () => {
+  const now = court();
+  const { agentMoves } = sharesWithAnAgent(now);
+  let isGranted = true;
+
+  asksToHold(now, 1, false, 9);
+  now.judge.holds(1, 50, ["card 1"], () => isGranted);
+  grants(now, 1);
+  now.asks(5, "nothing", 2);
+  now.sends(5);
+  asksToHold(now, 1, true, 5);
+  now.judge.letsGo(1, 50);
+  isGranted = false;
+  now.passes(9000);
+  agentMoves();
+  expect(whats(now)).toContain("changed a card in a hand");
+});
+
+test("an agent gets no hold", () => {
+  const now = court();
+
+  now.agents[0] = 2;
+  asksToHold(now, 1);
+  grants(now, 1);
+  expect(whats(now)).toEqual(["granted what nobody asked for"]);
+});

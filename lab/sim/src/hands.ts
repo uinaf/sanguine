@@ -72,6 +72,7 @@ type Grab = {
   until: number;
   isOver: boolean;
   isCutOff: boolean;
+  isInTime: boolean;
   after: ReadonlySet<number>;
   endedAt: number | undefined;
 };
@@ -143,14 +144,27 @@ export function watchHands(
       ),
     );
 
+  const waits = ({ tab, cards }: Hand): boolean =>
+    grabs.some(
+      (grab) =>
+        grab.line === lineOf.get(tab) &&
+        fences.get(grab.server) === newest &&
+        grab.isOver &&
+        grab.isInTime &&
+        grab.endedAt === undefined &&
+        cards.every((card) => grab.cards.includes(card)),
+    );
+
   function counts(hand: Hand): boolean {
     if (hand.lost?.by === "page" || (hand.lost?.by === "server" && hand.lost.fence === newest)) {
       return false;
     }
 
-    return hand.before === undefined
-      ? hand.isGranted()
-      : untilOf(hand) > now() && hand.before.some((edit) => !isDecided(edit));
+    if (hand.before === undefined) {
+      return hand.isGranted();
+    }
+
+    return hand.before.some((edit) => !isDecided(edit)) && (untilOf(hand) > now() || waits(hand));
   }
 
   function settle(): void {
@@ -189,8 +203,14 @@ export function watchHands(
         const wasOver = endOf(grab) < now();
 
         grab.isOver = true;
+        grab.isInTime = grab.isGranted && !wasOver;
         grab.after = new Set(openOf(grab.server, grab.client));
-        grab.endedAt = wasOver ? grab.until : undefined;
+        grab.endedAt = undefined;
+        settle();
+
+        if (wasOver && grab.endedAt !== undefined) {
+          grab.endedAt = grab.until;
+        }
       }
     }
 
@@ -350,6 +370,7 @@ export function watchHands(
             ...{
               isGranted: false,
               isOver: false,
+              isInTime: false,
               isCutOff: ended.has(line),
               after: new Set(),
               endedAt: undefined,
@@ -410,13 +431,17 @@ export function watchHands(
 
         saw("hold granted");
 
-        if (grab === undefined || grab.isOver || lifeMs > holdMs) {
+        const isAgent = senderOf(story, tab).agent !== undefined;
+
+        if (grab === undefined || grab.isOver || isAgent || lifeMs > holdMs) {
           fail(
             "granted what nobody asked for",
-            `${server} grants grab ${number} of ${nameOf(tab)} for ${lifeMs} ms, and ${grab === undefined ? "nobody asked for it" : grab.isOver ? "it is over" : "no hold is that long"}`,
+            `${server} grants grab ${number} of ${nameOf(tab)} for ${lifeMs} ms, and ${grab === undefined ? "nobody asked for it" : grab.isOver ? "it is over" : isAgent ? "an agent gets none" : "no hold is that long"}`,
             { tab, about: `grab ${number}` },
           );
-        } else {
+        }
+
+        if (grab !== undefined && !grab.isOver) {
           grab.isGranted = true;
           grab.until = now() + holdMs;
         }

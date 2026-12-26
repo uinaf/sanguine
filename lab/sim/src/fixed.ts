@@ -48,6 +48,14 @@ const inHand = (at: number, card: number, lasts: number, id: number): Step => ({
 });
 
 export const heldStories = {
+  releasedEarly: withAgent(
+    inHand(3000, 1, 3000, 5),
+    { do: "journal", at: 4900, server: 1, how: "question unanswered", times: 2 },
+    edit(5000, "Ann", 6, "nothing", 2),
+    edit(8000, "Bo", 7, "move", 1),
+    edit(10_500, "Bo", 8, "move", 1),
+  ),
+
   stalled: withAgent(
     inHand(3000, 1, 12_000, 5),
     { do: "stall", at: 4500, tab: 1, way: "up", lasts: 8000 },
@@ -946,13 +954,7 @@ export const fixed: ReadonlyArray<Fixed> = [
   {
     name: "a release waits for an edit that the server asks the journal about",
     rule: "H11, E3",
-    story: withAgent(
-      inHand(12_723, 1, 2347, 5),
-      { do: "journal", at: 8927, server: 1, how: "question unanswered", times: 2 },
-      { do: "still", at: 11_546, server: 1, lasts: 4484 },
-      edit(13_915, "Ann", 6, "nothing", 1),
-      edit(18_183, "Bo", 7, "move", 1),
-    ),
+    story: heldStories.releasedEarly,
   },
 ];
 

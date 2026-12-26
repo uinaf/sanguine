@@ -72,7 +72,7 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
   - A batch that is stored must name each of its edits with the right position and digest. The next server finds an edit only by this.
   - "Forgotten" and "not in the log" name a position. The log may not have the edit up to there, and may not be shorter.
   - A server that sends an edit which the log or the same batch already has breaks the promise too, although the journal turns it down.
-- A page counts on a card from the moment when it says so until 4 seconds after its last question that was answered. The judge works out this time itself. While it lasts, and until the edits from before the release are decided (H11), no agent and no undo may change the card, what it lies in or what lies in it (H7).
+- A person counts on a card for as long as the page says so. After the release, the judge works out itself how long the hold goes on: until the edits from before the release are decided (H11), when the server heard of the release in time. Until then, no agent and no undo may change the card, what it lies in or what lies in it (H7).
   - The page can lose a hold earlier: its connection ends, or a server closes it. A server that closed the connection itself may let an agent go on at once. The next server must wait (H5).
 - "Held" needs a hold at that server which could still count after the edit came. A hold that waits for an edit of its page counts until that edit is decided.
 - A person who asked for a hold goes before the next change of an agent or an undo (H12). An agent that asks for a hold gets none, and the judge expects none.
@@ -109,6 +109,7 @@ These are limits of the method. Another check must cover them.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
 - What a server may still show after its claim ran out (O3). The judge only looks at what a server says once another one has the canvas. That a room is quiet before that is shown by the tests of the room.
 - Whether pages that lose one server come back at different moments. Each page alone is right. A test of the client loop compares two.
+- A hold that waits for an edit for longer than 4 seconds after its release (H11). The judge knows that rule, but in the stories the room decides nothing else while it waits for the journal. The tests of the room cover it.
 - What no story does. A seed is a sample and proves nothing about the others. [`src/cases.ts`](src/cases.ts) says what must occur, and what cannot.
 
 These promises have another check:
