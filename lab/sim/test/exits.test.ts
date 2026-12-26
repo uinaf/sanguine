@@ -63,6 +63,66 @@ test.each([
     says: "Broken promise every-edit-ends: the page forgot an edit",
   },
   {
+    name: "an edit passes another one of its own client that waits for the look",
+    code: 20,
+    args: [
+      ...["--break", join(plants, "an-edit-passes-its-own-client.patch")],
+      ...[
+        "--replay",
+        "sim1_bY_NbsIwEIRfxZrzHpwGcvCrVD0s8UKiGht5rSCEePfKoVhB7W3_ZubbO1TEw-33PWHkcIY7clAhFD4oXE9QyYtkhesIgbW0oq6t7Qha5KJwn3f4BAfxcwGB66W1drVanWZfJwQeCxzGLFwENTZXggf96r_nEN70T4I116drhBuGHWHhOOsk2ohPEku4tfY6SYTDQY4pi2GjkS86pWIqLlralvaj0XZP2uEd1nD0xkuQDXf3n1P_5-_dy-mclu3TX48f",
+      ],
+    ],
+    says: "Broken promise every-edit-ends: refused a good edit",
+  },
+  {
+    name: "an undo passes the edits before it, and nobody had refused them",
+    code: 20,
+    args: [
+      ...["--break", join(plants, "an-undo-passes-the-edits-before-it.patch")],
+      ...[
+        "--replay",
+        "sim1_hZDBbsMgEET_Zc4cADtF3V-pcqBm01qyTQSb9BD53yPbjVvZtLkh0Js3zA2ZOYDsi1ZofNeDTr7LrCD-PYOsQuZ05ZRBRqHzWeaD_-BBMuhNK3Nc7jPIaW0UsvB5erohRBA4tAIFLyCrtZ6T5-A2gEyl4BsBoY9XxtQhTXVG9S9tFvq1CB9WOF2GovkzfoGQxacpO57WOpUuiatdbfdEHLhpAz_w-nfvbzcPAQqtcA_SS6h1RXm9_bV5yJvEXn70poTXu9HWxSX58xPYbWH7h9sWNnd6_-_LEOJmcjsexzs",
+      ],
+    ],
+    says: "Broken promise every-edit-ends: an undo went first",
+  },
+  {
+    name: "an edit that was not saved comes back after the person dropped it",
+    code: 20,
+    args: [
+      ...["--break", join(plants, "a-dismissed-edit-stays-on-the-device.patch")],
+      ...[
+        "--replay",
+        "sim1_VY6xCsMwEEP_RbMHt6WLf6V0uMQXarBx8F1SSsi_F8cmkE1IekgbhNnD3QxGiglOy8IGSoMcpnBZuTQdSfQU1bpbaw1EeRa41waf4cA-KAyoVo9caTio0GZoVDikvDLqZqnubjo8LTF2-HGBNSTuj5R-AjdRFD45z2Pw3Mnnhfzkby2UPMMgKCc4287Y_b3_AQ",
+      ],
+    ],
+    says: "Broken promise every-edit-ends: a choice was lost",
+  },
+  {
+    name: "agents wait longer after a takeover than a hold can last",
+    code: 20,
+    args: [
+      ...["--break", join(plants, "agents-wait-too-long-after-a-takeover.patch")],
+      ...[
+        "--replay",
+        "sim1_hdDBTsMwDAbgd_nPPjSdxsCvgnbwWo9WZAmKvVZo2rujdFuFBIib4_hzHF9gqj34ObQ7QifxBPZyVoLLwcAtwbRMWm5xFPM1MHBom6YhmOuHgV8v6DMY5ZxAkFpZb10OixnyDIa5FAchH5fk2IM34Up3-j7GeLfhaWm9vA4OhHnQBEbKMwh9nhN4W0smSaMNauCjRFPCmyaPn_fj2lr70R-td9_nqiMEgnQORldUXFF3UWr-N75tVh5uvH3wU57-wS8_8OYPvCdI_UrdbENhf_0C",
+      ],
+    ],
+    says: "Broken promise every-edit-ends: refused a good edit",
+  },
+  {
+    name: "an edit of a person waits after a takeover",
+    code: 20,
+    args: [
+      ...["--break", join(plants, "a-person-waits-after-a-takeover.patch")],
+      ...[
+        "--replay",
+        "sim1_bc5NCoNADAXgu7z1LGacKdJcpXQRnUAFrTKTWop49-Jfu3EXwvuSNyGLRFBpfTCoue1Aml5ioFxlkDfIkkZJGVQYtJwV5LYhg5wrfWmQVYYMuk2IPQiaeIABK8hba48TK3z0bxD4-cFs9rjERo94WOLK1Zpt4lqAawWh60fBUjEt2zMc7A_7DbvLoeskrH8fzvz174vdh9PvYb7PXw",
+      ],
+    ],
+    says: "Broken promise every-edit-ends: refused a good edit",
+  },
+  {
     name: "there is no core",
     code: 2,
     args: ["--core", "nowhere.wasm"],
