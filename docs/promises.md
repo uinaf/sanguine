@@ -56,6 +56,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 #### Every edit ends as saved or refused, or as unknown after a restore, and that is true
 
+- Checked by: [a canvas with an edit that is not stored yet stays until it is](../packages/room/test/unused.test.ts)
+  - Caught this mistake: [A canvas leaves the memory before the edit of a person who left is stored](../lab/guard/breaks/a-canvas-ends-with-an-open-edit.patch)
 - Checked by: [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room decides an edit that can be in a deleted part of the log](../lab/guard/breaks/a-deleted-part-of-the-log-says-no.patch)
 - Checked by: [a dropped group also answers an edit that was saved before](../packages/core/test/refusals.test.ts)
