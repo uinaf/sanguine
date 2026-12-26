@@ -3,11 +3,15 @@ import { array, type InferOutput, nullable, object, optional, picklist, string }
 export const wirePath = "/states/wire/";
 export const listPath = "/states/list";
 
+/** The page calls it with its visit once it shows the canvas. */
+export const shownPath = "/states/shown/";
+
 const Setup = object({
-  device: optional(picklist(["refuses", "full", "unreadable"])),
+  device: optional(picklist(["refuses", "full", "tiny"])),
+  closedTab: optional(picklist(["change", "stop", "undo", "others", "unreadable"])),
   passes: optional(picklist(["once", "never", "once, then no access", "no access"])),
   isWithoutCore: optional(picklist(["yes"])),
-  change: optional(picklist(["move", "flood"])),
+  change: optional(picklist(["move", "flood", "wrong", "stop", "undo"])),
   changesOnce: optional(nullable(string())),
 });
 

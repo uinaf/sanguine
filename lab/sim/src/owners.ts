@@ -56,6 +56,8 @@ type Owner = {
 
 export type Owners = {
   readonly claims: (server: string, claim: Claim) => void;
+  /** The journal took a canvas back from the owner with this fence. */
+  readonly givesBack: (fence: number) => void;
   readonly asksToRead: (server: string, canvas: string, history: string, after: number) => void;
   readonly hasRead: (server: string, count: number) => void;
   readonly remembers: (server: string, client: string) => void;
@@ -632,6 +634,11 @@ export function watchOwners(
         ...{ claim, tries: [], arrivals: new Map(), questions: [], arrived: 0 },
         ...{ refusals: [], trusted: [], open: undefined, knows: read, surely: read },
       });
+    },
+    givesBack: (fence) => {
+      if (newest?.fence === fence) {
+        newest = { ...newest, fence: fence + 1 };
+      }
     },
     asksToRead: (server, wanted, history, after) => {
       const owner = owners.get(server);

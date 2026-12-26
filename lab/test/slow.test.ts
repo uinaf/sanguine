@@ -16,6 +16,7 @@ import {
   withEdit,
 } from "../../packages/core/test/words.ts";
 import { openStorage } from "../storage.ts";
+import { takes } from "../../packages/testing/src/takes.ts";
 import { cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
 import { newDevice, openTab, type Tab, type TabDevice } from "./tab.ts";
 
@@ -50,7 +51,7 @@ function longLog(): Array<Uint8Array> {
 
 async function fill(lab: Lab, log: ReadonlyArray<Uint8Array>): Promise<void> {
   const { journal, close } = openStorage(join(lab.storage, "lab.db"), randomUUID);
-  const { history, fence } = await journal.claim("lab");
+  const { history, fence } = await takes(journal, "lab");
 
   for (let head = 0; head < log.length; head += 256) {
     const batch = { log: "", batchId: randomUUID(), entries: log.slice(head, head + 256) };
@@ -60,6 +61,7 @@ async function fill(lab: Lab, log: ReadonlyArray<Uint8Array>): Promise<void> {
     ).toMatchObject({ tag: "stored" });
   }
 
+  await journal.giveBack({ canvas: "lab", history, fence });
   close();
 }
 

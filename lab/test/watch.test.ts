@@ -8,6 +8,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { openStorage } from "../storage.ts";
 import { watchFile, watchStorage } from "../watch.ts";
 import { cleanUp, later } from "./lab.ts";
+import { takes } from "../../packages/testing/src/takes.ts";
 
 afterEach(cleanUp);
 
@@ -47,7 +48,7 @@ test("a slow save and a standstill are written down, and a fast save is not", as
       .trim()
       .split("\n");
 
-  const { history, fence } = await storage.journal.claim("lab");
+  const { history, fence } = await takes(storage.journal, "lab");
 
   const save = (expectedHead: number) =>
     storage.journal.commit({

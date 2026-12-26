@@ -7,6 +7,8 @@ type Name = (id: string) => string;
 
 type TaskRun = AgentRun<typeof Plan>;
 
+type Ended = Extract<TaskRun["state"], { case: "ended" }>;
+
 type Undone = Extract<TaskRun["state"], { case: "undone" }>;
 
 const waitingWords = {
@@ -23,6 +25,14 @@ const cards = (count: number): string => (count === 1 ? "1 card" : `${count} car
 const timeOf = (at: number): string =>
   new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
+function describeEnd({ reason, by }: Ended, nameOf: Name): string {
+  if (reason !== "stopped") {
+    return reason === "finished" ? "Finished" : "Failed";
+  }
+
+  return by.agent === undefined ? `Stopped by ${nameOf(by.id)}` : "Stopped before it was done";
+}
+
 function describe(
   { state, plannedObjects: planned, changedObjects: changed }: TaskRun,
   nameOf: Name,
@@ -33,17 +43,15 @@ function describe(
     return `${count}. Not finished`;
   }
 
-  const by = `by ${nameOf(state.by.id)} ${timeOf(state.at)}`;
+  const at = timeOf(state.at);
 
   if (state.case === "ended") {
-    return state.reason === "finished"
-      ? `${count}. Finished ${timeOf(state.at)}`
-      : `${count}. Stopped ${by}`;
+    return `${count}. ${describeEnd(state, nameOf)} ${at}`;
   }
 
   const stay = new Set(state.kept.map(({ node }) => node)).size;
   const back = changed - stay;
-  const undone = `Undone ${by}. ${cards(back)} ${back === 1 ? "is" : "are"} back`;
+  const undone = `Undone by ${nameOf(state.by.id)} ${at}. ${cards(back)} ${back === 1 ? "is" : "are"} back`;
 
   return stay === 0
     ? undone

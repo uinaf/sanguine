@@ -1,6 +1,6 @@
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { findGaps } from "./cases.ts";
-import { known, knownKinds, mostKnown } from "./fixed.ts";
+import { known } from "./fixed.ts";
 import { openModule } from "./module.ts";
 import { type Found, play } from "./play.ts";
 import { shrink } from "./shrink.ts";
@@ -166,16 +166,9 @@ async function playKnown(options: Options): Promise<number> {
 
   const { found } = await play(options, { from: 1, stories: 500, servers: 2, all: true });
 
-  if (found.length > mostKnown) {
-    wrong += 1;
-    console.log(`${found.length} of 500 generated stories fail, and ${mostKnown} are too many`);
-  }
-
   for (const { name, story, troubles } of found) {
-    for (const trouble of troubles.filter((each) => !knownKinds.has(kindOf(each)))) {
-      wrong += 1;
-      console.log(`a new kind of failure: ${name}\n${tellTrouble(trouble)}\n${toToken(story)}`);
-    }
+    wrong += 1;
+    console.log(`fails with two servers: ${name}\n${words(troubles)}\n${toToken(story)}`);
   }
 
   console.log(

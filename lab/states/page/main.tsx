@@ -1,4 +1,4 @@
-import { LiveCanvas, useCanvas, useNodes, useSaveState } from "@sanguine.build/react";
+import { LiveCanvas, useAgentRuns, useCanvas, useNodes, useSaveState } from "@sanguine.build/react";
 import { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { parse } from "valibot";
@@ -8,44 +8,64 @@ import { TaskCard } from "../../../examples/main-demo/page/TaskCard.tsx";
 import { Unsaved } from "../../../examples/main-demo/page/Unsaved.tsx";
 import { Plan, Task } from "../../../examples/main-demo/plan.ts";
 import "../../../examples/main-demo/page/style.css";
-import { List, listPath, type Setup, wirePath } from "../src/shape.ts";
-import { fillDevice, forgetVisits, leaveUnreadable, refuseDevice } from "./device.ts";
+import { List, listPath, type Setup, shownPath, wirePath } from "../src/shape.ts";
+import { fillDevice, forgetVisits, leaveBehind, refuseDevice } from "./device.ts";
 
 const views = { task: TaskCard };
 const floodCards = 40;
 const floodLetters = 16_000;
 
+type Asked = NonNullable<Setup["change"]>;
+
 function Change({ change, changesOnce, device }: Setup) {
   const plan = useCanvas(Plan);
   const { why } = useSaveState();
   const [first] = useNodes(Task);
+  const [run] = useAgentRuns(Plan);
   const isMade = useRef(false);
-  const isDue = change !== undefined && first !== undefined && why === changesOnce;
+
+  const isPossible =
+    change === "undo" ? run?.canUndo === true : change !== "stop" || run?.canStop === true;
+
+  const isDue = first !== undefined && why === changesOnce && isPossible;
 
   useEffect(() => {
-    if (!isDue || isMade.current) {
+    if (change === undefined || !isDue || isMade.current) {
       return;
     }
 
     isMade.current = true;
 
-    if (device === "full") {
-      fillDevice();
+    if (device === "full" || device === "tiny") {
+      fillDevice(device === "full" ? 1 : 0);
     }
 
-    plan
-      .edit(
-        change === "move"
-          ? Task.update(first, { week: 20 })
-          : Array.from({ length: floodCards }, (_, index) =>
-              Task.create(
-                { title: "A long title. ".padEnd(floodLetters, "x"), week: 10 },
-                { x: 210 * index, y: 100 },
-              ),
+    const make: Record<Asked, () => Promise<object> | undefined> = {
+      move: () => plan.edit(Task.update(first, { week: 20 })),
+      wrong: () => plan.edit(Task.update(first, { week: 99 })),
+      flood: () =>
+        plan.edit(
+          Array.from({ length: floodCards }, (_, index) =>
+            Task.create(
+              { title: "A long title. ".padEnd(floodLetters, "x"), week: 10 },
+              { x: 210 * index, y: 100 },
             ),
-      )
-      .catch(reportError);
-  }, [change, device, first, isDue, plan]);
+          ),
+        ),
+      stop: () => run?.stop(),
+      undo: () => run?.undo(),
+    };
+
+    make[change]()?.catch(reportError);
+  }, [change, device, first, isDue, plan, run]);
+
+  return null;
+}
+
+function Tell({ visit }: { visit: string }) {
+  useEffect(() => {
+    fetch(`${shownPath}${encodeURIComponent(visit)}`, { method: "POST" }).catch(reportError);
+  }, [visit]);
 
   return null;
 }
@@ -81,6 +101,7 @@ const One = ({ name, setup, visit }: One & { visit: string }) => (
   >
     <Unsaved />
     <Bar />
+    <Tell visit={visit} />
     <Change {...setup} />
   </LiveCanvas>
 );
@@ -118,8 +139,8 @@ if (one !== undefined) {
 
 if (one?.setup.device === "refuses") {
   refuseDevice();
-} else if (one?.setup.device === "unreadable") {
-  await leaveUnreadable(visit);
+} else if (one?.setup.closedTab !== undefined) {
+  await leaveBehind(visit, one.setup.closedTab);
 }
 
 createRoot(root).render(one === undefined ? <All list={list} /> : <One {...one} visit={visit} />);

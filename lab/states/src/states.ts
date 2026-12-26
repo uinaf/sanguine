@@ -1,25 +1,9 @@
 import type { SaveState } from "@sanguine.build/client/browser";
 
-import { type Server, servers } from "./script.ts";
-import type { Setup } from "./shape.ts";
-
-/**
- * Which test reaches the same state with the real room, as `file > title`. A `gap` says why there is
- * none, so that nobody takes the word of the script for the word of a room.
- */
-export type Proof = { readonly test: string } | { readonly gap: string };
-
-export type Row = {
-  readonly server: Server;
-  readonly setup?: Setup;
-  /** All words of the page that say how it is, in their order. */
-  readonly says: ReadonlyArray<string>;
-  /** The buttons that somebody can press. */
-  readonly buttons?: ReadonlyArray<string>;
-  /** A known fault (#398). The test fails when the focus stays, so that this line goes with it. */
-  readonly losesFocusAfter?: ReadonlyArray<string>;
-  readonly proof: Proof;
-};
+import { runStates, agentStates } from "./agent-rows.ts";
+import { demo, lab, type Proof, room, type Row } from "./row.ts";
+import { servers } from "./script.ts";
+import { closedTabs, unsaved } from "./work-rows.ts";
 
 type Why = NonNullable<SaveState["why"]>;
 
@@ -29,14 +13,8 @@ type BeforeItOpens =
   | "did_not_open"
   | Extract<Why, "offline" | "page_too_old" | "too_many_people" | "no_pass" | "no_access">;
 
-const kill = { test: "examples/main-demo/test/kill.test.ts > a kill loses nothing of Ann" };
-const demo = { test: "examples/main-demo/test/demo.test.ts > the main demo gets exactly as far" };
-const lab = (file: string, title: string): Proof => ({ test: `lab/test/${file} > ${title}` });
-
-const room = (file: string, title: string): Proof => ({
-  test: `packages/room/test/${file} > ${title}`,
-});
-
+const kill = demo("kill.test.ts", "a kill loses nothing of Ann");
+const mark = demo("demo.test.ts", "the main demo gets exactly as far");
 const tooManyPeople = room("window.test.ts", "the 513th person hears that the canvas is full");
 const tooOld = lab("versions.test.ts", "a page that is too old says so, stops trying");
 
@@ -46,6 +24,7 @@ const beforeItOpens: Record<BeforeItOpens, Row> = {
   opening: {
     server: servers.slow,
     says: ["Opening the canvas"],
+    hears: [],
     proof: lab("browser.test.ts", "a page says that the canvas is loading until it has loaded"),
   },
   offline: {
@@ -91,30 +70,37 @@ const beforeItOpens: Record<BeforeItOpens, Row> = {
   },
 };
 
-type Canvas = "empty" | "with_cards" | "left_out" | "unreadable";
+type Canvas = "empty" | "with_cards" | "card_moves" | "left_out" | "unreadable";
 
 const canvas: Record<Canvas, Row> = {
   empty: {
     server: servers.empty,
     says: ["Saved", "No cards yet."],
-    buttons: ["Add 40 cards"],
-    proof: demo,
+    hears: [],
+    buttons: [{ name: "Add 40 cards", then: ["Saving"] }],
+    proof: mark,
   },
-  with_cards: { server: servers.cards, says: ["Saved"], proof: demo },
+  with_cards: { server: servers.cards, says: ["Saved"], hears: [], proof: mark },
+  card_moves: {
+    ...{ server: servers.moves, says: ["Saved"], hears: [] },
+    proof: { gap: "No test of a room looks at the order of the Tab key." },
+  },
   left_out: {
     server: servers.stranger,
     says: ["Saved", "Saved cards that do not fit plan.ts, so they are not shown: 1"],
+    hears: [],
     proof: {
       test: "packages/effect/test/both.test.ts > reads what was saved, in pixels, and counts what does not fit",
     },
   },
   unreadable: {
     server: servers.cards,
-    setup: { device: "unreadable" },
+    setup: { closedTab: "unreadable" },
     says: [
       "Saved",
       "A closed tab has changes that this page cannot read. They stay on this device.",
     ],
+    hears: [],
     proof: lab("versions.test.ts", "a page says that it cannot read what a closed tab left"),
   },
 };
@@ -141,20 +127,7 @@ const whys: Record<Why, Row> = {
     says: ["Loading the newest changes"],
     proof: lab("browser.test.ts", "a page says that the canvas is loading until it has loaded"),
   },
-  paused: {
-    server: servers.traps,
-    setup: { change: "move", changesOnce: null },
-    says: [
-      "Not saved: week 20. The server stopped on this change. Drop it, and tell the people who run the server.",
-      "Some changes wait for a minute",
-    ],
-    buttons: ["Drop it"],
-    losesFocusAfter: ["Drop it"],
-    proof: lab(
-      "browser.test.ts",
-      "a page whose edit stopped the server says that its changes wait for a minute",
-    ),
-  },
+  paused: unsaved.crashed,
   page_too_old: {
     server: servers.thenNewer,
     says: ["This page is too old. Reload it"],
@@ -219,6 +192,10 @@ const groups = {
   "The canvas": canvas,
   "What is saved": saveStates,
   "Why nothing can be saved now": whys,
+  "Work that was not saved": unsaved,
+  "Work of a closed tab": closedTabs,
+  "Agents that can be asked": agentStates,
+  "Runs of agents": runStates,
 };
 
 const prefixes = {
@@ -226,11 +203,17 @@ const prefixes = {
   "The canvas": "canvas",
   "What is saved": "state",
   "Why nothing can be saved now": "why",
+  "Work that was not saved": "unsaved",
+  "Work of a closed tab": "closed",
+  "Agents that can be asked": "agent",
+  "Runs of agents": "run",
 } satisfies Record<keyof typeof groups, string>;
+
+type Rows = Readonly<Record<string, Row>>;
 
 export type State = Row & { readonly name: string; readonly group: string };
 
-export const states: ReadonlyArray<State> = Object.entries(groups).flatMap(([group, rows]) =>
+export const states: ReadonlyArray<State> = Object.entries<Rows>(groups).flatMap(([group, rows]) =>
   Object.entries(rows).map(([name, row]) => ({
     ...{ ...row, group },
     name: `${new Map(Object.entries(prefixes)).get(group)}-${name}`,
