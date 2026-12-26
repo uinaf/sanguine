@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 import { type Bindings, cloudflareServer } from "../src/cloudflare.ts";
-import { defineAgent, defineCanvas, defineNode } from "../src/effect.ts";
+import { defineAgent, defineCanvas } from "../src/effect.ts";
 import { Plan, Task } from "./plan.ts";
 
 class Model extends Context.Service<Model, { readonly ask: Effect.Effect<string> }>()("Model") {
@@ -28,12 +28,7 @@ class Model extends Context.Service<Model, { readonly ask: Effect.Effect<string>
   );
 }
 
-const Note = defineNode("task", {
-  fields: { title: Schema.String },
-  size: { width: 180, height: 80 },
-});
-
-const Other = defineCanvas("other", { nodes: [Note] });
+const Other = defineCanvas("other", { nodes: [Task] });
 
 const asker = defineAgent(Plan, {
   name: "Asker",
@@ -47,15 +42,15 @@ const asker = defineAgent(Plan, {
 
 const neighbour = defineAgent(Other, {
   name: "Neighbour",
-  task: "Ask the model once there is a task, and stay",
+  task: "Ask the model once there is a task without a size, and stay",
   run: Effect.fn(function* (other) {
     const { ask } = yield* Model;
 
-    while ((yield* other.list(Note)).length === 0) {
+    while ((yield* other.leftOut()) === 0) {
       yield* Effect.sleep("20 millis");
     }
 
-    yield* other.edit(Note.create({ title: yield* ask }));
+    yield* other.edit(Task.create({ title: yield* ask, week: 7 }));
 
     return yield* Effect.never;
   }),
