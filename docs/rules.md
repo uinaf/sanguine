@@ -406,7 +406,7 @@ A deleted object that comes back is no skip, but the list says two things about 
 - An entry that stops the core and stands before the newest snapshot. The server opens the canvas from that snapshot and never loads the entry. A page that has nothing still reads the whole log, and its own core stops.
 - Power loss. The tests killed processes. No disk lost power.
 - Undoing an undo, and undo inside shared text.
-- P3, P5 and E13. No model shows them. [#41](https://github.com/uinaf/sanguine/issues/41) and [#46](https://github.com/uinaf/sanguine/issues/46) test them.
+- P3, P5 and E13 at the same time as a cut of the log. [The model of the core](../model/README.md) checks what a snapshot holds, that an undo works on a canvas opened from one, and what each entry replaced. [The model of the protocol](../model/protocol/README.md) cuts the log, but knows no undo.
 - An edit id, `find` before each decision, `known`, `forgotten` with a position, forgetting a client, and the earliest place of an edit (E1 to E7, E10 to E12, P4 and P9). The model has them, and [#39](https://github.com/uinaf/sanguine/issues/39) builds them. Until then, this holds:
   - The room does its part: it computes the digest, looks into the log, answers a question about an edit, and decides nothing from an older connection of the same page. An entry does not name its edit. Only the journal does, in the same transaction.
   - The page keeps the edit id on every try, asks for each ended edit until it knows the end, except where nobody can tell, and goes on under a new client id (E1, E6). It takes the new one as soon as it reads an entry under its own id with a number that it never gave out. An app still chooses the ids of its objects.
