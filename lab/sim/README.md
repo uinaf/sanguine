@@ -12,7 +12,7 @@ node lab/sim/main.ts --help                # every option and exit code
 
 On 4 cores it plays about 2,000 stories a minute, and about 1,000 with `--real`.
 
-It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays 24,000 new stories each day, and keeps the output with the token when one fails.
+It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays 24,000 new stories with one server and 12,000 with two each day, and keeps the output with the token when one fails.
 
 ## When it finds something
 
