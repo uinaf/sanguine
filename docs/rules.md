@@ -75,7 +75,7 @@ interface Journal {
 
 // `not_now` means that something in P2, P4, P7 or P8 is not true, and nothing has changed.
 // `failed` and `unknown` are those of `commit`. Every call can be sent again.
-type NotStored = { tag: "failed"; reason: "unavailable" | "too_large" } | { tag: "unknown" }
+type NotStored = { tag: "failed"; reason: "unavailable" | "too_large" | "full" } | { tag: "unknown"; reason?: "full" }
 type Done = { tag: "done" } | { tag: "not_now" } | { tag: "fenced"; fence: number } | NotStored
 type Deleted = { tag: "deleted" } | { tag: "nothing_left" } | NotStored
 
@@ -141,8 +141,8 @@ type Answer =
   | { tag: "conflict"; head: number }
   // Nothing is stored. One for each edit of the batch, in its order: where the log has it.
   | { tag: "known"; edits: (Known | undefined)[] }
-  | { tag: "failed"; reason: "unavailable" | "too_large" }
-  | { tag: "unknown" }
+  | { tag: "failed"; reason: "unavailable" | "too_large" | "full" }
+  | { tag: "unknown"; reason?: "full" }
 ```
 
 **A name is a canvas id, a log, a history id, a batch id or the name of a snapshot.** The host gives the canvas id. The server makes history ids, batch ids and names of snapshots. A log is empty for the canvas, or the id of an artifact. Such an id can come from outside, so the server checks it before it asks the journal.
@@ -166,8 +166,9 @@ type Answer =
 | `fenced`, `conflict` | Steps down and tells clients to reconnect. Refuses nothing, because the batch may be stored |
 | `known` | Nothing is stored. It drops the decision and settles each edit that the answer names, as in E3. It decides the rest again, one edit at a time. It raises an alert, because its own look into the log should have found the edit |
 | `failed`, `unavailable` | Sends the same batch again. Refuses nothing |
+| `failed`, `full` | The same. The storage has no space left |
 | `failed`, `too_large` | Steps down if an earlier attempt was `unknown`, because the batch may be stored. Otherwise refuses the edits, after J8 |
-| `unknown` | Sends the same batch again. Every timeout is `unknown` |
+| `unknown` | Sends the same batch again. Every timeout is `unknown`. With `full` the storage had no space left, and the batch can still be stored: SQLite writes when it commits |
 
 - J1. One open batch per log. Decide the next one only after an answer.
 - J2. A batch id is new for each decision and the same for each resend.

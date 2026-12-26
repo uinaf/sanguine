@@ -3,6 +3,7 @@ import {
   type GenericSchema,
   type InferOutput,
   is,
+  literal,
   nullable,
   number,
   object,
@@ -29,6 +30,7 @@ export const Where = object({
 });
 
 const FromServer = object({ code: string(), severity: string() });
+const NoSpace = object({ code: literal("53100") });
 
 type Rows = { rows: ReadonlyArray<unknown> };
 
@@ -59,7 +61,10 @@ export type PostgresPool = {
 /** Where a question goes. One that may wait for a standby has to wait for its turn. */
 export type Way = { pool: PostgresPool; turns?: Turns };
 
-type Heard = { tag: "row"; row: unknown } | { tag: "refused" | "unheard"; error: unknown };
+type Heard =
+  | { tag: "row"; row: unknown }
+  | { tag: "refused"; reason: "full" | "unavailable"; error: unknown }
+  | { tag: "unheard"; error: unknown };
 
 export const ignore = (): void => undefined;
 
@@ -101,7 +106,7 @@ export async function ask(way: Way, sql: string, values: Array<unknown> = []): P
   try {
     [client, leave] = await connect(way);
   } catch (error) {
-    return { tag: "refused", error };
+    return { tag: "refused", reason: "unavailable", error };
   }
 
   const warnings: Array<unknown> = [];
@@ -134,7 +139,9 @@ export async function ask(way: Way, sql: string, values: Array<unknown> = []): P
 
     giveBack(!isRefused);
 
-    return { tag: isRefused ? "refused" : "unheard", error };
+    return isRefused
+      ? { tag: "refused", reason: is(NoSpace, error) ? "full" : "unavailable", error }
+      : { tag: "unheard", error };
   }
 }
 

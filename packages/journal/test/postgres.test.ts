@@ -44,6 +44,20 @@ testJournal(adapter);
 
 testSnapshots(adapter);
 
+test("a full disk of Postgres is told apart, and the batch is stored once there is space", async () => {
+  const { journal, batch, client } = await opened();
+
+  await client.query(`
+    CREATE FUNCTION full_disk() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'could not extend file' USING ERRCODE = 'disk_full'; END $$;
+    CREATE TRIGGER full_disk BEFORE INSERT ON sanguine.entry
+      FOR EACH STATEMENT EXECUTE FUNCTION full_disk();
+  `);
+  expect(await journal.commit(batch)).toEqual({ tag: "failed", reason: "full" });
+  await client.query("DROP TRIGGER full_disk ON sanguine.entry");
+  expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
+});
+
 async function opened() {
   const store = await adapter.newStore();
   const client = new pg.Client(cluster.at(store.database));

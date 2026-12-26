@@ -10,6 +10,39 @@ It stores what a canvas and its artifacts have saved. [The rules](../../docs/rul
 
 All of them also keep snapshots of a canvas. The room takes them, and no canvas opens from one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
 
+## SQLite
+
+```ts
+import { DatabaseSync } from "node:sqlite";
+import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
+
+const database = new DatabaseSync("canvas.db");
+
+database.exec(`
+  PRAGMA locking_mode = EXCLUSIVE;
+  PRAGMA synchronous = FULL;
+  PRAGMA fullfsync = ON;
+  PRAGMA journal_mode = WAL;
+`);
+
+const journal = openSqliteJournal(database, () => crypto.randomUUID());
+```
+
+- **Set `locking_mode = EXCLUSIVE` first, before anything touches the file.** Without it, SQLite in WAL mode keeps a second file, `canvas.db-shm`, in shared memory. After a crash on a full disk it cannot make that file again. On Linux with `ext4` the whole process then dies with SIGBUS, and on a Mac the file does not open. With `EXCLUSIVE` there is no such file. The journal does not check this.
+- **The price:** no other program can open the file while the server runs, also not a backup tool. `packages/server` does the same.
+
+## A full disk
+
+`commit` and the steps of a snapshot then answer with the reason `full`, and the room sends the same batch again. Nothing that was saved is lost.
+
+| Journal        | Its answer                                                                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| SQLite         | Mostly `unknown`, because it writes when it commits. `failed` when it notices before                                                         |
+| Postgres       | `failed`, when the disk of its tables is full. When the disk of its own log (`pg_wal`) is full, Postgres stops, and the answer has no reason |
+| Durable Object | No reason yet ([#449](https://github.com/uinaf/sanguine/issues/449))                                                                         |
+
+Every other call throws an error, `claim` too. So a canvas that is not open yet does not open before there is space.
+
 ## Postgres
 
 ```ts
