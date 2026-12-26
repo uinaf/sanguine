@@ -35,18 +35,24 @@ const connections: Cases<Picture["connection"]> = {
   live: "often",
 };
 
+const nobodyCanTell = {
+  never: "it needs a deleted start of the log. The tests of the page and of the room have one",
+} as const;
+
 const edits: Cases<Said["state"] | "not taken" | "not kept"> = {
   ...{ keeping: "often", kept: "often", sent: "often", saved: "often", refused: "often" },
-  ...{ unknown: "often", left: "often", "not taken": "often", "not kept": "often" },
+  ...{ unknown: nobodyCanTell, left: "often", "not taken": "often", "not kept": "often" },
 };
 
 const choices: Cases<string> = {
   ...allOften(
-    ["refused", "unknown", "left", "not taken"].flatMap((state) => [
+    ["refused", "left", "not taken"].flatMap((state) => [
       `person sent again: ${state}`,
       `person dropped: ${state}`,
     ]),
   ),
+  ...allOf(["person sent again: unknown", "person dropped: unknown"], nobodyCanTell),
+  "the same edit sent again": "often",
   ...allOften([
     "person saw: saved",
     "person sent again after someone else changed the card",
@@ -103,6 +109,8 @@ const answers: Cases<string> = {
 
 const others: Cases<string> = {
   ...{ "refused for a hold that waited for an edit": "rare", "undo left a held card": "rare" },
+  "undo has to wait: no connection": "rare",
+  "a dismissed note is still on the device": "often",
   ...allOften([
     ...[
       "batch sent again",
@@ -123,7 +131,7 @@ const others: Cases<string> = {
     ...runActs.map((how) => `asked to ${how} a run`),
     ...["agent crashed after its start", "no run to change"],
     ...["answer undone", "done by somebody else", "a second click on a run"],
-    ...["undo has to wait: saving first", "undo has to wait: no connection"],
+    "undo has to wait: saving first",
     "refused again on one connection",
     ...[
       "hold granted",
@@ -137,7 +145,6 @@ const others: Cases<string> = {
     "refused before an edit that waited for a look",
     "refused before an edit that waited for holds",
     "stored after an undo, because an older server had refused it",
-    "a dismissed note is still on the device",
     ...["message of a silent server", "page left with a silent server"],
     ...["a canvas was given back", "a server stood still"],
     "a planned stop with a save on its way",
