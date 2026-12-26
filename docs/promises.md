@@ -158,7 +158,7 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 ### People stay in charge of agents
 
-An agent works only when somebody asks it. It never takes a card out of your hand, and you can always stop it.
+An agent works only when somebody asks it. It never takes a card out of your hand, and after Stop nothing more of its work is saved.
 
 #### No agent takes a card out of your hand. When you let go or your connection ends, the card is free only after your last edits are decided
 
@@ -232,7 +232,7 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 ### What you see is true
 
-Everybody looks at the same canvas. When a page cannot know something, it says so.
+Everybody gets the same changes in the same order, and what your page only guesses never counts as saved.
 
 #### Everyone sees the same canvas
 
@@ -280,7 +280,7 @@ Everybody looks at the same canvas. When a page cannot know something, it says s
 
 ### Only the right people get in
 
-Nobody acts as somebody else, and nobody opens a canvas without permission.
+Nobody takes over the connection of another person. A canvas that asks for a pass opens only with a good one. Passes are not finished yet, so do not open a canvas to a network today.
 
 #### Nobody takes the connection of another person
 
@@ -313,7 +313,7 @@ Nobody acts as somebody else, and nobody opens a canvas without permission.
 
 ### One person cannot slow down the others
 
-A slow connection, a flood of edits or a long history costs everybody else little.
+What one person sends, or does not receive, has a limit. So the others can go on.
 
 #### Many edits of one person do not hold up the edits of the others
 

@@ -10,22 +10,24 @@ export const groups = [
     id: "agents",
     title: "People stay in charge of agents",
     about:
-      "An agent works only when somebody asks it. It never takes a card out of your hand, and you can always stop it.",
+      "An agent works only when somebody asks it. It never takes a card out of your hand, and after Stop nothing more of its work is saved.",
   },
   {
     id: "truth",
     title: "What you see is true",
-    about: "Everybody looks at the same canvas. When a page cannot know something, it says so.",
+    about:
+      "Everybody gets the same changes in the same order, and what your page only guesses never counts as saved.",
   },
   {
     id: "access",
     title: "Only the right people get in",
-    about: "Nobody acts as somebody else, and nobody opens a canvas without permission.",
+    about:
+      "Nobody takes over the connection of another person. A canvas that asks for a pass opens only with a good one. Passes are not finished yet, so do not open a canvas to a network today.",
   },
   {
     id: "others",
     title: "One person cannot slow down the others",
-    about: "A slow connection, a flood of edits or a long history costs everybody else little.",
+    about: "What one person sends, or does not receive, has a limit. So the others can go on.",
   },
   {
     id: "builders",
