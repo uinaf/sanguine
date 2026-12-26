@@ -429,7 +429,9 @@ test("a change of the tables or of a format gives them a new version", async () 
     database.prepare("SELECT * FROM journal").get(),
   );
 
-  expect(`${version} for ${await formatsInUse()}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("5 for entries of format 5 and snapshots of format 1: 9e65314d903500b8");
+  expect(
+    `${version} for ${await formatsInUse()}: ${digestOf(JSON.stringify(tablesOf(database)))}`,
+  ).toBe("5 for entries of format 5 and snapshots of format 1: 9e65314d903500b8");
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {
