@@ -69,8 +69,9 @@ draw();
 - **Draw only when what you show has changed.** `subscribe` calls you after every edit of everybody, many times a second while an agent works. A new button in place of the old one loses the focus, and a click on it. `runs()` stays the same value while no run changes, but a run changes with each node that its agent changes.
 - **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`, so show both. When the same was already done, by anybody, the answer is `saved`.
 - **`you()` is who this page is,** or `null` before the server has said it. Compare its `id` with `person` and `by.id` of a run.
-- **`hold([id])` keeps agents away from a node** while a person drags it or types in it. Call `letGo()` after the last edit. Never wait for `isGranted()`: a person can always edit, and it only says whether agents are refused at this moment.
-- **A tab that nobody sees lets go by itself,** and holds the node again when it is back in sight. A tab that is killed or frozen loses its hold after 4 seconds.
+- **`hold([id])` keeps agents away from a node** while a person drags it or types in it. Call `letGo()` after the last edit. Never wait for `isGranted()`: a person can always edit, and it only says that the server has granted the hold. After `letGo()`, agents still wait until the last edit is decided.
+- **On a slow connection,** `isGranted()` can turn false for a moment while agents are still refused. That begins when a round trip needs more than 2 seconds. Above 3 seconds, an agent can get in between two holds.
+- **A tab that nobody sees lets go by itself,** behind its last edit, as `letGo()` does. Until that edit has left, it keeps the hold. It holds the node again when it is back in sight. A tab that is killed or frozen loses its hold after 4 seconds.
 - **Show `unsaved()` too.** It has what was refused, and what a closed tab could not send.
 - **Dispose the canvas** when the person leaves it: `await plan[Symbol.asyncDispose]()`.
 

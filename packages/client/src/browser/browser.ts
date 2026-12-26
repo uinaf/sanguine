@@ -40,7 +40,7 @@ export type BrowserTab = Tab & {
 };
 
 const clock: Clock = {
-  now: newNow([() => performance.now(), Date.now]),
+  now: newNow(() => performance.now(), Date.now),
   sleep: (ms, stopped) =>
     new Promise((resolve) => {
       const timer = setTimeout(resolve, ms);

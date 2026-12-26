@@ -178,7 +178,7 @@
         }
       },
       "refuse 10 edits on 400 objects": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core keeps every refusal in one queue and forgets the oldest ones",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1772,
@@ -187,8 +187,8 @@
           "writes to the devices": 40,
           "disk syncs": 7,
           "database rows written": 7,
-          "allocations in the server's core": 227,
-          "allocations in the tabs' cores": 410
+          "allocations in the server's core": 260,
+          "allocations in the tabs' cores": 450
         }
       },
       "move 1 object, and 2 in the batch after it": {
@@ -206,7 +206,7 @@
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core keeps every refusal in one queue and forgets the oldest ones",
         "counts": {
           "messages to the server": 11,
           "bytes to the server": 1348,
@@ -215,8 +215,8 @@
           "writes to the devices": 34,
           "disk syncs": 9,
           "database rows written": 18,
-          "allocations in the server's core": 269,
-          "allocations in the tabs' cores": 2282
+          "allocations in the server's core": 276,
+          "allocations in the tabs' cores": 2312
         }
       },
       "the server stops at the end": {
@@ -257,7 +257,7 @@
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core keeps every refusal in one queue and forgets the oldest ones",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 202956,
@@ -266,12 +266,12 @@
           "writes to the devices": 36,
           "disk syncs": 8,
           "database rows written": 10,
-          "allocations in the server's core": 566,
-          "allocations in the tabs' cores": 5064
+          "allocations in the server's core": 594,
+          "allocations in the tabs' cores": 5164
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core keeps every refusal in one queue and forgets the oldest ones",
         "counts": {
           "messages to the server": 40,
           "bytes to the server": 41366,
@@ -280,8 +280,8 @@
           "writes to the devices": 102,
           "disk syncs": 13,
           "database rows written": 52,
-          "allocations in the server's core": 2396,
-          "allocations in the tabs' cores": 67912
+          "allocations in the server's core": 2412,
+          "allocations in the tabs' cores": 68176
         }
       },
       "the server stops at the end": {
@@ -299,10 +299,10 @@
         }
       },
       "the whole workload": {
-        "why": "the core looks for held objects, and an edit names no counted position any more",
+        "why": "the core keeps every refusal in one queue and forgets the oldest ones",
         "counts": {
-          "peak KiB of the server's core": 8768,
-          "peak KiB of the largest tab's core": 12992
+          "peak KiB of the server's core": 8832,
+          "peak KiB of the largest tab's core": 13184
         }
       }
     },
@@ -517,7 +517,7 @@
         }
       },
       "refuse 10 edits on 10,000 objects": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "the core keeps every refusal in one queue and forgets the oldest ones",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1779,
@@ -526,8 +526,8 @@
           "writes to the devices": 40,
           "disk syncs": 7,
           "database rows written": 7,
-          "allocations in the server's core": 231,
-          "allocations in the tabs' cores": 410
+          "allocations in the server's core": 264,
+          "allocations in the tabs' cores": 450
         }
       },
       "the server stops at the end": {
