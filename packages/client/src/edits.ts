@@ -18,6 +18,7 @@ import {
   noConnection,
   noDevice,
   notLoaded,
+  notLooked,
   noSuchRun,
   readEnd,
   type Refusal,
@@ -530,7 +531,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     return kind === "end" || mayUndo === "yes"
       ? undefined
       : {
-          "not looked": tooEarly,
+          "not looked": notLooked,
           "saving first": savingFirst,
           "no connection": noConnection,
           "no device": noDevice,

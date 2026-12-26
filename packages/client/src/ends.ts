@@ -59,6 +59,12 @@ export const noSuchRun = refused(
   "Wait until the canvas has loaded, and choose one of its runs.",
 );
 
+export const notLooked = refused(
+  "unavailable",
+  "This page still looks for changes that a closed tab left.",
+  "Wait a moment. Then try again.",
+);
+
 export const savingFirst = refused(
   "unavailable",
   "A closed tab left changes that are saved first.",

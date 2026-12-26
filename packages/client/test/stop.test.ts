@@ -317,6 +317,20 @@ test("a page hears that it cannot undo now, when it finds the work of a closed t
   await sees(() => heard.at(-1), false);
 });
 
+test("an undo right after somebody else signed in says that the page still looks", async () => {
+  const plan = await planWithRun({ records: new Map(), locks: new Set() });
+
+  await sees(() => plan.canvas.runs()[0]?.canUndo, true);
+  plan.server.cut();
+  plan.clock.pass(patience.longestPauseMs);
+  (await plan.line(1)).tell(welcome(3, "N", "history", "bob"));
+  (await plan.line(2)).tell(welcome(3, "M", "history", "bob"));
+  await sees(() => plan.canvas.you()?.id, "bob");
+  expect(await plan.canvas.undo(2)).toMatchObject({
+    message: "This page still looks for changes that a closed tab left.",
+  });
+});
+
 test("an undo waits for what a closed tab sent, and a stop does not", async () => {
   const store: Store = { records: new Map(), locks: new Set() };
 
