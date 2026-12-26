@@ -302,7 +302,10 @@ test("the end of a planned stop gives back what no room gave back", async () => 
   await again;
   await server.claims.stop();
   expect(server.givenBack.map(({ canvas }) => canvas)).toEqual(["one", "still opening"]);
-  expect(server.givenBack.some(({ isFree }) => isFree), "a hold can be left").toBe(false);
+  expect(
+    server.givenBack.some(({ isFree }) => isFree),
+    "a hold can be left",
+  ).toBe(false);
 
   const before = server.extensions();
 
@@ -310,19 +313,22 @@ test("the end of a planned stop gives back what no room gave back", async () => 
   expect(server.extensions()).toBe(before);
 });
 
-test.each([true, false])("a claim that comes too late is given back as it was: %s", async (wasFree) => {
-  const late = Promise.withResolvers<Asked>();
-  const server = newServer(() => late.promise);
-  const opening = server.claims.open("canvas").catch(String);
+test.each([true, false])(
+  "a claim that comes too late is given back as it was: %s",
+  async (wasFree) => {
+    const late = Promise.withResolvers<Asked>();
+    const server = newServer(() => late.promise);
+    const opening = server.claims.open("canvas").catch(String);
 
-  await passes(server, 10_400);
-  expect(await opening).toBe('Error: nobody answers who has the canvas "canvas"');
-  late.resolve({ ...claimed, wasFree });
-  await setImmediate();
-  expect(server.givenBack).toEqual([
-    { canvas: "canvas", history: "history", fence: 7, isFree: wasFree },
-  ]);
-});
+    await passes(server, 10_400);
+    expect(await opening).toBe('Error: nobody answers who has the canvas "canvas"');
+    late.resolve({ ...claimed, wasFree });
+    await setImmediate();
+    expect(server.givenBack).toEqual([
+      { canvas: "canvas", history: "history", fence: 7, isFree: wasFree },
+    ]);
+  },
+);
 
 test("a room that ends gives the canvas back only when it says so", async () => {
   const server = newServer(async () => claimed);
@@ -341,7 +347,12 @@ test("a room that ends gives the canvas back only when it says so", async () => 
 
 test("a canvas is free only without holds, and after its own owner has waited", async () => {
   const wasFree = [true, true, false, false];
-  const server = newServer(async (_, count) => ({ ...claimed, wasFree: wasFree[count - 1] ?? true }));
+
+  const server = newServer(async (_, count) => ({
+    ...claimed,
+    wasFree: wasFree[count - 1] ?? true,
+  }));
+
   const quiet = await server.claims.open("quiet");
   const dragging = await server.claims.open("dragging");
   const early = await server.claims.open("early");

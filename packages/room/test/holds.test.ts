@@ -524,7 +524,6 @@ test("after the last owner gave the canvas back, an agent waits for nothing", as
   await hears(bot, "B2 saved");
 });
 
-/** The next server on the same database. */
 async function stopped(here: World) {
   await here.stops();
 
@@ -571,24 +570,27 @@ test("a hold counts at a planned stop, also when its connection was closed just 
   expect(answersOf(bot)).toEqual([]);
 });
 
-test.each(["let go", "ran out"])("a hold that was %s does not count at a planned stop", async (how) => {
-  const { here, ann } = await working();
+test.each(["let go", "ran out"])(
+  "a hold that was %s does not count at a planned stop",
+  async (how) => {
+    const { here, ann } = await working();
 
-  hold(ann, 1, "card");
-  await hears(ann, `hold 1 for ${toldMs}`);
+    hold(ann, 1, "card");
+    await hears(ann, `hold 1 for ${toldMs}`);
 
-  if (how === "let go") {
-    release(ann, 1);
-  } else {
-    here.clock.pass(holdMs);
-  }
+    if (how === "let go") {
+      release(ann, 1);
+    } else {
+      here.clock.pass(holdMs);
+    }
 
-  await settle();
+    await settle();
 
-  const { bot } = await stopped(here);
+    const { bot } = await stopped(here);
 
-  await hears(bot, "D1 saved");
-});
+    await hears(bot, "D1 saved");
+  },
+);
 
 test("a server that stops before it has waited does not make the canvas free", async () => {
   const here = await takenFromTheDead();

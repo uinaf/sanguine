@@ -85,6 +85,7 @@ const upSteps = (
 
   if (config.has.stops && isOwner && !hasOpenEdit) {
     const isQuiet = server.hold === 0 || !has("a canvas with a hold is not given back as free");
+
     const isOver =
       server.wait === 0 || !has("a server that still waits gives nothing back as free");
 

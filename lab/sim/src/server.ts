@@ -537,7 +537,9 @@ export function newServer(number: number, setting: Setting): Server {
         takeClaimTrouble("give back") === undefined
           ? toJournal("give back", async () => {
               await journal.giveBack(owner, isFree);
-              stage.saw(isFree ? "a canvas was given back" : "a canvas was given back, and agents wait");
+              stage.saw(
+                isFree ? "a canvas was given back" : "a canvas was given back, and agents wait",
+              );
               judgeOf(owner.canvas).givesBack(owner.fence);
             })
           : new Promise(() => {}),

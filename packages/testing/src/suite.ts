@@ -375,7 +375,10 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       for (const wrong of [{ canvas: name }, { history: name }]) {
         const owner = { canvas, history, fence, ...wrong };
 
-        said.push(await isTaken(journal.extend([owner])), await isTaken(journal.giveBack(owner, true)));
+        said.push(
+          await isTaken(journal.extend([owner])),
+          await isTaken(journal.giveBack(owner, true)),
+        );
         said.push(await isTaken(journal.claim(owner.canvas, "a", "1", { tag: "again", owner })));
       }
 

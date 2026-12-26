@@ -43,7 +43,14 @@ export const openMemoryJournal = (): ClaimingJournal =>
 
         const canvas: Canvas = {
           ...{ history: before?.history ?? newHistory(), fence: (before?.fence ?? 0) + 1 },
-          ...{ address, attempt, isForStop, isGivenBack: false, isFree: false, extendedAt: Date.now() },
+          ...{
+            address,
+            attempt,
+            isForStop,
+            isGivenBack: false,
+            isFree: false,
+            extendedAt: Date.now(),
+          },
           logs: before?.logs ?? new Map<string, Log>(),
         };
 
