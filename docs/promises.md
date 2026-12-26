@@ -136,6 +136,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it](../packages/room/test/length.test.ts)
   - Caught this mistake: [A canvas takes edits also when its log is too long to open again](../lab/guard/breaks/a-canvas-outgrows-its-start.patch)
+- Checked by: [P11: a check at 59 seconds keeps its deadline across restarts (told: true)](../packages/cloudflare/test/retry.test.ts)
+  - Caught this mistake: [A restart makes waiting edits wait another minute for a snapshot check](../lab/guard/breaks/a-restart-delays-the-next-check.patch)
 - Checked by: [while no snapshot succeeds, the room tries again each minute, and no edit is stored](../packages/room/test/length.test.ts)
   - Caught this mistake: [At the limit nothing starts the snapshot for which the edits wait](../lab/guard/breaks/a-waiting-edit-starts-no-snapshot.patch)
 
@@ -582,7 +584,7 @@ What an app can expect of our packages, and what an operator can.
 | P8 | [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts) (kept) |
 | P9 | [an edit with a create after a delete is refused and changes nothing](../packages/core/test/refusals.test.ts) (kept) |
 | P10 | Not built: [#98](https://github.com/uinaf/sanguine/issues/98) |
-| P11 | [a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it](../packages/room/test/length.test.ts) (kept)<br>[while no snapshot succeeds, the room tries again each minute, and no edit is stored](../packages/room/test/length.test.ts) (kept) |
+| P11 | [a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it](../packages/room/test/length.test.ts) (kept)<br>[P11: a check at 59 seconds keeps its deadline across restarts (told: true)](../packages/cloudflare/test/retry.test.ts) (kept)<br>[while no snapshot succeeds, the room tries again each minute, and no edit is stored](../packages/room/test/length.test.ts) (kept) |
 
 ### [11. What is on its way to a reader](rules.md#11-what-is-on-its-way-to-a-reader)
 

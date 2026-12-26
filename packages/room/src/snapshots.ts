@@ -8,13 +8,15 @@ import type {
 } from "@sanguine.build/journal";
 import { packPart, type Unpacked, unpackPart } from "@sanguine.build/proto/v1/pack";
 
-import { snapshots as budget } from "./budget.ts";
+import { snapshots as budget, rate } from "./budget.ts";
 import type { Clock } from "./clock.ts";
 import { answerTo, pauseAfter } from "./commit.ts";
 import type { Gaps } from "./gaps.ts";
 import type { Log } from "./log.ts";
 import type { Place } from "./place.ts";
 import { Broken } from "./sending.ts";
+
+type Pause = { readonly at: number; readonly ms: number };
 
 /**
  * What a check found. `over`, `failed` and `later` are no verdict, and the snapshot still waits. With
@@ -25,8 +27,8 @@ export type Finding =
   | { readonly tag: "wrong"; readonly message: string }
   | { readonly tag: "damaged" }
   | { readonly tag: "over"; readonly why: string }
-  | { readonly tag: "failed"; readonly message: string }
-  | { readonly tag: "later" };
+  | { readonly tag: "failed"; readonly message: string; readonly pause?: Pause }
+  | { readonly tag: "later"; readonly pause?: Pause };
 
 /**
  * Compares a snapshot with what the log gives, in another core (P2). `damaged` has the names of
@@ -118,9 +120,12 @@ class Failed extends Error {
   override readonly name = "Failed";
   readonly kind: string;
 
-  constructor(kind: string, message: string) {
+  readonly pause: Pause | undefined;
+
+  constructor(kind: string, message: string, pause?: Pause) {
     super(message);
     this.kind = kind;
+    this.pause = pause;
   }
 }
 
@@ -164,7 +169,7 @@ export function keepSnapshots(parts: Parts): Keeper {
   let grown = log.bytesAfter(0);
   let needed = damaged.size > 0 ? 0 : leastBytes;
   let isRunning = false;
-  let failedAt: number | undefined;
+  let pause: Pause | undefined;
   let isTaking = false;
   let failures = 0;
 
@@ -349,7 +354,7 @@ export function keepSnapshots(parts: Parts): Keeper {
     switch (outcome.tag) {
       case "good":
         failures = 0;
-        failedAt = undefined;
+        pause = undefined;
         told.clear();
         parts.checked(position);
         break;
@@ -364,9 +369,13 @@ export function keepSnapshots(parts: Parts): Keeper {
           `the check of a snapshot ended without a verdict: ${outcome.why}`,
         );
       case "later":
-        throw new Failed(later, "the host checks later");
+        throw new Failed(later, "the host checks later", outcome.pause);
       case "failed":
-        throw new Failed("check", `a snapshot cannot be checked: ${outcome.message}`);
+        throw new Failed(
+          "check",
+          `a snapshot cannot be checked: ${outcome.message}`,
+          outcome.pause,
+        );
     }
   }
 
@@ -448,32 +457,35 @@ export function keepSnapshots(parts: Parts): Keeper {
     }
   }
 
-  const pauseMs = (): number =>
-    Math.min(
-      budget.pauseMs * 2 ** Math.min(failures - 1, 16),
-      parts.isUrgent() ? budget.pauseMs : budget.longestPauseMs,
-    );
-
   const pauseLeft = (): number => {
-    const passed = failedAt === undefined ? undefined : clock.now() - failedAt;
+    if (pause === undefined) {
+      return 0;
+    }
 
-    return passed !== undefined && passed >= 0 ? Math.max(0, pauseMs() - passed) : 0;
+    const passed = clock.now() - pause.at;
+    const ms = parts.isUrgent() ? Math.min(budget.pauseMs, pause.ms) : pause.ms;
+
+    return passed < 0 ? 0 : Math.max(0, ms - passed);
   };
 
   function fail(error: Error): void {
     if (isFailed(error) && error.kind === later) {
       failures = Math.max(failures, 1);
-      failedAt = clock.now();
-
-      return;
+    } else {
+      tellOnce(
+        isFailed(error) ? error.kind : error.message,
+        new Broken(`the canvas gets no snapshot for now: ${error.message}`, { cause: error }),
+      );
+      failures = isFailed(error) && error.kind === twoWrong ? 1 : failures + 1;
     }
 
-    tellOnce(
-      isFailed(error) ? error.kind : error.message,
-      new Broken(`the canvas gets no snapshot for now: ${error.message}`, { cause: error }),
-    );
-    failures = isFailed(error) && error.kind === twoWrong ? 1 : failures + 1;
-    failedAt = clock.now();
+    pause =
+      isFailed(error) && error.pause !== undefined
+        ? error.pause
+        : {
+            at: clock.now(),
+            ms: Math.min(budget.pauseMs * 2 ** Math.min(failures - 1, 16), budget.longestPauseMs),
+          };
   }
 
   async function oneRound(): Promise<Error | undefined> {
@@ -510,6 +522,15 @@ export function keepSnapshots(parts: Parts): Keeper {
 
       if (error !== undefined) {
         fail(error);
+        const left = pauseLeft();
+
+        if (parts.isUrgent() && left > 0 && left < rate.tellMs) {
+          await clock.sleep(left, stopped);
+
+          if (stopped.aborted) {
+            return;
+          }
+        }
       }
     }
 
