@@ -61,7 +61,10 @@ import { byBytes, same } from "./values.ts";
 import { mostWork, Work } from "./work.ts";
 import { plainAuthor } from "./writers.ts";
 
-type Settled = Pick<SettledNumber, "digest" | "outcome">;
+type Settled = Pick<SettledNumber, "digest" | "outcome"> & { readonly turn: number };
+
+/** All clients together keep this many refusals and answers `undone`. */
+export const mostRefusals = 10_000;
 
 export interface Client {
   readonly floor: number;
@@ -72,6 +75,8 @@ export interface Copy extends Records {
   readonly head: number;
   readonly document: Document;
   readonly clients: ReadonlyMap<string, Client>;
+  /** Counts what was ever settled, so that the oldest refusal is known. */
+  readonly turns: number;
 }
 
 interface Group {
@@ -116,15 +121,22 @@ export interface Step {
   readonly output: CoreOutputKind;
 }
 
-const settledOn = (copy: Copy): Copies => ({
-  decided: copy,
-  confirmed: copy,
-  shown: copy,
-  open: null,
-});
+const settledOn = (copy: Copy): Copies => {
+  const kept = withoutOldRefusals(copy);
+
+  return { decided: kept, confirmed: kept, shown: kept, open: null };
+};
+
+const newCopy: Copy = {
+  head: 0,
+  document: emptyDocument,
+  clients: new Map(),
+  ...noRecords,
+  turns: 0,
+};
 
 export const newState: State = {
-  ...settledOn({ head: 0, document: emptyDocument, clients: new Map(), ...noRecords }),
+  ...{ decided: newCopy, confirmed: newCopy, shown: newCopy, open: null },
   watched: newWatched,
   nextPage: null,
   giving: null,
@@ -769,13 +781,42 @@ const withFloor = (copy: Copy, clientId: string, floor: number): Copy => {
   return withClient(copy, clientId, { floor, settled: kept });
 };
 
-const settle = (copy: Copy, clientId: string, number: number, settled: Settled): Copy => {
+const settle = (
+  copy: Copy,
+  clientId: string,
+  number: number,
+  settled: Omit<Settled, "turn">,
+): Copy => {
   const client = clientOf(copy, clientId);
+  const { turns: turn } = copy;
 
-  return withClient(copy, clientId, {
+  return withClient({ ...copy, turns: turn + 1 }, clientId, {
     ...client,
-    settled: new Map(client.settled).set(number, settled),
+    settled: new Map(client.settled).set(number, { ...settled, turn }),
   });
+};
+
+const withoutOldRefusals = (copy: Copy): Copy => {
+  const turns = [...copy.clients.values()]
+    .flatMap(({ settled }) => [...settled.values()])
+    .flatMap(({ outcome, turn }) => (outcome.case === "saved" ? [] : [turn]))
+    .toSorted((a, b) => a - b);
+
+  const oldestKept = turns.at(-mostRefusals);
+
+  if (turns.length <= mostRefusals || oldestKept === undefined) {
+    return copy;
+  }
+
+  const clients = [...copy.clients].map(([clientId, { floor, settled }]) => {
+    const kept = [...settled].filter(
+      ([, { outcome, turn }]) => outcome.case === "saved" || turn >= oldestKept,
+    );
+
+    return [clientId, { floor, settled: new Map(kept) }] as const;
+  });
+
+  return { ...copy, clients: new Map(clients.filter(([, { settled }]) => settled.size > 0)) };
 };
 
 const withClient = (copy: Copy, clientId: string, client: Client): Copy => ({

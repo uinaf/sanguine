@@ -8,7 +8,7 @@ import { WebSocket } from "ws";
 import { openEdits } from "../../packages/client/test/harness.ts";
 import { create, set } from "../../packages/core/test/words.ts";
 import { ports, reservePort } from "../bench/port.ts";
-import { bytesIn, cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
+import { bytesIn, claimIn, cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
 import { openTab } from "./tab.ts";
 
 afterEach(cleanUp);
@@ -47,6 +47,29 @@ test("kill -9 at any moment loses no edit and saves none twice", async () => {
   );
   expect(ann.shows()).toEqual({ card: { x: count } });
 }, 90_000);
+
+test("a kill keeps the canvas for 2 seconds, and a planned stop gives it back", async () => {
+  const lab = await newLab();
+
+  const isLive = async (): Promise<void> => (await openTab(lab)).isLive(10_000);
+
+  await lab.start();
+  await isLive();
+  expect(claimIn(lab).extended).toBeTypeOf("number");
+  await lab.kill();
+
+  const { extended } = claimIn(lab);
+
+  await lab.start();
+  await isLive();
+
+  const waited = Date.now() - (extended ?? 0);
+
+  expect(waited).toBeGreaterThanOrEqual(2000);
+  expect(waited).toBeLessThan(5000);
+  expect(await lab.ends(10_000)).toBe("ended");
+  expect(claimIn(lab).extended).toBeNull();
+}, 30_000);
 
 test("nobody else gets the port of a lab while its server is down", async () => {
   const lab = await newLab();

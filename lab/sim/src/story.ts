@@ -38,6 +38,9 @@ export const acts = [
 /** The name of the field that stops the core of a server. */
 export const poison = "poison";
 
+/** No story restores a canvas, so there is only this history. */
+export const presentHistory = "history";
+
 /** What happens to a run. An agent starts and finishes its own, and a person stops or undoes it. */
 export const runActs = ["start", "finish", "stop", "undo"] as const;
 
@@ -360,6 +363,6 @@ export const tell = (story: Story): string => {
       person === 0 ? [] : [`  ${nameOf(index + 1)} is an agent and works for ${nameOf(person)}`],
     ),
     ...steps.map((step) => `  ${(step.at / 1000).toFixed(3)} s  ${inWords(step)}`),
-    `  ${(lasts / 1000).toFixed(3)} s  the bad day is over${servers > 1 ? `, and everyone goes to server ${last}` : ""}`,
+    `  ${(lasts / 1000).toFixed(3)} s  the bad day is over${servers > 1 ? `, everyone goes to server ${last}, and the other one stops for good` : ""}`,
   ].join("\n");
 };

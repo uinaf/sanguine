@@ -11,7 +11,8 @@ import {
 } from "react";
 
 import { offlineAfterMs } from "./budget.ts";
-import { Around, type Opened, useNodes, useRead } from "./hooks.ts";
+import { Around, type Opened, useRead } from "./hooks.ts";
+import { newOrder } from "./order.ts";
 import type { Use } from "./share.ts";
 
 export type NodeProps<N extends AnyNode> = { readonly node: NodeOf<N> };
@@ -93,25 +94,23 @@ const useIsLate = (ms: number): boolean => {
   return isLate;
 };
 
-const say = (text: string): ReactNode => createElement("p", { role: "status" }, text);
+const say = (words: ReactNode): ReactNode => createElement("p", { role: "status" }, words);
 
 function Loading({ open }: { readonly open: Opened }): ReactNode {
   const { why }: SaveState = useRead(open, open.saveState);
   const isLate = useIsLate(offlineAfterMs);
 
   if (why === "page_too_old") {
-    return say("This page is too old for its server. Load it again.");
+    return "This page is too old for its server. Load it again.";
   }
 
   if (why === "too_many_people") {
-    return say("Too many people are on this canvas. It opens as soon as somebody leaves.");
+    return "Too many people are on this canvas. It opens as soon as somebody leaves.";
   }
 
-  return say(
-    isLate && why === "offline"
-      ? "No connection. The canvas opens as soon as there is one."
-      : "Opening the canvas",
-  );
+  return isLate && why === "offline"
+    ? "No connection. The canvas opens as soon as there is one."
+    : "Opening the canvas";
 }
 
 const isView = <N extends AnyNode>(view: unknown, _: N): view is ComponentType<NodeProps<N>> =>
@@ -132,16 +131,19 @@ const Frame = memo(function Frame({ node, View }: FrameProps): ReactNode {
   );
 });
 
-type OfTypeProps = { readonly type: AnyNode; readonly view: unknown };
+type BoardProps = { readonly open: Opened; readonly views: ReadonlyMap<string, unknown> };
 
-function NodesOfType({ type, view }: OfTypeProps): ReactNode {
-  const nodes = useNodes(type);
+function viewOf<N extends AnyNode>(
+  views: BoardProps["views"],
+  type: N,
+): ComponentType<NodeProps<N>> {
+  const view = views.get(type.name);
 
   if (!isView(view, type)) {
     throw new Error(`views has no component for ${type.name}.`);
   }
 
-  return nodes.map((node) => createElement(Frame, { key: node.id, node, View: view }));
+  return view;
 }
 
 type Edges = {
@@ -179,10 +181,12 @@ function useEdges(open: Opened): Edges {
   return { left, top, width, height };
 }
 
-type BoardProps = { readonly open: Opened; readonly views: ReadonlyMap<string, unknown> };
-
 function Board({ open, views }: BoardProps): ReactNode {
   const { left, top, width, height } = useEdges(open);
+  const [read] = useState(() => newOrder(open));
+  const placed = useRead(open, read);
+
+  open.canvas.nodes.forEach((type) => viewOf(views, type));
 
   return createElement(
     "div",
@@ -190,8 +194,8 @@ function Board({ open, views }: BoardProps): ReactNode {
     createElement(
       "div",
       { style: { position: "absolute", left: -left, top: -top } },
-      open.canvas.nodes.map((type) =>
-        createElement(NodesOfType, { key: type.name, type, view: views.get(type.name) }),
+      placed.map(({ type, node }) =>
+        createElement(Frame, { key: node.id, node, View: viewOf(views, type) }),
       ),
     ),
   );
@@ -206,7 +210,7 @@ export function Shown({ use, report, views, children }: ShownProps): ReactNode {
     case "opening":
       return say("Opening the canvas");
     case "loading":
-      return createElement(Loading, { open: state.open });
+      return say(createElement(Loading, { open: state.open }));
     case "failed":
       return say(
         state.keepsNothing

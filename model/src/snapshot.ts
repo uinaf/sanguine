@@ -806,7 +806,7 @@ const copyOf = (
         break;
       case "saved": {
         const { number, digest, position } = item;
-        settled.set(number, { digest, outcome: { case: "saved", value: { position } } });
+        settled.set(number, { digest, outcome: { case: "saved", value: { position } }, turn: 0 });
         break;
       }
 
@@ -838,7 +838,7 @@ const copyOf = (
   const closed = heads.flatMap(({ closedAt }) => (closedAt === 0 ? [] : [closedAt]));
 
   return closed.length <= mostClosedRuns && new Set(closed).size === closed.length
-    ? { head, document: { objects, deleted }, clients, runs, forgottenRun }
+    ? { head, document: { objects, deleted }, clients, runs, forgottenRun, turns: 0 }
     : null;
 };
 

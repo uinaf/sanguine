@@ -1,6 +1,7 @@
 import { decodeClientMessage, ReconnectReason } from "@sanguine.build/proto/v1";
 
-import { helloBytes, maxConnections, silenceMs } from "./budget.ts";
+import { helloBytes, silenceMs } from "./budget.ts";
+import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
 import { newPlace } from "./place.ts";
 import {
@@ -13,6 +14,7 @@ import {
   type Seat,
 } from "./room.ts";
 import { encode } from "./sending.ts";
+import { memoryOf } from "./shares.ts";
 import { mustStay, newTraps, type Traps } from "./traps.ts";
 import { windowsOf } from "./window.ts";
 
@@ -32,7 +34,9 @@ export type {
   SnapshotHost,
 } from "./room.ts";
 
-export type { Windows } from "./budget.ts";
+export { type Memory, smallHost, type Windows } from "./budget.ts";
+
+export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
 export interface Rooms {
   /** One message may arrive while the room opens, and it waits for it. A second one ends the seat. */
@@ -40,7 +44,12 @@ export interface Rooms {
   /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
   readonly door: (canvas: string) => Promise<Door>;
   readonly state: (canvas: string) => RoomState | "closed";
-  readonly close: () => void;
+  /**
+   * Call it before the server ends, and wait for it. Every room takes no new edit, waits 5 seconds at
+   * most for its last save and gives its canvas back. Without this call, the next server waits until
+   * the claim of this one runs out.
+   */
+  readonly stop: () => Promise<void>;
 }
 
 function isHello(message: Uint8Array): boolean {
@@ -61,6 +70,8 @@ export function openRooms(host: Host): Rooms {
 
   windowsOf(host.windows);
 
+  const { connections } = memoryOf(host.memory);
+
   const sleep: Traps["sleep"] = (ms, stopped) =>
     clock.sleep(ms, AbortSignal.any([closed.signal, stopped]));
 
@@ -70,7 +81,7 @@ export function openRooms(host: Host): Rooms {
   function waitsFor(canvas: string, peer: Peer): boolean {
     const peers = waiting.get(canvas) ?? new Set();
 
-    if (peers.size >= maxConnections) {
+    if (peers.size >= connections) {
       return false;
     }
 
@@ -107,12 +118,14 @@ export function openRooms(host: Host): Rooms {
       }
     };
 
-    const next = openRoom(canvas, host, { traps: remembered, place }).then((room) => {
+    const shared = { traps: remembered, place };
+
+    const next = openRoom(canvas, host, shared, closed.signal).then((room) => {
       open.set(canvas, room);
       void room.ended.then(forget);
 
       if (closed.signal.aborted) {
-        room.stepDown();
+        void room.stop();
       }
 
       return room;
@@ -129,7 +142,7 @@ export function openRooms(host: Host): Rooms {
       if (!isShut(canvas)) {
         const { door } = await roomOf(canvas);
 
-        if (!door.ended.aborted) {
+        if (door.isOpen()) {
           return door;
         }
       }
@@ -145,12 +158,16 @@ export function openRooms(host: Host): Rooms {
       );
     },
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
-    close: () => {
+    stop: async () => {
       closed.abort();
+      await Promise.all(
+        [...opening.values()].map(async (each) => {
+          const room = await answerTo(() => each, clock, new AbortController().signal);
 
-      for (const room of open.values()) {
-        room.stepDown();
-      }
+          await room?.stop();
+        }),
+      );
+      await host.claims.stop();
     },
     join: (canvas, peer) => {
       let hello: Uint8Array | undefined;
@@ -205,10 +222,13 @@ export function openRooms(host: Host): Rooms {
       };
 
       enter().catch((error: unknown) => {
-        host.report({
-          canvas,
-          error: new Error(`the room "${canvas}" does not open`, { cause: error }),
-        });
+        if (!closed.signal.aborted) {
+          host.report({
+            canvas,
+            error: new Error(`the room "${canvas}" does not open`, { cause: error }),
+          });
+        }
+
         turnAway();
       });
 

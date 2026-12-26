@@ -95,6 +95,7 @@ Children of one parent are sorted by order key, and equal keys by object id in b
 
 - A settled number has the digest and the first answer: saved at a position, refused with a reason, or undone at a position (E4).
 - The floor is the oldest number that the client may still ask about. No settled number below the floor is kept (E4). It is the number in the last entry of this client, so every core that has read the same entries has the same floor. Nothing else moves it.
+- **The core keeps the newest 10,000 refusals and answers `undone`, of all clients together** (#128). It remembers in which order it settled them. Whenever no group is open, only the newest 10,000 are left, and the core has forgotten the numbers of the older ones. A client record without a settled number is then gone too.
 
 **A run record** has the author of the run and its state: **open**, **ended** or **undone** with the position of the undo. It exists from the start of the run. An ended run never opens again. Only an undo changes the state of an ended run, and nothing changes that of an undone one.
 
@@ -203,7 +204,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 1. If a group is open, the fault is `batch_open` (J1).
 2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit that the group **takes** gives exactly one answer. The group ends early when its **work** would get too large (below).
 3. If there is at least one entry, the group is now open. The output has only the part **to store**. Each entry has the time of this `decide`. Beside the entries, every edit that the group took is named in its order, with its client id, its number and the position of the entry that it made. The position is 0 when it made none: it was refused, or it was decided before, also earlier in the same group. So the host sees before it stores anything that no edit is missing. This is no answer. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
-4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one. The output has all answers, one for each edit that the group took. No group is open.
+4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one, and the oldest refusals above 10,000 go (section 4). The output has all answers, one for each edit that the group took. No group is open.
 
 An empty group is allowed. Its output is empty, and it opens nothing.
 
@@ -239,7 +240,7 @@ An edit that the group did not take has no answer and leaves no trace: no settle
 
 1. If no group is open, the fault is `no_batch`.
 2. If the head is not the decided head, the fault is `wrong_head`. The answer belongs to an older batch.
-3. The confirmed copy becomes equal to the decided one. The group closes.
+3. The confirmed copy becomes equal to the decided one. The group closes, and the oldest refusals above 10,000 go (section 4).
 4. The output has the held answers and, under **to send**, the entries of the group.
 
 ### `dropped`
@@ -254,7 +255,7 @@ An edit that the group did not take has no answer and leaves no trace: no settle
 2. If the head is not the decided head, the fault is `wrong_head`.
 3. The decided copy becomes equal to the confirmed one. The group closes.
 4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors of its entries. So a number that such an entry made it forget has its answer again.
-5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one. The output has the answers. This never ends early: each edit is refused before the core looks at an object, so it opens none and makes no entry, and the objects that the group had opened are gone since step 3.
+5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one, and the oldest refusals above 10,000 go (section 4). The output has the answers. This never ends early: each edit is refused before the core looks at an object, so it opens none and makes no entry, and the objects that the group had opened are gone since step 3.
 
 **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
 
@@ -379,14 +380,22 @@ Take these steps in order. The first one that gives an answer ends the work on t
 11. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way. An undo has limits of its own, which it never passes (section 6). **Then, for an edit with changes in a run:** if the undo of this run would now be above its limits, refuse with `run_full` (U7).
 12. **Save.** The head goes up by 1. The entry gets the new head as its position, and the floor of step 3. The answer is saved, with that position. The client now has this floor, and every settled number below it is forgotten (E4).
 
-**Only an entry moves a floor.** A refusal, the answer `undone`, a repeated edit and a dropped group store nothing, so a new core could not know that they had moved it. The price: a client whose edits are all refused keeps these refusals until one of its edits is saved. #128 limits them.
+**Only an entry moves a floor.** A refusal, the answer `undone`, a repeated edit and a dropped group store nothing, so a new core could not know that they had moved it. The price: a client whose edits are all refused keeps these refusals until one of its edits is saved, or until newer ones take their place.
 
 **Permission checks belong in the core, directly after step 2.** The lab has none yet. #31 and #47 add them there. Checked earlier, they could hide the truth: an edit can be saved, its answer lost, and the permission removed before the client asks again. That client must still hear "saved" (E3, S5).
 
 What the core remembers:
 
 - The answers of steps 4 to 12 settle the number, with the edit's digest. Among them is the answer `undone`. So does the refusal `too_large` from `dropped`.
-- `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
+- `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer, for as long as the core remembers it.
+
+**Which refusals stay.** `undone` counts as a refusal here, and a saved answer never does.
+
+- The order is that in which the edits were decided. A repeated answer does not make a refusal newer. The refusals of `dropped` with `too_large` count in the order in which that step decides them.
+- Refusals go only when a group closes, or when a `decide` opens none. So inside a group every copy of an edit gets the same answer. `forget` goes back to the confirmed copy, and with it to the refusals and the order that this one had.
+- A refusal below a floor that moved is gone, and does not count any more.
+- An edit whose refusal has gone is new: the core decides it again, as after a restart. It can now be saved, or refused with another reason, also with another digest. Its refusal is then the newest one.
+- A `preview` forgets nothing. The shown copy may have more than 10,000.
 
 More about step 2:
 
@@ -866,6 +875,7 @@ These follow from the sections above. A test can check them without the model.
 - While a group is open, the confirmed copy does not change.
 - The same inputs in the same order give the same answers, entries, faults, views and joined answers to `changes`, on every host that reads each of them to its last page.
 - Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy, and the same floor and the same saved numbers for each client. It has no refusals and no answers `undone`. A client without an entry has no record there, and its floor in the confirmed copy is 1.
+- While no group is open, the confirmed copy has at most 10,000 refusals and answers `undone`, and each client in it has a settled number.
 - `preview` changes nothing that lasts. Add `preview` steps anywhere, but not between two pages of a reading: the answers to clients, the entries, and the views of the decided and the confirmed copy stay the same. The answers to `changes` can differ, because they are about the shown copy.
 - `read` changes nothing. Add `read` steps anywhere, but not between two pages of a reading: the answers, the entries, all three views and the answers to `changes` stay the same.
 - **The old view with the changes is the new view.** Take the objects that a host has, if it keeps the rules of section 3. Replace or add the objects of the next answer, and take away its removed ids. The result is exactly the view of the shown copy. For a whole answer, start with no objects.
@@ -885,7 +895,7 @@ These follow from the sections above. A test can check them without the model.
 - Change one thing in the joined parts: `compare_part` finds a part that is not equal, or a part that cannot be read.
 - If `compare_part` finds every part equal and the last one was there, `load_part` takes the same parts in a new core.
 - **A group ends where its work gets too large, and nowhere else.** The entries, the confirmed copy before the group and the edits say where that is.
-- Send the edits that a group did not take again, in front of the next ones. Then each edit gets the same answer as in groups that never end early, if nobody holds something new and nothing else comes in between.
+- Send the edits that a group did not take again, in front of the next ones. Then each edit gets the same answer as in groups that never end early, if nobody holds something new, nothing else comes in between, and no old refusal goes (section 4).
 - An edit is saved at most once.
 - An object id is created at most once. It is there again only after an undo.
 - In every copy, also the shown one, each parent is an object of the same copy, nothing lies inside itself, and no level is above 64.

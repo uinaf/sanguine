@@ -16,7 +16,7 @@ import { hears, joined, openWorld, type World } from "./harness.ts";
 function restore({ database }: World, backTo: number, history = "restored"): void {
   database
     .prepare(
-      `UPDATE canvas SET history = ?,
+      `UPDATE canvas SET history = ?, extended = NULL, for_stop = 0,
         earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo', ?))`,
     )
     .run(history, backTo);

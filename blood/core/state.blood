@@ -19,11 +19,21 @@ pub struct Numbered { pub number: u64, pub first: Settled }
 /// `settled` goes from low to high and has each number once.
 pub struct Client { pub floor: u64, pub settled: Vec<Numbered> }
 
+/// A refusal or an answer `undone`, by the edit that got it.
+pub struct Refusal { priv client_id: str, priv number: u64 }
+
+/// More refusals than this are never confirmed: "Which refusals stay" in section 4.
+const MAX_REFUSALS: u64 = 10_000
+
+/// The confirmed refusals from old to new. `queue` can also have some that a floor made the core forget.
+pub struct Refusals { priv queue: Vec<Refusal>, priv first: u64, priv count: u64 }
+
 /// The confirmed copy.
 pub struct State {
     pub head: u64
     pub document: core.document.Document
     pub clients: std.BTreeMap<str, Client>
+    pub refusals: Refusals
     /// In the order of their numbers.
     pub runs: Vec<core.runs.Run>
 }
@@ -33,15 +43,17 @@ pub struct Layer {
     pub head: u64
     pub document: core.document.Layer
     pub clients: std.BTreeMap<str, Client>
+    /// In the order in which the edits were decided.
+    pub refused: Vec<Refusal>
     pub runs: Vec<core.runs.Changed>
 }
 
 pub fn State.new(head: u64) -> State {
-    State { head, document: core.document.Document.new(), clients: std.BTreeMap.new(), runs: [] }
+    State { head, document: core.document.Document.new(), clients: std.BTreeMap.new(), refusals: Refusals { queue: [], first: 0, count: 0 }, runs: [] }
 }
 
 pub fn Layer.new(head: u64) -> Layer {
-    Layer { head, document: core.document.Layer.new(), clients: std.BTreeMap.new(), runs: [] }
+    Layer { head, document: core.document.Layer.new(), clients: std.BTreeMap.new(), refused: [], runs: [] }
 }
 
 priv fn Client.new(floor: u64) -> Client { Client { floor, settled: [] } }
@@ -186,9 +198,61 @@ pub fn Layer.raise_floor(mut top: Layer, base: State, id: str, floor: u64) {
 
 pub fn Layer.settle(mut top: Layer, base: State, id: str, number: u64, settled: Settled) {
     change(mut top.clients, base.clients, id, 1, .Some(Numbered { number, first: settled }))
+    if is_refusal(settled) { top.refused.push(Refusal { client_id: id.clone(), number }) }
 }
 
-priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTreeMap<str, Client>, mut snapshot: core.snapshot.Snapshot) {
+priv fn is_refusal(settled: Settled) -> bool {
+    match settled.outcome {
+        .Saved(_) => false
+        _ => true
+    }
+}
+
+priv fn refusals_in(settled: Vec<Numbered>, below: u64) -> u64 {
+    let count: u64 = 0
+    for index in 0..place_of(settled, below) {
+        if is_refusal(settled[index].first) { count += 1 }
+    }
+    count
+}
+
+/// A number below the floor never comes back, so a refusal is gone exactly when its number is below.
+priv fn is_kept(clients: std.BTreeMap<str, Client>, refusal: Refusal) -> bool {
+    let .Some(client) = clients.get_view(refusal.client_id) else { return false }
+    refusal.number >= client.floor
+}
+
+/// Takes what is gone out of the queue, when that is about half of it.
+priv fn State.tidy(mut base: State) {
+    if base.refusals.queue.len() <= 2 * base.refusals.count + 256 { return }
+    let queue: Vec<Refusal> = Vec.with_capacity<Refusal>(base.refusals.count)
+    for index in base.refusals.first..base.refusals.queue.len() {
+        let refusal = base.refusals.queue[index]
+        if is_kept(base.clients, refusal) { queue.push(refusal.clone()) }
+    }
+    base.refusals.queue = move queue
+    base.refusals.first = 0
+}
+
+/// Forgets the oldest refusals above the limit, and each client that then has no settled number.
+priv fn State.forget_refusals(mut base: State) {
+    while base.refusals.count > MAX_REFUSALS {
+        let Refusal { client_id, number } = base.refusals.queue[base.refusals.first].clone()
+        base.refusals.first += 1
+        let .Some(known) = base.clients.remove(client_id) else { continue }
+        let client = move known
+        if number >= client.floor {
+            let at = place_of(client.settled, number)
+            let is_found = try { let _ = client.settled.remove(at)?; true } catch { std.NotFound {} => false }
+            assert is_found
+            base.refusals.count -= 1
+        }
+        if client.settled.len() > 0 { base.clients.insert(move client_id, move client) }
+    }
+    base.tidy()
+}
+
+priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTreeMap<str, Client>, mut count: u64, mut snapshot: core.snapshot.Snapshot) {
     while above.pop_first() is .Some(entry) {
         let (id, changed) = move entry
         let client = match below.remove(id) {
@@ -196,7 +260,9 @@ priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTr
             .None => Client.new(1)
         }
         snapshot.keep_client(id, client, changed.floor)
+        count -= refusals_in(client.settled, changed.floor)
         client.forget_below(changed.floor)
+        count += refusals_in(changed.settled, schema.wire.MAX_NUMBER + 1)
         let Client { floor, settled: known } = move client
         let Client { settled: new, .. } = move changed
         below.insert(move id, Client { floor, settled: joined(move known, move new) })
@@ -205,9 +271,11 @@ priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTr
 
 /// Makes the layer confirmed. The snapshot keeps what it still has to give.
 pub fn State.absorb(mut base: State, move top: Layer, mut snapshot: core.snapshot.Snapshot) {
-    let Layer { head, document, clients, runs } = move top
+    let Layer { head, document, clients, refused, runs } = move top
     base.head = head
     base.document.absorb(move document, mut snapshot)
-    absorb_clients(mut base.clients, move clients, mut snapshot)
+    absorb_clients(mut base.clients, move clients, mut base.refusals.count, mut snapshot)
+    for refusal in refused { base.refusals.queue.push(refusal.clone()) }
+    base.forget_refusals()
     core.runs.absorb(mut base.runs, move runs, mut snapshot)
 }
