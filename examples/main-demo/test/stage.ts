@@ -48,6 +48,8 @@ export type Tab = {
    * records that all tabs share, and its connection stays.
    */
   readonly freezes: () => Promise<void>;
+  /** No code of the page runs for this time. It writes nothing meanwhile, and then it goes on. */
+  readonly sleeps: (ms: number) => Promise<void>;
   /** The browser takes the page down at once, without a goodbye of its code. */
   readonly dies: () => Promise<void>;
   /** The line of the newest run without times, and the buttons beside it. */
@@ -290,6 +292,17 @@ export async function tabOf(page: Page): Promise<Tab> {
         setTimeout(freeze);
       }, frozenMs);
     },
+    sleeps: (ms) =>
+      page.evaluate((time) => {
+        setTimeout(() => {
+          const end = performance.now() + time;
+          let now = performance.now();
+
+          while (now < end) {
+            now = performance.now();
+          }
+        });
+      }, ms),
     dies: async () => {
       const session = await page.context().newCDPSession(page);
       const gone = page.waitForEvent("crash");
