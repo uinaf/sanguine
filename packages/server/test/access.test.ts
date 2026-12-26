@@ -4,7 +4,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { openClient } from "@sanguine.build/client";
 
 import { type Secrets, signPass } from "@sanguine.build/access";
-import { checkSecrets } from "@sanguine.build/access/inside";
 import type { Problem } from "@sanguine.build/room";
 import { number, object, parse } from "valibot";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
@@ -273,6 +272,7 @@ test.each([
 
 test("a server without a secret does not start", () => {
   expect(() => {
-    checkSecrets([]);
+    // @ts-expect-error The type wants one secret, and a program without types can still give none.
+    openAccess({ secrets: [], now: Date.now, report: () => {} });
   }).toThrow("needs at least one secret");
 });

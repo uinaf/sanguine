@@ -1,6 +1,12 @@
 import { decodeClientMessage, type Hello, ReconnectReason } from "@sanguine.build/proto/v1";
 
-import { canBePlace, strangeName, tellSeldom, type WhyEnded } from "@sanguine.build/access/inside";
+import {
+  canBePlace,
+  checkSecrets,
+  strangeName,
+  tellSeldom,
+  type WhyEnded,
+} from "@sanguine.build/access/inside";
 import { helloBytes, silenceMs, strangers } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
@@ -99,13 +105,22 @@ export function openRooms(host: Host): Rooms {
     );
   }
 
+  if (host.passes !== undefined) {
+    checkSecrets(host.passes.secrets);
+  }
+
   let askedFor = "";
 
   const tellWhy = tellSeldom<WhyEnded>(clock, (why) => {
     host.report({ canvas: askedFor, error: new Error(`a page needs a new pass: ${why}`) });
   });
 
-  function openGateOf(canvas: string, { send, getPass }: Stranger, turnAway: () => void) {
+  function openGateOf(
+    canvas: string,
+    { send, getPass }: Stranger,
+    turnAway: () => void,
+    report: (error: Error) => void,
+  ) {
     const { passes } = host;
 
     if (passes === undefined) {
@@ -113,15 +128,12 @@ export function openRooms(host: Host): Rooms {
     }
 
     return openGate({
-      ...{ canvas, passes, clock, send, turnAway, sign: getPass },
+      ...{ canvas, passes, clock, send, turnAway, report, sign: getPass },
       tell: (why) => {
         if (why !== "ended") {
           askedFor = strangeName(canvas);
           tellWhy(why);
         }
-      },
-      report: (error) => {
-        host.report({ canvas, error });
       },
     });
   }
@@ -291,30 +303,36 @@ export function openRooms(host: Host): Rooms {
         visitor.close();
       };
 
-      const gate = visitor.sender === undefined ? openGateOf(canvas, visitor, turnAway) : undefined;
+      let isKnown = visitor.sender !== undefined || visitor.getPass !== undefined;
 
-      const stepDown = () => {
-        if (hasLeft()) {
-          return;
-        }
+      const report = (error: Error) => {
+        host.report({ canvas: isKnown ? canvas : strangeName(canvas), error });
+      };
 
+      const gate =
+        visitor.sender === undefined ? openGateOf(canvas, visitor, turnAway, report) : undefined;
+
+      const turnAwayWith = (reason: ReconnectReason) => {
         try {
-          visitor.send(
-            encode({ case: "reconnect", value: { reason: ReconnectReason.steppedDown } }),
-          );
+          visitor.send(encode({ case: "reconnect", value: { reason } }));
         } catch (cause) {
-          host.report({
-            canvas,
-            error: new Error("a connection did not take a message", { cause }),
-          });
+          turnAway();
+          report(new Error("a connection did not take a message", { cause }));
+
+          return;
         }
 
         turnAway();
       };
 
+      const stepDown = () => {
+        if (!hasLeft()) {
+          turnAwayWith(ReconnectReason.steppedDown);
+        }
+      };
+
       const sayFull = () => {
-        visitor.send(encode({ case: "reconnect", value: { reason: ReconnectReason.full } }));
-        turnAway();
+        turnAwayWith(ReconnectReason.full);
       };
 
       const readPass = async (given: Promise<string>): Promise<Peer | undefined> => {
@@ -364,6 +382,8 @@ export function openRooms(host: Host): Rooms {
           return;
         }
 
+        isKnown = true;
+
         if (!waitsFor(canvas, visitor)) {
           sayFull();
 
@@ -396,15 +416,14 @@ export function openRooms(host: Host): Rooms {
         }
       };
 
-      enter().catch((error: unknown) => {
-        if (!closed.signal.aborted) {
-          host.report({
-            canvas,
-            error: new Error(`the room "${canvas}" does not open`, { cause: error }),
-          });
-        }
-
+      enter().catch((cause: unknown) => {
         turnAway();
+
+        if (!closed.signal.aborted) {
+          const name = isKnown ? canvas : strangeName(canvas);
+
+          report(new Error(`the room "${name}" does not open`, { cause }));
+        }
       });
 
       return {

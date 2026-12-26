@@ -687,6 +687,62 @@ test.each(strangeNames)("the operator hears of a stranger with %s", async (_, na
   expect(cost.claims).toBe(0);
 });
 
+test("strangers whose connections take no message give their places back, and the log stays short", async () => {
+  const { here } = world();
+  const long = "x".repeat(500);
+  let closed = 0;
+
+  const deaf = () =>
+    here.rooms.join(long, {
+      send: () => {
+        throw new Error("the socket is gone");
+      },
+      close: () => {
+        closed += 1;
+      },
+    });
+
+  for (let at = 0; at < strangers.most; at += 1) {
+    deaf();
+  }
+
+  deaf();
+  await becomes(() => closed, 1);
+  expect(here.problems.map(({ canvas }) => canvas)).toEqual([`${"x".repeat(64)}…`]);
+  here.clock.pass(strangers.helloMs);
+  await becomes(() => closed, strangers.most + 1);
+  await enters(here);
+});
+
+test("a room that ends gives the places of strangers back before it tells the operator", async () => {
+  const events: Array<string> = [];
+
+  const here = openWorld({
+    passes: usual,
+    report: () => {
+      events.push("told");
+    },
+  });
+
+  here.rooms.join("canvas", {
+    send: () => {
+      throw new Error("the socket is gone");
+    },
+    close: () => {
+      events.push("closed");
+    },
+  });
+  await settle();
+  await here.rooms.stop();
+  expect(events).toEqual(["closed", "told"]);
+});
+
+test("a room that reads passes with a bad secret does not start", () => {
+  // @ts-expect-error The type wants one secret, and a program without types can still give none.
+  expect(() => world({ secrets: [] })).toThrow("needs at least one secret");
+  expect(() => world({ secrets: ["x".repeat(31)] })).toThrow("needs at least 32");
+});
+
 test.each([
   ["a", "b"],
   ["é", ""],
