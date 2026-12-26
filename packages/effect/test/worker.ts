@@ -15,21 +15,11 @@ class Model extends Context.Service<Model, { readonly ask: Effect.Effect<string>
         return yield* Effect.fail(new Error("MODEL_KEY is not set."));
       }
 
-      const { readable, writable } = new TransformStream<string, string>();
-      const writer = writable.getWriter();
-      const reader = readable.getReader();
-
       yield* Effect.acquireRelease(Effect.log("the model is open"), () =>
         Effect.log("the model is closed"),
       );
 
-      return {
-        ask: Effect.promise(async () => {
-          void writer.write(`Asked with ${key}`);
-
-          return (await reader.read()).value ?? "";
-        }),
-      };
+      return { ask: Effect.succeed(`Asked with ${key}`) };
     }),
   );
 }
