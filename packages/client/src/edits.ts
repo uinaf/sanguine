@@ -160,7 +160,7 @@ const answer = (id: string, { message, next, canSendAgain: _, ...how }: End): Ed
 const whyGone = {
   closed: {
     message: "The canvas was closed before the server answered.",
-    next: "Open the canvas again. The change goes out by itself, if this device still has it.",
+    next: "Open the canvas again. If this device still has the change, it goes out, or it is on the list of unsaved changes.",
   },
   "next person": {
     message: "Somebody else signed in before the server answered.",
