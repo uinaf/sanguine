@@ -3,7 +3,7 @@ import { instance, is } from "valibot";
 import { objectSpace } from "./budget.ts";
 import type { ClaimingJournal, ClientIds, Snapshots } from "./journal.ts";
 import { checkNames, checkSnapshotNames } from "./names.ts";
-import type { Database, NotStored } from "./sqlite-database.ts";
+import { type Database, keepFree, type NotStored } from "./sqlite-database.ts";
 import { openClients, openJournal } from "./sqlite-statements.ts";
 
 type Value = string | number | null | ArrayBuffer;
@@ -37,7 +37,7 @@ const rowOf = (row: Record<string, Value>) =>
     ]),
   );
 
-function linesOf(limitBytes: number) {
+function reserveOf(limitBytes: number): number {
   const { leastReserveBytes } = objectSpace;
 
   if (!Number.isSafeInteger(limitBytes) || limitBytes <= leastReserveBytes) {
@@ -46,18 +46,12 @@ function linesOf(limitBytes: number) {
     );
   }
 
-  const reserve = Math.max(leastReserveBytes, limitBytes / 100);
-
-  return {
-    content: limitBytes - reserve,
-    client: limitBytes - reserve / 2,
-    stop: limitBytes - reserve / 4,
-  };
+  return Math.max(leastReserveBytes, limitBytes / 100);
 }
 
 function databaseOf(storage: ObjectStorage, limitBytes: number): Database {
   const { sql } = storage;
-  const lines = linesOf(limitBytes);
+  const reserve = reserveOf(limitBytes);
 
   const inTransaction = <Done>(work: () => Done): Done => storage.transactionSync(work);
 
@@ -90,7 +84,7 @@ function databaseOf(storage: ObjectStorage, limitBytes: number): Database {
       sql.exec(query);
     },
     ...{ inOneWrite, inTransaction, inOneMoment: (work) => work() },
-    hasSpaceFor: (kind, bytes) => sql.databaseSize + bytes <= lines[kind],
+    hasSpaceFor: keepFree(() => limitBytes - sql.databaseSize, reserve),
   };
 }
 

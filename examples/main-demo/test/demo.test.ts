@@ -231,6 +231,9 @@ test("a page that is loaded again beside a frozen one opens, and has its edits b
   expect(await lookFor(other.unsaved, asks(30))).toBe(asks(30));
 });
 
+const noUndo =
+  "No undo now. Another tab holds up this browser, so this page cannot see what a closed tab left. Close that tab. Then try again.";
+
 test("an undo never passes an edit of a closed tab that a frozen one hides", async () => {
   const { log, ann, other, open, kill } = await setStage(promiseOnSqlite);
 
@@ -257,13 +260,17 @@ test("an undo never passes an edit of a closed tab that a frozen one hides", asy
       timeout: 15_000,
     })
     .toBe(true);
+
+  const hidden = `${moved(40).replace(" | Undo", "")} | ${noUndo}`;
+
+  expect(await lookFor(next.run, hidden)).toBe(hidden);
   await ann.closes();
   await next.waitsForDevice();
   await next.goesOn();
   await expect
     .poll(async () => (await next.weeks())["Choose the date"], { timeout: 15_000 })
     .toBe(30);
-  expect(await next.run(), "once the edit is there").toBe(moved(40));
+  expect(await lookFor(next.run, moved(40)), "once the edit is there").toBe(moved(40));
   expect(await next.unsaved()).toBe(didNotStart);
   await next.clicks("Send again");
   await expect.poll(next.run).toMatch(/Undone by you\./u);
