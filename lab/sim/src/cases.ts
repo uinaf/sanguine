@@ -100,7 +100,7 @@ const answers: Cases<string> = {
   ...allOften(["batch of a dead server: stored", "batch of a dead server: fenced"]),
   ...allOften(["journal said stored", "journal said conflict", "journal said fenced"]),
   ...{ "answer late: fenced": "rare", "answer lost: fenced": "rare" },
-  "answer: fenced": { never: "it needs a second server that lives" },
+  "answer: fenced": "often",
   "answer: conflict": { never: "it needs a second server that lives" },
   ...allOften(["question: held", "claim: claimed", "claim: held", "extend: held", "extend: busy"]),
 };
@@ -108,6 +108,7 @@ const answers: Cases<string> = {
 const others: Cases<string> = allOften([
   ...[
     "batch sent again",
+    ...["journal out of reach", "server says later"],
     "edit of a large group tried alone",
     "connection refused",
     "stranger",
