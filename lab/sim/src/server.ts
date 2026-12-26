@@ -378,16 +378,15 @@ export function newServer(number: number, setting: Setting): Server {
     const address = `server ${number}`;
     const claimed = new Map<string, Claim>();
     const isElsewhere = new Set<string>();
-    /** The last question for each canvas, until the server heard its answer without a standstill. */
     const unheard = new Map<string, { isLost: boolean; readonly standstills: number }>();
 
     const guarded: ClaimingJournal = {
       claim: (wanted, ...question) => {
         dieIf("at the claim");
 
-        const question = { isLost: false, standstills };
+        const asked = { isLost: false, standstills };
 
-        unheard.set(wanted, question);
+        unheard.set(wanted, asked);
 
         const answered = ask("claim", "claim fails", async () => {
           const answer = await journal.claim(wanted, ...question);
@@ -404,18 +403,18 @@ export function newServer(number: number, setting: Setting): Server {
             judgeOf(wanted).claims(me.name, answer);
           }
 
-          question.isLost = answer.tag === "claimed" && takeClaimTrouble("claim") !== undefined;
+          asked.isLost = answer.tag === "claimed" && takeClaimTrouble("claim") !== undefined;
 
           return answer;
         });
 
         return new Promise((resolve, reject) => {
           answered.then((answer) => {
-            if (question.isLost) {
+            if (asked.isLost) {
               return;
             }
 
-            if (unheard.get(wanted) === question && question.standstills === standstills) {
+            if (unheard.get(wanted) === asked && asked.standstills === standstills) {
               unheard.delete(wanted);
             }
 
