@@ -14,6 +14,8 @@ const usage = `node lab/sim/main.ts [options]
   --from <n>        first seed. 1 when not given
   --servers <n>     servers in each story, 1 or 2. 1 when not given
   --real            real SQLite, a real socket and the device of a browser in place of the fakes
+  --minutes <n>     stop after this time, at the end of a story. --stories is the most then
+  --least <n>       with --minutes: fewer stories than this are no verdict
   --all             go on after a trouble, and shrink one story of each kind
   --quick           do not shrink
   --lenient         go on after a forbidden call or a reported problem
@@ -35,7 +37,7 @@ Exit codes:
   3  the product or the simulator crashed
   4  a story timed out
   5  a loop called the journal or a socket in a way that the rules do not allow
-  6  no verdict: a case never occurred, --lenient went on after something that ends a story, or
+  6  no verdict: a case never occurred, --minutes played too few stories, --lenient went on after something that ends a story, or
      --known found failures that its list does not have or more than it allows
  20  the judge says that a promise is broken`;
 
@@ -43,6 +45,8 @@ const options = {
   stories: { type: "string", default: "1000" },
   from: { type: "string", default: "1" },
   servers: { type: "string", default: "1" },
+  minutes: { type: "string" },
+  least: { type: "string", default: "1" },
   real: { type: "boolean", default: false },
   all: { type: "boolean", default: false },
   quick: { type: "boolean", default: false },
