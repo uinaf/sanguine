@@ -1,10 +1,23 @@
 import { type Edit, type Entry, type Held, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, entry, entryOf, fieldSet, withEdit } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  create,
+  entry,
+  entryOf,
+  fieldSet,
+  move,
+  remove,
+  set,
+  setOrder,
+  setPoint,
+  withEdit,
+} from "../../core/test/words.ts";
 import type { OpenCanvas } from "../src/canvas.ts";
 import { openOn, startRun } from "../src/inside.ts";
-import { entries, type Line, newWires, sees, type welcome } from "./harness.ts";
+import { newSeen } from "../src/seen.ts";
+import { entries, type Line, newWires, sees, type welcome, keyFor } from "./harness.ts";
 import { Plan, stored, Task, task } from "./plan.ts";
 
 const editsIn = ({ said }: Line): Array<Edit> =>
@@ -120,7 +133,7 @@ test("an agent that has read nothing says so, and hears what to do", async () =>
 
   expect(await says()).toEqual({
     answer: {
-      ...{ status: "refused", code: "changed", id: "A/2" },
+      ...{ status: "refused", code: "changed", id: keyFor("A/2") },
       message: "Somebody else has changed this since the agent read it.",
       next: "Read it again, and make a new change.",
     },
@@ -133,7 +146,7 @@ test("an agent hears which nodes somebody holds, who, and for how long at most",
   const { answer } = await says([{ objectId: "one", holder: { id: "ben" }, leftMs: 3200 }]);
 
   expect(answer).toEqual({
-    ...{ status: "refused", code: "held", id: "A/2" },
+    ...{ status: "refused", code: "held", id: keyFor("A/2") },
     message: "Somebody is moving or changing this right now.",
     next: "Wait until they let go, or go on with something else. Then read it again, and make a new change.",
     held: [{ node: "one", by: { id: "ben" }, leftMs: 3200 }],
@@ -149,7 +162,7 @@ test("a held refusal without a list still says what to do next", async () => {
   const { answer } = await says(undefined, RefusalReason.held);
 
   expect(answer).toEqual({
-    ...{ status: "refused", code: "held", id: "A/2" },
+    ...{ status: "refused", code: "held", id: keyFor("A/2") },
     message: "Somebody is moving or changing this right now.",
     next: "Wait until they let go, or go on with something else. Then read it again, and make a new change.",
   });
@@ -198,4 +211,28 @@ test("what a person reads on the same canvas does not count for the agent", asyn
 
   await personWrites("one", 5);
   expect((await says()).seen).toEqual([0, 0, 0]);
+});
+
+test("every change but a create says up to where the agent had seen its object", () => {
+  const seen = newSeen();
+
+  seen.one("card", 7);
+
+  const signed = seen.sign([
+    create("card"),
+    move("card", { x: 1 }),
+    setPoint("card", 1),
+    setOrder("card", "a"),
+    set("card", "title", "Cups"),
+    remove("card"),
+  ]);
+
+  expect(signed.map(({ kind, seenUpTo }) => [kind.case, seenUpTo])).toEqual([
+    ["create", 0],
+    ["move", 7],
+    ["setPoint", 7],
+    ["setOrder", 7],
+    ["setField", 7],
+    ["delete", 7],
+  ]);
 });

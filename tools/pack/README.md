@@ -5,6 +5,7 @@ Turns `proto`, `proto/effect` and every folder in `packages` into the file that 
 ```sh
 node tools/pack/src/main.ts FOLDER          # one .tgz for each package
 node tools/pack/src/main.ts --accept-sizes  # takes the new sizes, when a package had to grow or shrink
+node tools/pack/src/main.ts --accept-names  # takes the new public names
 ```
 
 - **Inside the repository the packages stay TypeScript,** so nobody builds before a test. A user gets JavaScript with types, because Node loads no TypeScript from `node_modules`.
@@ -13,5 +14,6 @@ node tools/pack/src/main.ts --accept-sizes  # takes the new sizes, when a packag
 - **Node 24.15 and newer, but not 25.0 to 25.7.** The journal needs `database.limits` of `node:sqlite`, which older ones do not have. [`toolchain.ts`](../toolchain.ts) pins the oldest one, and the test runs an app on it.
 - **Bun 1.4.5** installs the packages and runs the same app. We have tried no other version of Bun.
 - **[`sizes.json`](sizes.json)** has the unpacked bytes of each package without `core.wasm`. The test fails when the larger one of the old and the new size is more than 1.25 times the smaller one.
+- **[`names.json`](names.json)** has every public name of every entry, and says whether it is a type or a value. The test fails when a name comes, goes or changes its kind, so each change of the public API stands in the diff, and a reviewer sees it there. It does not see that a type itself has changed.
 
 The tests install from a small registry of their own on this computer, and never ask npm. One of them copies [the starter](../../examples/starter/README.md) into an empty folder, installs it with these packages and uses it in a real browser. Another one installs them in [a small project](test/outside) that tests its own agent and its own journal with `@sanguine.build/testing`. The registry has the Vite of our toolchain under the name `vite`, not the one from npm.
