@@ -2371,7 +2371,6 @@ test.for([
   ["while the room reads them", ["asks"], []],
   ["without a read", [], ["saved before its entry"]],
   ["after the read", ["asks", "gets"], ["saved before its entry"]],
-  ["while the room reads for somebody else", ["asks", "stores"], ["saved before its entry"]],
 ] as const)("saved comes before older entries %s", ([, steps, trouble]) => {
   const now = court();
   const own = entryOf(1, "create");
@@ -2385,9 +2384,6 @@ test.for([
     gets: () => {
       now.judge.hasReadOlder("server", 0);
     },
-    stores: () => {
-      now.judge.sends("server", batchOf(1, "own", own)).hears({ tag: "stored", head: 1 });
-    },
   };
 
   for (const step of steps) {
@@ -2396,6 +2392,44 @@ test.for([
 
   now.answers(1, savedAt(1));
   expect(whats(now)).toEqual(trouble);
+});
+
+test("saved does not come before the newest entry while the room reads older ones for somebody else", () => {
+  const now = court();
+  const own = entryOf(1, "create");
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.getsFromBo(2, "create");
+
+  const batch = now.judge.sends("server", batchOf(1, "own", own, 1));
+
+  now.stores(own);
+  now.judge.hasRead("server", 1);
+  batch.hears({ tag: "stored", head: 2 });
+  now.judge.asksToRead("server", "canvas", "history", 0, forgets);
+  now.answers(1, savedAt(2));
+  expect(whats(now)).toEqual(["saved before its entry"]);
+});
+
+test.for([
+  ["the entry that it forgot", 0, false],
+  ["the newest one, which it has", 1, true],
+] as const)("after a late answer to an older batch, a room reads %s", ([, after, isTrouble]) => {
+  const now = court();
+  const older = entryOf(1, "create", { author: Bo, clientId: "other" });
+
+  now.stores(older);
+  now.stores(second);
+  now.judge.hasRead("server", 0);
+
+  const late = now.judge.sends("server", batchOf(1, "older", older));
+
+  now.judge.sends("server", batchOf(1, "older", older)).hears({ tag: "stored", head: 1 });
+  now.judge.sends("server", batchOf(1, "newer", second, 1)).hears({ tag: "stored", head: 2 });
+  late.hears({ tag: "stored", head: 1 });
+  now.judge.asksToRead("server", "canvas", "history", after, forgets);
+  expect(whats(now).some((line) => line.endsWith("what it has (W1)"))).toBe(isTrouble);
 });
 
 test("saved may come before its entry only while the reader has something to confirm", () => {
