@@ -139,7 +139,6 @@ test.each(Array.from({ length: 16 }, (_, turns) => turns))(
   },
 );
 
-/** A world in which the first canvas that is given back waits for `given`. */
 function slowToGiveBack() {
   const given = Promise.withResolvers<undefined>();
   let ends = 0;
