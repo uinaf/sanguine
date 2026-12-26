@@ -19,7 +19,8 @@ export function memoryOf(chosen: Partial<Memory> = {}): Memory {
     isWithin(memory.connections, 1, usualMemory.connections) &&
     isWithin(memory.placeBytes, 0, usualMemory.placeBytes) &&
     isWithin(memory.sharedBytes, leastSharedBytes, usualMemory.sharedBytes) &&
-    isWithin(memory.keptPieceBytes, 0, usualMemory.keptPieceBytes)
+    isWithin(memory.keptPieceBytes, 0, usualMemory.keptPieceBytes) &&
+    isWithin(memory.dragObjects, 1, usualMemory.dragObjects)
   )) {
     throw new RangeError(
       `a host can only lower what a room holds, to one connection and ${leastSharedBytes} shared bytes at least: ${JSON.stringify(memory)}`,

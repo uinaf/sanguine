@@ -1,6 +1,6 @@
 import type { Edit, PeerDrag } from "@sanguine.build/proto/v1";
 
-import { dragBytes, dragObjects, dragRoomBytes, dragsMs, leastMessageBytes } from "./budget.ts";
+import { dragBytes, dragRoomBytes, dragsMs, leastMessageBytes } from "./budget.ts";
 import type { Clock } from "./clock.ts";
 import type { Pending } from "./pending.ts";
 import { Broken, encode } from "./sending.ts";
@@ -116,6 +116,7 @@ export function relayDrags(
   openRound: () => ReadonlyArray<RoundReader>,
   pending: Pending,
   left: Shares["left"],
+  mostObjects: number,
 ): Drags {
   const clients = new Map<string, Mine>();
   let isRunning = false;
@@ -227,7 +228,7 @@ export function relayDrags(
     const { objectId, nextEdit } = value.drag;
     const known = objects.get(objectId);
 
-    if (known === undefined && objects.size >= dragObjects) {
+    if (known === undefined && objects.size >= mostObjects) {
       return;
     }
 

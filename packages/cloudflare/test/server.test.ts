@@ -7,6 +7,7 @@ import {
   ReconnectReason,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
+import { smallHost } from "@sanguine.build/room";
 import { instance, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 
@@ -92,7 +93,7 @@ test("a page that finds no free place hears that the canvas is full", async () =
 
   const welcomed: Array<string> = [];
 
-  for (let group = 0; group < 8; group += 1) {
+  for (let group = 0; group < smallHost.memory.connections / 64; group += 1) {
     const pages = await Promise.all(Array.from({ length: 64 }, () => openPage(port)));
 
     welcomed.push(...pages.flatMap(({ heard: [first] }) => first?.case ?? []));
