@@ -1,9 +1,11 @@
 import {
   type Author,
   decodeSnapshotPart,
+  type Earlier,
   encodeSnapshotPart,
   RunStage,
   type SnapshotPart,
+  type SnapshotRun,
 } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -193,6 +195,74 @@ const byHand = [
     ],
   }),
 ] as const;
+
+const emptyRun = (author: number): SnapshotRun => ({
+  ...{ author, stage: RunStage.open, closedAt: 0, tooOld: false, earlier: [] },
+  undoSize: 1024 + 2 * 160,
+  undoItems: 2,
+});
+
+const deletedCard: Earlier = {
+  objectId: "card",
+  kind: {
+    case: "object",
+    value: {
+      ...{ id: "card", type: "card", fields: [] },
+      place: { parentId: "", order: Uint8Array.of(128) },
+      placeWriter: 2,
+      point: { x: 0, y: 0 },
+      pointWriter: 2,
+    },
+  },
+};
+
+const ancestors: Earlier = {
+  objectId: "card",
+  kind: { case: "ancestors", value: { ancestors: [], deletedAt: 3, deletedChange: 0 } },
+};
+
+test.each([false, true])(
+  "the next run exposes missing ancestors, across parts: %s",
+  async (cut) => {
+    const bot = authorOf("bot 2/ann");
+    const next = authorOf("cat 4/ann");
+
+    const start = {
+      position: 5,
+      more: true,
+      deletedIds: ["card"],
+      writers: [bot, authorOf("ann")],
+    };
+
+    const run = {
+      ...emptyRun(1),
+      undoSize: 1024 + 3 * 160 + 160 + 4 + 4 + 4,
+      undoItems: 4,
+    };
+
+    for (const complete of [true, false]) {
+      const core = await newCore();
+      const earlier = complete && !cut ? [deletedCard, ancestors] : [deletedCard];
+      const first = { ...run, earlier };
+
+      if (cut) {
+        expect(brief(core, loadPart(encoded({ ...start, runs: [first] })))).toBe("nothing");
+      }
+
+      const part = cut
+        ? encoded({
+            position: 5,
+            number: 1,
+            more: true,
+            writers: complete ? [bot, next] : [next],
+            runs: complete ? [{ ...run, earlier: [ancestors] }, emptyRun(2)] : [emptyRun(1)],
+          })
+        : encoded({ ...start, writers: [...start.writers, next], runs: [first, emptyRun(3)] });
+
+      expect(brief(core, loadPart(part))).toBe(complete ? "nothing" : "fault badPart");
+    }
+  },
+);
 
 async function loaded(...entries: ReadonlyArray<Uint8Array>): Promise<Core> {
   const core = await newCore();
