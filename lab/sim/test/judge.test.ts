@@ -1784,6 +1784,24 @@ test("a refusal under a number that the page has left is wrong when the edit was
   expect(whats(now).filter((what) => what.startsWith("refused"))).toEqual(["refused but stored"]);
 });
 
+test("a refusal under a new number is judged by the canvas on which that copy came", () => {
+  const now = court();
+
+  now.asks(1, "move");
+  now.sends(1);
+
+  const edits = now.recordOf({}).edits.map(({ edit }) => ({
+    ...{ edit: { ...edit, number: 2 }, state: "sent" as const },
+  }));
+
+  now.getsFromBo(2, "create");
+  now.keeps(edits);
+  now.leaves(2);
+  now.answers(2, missing);
+
+  expect(whats(now)).toEqual(["refused a good edit"]);
+});
+
 const secondCopies: Record<string, { does: (now: Court) => void; seen: Array<string> }> = {
   "no new question": {
     does: (now) => {
