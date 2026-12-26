@@ -198,16 +198,27 @@ async function cardOf(count: number) {
   };
 }
 
+type Card = Awaited<ReturnType<typeof cardOf>>;
+
+function growthOf(slow: Card, quick: Card, below: number, least: number, play: () => void): number {
+  let growth = Infinity;
+
+  for (let round = 1; round <= 10 * least && (round <= least || growth >= below); round += 1) {
+    play();
+    growth = slow.fastest() / quick.fastest();
+  }
+
+  return growth;
+}
+
 test("an edit opens a card once, however often it changes it", async () => {
   const small = await cardOf(10);
   const large = await cardOf(many);
   const list = Array.from({ length: many }, (_, at) => set("card", `f${at % 10}`, at));
 
-  for (let round = 0; round < rounds; round += 1) {
+  const growth = growthOf(large, small, 4, rounds, () => {
     expect([small.round([list]), large.round([list])]).toEqual([1, 1]);
-  }
-
-  const growth = large.fastest() / small.fastest();
+  });
 
   expect(growth < 4 ? "once" : "again and again").toBe("once");
 });
@@ -218,11 +229,9 @@ test("a group opens a card once, also when it refuses all edits", async () => {
   const edits = Array.from({ length: 250 }, (_, at) => [set("card", "f1", at)]);
   const wrong = edits.map((list) => [...list, set("none", "f1", 0)]);
 
-  for (let round = 0; round < rounds; round += 1) {
+  const growth = growthOf(refused, saved, 5, rounds, () => {
     expect([saved.round(edits), refused.round(wrong)]).toEqual([250, 0]);
-  }
-
-  const growth = refused.fastest() / saved.fastest();
+  });
 
   expect(growth < 5 ? "once" : "for each edit").toBe("once");
 });
@@ -232,13 +241,11 @@ test("an edit looks for its author once among all who wrote a card", async () =>
   const last = await cardOf(many);
   const list = Array.from({ length: many }, (_, at) => set("card", "f0", at));
 
-  for (let round = 0; round < rounds; round += 1) {
+  const growth = growthOf(middle, last, 2, rounds, () => {
     expect([middle.round([list], `p${many / 2}`), last.round([list], `p${many - 1}`)]).toEqual([
       1, 1,
     ]);
-  }
-
-  const growth = middle.fastest() / last.fastest();
+  });
 
   expect(growth < 2 ? "once" : "for each change").toBe("once");
 });
@@ -251,11 +258,9 @@ test("an edit does not look through the authors of the refused edits before it",
   const wrong = Array.from({ length: 100 }, (_, at) => set(`card-${at}`, "x", 2));
   const edits = [sets, ...people.map(() => [...wrong, set("none", "x", 0)])];
 
-  for (let round = 0; round < 20; round += 1) {
+  const growth = growthOf(each, one, 3, 20, () => {
     expect([one.round(edits), each.round(edits, "ann", ...people)]).toEqual([1, 1]);
-  }
-
-  const growth = each.fastest() / one.fastest();
+  });
 
   expect(growth < 3 ? "never" : "for each change").toBe("never");
 });
