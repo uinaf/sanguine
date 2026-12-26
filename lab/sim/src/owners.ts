@@ -58,6 +58,7 @@ type Owner = {
   waitsUntil: number | undefined;
   arrived: number;
   positions: ReadonlyArray<number>;
+  readonly olderReads: Set<number>;
   base: number;
   readable: number;
   isRead: boolean;
@@ -85,6 +86,8 @@ export type Owners = {
   ) => boolean;
   readonly hasListed: (server: string, positions: ReadonlyArray<number>) => void;
   readonly hasRead: (server: string, count: number) => void;
+  /** A page of older entries is there. Until then, "saved" can go ahead of them (W4). */
+  readonly hasReadOlder: (server: string, after: number) => void;
   readonly remembers: (server: string, client: string) => void;
   /** Gives a way to say what the server heard, and whether it has sent the batch again since. */
   readonly sends: (
@@ -757,6 +760,7 @@ export function watchOwners(
             position > (reachOf.get(line) ?? 0) &&
             position <= (owners.get(server)?.readable ?? 0) &&
             (reachOf.get(line) ?? 0) >= (owners.get(server)?.base ?? 0) &&
+            (owners.get(server)?.olderReads.size ?? 0) === 0 &&
             (marksOn.get(line) ?? []).length === 0
           ) {
             fail(
@@ -855,6 +859,7 @@ export function watchOwners(
           lastLook: undefined,
           waitsUntil: undefined,
           positions: [],
+          olderReads: new Set(),
           base: 0,
           readable: Infinity,
           isRead: false,
@@ -891,6 +896,7 @@ export function watchOwners(
             ? "older entries come from the journal"
             : "a room reads what it no longer keeps",
         );
+        owner.olderReads.add(after);
       } else if (owner !== undefined && (after > 0 || owner.positions.includes(1))) {
         owner.base = after + 1;
         expect(
@@ -908,6 +914,9 @@ export function watchOwners(
       if (owner !== undefined) {
         owner.positions = positions;
       }
+    },
+    hasReadOlder: (server, after) => {
+      owners.get(server)?.olderReads.delete(after);
     },
     hasRead: (server, count) => {
       const owner = owners.get(server);

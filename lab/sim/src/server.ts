@@ -583,7 +583,7 @@ export function newServer(number: number, setting: Setting): Server {
 
         dieIf("at the read");
 
-        return ask("read", "read fails", async () => {
+        const answer = ask("read", "read fails", async () => {
           const reading = await journal.read(from, after);
 
           if (isOpening && reading.tag === "entries") {
@@ -592,6 +592,17 @@ export function newServer(number: number, setting: Setting): Server {
 
           return reading;
         });
+
+        void answer.then(
+          ({ tag }) => {
+            if (!isOpening && tag === "entries") {
+              judgeOf(wanted).hasReadOlder(me.name, after);
+            }
+          },
+          () => {},
+        );
+
+        return answer;
       },
       commit: (batch) => commit(journal, me, batch),
       find: async (from, ids) => {
