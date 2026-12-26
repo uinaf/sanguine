@@ -168,6 +168,22 @@ test.each<[string, Step]>([
   expect(here.rooms.state("canvas")).toBe("serving");
 });
 
+test("a server keeps nothing of a stranger who leaves without a hello", async () => {
+  const here = openWorld({
+    passes: { secrets: [secret], watches: true, reach: "this_computer" },
+  });
+
+  const stays = await staysEachTime(here, async () => {
+    const stranger = newTab(here, null);
+
+    await settle();
+    stranger.leaves();
+    await settle();
+  });
+
+  expect(stays, "objects for each stranger").toBe(0);
+});
+
 const bytesAndBuffer = 2;
 
 test("an open room keeps only the edit of a page that left while it was stored", async () => {

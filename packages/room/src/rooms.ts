@@ -262,6 +262,7 @@ export function openRooms(host: Host): Rooms {
         unknown.delete(visitor);
         stopWaiting?.();
         gate?.pass.leave();
+        signed.resolve("");
       };
 
       const turnAway = () => {
