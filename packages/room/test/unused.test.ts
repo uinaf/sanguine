@@ -11,7 +11,6 @@ const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 const stateIn = (here: World) => () => here.rooms.state("canvas");
 
-/** The journal counts each claim, and each time that a canvas is given back. */
 const claimsIn = ({ database }: World): number =>
   Number(database.prepare("SELECT fence FROM canvas").get()?.["fence"]);
 
@@ -295,4 +294,16 @@ test("a host that takes unused canvases out of the memory itself keeps the room,
   expect(here.clock.sleeping()).toEqual([]);
   await passesMs(here, 5 * unusedMs);
   expect(stateIn(here)()).toBe("serving");
+});
+
+test.each([
+  ["a person who only looks", "bob"],
+  ["an agent", "bot for bob"],
+])("%s keeps the canvas in the memory", async (_, author) => {
+  const here = openWorld();
+
+  await joined(here, "B", { author });
+  await passesMs(here, 5 * unusedMs);
+  expect(stateIn(here)()).toBe("serving");
+  expect(claimsIn(here)).toBe(1);
 });

@@ -4,7 +4,7 @@ import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { bytesOf, create, created, edit, entry, remove, set } from "../../core/test/words.ts";
-import { helloBytes, usualMemory, patience, silenceMs } from "../src/budget.ts";
+import { helloBytes, usualMemory, patience, silenceMs, unusedMs } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import { takes } from "../../testing/src/takes.ts";
 import {
@@ -16,6 +16,7 @@ import {
   newTab,
   newWorld,
   passUntil,
+  passesMs,
   pauses,
   reacts,
   trappingCore,
@@ -559,6 +560,25 @@ test("for a minute after a trap, only the new edits of its sender get no answer"
   next.edit(later);
   await hears(next, "A2 saved");
   expect(next.savedAt).toEqual(["A2 at 3"]);
+  expect(here.problems, "the times that the room stopped").toHaveLength(1);
+});
+
+test("an edit that stopped the core does not stop it again after its canvas left the memory", async () => {
+  const here = worldWithTraps((kind) => kind.case === "decide");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  await joined(here, "A").then((tab) => {
+    tab.leaves();
+  });
+  await passesMs(here, unusedMs);
+  await becomes(() => here.rooms.state("canvas"), "closed");
+
+  const again = await joined(here, "A");
+
+  again.edit(card);
+  await hears(again, "A1 refused trapped");
   expect(here.problems, "the times that the room stopped").toHaveLength(1);
 });
 

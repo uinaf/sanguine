@@ -128,6 +128,7 @@ const others: Cases<string> = allOften([
   "a dismissed note is still on the device",
   ...["message of a silent server", "page left with a silent server"],
   ...["a canvas was given back", "a server stood still"],
+  "a canvas that nobody used left the memory",
   "a planned stop with a save on its way",
   ...["server died after it closed", "tab closed for good", "tab closed for good with open edits"],
   ...["device went back", "device went back to older numbers"],
