@@ -309,7 +309,11 @@ test("somebody else who signs in gets no list and no answer of the person before
   await sees(() => plan.canvas.saveState().state, "saved");
   expect(plan.canvas.unsaved()).toEqual([]);
   expect(first(plan).week).toBe(1);
-  expect(await answered).toMatchObject({ status: "undecided", id: "A/1" });
+  expect(await answered).toEqual({
+    ...{ status: "undecided", id: "A/1" },
+    message: "Somebody else signed in before the server answered.",
+    next: "The change waits on this device for the person who made it. When that person signs in here again, it goes out, or it is on the list of unsaved changes.",
+  });
   expect(sentTo(next)).toEqual([]);
 });
 
