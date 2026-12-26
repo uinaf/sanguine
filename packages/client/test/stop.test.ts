@@ -15,8 +15,9 @@ import {
 } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
-import type { Kept } from "../src/client.ts";
+import type { Item, Kept, Run as SavedRun } from "../src/client.ts";
 import { startRun } from "../src/inside.ts";
+import { newRunList } from "../src/run-list.ts";
 import {
   answer,
   entries,
@@ -30,7 +31,7 @@ import {
   tellFound,
   cannotTell,
 } from "./harness.ts";
-import { Note, openPlan, Task, task } from "./plan.ts";
+import { Note, openPlan, Plan, Task, task } from "./plan.ts";
 
 const planner = "planner 2/ann";
 
@@ -332,6 +333,20 @@ test("a page hears that it cannot undo now, when it finds the work of a closed t
   await sees(() => heard.at(-1), false);
 });
 
+test("an undo right after somebody else signed in says that the page still looks", async () => {
+  const plan = await planWithRun({ records: new Map(), locks: new Set() });
+
+  await sees(() => plan.canvas.runs()[0]?.canUndo, true);
+  plan.server.cut();
+  plan.clock.pass(patience.longestPauseMs);
+  (await plan.line(1)).tell(welcome(3, "N", "history", "bob"));
+  (await plan.line(2)).tell(welcome(3, "M", "history", "bob"));
+  await sees(() => plan.canvas.you()?.id, "bob");
+  expect(await plan.canvas.undo(2)).toMatchObject({
+    message: "This page still looks for changes that a closed tab left.",
+  });
+});
+
 test("an undo waits for what a closed tab sent, and a stop does not", async () => {
   const store: Store = { records: new Map(), locks: new Set() };
 
@@ -339,11 +354,65 @@ test("an undo waits for what a closed tab sent, and a stop does not", async () =
 
   const plan = await planWithRun(store);
 
-  expect(plan.canvas.runs()).toMatchObject([{ canStop: true, canUndo: false }]);
+  expect(plan.canvas.runs()).toMatchObject([
+    {
+      ...{ canStop: true, canUndo: false },
+      whyNoUndo: { message: "A closed tab left changes that are saved first." },
+    },
+  ]);
   expect(await plan.canvas.undo(2)).toMatchObject({ code: "unavailable", id: null });
   expect(asked(plan.server)).toEqual([]);
   void plan.canvas.stop(2);
   await asks(plan.server, 1);
+});
+
+test("a run can be undone, says why it has to wait, or has nothing to undo", () => {
+  const read = newRunList(Plan);
+  const closing = { position: 5, by: { id: "ann" }, at: 0 };
+
+  const run: SavedRun = {
+    ...{ number: 2, agent: "planner", person: "ann", name: "Move by a week", startedAt: 0 },
+    ...{ plannedObjects: 2, changedObjects: 2, state: { case: "open" } },
+  };
+
+  const later = { key: "A/1", state: "waiting", step: "sent" } as const;
+  const stop: Item = { ...later, work: { kind: "end", target: 2, reason: "stopped" } };
+  const undo: Item = { ...later, work: { kind: "undo", target: 2 } };
+  const stopped: SavedRun = { ...run, state: { case: "ended", reason: "stopped", ...closing } };
+  const undoneRun: SavedRun = { ...run, state: { case: "undone", ...closing, back: 2, kept: [] } };
+
+  const rows: ReadonlyArray<{ of: SavedRun; list: Array<Item>; hasWork: boolean }> = [
+    { of: run, list: [], hasWork: true },
+    { of: stopped, list: [], hasWork: true },
+    { of: { ...run, changedObjects: 0 }, list: [], hasWork: false },
+    { of: undoneRun, list: [], hasWork: false },
+    { of: { ...run }, list: [undo], hasWork: false },
+    { of: { ...run }, list: [stop], hasWork: false },
+  ];
+
+  const reasons = new Set<string>();
+
+  for (const mayUndo of ["yes", "saving first", "no connection", "no device"] as const) {
+    for (const { of, list, hasWork } of rows) {
+      const [now = expect.fail()] = read({ runs: [of], list, objects: new Map(), mayUndo });
+      const { canUndo, whyNoUndo } = now;
+
+      expect([canUndo, whyNoUndo !== null, !hasWork].filter(Boolean)).toHaveLength(1);
+      expect(canUndo).toBe(hasWork && mayUndo === "yes");
+      reasons.add(whyNoUndo?.message ?? "none");
+    }
+  }
+
+  expect(
+    read({ runs: [run], list: [], objects: new Map(), mayUndo: "not looked" }),
+    "nobody knows yet, so it says nothing",
+  ).toMatchObject([{ canUndo: false, whyNoUndo: null }]);
+  expect([...reasons]).toEqual([
+    "none",
+    "A closed tab left changes that are saved first.",
+    "A closed tab left changes that are saved first, and there is no connection.",
+    "Another tab holds up this browser, so this page cannot see what a closed tab left.",
+  ]);
 });
 
 function sentIn({ said }: Line, number: number, entry: Entry): Entry {
