@@ -4,6 +4,7 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
+    "@sanguine.build/checker": "workspace:*",
     "@sanguine.build/client": "workspace:*",
     "@sanguine.build/core": "workspace:*",
     "@sanguine.build/journal": "workspace:*",
