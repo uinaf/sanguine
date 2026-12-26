@@ -3,6 +3,7 @@ import { parse } from "valibot";
 import type { ClientIds } from "../../src/journal.ts";
 import { Answers } from "../second-process.ts";
 import { answers } from "./answers.ts";
+import { takes } from "../../../testing/src/takes.ts";
 import type { Adapter, Store } from "../../../testing/src/suite.ts";
 import type { SnapshotAdapter, SnapshotJournal } from "../snapshot-suite.ts";
 import type { Value } from "./wire.ts";
@@ -27,7 +28,6 @@ function journalIn(objects: Objects, name: string): SnapshotJournal {
     read: async (...given) => parse(answers.read, await ask("read", ...given)),
     find: async (...given) => parse(answers.find, await ask("find", ...given)),
     renew: async (...given) => parse(answers.renew, await ask("renew", ...given)),
-    claimFor: async (...given) => parse(answers.claimFor, await ask("claimFor", ...given)),
     extend: async (...given) => parse(answers.extend, await ask("extend", ...given)),
     giveBack: async (...given) => parse(answers.nothing, await ask("giveBack", ...given)),
     beginSnapshot: async (...given) => parse(answers.done, await ask("beginSnapshot", ...given)),
@@ -74,7 +74,7 @@ export function objectStores(
       };
     },
     secondProcess: async ({ name }) => ({
-      claims: (canvas) => journalIn(objects(), name).claim(canvas),
+      claims: (canvas) => takes(journalIn(objects(), name), canvas),
       commits: async (batches) =>
         parse(
           Answers,

@@ -2,10 +2,11 @@ import { once } from "node:events";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import type { Journal } from "@sanguine.build/journal";
+import type { ClaimingJournal } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 
 import { settings } from "../../journal/test/sqlite-file.ts";
+import { takes } from "../../testing/src/takes.ts";
 import { patience } from "../../room/src/budget.ts";
 import { stillOwns, store } from "../../room/src/commit.ts";
 import { hexOf } from "../src/files.ts";
@@ -20,7 +21,7 @@ const failNow = (problem: string): never => {
 };
 
 export type Real = {
-  readonly journal: Journal;
+  readonly journal: ClaimingJournal;
   readonly saves: Saves;
   readonly room: Room;
   readonly close: () => void;
@@ -35,7 +36,7 @@ export async function openReal(
     newHistory = () => "history",
   }: {
     disk?: Disk;
-    around?: (journal: Journal) => Journal;
+    around?: (journal: ClaimingJournal) => ClaimingJournal;
     newHistory?: () => string;
   } = {},
 ): Promise<Real> {
@@ -44,7 +45,7 @@ export async function openReal(
   database.exec(settings);
 
   const journal = around(openSqliteJournal(database, newHistory));
-  const { history, fence } = await journal.claim("canvas");
+  const { history, fence } = await takes(journal, "canvas");
   const owner = { canvas: "canvas", history, fence };
   const ended = new AbortController();
 

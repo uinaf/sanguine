@@ -51,6 +51,8 @@ export function watchStorage(file: string, { journal, clients, close }: Storage)
     journal: {
       ...journal,
       claim: (...given) => timed("a claim took", () => journal.claim(...given)),
+      extend: (...given) => timed("an extension of claims took", () => journal.extend(...given)),
+      giveBack: (...given) => timed("giving a canvas back took", () => journal.giveBack(...given)),
       commit: (...given) => timed("a save took", () => journal.commit(...given)),
       beginSnapshot: (...given) => ofSnapshot(() => journal.beginSnapshot(...given)),
       writePart: (...given) => ofSnapshot(() => journal.writePart(...given)),

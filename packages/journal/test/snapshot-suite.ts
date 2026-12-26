@@ -9,6 +9,7 @@ import {
   type Restoring,
   type Store,
 } from "../../testing/src/suite.ts";
+import { takes } from "../../testing/src/takes.ts";
 
 export type SnapshotJournal = ClaimingJournal & Snapshots;
 
@@ -205,7 +206,7 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
 
     await journal.beginSnapshot(owner, "b", 4);
 
-    const next = { ...owner, fence: (await journal.claim("canvas")).fence };
+    const next = { ...owner, fence: (await takes(journal, "canvas")).fence };
 
     expect(await late("b"), "nobody else has begun one").toBe("done");
     await journal.beginSnapshot(next, "c", 5);
@@ -220,7 +221,7 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
     await check(journal, owner, "a", 2);
     await store(journal, owner, "b", 3);
 
-    const { fence } = await journal.claim("canvas");
+    const { fence } = await takes(journal, "canvas");
 
     const answersOf = async (who: Owner) => [
       await says(journal.beginSnapshot(who, "c", 4)),
@@ -248,7 +249,7 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
 
     await store(journal, owner, "a", 2);
 
-    const { fence } = await journal.claim("canvas");
+    const { fence } = await takes(journal, "canvas");
     const otherFence = { tag: "other_fence", fence };
 
     expect(await journal.listSnapshots(owner)).toEqual(otherFence);

@@ -25,7 +25,7 @@ Run `accept` in the change that causes the new number. The reason goes next to e
 
 The seed is 27. Each step is counted alone, and what comes before the first step is not counted.
 
-- **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until no timer waits, or for 7 seconds. A page asks a quiet server after 15 seconds, again and again, so a longer rest would count these questions in other steps. What comes later than that shows in the idle hour only.
+- **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until no timer waits, or for 7 seconds. A page asks a quiet server after 15 seconds, again and again, so a longer rest would count these questions in other steps. What comes later than that shows in the idle hour only. In these 7 seconds a server extends its claims 7 times (O2), so almost each step has 7 rows and 7 disk syncs of the claims.
 - **People who come back** stay offline until the step in which they come back. The clock of the tabs stands still until then. The start of the server is in the same step, because the room loads when the first person joins, so a start alone costs nothing.
 - **Edits that share a batch** wait in front of the server until all of them are there. Then it gets them in one go: the first one is a batch, and the others wait for it and are the next batch. The bench counts them and knows no pause, so no timing decides this.
 - **What a page confirms** (W5) waits in front of the server until the server has nothing else to do. So the count never depends on whether a mark or a decision is faster. A step ends when nothing is on its way any more.

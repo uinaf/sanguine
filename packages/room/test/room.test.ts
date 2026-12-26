@@ -6,6 +6,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { bytesOf, create, created, edit, entry, remove, set } from "../../core/test/words.ts";
 import { helloBytes, maxConnections, patience, silenceMs } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
+import { takes } from "../../testing/src/takes.ts";
 import {
   named,
   becomes,
@@ -25,10 +26,8 @@ import {
 
 const worlds: Array<World> = [];
 
-afterEach(() => {
-  for (const world of worlds.splice(0)) {
-    world.close();
-  }
+afterEach(async () => {
+  await Promise.all(worlds.splice(0).map((world) => world.close()));
 });
 
 function world(changed?: Partial<Host>): World {
@@ -357,14 +356,15 @@ test("a group that is too large is decided again, one edit at a time", async () 
 
 test("a room knows an entry that the old owner stored just before it lost its claim", async () => {
   const here = world();
-  const old = await here.journal.claim("canvas");
+  const { history, fence } = await takes(here.journal, "canvas");
+  const old = { canvas: "canvas", history, fence };
 
   here.beforeClaim(async () => {
     await here.journal.commit({
-      ...{ canvas: "canvas", log: "", history: old.history, fence: old.fence },
-      ...{ expectedHead: 0, batchId: "old" },
+      ...{ ...old, log: "", expectedHead: 0, batchId: "old" },
       entries: [bytesOf(entry("S1/s", "ann", [created("card", { x: 0 })]))],
     });
+    await here.journal.giveBack(old);
   });
 
   const ann = await joined(here, "A");
@@ -413,7 +413,7 @@ test("a room that lost its claim refuses nothing, and the next one knows what wa
 
   here.answer(async (batch, really) => {
     await really(batch);
-    await here.journal.claim("canvas");
+    await here.another();
 
     return really(batch);
   });
@@ -618,7 +618,7 @@ test("the minute after a trap ends with the server", async () => {
   ann.edit(card);
   await until(ann.heard, "reconnect");
   expect(here.clock.sleeping()).toEqual([60_000]);
-  here.rooms.close();
+  await here.stops();
   await becomes(here.clock.sleeping, []);
 });
 
@@ -911,7 +911,7 @@ test("a room that opens after the server closed welcomes nobody", async () => {
 
   early.say({ case: "hello", value: hello });
   await becomes(() => claims, 1);
-  here.rooms.close();
+  void here.rooms.stop();
   opened.resolve();
   await reacts(early);
   expect(early.heard).toEqual([]);
@@ -986,7 +986,11 @@ test("while a room opens, a connection that says no hello for 10 seconds ends", 
   const here = world();
   const opened = Promise.withResolvers<void>();
 
-  here.beforeClaim(() => opened.promise);
+  here.reads(async (from, after, really) => {
+    await opened.promise;
+
+    return really(from, after);
+  });
 
   const [ann, silent] = [newTab(here), newTab(here)];
 

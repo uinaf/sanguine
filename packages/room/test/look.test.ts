@@ -40,7 +40,7 @@ const entriesIn = ({ database }: World): number =>
   database.prepare("SELECT position FROM entry").all().length;
 
 async function takeOver(here: World, last: Tab): Promise<void> {
-  await here.journal.claim("canvas");
+  await here.another();
   send(last, { ...named(edit("Z1/x", "ann", [create("late")]).edit), clientId: "A", number: 99 });
   await hears(last, "reconnect");
 }
@@ -238,7 +238,7 @@ test("after a restore, the position to which the canvas went back counts", async
   }
 
   await hears(ann, "A3 saved");
-  here.database.exec(`UPDATE canvas SET history = 'restored',
+  here.database.exec(`UPDATE canvas SET history = 'restored', extended = NULL,
     earlier = json_insert(earlier, '$[#]', json_object('history', 'history', 'backTo', 1))`);
   send(ann, { ...note, clientId: "A", number: 8 });
   await hears(ann, "reconnect");
@@ -422,6 +422,97 @@ test("a page asks about an edit, and nothing is stored", async () => {
   asks(again, { ...note, number: 6 });
   await hears(again, "found 6 not up to 1");
   expect(entriesIn(here)).toBe(1);
+});
+
+test("a room that opens again on the same server looks for an edit that was on its way", async () => {
+  const { here, ann } = await withCard();
+  const move = madeAt(named(edit("A2/x", "ann", [set("card", "x", 1)]).edit), 1);
+  const bob = await joined(here, "B");
+  let claims = 0;
+
+  here.beforeClaim(async () => {
+    claims += 1;
+  });
+  here.answer(async (batch, really) => {
+    await really(batch);
+
+    return { tag: "unknown" };
+  });
+  send(ann, move);
+  await becomes(() => entriesIn(here), 2);
+  here.finds(async () => ({ tag: "other_fence", fence: 99 }));
+  asks(bob, madeAt(note, 0, "another history"));
+  await hears(ann, "reconnect");
+  expect(ann.savedAt, "nobody heard of it").toEqual(["A1 at 1"]);
+  here.answer((batch, really) => really(batch));
+  here.finds((really) => really());
+
+  const again = await joined(here, "A", { position: 1 });
+
+  expect(claims).toBe(1);
+  send(again, move);
+  await hears(again, "A2 saved");
+  expect(again.savedAt).toEqual(["A2 at 2"]);
+  expect(here.looks).toEqual([1, 1]);
+  expect(entriesIn(here)).toBe(2);
+});
+
+test("a planned stop does not wait for a look, and decides nothing after it", async () => {
+  const { here, ann } = await withCard();
+
+  await takeOver(here, ann);
+
+  const letGo = holdFinds(here);
+  const bob = await joined(here, "B");
+  const before = here.clock.now();
+
+  send(bob, note);
+  await becomes(() => here.looks, [1]);
+  await here.rooms.stop();
+  letGo();
+  await settle();
+  expect(here.clock.now()).toBe(before);
+  expect(bob.heard.at(-1)).toBe("reconnect");
+  expect(bob.savedAt).toEqual([]);
+  expect(entriesIn(here)).toBe(1);
+  expect(await here.journal.claim("canvas", "the next server", "next")).toMatchObject({
+    tag: "claimed",
+  });
+  expect(here.problems).toEqual([]);
+});
+
+test("a look that ends during a planned stop starts no batch", async () => {
+  const { here, ann } = await withCard();
+
+  await takeOver(here, ann);
+
+  const [first, bob] = [await joined(here, "A"), await joined(here, "B")];
+  const batch = Promise.withResolvers<void>();
+  const before = here.batches.length;
+
+  here.answer(async (sent, really) => {
+    await batch.promise;
+
+    return really(sent);
+  });
+  send(first, madeAt(named(edit("A2/x", "ann", [set("card", "x", 1)]).edit), 1));
+  await becomes(() => here.batches.length, before + 1);
+
+  const letGo = holdFinds(here);
+
+  send(bob, note);
+  await becomes(() => here.looks.length, 1);
+
+  const stopped = here.rooms.stop();
+
+  letGo();
+  await settle();
+  batch.resolve();
+  await stopped;
+  expect(first.savedAt).toEqual(["A2 at 2"]);
+  expect(bob.savedAt).toEqual([]);
+  expect(here.batches).toHaveLength(before + 1);
+  expect(entriesIn(here)).toBe(2);
 });
 
 test("a question about an entry that is not confirmed yet waits for its batch", async () => {

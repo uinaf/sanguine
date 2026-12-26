@@ -7,6 +7,7 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import { hostname } from "node:os";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { checkSnapshot } from "@sanguine.build/checker";
@@ -15,7 +16,13 @@ import { openCore } from "@sanguine.build/core";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
-import { type Clock, openRooms, type Problem, type Rooms } from "@sanguine.build/room";
+import {
+  type Clock,
+  keepWithTimer,
+  openRooms,
+  type Problem,
+  type Rooms,
+} from "@sanguine.build/room";
 import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
 
@@ -178,7 +185,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     }
   });
 
-  const { journal, clients } = parts.use(await openStorage(options, options.report));
+  const { journal, clients, isAlone } = parts.use(await openStorage(options, options.report));
   const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
   const module = await WebAssembly.compile(await readFile(wasm));
   const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
@@ -190,7 +197,14 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
   };
 
+  const claims = keepWithTimer({
+    ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
+    address: `${hostname()}, process ${process.pid}`,
+    mayLiveAt: () => !isAlone,
+  });
+
   const rooms = openRooms({
+    claims,
     ...{ journal, clients, clock, newId: randomUUID, nextTurn, report: options.report },
     newMark: () => new Uint8Array(randomBytes(8)),
     digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
@@ -205,7 +219,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     },
   });
 
-  parts.defer(rooms.close);
+  parts.defer(rooms.stop);
 
   const runs = parts.use(
     openRuns({
