@@ -68,6 +68,7 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
     const client = await openClient(
       {
         ...{ openCore, clock, connect, report, random: Math.random },
+        newName: () => crypto.getRandomValues(new Uint8Array(16)),
         device: {
           load: async () => kept,
           keep: async (next) => {

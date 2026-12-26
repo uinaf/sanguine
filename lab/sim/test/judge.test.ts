@@ -54,12 +54,14 @@ function must(
   return encoded.bytes;
 }
 
+const editName = { madeIn: "history", madeAt: 0, random: new Uint8Array(16) };
+
 const byHand = (changes: ReadonlyArray<Change>) => ({ changes, run: 0, countsIn: "" });
 
 const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
   new Uint8Array(
     createHash("sha256")
-      .update(must(encodeEditContent({ changes, run: 0, countsIn: "" })))
+      .update(must(encodeEditContent({ changes, run: 0, countsIn: "", ...editName })))
       .digest(),
   );
 
@@ -139,7 +141,10 @@ function entryOf(
 
 function requestOf(number: number, work: Parameters<typeof taskOf>[0]) {
   const { changes, run, countsIn, request } = taskOf(work, "history");
-  const content = must(encodeEditContent({ changes: [...changes], run, countsIn, request }));
+
+  const content = must(
+    encodeEditContent({ changes: [...changes], run, countsIn, request, ...editName }),
+  );
 
   return {
     ...{ clientId: "id", number, oldestOpenEdit: 1 },
@@ -271,7 +276,15 @@ function court(authors?: Array<number>) {
   };
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
-    const value = { protocol: 4, clientId: "id", historyId: "history", position: 0, ...hello };
+    const value = {
+      protocol: 5,
+      clientId: "id",
+      historyId: "history",
+      position: 0,
+      page: editName.random,
+      ...hello,
+    };
+
     const bytes = must(encodeClientMessage({ oldestOpenEdit, kind: { case: "hello", value } }));
 
     judge.leavesPage({ tab: 1, client: 1, line, bytes });
@@ -305,6 +318,7 @@ function court(authors?: Array<number>) {
         changes,
         run: 0,
         countsIn: "",
+        ...editName,
       };
 
       judge.asks(1, number, byHand(changes));
@@ -680,6 +694,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           changes,
           run: 0,
           countsIn: "",
+          ...editName,
         },
         state: "open",
       },
@@ -726,7 +741,13 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           oldestOpenEdit: 2,
           kind: {
             case: "hello",
-            value: { protocol: 4, clientId: "id", historyId: "history", position: 0 },
+            value: {
+              protocol: 5,
+              clientId: "id",
+              historyId: "history",
+              position: 0,
+              page: editName.random,
+            },
           },
         }),
       ),
@@ -743,7 +764,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.judge.asks(1, 2, asked);
     now.keeps([
       ...now.recordOf({}).edits,
-      { edit: { ...asked, ...requestOf(2, undo) }, state: "open" },
+      { edit: { ...asked, ...editName, ...requestOf(2, undo) }, state: "open" },
     ]);
     now.draws({
       list: [
@@ -898,6 +919,7 @@ function usesNumberOne(now: Court): void {
     changes,
     run: 0,
     countsIn: "",
+    ...editName,
   };
 
   const bytes = must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value } }));
@@ -1028,7 +1050,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
 
       now.gives();
       now.judge.asks(1, 2, asked);
-      now.keeps([{ edit: { ...asked, ...requestOf(2, undo) }, state: "sent" }]);
+      now.keeps([{ edit: { ...asked, ...editName, ...requestOf(2, undo) }, state: "sent" }]);
       now.draws({ list: [{ key: "id/2", work: undo, state: "waiting", step: "sent" }] });
       now.stores(
         must(
@@ -1464,6 +1486,7 @@ test.for([
     changes,
     run: 0,
     countsIn: "",
+    ...editName,
   };
 
   const item = { key: "id/1", work: { kind: "changes", changes } } as const;
@@ -1931,6 +1954,7 @@ test("a page that took the answer to a trap may not send that edit again on a ne
     changes,
     run: 0,
     countsIn: "",
+    ...editName,
   };
 
   now.asks(1, "trap");
@@ -1981,6 +2005,7 @@ test("a number that trapped counts also when a new client id has the same number
     changes,
     run: 0,
     countsIn: "",
+    ...editName,
   };
 
   trapsOne(now);
@@ -2093,7 +2118,7 @@ test.for([
     now.stores(entryOf(2, "create", { oldestOpenEdit: 2 }, 2));
   }
 
-  now.answers(1, { case: "forgotten", value: {} });
+  now.answers(1, { case: "forgotten", value: { upTo: 0 } });
 
   expect(now.counts.has("answer forgotten")).toBe(true);
   expect(whats(now).includes("gave up on an edit")).toBe(!hasEntry);

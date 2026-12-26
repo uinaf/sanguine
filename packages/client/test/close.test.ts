@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { setImmediate } from "node:timers/promises";
 
 import type { Edit } from "@sanguine.build/proto/v1";
@@ -10,7 +11,14 @@ import { liveTab, newDevice, newPage, newTab, sees, type Store, welcome, work } 
 const move = (x: number) => work([set("card", "x", x)]);
 
 const sent = (clientId: string, number: number): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, countsIn: "" },
+  ...{
+    clientId,
+    number,
+    digest: new Uint8Array(32).fill(number),
+    run: 0,
+    countsIn: "",
+    ...largestName,
+  },
   changes: [set("card", "x", number)],
 });
 

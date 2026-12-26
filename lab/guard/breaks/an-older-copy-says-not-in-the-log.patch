@@ -1,0 +1,16 @@
+Break: The room believes a look into an older copy of the log
+Promise: no-edit-twice
+Rule: E3, J12
+Test: packages/room/test/look.test.ts > a look that comes from an older copy is made again
+
+--- a/packages/room/src/look.ts
++++ b/packages/room/src/look.ts
+@@ -123,7 +123,7 @@
+         return undefined;
+       }
+ 
+-      if (finding !== undefined && finding.head >= from) {
++      if (finding !== undefined) {
+         return finding;
+       }
+ 
