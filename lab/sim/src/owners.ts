@@ -252,7 +252,7 @@ export function watchOwners(
     owner: Owner,
     older: Arrival,
     { edit, first, at: refusedAt }: Pick<Refusal, "edit" | "first" | "at">,
-  ): "a look" | "holds" | undefined {
+  ): "a look" | "holds" | "its turn" | undefined {
     const client = older.edit?.client;
 
     if (client === undefined || client === edit.client) {
@@ -274,6 +274,13 @@ export function watchOwners(
     }
 
     const cameAtTime = owner.arrivals.get(edit.digest)?.at ?? Infinity;
+
+    const waitedForTurn =
+      older.at === cameAtTime && before.some((each) => each !== older && each.at === older.at);
+
+    if (waitedForTurn) {
+      return "its turn";
+    }
 
     return cameAtTime < (owner.waitsUntil ?? 0) &&
       before.some((each) => each.edit !== undefined && canMeetHold(each.edit))
@@ -503,6 +510,29 @@ export function watchOwners(
     owner.trusted = [...owner.trusted, { ...{ tab: mail.tab, edit, reason }, refusedBefore }];
 
     return false;
+  }
+
+  function noteUntold({ arrivals: came, claim }: Owner, before: number): void {
+    const all = [...came.values()];
+
+    for (const { edit: undo, first } of all) {
+      const place = undo === undefined ? 0 : (placeOf(undo) ?? 0);
+
+      if (place <= before || undo?.task.request?.kind.case !== "undoRun") {
+        continue;
+      }
+
+      for (const { edit, first: since, entries: from } of all) {
+        if (
+          edit?.client === undo.client &&
+          since < first &&
+          placeOf(edit) === undefined &&
+          canvases.slice(from, place).some((each) => breaks(each, edit))
+        ) {
+          edit.refusedAt.push({ fence: claim.fence, head: before });
+        }
+      }
+    }
   }
 
   function decisionOf(server: string, edit: Edit): Edit["refusedAt"][number] {
@@ -1031,6 +1061,12 @@ export function watchOwners(
       const isNew = entries.length > before;
 
       checkIds(batch, before, isNew);
+
+      const owner = [...owners.values()].find(({ claim }) => claim.fence === batch.fence);
+
+      if (isNew && owner !== undefined) {
+        noteUntold(owner, before);
+      }
 
       if (answer.tag === "known") {
         fail(
