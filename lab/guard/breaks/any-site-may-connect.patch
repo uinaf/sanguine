@@ -1,5 +1,5 @@
 Break: A page of another site can open the canvas
-Promise: removed-means-out
+Promise: only-our-own-page-comes-in
 Rule: #21
 Test: lab/test/server.test.ts > another site cannot open the canvas
 
