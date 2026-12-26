@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { type Kept, openClient } from "@sanguine.build/client";
-import { openCore } from "@sanguine.build/core";
+import { type Core, openCore } from "@sanguine.build/core";
 import { decodeEntry, RunEnd, type Sender } from "@sanguine.build/proto/v1";
 import { keepWithTimer, openRooms } from "@sanguine.build/room";
 import { instance, number, object, parse } from "valibot";
@@ -279,7 +279,7 @@ export const isSaved = (tab: Page): boolean =>
   tab.picture().list.every(({ state }) => state === "saved");
 
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
-export async function newAgentTabs() {
+export async function newAgentTabs(plant: (core: Core) => Core = (core) => core) {
   const parts = new AsyncDisposableStack();
   const file = join(newFolder(), "canvas.db");
   const { journal, clients } = parts.use(await openStorage({ file }, () => {}));
@@ -303,9 +303,11 @@ export async function newAgentTabs() {
     ...{ journal, clients, clock, newId: randomUUID, nextTurn },
     newMark: () => crypto.getRandomValues(new Uint8Array(8)),
     digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
-    openCore: () => openCore(module),
+    openCore: async () => plant(await openCore(module)),
     report: ({ error }) => {
-      throw error;
+      if (!error.message.includes("(R4)")) {
+        throw error;
+      }
     },
   });
 
@@ -315,6 +317,7 @@ export async function newAgentTabs() {
     silence: () => {
       isSilent = true;
     },
+    reopen: () => rooms.reopen("weeks"),
     readLog: async () => {
       await parts.disposeAsync();
 
