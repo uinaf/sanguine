@@ -138,7 +138,7 @@ const notTaken: ReadonlyArray<Case> = [
   holds(
     "agents wait one check and the margin, with slow clocks",
     { ...slowStart, wait: 4 },
-    [0, 0],
+    [713_449, 6_674_933],
     wide,
   ),
   holds(

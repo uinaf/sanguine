@@ -196,7 +196,39 @@ export const sleepStories: SavedStories = {
   },
   "a timer that never ends": {
     promise: "a quiet canvas can not sleep",
-    story: ["a tick"],
+    story: [
+      "a tick",
+    ],
+  },
+  "a wait of one check, and a margin for one slow clock": {
+    promise: "an agent overwrites a held card",
+    story: [
+      "a new instance starts beside the object",
+      "a tick",
+      "a tick that the old instance can not see",
+      "an agent's edit reaches the object",
+      "Ann asks for a hold",
+      "the old instance answers Ann's question",
+      "a tick that Ann can not see",
+      "the object decides the agent's edit",
+      "Ann hears that the hold is granted",
+      "the storage gets the edit of the object",
+    ],
+  },
+  "the object counts a hold too short": {
+    promise: "an agent overwrites a held card",
+    story: [
+      "an agent's edit reaches the object",
+      "Ann asks for a hold",
+      "the object sends a later moment to the storage",
+      "the storage gets the moment of the object",
+      "the object hears that the moment is stored",
+      "the object answers Ann's question",
+      "a tick that Ann can not see",
+      "the object decides the agent's edit",
+      "Ann hears that the hold is granted",
+      "the storage gets the edit of the object",
+    ],
   },
   "a wait of one hold": {
     promise: "an agent overwrites a held card",
