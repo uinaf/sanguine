@@ -8,6 +8,7 @@ import {
   filled,
   forget,
   make,
+  preview,
   reloaded,
   remove,
   runsOf,
@@ -40,7 +41,7 @@ const cards = (story: Story, ...changes: ReadonlyArray<Change>): ReadonlyArray<O
     .flatMap((some) => [decide(...some), stored]);
 };
 
-const large = (story: Story, count: number, size = full): ReadonlyArray<Op> =>
+const large = (story: Story, count: number, size: number = full): ReadonlyArray<Op> =>
   cards(story, ...names(count).map((id) => filled(id, size)));
 
 const roomy = full - 512;
@@ -159,6 +160,11 @@ export const groupCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     ),
     stored,
   ]),
+  "group: a preview goes on where a group ends": told((story) => {
+    const all = [...deletes(story, fitting + 3), story.edit(ann, make("note"))];
+
+    return [large(story, fitting + 3), preview(...all), decide(...all), stored, preview(...all)];
+  }),
   "group: dropped after its early end": told((story) => [
     large(story, fitting + 3),
     decide(...deletes(story, fitting + 3)),

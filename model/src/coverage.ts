@@ -318,6 +318,7 @@ const cases = [
   "no early end: the entry before it filled the work",
   "no early end: an object twice in a group",
   "no early end: an object that the group made",
+  "no early end: a preview",
   "no early end: another undo of a run",
   "no early end: an undo that puts back more than fields",
   "stored",
@@ -1170,6 +1171,7 @@ export class Coverage implements Watcher {
   #sawPreview(start: Copy, proposals: ReadonlyArray<Proposal>): void {
     let copy = start;
     let isAfterRequest = false;
+    const work = new Work(start.document);
     const { head } = start;
 
     for (const [at, proposal] of proposals.entries()) {
@@ -1199,6 +1201,11 @@ export class Coverage implements Watcher {
         this.#saw(`preview refused ${reason}`, isIt && !settled);
       }
 
+      this.#saw(
+        "no early end: a preview",
+        work.with(proposal.edit, copy.runs) > mostWork && isEdit,
+      );
+      work.take(proposal.edit, copy.runs, decided.entry);
       copy = decided.copy;
     }
   }
