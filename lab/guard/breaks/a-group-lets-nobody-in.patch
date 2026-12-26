@@ -5,11 +5,11 @@ Test: packages/room/test/between-groups.test.ts > while many edits that are refu
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1328,7 +1328,6 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
+@@ -1350,7 +1350,6 @@
  
-     while (!isConfirmed && stopping === undefined && clock.now() < endsAt) {
+     while (!isConfirmed && stopping === undefined && !isOver()) {
        if (needsTurn && waiting.length > 0) {
 -        await host.nextTurn();
          needsTurn = false;
-       }
  
+         continue;

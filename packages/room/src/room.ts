@@ -1100,9 +1100,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   function keepOnly(group: Array<Submission>, count: number): void {
     const others = group.splice(count);
-    const taken = others.length > 0 ? count : mostEdits;
+    const most = others.length > 0 ? 0 : mostEdits;
 
-    mostEdits = Math.min(taken * limits.growth, limits.proposals);
+    mostEdits = Math.min(Math.max(most, count * limits.growth), limits.proposals);
 
     if (others.length > 0) {
       putBack(others);
@@ -1344,13 +1344,16 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       positions: ReadonlyArray<number>;
     }> = [];
 
-    const endsAt = clock.now() + limits.roundMs;
+    const startedAt = clock.now();
+    const isOver = () => Math.abs(clock.now() - startedAt) >= limits.roundMs;
     let isConfirmed = false;
 
-    while (!isConfirmed && stopping === undefined && clock.now() < endsAt) {
+    while (!isConfirmed && stopping === undefined && !isOver()) {
       if (needsTurn && waiting.length > 0) {
         await host.nextTurn();
         needsTurn = false;
+
+        continue;
       }
 
       endOldPasses();

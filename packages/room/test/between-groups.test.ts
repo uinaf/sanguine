@@ -126,11 +126,14 @@ test("after a short group, the room sends the core only a few edits more than it
 test("refusals wait a second at most for the edits behind them", async () => {
   const { here, ann, groups, sends } = await backlog();
 
+  let before = 0;
+
   sends(wrong, () => {
+    before = groups.length;
     here.clock.pass(limits.roundMs);
   });
   await becomes(() => answersOf(ann).length > 0, true);
-  expect(groups.length, "the groups before the first answer").toBeLessThan(10);
+  expect(answersOf(ann), "the first answers").toEqual(allRefused.slice(0, before));
   await becomes(() => answersOf(ann), allRefused);
   expect(here.questions(), "one for each round").toBe(2);
 });
@@ -139,12 +142,16 @@ test("a room that stops between two groups answers what it has decided, and noth
   const { here, ann, groups, sends } = await backlog();
   const over = Promise.withResolvers<void>();
 
-  sends(wrong, () => {
+  let before = 0;
+
+  sends(wrong, async () => {
+    before = groups.length;
     void here.rooms.stop().then(over.resolve);
+    await setImmediate();
   });
   await over.promise;
-  expect(answersOf(ann)).toEqual(allRefused.slice(0, groups.length));
-  expect(groups.length).toBeLessThan(10);
+  expect(groups, "no group after the stop").toHaveLength(before);
+  expect(answersOf(ann)).toEqual(allRefused.slice(0, before));
   expect(ann.heard.at(-1)).toBe("reconnect");
   expect(here.problems).toEqual([]);
 });
