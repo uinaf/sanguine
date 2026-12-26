@@ -303,3 +303,21 @@ test.each([0, reserve, Number.NaN, Number.POSITIVE_INFINITY, limit + 0.5])(
     );
   },
 );
+
+test("a part of a log in an object ends at 64 KiB", async () => {
+  const { storage } = newStorage();
+  const journal = openObjectJournal(storage, () => "history");
+  const { batch } = await claimed(journal);
+  const small = Array.from({ length: 10 }, () => new Uint8Array(16 * 1024));
+
+  await journal.commit({ ...batch, entries: [...small, new Uint8Array(1024 * 1024)] });
+
+  const lengthAfter = async (after: number) => {
+    const reading = await journal.read(batch, after);
+
+    return reading.tag === "entries" ? [reading.head, reading.entries.length] : reading;
+  };
+
+  expect(await lengthAfter(0)).toEqual([11, 4]);
+  expect(await lengthAfter(10), "the first entry fills the part").toEqual([11, 1]);
+});
