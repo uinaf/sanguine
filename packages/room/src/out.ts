@@ -4,10 +4,11 @@ import type { Rooms } from "./rooms.ts";
 
 /**
  * Who is shut out of a canvas although no removal is stored (S17). It stands beside the rooms, so a room
- * that ends and opens again does not forget it.
+ * that ends and opens again does not forget it. A connection without a pass is not asked, because its host
+ * says who that is. So an agent inside the server can still go on.
  */
 export type Out = {
-  /** Counts anew from each call. Every connection that waits or works at this canvas is asked at once. */
+  /** Counts anew from each call. Every connection with a pass at this canvas is asked at once. */
   readonly shut: (canvas: string, personId: string) => void;
   readonly has: (canvas: string, personId: string) => boolean;
   /** Calls `look` after each change. Gives what ends that. */
