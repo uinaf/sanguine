@@ -5,6 +5,9 @@ import { hosted } from "../../server/test/host-canvases.ts";
 import type { ObjectState } from "../src/platform.ts";
 import { type Bindings, cloudflareServer } from "../src/server.ts";
 
+// oxlint-disable-next-line no-console -- The test reads only the output, and errors go elsewhere.
+console.error = console.log;
+
 const objectBytes = 16 * 1024 * 1024;
 const line = objectBytes - objectSpace.leastReserveBytes;
 

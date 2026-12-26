@@ -136,7 +136,8 @@ export const turnBytes = 16 * 1024;
  * needs about 5 KiB. `saved` is what somebody who saves less may use at once. Nobody measured that.
  *
  * `waitingBytes` for each author takes a minute to save, and leaves room in `backlog` for the large
- * edits of the others. `tellMs` is half of the time after which a client hangs up.
+ * edits of the others. `tellMs` is half of the time after which a client hangs up. A room without space
+ * uses it, too.
  */
 export const rate = {
   ...{ bytes: 32 * 1024, saved: 256 * 1024 },

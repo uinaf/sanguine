@@ -1,5 +1,45 @@
+/** In the order of the page, which is that of somebody who thinks about using us. */
+export const groups = [
+  {
+    id: "work",
+    title: "Your work is safe",
+    about:
+      "When the page says that your work is saved, it stays saved, also when a server stops or a connection breaks.",
+  },
+  {
+    id: "agents",
+    title: "People stay in charge of agents",
+    about:
+      "An agent works only when somebody asks it. It never takes a card out of your hand, and after Stop nothing more of its work is saved.",
+  },
+  {
+    id: "truth",
+    title: "What you see is true",
+    about:
+      "Everybody gets the same changes in the same order, and what your page only guesses never counts as saved.",
+  },
+  {
+    id: "access",
+    title: "Only the right people get in",
+    about:
+      "Nobody takes over the connection of another person. A canvas that asks for a pass opens only with a good one. Passes are not finished yet, so do not open a canvas to a network today.",
+  },
+  {
+    id: "others",
+    title: "One person cannot slow down the others",
+    about: "What one person sends, or does not receive, has a limit. So the others can go on.",
+  },
+  {
+    id: "builders",
+    title: "For those who build on it and run it",
+    about: "What an app can expect of our packages, and what an operator can.",
+    isFolded: true,
+  },
+] as const;
+
 export type Promised = {
   id: string;
+  group: (typeof groups)[number]["id"];
   promise: string;
   /** Code outside of what we ship that a break of this promise may change. */
   alsoIn?: Array<string>;
@@ -14,130 +54,250 @@ const shipped = [
 export const promises: Array<Promised> = [
   {
     id: "saved-stays-saved",
+    group: "work",
     promise: "A saved edit is never lost",
     alsoIn: ["lab/page/board.ts", "lab/page/page.ts", "lab/storage.ts"],
   },
   {
     id: "no-edit-twice",
+    group: "work",
     promise: "No edit happens twice",
   },
   {
     id: "every-edit-ends",
+    group: "work",
     promise: "Every edit ends as saved or refused, or as unknown after a restore, and that is true",
     alsoIn: ["lab/budget.ts", "lab/page/page.ts", "lab/page/pause.ts"],
   },
   {
-    id: "a-change-names-who-made-it",
+    id: "only-the-sent-edit-is-stored",
+    group: "work",
     promise:
-      "A saved change names who made it: the person, or the agent with its run and its person",
-    alsoIn: ["lab/server.ts"],
+      "A room stores an entry only when its changes are those of the edit that it received. Until then the edit stays not saved, and three people with such an edit close the canvas",
+  },
+  {
+    id: "wrong-edits-change-nothing",
+    group: "work",
+    promise: "An edit that breaks a rule or a limit is refused, and changes nothing",
+  },
+  {
+    id: "old-server-writes-nothing",
+    group: "work",
+    promise: "A late write from an old server is refused",
+  },
+  {
+    id: "a-restore-ends-every-run",
+    group: "work",
+    promise:
+      "After a restore, every page shows the restored canvas. No older run goes on, and its work never counts for another run",
+  },
+  {
+    id: "a-snapshot-is-checked-first",
+    group: "work",
+    promise:
+      "A canvas opens only from a snapshot that was checked, and never empty because one is damaged",
+  },
+  {
+    id: "bad-log-is-refused",
+    group: "work",
+    promise: "A stored log that does not fit is refused, and nothing of it is loaded",
+  },
+  {
+    id: "a-broken-log-can-be-read",
+    group: "work",
+    promise:
+      "A canvas with an entry that stops the core can still be read, and says that it saves nothing",
+  },
+  {
+    id: "a-trap-holds-back-its-sender",
+    group: "work",
+    promise:
+      "After an edit stopped the core, the other edits of its sender wait for a minute. Everybody else goes on, and no edit is lost",
+  },
+  {
+    id: "a-revision-never-changes",
+    group: "work",
+    promise: "A revision never changes, and its name never finds another one",
+  },
+  {
+    id: "files-leave-room",
+    group: "work",
+    promise:
+      "The files of artifacts stay within the limit of their canvas, and leave the space that edits need",
+  },
+  {
+    id: "deleted-stays-deleted",
+    group: "work",
+    promise: "The id of a deleted object is never used again",
+  },
+  {
+    id: "a-card-keeps-its-group",
+    group: "work",
+    promise: "No object is left without the one in which it lies, and none lies in itself",
+  },
+  {
+    id: "a-hand-keeps-its-card",
+    group: "agents",
+    promise:
+      "No agent takes a card out of your hand. When you let go or your connection ends, the card is free only after your last edits are decided",
   },
   {
     id: "an-agent-sees-before-it-writes",
+    group: "agents",
     promise: "An agent never overwrites a value that somebody else wrote and it has not seen",
   },
   {
     id: "an-agent-waits-to-be-asked",
+    group: "agents",
     promise:
       "An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing",
     alsoIn: ["lab/agent.ts", "lab/page/board.ts", "lab/server.ts"],
   },
   {
-    id: "wrong-edits-change-nothing",
-    promise: "An edit that breaks a rule or a limit is refused, and changes nothing",
-  },
-  {
-    id: "old-server-writes-nothing",
-    promise: "A late write from an old server is refused",
-  },
-  {
-    id: "a-client-id-has-one-owner",
-    promise: "Nobody takes the connection of another person",
-  },
-  {
-    id: "no-claim-no-sending",
-    promise: "A server whose claim ran out sends no more changes",
-  },
-  {
     id: "stop-is-final",
+    group: "agents",
     promise: "After Stop, nothing more from the run is saved",
   },
   {
     id: "a-stop-reaches-the-agent",
+    group: "agents",
     promise: "After Stop or undo, the agent stops its work",
   },
   {
     id: "undo-keeps-later-work",
+    group: "agents",
     promise: "Undo keeps later work and lists it",
   },
   {
     id: "undo-waits-its-turn",
+    group: "agents",
     promise:
       "An undo sees all that its run changed until then, and never overtakes an earlier change of the same person on that page",
   },
   {
     id: "one-click-counts",
+    group: "agents",
     promise: "A second click on Undo or Stop makes no second edit",
   },
   {
-    id: "a-restore-ends-every-run",
+    id: "a-change-names-who-made-it",
+    group: "agents",
     promise:
-      "After a restore, every page shows the restored canvas. No older run goes on, and its work never counts for another run",
+      "A saved change names who made it: the person, or the agent with its run and its person",
+    alsoIn: ["lab/server.ts"],
   },
   {
-    id: "a-pass-that-is-over-counts-no-more",
-    promise: "When a pass is over, its page hears and saves nothing more, and loses no work",
-  },
-  {
-    id: "everybody-gets-a-turn",
-    promise: "Many edits of one person do not hold up the edits of the others",
-  },
-  {
-    id: "nobody-floods-the-canvas",
-    promise: "One author saves only as much as everybody else can follow, and loses nothing",
+    id: "an-agent-stays-below-its-person",
+    group: "agents",
+    promise: "A pass never gives an agent more permissions than its person",
   },
   {
     id: "same-canvas",
+    group: "truth",
     promise: "Everyone sees the same canvas",
     alsoIn: ["lab/page/page.ts"],
   },
   {
-    id: "bad-log-is-refused",
-    promise: "A stored log that does not fit is refused, and nothing of it is loaded",
-  },
-  {
-    id: "a-snapshot-is-checked-first",
-    promise:
-      "A canvas opens only from a snapshot that was checked, and never empty because one is damaged",
-  },
-  {
-    id: "a-broken-log-can-be-read",
-    promise:
-      "A canvas with an entry that stops the core can still be read, and says that it saves nothing",
-  },
-  {
-    id: "a-revision-never-changes",
-    promise: "A revision never changes, and its name never finds another one",
-  },
-  {
-    id: "files-leave-room",
-    promise:
-      "The files of artifacts stay within the limit of their canvas, and leave the space that edits need",
-  },
-  {
     id: "a-guess-stays-a-guess",
+    group: "truth",
     promise: "What a screen shows before the answer never becomes a saved fact",
   },
   {
-    id: "deleted-stays-deleted",
-    promise: "The id of a deleted object is never used again",
+    id: "no-claim-no-sending",
+    group: "truth",
+    promise: "A server whose claim ran out sends no more changes",
   },
   {
-    id: "a-card-keeps-its-group",
-    promise: "No object is left without the one in which it lies, and none lies in itself",
+    id: "an-empty-list-is-true",
+    group: "truth",
+    promise:
+      "A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out",
+  },
+  {
+    id: "an-old-page-says-so",
+    group: "truth",
+    promise: "A page that is too old for its server says so and stops trying",
+  },
+  {
+    id: "a-client-id-has-one-owner",
+    group: "access",
+    promise: "Nobody takes the connection of another person",
+  },
+  {
+    id: "a-pass-that-is-over-counts-no-more",
+    group: "access",
+    promise: "When a pass is over, its page hears and saves nothing more, and loses no work",
+  },
+  {
+    id: "a-stranger-opens-nothing",
+    group: "access",
+    promise:
+      "Nobody makes the server open or load a canvas without a good pass. A stranger costs it one check of a signature",
+  },
+  {
+    id: "only-our-own-page-comes-in",
+    group: "access",
+    promise: "The local server has no login, so it answers only this computer and its own page",
+    alsoIn: ["lab/server.ts"],
+  },
+  {
+    id: "messages-are-checked",
+    group: "access",
+    promise: "A damaged or oversized message is refused",
+    alsoIn: ["lab/server.ts"],
+  },
+  {
+    id: "everybody-gets-a-turn",
+    group: "others",
+    promise: "Many edits of one person do not hold up the edits of the others",
+  },
+  {
+    id: "nobody-floods-the-canvas",
+    group: "others",
+    promise: "One author saves only as much as everybody else can follow, and loses nothing",
+  },
+  {
+    id: "a-slow-reader-costs-one-window",
+    group: "others",
+    promise:
+      "A reader that does not confirm what it got costs the server one window and no more. Saved goes ahead of what waits, everybody else goes on, and a silent page is gone after 10 seconds",
+  },
+  {
+    id: "many-readers-cost-little",
+    group: "others",
+    promise:
+      "A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop. Who saw it also hears its end. One client cannot fill a round",
+  },
+  {
+    id: "loading-leaves-little",
+    group: "others",
+    promise: "A canvas that was loaded takes the memory of its objects, and not of its long log",
+  },
+  {
+    id: "what-is-gone-is-forgotten",
+    group: "others",
+    promise:
+      "A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",
+  },
+  {
+    id: "the-core-stays-small",
+    group: "others",
+    promise: "The core that every page downloads stays below its limit",
+  },
+  {
+    id: "a-page-follows-its-canvas",
+    group: "builders",
+    promise:
+      "A page in React renders only what changed, shares one open canvas, and says why it has none",
+  },
+  {
+    id: "a-node-reads-as-written",
+    group: "builders",
+    promise: "An app reads the same values and pixels of a node that it wrote",
   },
   {
     id: "packages-work-alone",
+    group: "builders",
     promise: "Every package works in an empty project, with only what it names",
     alsoIn: [
       "packages/client/package.json",
@@ -146,34 +306,13 @@ export const promises: Array<Promised> = [
     ],
   },
   {
-    id: "a-node-reads-as-written",
-    promise: "An app reads the same values and pixels of a node that it wrote",
-  },
-  {
-    id: "only-our-own-page-comes-in",
-    promise: "The local server has no login, so it answers only this computer and its own page",
-    alsoIn: ["lab/server.ts"],
-  },
-  {
-    id: "an-empty-list-is-true",
-    promise:
-      "A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out",
-  },
-  {
-    id: "an-old-page-says-so",
-    promise: "A page that is too old for its server says so and stops trying",
-  },
-  {
-    id: "a-page-follows-its-canvas",
-    promise:
-      "A page in React renders only what changed, shares one open canvas, and says why it has none",
-  },
-  {
     id: "two-versions-do-not-mix",
+    group: "builders",
     promise: "A core of another version takes no input, and the error names both versions",
   },
   {
     id: "the-core-keeps-its-messages",
+    group: "builders",
     promise: "No release and no other package gets the messages between the core and its host",
     alsoIn: [
       "packages/client/tsconfig.json",
@@ -182,63 +321,13 @@ export const promises: Array<Promised> = [
     ],
   },
   {
-    id: "messages-are-checked",
-    promise: "A damaged or oversized message is refused",
-    alsoIn: ["lab/server.ts"],
-  },
-  {
-    id: "the-core-stays-small",
-    promise: "The core that every page downloads stays below its limit",
-  },
-  {
-    id: "what-is-gone-is-forgotten",
-    promise:
-      "A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",
-  },
-  {
-    id: "a-trap-holds-back-its-sender",
-    promise:
-      "After an edit stopped the core, the other edits of its sender wait for a minute. Everybody else goes on, and no edit is lost",
-  },
-  {
-    id: "many-readers-cost-little",
-    promise:
-      "A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop. Who saw it also hears its end. One client cannot fill a round",
-  },
-  {
-    id: "a-stranger-opens-nothing",
-    promise:
-      "Nobody makes the server open or load a canvas without a good pass. A stranger costs it one check of a signature",
-  },
-  {
-    id: "a-hand-keeps-its-card",
-    promise:
-      "No agent takes a card out of your hand. When you let go or your connection ends, the card is free only after your last edits are decided",
-  },
-  {
-    id: "only-the-sent-edit-is-stored",
-    promise:
-      "A room stores an entry only when its changes are those of the edit that it received. Until then the edit stays not saved, and three people with such an edit close the canvas",
-  },
-  {
-    id: "a-slow-reader-costs-one-window",
-    promise:
-      "A reader that does not confirm what it got costs the server one window and no more. Saved goes ahead of what waits, everybody else goes on, and a silent page is gone after 10 seconds",
-  },
-  {
-    id: "loading-leaves-little",
-    promise: "A canvas that was loaded takes the memory of its objects, and not of its long log",
-  },
-  {
     id: "a-problem-names-its-canvas",
+    group: "builders",
     promise: "A problem that the operator hears of names the canvas that has it",
   },
   {
-    id: "an-agent-stays-below-its-person",
-    promise: "A pass never gives an agent more permissions than its person",
-  },
-  {
     id: "licenses-fit",
+    group: "builders",
     promise: "We ship nothing with a license that we cannot ship",
     alsoIn: ["tools/license-policy.ts"],
   },

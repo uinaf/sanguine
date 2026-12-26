@@ -209,11 +209,41 @@ const whys: Record<Why, Row> = {
     says: ["Saving. This canvas can only be read right now. Your changes wait"],
     proof: room("read-only.test.ts", "a page that has more than the server can read stays"),
   },
+  storage_full: {
+    server: servers.noSpace,
+    setup: { change: "move", changesOnce: null },
+    says: [
+      "Saving. The server has no space left. Your changes are kept on this device and are saved when there is space",
+    ],
+    proof: demo("full.disk.test.ts", "a page says that the server has no space, stays connected"),
+  },
   device_full: {
     server: servers.cards,
     setup: { device: "full", change: "move", changesOnce: null },
     says: ["Kept on this device. This browser has no room left for your changes"],
     proof: lab("leave.test.ts", "in Chromium, a really full disk refuses one edit"),
+  },
+  device_blocked: {
+    server: servers.cards,
+    setup: { device: "blocked", change: "move", changesOnce: null },
+    says: [
+      "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
+      "Another tab of this page holds up this browser. Close it, or open it again",
+    ],
+    buttons: [
+      {
+        name: "Send again",
+        then: [
+          "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
+          "Another tab of this page holds up this browser. Close it, or open it again",
+        ],
+      },
+      {
+        name: "Drop it",
+        then: ["Another tab of this page holds up this browser. Close it, or open it again"],
+      },
+    ],
+    proof: demo("demo.test.ts", "a tab beside one that is frozen shows everything"),
   },
 };
 

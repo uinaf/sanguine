@@ -9,7 +9,7 @@ import { Unsaved } from "../../../examples/main-demo/page/Unsaved.tsx";
 import { Plan, Task } from "../../../examples/main-demo/plan.ts";
 import "../../../examples/main-demo/page/style.css";
 import { List, listPath, type Setup, shownPath, wirePath } from "../src/shape.ts";
-import { fillDevice, forgetVisits, leaveBehind, refuseDevice } from "./device.ts";
+import { blockDevice, fillDevice, forgetVisits, leaveBehind, refuseDevice } from "./device.ts";
 
 const views = { task: TaskCard };
 const floodCards = 40;
@@ -40,6 +40,8 @@ function Change({ change, changesOnce, device }: Setup) {
       fillDevice(device === "full" ? 1 : 0);
     }
 
+    const isReady = device === "blocked" ? blockDevice(String(chosen)) : Promise.resolve();
+
     const make: Record<Asked, () => Promise<object> | undefined> = {
       move: () => plan.edit(Task.update(first, { week: 20 })),
       wrong: () => plan.edit(Task.update(first, { week: 99 })),
@@ -56,7 +58,7 @@ function Change({ change, changesOnce, device }: Setup) {
       undo: () => run?.undo(),
     };
 
-    make[change]()?.catch(reportError);
+    isReady.then(() => make[change]()).catch(reportError);
   }, [change, device, first, isDue, plan, run]);
 
   return null;
