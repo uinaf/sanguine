@@ -380,14 +380,15 @@ export function newServer(number: number, setting: Setting): Server {
       claim: (wanted, ...question) => {
         dieIf("at the claim");
 
-        unheard.set(wanted, { inOutage: isCutOff(), standstills });
+        const question = { inOutage: isCutOff(), standstills };
 
-        return ask("claim", "claim fails", async () => {
+        unheard.set(wanted, question);
+
+        const answered = ask("claim", "claim fails", async () => {
           const answer = await journal.claim(wanted, ...question);
 
           stage.saw(`claim: ${answer.tag}`);
           isElsewhere.delete(wanted);
-          unheard.delete(wanted);
 
           if (answer.tag === "held" && !["", address].includes(answer.address)) {
             isElsewhere.add(wanted);
@@ -396,6 +397,14 @@ export function newServer(number: number, setting: Setting): Server {
           if (answer.tag === "claimed" && claimed.get(wanted)?.fence !== answer.fence) {
             claimed.set(wanted, answer);
             judgeOf(wanted).claims(me.name, answer);
+          }
+
+          return answer;
+        });
+
+        return answered.then((answer) => {
+          if (unheard.get(wanted) === question) {
+            unheard.delete(wanted);
           }
 
           return answer;
