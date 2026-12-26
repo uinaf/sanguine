@@ -34,14 +34,15 @@ import {
   eachBytes,
   heldPeople,
   leastMessageBytes,
+  limits,
+  logPageBytes,
   openEdits,
-  type Memory,
   openNumbers,
   quiet as quietTimes,
   rate,
   silenceMs,
+  type Memory,
   type Windows,
-  logPageBytes,
 } from "./budget.ts";
 import { type Clock, later, withOwnSignals } from "./clock.ts";
 import type { Claims, Kept } from "./claims.ts";
@@ -429,6 +430,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   let state: RoomState = "serving";
   let isDeciding = false;
+  let mostEdits = limits.proposals;
+  let needsTurn = false;
   let hasNews = false;
   let deciding: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
@@ -1076,6 +1079,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   function keepOnly(group: Array<Submission>, count: number): void {
     const others = group.splice(count);
+    const taken = others.length > 0 ? count : mostEdits;
+
+    mostEdits = Math.min(taken * limits.growth, limits.proposals);
 
     if (others.length > 0) {
       putBack(others);
@@ -1317,12 +1323,18 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       positions: ReadonlyArray<number>;
     }> = [];
 
+    const endsAt = clock.now() + limits.roundMs;
     let isConfirmed = false;
 
-    while (!isConfirmed && stopping === undefined) {
+    while (!isConfirmed && stopping === undefined && clock.now() < endsAt) {
+      if (needsTurn && waiting.length > 0) {
+        await host.nextTurn();
+        needsTurn = false;
+      }
+
       endOldPasses();
 
-      const taken = takeGroup(waiting, isReady);
+      const taken = takeGroup(waiting, isReady, mostEdits);
 
       if (taken.length === 0) {
         break;
@@ -1351,7 +1363,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       const { released, isOwner, positions } = await decide(group);
 
       holds.closed();
-
+      needsTurn = true;
       isConfirmed = isOwner;
 
       if (released !== undefined && decided.length === 0 && released.answers.every(needsNoClaim)) {
@@ -1420,6 +1432,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   async function decideAll(): Promise<void> {
     gaps.begin();
+    needsTurn = false;
 
     try {
       while (hasNews && stopping === undefined) {
