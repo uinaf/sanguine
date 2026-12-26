@@ -1,6 +1,6 @@
 import type { Break } from "./break.ts";
 import type { Check } from "./check.ts";
-import { promises } from "./promises.ts";
+import { groups, promises } from "./promises.ts";
 import { type Seen, seen } from "./seen.ts";
 
 const repository = "https://github.com/uinaf/sanguine";
@@ -112,7 +112,7 @@ function describePromise(promise: string, id: string, breaks: ReadonlyArray<Brea
   );
 
   return [
-    `### ${plain(promise)}`,
+    `#### ${plain(promise)}`,
     [...mine]
       .map(([check, caught]) =>
         [
@@ -127,6 +127,19 @@ function describePromise(promise: string, id: string, breaks: ReadonlyArray<Brea
   ].join("\n\n");
 }
 
+function describeGroup(group: (typeof groups)[number], breaks: ReadonlyArray<Break>): string {
+  const mine = promises
+    .filter((each) => each.group === group.id)
+    .map(({ id, promise }) => describePromise(promise, id, breaks));
+
+  const list =
+    "isFolded" in group
+      ? ["<details>", `<summary>${mine.length} promises</summary>`, ...mine, "</details>"]
+      : mine;
+
+  return [`### ${group.title}`, group.about, ...list].join("\n\n");
+}
+
 export function writePage(all: ReadonlyArray<Break>, rules: string): string {
   const breaks = caughtOnes(all);
   const sections = readSections(rules);
@@ -139,7 +152,7 @@ export function writePage(all: ReadonlyArray<Break>, rules: string): string {
     `A machine does this again with every mistake on this page when our code changes. Changes that come soon after each other can share one run. [Here are its last runs](${runs}). To do it yourself, run \`pnpm guard\` in a checkout. It takes about 15 minutes.`,
     "Under each promise you find the test that checks it, and the mistakes that this test caught. Each link to a mistake shows the lines that we changed.",
     "## The promises",
-    ...promises.map(({ id, promise }) => describePromise(promise, id, breaks)),
+    ...groups.map((group) => describeGroup(group, breaks)),
     "## The rules",
     "[The rules](rules.md) say exactly how saving, reconnecting and undo have to work. A rule that is built has a test, and we have seen that test fail with the rule taken out. **Kept** means that the mistake is in the list above, so the machine makes it again. For the others we did it once, by hand.",
     ...sections.map((section) =>

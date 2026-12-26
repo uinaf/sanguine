@@ -318,13 +318,15 @@ export type EntryKindJson =
   | { readonly case: "runStarted"; readonly value: RunStartedJson }
   | { readonly case: "runEnded"; readonly value: RunEndedJson }
   | { readonly case: "undo"; readonly value: UndoJson }
+  /** No server writes it yet, and the core does not load it (#48). */
+  | { readonly case: "accessEnded"; readonly value: AccessEndedJson }
   | { readonly case: "unknown" };
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface EntryJson {
   /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 5. */
   readonly format: number;
-  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
+  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded has none. */
   readonly writers: readonly AuthorJson[];
   /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
   readonly savedAt: number;
@@ -333,7 +335,7 @@ export interface EntryJson {
   readonly unknown?: string;
 }
 
-/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
+/** In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export interface SavedEditJson {
   readonly clientId: string;
   readonly number: number;
@@ -402,6 +404,18 @@ export interface UndoJson {
   readonly oldestOpenEdit: number;
   /** Every object of which the run wrote a field, sorted by the bytes of the ids. */
   readonly objects: readonly UndoneObjectJson[];
+  readonly unknown?: string;
+}
+
+/** Every pass of this person that was signed before this entry is over, also those of their agents. No edit makes it. The backend of the app asks for it. */
+export interface AccessEndedJson {
+  readonly personId: string;
+  /** It also ends every open run that works for this person. True for a removal, and false when somebody only gets other permissions. */
+  readonly endsRuns: boolean;
+  /** Random bytes of the caller, so that a request that comes again is found in the log (S2). */
+  readonly requestId: string;
+  /** Who did it, as the backend says. It can be empty. */
+  readonly by: string;
   readonly unknown?: string;
 }
 
@@ -735,7 +749,7 @@ export interface PongJson {
 /** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export interface LaterJson {
   readonly editNumber: number;
-  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly. */
+  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly, 4 storageFull. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -1338,6 +1352,10 @@ const readEntryKind = (r: JsonReader, json: Json): v1.EntryKind => {
       r.only(from, "case", "value");
 
       return { case: "undo", value: r.inside(from, "value", readUndo) };
+    case "accessEnded":
+      r.only(from, "case", "value");
+
+      return { case: "accessEnded", value: r.inside(from, "value", readAccessEnded) };
     case "unknown":
       r.only(from, "case");
 
@@ -1460,6 +1478,20 @@ const readUndo = (r: JsonReader, json: Json): v1.Undo => {
     run: r.inside(from, "run", (r, json) => r.whole(json, 1, 9007199254740991)),
     oldestOpenEdit: r.inside(from, "oldestOpenEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
     objects: r.inside(from, "objects", (r, json) => r.list(json, 4053, readUndoneObject)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readAccessEnded = (r: JsonReader, json: Json): v1.AccessEnded => {
+  const from = r.fields(json);
+
+  r.only(from, "personId", "endsRuns", "requestId", "by", "unknown");
+
+  return {
+    personId: r.inside(from, "personId", (r, json) => r.text(json, 1, 64)),
+    endsRuns: r.inside(from, "endsRuns", (r, json) => r.flag(json)),
+    requestId: r.inside(from, "requestId", (r, json) => r.bytes(json, 16, 16)),
+    by: r.inside(from, "by", (r, json) => r.text(json, 0, 64)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -2432,6 +2464,8 @@ const writeEntryKind = (kind: v1.EntryKind): EntryKindJson => {
       return { case: "runEnded", value: writeRunEnded(kind.value) };
     case "undo":
       return { case: "undo", value: writeUndo(kind.value) };
+    case "accessEnded":
+      return { case: "accessEnded", value: writeAccessEnded(kind.value) };
     case "unknown":
       return { case: "unknown" };
   }
@@ -2503,6 +2537,14 @@ const writeUndo = (value: v1.Undo): UndoJson => ({
   run: value.run,
   oldestOpenEdit: value.oldestOpenEdit,
   objects: value.objects.map(writeUndoneObject),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeAccessEnded = (value: v1.AccessEnded): AccessEndedJson => ({
+  personId: value.personId,
+  endsRuns: value.endsRuns,
+  requestId: base64(value.requestId),
+  by: value.by,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 

@@ -5,6 +5,7 @@ import { parse } from "valibot";
 
 import { readBuilt } from "../../tools/built.ts";
 import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
+import useRunFolder from "../../tools/run-folder.ts";
 import { tools } from "../../tools/toolchain.ts";
 import { reportResult } from "../guard/result.ts";
 import {
@@ -215,6 +216,8 @@ async function takeOut(name: string, why: string): Promise<number> {
 }
 
 await runMain(async () => {
+  useRunFolder();
+
   const [command = "check", ...rest] = process.argv.slice(2);
 
   switch (command) {
