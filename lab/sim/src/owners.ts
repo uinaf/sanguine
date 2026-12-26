@@ -1182,7 +1182,7 @@ export function watchOwners(
 
             const head = batch.expectedHead + batch.entries.length;
 
-            if (head >= owner.newestAfter) {
+            if (owner.open === now) {
               owner.newestAfter = batch.expectedHead;
             }
 

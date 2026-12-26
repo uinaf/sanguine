@@ -2356,6 +2356,29 @@ test.for([
   expect(whats(now).some((line) => line.endsWith("what it has (W1)"))).toBe(isTrouble);
 });
 
+test.for([
+  ["an older entry", 0, false],
+  ["the newest batch", 1, true],
+] as const)(
+  "after a late second answer to the batch before, a room that forgets reads %s",
+  ([, after, isTrouble]) => {
+    const now = court();
+    const first = entryOf(1, "create", { author: Bo, clientId: "other" });
+    const before = now.judge.sends("server", batchOf(1, "first", first));
+
+    now.log.push(first);
+    before.hears({ tag: "stored", head: 1 });
+
+    const newest = now.judge.sends("server", batchOf(1, "second", second, 1));
+
+    now.log.push(second);
+    newest.hears({ tag: "stored", head: 2 });
+    before.hears({ tag: "stored", head: 1 });
+    now.judge.asksToRead("server", "canvas", "history", after, forgets);
+    expect(whats(now).some((line) => line.endsWith("what it has (W1)"))).toBe(isTrouble);
+  },
+);
+
 test("a room that has said where the canvas stops reads nothing before it again", () => {
   const now = court();
   const digest = digestOf(changesOf("create", 1, 2), 2);
