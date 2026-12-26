@@ -60,19 +60,23 @@ struct Work {
 /// What the undo says about each object.
 pub struct Undone { pub lines: Vec<schema.v1.UndoneObject>, pub returned: Vec<schema.v1.Returned> }
 
+@cold
 priv fn new_line(id: str) -> schema.v1.UndoneObject {
     schema.v1.UndoneObject { object_id: id.clone(), back: [], kept_fields: [], place: .None, place_stays: .Unspecified, place_writer: 0, point: .None, point_stays: .Unspecified, point_writer: 0, object_stays: .Unspecified, object_writer: 0, removed: false }
 }
 
 /// Whether the line has only marks.
+@cold
 pub fn is_only_marks(line: schema.v1.UndoneObject) -> bool { line.back.len() == 0 && line.place is .None && line.point is .None }
 
 /// Whether the line says anything.
+@cold
 pub fn has_something(line: schema.v1.UndoneObject) -> bool {
     line.removed || !is_only_marks(line) || line.kept_fields.len() > 0 || line.place_stays != .Unspecified || line.point_stays != .Unspecified || line.object_stays != .Unspecified
 }
 
 /// Gives back what fits. First come the fields that make the object no larger.
+@cold
 priv fn put_fields_back(mut object: core.document.Object, before: core.document.Object, run: u64, position: u64, is_covered: bool, mut line: schema.v1.UndoneObject) {
     let went: Vec<bool> = []
     for _ in before.fields { went.push(false) }
@@ -110,6 +114,7 @@ priv fn put_fields_back(mut object: core.document.Object, before: core.document.
 }
 
 /// Does what can be done where the object lies. A home is for later.
+@cold
 priv fn put_spot_back(mut object: core.document.Object, past: core.past.Past, run: u64, position: u64, is_covered: bool, mut line: schema.v1.UndoneObject) {
     let own_place = object.placer().run == run
     let own_point = object.pointer().run == run
@@ -136,11 +141,13 @@ priv fn put_spot_back(mut object: core.document.Object, past: core.past.Past, ru
     }
 }
 
+@cold
 priv fn spot_of(object: core.document.Object) -> Spot {
     Spot { place: core.document.Place { parent: object.place.parent.clone(), order: object.place.order.clone() }, placer: object.placer().to_owned(), point: object.point, pointer: object.pointer().to_owned() }
 }
 
 /// Says where the object goes, and that a half stays which an earlier move of the run wrote.
+@cold
 priv fn say_spot(mut line: schema.v1.UndoneObject, spot: Spot, run: u64) {
     line.place = .Some(spot.place.to_schema())
     line.point = .Some(spot.point.to_schema())
@@ -148,12 +155,14 @@ priv fn say_spot(mut line: schema.v1.UndoneObject, spot: Spot, run: u64) {
     if spot.pointer.run == run { line.point_stays = .Blocked }
 }
 
+@cold
 priv fn owns_fields(object: core.document.Object, run: u64) -> bool {
     for at in 0..object.fields.len() { if object.writer_at(at).run != run { return false } }
     true
 }
 
 /// Step 2: the properties of one object. It can become a case for the tree.
+@cold
 priv fn Work.look(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, move past: core.past.Past) fails { core.document.Refusal } {
     let run = w.run
     let id = past.before.id.clone()
@@ -209,6 +218,7 @@ priv fn Work.look(mut w: Work, mut d: core.document.Draft, base: core.state.Stat
     w.lines.push(move line)
 }
 
+@cold
 priv fn Work.find(w: Work, id: str) -> u64 {
     let low: u64 = 0
     let high = w.cases.len()
@@ -224,6 +234,7 @@ priv fn Work.find(w: Work, id: str) -> u64 {
 }
 
 /// Sorts places of cases. The sort of the library takes 23 KB.
+@cold
 priv fn sort(mut order: Vec<u64>, is_less: |u64, u64| -> bool) {
     let count = order.len()
     for round in 0..count + count / 2 {
@@ -241,17 +252,20 @@ priv fn sort(mut order: Vec<u64>, is_less: |u64, u64| -> bool) {
     }
 }
 
+@cold
 priv fn is_older(one: core.past.At, other: core.past.At) -> bool {
     one.position < other.position || (one.position == other.position && one.change < other.change)
 }
 
 /// Remembers a parent that is closed before the undo.
+@cold
 priv fn Work.close(mut w: Work, base: core.state.State, top: core.state.Layer, id: str) {
     if id == "" || w.closed.contains(id) || !core.document.exists(base.document, top.document, id) { return }
     if core.tree.is_under(base.document, top.document, id) { let _ = w.closed.insert(id.clone()) }
 }
 
 /// Who waits, in which order, and for whom.
+@cold
 priv fn Work.prepare(mut w: Work, base: core.state.State, top: core.state.Layer) {
     for at in 0..w.cases.len() {
         w.check.push(at)
@@ -295,6 +309,7 @@ priv fn Work.prepare(mut w: Work, base: core.state.State, top: core.state.Layer)
     w.by_key = move by_key
 }
 
+@cold
 priv fn Work.key_of(w: Work, at: u64) -> Vec<u8> {
     match w.cases[at].gone {
         .Some(gone) => gone.object.place.order.clone()
@@ -302,6 +317,7 @@ priv fn Work.key_of(w: Work, at: u64) -> Vec<u8> {
     }
 }
 
+@cold
 priv fn key_number(order: Vec<u8>) -> u64 {
     let number: u64 = 0
     for at in 0..4 { number = number * 256 + if at < order.len() { order[at].to_u64() } else { 0 } }
@@ -309,6 +325,7 @@ priv fn key_number(order: Vec<u8>) -> u64 {
 }
 
 /// A child came into this parent, or it left.
+@cold
 priv fn Work.count_key(mut w: Work, parent: str, order: Vec<u8>, comes: bool) {
     let .Some(known) = w.highest.get_view(parent) else { return }
     let (was, number) = (known.size, key_number(order))
@@ -318,6 +335,7 @@ priv fn Work.count_key(mut w: Work, parent: str, order: Vec<u8>, comes: bool) {
 }
 
 /// The key behind all children of this parent. The core does not know who the children are.
+@cold
 priv fn Work.end_key(w: Work, base: core.state.State, top: core.state.Layer, parent: str) -> Vec<u8> {
     let number: u64 = 0
     let has_child = false
@@ -349,6 +367,7 @@ priv fn Work.end_key(w: Work, base: core.state.State, top: core.state.Layer, par
 }
 
 /// The case does not wait any more.
+@cold
 priv fn Work.finish(mut w: Work, at: u64) {
     w.check.push(at)
     if !w.cases[at].waits { return }
@@ -359,17 +378,20 @@ priv fn Work.finish(mut w: Work, at: u64) {
     w.check.push(parent)
 }
 
+@cold
 priv fn Work.leave_parent(mut w: Work, parent: str, order: Vec<u8>) {
     w.count_key(parent, order, false)
     let above = w.find(parent)
     if above != NONE { w.check.push(above) }
 }
 
+@cold
 priv fn Work.is_ready(w: Work, base: core.state.State, top: core.state.Layer, at: u64) -> bool {
     w.cases[at].is_free && w.cases[at].is_there && !core.tree.has_children(base.document, top.document, w.cases[at].id)
 }
 
 /// Steps 1 and 4 of the tree.
+@cold
 priv fn Work.take_away(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, at: u64) fails { core.document.Refusal } {
     let id = w.cases[at].id.clone()
     let object = d.take(base.document, mut top.document, id)?
@@ -387,6 +409,7 @@ priv fn Work.take_away(mut w: Work, mut d: core.document.Draft, base: core.state
 }
 
 /// Puts an object there, also one that was deleted.
+@cold
 priv fn Work.land(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, at: u64, spot: Spot) fails { core.document.Refusal } {
     let id = w.cases[at].id.clone()
     if std.mem.replace(mut w.cases[at].gone, Option<core.past.Gone>.None) is .Some(gone) {
@@ -415,11 +438,13 @@ priv fn Work.land(mut w: Work, mut d: core.document.Draft, base: core.state.Stat
     w.finish(at)
 }
 
+@cold
 priv fn has_room(base: core.state.State, top: core.state.Layer, id: str, parent: str, is_new: bool) -> bool {
     try { core.tree.check_parent(base.document, top.document, id, parent, is_new)?; true } catch { core.document.Refusal { .. } => false }
 }
 
 /// Step 2 of the tree: the newest one that fits.
+@cold
 priv fn Work.next_home(mut w: Work, base: core.state.State, top: core.state.Layer) -> u64 {
     while w.by_move.len() > 0 && !w.cases[w.by_move[w.by_move.len() - 1]].waits { let _ = w.by_move.try_pop() }
     let left = w.by_move.len()
@@ -437,6 +462,7 @@ priv fn Work.next_home(mut w: Work, base: core.state.State, top: core.state.Laye
     NONE
 }
 
+@cold
 priv fn Work.go_home(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, at: u64) fails { core.document.Refusal } {
     let home = w.cases[at].home.clone()
     let line = w.cases[at].line
@@ -445,6 +471,7 @@ priv fn Work.go_home(mut w: Work, mut d: core.document.Draft, base: core.state.S
 }
 
 /// Step 3 of the tree: which deleted object comes back next.
+@cold
 priv fn Work.next_return(mut w: Work) -> u64 {
     while w.by_key.len() > 0 && !w.cases[w.by_key[w.by_key.len() - 1]].waits { let _ = w.by_key.try_pop() }
     let left = w.by_key.len()
@@ -464,8 +491,10 @@ priv fn Work.next_return(mut w: Work) -> u64 {
     NONE
 }
 
+@cold
 priv fn cut(value: i64) -> i64 { if value > FAR { FAR } else if value < -FAR { -FAR } else { value } }
 
+@cold
 priv fn Work.come_back(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, at: u64) fails { core.document.Refusal } {
     let id = w.cases[at].id.clone()
     let above: Vec<schema.v1.Ancestor> = []
@@ -504,6 +533,7 @@ priv fn Work.come_back(mut w: Work, mut d: core.document.Draft, base: core.state
 }
 
 /// The first of the four steps that is possible, until none is.
+@cold
 priv fn Work.order_tree(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer) fails { core.document.Refusal } {
     while true {
         if w.check.try_pop() is .Some(at) {
@@ -528,6 +558,7 @@ priv fn Work.order_tree(mut w: Work, mut d: core.document.Draft, base: core.stat
 }
 
 /// The marks of what stays, now that every object has its place.
+@cold
 priv fn Work.mark(mut w: Work) {
     for at in 0..w.cases.len() {
         let line = w.cases[at].line
@@ -556,6 +587,7 @@ priv fn Work.mark(mut w: Work) {
 /// Gives the writers their numbers. The first round only counts those that must be on the list.
 struct Names { run: u64, is_first: bool, weight: core.past.Weight, counted: core.writers.Listing }
 
+@cold
 priv fn Names.place(mut n: Names, writer: core.writers.Writer, is_mark: bool, mut writers: core.writers.Listing) -> u32 {
     let is_sure = !is_mark || writer.run == n.run
     if n.is_first {
@@ -570,6 +602,7 @@ priv fn Names.place(mut n: Names, writer: core.writers.Writer, is_mark: bool, mu
     writers.place_of(writer)
 }
 
+@cold
 priv fn Names.line(mut n: Names, mut line: schema.v1.UndoneObject, object: core.document.Object, keeper: Option<core.writers.Writer>, author: core.writers.Writer, mut writers: core.writers.Listing) {
     if line.place is .Some(_) || line.place_stays != .Unspecified { line.place_writer = n.place(object.placer(), line.place is .None, mut writers) }
     if line.point is .Some(_) || line.point_stays != .Unspecified { line.point_writer = n.place(object.pointer(), line.point is .None, mut writers) }
@@ -593,6 +626,7 @@ priv fn Names.line(mut n: Names, mut line: schema.v1.UndoneObject, object: core.
 }
 
 /// Undoes the run in the layer. The caller marks it as undone.
+@cold
 pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, run: u64, mut writers: core.writers.Listing) -> Undone fails { core.document.Refusal } {
     let w = Work { run, author: writers.at(1).to_owned(), lines: [], cases: [], closed: core.map.Set.new(), highest: core.map.Map.new(), check: [], by_move: [], by_key: [] }
     let author = core.runs.author_of(base, top, run)

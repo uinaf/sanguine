@@ -52,6 +52,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core
 
 /// Whether the numbers in the lines and the objects of an undo are right: each one is on the list, in the
 /// order of the first use, and all are used. A mark can have 0, and what it means comes later.
+@cold
 priv fn has_right_numbers(undo: schema.v1.Undo, count: u64) -> bool {
     let u = core.snapshot.Use.new(count.to_u32())
     let _ = u.is_right(1)
@@ -76,6 +77,7 @@ struct Undoing {
 }
 
 /// Whether this number is the writer of a mark. Only somebody else can be left out.
+@cold
 priv fn Undoing.is_named(mut u: Undoing, place: u32, writer: core.writers.Writer, reason: schema.v1.KeptReason) -> bool {
     if (writer.run == u.run) == (reason == .Changed) { return false }
     if place == 0 {
@@ -86,15 +88,18 @@ priv fn Undoing.is_named(mut u: Undoing, place: u32, writer: core.writers.Writer
     u.authors[place.to_u64() - 1] == writer
 }
 
+@cold
 priv fn Undoing.author(u: Undoing, place: u32) -> view core.writers.Writer fails { BadEntry } {
     fits(place > 0)?
     u.authors[place.to_u64() - 1]
 }
 
 /// The marks on a place or on a point.
+@cold
 priv fn is_spot_mark(reason: schema.v1.KeptReason) -> bool { reason == .Changed || reason == .Held || reason == .Blocked }
 
 /// Gives the fields of a line back.
+@cold
 priv fn Undoing.put_fields(mut u: Undoing, mut object: core.document.Object, line: schema.v1.UndoneObject) fails { BadEntry } {
     for index in 0..line.back.len() {
         let part = line.back[index]
@@ -122,6 +127,7 @@ priv fn Undoing.put_fields(mut u: Undoing, mut object: core.document.Object, lin
 }
 
 /// Takes the object of a line to the top, if it moves or goes, and does everything else that the line says.
+@cold
 priv fn Undoing.first(mut u: Undoing, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, line: schema.v1.UndoneObject, is_back: bool, maker: core.writers.Writer) fails { core.document.Refusal, BadEntry } {
     let id = line.object_id
     fits(core.undo.has_something(line))?
@@ -174,6 +180,7 @@ priv fn Undoing.first(mut u: Undoing, mut d: core.document.Draft, base: core.sta
 }
 
 /// Puts an object that lies at the top into its parent.
+@cold
 priv fn lower(base: core.state.State, mut top: core.state.Layer, id: str, parent: str) fails { core.document.Refusal, BadEntry } {
     if parent == "" { return }
     fits(core.document.exists(base.document, top.document, parent))?
@@ -183,6 +190,7 @@ priv fn lower(base: core.state.State, mut top: core.state.Layer, id: str, parent
 
 /// Does what an undo says. First every object that moves goes to the top, so the tree is whole after each
 /// step, and an order of the work that would not fit is no reason to refuse.
+@cold
 priv fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, undo: schema.v1.Undo, authors: Vec<schema.v1.Author>) fails { core.document.Refusal, BadEntry } {
     let .Some(known) = core.runs.find(base, top, undo.run) else { fail BadEntry {} }
     fits(known.stage != .Undone && !known.is_too_old && has_right_numbers(undo, authors.len()))?

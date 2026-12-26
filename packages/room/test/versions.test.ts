@@ -10,9 +10,10 @@ import { eventually, openWorld } from "./harness.ts";
 
 test.for([
   [5, 0, ReconnectReason.pageTooOld],
-  [6, 0, undefined],
-  [6, 15, undefined],
-  [7, 16, ReconnectReason.serverTooOld],
+  [6, 16, ReconnectReason.pageTooOld],
+  [7, 0, undefined],
+  [7, 15, undefined],
+  [8, 16, ReconnectReason.serverTooOld],
   [4_294_967_295, 0, ReconnectReason.serverTooOld],
 ] as const)(
   "a page of protocol %i that names itself with %i bytes hears who is too old",

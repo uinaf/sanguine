@@ -58,32 +58,43 @@ pub enum Piece {
 }
 
 /// Nobody has an empty id in a message.
+@cold
 pub fn nobody() -> core.writers.Writer { core.writers.Writer { id: "", run: 0, person: "" } }
 
+@cold
 pub fn Weight.new() -> Weight { Weight { bytes: UNDO_BASE, items: 0 } }
 
+@cold
 pub fn Weight.add(mut w: Weight, bytes: u64, items: u64) {
     w.bytes += bytes
     w.items += items
 }
 
 /// Whether an undo can still have this, and so many writers.
+@cold
 pub fn Weight.is_within(w: Weight, writers: u64) -> bool { w.bytes + writers * WRITER <= MOST_BYTES && w.items + writers <= MOST_ITEMS }
 
 impl std.Default for Past { fn default() -> Self { Past.new("") } }
 
+@cold
 pub fn Past.new(id: str) -> Past { Past { made: false, is_home: false, moved: At { position: 0, change: 0 }, before: core.document.Object.new(id, "", 0), gone: .None } }
 
+@cold
 pub fn Past.has_order(p: Past) -> bool { !p.is_home && p.before.place_by.writer != core.document.NOBODY }
 
+@cold
 pub fn Past.has_point(p: Past) -> bool { !p.is_home && p.before.point_by.writer != core.document.NOBODY }
 
+@cold
 pub fn Past.order_back(p: Past) -> bool { p.has_order() && p.before.placer().id != "" }
 
+@cold
 pub fn Past.point_back(p: Past) -> bool { p.has_point() && p.before.pointer().id != "" }
 
+@cold
 priv fn nowhere(order: Vec<u8>) -> core.document.Place { core.document.Place { parent: "", order: order.clone() } }
 
+@cold
 priv fn Past.leave_home(mut p: Past) {
     p.is_home = false
     p.moved = At { position: 0, change: 0 }
@@ -91,6 +102,7 @@ priv fn Past.leave_home(mut p: Past) {
 }
 
 /// Follows a move: the table of section 2.
+@cold
 priv fn Past.follow_move(mut p: Past, moved: schema.v1.Moved, writers: core.writers.Listing, at: At) {
     let own_place = moved.replaced_place_writer == 1
     let own_point = moved.replaced_point_writer == 1
@@ -122,6 +134,7 @@ priv fn Past.follow_move(mut p: Past, moved: schema.v1.Moved, writers: core.writ
 }
 
 /// Follows one change of the run. The first writer on the list is the run.
+@cold
 pub fn Past.follow(mut p: Past, kind: schema.v1.StoredChangeKind, writers: core.writers.Listing, at: At) {
     match kind {
         .Created(_) => { p.made = true }
@@ -161,16 +174,19 @@ pub fn Past.follow(mut p: Past, kind: schema.v1.StoredChangeKind, writers: core.
 }
 
 /// The same with the parent and the key that it has.
+@cold
 pub fn weigh_returned(object: core.document.Object) -> Weight {
     let (parent, key) = (object.place.parent.len(), object.place.order.len())
     weigh_object(object, parent, key)
 }
 
 /// What an object that comes back counts, with a parent id and a key of these lengths.
+@cold
 pub fn weigh_object(object: core.document.Object, parent: u64, key: u64) -> Weight {
     Weight { bytes: RETURNED + object.content_size() + PART * object.fields.len() + parent + key, items: 1 + object.fields.len() }
 }
 
+@cold
 priv fn value_size(value: Option<schema.v1.Value>) -> u64 {
     let .Some(known) = value else { return 0 }
     match known.kind {
@@ -181,6 +197,7 @@ priv fn value_size(value: Option<schema.v1.Value>) -> u64 {
 }
 
 /// What a line of an undo counts.
+@cold
 pub fn weigh_line(line: schema.v1.UndoneObject) -> Weight {
     let w = Weight { bytes: LINE + line.object_id.len(), items: 1 }
     if line.place is .Some(place) { w.bytes += PLACE + place.parent_id.len() + place.order.len() }
@@ -192,9 +209,11 @@ pub fn weigh_line(line: schema.v1.UndoneObject) -> Weight {
     w
 }
 
+@cold
 priv fn larger(one: u64, other: u64) -> u64 { if one > other { one } else { other } }
 
 /// The most that an undo can say about this object, without the writers.
+@cold
 pub fn Past.weigh(p: Past, run: u64) -> Weight {
     let line = Weight { bytes: LINE + p.before.id.len(), items: 1 }
     let .Some(gone) = p.gone else {
@@ -224,6 +243,7 @@ pub fn Past.weigh(p: Past, run: u64) -> Weight {
     all
 }
 
+@cold
 pub fn Past.piece(p: Past, index: u64) -> Piece {
     let left = index
     if p.made {
@@ -250,9 +270,11 @@ pub fn Past.piece(p: Past, index: u64) -> Piece {
     if left < p.before.fields.len() { .Field(left) } else { .End }
 }
 
+@cold
 pub fn Past.is_empty(p: Past) -> bool { p.piece(0) is .End }
 
 /// More than a piece takes in a part of a snapshot.
+@cold
 pub fn Past.piece_size(p: Past, piece: Piece, writers: core.writers.Listing) -> u64 {
     let size = PIECE + p.before.id.len()
     match piece {
@@ -275,6 +297,7 @@ pub fn Past.piece_size(p: Past, piece: Piece, writers: core.writers.Listing) -> 
     size
 }
 
+@cold
 pub fn Past.to_schema(p: Past, piece: Piece, mut writers: core.writers.Listing) -> schema.v1.Earlier {
     let kind: schema.v1.EarlierKind = match piece {
         .Made => .Made(schema.v1.Made {})

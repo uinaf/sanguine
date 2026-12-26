@@ -12,6 +12,7 @@ import {
   create,
   created,
   decide,
+  decideWhile,
   deleted,
   dropped,
   edit,
@@ -726,13 +727,30 @@ test.each([
   expect(new Set(answersTo(creates))).toEqual(new Set(["saved"]));
   save(asks("A1/a", "bot for ann", startRun()));
   expect(answersTo(writes)).toEqual(["saved", "saved", "saved", "saved", "saved", last]);
-  expect(save(asks("B1/a", "ann", undoRun(12)))).toEqual(
-    undone(
+
+  if (last === "saved") {
+    expect(answerOf(save(edit("A8/a", "bot 12/ann", [set("c00001", "y", true)])))).toBe("saved");
+    expect(save(edit("A9/a", "bot 12/ann", [set("c00001", "z", true)]))).toBe("A9 refused runFull");
+
+    const undo = asks("B1/a", "ben", undoRun(12));
+
+    const full = undone(
       "B1/a",
-      "ann",
+      "ben",
       12,
-      ...ids.slice(0, last === "saved" ? count : 9000).map((id) => line(id, { x: [false, "ann"] })),
-    ),
-  );
+      line("c00000", {}, { x: { held: "bot 12/ann" } }),
+      line("c00001", { x: [false, "ann"], y: [] }),
+      ...ids.slice(2).map((id) => line(id, { x: [false, "ann"] })),
+    );
+
+    expect(tell(core, decideWhile(["c00000"], undo))).toMatchObject({ toStore: [full] });
+    expect(brief(core, stored(log.length + 1))).toBe(`B1 saved at ${log.length + 1}`);
+    log.push(full);
+  } else {
+    expect(save(asks("B1/a", "ann", undoRun(12)))).toEqual(
+      undone("B1/a", "ann", 12, ...ids.slice(0, 9000).map((id) => line(id, { x: [false, "ann"] }))),
+    );
+  }
+
   expect(objectsOf((await newLog(...log)).core)).toEqual(objectsOf(core));
 });

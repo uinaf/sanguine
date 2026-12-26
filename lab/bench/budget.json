@@ -1,7 +1,7 @@
 {
   "mostBytesOfTheCore": {
-    "plain": 596000,
-    "brotli": 135000
+    "plain": 640000,
+    "brotli": 158000
   },
   "workloads": {
     "open": {

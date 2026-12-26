@@ -146,6 +146,7 @@ pub fn pack(object: core.document.Object) -> Packed {
 
 /// What a run knows about an object: whether it made it, whether it has a home, and whether it deleted it.
 /// Then the newest move, the earlier values as an object, and the deleted object with what was above it.
+@cold
 pub fn pack_past(past: core.past.Past) -> Packed {
     let room = room_for(past.before) + 4 * NUMBERS
     let flags: u64 = 0
@@ -297,6 +298,7 @@ pub fn Packed.open(packed: Packed, id: str) -> core.document.Object {
     object
 }
 
+@cold
 pub fn Packed.open_past(packed: Packed, id: str) -> core.past.Past {
     let length = packed.bytes.len()
     let bytes = packed.bytes[0..length]
@@ -326,6 +328,7 @@ pub fn Packed.open_past(packed: Packed, id: str) -> core.past.Past {
 }
 
 /// The order key. The walk goes past the writers.
+@cold
 pub fn Packed.order(packed: Packed) -> Vec<u8> {
     let length = packed.bytes.len()
     let bytes = packed.bytes[0..length]

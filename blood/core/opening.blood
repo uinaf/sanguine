@@ -30,6 +30,7 @@ pub fn Opening.new(position: u64, forgotten: u64) -> Opening {
 }
 
 /// The parents can come after their children, so only here the core can look for a tree.
+@cold
 pub fn Opening.finish(move o: Opening) -> core.state.State fails { BadPart } {
     o.end_run()?
     let Opening { state, forgotten, .. } = move o
@@ -76,6 +77,7 @@ priv fn Opening.object(mut o: Opening, stored: schema.v1.SnapshotObject, authors
     o.state.document.objects.insert(stored.id.clone(), core.pack.pack(object))
 }
 
+@cold
 priv fn Opening.deleted(mut o: Opening, id: str) fails { BadPart } {
     o.enter(DELETED)?
     o.follow(id)?
@@ -84,6 +86,7 @@ priv fn Opening.deleted(mut o: Opening, id: str) fails { BadPart } {
 }
 
 /// `is_first` says that it is the first client of the part, so it can go on with the last one.
+@cold
 priv fn Opening.client(mut o: Opening, stored: schema.v1.SnapshotClient, is_first: bool) fails { BadPart } {
     o.enter(CLIENTS)?
     let goes_on = is_first && o.last == .Some(stored.client_id.clone())
@@ -105,6 +108,7 @@ priv fn Opening.client(mut o: Opening, stored: schema.v1.SnapshotClient, is_firs
 }
 
 /// The new run of a record that keeps to the rules for runs.
+@cold
 priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.writers.Writer) -> core.runs.Run fails { BadPart } {
     fits(o.is_place(author.run))?
     let stage: core.runs.Stage = match stored.stage {
@@ -120,6 +124,7 @@ priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.
 }
 
 /// The earlier values of one object are whole. They go into the last run.
+@cold
 priv fn Opening.end_object(mut o: Opening) fails { BadPart } {
     let .Some(open) = std.mem.replace(mut o.open, Option<Open>.None) else { return }
     let Open { past, has_ancestors, .. } = move open
@@ -129,9 +134,11 @@ priv fn Opening.end_object(mut o: Opening) fails { BadPart } {
     o.state.runs.all[last].keep(past)
 }
 
+@cold
 priv fn Opening.run_number(o: Opening) -> u64 { o.state.runs.all[o.state.runs.all.len() - 1].author.run }
 
 /// The last run is whole, so its size is known.
+@cold
 priv fn Opening.end_run(mut o: Opening) fails { BadPart } {
     o.end_object()?
     let count = o.state.runs.all.len()
@@ -142,6 +149,7 @@ priv fn Opening.end_run(mut o: Opening) fails { BadPart } {
 /// The kinds of earlier values, by their numbers in the schema.
 const ORDER: u32 = 6
 
+@cold
 priv fn number_of(kind: schema.v1.EarlierKind) -> u32 {
     match kind {
         .Made(_) => 2
@@ -155,10 +163,12 @@ priv fn number_of(kind: schema.v1.EarlierKind) -> u32 {
     }
 }
 
+@cold
 priv fn writer_of(authors: Vec<core.writers.Writer>, place: u32) -> core.writers.Writer {
     if place == 0 { core.past.nobody() } else { authors[place.to_u64() - 1].clone() }
 }
 
+@cold
 priv fn Opening.earlier(mut o: Opening, each: schema.v1.Earlier, authors: Vec<core.writers.Writer>) fails { BadPart } {
     let kind = number_of(each.kind)
     if o.open is .Some(before) {
@@ -231,6 +241,7 @@ priv fn Opening.earlier(mut o: Opening, each: schema.v1.Earlier, authors: Vec<co
     o.open = .Some(move open)
 }
 
+@cold
 priv fn Opening.run(mut o: Opening, stored: schema.v1.SnapshotRun, authors: Vec<core.writers.Writer>, is_first: bool) fails { BadPart } {
     o.enter(RUNS)?
     let place = stored.author.to_u64() - 1

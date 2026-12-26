@@ -68,48 +68,60 @@ pub struct Above {
 @derive(Copy)
 pub struct Found { pub stage: Stage, pub closed_at: u64, pub is_too_old: bool, pub size: core.past.Weight }
 
+@cold
 pub fn Below.new() -> Below { Below { all: [], closings: [], closed: 0, forgotten: 0 } }
 
+@cold
 pub fn Above.new() -> Above { Above { all: [], closings: [], passed: 0, more_closed: 0, less_closed: 0, forgotten: 0 } }
 
+@cold
 priv fn Names.new() -> Names { Names { who: core.writers.Listing.new(), counts: [] } }
 
+@cold
 priv fn Names.count(names: Names, writer: core.writers.Writer) -> i64 {
     let (place, _) = names.who.find(writer)
     if place == 0 { 0 } else { names.counts[place.to_u64() - 1] }
 }
 
+@cold
 priv fn Names.add(mut names: Names, writer: core.writers.Writer, more: i64) {
     let at = names.who.place_of(writer).to_u64() - 1
     if at == names.counts.len() { names.counts.push(0) }
     names.counts[at] += more
 }
 
+@cold
 pub fn Run.new(author: core.writers.Writer, stage: Stage, closed_at: u64, is_too_old: bool) -> Run {
     Run { author: author.clone(), stage, closed_at, is_too_old, before: core.map.Map.new(), weight: core.past.Weight.new(), names: Names.new(), others: 0 }
 }
 
+@cold
 priv fn total(weight: core.past.Weight, others: u64) -> core.past.Weight {
     core.past.Weight { bytes: weight.bytes + (others + ALWAYS) * core.past.WRITER, items: weight.items + others + ALWAYS }
 }
 
 /// How large the undo of the run can become. One without earlier values has none.
+@cold
 pub fn Run.size(run: Run) -> core.past.Weight {
     if run.stage == .Undone || run.is_too_old { return core.past.Weight { bytes: 0, items: 0 } }
     total(run.weight, run.others)
 }
 
 /// Whether both are one run in the same state.
+@cold
 pub fn Run.is_same(run: Run, other: Run) -> bool {
     run.author == other.author && run.stage == other.stage && run.closed_at == other.closed_at && run.is_too_old == other.is_too_old
 }
 
+@cold
 pub fn Run.is_within(run: Run) -> bool { run.weight.is_within(run.others + ALWAYS) }
 
 /// A run ends for these reasons, and the core treats them all the same.
+@cold
 pub fn is_reason(reason: schema.v1.RunEnd) -> bool { reason == .Finished || reason == .Stopped || reason == .Failed }
 
 /// Where the run is, or where it would have to be. The numbers are positions, so they only grow.
+@cold
 pub fn place_of(runs: Vec<Run>, number: u64) -> (bool, u64) {
     let low: u64 = 0
     let high = runs.len()
@@ -122,6 +134,7 @@ pub fn place_of(runs: Vec<Run>, number: u64) -> (bool, u64) {
     (false, low)
 }
 
+@cold
 priv fn changed_at(runs: Vec<Changed>, number: u64) -> (bool, u64) {
     let low: u64 = 0
     let high = runs.len()
@@ -135,6 +148,7 @@ priv fn changed_at(runs: Vec<Changed>, number: u64) -> (bool, u64) {
 }
 
 /// Nothing means that there is no record of such a run.
+@cold
 pub fn find(base: core.state.State, top: core.state.Layer, number: u64) -> Option<Found> {
     let (is_known, at) = place_of(base.runs.all, number)
     let is_too_old = is_known && base.runs.all[at].is_too_old
@@ -147,6 +161,7 @@ pub fn find(base: core.state.State, top: core.state.Layer, number: u64) -> Optio
     .Some(Found { stage: base.runs.all[at].stage, closed_at: base.runs.all[at].closed_at, is_too_old, size: base.runs.all[at].size() })
 }
 
+@cold
 pub fn is_stage(base: core.state.State, top: core.state.Layer, number: u64, stage: Stage) -> bool {
     match find(base, top, number) {
         .Some(known) => known.stage == stage
@@ -154,9 +169,11 @@ pub fn is_stage(base: core.state.State, top: core.state.Layer, number: u64, stag
     }
 }
 
+@cold
 pub fn is_forgotten(base: core.state.State, top: core.state.Layer, number: u64) -> bool { number <= base.runs.forgotten || number <= top.runs.forgotten }
 
 /// Whether an open run has exactly this author.
+@cold
 pub fn is_open(base: core.state.State, top: core.state.Layer, author: core.writers.Writer) -> bool {
     let (has_changed, here) = changed_at(top.runs.all, author.run)
     if has_changed { return top.runs.all[here].stage == .Open && top.runs.all[here].author == author }
@@ -164,6 +181,7 @@ pub fn is_open(base: core.state.State, top: core.state.Layer, author: core.write
     found && base.runs.all[at].stage == .Open && base.runs.all[at].author == author
 }
 
+@cold
 pub fn author_of(base: core.state.State, top: core.state.Layer, number: u64) -> core.writers.Writer {
     let (has_changed, here) = changed_at(top.runs.all, number)
     if has_changed { return top.runs.all[here].author.clone() }
@@ -172,12 +190,14 @@ pub fn author_of(base: core.state.State, top: core.state.Layer, number: u64) -> 
     base.runs.all[at].author.clone()
 }
 
+@cold
 priv fn insert(mut runs: Vec<Changed>, at: u64, move run: Changed) {
     let placed = try { runs.insert(at, move run)?; true } catch { std.NotFound {} => false }
     assert placed
 }
 
 /// The run in the layer, which starts as the confirmed copy has it.
+@cold
 priv fn change(base: core.state.State, mut top: core.state.Layer, number: u64) -> u64 {
     let (has_changed, here) = changed_at(top.runs.all, number)
     if has_changed { return here }
@@ -190,6 +210,7 @@ priv fn change(base: core.state.State, mut top: core.state.Layer, number: u64) -
 }
 
 /// Takes the earlier values of an object out of the layer, or opens them from below.
+@cold
 priv fn take(base: core.state.State, mut top: core.state.Layer, here: u64, id: str) -> Option<core.past.Past> {
     if top.runs.all[here].before.remove(id) is .Some(past) { return .Some(move past) }
     let (found, at) = place_of(base.runs.all, top.runs.all[here].author.run)
@@ -201,6 +222,7 @@ priv fn take(base: core.state.State, mut top: core.state.Layer, here: u64, id: s
 }
 
 /// Every earlier writer of the object, some of them twice.
+@cold
 priv fn writers_in(past: core.past.Past, run: u64) -> Vec<core.writers.Writer> {
     let found = past.before.used_writers()
     if past.gone is .Some(gone) { for writer in gone.object.used_writers() { found.push(writer.clone()) } }
@@ -209,6 +231,7 @@ priv fn writers_in(past: core.past.Past, run: u64) -> Vec<core.writers.Writer> {
 }
 
 /// Counts what an object adds to the undo of the run, or takes it out again.
+@cold
 priv fn count(base: core.state.State, mut top: core.state.Layer, here: u64, past: core.past.Past, is_in: bool) {
     let number = top.runs.all[here].author.run
     let weight = past.weigh(number)
@@ -228,6 +251,7 @@ priv fn count(base: core.state.State, mut top: core.state.Layer, here: u64, past
 }
 
 /// The same for a run that opens from a snapshot.
+@cold
 pub fn Run.keep(mut run: Run, past: core.past.Past) {
     let number = run.author.run
     let weight = past.weigh(number)
@@ -240,6 +264,7 @@ pub fn Run.keep(mut run: Run, past: core.past.Past) {
     run.before.insert(move id, core.pack.pack_past(past))
 }
 
+@cold
 pub fn id_of(kind: schema.v1.StoredChangeKind) -> str {
     match kind {
         .Created(create) => create.object_id.clone()
@@ -254,6 +279,7 @@ pub fn id_of(kind: schema.v1.StoredChangeKind) -> str {
 
 /// Follows an edit, which is in the document of the layer already. Its first writer made it. False means
 /// that the undo of its run would be too large. Then the run is as before.
+@cold
 pub fn follow(base: core.state.State, mut top: core.state.Layer, changes: Vec<schema.v1.StoredChange>, writers: core.writers.Listing, position: u64, size: u64) -> bool {
     let number = writers.at(1).run
     if number == 0 { return true }
@@ -298,11 +324,13 @@ pub fn follow(base: core.state.State, mut top: core.state.Layer, changes: Vec<sc
     false
 }
 
+@cold
 priv fn start(mut top: core.state.Layer, author: core.writers.Writer) {
     top.runs.all.push(Changed { author: author.clone(), stage: .Open, closed_at: 0, is_gone: false, before: core.map.Map.new(), weight: core.past.Weight.new(), names: Names.new(), others: 0 })
 }
 
 /// What a request changes in the runs. Its entry is at the head.
+@cold
 pub fn settle(base: core.state.State, mut top: core.state.Layer, author: core.writers.Writer, kind: schema.v1.EntryKind) {
     let position = top.head
     match kind {
@@ -314,6 +342,7 @@ pub fn settle(base: core.state.State, mut top: core.state.Layer, author: core.wr
 }
 
 /// Ends or undoes a run. Then the record of the one that closed longest ago can go.
+@cold
 priv fn close(base: core.state.State, mut top: core.state.Layer, number: u64, stage: Stage, position: u64) {
     let here = change(base, mut top, number)
     if top.runs.all[here].stage == .Open { top.runs.more_closed += 1 }
@@ -336,6 +365,7 @@ priv fn close(base: core.state.State, mut top: core.state.Layer, number: u64, st
     }
 }
 
+@cold
 priv fn Changed.forget(mut run: Changed) {
     run.before = core.map.Map.new()
     run.weight = core.past.Weight.new()
@@ -344,6 +374,7 @@ priv fn Changed.forget(mut run: Changed) {
 }
 
 /// Makes the runs of a layer confirmed.
+@cold
 pub fn absorb(mut below: Below, move above: Above, mut snapshot: core.snapshot.Snapshot) {
     let Above { all, closings, passed, more_closed, less_closed, forgotten } = move above
     for changed in move all {
@@ -390,6 +421,7 @@ pub fn absorb(mut below: Below, move above: Above, mut snapshot: core.snapshot.S
 }
 
 /// Puts the closings of a snapshot in order. False means that there are too many, or two at one position.
+@cold
 pub fn Below.settle(mut below: Below, forgotten: u64) -> bool {
     below.forgotten = forgotten
     for run in below.all {
@@ -406,6 +438,7 @@ pub fn Below.settle(mut below: Below, forgotten: u64) -> bool {
 }
 
 /// The ids of all objects of which the run has earlier values, in order.
+@cold
 pub fn ids_of(base: core.state.State, top: core.state.Layer, number: u64) -> Vec<str> {
     let .Some(known) = find(base, top, number) else { return [] }
     if known.stage == .Undone { return [] }
@@ -418,6 +451,7 @@ pub fn ids_of(base: core.state.State, top: core.state.Layer, number: u64) -> Vec
 }
 
 /// The earlier values of an object for the undo of the run, after which nobody needs them.
+@cold
 pub fn take_past(base: core.state.State, mut top: core.state.Layer, number: u64, id: str) -> core.past.Past {
     let here = change(base, mut top, number)
     let .Some(past) = take(base, mut top, here, id) else {
@@ -428,6 +462,7 @@ pub fn take_past(base: core.state.State, mut top: core.state.Layer, number: u64,
 }
 
 /// Whether the run has deleted this object.
+@cold
 pub fn has_deleted(base: core.state.State, mut top: core.state.Layer, number: u64, id: str) -> bool {
     let here = change(base, mut top, number)
     let .Some(past) = take(base, mut top, here, id) else { return false }

@@ -26,6 +26,7 @@ pub struct Reading {
 }
 
 /// Both lists in order. An id that both have comes once.
+@cold
 pub fn merged(move below: Vec<str>, above: Vec<str>) -> Vec<str> {
     if above.len() == 0 { return move below }
     let ids: core.map.Set = core.map.Set.new()
@@ -35,6 +36,7 @@ pub fn merged(move below: Vec<str>, above: Vec<str>) -> Vec<str> {
 }
 
 /// The ids of all objects in order.
+@cold
 pub fn ids_of(base: core.document.Document, top: core.document.Layer) -> Vec<str> {
     let below = base.objects.keys_cloned()
     let above = top.objects.keys_cloned()
@@ -45,6 +47,7 @@ pub fn ids_of(base: core.document.Document, top: core.document.Layer) -> Vec<str
     ids
 }
 
+@cold
 pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: core.state.Layer) -> Reading {
     let objects = ids_of(base.document, top.document)
     let deleted_left: u64 = 0
@@ -71,10 +74,12 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
     }
 }
 
+@cold
 pub fn Reading.is_done(r: Reading) -> bool {
     r.next_object == r.objects.len() && r.deleted_left == 0 && r.next_client == r.clients.len()
 }
 
+@cold
 priv fn outcome_of(outcome: core.state.Outcome) -> schema.v1.SettledNumberOutcome {
     match outcome {
         .Saved(position) => .Saved(schema.v1.Saved { position })
@@ -88,6 +93,7 @@ priv fn outcome_of(outcome: core.state.Outcome) -> schema.v1.SettledNumberOutcom
 }
 
 /// As many of the next deleted ids as fit. An undo of the group can have brought some of those below back.
+@cold
 priv fn Reading.deleted(mut r: Reading, base: core.state.State, top: core.state.Layer, mut left: u64) -> Vec<str> {
     let most = left / ID_SIZE
     let ids: Vec<str> = []
@@ -106,6 +112,7 @@ priv fn Reading.deleted(mut r: Reading, base: core.state.State, top: core.state.
 }
 
 /// The next client, or as many of its settled numbers as fit. Nothing means that the page is full.
+@cold
 priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.Layer, mut left: u64) -> Option<schema.v1.ClientRecord> {
     if left < CLIENT_SIZE + SETTLED_SIZE { return .None }
     left -= CLIENT_SIZE
@@ -138,6 +145,7 @@ priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.L
     .Some(schema.v1.ClientRecord { client_id: move id, floor, settled: move settled })
 }
 
+@cold
 priv fn object_of(base: core.state.State, top: core.state.Layer, id: str) -> core.document.Object {
     if top.document.objects.get_view(id) is .Some(object) { return object.to_owned() }
     let .Some(packed) = base.document.objects.get_view(id) else {
@@ -148,6 +156,7 @@ priv fn object_of(base: core.state.State, top: core.state.Layer, id: str) -> cor
 }
 
 /// The next objects, as many as fit.
+@cold
 pub fn take_objects(ids: Vec<str>, mut next: u64, base: core.state.State, top: core.state.Layer, mut left: u64, mut writers: core.writers.Listing) -> Vec<schema.v1.CanvasObject> {
     let objects: Vec<schema.v1.CanvasObject> = []
     while next < ids.len() {
@@ -161,6 +170,7 @@ pub fn take_objects(ids: Vec<str>, mut next: u64, base: core.state.State, top: c
 }
 
 /// The next page. The caller looks at `is_done` for whether another one follows.
+@cold
 pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.Layer) -> schema.v1.View {
     let left = PAGE_SIZE
     let writers = core.writers.Listing.new()
