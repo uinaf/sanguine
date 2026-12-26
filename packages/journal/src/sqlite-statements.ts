@@ -32,6 +32,7 @@ import type {
   Snapshots,
   Why,
 } from "./journal.ts";
+import { NoSpace } from "./full.ts";
 import { checkNames, checkSnapshotNames, requireName, withClientNames } from "./names.ts";
 import type { Database, NotStored } from "./sqlite-database.ts";
 import { openSnapshots, snapshotTables } from "./sqlite-snapshots.ts";
@@ -511,7 +512,7 @@ export function openClients(file: Database): ClientIds {
   return withClientNames({
     remember: async (...given) => {
       if (!database.hasSpaceFor("client", rowBytes)) {
-        throw new Error("the storage has no space for another client id");
+        throw new NoSpace("the storage has no space for another client id");
       }
 
       database.inTransaction(() => remember.run(...given));

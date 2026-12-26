@@ -1,3 +1,4 @@
+import { LaterReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { newHolds as newPageHolds } from "../../client/src/holds.ts";
@@ -583,6 +584,42 @@ test("after a takeover, agents and undo wait for the holds of the last owner, an
   expect(answersOf(bot)).toEqual(["B1 saved", "B2 saved", "B3 saved"]);
   await becomes(() => answersOf(undoer).length, 1);
 });
+
+test.each([
+  ["before the wait ends", 1000],
+  ["after it", claims.lastsMs + clockMarginMs + 1000],
+])(
+  "an agent waits for space and for the holds of the last owner, when space comes %s",
+  async (_, spaceMs) => {
+    const here = await takenFromTheDead();
+    const ann = await joined(here, "A");
+    const bot = await joined(here, "B", { author: "bot for ann" });
+    const waitMs = claims.lastsMs + clockMarginMs;
+
+    bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+    await hears(bot, "B1 saved");
+    here.answer(async () => ({ tag: "failed", reason: "full" }));
+    ann.edit(edit("A1/x", "ann", [create("card")]));
+    bot.edit(edit("B2/x", "bot 1/ann", [create("theirs")]));
+    await passes(here, spaceMs);
+    expect([new Set(ann.whyLater()), new Set(bot.whyLater())]).toEqual([
+      new Set([LaterReason.storageFull]),
+      new Set([LaterReason.storageFull]),
+    ]);
+    expect([answersOf(ann), answersOf(bot)]).toEqual([[], ["B1 saved"]]);
+
+    here.answer(async (batch, really) => really(batch));
+
+    if (spaceMs < waitMs) {
+      await passes(here, waitMs - spaceMs - 250);
+      expect([answersOf(ann), answersOf(bot)]).toEqual([["A1 saved"], ["B1 saved"]]);
+    }
+
+    await passes(here, 6000);
+    await hears(bot, "B2 saved");
+    expect([answersOf(ann), answersOf(bot)]).toEqual([["A1 saved"], ["B1 saved", "B2 saved"]]);
+  },
+);
 
 test("after the last owner gave the canvas back, an agent waits for nothing", async () => {
   const here = openWorld();
