@@ -138,6 +138,12 @@ function describe(name: string, how: string, { saved, others, open, run }: Tally
   ].join("\n");
 }
 
+const ignoreResult = (work: Promise<unknown>): Promise<void> =>
+  work.then(
+    () => {},
+    () => {},
+  );
+
 function watchSpace(
   canvas: LiveCanvas<AnyCanvas>,
   { ms, saved, giveUp }: { ms: number; saved: () => number; giveUp: () => void },
@@ -272,8 +278,6 @@ export function openRuns(parts: Parts): Runs {
         endedOnPage();
       }
 
-      note(`${name} started on "${definition.name}".`);
-
       const either = AbortSignal.any([stopped.signal, run.stopped, full.signal]);
 
       if (either.aborted) {
@@ -282,6 +286,7 @@ export function openRuns(parts: Parts): Runs {
         return "was stopped";
       }
 
+      note(`${name} started on "${definition.name}".`);
       stopped.signal.addEventListener("abort", endNow, { once: true });
       full.signal.addEventListener("abort", endNow, { once: true });
 
@@ -311,10 +316,12 @@ export function openRuns(parts: Parts): Runs {
       cutLater();
     }
 
-    try {
-      const how = await Promise.race([finish(), cut.promise]);
+    const finished = finish();
 
-      if (full.signal.aborted && !stopped.signal.aborted && tally.run === "started") {
+    try {
+      const how = await Promise.race([finished, cut.promise]);
+
+      if (full.signal.aborted && !stopped.signal.aborted && tally.run !== "ended") {
         tally.run = "ending";
       }
 
@@ -328,8 +335,8 @@ export function openRuns(parts: Parts): Runs {
       unwatch();
       stopped.signal.removeEventListener("abort", cutLater);
 
-      if (tally.run === "ending" && ended !== undefined) {
-        endLater(canvas, ended);
+      if (tally.run === "ending") {
+        endLater(canvas, ended ?? ignoreResult(finished));
       } else {
         await canvas[Symbol.asyncDispose]();
       }

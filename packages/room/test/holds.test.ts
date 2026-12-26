@@ -530,9 +530,10 @@ test.each([
     ann.edit(edit("A1/x", "ann", [create("card")]));
     bot.edit(edit("B2/x", "bot 1/ann", [create("theirs")]));
     await passes(here, spaceMs);
-    expect(new Set([...ann.whyLater(), ...bot.whyLater()])).toEqual(
+    expect([new Set(ann.whyLater()), new Set(bot.whyLater())]).toEqual([
       new Set([LaterReason.storageFull]),
-    );
+      new Set([LaterReason.storageFull]),
+    ]);
     expect([answersOf(ann), answersOf(bot)]).toEqual([[], ["B1 saved"]]);
 
     here.answer(async (batch, really) => really(batch));
