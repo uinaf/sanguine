@@ -277,7 +277,6 @@ test("each person sees who asked the agent, who changed a card and who undid the
   expect(await ben.kept()).toBe("Choose the date: week 20, by Ann");
 });
 
-/** As macOS comes, Tab skips buttons in WebKit, and only Option+Tab reaches them. */
 const isTabForTextOnly = process.platform === "darwin" && browserName() === "webkit";
 
 test("a person without a mouse and without a screen can do all of it", async ({ skip }) => {
