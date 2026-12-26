@@ -76,7 +76,9 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
 - **People see the run and can stop it.** An undo of the whole run works only when it made, moved and removed nothing.
 - **After a Stop, `start` is refused** and names that Stop. The agent should ask its person. To go on, it sends this name as `after_stop`. Nothing else counts, also not later work of an agent with the same name. This only reminds an agent, because every program here can send it.
 - **A server that has started again asks once more,** because it keeps the answers in memory. It then also counts each undo as a Stop.
-- **After a restore, every open run ends.** The names of older runs and Stops fit nothing in the restored canvas. A Stop that the restore took away is forgotten.
+- **A Stop counts for one canvas, one person and one name of an agent.** An agent in your server with the same name and person shares it.
+- **After a restore, every open run ends.** A restore gives the canvas a new history id, so the names of older runs and Stops fit nothing in it. A Stop that the restore took away is forgotten.
+- **Copying an older file back by hand is no restore.** It keeps the history id. Names from before the copy can then fit something newer, so end every agent first.
 - **"Not known" means that an edit went out and nobody can say if it was saved.** The agent then reads and does not send it again. A refusal is only what the server answered.
 - **Send a call again when its answer got lost.** Each new node has a name (`as`), and the same name in one run makes no second node.
 - **The text of the canvas stands between marks,** and the answer says that it is data. This does not make a model safe from what a card says.

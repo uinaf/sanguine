@@ -31,15 +31,20 @@ export function lastStop(runs: Runs, wasOver: (run: Run<AnyCanvas>) => boolean):
 }
 
 /**
- * What an agent has to send to go on after this Stop. A position alone could name another Stop: a restored
- * canvas counts on from an earlier one, and a file that somebody copied back even keeps its history id.
+ * What an agent has to send to go on after this Stop. It counts for one canvas, person and agent. A restore
+ * repeats positions and gives a new history id (P10), so there the name of an older Stop fits no newer one.
+ * A file that somebody copied back by hand keeps its history id. The time then tells most Stops apart, but
+ * it is no identity.
  */
 export const nameStop = (
   { canvas, history, agent, person }: Who & { readonly canvas: string; readonly history: string },
   { position, at }: Stop,
 ): string => short([canvas, history, agent, person, position, at], 16);
 
-/** What an agent calls its run, because another run can get the same number in the same way. */
+/**
+ * What an agent calls its run. After a restore another run can have its number, but not its history id. As
+ * for a Stop, the time promises nothing after a copy by hand.
+ */
 export const nameRun = (
   history: string,
   { number, startedAt }: Pick<Run<AnyCanvas>, "number" | "startedAt">,

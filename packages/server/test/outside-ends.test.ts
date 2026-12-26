@@ -5,7 +5,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { newCopies } from "../src/copies.ts";
 import { nameStop } from "../src/outside/stops.ts";
-import { answered as toAnswer, edit, start } from "../src/outside/tools.ts";
+import { answered as toAnswer, edit, finish, read, start } from "../src/outside/tools.ts";
 import { openOutsideRuns } from "../src/outside/work.ts";
 import { newAgentTabs, sees } from "./harness.ts";
 import { Task, Weeks } from "./planner.ts";
@@ -324,7 +324,22 @@ test("after a restore, neither a Stop nor a run of before counts for the new one
   const { name: open } = await begin();
 
   expect(numberOf(open)).toBe(numberOf(before.run));
-  expect((await edit(at, make(before.run))).text).toContain("run_ended");
+
+  const stale = [
+    await edit(at, make(before.run)),
+    await read(at, { run: before.run, type: "task", where: {}, place: false }),
+    await finish(at, { run: before.run }),
+  ];
+
+  for (const { tag, text } of stale) {
+    expect({ tag, text }).toMatchObject({
+      tag: "refused",
+      text: expect.stringContaining("run_ended"),
+    });
+  }
+
+  expect(ann.runs()).toMatchObject([{ number: numberOf(open), state: { case: "open" } }]);
+  expect(ann.list(Task)).toHaveLength(1);
   expect(await edit(at, make(open))).toMatchObject({ tag: "done" });
   await restore(1);
   await sees(() => ann.runs().length, 0);
