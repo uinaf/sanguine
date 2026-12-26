@@ -94,8 +94,6 @@ const choicesOf = <T>(all: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> =>
     [[]],
   );
 
-const randomOf = (name = ""): string => name.split(" ")[1] ?? "none";
-
 const sayRow = (id: string, { position, digest }: Known): string =>
   `${id} at ${position} as ${hex(digest)}`;
 
@@ -135,6 +133,7 @@ export function watchOwners(
   const batches = new Set<string>();
   const names = new Map<string, string>();
   const placeOfId = new Map<string, number>();
+  const askedAbout = new Map<string, string>();
   let named = 0;
   const clients = new Set<string>();
   const clientOf = new Map<string, string>();
@@ -274,7 +273,7 @@ export function watchOwners(
       return id === undefined ? [] : [sayRow(id, { position: before + index + 1, digest })];
     });
 
-    if (rows.join() !== wanted.join()) {
+    if (rows.toSorted().join() !== wanted.toSorted().join()) {
       fail(
         "stored without its id",
         `${batch.batchId} names ${rows.length} edits, and it has ${wanted.length}: ${wanted.find((each) => !rows.includes(each)) ?? "one is too many or in another place"}`,
@@ -282,10 +281,10 @@ export function watchOwners(
     }
   }
 
-  function checkAbsence(tab: number, random: string, upTo: number, number: number): void {
+  function checkAbsence(tab: number, id: string | undefined, upTo: number, number: number): void {
     nameNew();
 
-    const [, place] = [...placeOfId].find(([id]) => id.endsWith(` ${random}`)) ?? [];
+    const place = id === undefined ? undefined : placeOfId.get(id);
 
     if (upTo > entries.length || (place !== undefined && place <= upTo)) {
       fail(
@@ -739,7 +738,7 @@ export function watchOwners(
           const floor = floorOf(clientId, knows);
 
           saw("answer forgotten");
-          checkAbsence(tab, randomOf(names.get(digest ?? "")), outcome.value.upTo, editNumber);
+          checkAbsence(tab, names.get(digest ?? ""), outcome.value.upTo, editNumber);
           edit.isForgotten = editNumber < floor;
 
           if (!edit.isForgotten) {
@@ -768,7 +767,12 @@ export function watchOwners(
         saw(`found: ${outcome.case}`);
 
         if (outcome.case === "notInLog") {
-          checkAbsence(tab, hex(random), outcome.value.upTo, editNumber);
+          checkAbsence(
+            tab,
+            askedAbout.get(`${line} ${editNumber} ${hex(random)}`),
+            outcome.value.upTo,
+            editNumber,
+          );
         }
 
         break;
@@ -966,7 +970,10 @@ export function watchOwners(
       checkIds(batch, before, isNew);
 
       if (answer.tag === "known") {
-        fail("tried to store it again", `${batch.batchId} has an edit that the log already has`);
+        fail(
+          "tried to store it again",
+          `${batch.batchId} has an edit that the log or the same batch already has`,
+        );
       }
 
       if (isNew && (batch.fence !== newest?.fence || batch.history !== newest.history)) {
@@ -1035,6 +1042,15 @@ export function watchOwners(
         reachOf.set(line, historyId === newest?.history ? position : 0);
         partOf.delete(line);
         marksOn.delete(line);
+      }
+
+      if (message.ok && message.value.kind.case === "question") {
+        const { editNumber, random } = message.value.kind.value;
+
+        askedAbout.set(
+          `${line} ${editNumber} ${hex(random)}`,
+          nameOfEdit(message.value.kind.value),
+        );
       }
 
       if (message.ok && message.value.kind.case === "mark") {

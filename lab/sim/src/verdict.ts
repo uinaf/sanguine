@@ -7,7 +7,7 @@ const findings = {
   ],
   "tried to store it again": [
     "no-edit-twice",
-    "a server knows from its look that the log has an edit, and never sends it again",
+    "a server never sends an edit that the log or the same batch already has",
   ],
   "says that it is not in the log": [
     "no-edit-twice",
