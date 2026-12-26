@@ -11,7 +11,7 @@ import { helloBytes, silenceMs, strangers } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
 import { openGate, type PeerPass, type Reached } from "./gate.ts";
-import { newOut, OnlyReadable, type Out } from "./out.ts";
+import { type Newest, newOut, OnlyReadable, type Out } from "./out.ts";
 import { newPlace } from "./place.ts";
 import {
   type Door,
@@ -93,7 +93,9 @@ function helloIn(message: Uint8Array): Hello | undefined {
 }
 
 /** Opens a room when somebody joins. After a room stepped down, the next one claims again. */
-export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
+export function openRooms(host: Host): Rooms;
+export function openRooms(host: Host, out: Out): Rooms & Newest;
+export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Newest {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
   const ending = new Map<string, Promise<void>>();
@@ -266,6 +268,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
 
     const next = openRoom(canvas, host, shared, closed.signal).then((room) => {
       open.set(canvas, room);
+      out.opened(canvas, room.endedAt);
       void room.ended.then(forget);
 
       if (closed.signal.aborted) {
@@ -314,6 +317,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
       return door;
     },
     reached: async (canvas) => (await openRoomOf(canvas)).reached(),
+    newest: async (canvas) => (await openRoomOf(canvas)).newest(),
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     reopen: async (canvas) => {
       const room = await opening.get(canvas)?.catch(() => undefined);

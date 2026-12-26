@@ -35,18 +35,24 @@ const connections: Cases<Picture["connection"]> = {
   live: "often",
 };
 
+const nobodyCanTell = {
+  never: "it needs a deleted start of the log. The tests of the page and of the room have one",
+} as const;
+
 const edits: Cases<Said["state"] | "not taken" | "not kept"> = {
   ...{ keeping: "often", kept: "often", sent: "often", saved: "often", refused: "often" },
-  ...{ unknown: "often", left: "often", "not taken": "often", "not kept": "often" },
+  ...{ unknown: nobodyCanTell, left: "often", "not taken": "often", "not kept": "often" },
 };
 
 const choices: Cases<string> = {
   ...allOften(
-    ["refused", "unknown", "left", "not taken"].flatMap((state) => [
+    ["refused", "left", "not taken"].flatMap((state) => [
       `person sent again: ${state}`,
       `person dropped: ${state}`,
     ]),
   ),
+  ...allOf(["person sent again: unknown", "person dropped: unknown"], nobodyCanTell),
+  "the same edit sent again": "often",
   ...allOften([
     "person saw: saved",
     "person sent again after someone else changed the card",
@@ -104,41 +110,52 @@ const answers: Cases<string> = {
   ...allOften(["question: held", "claim: claimed", "claim: held", "extend: held", "extend: busy"]),
 };
 
-const others: Cases<string> = allOften([
-  ...[
-    "batch sent again",
-    ...["journal out of reach", "server says later"],
-    "edit of a large group tried alone",
-    "connection refused",
-    "stranger",
-    "slow reader",
-    "page says that it gets no core",
-    ...["answer saved", "answer forgotten"],
-  ],
-  ...["two rooms open in one server", "room ended beside another", "server closed with two rooms"],
-  "author stored from two devices",
-  ...runActs.map((how) => `asked to ${how} a run`),
-  ...["agent crashed after its start", "no run to change"],
-  ...["answer undone", "done by somebody else", "a second click on a run"],
-  ...["undo has to wait: saving first", "undo has to wait: no connection"],
-  "refused again on one connection",
-  "refused before an edit that waited for a look",
-  "refused before an edit that waited for holds",
-  "stored after an undo, because an older server had refused it",
-  "a dismissed note is still on the device",
-  ...["message of a silent server", "page left with a silent server"],
-  ...["a canvas was given back", "a server stood still"],
-  "a canvas that nobody used left the memory",
-  "a planned stop with a save on its way",
-  ...["server died after it closed", "tab closed for good", "tab closed for good with open edits"],
-  ...["device went back", "device went back to older numbers"],
-  ...["closed tab taken over", "core of a closed tab stopped", "closed tab starts over"],
-  ...["server vanished", "server refused after its death", "server says reconnect"],
-  ...["page crashed", "page closed", "page starts over", "page left with a dead connection"],
-  ...["first message double up", "first message double down"],
-  ...["device full", "device stays full", "device slow", "core of a page stopped"],
-  ...["core stopped by a group", "core stopped by an edit", "core stopped by chance"],
-]);
+const others: Cases<string> = {
+  "undo has to wait: no connection": "rare",
+  "a dismissed note is still on the device": "often",
+  ...allOften([
+    ...[
+      "batch sent again",
+      ...["journal out of reach", "server says later"],
+      "edit of a large group tried alone",
+      "connection refused",
+      "stranger",
+      "slow reader",
+      "page says that it gets no core",
+      ...["answer saved", "answer forgotten"],
+    ],
+    ...[
+      "two rooms open in one server",
+      "room ended beside another",
+      "server closed with two rooms",
+    ],
+    "author stored from two devices",
+    ...runActs.map((how) => `asked to ${how} a run`),
+    ...["agent crashed after its start", "no run to change"],
+    ...["answer undone", "done by somebody else", "a second click on a run"],
+    "undo has to wait: saving first",
+    "refused again on one connection",
+    "refused before an edit that waited for a look",
+    "refused before an edit that waited for holds",
+    "stored after an undo, because an older server had refused it",
+    ...["message of a silent server", "page left with a silent server"],
+    ...["a canvas was given back", "a server stood still"],
+    "a canvas that nobody used left the memory",
+    "a planned stop with a save on its way",
+    ...[
+      "server died after it closed",
+      "tab closed for good",
+      "tab closed for good with open edits",
+    ],
+    ...["device went back", "device went back to older numbers"],
+    ...["closed tab taken over", "core of a closed tab stopped", "closed tab starts over"],
+    ...["server vanished", "server refused after its death", "server says reconnect"],
+    ...["page crashed", "page closed", "page starts over", "page left with a dead connection"],
+    ...["first message double up", "first message double down"],
+    ...["device full", "device stays full", "device slow", "core of a page stopped"],
+    ...["core stopped by a group", "core stopped by an edit", "core stopped by chance"],
+  ]),
+};
 
 const snapshots: Cases<string> = {
   ...allOften([

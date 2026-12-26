@@ -150,6 +150,13 @@ export interface Room {
   readonly state: () => RoomState;
   readonly join: (peer: Peer) => Seat;
   readonly reached: () => Reached;
+  /**
+   * The newest position, once the journal has said that no other server could have stored a newer entry
+   * before this call. It fails when the canvas belongs to another server.
+   */
+  readonly newest: () => Promise<number>;
+  /** The position of the last entry that ended the passes of a person, or 0. */
+  readonly endedAt: (personId: string) => number;
   /** Somebody used the room without a connection, so its time without use starts again. */
   readonly isUsed: () => void;
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
@@ -369,6 +376,7 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
       newest: undefined,
       damaged: new Set(),
       unreadUpTo: undefined,
+      ends: new Map(),
     },
   });
 
@@ -494,6 +502,7 @@ function runRoom(start: Start): Room {
       questions.goOn();
       answerAll();
     },
+    beforeRetry: mayShow,
   });
 
   const questions = openQuestions<Connection>(look, (inquiry, verdict) => {
@@ -653,7 +662,18 @@ function runRoom(start: Start): Room {
 
   const storedUpTo = (): number => Math.max(log.head(), opened.unreadUpTo ?? 0);
 
+  const endedAt = (personId: string): number => opened.ends.get(personId) ?? 0;
+
   const reached = (): Reached => ({ history: claim.history, position: storedUpTo() });
+
+  const newest = async (): Promise<number> => {
+    if (!(await stillOwns(journal, owner, clock, stopped.signal, mayShow))) {
+      void stepDown();
+      throw new Error(`another server can have the canvas "${canvas}"`);
+    }
+
+    return storedUpTo();
+  };
 
   async function signAgain(
     connection: Connection,
@@ -964,11 +984,12 @@ function runRoom(start: Start): Room {
     }
   }
 
-  const isFrom = ({ from }: Submission, { client, page }: Connection): boolean =>
-    from.client === client && from.page === page;
-
-  function forgetAway({ away }: Connection, below: number): void {
-    const gone = new Set([...away].filter(({ proposal }) => proposal.edit.number < below));
+  function forgetAway({ away, client }: Connection, below: number): void {
+    const gone = new Set(
+      [...away].filter(
+        ({ from, proposal }) => from.client !== client || proposal.edit.number < below,
+      ),
+    );
 
     if (gone.size > 0) {
       forgetWaiting((each) => gone.has(each));
@@ -1488,6 +1509,11 @@ function runRoom(start: Start): Room {
     };
   }
 
+  const isOpenElsewhere = (client: string, page: string): boolean =>
+    connections
+      .values()
+      .some((each) => each.state === "live" && each.client === client && each.page !== page);
+
   async function admit(
     connection: Connection,
     hello: Hello,
@@ -1504,7 +1530,13 @@ function runRoom(start: Start): Room {
     }
 
     const { sender, pass } = connection.peer;
-    const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId, sender));
+    const page = JSON.stringify([sender.id, sender.agent?.personId, hello.page.join()]);
+
+    const isKnown =
+      hello.clientId !== "" &&
+      (await clients.knows(canvas, hello.clientId, sender)) &&
+      !isOpenElsewhere(hello.clientId, page);
+
     const client = isKnown ? hello.clientId : newId();
 
     if (!isKnown) {
@@ -1516,7 +1548,6 @@ function runRoom(start: Start): Room {
     }
 
     const after = hello.historyId === claim.history ? hello.position : 0;
-    const page = hello.page.join();
 
     const head = Math.max(log.head(), Math.min(after, opened.unreadUpTo ?? 0));
 
@@ -1527,8 +1558,10 @@ function runRoom(start: Start): Room {
     }
 
     for (const older of connections) {
-      if (older !== connection && older.client === client) {
-        if (older.page === page) {
+      const isSamePage = older.page === page;
+
+      if (older !== connection && (older.client === client || isSamePage)) {
+        if (isSamePage) {
           older.away.clear();
         }
 
@@ -1549,7 +1582,7 @@ function runRoom(start: Start): Room {
     connection.state = "live";
 
     for (const each of waiting) {
-      if (isFrom(each, connection)) {
+      if (each.from.page === page) {
         each.isAway = true;
         connection.away.add(each);
       }
@@ -1851,6 +1884,7 @@ function runRoom(start: Start): Room {
       connection.questions.length < openEdits
     ) {
       connection.questions.push(kind.value);
+      connection.newest = Math.max(connection.newest, kind.value.editNumber);
       takeQuestions(connection);
     } else if (
       kind.case === "edit" &&
@@ -1918,9 +1952,8 @@ function runRoom(start: Start): Room {
 
   return {
     state: () => state,
-    ended,
-    reached,
-    isUsed: noteUse,
+      ...{ ended, reached, newest, endedAt },
+      isUsed: noteUse,
     stepDown: () => {
       void stepDown();
     },
@@ -1987,7 +2020,7 @@ function runRoom(start: Start): Room {
       connection.line = line;
 
       peer.pass?.enter(
-        { history: claim.history, position: storedUpTo },
+        { history: claim.history, position: storedUpTo, endedAt },
         {
           wanted: () => {
             const { pass } = connection.peer;

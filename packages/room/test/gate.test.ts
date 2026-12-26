@@ -8,6 +8,7 @@ import { claims, clockMarginMs, holdMs, strangers, unusedMs, usualMemory } from 
 import { endAccess, newOut } from "../src/out.ts";
 import { openRooms, type Passes, type Reached } from "../src/rooms.ts";
 import {
+  pageOf,
   becomes,
   hears,
   joined,
@@ -72,7 +73,7 @@ function visits(here: World, pass: string, clientId = "A") {
 
   tab.say({
     case: "hello",
-    value: { protocol: 6, clientId, historyId: "", position: 0, pass, page: new Uint8Array(16) },
+    value: { protocol: 6, clientId, historyId: "", position: 0, pass, page: pageOf(clientId) },
   });
 
   return tab;
@@ -373,7 +374,7 @@ test("a new pass before the hello, and a second hello, end the connection", asyn
       historyId: "",
       position: 0,
       pass: passOf(here),
-      page: new Uint8Array(16),
+      page: pageOf("A"),
     },
   });
   await becomes(ann.connection, "closed");
@@ -462,7 +463,7 @@ function signsFor(here: World) {
       historyId: "",
       position: 0,
       pass: "not read",
-      page: new Uint8Array(16),
+      page: pageOf("A"),
     },
   });
 
@@ -680,7 +681,7 @@ test.each(strangeNames)("the operator hears of a stranger with %s", async (_, na
     case: "hello",
     value: {
       ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass: "wrong" },
-      page: new Uint8Array(16),
+      page: pageOf(""),
     },
   });
   await becomes(tab.connection, "closed");

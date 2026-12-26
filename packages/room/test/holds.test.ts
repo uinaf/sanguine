@@ -636,7 +636,7 @@ test("after the last owner gave the canvas back, an agent waits for nothing", as
 async function stopped(here: World) {
   await here.stops();
 
-  const rooms = openRooms(here.host("the next server"));
+  const rooms = openRooms(here.host("the next server"), here.out);
 
   onTestFinished(() => rooms.stop());
 

@@ -11,6 +11,7 @@ import {
   hears,
   joined,
   named,
+  newTab,
   openWorld,
   passesMs,
   passUntil,
@@ -365,6 +366,43 @@ test("a page that connects again gives up what its older connection still waits 
   expect(entriesIn(here)).toBe(3);
 });
 
+test("a page that goes on under a new client id gives up what still waits under the old one", async () => {
+  const { here, ann } = await withCard();
+
+  await takeOver(here, ann);
+
+  const letGo = holdFinds(here);
+  const [bob, eve] = [await joined(here, "B", { page: 1 }), await joined(here, "E", { page: 2 })];
+
+  send(bob, note);
+  send(eve, { ...other, clientId: "E" });
+  await becomes(() => here.looks, [2]);
+
+  const again = newTab(here, "ann");
+
+  again.say({
+    case: "hello",
+    value: {
+      ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass: "" },
+      page: new Uint8Array(16).fill(1),
+    },
+  });
+  await eventually("a welcome", () => again.heard.length > 0);
+  expect(bob.connection()).toBe("closed");
+  letGo();
+  await hears(eve, "E1 saved");
+  await settle();
+  expect(entriesIn(here)).toBe(2);
+});
+
+test("a page id of another person ends no connection", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A", { page: 1 });
+
+  await joined(here, "B", { author: "bob", page: 1 });
+  expect(ann.connection()).toBe("open");
+});
+
 test("an edit keeps its turn when its page connects again and sends it again", async () => {
   const { here, ann } = await withCard();
 
@@ -388,20 +426,57 @@ test("an edit keeps its turn when its page connects again and sends it again", a
   expect([...third.savedAt, ...eve.savedAt]).toEqual(["B1 at 2", "E1 at 3"]);
 });
 
-test("an edit counts when another page with the same client id connects", async () => {
+test("a second open page with the same client id gets a new one, and the first page goes on", async () => {
   const { here, ann } = await withCard();
 
   await takeOver(here, ann);
 
   const letGo = holdFinds(here);
+  const first = await joined(here, "B", { page: 1 });
 
-  send(await joined(here, "B", { page: 1 }), note);
+  send(first, note);
   await becomes(() => here.looks, [1]);
 
-  const next = await joined(here, "B", { page: 2 });
+  const second = newTab(here, "ann");
 
+  second.say({
+    case: "hello",
+    value: {
+      ...{ protocol: 6, clientId: "B", historyId: "", position: 0, pass: "" },
+      page: new Uint8Array(16).fill(2),
+    },
+  });
+  await eventually("a welcome", () => second.heard.length > 0);
+  expect(second.heard[0]).toMatch(/^welcome ann as id-\d+ at 1$/u);
   letGo();
-  await hears(next, "entry 2 is B1");
+  await hears(first, "B1 saved");
+  await hears(second, "entry 2 is B1");
+  expect(first.connection()).toBe("open");
+});
+
+test("of two pages that come at once with the same client id, one gets a new one, and both stay open", async () => {
+  const { here } = await withCard();
+  const tabs = [newTab(here, "ann"), newTab(here, "ann")];
+
+  here.clients.set("B", "ann");
+
+  for (const [index, tab] of tabs.entries()) {
+    tab.say({
+      case: "hello",
+      value: {
+        ...{ protocol: 6, clientId: "B", historyId: "", position: 0, pass: "" },
+        page: new Uint8Array(16).fill(index + 1),
+      },
+    });
+  }
+
+  await eventually("two welcomes", () => tabs.every(({ heard }) => heard.length > 0));
+  await settle();
+  expect(tabs.map((tab) => tab.connection())).toEqual(["open", "open"]);
+  expect(tabs.map(({ heard }) => heard[0])).toEqual([
+    "welcome ann as B at 1",
+    expect.stringMatching(/^welcome ann as id-\d+ at 1$/u),
+  ]);
 });
 
 test("a page that connects again and leaves takes back what it did not send again", async () => {
@@ -808,7 +883,7 @@ test("the look remembers its newest edits, and asks for what is older", () => {
     ...{ canvas: "canvas", claim: { history: "h", fence: 1, head: 0, earlier: [], wasFree: true } },
     ...{ clock: { now: () => 0, sleep: () => new Promise<void>(() => {}) } },
     ...{ stopped: new AbortController().signal, head: () => head },
-    ...{ stepDown: () => {}, goOn: () => {}, nextTurn: async () => {} },
+    ...{ stepDown: () => {}, goOn: () => {}, beforeRetry: () => {}, nextTurn: async () => {} },
   });
 
   for (let number = 0; number <= looks.kept; number += 1) {

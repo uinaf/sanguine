@@ -1,4 +1,3 @@
-import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, ReconnectReason, type RunRequestKind } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -18,6 +17,7 @@ import {
   sees,
   taken,
   welcome,
+  madeAs,
 } from "./harness.ts";
 
 const planner = "planner 2/ann";
@@ -40,9 +40,9 @@ const openEdit = (number: number, kind?: RunRequestKind): OpenEdit => ({
       number,
       run: 0,
       countsIn: "",
-      ...largestName,
+      ...madeAs("A", number),
       seenIn: "",
-      digest: new Uint8Array(32).fill(number),
+      digest: new Uint8Array(32).fill(number).fill(7, 16),
     },
     changes: kind === undefined ? [set("card", "x", number)] : [],
     ...(kind !== undefined && { request: { kind } }),
@@ -148,7 +148,7 @@ test("an agent that is stopped sends its end behind its changes", () => {
   const edits = [...upTo(65).map((number) => openEdit(number)), stop];
 
   const numbersOf = (isAgent: boolean) =>
-    nextToSend(edits, new Set(), isAgent).map(({ edit: { number } }) => number);
+    nextToSend(edits, new Set(), isAgent, 0).map(({ edit: { number } }) => number);
 
   expect(numbersOf(true)).toEqual(upTo(64));
   expect(numbersOf(false), "a person passes").toEqual([66, ...upTo(64)]);
@@ -159,13 +159,13 @@ test("a fifth stop waits for a place, and the changes go on", () => {
     openEdit(number, { case: "endRun", value: { run: number, reason: 2 } }),
   );
 
-  const next = nextToSend([...stops, openEdit(7)], new Set([1]), false);
+  const next = nextToSend([...stops, openEdit(7)], new Set([1]), false, 0);
   const numbers = next.map(({ edit: { number } }) => number);
 
   expect(numbers).toEqual([...upTo(places.requests, 2), 7]);
 
   const sent = stops.map((each): OpenEdit => ({ ...each, state: "sent" }));
-  const done = nextToSend(sent.slice(1), new Set([1, 2, 3, 4]), false);
+  const done = nextToSend(sent.slice(1), new Set([1, 2, 3, 4]), false, 0);
 
   expect(
     done.map(({ edit: { number } }) => number),
