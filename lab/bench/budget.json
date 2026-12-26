@@ -288,7 +288,7 @@
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "these 40 cards have more than 8 MiB together, so each edit is a group of its own, and gets its own disk sync. This keeps the memory of the core bounded",
         "counts": {
           "messages to the server": 41,
           "bytes to the server": 43328,

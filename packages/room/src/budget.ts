@@ -29,8 +29,8 @@ export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000
  * group for ever. On a canvas of 32 MiB, a group of 2 MiB that replaces long texts took 26 MiB more,
  * and one of 8 MiB took 128. The largest edit alone took 9, and the largest undo 4.
  *
- * These numbers do not bound what a group produces: 256 small deletes of large objects took 155 MiB
- * (#128).
+ * These numbers do not bound what a group makes the core open and store, because a small delete stores
+ * a whole object. The core bounds that itself, and ends the group early.
  */
 export const limits = { proposals: 256, items: 32_000, bytes: 2 * 1024 * 1024 };
 
