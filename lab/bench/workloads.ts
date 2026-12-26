@@ -370,15 +370,6 @@ const idle = define({
       isQuiet: true,
       run: (world) => world.pass(60 * 60 * 1000),
     },
-    {
-      name: "everybody leaves, and an hour passes",
-      passesMs: 3_600_000,
-      isQuiet: true,
-      run: async (world) => {
-        await world.leave();
-        await world.pass(60 * 60 * 1000);
-      },
-    },
   ],
 });
 

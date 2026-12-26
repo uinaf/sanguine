@@ -22,12 +22,7 @@ export type Traffic = {
   deviceWrites: number;
 };
 
-export type Tab = {
-  client: Page;
-  clientId: () => string;
-  settle: () => Promise<void>;
-  leave: () => Promise<void>;
-};
+export type Tab = { client: Page; clientId: () => string; settle: () => Promise<void> };
 
 export type Tabs = {
   readonly all: ReadonlyArray<Tab>;
@@ -38,8 +33,6 @@ export type Tabs = {
   readonly clock: FakeClock;
   readonly pass: (ms: number) => Promise<void>;
   readonly comeBack: () => Promise<void>;
-  /** Closes every page. Ends when the server has closed its side too. */
-  readonly leave: () => Promise<void>;
   readonly close: () => Promise<void>;
 };
 
@@ -211,12 +204,6 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
           over.abort();
         }
       },
-      leave: async () => {
-        const gone = socket && once(socket, "close");
-
-        await client.close();
-        await gone;
-      },
     };
 
     all.push(tab);
@@ -240,9 +227,6 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
         () => all.every(({ client }) => client.picture().connection === "live"),
         "every tab going live again",
       );
-    },
-    leave: async () => {
-      await Promise.all(all.splice(0).map((tab) => tab.leave()));
     },
     close: async () => {
       await Promise.all(all.map(({ client }) => client.close()));

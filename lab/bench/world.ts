@@ -76,8 +76,6 @@ export type World = {
   ) => Promise<void>;
   /** Brings back every tab that lost the server. No tab comes back before this. */
   readonly comeBack: () => Promise<void>;
-  /** Everybody closes the page for good. */
-  readonly leave: () => Promise<void>;
   readonly pass: (ms: number) => Promise<void>;
   /** Ends when a checked snapshot is stored. No simulated time passes until then. */
   readonly untilSnapshot: () => Promise<void>;
@@ -417,10 +415,6 @@ export async function openWorld(takesSnapshots: boolean, how: How): Promise<Watc
       await endAll(all, names);
     },
     comeBack,
-    leave: async () => {
-      await tabs.leave();
-      await finish([]);
-    },
     pass: async (ms) => {
       for (let left = ms; left > 0; left -= secondMs) {
         await tabs.pass(Math.min(left, secondMs));
