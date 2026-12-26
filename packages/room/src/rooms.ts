@@ -219,6 +219,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
 
     const next = openRoom(canvas, host, shared, closed.signal).then((room) => {
       open.set(canvas, room);
+      out.opened(canvas, room.endedAt);
       void room.ended.then(forget);
 
       if (closed.signal.aborted) {

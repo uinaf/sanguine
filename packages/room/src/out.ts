@@ -2,6 +2,10 @@ import { out } from "./budget.ts";
 import type { Clock } from "./clock.ts";
 import type { Rooms } from "./rooms.ts";
 
+type Shut = {
+  readonly at: (position: number) => void;
+};
+
 /**
  * Who is shut out of a canvas although no removal is stored (S17). It stands beside the rooms, so a room
  * that ends and opens again does not forget it. A connection without a pass is not asked, because its host
@@ -15,23 +19,32 @@ export type Out = {
    * Counts from the last call, and never ends earlier than it did before. Every connection with a pass at
    * this canvas is asked at once.
    */
-  readonly shut: (canvas: string, personId: string) => void;
+  readonly shut: (canvas: string, personId: string) => Shut;
+  /**
+   * Call it when a room opens, before anybody comes in. When the log has a removal from after the call, the
+   * removal counts, and a new pass lets the person in again.
+   */
+  readonly opened: (canvas: string, endedAt: (personId: string) => number) => void;
   readonly has: (canvas: string, personId: string) => boolean;
   /** Calls `look` after each change. Gives what ends that. */
   readonly watch: (canvas: string, look: () => void) => () => void;
 };
 
+type Person = { readonly until: number; calledAt: number };
+
 export function newOut({ now }: Pick<Clock, "now">): Out {
-  const people = new Map<string, Map<string, number>>();
+  const people = new Map<string, Map<string, Person>>();
   const watching = new Map<string, Set<() => void>>();
 
   return {
     shut: (canvas, personId) => {
-      const untils = people.get(canvas) ?? new Map<string, number>();
+      const known = people.get(canvas) ?? new Map<string, Person>();
 
-      const until = Math.max(untils.get(personId) ?? -Infinity, now() + out.keptMs);
+      const before = known.get(personId)?.until ?? -Infinity;
 
-      people.set(canvas, untils.set(personId, until));
+      const person: Person = { until: Math.max(before, now() + out.keptMs), calledAt: Infinity };
+
+      people.set(canvas, known.set(personId, person));
 
       const failures: Array<unknown> = [];
 
@@ -46,8 +59,23 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
       if (failures.length > 0) {
         throw new AggregateError(failures, "the connections of a canvas were not all asked");
       }
+
+      return {
+        at: (position) => {
+          person.calledAt = position;
+        },
+      };
     },
-    has: (canvas, personId) => (people.get(canvas)?.get(personId) ?? -Infinity) > now(),
+    opened: (canvas, endedAt) => {
+      const known = people.get(canvas);
+
+      for (const [personId, { calledAt }] of known ?? []) {
+        if (endedAt(personId) > calledAt) {
+          known?.delete(personId);
+        }
+      }
+    },
+    has: (canvas, personId) => (people.get(canvas)?.get(personId)?.until ?? -Infinity) > now(),
     watch: (canvas, look) => {
       const looks = watching.get(canvas) ?? new Set();
 
@@ -76,14 +104,15 @@ export type Removal = "out_here_only" | "not_yet";
 
 /** Nothing stores a removal yet (#48), so the package does not export this. */
 export async function endAccess(
-  rooms: Pick<Rooms, "door">,
+  rooms: Pick<Rooms, "door" | "reached">,
   { shut }: Out,
   canvas: string,
   personId: string,
 ): Promise<Removal> {
-  shut(canvas, personId);
+  const { at } = shut(canvas, personId);
 
   try {
+    at((await rooms.reached(canvas)).position);
     await rooms.door(canvas);
 
     return "not_yet";
