@@ -433,7 +433,7 @@ priv fn record_of(author: u32, stage: core.runs.Stage, is_final: bool, move earl
             .Undone
         }
     }
-    schema.v1.SnapshotRun { author, stage: said, undone_at, has_objects: is_final && undone_at == 0, earlier: move earlier }
+    schema.v1.SnapshotRun { author, stage: said, undone_at, beyond_fields: is_final && undone_at == 0, earlier: move earlier }
 }
 
 priv fn empty_part(position: u64, number: u32) -> schema.v1.SnapshotPart {
@@ -529,6 +529,7 @@ priv fn has_right_writers(part: schema.v1.SnapshotPart) -> bool {
     }
     for object in part.objects {
         for field in object.fields { if !u.is_right(field.writer) { return false } }
+        if !u.is_right(object.place_writer) || !u.is_right(object.point_writer) { return false }
     }
     for run in part.runs {
         if !u.is_right(run.author) { return false }

@@ -497,7 +497,7 @@ test("neither the secret nor a pass leaves the process", async () => {
     kind: {
       case: "hello",
       value: {
-        protocol: 5,
+        protocol: 6,
         clientId: "",
         historyId: "",
         position: 0,
@@ -614,7 +614,7 @@ function helloFrame(): Buffer {
     kind: {
       case: "hello",
       value: {
-        protocol: 5,
+        protocol: 6,
         clientId: "",
         historyId: "",
         position: 0,
@@ -780,7 +780,12 @@ const large = (id: string): Change => ({
   kind: {
     case: "create",
     value: {
-      ...{ objectId: id, type: "task" },
+      ...{
+        objectId: id,
+        type: "task",
+        place: { parentId: "", order: Uint8Array.of(128) },
+        point: { x: 0, y: 0 },
+      },
       fields: [{ name: "title", value: { kind: { case: "text", value: "t".repeat(65_536) } } }],
     },
   },

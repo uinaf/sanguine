@@ -159,7 +159,12 @@ const card: Task = {
       kind: {
         case: "create",
         value: {
-          ...{ objectId: "card", type: "card" },
+          ...{
+            objectId: "card",
+            type: "card",
+            place: { parentId: "", order: Uint8Array.of(128) },
+            point: { x: 0, y: 0 },
+          },
           fields: [
             { name: "week", value: { kind: { case: "text", value: "10" } } },
             { name: "title", value: { kind: { case: "text", value: "A" } } },
@@ -237,7 +242,12 @@ test("the judge leaves what somebody else changed or deleted after the run", () 
 
   const remove: Task = {
     ...{ run: 0, countsIn: "" },
-    changes: [{ seenUpTo: 0, kind: { case: "delete", value: { objectId: "card" } } }],
+    changes: [
+      {
+        seenUpTo: 0,
+        kind: { case: "delete", value: { objectId: "card", from: { parentId: "" } } },
+      },
+    ],
   };
 
   expect(storedAfter([ann, remove])).toEqual(["card stays deleted"]);

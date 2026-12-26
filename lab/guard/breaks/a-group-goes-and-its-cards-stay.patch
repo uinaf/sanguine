@@ -1,0 +1,15 @@
+Break: The core deletes an object in which others lie
+Promise: a-card-keeps-its-group
+Rule: SPEC 5
+Test: packages/core/test/tree.test.ts > a delete with children
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -555,7 +555,6 @@ pub fn Draft.put(mut d: Draft, base: Document, mut top: Layer, author: core.writ
+ /// Gives the ancestors that the object had. The object is in the last note.
+ pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str, from: Option<str>) -> Vec<schema.v1.Ancestor> fails { Refusal } {
+     let parent = check_object(base, top, id, from)?
+-    if core.tree.has_children(base, top, id) { fail refusal(.HasChildren) }
+     let ancestors = core.tree.ancestors_of(base, top, id)
+     core.tree.remove(base, mut top, id, parent)
+     let object = d.take(base, mut top, id)?

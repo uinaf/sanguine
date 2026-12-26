@@ -118,7 +118,7 @@ export async function comeToCanvas(port: number) {
 
   say({
     case: "hello",
-    value: { protocol: 5, clientId: "", historyId: "", position: 0, pass: "", page },
+    value: { protocol: 6, clientId: "", historyId: "", position: 0, pass: "", page },
   });
 
   return { socket, say, heard, cases: () => heard.map((kind) => kind.case) };

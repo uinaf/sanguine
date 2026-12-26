@@ -8,6 +8,8 @@ import {
   type Entry,
   type EntryKind,
   type Field,
+  type Place,
+  type Point,
   type StoredChange,
   type Value,
 } from "@sanguine.build/proto/v1";
@@ -32,13 +34,20 @@ function isSameValue({ kind: one }: Value, { kind: other }: Value): boolean {
 const isSameField = (one: Field, other: Field): boolean =>
   one.name === other.name && isSameValue(one.value, other.value);
 
+const isSamePlace = (one: Place, other: Place): boolean =>
+  one.parentId === other.parentId && isSameBytes(one.order, other.order);
+
+const isSamePoint = (one: Point, other: Point): boolean => one.x === other.x && one.y === other.y;
+
 function isResultOf({ kind: stored }: StoredChange, { kind: asked }: Change): boolean {
   if (stored.case === "created" && asked.case === "create") {
-    const { objectId, type, fields } = stored.value;
+    const { objectId, type, fields, place, point } = stored.value;
 
     return (
       objectId === asked.value.objectId &&
       type === asked.value.type &&
+      isSamePlace(place, asked.value.place) &&
+      isSamePoint(point, asked.value.point) &&
       fields.length === asked.value.fields.length &&
       asked.value.fields.every((field, index) => {
         const other = fields[index];
@@ -52,6 +61,28 @@ function isResultOf({ kind: stored }: StoredChange, { kind: asked }: Change): bo
     return (
       stored.value.objectId === asked.value.objectId &&
       isSameField(stored.value.field, asked.value.field)
+    );
+  }
+
+  if (stored.case === "moved" && asked.case === "move") {
+    return (
+      stored.value.objectId === asked.value.objectId &&
+      isSamePlace(stored.value.place, asked.value.place) &&
+      isSamePoint(stored.value.point, asked.value.point)
+    );
+  }
+
+  if (stored.case === "pointSet" && asked.case === "setPoint") {
+    return (
+      stored.value.objectId === asked.value.objectId &&
+      isSamePoint(stored.value.point, asked.value.point)
+    );
+  }
+
+  if (stored.case === "orderSet" && asked.case === "setOrder") {
+    return (
+      stored.value.objectId === asked.value.objectId &&
+      isSameBytes(stored.value.order, asked.value.order)
     );
   }
 
@@ -122,7 +153,7 @@ function isEntryOf(entry: Entry, asked: Proposal, savedAt: number, position: num
 /**
  * Whether the core decided the edits of the group in their order, and each new entry has the
  * changes or the request, the author and the time of its own edit. Earlier writers, replaced values and
- * the content of a deleted object come from the core alone, so nobody can compare them here. Nor can
+ * the content and the ancestors of a deleted object come from the core alone, so nobody can compare them here. Nor can
  * they compare what an undo puts back. The core may stop early, but only after the first edit.
  */
 export function findWrongBatch(
