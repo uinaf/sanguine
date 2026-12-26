@@ -1,0 +1,246 @@
+import { withWriters, type WrittenObject } from "@sanguine.build/core";
+import {
+  type Author,
+  type Entry,
+  KeptReason,
+  type StoredChange,
+  type Undo,
+  type Value,
+} from "@sanguine.build/proto/v1";
+
+/** `gone` is the object as it was when somebody deleted it. It is there also when that was later. */
+export type KeptPart = { readonly object: string; readonly gone: WrittenObject | undefined } & (
+  | { readonly why: "deleted" }
+  | {
+      readonly why: "changed";
+      readonly field: string;
+      /** What the undo kept. The field can have another value by now. */
+      readonly value: Value;
+      readonly writer: Author;
+    }
+);
+
+type Closing = { readonly position: number; readonly by: Author; readonly at: number };
+
+/** One piece of work of an agent. An open one can still go on, or its agent is gone: nobody knows. */
+export type Run = {
+  readonly number: number;
+  readonly name: string;
+  readonly agent: string;
+  /** Who is responsible for the agent. */
+  readonly person: string;
+  readonly startedAt: number;
+  /** 0 when the agent did not know it. */
+  readonly plannedObjects: number;
+  readonly changedObjects: number;
+  readonly state:
+    | { readonly case: "open" }
+    | (Closing & { readonly case: "ended"; readonly reason: "finished" | "stopped" | "failed" })
+    | (Closing & {
+        readonly case: "undone";
+        /** How many fields got their earlier value. */
+        readonly back: number;
+        readonly kept: ReadonlyArray<KeptPart>;
+      });
+};
+
+/** The objects that a run changed, each with the position of its first change. */
+export type Touched = Map<string, number>;
+
+/**
+ * What the runs of a canvas need of its log and what grows with it. All readers of one copy share it, so
+ * it is there once. A reader can be behind another one. So it answers for a position, and never says what
+ * is true now.
+ */
+export type Ledger = {
+  /** Takes each entry once, in the order of the log. Each reader brings every entry. */
+  readonly read: (entry: Entry, position: number) => void;
+  /** Undefined when some reader has already seen the end of the run. */
+  readonly touchedBy: (run: number) => Touched | undefined;
+  /** What the undo at this position left alone. */
+  readonly keptAt: (position: number) => ReadonlyArray<KeptPart>;
+  /** The deleted objects of this position in which an agent had written. */
+  readonly goneAt: (position: number) => ReadonlyArray<WrittenObject>;
+  /**
+   * Gives the run as another reader made it at this position. The entries before it decide the run, so
+   * both are equal, and all readers can keep the same value.
+   */
+  readonly share: (run: Run, position: number) => Run;
+};
+
+type Written = { readonly value: Value; readonly writer: Author };
+
+const none: ReadonlyArray<never> = Object.freeze([]);
+
+export function objectIn({ kind }: StoredChange): string {
+  switch (kind.case) {
+    case "created":
+    case "moved":
+    case "pointSet":
+    case "orderSet":
+    case "fieldSet":
+      return kind.value.objectId;
+    case "deleted":
+      return kind.value.object.id;
+    case "unknown":
+      throw new RangeError("the log has a change that nobody knows");
+  }
+}
+
+export function touch(
+  touched: Touched,
+  changes: ReadonlyArray<StoredChange>,
+  position: number,
+): void {
+  for (const change of changes) {
+    const id = objectIn(change);
+
+    if (!touched.has(id)) {
+      touched.set(id, position);
+    }
+  }
+}
+
+export function newLedger(): Ledger {
+  const written = new Map<string, Map<string, Written>>();
+  const gone = new Map<string, WrittenObject>();
+  const touched = new Map<number, Touched>();
+  const keptAt = new Map<number, ReadonlyArray<KeptPart>>();
+  const goneAt = new Map<number, ReadonlyArray<WrittenObject>>();
+  const newest = new Map<number, { readonly run: Run; readonly position: number }>();
+  let last = 0;
+  let fault: { readonly position: number; readonly error: unknown } | undefined;
+
+  function readChange(
+    { kind }: StoredChange,
+    { writers }: Entry,
+    writer: Author,
+  ): ReadonlyArray<WrittenObject> {
+    if (kind.case === "unknown") {
+      throw new RangeError("the log has a change that nobody knows");
+    }
+
+    if (kind.case === "fieldSet") {
+      const { objectId, field } = kind.value;
+      const fields = written.get(objectId) ?? new Map<string, Written>();
+
+      if (writer.agent !== undefined || fields.has(field.name)) {
+        fields.set(field.name, { value: field.value, writer });
+        written.set(objectId, fields);
+      }
+    }
+
+    return kind.case === "deleted" && written.delete(kind.value.object.id)
+      ? withWriters({ objects: [kind.value.object], writers })
+      : none;
+  }
+
+  function readUndo({ objects }: Undo, writers: ReadonlyArray<Author>): Array<KeptPart> {
+    const kept: Array<KeptPart> = [];
+
+    for (const { objectId, back, keptParts } of objects) {
+      const fields = written.get(objectId);
+
+      for (const { name, value, writer: place } of back) {
+        const writer = writers[place - 1];
+
+        if (value === undefined || writer === undefined) {
+          fields?.delete(name);
+        } else {
+          fields?.set(name, { value, writer });
+        }
+      }
+
+      for (const { field, reason } of keptParts) {
+        const part = { object: objectId, gone: gone.get(objectId) };
+        const now = fields?.get(field);
+
+        if (reason === KeptReason.deleted) {
+          kept.push({ ...part, why: "deleted" });
+        } else if (now === undefined) {
+          throw new RangeError(`an undo kept ${field} of ${objectId}, and no run wrote it`);
+        } else {
+          kept.push({ ...part, why: "changed", field, ...now });
+        }
+      }
+    }
+
+    return kept;
+  }
+
+  function take(entry: Entry, position: number): void {
+    const { kind, writers } = entry;
+    const [by] = writers;
+
+    if (by === undefined) {
+      throw new RangeError(`nobody made the entry at ${position}`);
+    }
+
+    switch (kind.case) {
+      case "edit": {
+        const { changes } = kind.value;
+        const removed = changes.flatMap((each) => readChange(each, entry, by));
+        const objects = by.agent && touched.get(by.agent.run);
+
+        removed.forEach((object) => gone.set(object.id, object));
+
+        if (removed.length > 0) {
+          goneAt.set(position, removed);
+        }
+
+        if (objects !== undefined) {
+          touch(objects, changes, position);
+        }
+
+        break;
+      }
+
+      case "runStarted":
+        touched.set(position, new Map());
+        break;
+      case "runEnded":
+        touched.delete(kind.value.run);
+        break;
+      case "undo":
+        touched.delete(kind.value.run);
+        keptAt.set(position, readUndo(kind.value, writers));
+        break;
+      case "unknown":
+        break;
+    }
+  }
+
+  return {
+    read: (entry, position) => {
+      if (fault !== undefined && position >= fault.position) {
+        throw fault.error;
+      }
+
+      if (position <= last) {
+        return;
+      }
+
+      try {
+        take(entry, position);
+        last = position;
+      } catch (error) {
+        fault = { position, error };
+        throw error;
+      }
+    },
+    touchedBy: (run) => touched.get(run),
+    share: (run, position) => {
+      const known = newest.get(run.number);
+
+      if (known !== undefined && known.position >= position) {
+        return known.position === position ? known.run : run;
+      }
+
+      newest.set(run.number, { run, position });
+
+      return run;
+    },
+    keptAt: (position) => keptAt.get(position) ?? none,
+    goneAt: (position) => goneAt.get(position) ?? none,
+  };
+}

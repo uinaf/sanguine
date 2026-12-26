@@ -1,3 +1,6 @@
+import { setImmediate } from "node:timers/promises";
+import { queryObjects } from "node:v8";
+
 import { type Core, CoreTrapped } from "@sanguine.build/core";
 import type { ServerMessageKind } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
@@ -8,6 +11,9 @@ import {
   created,
   entry,
   fieldSet,
+  line,
+  started,
+  undone,
   newCore,
   plainFields,
   set,
@@ -476,4 +482,105 @@ test("agents get the same nodes and lists, also after a restore, and none can wr
     ...[[], undefined, 0],
   ]);
   expect(a.list(Task)).toHaveLength(2);
+});
+
+async function heldBytes(): Promise<number> {
+  await setImmediate();
+  queryObjects(Object, { format: "count" });
+  await setImmediate();
+  queryObjects(Object, { format: "count" });
+
+  return process.memoryUsage().heapUsed;
+}
+
+const cards = Array.from({ length: 2000 }, (_, at) => `card-${at}`);
+const robot = "robot 41/ann";
+
+const written: ReadonlyArray<Uint8Array> = cards.map((id, at) =>
+  bytesOf(entry(`R${at + 2}/r`, robot, [fieldSet(id, "x", at, 0, "ann")])),
+);
+
+const madeAll: ReadonlyArray<Uint8Array> = Array.from({ length: 40 }, (_, page) =>
+  bytesOf(
+    entry(
+      `S${page + 1}/s`,
+      "ann",
+      cards.slice(page * 50, (page + 1) * 50).map((id) => created(id, { x: 0 })),
+    ),
+  ),
+);
+
+async function bytesFor(agents: number): Promise<number> {
+  const { join } = newProcess();
+  const all = [...madeAll, bytesOf(started("R1/r", robot))];
+  const joined: Array<Agent> = [];
+
+  for (let at = 0; at < agents; at += 1) {
+    joined.push(await join(`A${at}`, all));
+  }
+
+  const before = await heldBytes();
+
+  for (let from = 0; from < written.length; from += 100) {
+    for (const { server } of joined) {
+      server.tell(entries(all.length + from, ...written.slice(from, from + 100)));
+    }
+
+    await settle();
+  }
+
+  const runs = () => joined.map(({ client }) => client.picture().runs[0]?.changedObjects);
+
+  await sees(
+    runs,
+    Array.from(joined, () => cards.length),
+  );
+
+  const after = await heldBytes();
+
+  await Promise.all(joined.map(({ client }) => client.close()));
+
+  return after - before;
+}
+
+test("20 agents keep what agents wrote once, and not 20 times", { timeout: 60_000 }, async () => {
+  await bytesFor(1);
+
+  const [one, twenty] = [await bytesFor(1), await bytesFor(20)];
+
+  expect(one, "one agent keeps something").toBeGreaterThan(200_000);
+  expect(twenty / one, `${twenty} bytes for 20 agents, ${one} for one`).toBeLessThan(2);
+});
+
+const planner = "planner 2/ann";
+const runOf = ({ client }: Agent) => client.picture().runs[0];
+
+test("an agent sees the undo of a run only on its own connection, and one that comes later sees all of it", async () => {
+  const { join } = newProcess();
+
+  const log = [
+    card,
+    bytesOf(started("R1/r", planner)),
+    bytesOf(entry("R2/r", planner, [fieldSet("card", "x", 5, 0, "ann")])),
+    bytesOf(entry("S2/s", "ann", [fieldSet("card", "x", 9, 5, planner)])),
+  ];
+
+  const last = bytesOf(undone("B1/b", "ben", 2, line("card", {}, { x: "ann" })));
+  const [a, b] = [await join("A", log), await join("B", log)];
+  const before = runOf(b);
+
+  a.server.tell(entries(log.length, last));
+  await sees(() => runOf(a)?.state.case, "undone");
+  expect(before?.state).toEqual({ case: "open" });
+  expect(runOf(b)).toBe(before);
+
+  const c = await join("C", [...log, last]);
+
+  b.server.tell(entries(log.length, last));
+  await sees(() => runOf(b)?.state.case, "undone");
+  expect(runOf(a)).toMatchObject({
+    changedObjects: 1,
+    state: { back: 0, kept: [{ object: "card", why: "changed", field: "x" }] },
+  });
+  expect([runOf(b), runOf(c)].map((run) => run === runOf(a))).toEqual([true, true]);
 });
