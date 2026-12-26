@@ -116,6 +116,12 @@ function readRefusal(reason: RefusalReason): End {
         "These changes are too large to be saved together.",
         "Save them in smaller steps. Then drop this change.",
       );
+    case RefusalReason.runFull:
+      return refused(
+        "too_large",
+        "This run has changed as much as one undo can put back.",
+        "End this run and start another one. Then make the change there.",
+      );
     case RefusalReason.canvasFull:
       return refused(
         "canvas_full",
@@ -216,16 +222,14 @@ function readRequest(item: Item, end: End): End {
 
   if (item.state === "refused") {
     switch (item.reason) {
-      case RefusalReason.fieldsOnly:
+      case RefusalReason.runTooOld:
         return refused(
           "other",
-          "This run made or removed nodes, and an undo puts back only changed fields.",
+          "This run is too old. The server does not have what an undo needs any more.",
           "Put it back by hand.",
         );
       case RefusalReason.runMissing:
         return noSuchRun;
-      case RefusalReason.objectTooLarge:
-      case RefusalReason.editTooLarge:
       case RefusalReason.tooLarge:
         return refused(
           "too_large",

@@ -45,6 +45,11 @@ const remove = (objectId: string, parentId = ""): Change["kind"] => ({
   value: { objectId, from: { parentId } },
 });
 
+const setField = (objectId: string): Change["kind"] => ({
+  case: "setField",
+  value: { objectId, field: { name: "title", value: { kind: { case: "text", value: "A" } } } },
+});
+
 const work = (kinds: ReadonlyArray<Change["kind"]>, run = 0, seenUpTo = 0): Task => ({
   ...{ run, countsIn: run === 0 ? "" : "history" },
   changes: kinds.map((kind) => ({ seenUpTo, kind })),
@@ -168,5 +173,92 @@ test("the judge lets an agent write over a place or a point only after it has se
   expect(does(3, drag("p", "", 128)), "its own drag").toContain("by bot in run 2 for ben");
   expect(
     says(ann, { ...work([]), request: { kind: { case: "undoRun", value: { run: 2 } } } }),
-  ).toBe("fieldsOnly");
+  ).toBe("p goes back on 640, 0 by ann");
+});
+
+const undo: Task = { ...work([]), request: { kind: { case: "undoRun", value: { run: 2 } } } };
+
+test.each<
+  [
+    what: string,
+    steps: ReadonlyArray<[sender: Sender, ...kinds: ReadonlyArray<Change["kind"]>]>,
+    did: ReadonlyArray<string>,
+  ]
+>([
+  [
+    "a move and then its own drag",
+    [
+      [bot, move("p", "q", "")],
+      [bot, drag("p", "")],
+    ],
+    ['p goes back in "q" at 80 by ann', "p goes back on 0, 0 by ann"],
+  ],
+  [
+    "a move, and ben sets the point",
+    [
+      [bot, move("p", "q", "")],
+      [ben, drag("p", "")],
+    ],
+    [
+      "the place of p stays, blocked, by bot in run 2 for ben",
+      "the point of p stays, changed, by ben",
+    ],
+  ],
+  [
+    "a delete, and ben deletes the parent",
+    [
+      [bot, remove("p", "q")],
+      [ben, remove("q")],
+    ],
+    [
+      'card p in "" at edit 1 at 90 by ben, on 0, 0 by ben { week: 10 by ann } comes back elsewhere',
+    ],
+  ],
+  ["a new object", [[bot, make("n", "q")]], ["n goes"]],
+  [
+    "a new object that ben writes to",
+    [
+      [bot, make("n", "q")],
+      [ben, setField("n")],
+    ],
+    ["n stays, in use, by ben"],
+  ],
+  [
+    "a new object that ben fills",
+    [
+      [bot, make("n", "q")],
+      [ben, move("r", "", "n")],
+    ],
+    ["n stays, in use, by bot in run 2 for ben"],
+  ],
+  [
+    "a new object with an old one in it",
+    [
+      [bot, make("n")],
+      [bot, move("p", "q", "n")],
+    ],
+    ["n goes", 'p goes back in "q" at 80 by ann', "p goes back on 0, 0 by ann"],
+  ],
+  [
+    "a move, and ben moves the old parent into it",
+    [
+      [bot, move("p", "q", "")],
+      [ben, move("q", "", "p")],
+    ],
+    [
+      "the place of p stays, blocked, by bot in run 2 for ben",
+      "the point of p stays, blocked, by bot in run 2 for ben",
+    ],
+  ],
+])("the judge undoes %s", (_, steps, did) => {
+  const { says } = newLog();
+
+  says(ann, [make("q"), make("p", "q"), make("r", "", 90)]);
+  says(bot, start);
+
+  for (const [index, [sender, ...kinds]] of steps.entries()) {
+    says(sender, work(kinds, sender === bot ? 2 : 0, index + 2));
+  }
+
+  expect(says(ben, undo)).toBe(did.join("; "));
 });

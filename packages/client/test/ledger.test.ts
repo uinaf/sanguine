@@ -60,9 +60,9 @@ function writeLog(dice: Dice, length: number): Array<Entry> {
       const target = pick([...open.keys(), ...over.keys()].filter((each) => !isUndone.has(each)));
 
       if (target !== undefined) {
-        const lines: Array<NamedLine> = [...cards].flatMap(([id, { content, writer, isByRun }]) =>
+        const lines: Array<NamedLine> = [...cards].flatMap(([id, { writer, isByRun }]) =>
           isByRun && dice(2) === 0
-            ? [dice(2) === 0 ? line(id, {}, { x: writer }) : line(id, { x: [content, 0, "ann"] })]
+            ? [dice(2) === 0 ? line(id, {}, { x: writer }) : line(id, { x: [0, "ann"] })]
             : [],
         );
 

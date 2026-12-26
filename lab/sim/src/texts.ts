@@ -28,6 +28,19 @@ export const pointOf = (id: number): Point => ({ x: 64 * id, y: -id });
 export const sayPoint = ({ x, y }: Point): string =>
   x > 0 && x === -64 * y ? `edit ${-y}` : `${x}, ${y}`;
 
+/** The other way round, for the rules that count with a point. */
+export function readPoint(said: string): Point {
+  const id = idIn(said);
+
+  if (!Number.isNaN(id)) {
+    return pointOf(id);
+  }
+
+  const [x = 0, y = 0] = said.split(", ").map(Number);
+
+  return { x, y };
+}
+
 const keyByteOf = (id: number): number => 64 * (1 + (id % 3));
 
 export const orderOf = (id: number): Uint8Array => Uint8Array.of(keyByteOf(id));
@@ -42,6 +55,18 @@ export function sayOrder(order: Uint8Array): string {
   return order.length === 4 && high !== undefined && middle !== undefined && low !== undefined
     ? `edit ${(high << 16) | (middle << 8) | low} at ${first}`
     : order.join(".");
+}
+
+export function readOrder(said: string): Uint8Array {
+  const [, id, first] = /^edit (\d+) at (\d+)$/u.exec(said) ?? [];
+
+  if (id === undefined || first === undefined) {
+    return Uint8Array.from(said.split("."), Number);
+  }
+
+  const number = Number(id);
+
+  return Uint8Array.of(Number(first), number >> 16, (number >> 8) & 255, number & 255);
 }
 
 /** A right text is said by its id alone, and a wrong one by where it goes wrong. */

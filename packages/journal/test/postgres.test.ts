@@ -470,7 +470,7 @@ const whatIsIn = async (client: pg.Client) => {
 };
 
 const other = (version: string): string =>
-  `the tables of the journal in this database have the version ${version}, and this server needs 9. They are from an older release. Start with a new database, or go on with the older release. Nothing was changed`;
+  `the tables of the journal in this database have the version ${version}, and this server needs 10. They are from an older release. Start with a new database, or go on with the older release. Nothing was changed`;
 
 test("a database with tables of another version is refused, and stays as it was", async () => {
   const { store, client } = await opened();
@@ -479,13 +479,13 @@ test("a database with tables of another version is refused, and stays as it was"
 
   for (const [change, why] of [
     [
-      "UPDATE sanguine.journal SET version = 11, oldest = 10",
-      "a newer release has moved the tables of the journal in this database on to the version 11, and they take no server below 10. This one has 9. Start the newer release again. Nothing was changed",
+      "UPDATE sanguine.journal SET version = 12, oldest = 11",
+      "a newer release has moved the tables of the journal in this database on to the version 12, and they take no server below 11. This one has 10. Start the newer release again. Nothing was changed",
     ],
     ["UPDATE sanguine.journal SET version = 0, oldest = 0; DROP TABLE sanguine.edit", other("0")],
     [
-      "ALTER TABLE sanguine.journal DROP COLUMN oldest; UPDATE sanguine.journal SET version = 8",
-      other("8"),
+      "ALTER TABLE sanguine.journal DROP COLUMN oldest; UPDATE sanguine.journal SET version = 9",
+      other("9"),
     ],
     ["DELETE FROM sanguine.journal", other("none")],
     ["DROP TABLE sanguine.journal", other("none")],
@@ -503,7 +503,7 @@ test("a server starts beside a newer release when the tables still take it, and 
   const { store, client, batch } = await opened();
 
   await client.query(`
-    UPDATE sanguine.journal SET version = 10;
+    UPDATE sanguine.journal SET version = 11;
     CREATE OR REPLACE FUNCTION sanguine.renew(in_canvas text, in_history text, in_fence bigint)
     RETURNS boolean LANGUAGE sql AS 'SELECT true'
   `);
@@ -539,7 +539,7 @@ test("a change of the schema or of a format gives it a new version", async () =>
   const [row] = parse(array(object({ version: number() })), rows);
 
   expect(`${row?.version} for ${await formatsInUse()}: ${digestOf(schema)}`).toBe(
-    "9 for entries of format 5 and snapshots of format 1: abe4a07f17483a6e",
+    "10 for entries of format 6 and snapshots of format 2: abe4a07f17483a6e",
   );
 });
 

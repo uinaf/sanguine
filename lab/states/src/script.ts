@@ -334,10 +334,10 @@ export const bensRemoval = entry("B2/b", "Ben", [
   ),
 ]);
 
-const back = undoneLine("card-1", { week: [11, 10, "you"] });
+const back = undoneLine("card-1", { week: [10, "you"] });
 
 export const undoneBy = (who: string): Entry =>
-  undone("E1/e", who, run, back, undoneLine("card-2", { week: [11, 10, "you"] }));
+  undone("E1/e", who, run, back, undoneLine("card-2", { week: [10, "you"] }));
 
 export const undoneInPart = undone(
   "E1/e",

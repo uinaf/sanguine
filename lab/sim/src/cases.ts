@@ -80,7 +80,11 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   },
   runEnded: "often",
   runMissing: { never: "a page asks only for a run that it shows. The tests of the core do" },
-  fieldsOnly: "often",
+  fieldsOnly: { never: "the core undoes everything" },
+  ...{
+    runFull: { never: "a story has few edits. The tests of the core fill a run" },
+    runTooOld: { never: "a story has few runs. The tests of the core have 1,000" },
+  },
   otherContent: {
     never: "no page gives the id of an edit to another one. The tests of the room do",
   },

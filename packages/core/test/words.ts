@@ -512,16 +512,41 @@ export const lineWith =
 export const goneLine = (objectId: string): NamedLine =>
   lineWith(objectId, { objectStays: KeptReason.deleted });
 
+/** An object that an undo brought back, as it is after it. */
+export type NamedReturn = {
+  readonly object: NamedObject;
+  readonly elsewhere?: true;
+  readonly clamped?: true;
+};
+
+export const undoneWith = (
+  name: string,
+  author: string,
+  run: number,
+  returned: ReadonlyArray<NamedReturn>,
+  ...lines: ReadonlyArray<NamedLine>
+): Entry =>
+  entryOf(name, author, (asked, place) => {
+    const objects = lines.map((each) => each(place));
+
+    return {
+      case: "undo",
+      value: {
+        ...{ ...asked, run, objects },
+        returned: returned.map(({ object: whole, elsewhere = false, clamped = false }) => ({
+          object: numbered(whole, place),
+          ...{ elsewhere, clamped },
+        })),
+      },
+    };
+  });
+
 export const undone = (
   name: string,
   author: string,
   run: number,
   ...lines: ReadonlyArray<NamedLine>
-): Entry =>
-  entryOf(name, author, (asked, place) => ({
-    case: "undo",
-    value: { ...asked, run, objects: lines.map((each) => each(place)), returned: [] },
-  }));
+): Entry => undoneWith(name, author, run, [], ...lines);
 
 export function entry(
   name: string,

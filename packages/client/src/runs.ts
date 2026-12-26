@@ -52,12 +52,10 @@ export function newRuns(ledger: Ledger = newLedger()): Runs {
     put({ ...run, ...what });
   }
 
-  function remove(object: WrittenObject): void {
+  function setGone(id: string, gone: WrittenObject | undefined): void {
     for (const { number, state } of runs.values()) {
-      if (state.case === "undone" && state.kept.some((part) => part.object === object.id)) {
-        const kept = state.kept.map((part) =>
-          part.object === object.id ? { ...part, gone: object } : part,
-        );
+      if (state.case === "undone" && state.kept.some((part) => part.object === id)) {
+        const kept = state.kept.map((part) => (part.object === id ? { ...part, gone } : part));
 
         change(number, { state: { ...state, kept } });
       }
@@ -80,7 +78,7 @@ export function newRuns(ledger: Ledger = newLedger()): Runs {
           const { changes } = kind.value;
           const objects = by.agent && touched.get(by.agent.run);
 
-          ledger.goneAt(position).forEach(remove);
+          ledger.goneAt(position).forEach((object) => setGone(object.id, object));
 
           if (by.agent !== undefined && objects !== undefined) {
             touch(objects, changes, position);
@@ -123,12 +121,26 @@ export function newRuns(ledger: Ledger = newLedger()): Runs {
         }
 
         case "undo": {
-          const { run, objects } = kind.value;
-          const back = objects.reduce((sum, each) => sum + each.back.length, 0);
+          const { run, objects, returned } = kind.value;
           const kept = ledger.keptAt(position);
 
+          const back = objects.reduce(
+            (sum, each) =>
+              sum +
+              each.back.length +
+              Number(each.place !== undefined) +
+              Number(each.point !== undefined) +
+              Number(each.removed),
+            returned.length,
+          );
+
+          const elsewhere = returned.flatMap(({ object, elsewhere: isElsewhere }) =>
+            object !== undefined && isElsewhere ? [object.id] : [],
+          );
+
           touched.delete(run);
-          change(run, { state: { case: "undone", position, by, at, back, kept } });
+          returned.forEach(({ object }) => object && setGone(object.id, undefined));
+          change(run, { state: { case: "undone", position, by, at, back, elsewhere, kept } });
           break;
         }
 

@@ -172,7 +172,7 @@ export const unsaved: Record<Code | Others, Row> = {
     proof: onlyClient,
   }),
   undo: refused({
-    ...{ server: refuses(RefusalReason.fieldsOnly, openRun), setup: onceLive("undo") },
+    ...{ server: refuses(RefusalReason.runTooOld, openRun), setup: onceLive("undo") },
     ...{
       what: "the undo of an agent's work",
       words:

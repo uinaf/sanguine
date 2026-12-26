@@ -1,4 +1,4 @@
-import type { Edit, Entry } from "@sanguine.build/proto/v1";
+import { type Edit, type Entry, KeptReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import {
@@ -10,12 +10,15 @@ import {
   fieldSet,
   goneLine,
   line,
+  lineWith,
+  moved,
   object,
   plain,
   plainFields,
   set,
   started,
   undone,
+  undoneWith,
 } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
@@ -58,7 +61,7 @@ const bens = undone(
   "B2/b",
   "ben",
   2,
-  line("one", { x: [5, 0, "ann"] }),
+  line("one", { x: [0, "ann"] }),
   line("two", {}, { x: "ben" }),
 );
 
@@ -90,10 +93,13 @@ const keptOf = (tab: Parameters<typeof runOf>[0]) => {
 
   return state?.case === "undone"
     ? state.kept.map((part) => {
+        const by = "writer" in part ? ` by ${part.writer?.id ?? "somebody"}` : "";
+        const half = part.what === "object" ? "" : `${part.what} `;
+
         const what =
-          part.why === "deleted"
-            ? "deleted"
-            : `${part.field} is ${String(plain(part.value))} by ${part.writer.id}`;
+          part.what === "field"
+            ? `${part.field} ${part.why}, is ${String(plain(part.value))}${by}`
+            : `${half}${part.why}${by}`;
 
         const last = part.gone && plainFields(part.gone)[1]["title"];
 
@@ -300,7 +306,7 @@ test("after a restore, an undo of the old history does nothing any more", async 
 
 test("the list of an undo shows the values at its position", async () => {
   const later = entry("B3/b", "ben", [fieldSet("two", "x", 11, 9, "ben")]);
-  const wanted = ["two: x is 9 by ben"];
+  const wanted = ["two: x changed, is 9 by ben"];
   const apart = await liveWithRun();
 
   apart.server.tell(entries(log.length, bytesOf(bens)));
@@ -328,7 +334,7 @@ test("the list of an undo has the last state of a deleted object", async () => {
     deleted(object("two", { title: ["Cups", "ann"], x: [9, "ben"] })),
   ]);
 
-  const last = undone("B3/b", "ben", 2, line("one", { x: [5, 0, "ann"] }), goneLine("two"));
+  const last = undone("B3/b", "ben", 2, line("one", { x: [0, "ann"] }), goneLine("two"));
 
   tab.server.tell(entries(log.length, bytesOf(gone), bytesOf(last)));
   await sees(() => keptOf(tab), ["two: deleted, was Cups"]);
@@ -342,9 +348,70 @@ test("a kept field has the last state of an object that is deleted later", async
   ]);
 
   tab.server.tell(entries(log.length, bytesOf(bens)));
-  await sees(() => keptOf(tab), ["two: x is 9 by ben"]);
+  await sees(() => keptOf(tab), ["two: x changed, is 9 by ben"]);
   tab.server.tell(entries(log.length + 1, bytesOf(gone)));
-  await sees(() => keptOf(tab), ["two: x is 9 by ben, was Cups"]);
+  await sees(() => keptOf(tab), ["two: x changed, is 9 by ben, was Cups"]);
+});
+
+const cups = (x: number, writer: string) =>
+  object("two", { title: ["Cups", "ann"], x: [x, writer] });
+
+test("the list says why each part of a run stayed, and what came back elsewhere", async () => {
+  const tab = await liveWithRun();
+
+  const more = entry("P3/p", planner, [
+    deleted(cups(9, "ben")),
+    created("new"),
+    created("free"),
+    moved("one", {}, {}, "ann"),
+  ]);
+
+  const last = undoneWith(
+    "B3/b",
+    "ben",
+    2,
+    [{ object: cups(0, "ann"), elsewhere: true }],
+    lineWith("free", { removed: true }),
+    (place) => ({
+      ...line("new", {})(place),
+      ...{ objectStays: KeptReason.inUse, objectWriter: place(planner) },
+    }),
+    (place) => ({
+      ...line("one", {}, { x: { held: planner } })(place),
+      ...{ place: { parentId: "", order: Uint8Array.of(128) }, placeWriter: place(planner) },
+      placeStays: KeptReason.blocked,
+      ...{ pointStays: KeptReason.changed, pointWriter: place("ben") },
+    }),
+  );
+
+  tab.server.tell(entries(log.length, bytesOf(more), bytesOf(last)));
+  await sees(
+    () => keptOf(tab),
+    [
+      "new: inUse by planner",
+      "one: place blocked by planner",
+      "one: point changed by ben",
+      "one: x held, is 5 by planner",
+    ],
+  );
+  expect(runOf(tab)?.state).toMatchObject({ back: 3, elsewhere: ["two"] });
+});
+
+test("an object that an undo brought back is not gone for an older undo", async () => {
+  const tab = await liveWithRun();
+  const cat = "cat 6/ann";
+
+  const news = [
+    bens,
+    started("C1/c", cat),
+    entry("C2/c", cat, [deleted(cups(9, "ben"))]),
+    undoneWith("B3/b", "ben", 6, [{ object: cups(9, "ben") }]),
+  ];
+
+  tab.server.tell(entries(log.length, ...news.slice(0, 3).map(bytesOf)));
+  await sees(() => keptOf(tab), ["two: x changed, is 9 by ben, was Cups"]);
+  tab.server.tell(entries(log.length + 3, ...news.slice(3).map(bytesOf)));
+  await sees(() => keptOf(tab), ["two: x changed, is 9 by ben"]);
 });
 
 test("a page that reads the log again shows the runs of the canvas on the screen", async () => {
@@ -677,7 +744,7 @@ test("an undo that was clicked again and not kept is done only once", async () =
   const tab = await liveWithRun(device);
   const key = await tab.client.add(undo);
 
-  tab.server.tell(refused(1, "fieldsOnly"));
+  tab.server.tell(refused(1, "runTooOld"));
   await sees(() => tab.client.picture().list.map(({ state }) => state), ["refused"]);
   device.isFull = true;
   await expect(tab.client.add(undo, key)).rejects.toThrow("did not keep");

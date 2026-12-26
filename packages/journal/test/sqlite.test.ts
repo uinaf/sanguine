@@ -342,18 +342,18 @@ test("a file with tables of another version is refused, and stays as it was", as
 
   for (const [change, why] of [
     [
-      "UPDATE journal SET version = 7, oldest = 6; ALTER TABLE canvas RENAME COLUMN earlier TO past",
-      "moved the tables of this journal on to the version 7, and they take no server below 6. This one has 5. Start the newer release again",
+      "UPDATE journal SET version = 8, oldest = 7; ALTER TABLE canvas RENAME COLUMN earlier TO past",
+      "moved the tables of this journal on to the version 8, and they take no server below 7. This one has 6. Start the newer release again",
     ],
     [
-      "UPDATE journal SET version = 4, oldest = 4",
-      "its tables have the version 4, and this server needs 5",
+      "UPDATE journal SET version = 5, oldest = 5",
+      "its tables have the version 5, and this server needs 6",
     ],
     [
-      "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (4)",
-      "its tables have the version 4, and this server needs 5",
+      "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (5)",
+      "its tables have the version 5, and this server needs 6",
     ],
-    ["DELETE FROM journal", "its tables have the version none, and this server needs 5"],
+    ["DELETE FROM journal", "its tables have the version none, and this server needs 6"],
   ] as const) {
     database.exec(change);
 
@@ -368,7 +368,7 @@ test("a server opens tables that moved on when they still take it, and saves", a
   const { database, batch } = await opened();
 
   database.exec(`
-    UPDATE journal SET version = 6;
+    UPDATE journal SET version = 7;
     ALTER TABLE canvas ADD COLUMN later TEXT NOT NULL DEFAULT 'new'
   `);
 
@@ -378,8 +378,8 @@ test("a server opens tables that moved on when they still take it, and saves", a
   expect(await journal.commit(batch)).toMatchObject({ tag: "stored" });
   expect(tablesOf(database)).toEqual(before);
   expect(database.prepare("SELECT version, oldest FROM journal").get()).toEqual({
-    version: 6,
-    oldest: 5,
+    version: 7,
+    oldest: 6,
   });
 });
 
@@ -392,7 +392,7 @@ test("a server stores nothing more once another process has moved the tables on"
   await journal.beginSnapshot(batch, "a", 1);
 
   const move = (oldest: number) => {
-    database.exec(`UPDATE journal SET version = 6, oldest = ${oldest}`);
+    database.exec(`UPDATE journal SET version = 7, oldest = ${oldest}`);
   };
 
   const rowsOf = (): string =>
@@ -400,7 +400,7 @@ test("a server stores nothing more once another process has moved the tables on"
       .map((name) => JSON.stringify(database.prepare(`SELECT * FROM ${name}`).all()))
       .join();
 
-  move(6);
+  move(7);
 
   const before = rowsOf();
   const next = { ...batch, batchId: "next", expectedHead: batch.entries.length, edits: [] };
@@ -419,7 +419,7 @@ test("a server stores nothing more once another process has moved the tables on"
   expect(rowsOf()).toBe(before);
 
   database.exec("ALTER TABLE journal ADD COLUMN later TEXT");
-  move(5);
+  move(6);
   expect(await journal.renew(batch)).toBe("held");
   expect(await journal.extend([batch])).toEqual(["held"]);
   expect(await journal.commit(next)).toMatchObject({ tag: "stored" });
@@ -430,10 +430,10 @@ test("the client ids of an older file are refused in the same words", async () =
 
   startWith(database);
   database.exec(
-    "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (4)",
+    "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (5)",
   );
   await expect(openSqliteClients(database).remember("canvas", "1", { id: "ann" })).rejects.toThrow(
-    "its tables have the version 4, and this server needs 5",
+    "its tables have the version 5, and this server needs 6",
   );
 });
 
@@ -449,7 +449,7 @@ test("a change of the tables or of a format gives them a new version", async () 
 
   expect(
     `${version} for ${await formatsInUse()}: ${digestOf(JSON.stringify(tablesOf(database)))}`,
-  ).toBe("5 for entries of format 5 and snapshots of format 1: 9e65314d903500b8");
+  ).toBe("6 for entries of format 6 and snapshots of format 2: 9e65314d903500b8");
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {

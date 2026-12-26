@@ -879,7 +879,10 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
       must(
         encodeEntry({
           ...{ ...kept, writers: [Ann] },
-          kind: { case: "undo", value: { ...requestOf(2, undo), run: 1, objects: [] } },
+          kind: {
+            case: "undo",
+            value: { ...requestOf(2, undo), run: 1, objects: [], returned: [] },
+          },
         }),
       ),
     );
@@ -1160,7 +1163,10 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
         must(
           encodeEntry({
             ...{ ...kept, writers: [Ann] },
-            kind: { case: "undo", value: { ...requestOf(2, undo), run: 1, objects: [] } },
+            kind: {
+              case: "undo",
+              value: { ...requestOf(2, undo), run: 1, objects: [], returned: [] },
+            },
           }),
         ),
       );

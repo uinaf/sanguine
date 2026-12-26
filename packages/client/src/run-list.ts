@@ -6,20 +6,35 @@ import { type Item, type KeptPart, type Picture, type Run as SavedRun, runIn } f
 import { isId, noConnection, noDevice, type Refusal, savingFirst } from "./ends.ts";
 import type { PagePicture } from "./page.ts";
 
-/** Something of a run that its undo left as it was, because somebody else came later. */
+/** Something of a run that its undo left as it was, mostly because somebody else came later. */
 export type Kept<C extends AnyCanvas> = {
   /** Fits `get` with each type of the canvas, because a run can change nodes of any type. */
   readonly node: NodeId<never>;
   /** What a removed node was at the end. Missing also when it does not fit the definition. */
   readonly gone: AnyNodeOf<C> | undefined;
 } & (
-  | { readonly why: "removed" }
+  | { readonly what: "node"; readonly why: "removed" }
   | {
-      readonly why: "changed";
+      readonly what: "node";
+      /** The run made it. Somebody held it at that moment, or somebody else had worked on it or in it. */
+      readonly why: "held" | "in_use";
+      /** Missing when the undo was too large to name everybody. */
+      readonly by: Author | undefined;
+    }
+  | {
+      readonly what: "field";
+      readonly why: "changed" | "held" | "full";
       readonly field: string;
       /** What the undo kept. It can be another one by now. Missing when no app can write it. */
       readonly value: StoredValue | undefined;
       readonly by: Author;
+    }
+  | {
+      readonly what: "place" | "point";
+      /** `blocked` when its old place was gone or full, or when others changed one half of the move. */
+      readonly why: "changed" | "held" | "blocked";
+      /** Missing when the undo was too large to name everybody. */
+      readonly by: Author | undefined;
     }
 );
 
@@ -31,7 +46,11 @@ type Undone = Extract<SavedState, { case: "undone" }>;
 export type Run<C extends AnyCanvas> = Omit<SavedRun, "state"> & {
   readonly state:
     | Exclude<SavedState, Undone>
-    | (Omit<Undone, "kept"> & { readonly kept: ReadonlyArray<Kept<C>> });
+    | (Omit<Undone, "kept" | "elsewhere"> & {
+        readonly kept: ReadonlyArray<Kept<C>>;
+        /** The nodes that came back in another place, because their own is gone, held or full. */
+        readonly elsewhere: ReadonlyArray<NodeId<never>>;
+      });
   /** What a person asked for on this device, until the log has it. It is still there after a reload. */
   readonly waiting: "stop" | "undo" | null;
   /** False when it has ended, and while a stop or an undo of it waits. */
@@ -80,35 +99,48 @@ function readWaiting(list: Picture["list"]): ReadonlyMap<number, "stop" | "undo"
   return waiting;
 }
 
+function nodeOf(object: string): NodeId<never> {
+  if (!isId(object)) {
+    throw new RangeError("an undo names a node without an id");
+  }
+
+  return object;
+}
+
 function readKept<C extends AnyCanvas>(
   canvas: C,
   part: KeptPart,
   type: string | undefined,
 ): Kept<C> {
-  const { object, gone: last } = part;
+  const node = nodeOf(part.object);
+  const gone = part.gone && readNode(canvas, part.gone);
 
-  if (!isId(object)) {
-    throw new RangeError("an undo names a node without an id");
+  if (part.what === "object") {
+    return part.why === "deleted"
+      ? { node, gone, what: "node", why: "removed" }
+      : {
+          ...{ node, gone, what: "node" },
+          ...{ why: part.why === "held" ? "held" : "in_use", by: part.writer },
+        };
   }
 
-  const gone = last && readNode(canvas, last);
-
-  if (part.why === "deleted") {
-    return { node: object, gone, why: "removed" };
+  if (part.what !== "field") {
+    return { node, gone, what: part.what, why: part.why, by: part.writer };
   }
 
   const { field, value, writer: by } = part;
+  const why = part.why === "objectFull" ? "full" : part.why;
 
   const { fields } = readChange(
     canvas,
     {
       seenUpTo: 0,
-      kind: { case: "setField", value: { objectId: object, field: { name: field, value } } },
+      kind: { case: "setField", value: { objectId: node, field: { name: field, value } } },
     },
     type,
   );
 
-  return { node: object, gone, why: "changed", field, by, value: fields[field] };
+  return { node, gone, what: "field", why, field, by, value: fields[field] };
 }
 
 /** Gives the runs in the words of the definition. What did not change stays the same value. */
@@ -130,7 +162,7 @@ export function newRunList<C extends AnyCanvas>(canvas: C) {
       readKept(canvas, part, (part.gone ?? objects.get(part.object))?.type),
     );
 
-    return { ...rest, state: { ...state, kept } };
+    return { ...rest, state: { ...state, kept, elsewhere: state.elsewhere.map(nodeOf) } };
   }
 
   return ({

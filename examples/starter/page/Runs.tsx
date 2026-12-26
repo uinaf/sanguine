@@ -58,6 +58,24 @@ function describe(
     : `${undone}. ${stay === 1 ? "1 card stays as it is" : `${stay} cards stay as they are`}:`;
 }
 
+function describeKept(part: Undone["kept"][number], nameOf: Name): string {
+  if (part.why === "removed") {
+    return "deleted";
+  }
+
+  const stays = { node: "new card stays", place: "place stays", point: "position stays" };
+  const what = part.what === "field" ? `${part.field} ${part.value}` : stays[part.what];
+  const who = part.by === undefined ? "somebody" : nameOf(part.by.id);
+
+  const why = {
+    ...{ changed: `by ${who}`, in_use: `used by ${who}` },
+    ...{ held: "somebody was moving the card", full: "no room for the old value" },
+    blocked: "the old one is gone or taken",
+  };
+
+  return `${what}, ${why[part.why]}`;
+}
+
 function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
   const tasks = useNodes(Task);
 
@@ -67,11 +85,9 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
         const task = tasks.find(({ id }) => id === part.node) ?? part.gone;
         const title = task?.title ?? "Card without a title";
 
-        return part.why === "removed" ? (
-          <li key={part.node}>{title}: deleted</li>
-        ) : (
-          <li key={`${part.node} ${part.field}`}>
-            {title}: {part.field} {part.value}, by {nameOf(part.by.id)}
+        return (
+          <li key={`${part.node} ${part.what === "field" ? part.field : part.what}`}>
+            {title}: {describeKept(part, nameOf)}
           </li>
         );
       })}

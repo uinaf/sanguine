@@ -49,7 +49,7 @@ const bensUndo = undone(
   "B2/b",
   "ben",
   2,
-  line("one", { week: [5, 1, "ann"] }),
+  line("one", { week: [1, "ann"] }),
   line("two", {}, { width: "ben" }),
 );
 
@@ -229,10 +229,9 @@ test("a stop that was not saved is on the list, and can be sent again", async ()
 });
 
 test.for([
-  ["fieldsOnly", "other"],
+  ["runTooOld", "other"],
   ["runMissing", "missing"],
-  ["editTooLarge", "too_large"],
-  ["objectTooLarge", "too_large"],
+  ["tooLarge", "too_large"],
 ] as const)("nobody can send an undo again that was refused with %s", async ([reason, code]) => {
   const plan = await planWithRun();
   const answered = plan.canvas.undo(2);
@@ -379,7 +378,11 @@ test("a run can be undone, says why it has to wait, or has nothing to undo", () 
   const stop: Item = { ...later, work: { kind: "end", target: 2, reason: "stopped" } };
   const undo: Item = { ...later, work: { kind: "undo", target: 2 } };
   const stopped: SavedRun = { ...run, state: { case: "ended", reason: "stopped", ...closing } };
-  const undoneRun: SavedRun = { ...run, state: { case: "undone", ...closing, back: 2, kept: [] } };
+
+  const undoneRun: SavedRun = {
+    ...run,
+    state: { case: "undone", ...closing, back: 2, elsewhere: [], kept: [] },
+  };
 
   const rows: ReadonlyArray<{ of: SavedRun; list: Array<Item>; hasWork: boolean }> = [
     { of: run, list: [], hasWork: true },
