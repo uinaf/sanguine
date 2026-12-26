@@ -1,7 +1,7 @@
 import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { smallHost } from "../src/budget.ts";
+import { leastMessageBytes, openEdits, smallHost } from "../src/budget.ts";
 import { newShares } from "../src/shares.ts";
 import { becomes, joined, newTab, openWorld } from "./harness.ts";
 
@@ -10,13 +10,14 @@ const { windows, memory, coreBytes } = smallHost;
 
 const limit = 128_000_000;
 
-test("what one canvas may hold at most leaves 33 MiB of 128 MB for its log and JavaScript", () => {
+test("the numbers of a small host leave 28 MiB of 128 MB for the log, drags and JavaScript", () => {
   const most = {
     core: coreBytes,
     "edits without an answer": memory.connections * memory.placeBytes + memory.sharedBytes,
     "on the way to pages":
       memory.connections * windows.bytes +
       windows.openingPlaces * (windows.openingBytes - windows.bytes),
+    "answers on the way to pages": memory.connections * openEdits * leastMessageBytes,
     "pieces for pages that are behind": memory.keptPieceBytes,
   };
 
@@ -26,12 +27,13 @@ test("what one canvas may hold at most leaves 33 MiB of 128 MB for its log and J
     core: 64,
     "edits without an answer": 9,
     "on the way to pages": 14,
+    "answers on the way to pages": 5,
     "pieces for pages that are behind": 2,
   });
 
   const together = Object.values(most).reduce((sum, bytes) => sum + bytes, 0);
 
-  expect(Math.floor((limit - together) / MiB)).toBe(33);
+  expect(Math.floor((limit - together) / MiB)).toBe(28);
 });
 
 test("a small host keeps no more edits than it says, and takes an edit of 1 MiB", () => {

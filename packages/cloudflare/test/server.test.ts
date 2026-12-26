@@ -4,6 +4,7 @@ import {
   type ClientMessageKind,
   decodeServerMessage,
   encodeClientMessage,
+  ReconnectReason,
 } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
@@ -70,4 +71,29 @@ test("nobody gets a hold, because the object would forget it at its next start",
   say({ case: "ping", value: {} });
   await sees(() => heard.includes("pong"), true);
   expect(heard).not.toContain("holdGranted");
+});
+
+test("a page that finds no free place hears that the canvas is full", async () => {
+  const port = await freePort();
+
+  await startCloudflare(port);
+
+  const come = () => knock({ port, origin: `http://localhost:${port}` });
+  const others = Array.from({ length: 512 }, come);
+
+  await Promise.all(others.map((socket) => once(socket, "open")));
+
+  const late = come();
+
+  late.binaryType = "arraybuffer";
+
+  const [data] = await once(late, "message");
+  const message = decodeServerMessage(new Uint8Array(parse(instance(ArrayBuffer), data)));
+
+  expect(message).toMatchObject({
+    value: { kind: { case: "reconnect", value: { reason: ReconnectReason.full } } },
+  });
+  others.forEach((socket) => {
+    socket.terminate();
+  });
 });

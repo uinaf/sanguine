@@ -6,19 +6,21 @@ export type Shares = {
   readonly take: (client: string, bytes: number) => (() => void) | undefined;
 };
 
+const isWithin = (value: number, least: number, most: number): boolean =>
+  Number.isInteger(value) && value >= least && value <= most;
+
 /** Refuses numbers with which an edit would never fit. */
 export function memoryOf(chosen: Partial<Memory> = {}): Memory {
   const memory = { ...usualMemory, ...chosen };
-  const { connections, placeBytes, sharedBytes, keptPieceBytes } = memory;
 
   if (!(
-    connections >= 1 &&
-    placeBytes >= 0 &&
-    keptPieceBytes >= 0 &&
-    sharedBytes >= leastSharedBytes
+    isWithin(memory.connections, 1, usualMemory.connections) &&
+    isWithin(memory.placeBytes, 0, usualMemory.placeBytes) &&
+    isWithin(memory.sharedBytes, leastSharedBytes, usualMemory.sharedBytes) &&
+    isWithin(memory.keptPieceBytes, 0, usualMemory.keptPieceBytes)
   )) {
     throw new RangeError(
-      `a room needs one connection or more and ${leastSharedBytes} shared bytes, and nothing can be negative: ${JSON.stringify(memory)}`,
+      `a host can only lower what a room holds, to one connection and ${leastSharedBytes} shared bytes at least: ${JSON.stringify(memory)}`,
     );
   }
 

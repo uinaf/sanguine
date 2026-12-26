@@ -180,7 +180,7 @@ export const usualWindows: Windows = {
  * For one canvas in a process with 128 MB, which are 122 MiB. `test/small-host.test.ts` has the sum. The
  * 320 connections are the 270 of the finish line (#1), and places for pages that come back while their
  * old connection still counts. The core is measured after each step, so one group can still take more
- * (#128). The log is not in the sum: the room keeps all of it until #41.
+ * (#128). The log and the drags are not in the sum: the room keeps the whole log until #41.
  */
 export const smallHost = {
   windows: { bytes: 32 * 1024, openingBytes: 1024 * 1024, openingPlaces: 4 },
@@ -190,7 +190,9 @@ export const smallHost = {
   },
   /** For `openCore`. */
   coreBytes: 64 * 1024 * 1024,
-} as const satisfies { windows: Windows; memory: Memory; coreBytes: number };
+  /** How large the canvas may get. Nothing reads it yet: #128 builds the refusals. */
+  limitBytes: 10 * 1024 * 1024,
+} as const satisfies { windows: Windows; memory: Memory; coreBytes: number; limitBytes: number };
 
 /**
  * What a message counts at least. While it waits in the socket, `ws` holds about 400 bytes more than the
