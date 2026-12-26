@@ -374,6 +374,7 @@ function send(
 
     return [nodeOf(work, ref.split(".", 1)[0] ?? "")];
   });
+
   const retire = () => {
     for (const target of targets) {
       delete target.observation;
