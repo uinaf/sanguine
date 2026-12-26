@@ -11,6 +11,7 @@
     ".": "./src/rooms.ts"
   },
   "dependencies": {
+    "@sanguine.build/access": "workspace:*",
     "@sanguine.build/core": "workspace:*",
     "@sanguine.build/journal": "workspace:*",
     "@sanguine.build/proto": "workspace:*"
