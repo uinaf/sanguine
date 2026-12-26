@@ -36,6 +36,7 @@ async function backlog(prepare: During = () => {}) {
   const groups: Array<number> = [];
   let during: (() => void | Promise<void>) | undefined;
   let most = Infinity;
+  let slowMs = 0;
 
   const openCore = async (): Promise<Core> => {
     const core = await newCore();
@@ -54,6 +55,7 @@ async function backlog(prepare: During = () => {}) {
         const less = encodeCoreInput({ kind: { case: "decide", value: { ...value, proposals } } });
 
         groups.push(value.proposals.length);
+        here.clock.pass(slowMs);
 
         return core.step(less.ok ? less.bytes : bytes);
       },
@@ -64,6 +66,7 @@ async function backlog(prepare: During = () => {}) {
     openCore,
     nextTurn: async () => {
       await setImmediate();
+      here.clock.pass(slowMs);
 
       if (groups.length >= 3 && during !== undefined) {
         const now = during;
@@ -83,6 +86,9 @@ async function backlog(prepare: During = () => {}) {
 
   return {
     ...{ here, ann, groups },
+    takes: (ms: number): void => {
+      slowMs = ms;
+    },
     sends: (editOf: (number: number) => ReturnType<typeof edit>, step?: During): void => {
       most = 1;
       groups.length = 0;
@@ -166,6 +172,15 @@ test.each([
   expect(answersOf(ann), "the first answers").toEqual(allRefused.slice(0, before));
   await becomes(() => answersOf(ann), allRefused);
   expect(here.questions(), "one for each round").toBe(2);
+});
+
+test("every edit gets its answer when each group and each turn take a whole round", async () => {
+  const { ann, groups, sends, takes } = await backlog();
+
+  takes(limits.roundMs);
+  sends(wrong);
+  await becomes(() => answersOf(ann), allRefused);
+  expect(groups.length).toBeGreaterThan(3);
 });
 
 test("a room that stops between two groups answers what it has decided, and nothing else", async () => {

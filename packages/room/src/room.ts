@@ -1370,8 +1370,9 @@ function runRoom(start: Start): Room {
     const startedAt = clock.now();
     const isOver = () => Math.abs(clock.now() - startedAt) >= limits.roundMs;
     let isConfirmed = false;
+    let hasGroup = false;
 
-    while (!isConfirmed && stopping === undefined && !isOver()) {
+    while (!isConfirmed && stopping === undefined && !(hasGroup && isOver())) {
       if (needsTurn && waiting.length > 0) {
         await host.nextTurn();
         needsTurn = false;
@@ -1388,6 +1389,7 @@ function runRoom(start: Start): Room {
       }
 
       hasDecided = true;
+      hasGroup = true;
 
       for (const each of taken) {
         if (waitingByName.get(each.name) === each) {
