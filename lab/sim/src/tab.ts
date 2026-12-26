@@ -184,6 +184,8 @@ function treeChangesOf(act: Act, card: number, id: number, tree: Tree): Readonly
   }
 }
 
+const isInRun = (work: Work): boolean => work.kind !== "start" && work.run !== undefined;
+
 /** Every change but a delete carries the id of its edit, so that the judge finds it without the product. */
 export function changesOf(
   act: Act,
@@ -348,8 +350,6 @@ export function newTab(number: number, room: Room): Tab {
 
   let read = { historyId: "", position: 0 };
 
-  const isInRun = (work: Work): boolean => work.kind !== "start" && work.run !== undefined;
-
   const actingOn = (now: Page) => (run === 0 || now.history() === "" ? {} : { run });
 
   function ownChanges(asked: ReadonlyArray<Change>, now: Page): Work {
@@ -357,11 +357,12 @@ export function newTab(number: number, room: Room): Tab {
       return { kind: "changes", changes: asked };
     }
 
-    if (stage.luck(`${name} reads`) < 0.7) {
+    if (stage.luck(`${name} reads`) < 0.7 || read.historyId !== now.confirmed().historyId) {
       read = now.confirmed();
     }
 
-    const { historyId, position } = read;
+    const { position } = read;
+    const historyId = run === 0 ? read.historyId : runOf;
 
     return {
       ...{ kind: "changes", ...actingOn(now), ...(historyId !== "" && { countsIn: historyId }) },

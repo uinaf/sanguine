@@ -484,6 +484,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     page: Page,
     items: ReadonlyMap<Edit, Item>,
     isWithoutCore: boolean,
+    showsAsked: boolean,
   ): ReadonlyArray<ReadonlyArray<Edit>> {
     const client = devices.of(tab).records.get(page.own)?.clientId;
 
@@ -494,7 +495,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         return (
           edit.number !== undefined &&
           edit.client === client &&
-          !isAsked(edit) &&
+          (showsAsked || !isAsked(edit)) &&
           (page.saved.has(edit) || (item?.state === "waiting" && item.step !== "keeping"))
         );
       })
@@ -558,7 +559,12 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     const seen = shown([...objects.values()]);
     const text = sayCanvas(seen);
     const own = devices.of(tab).records.get(page.own);
-    const layers = layersOf(tab, page, items, isWithoutCore);
+    const isBehind = page.goalIn !== page.history;
+
+    const layers = (isBehind ? [false, true] : [false]).flatMap((showsAsked) =>
+      layersOf(tab, page, items, isWithoutCore, showsAsked),
+    );
+
     const canKeep = devices.of(tab).behind.has(page.own) ? [true, false] : [true];
 
     const fitsAt = (position: number, layer: ReadonlyArray<Edit>): boolean =>
@@ -579,8 +585,6 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
       return undefined;
     };
-
-    const isBehind = page.goalIn !== page.history;
 
     if (connection === "live" && isBehind) {
       fail(
