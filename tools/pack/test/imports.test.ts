@@ -14,7 +14,7 @@ const forApps = new Set(
   ].map((entry) => `@sanguine.build/${entry}`),
 );
 
-const apps = ["examples/main-demo", "examples/starter"];
+const apps = await Array.fromAsync(glob("examples/*/package.json", { cwd: root }), dirname);
 
 const problemsIn = (app: string, file: string, source: string): Array<string> =>
   ownImportsIn(file, source).flatMap((from) => {
@@ -30,6 +30,10 @@ const problemsIn = (app: string, file: string, source: string): Array<string> =>
 
     return isInside ? [] : [`${file} imports ${from}, which a copy of ${app} does not have`];
   });
+
+test("the demo and the starter are among the apps", () => {
+  expect(apps).toEqual(expect.arrayContaining(["examples/main-demo", "examples/starter"]));
+});
 
 test.each(apps)("%s imports only what an app of somebody else can", async (app) => {
   const problems: Array<string> = [];
