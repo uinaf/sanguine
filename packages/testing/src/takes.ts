@@ -20,11 +20,11 @@ export async function takes(journal: ClaimingJournal, canvas: string): Promise<C
     const asked = await journal.claim(canvas, "a test", attempt, why);
 
     if (asked.tag === "claimed") {
-      const { history, fence, head, earlier } = asked;
+      const { history, fence, head, earlier, wasFree } = asked;
 
       owners.set(attempt, { canvas, history, fence });
 
-      return { history, fence, head, earlier };
+      return { history, fence, head, earlier, wasFree };
     }
 
     if (performance.now() > deadline) {

@@ -3,6 +3,8 @@ import { expect, test } from "vite-plus/test";
 
 import { decodeCoreInput, encodeCoreInput, encodeCoreOutput } from "../../core/gen/core.ts";
 import { asks, create, edit, newCore, remove, set, startRun } from "../../core/test/words.ts";
+import { takes } from "../../testing/src/takes.ts";
+import { claims, clockMarginMs } from "../src/budget.ts";
 import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
 
 type Options = NonNullable<Parameters<typeof openWorld>[0]>;
@@ -253,4 +255,98 @@ test("a core that answers nothing of a group is wrong, and the room does not ask
     ['"canvas" does not store edit 2 of client "A": the core answered another edit'],
   );
   expect(groups).toEqual(["A1", "A2"]);
+});
+
+test("a core that answers nothing of several edits is wrong too", async () => {
+  const { groups, most, openCore } = shortCore(9);
+  const here = openWorld({ openCore });
+  const ann = await joined(here, "A");
+  const goOn = holdsBack(here);
+
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await becomes(() => here.batches.length, 1);
+  ann.edit(move(2));
+  ann.edit(move(3));
+  await settle();
+  most.edits = 0;
+  goOn();
+  await becomes(
+    () => here.problems.map(({ error }) => error.message),
+    ['"canvas" does not store edit 2 of client "A": the core answered another edit'],
+  );
+  expect(groups).toEqual(["A1", "A2 A3", "A2"]);
+});
+
+test("saved and refused edits of one short group each get their own answer", async () => {
+  const { ann, groups, goOn } = await together(3, (tab) => {
+    for (const number of numbers) {
+      tab.edit(number % 2 === 0 ? move(number) : edit(`A${number}/x`, "ann", [remove("gone")]));
+    }
+  });
+
+  goOn();
+  await hears(ann, "A7 refused objectMissing");
+  await hears(ann, "A6 saved");
+  expect(groups).toEqual(["A2", "A3 A4 A5 A6 A7", "A6 A7"]);
+  expect(answers(ann).toSorted()).toEqual([
+    "A1 saved",
+    "A2 saved",
+    "A3 refused objectMissing",
+    "A4 saved",
+    "A5 refused objectMissing",
+    "A6 saved",
+    "A7 refused objectMissing",
+  ]);
+  expect(ann.savedAt).toEqual(["A1 at 1", "A2 at 2", "A4 at 3", "A6 at 4"]);
+});
+
+test("after the journal says that it knows an edit, the group goes again before the others", async () => {
+  const { here, ann, groups, goOn } = await together(2, moves);
+
+  here.answer(async (batch, really) =>
+    batch.entries.length > 1 ? { tag: "known", edits: [undefined, undefined] } : really(batch),
+  );
+  goOn();
+  await hears(ann, "A7 saved");
+  expect(groups).toEqual(["A2", "A3 A4 A5 A6 A7", "A3", "A4", "A5 A6 A7", "A5", "A6", "A7"]);
+  expect(answers(ann)).toEqual([1, 2, ...numbers].map((number) => `A${number} saved`));
+});
+
+test("edits that wait after a takeover and edits that wait again each keep their order", async () => {
+  const { groups, openCore } = shortCore(1);
+  const here = openWorld({ openCore });
+
+  await takes(here.journal, "canvas");
+  here.database.exec("UPDATE canvas SET extended = extended - 5000");
+
+  const ann = await joined(here, "A");
+  const bot = await joined(here, "B", { author: "bot for ann" });
+
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(ann, "A1 saved");
+  bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  await hears(bot, "B1 saved");
+  groups.length = 0;
+
+  const goOn = holdsBack(here);
+
+  ann.edit(move(2));
+  await becomes(() => here.batches.length, 3);
+  bot.edit(edit("B2/x", "bot 2/ann", [create("theirs")]));
+  bot.edit(edit("B3/x", "bot 2/ann", [set("theirs", "x", 3)]));
+  ann.edit(move(3));
+  ann.edit(move(4));
+  await settle();
+  goOn();
+  await hears(ann, "A4 saved");
+  expect(groups).toEqual(["A2", "A3 A4", "A4"]);
+
+  for (let passed = 0; passed < claims.lastsMs + clockMarginMs; passed += 250) {
+    here.clock.pass(250);
+    await settle();
+  }
+
+  await hears(bot, "B3 saved");
+  expect(groups.slice(3)).toEqual(["B2 B3", "B3"]);
+  expect(bot.savedAt).toEqual(["B1 at 2", "B2 at 6", "B3 at 7"]);
 });

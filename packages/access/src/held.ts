@@ -46,11 +46,16 @@ export interface HeldPass {
    * `false` when the pass does not fit, and then `end` was called.
    */
   readonly enter: (canvas: OpenCanvas) => boolean;
-  /** Ask it for every operation, and before every message in both directions. */
+  /**
+   * Ask it before every message in both directions. It is the same as `may("read")`, but it only compares
+   * the time with the next moment at which something is due. So call `look` when `endedAt` changes.
+   */
+  readonly isGood: (now: number) => boolean;
+  /** Ask it for every operation. */
   readonly may: (operation: Operation) => "yes" | "not_allowed" | "pass_needed";
   /** When the pass that counts now ends, or 0 without one. */
   readonly endsAt: () => number;
-  /** Before every message, and after an entry that ends passes, so a quiet connection ends too. */
+  /** Checks everything again. Call it after an entry that ends passes, for each connection. */
   readonly look: () => void;
   /** The connection is gone. */
   readonly leave: () => void;
@@ -79,6 +84,7 @@ export function holdPass(options: HoldOptions): HeldPass {
   let state: State = { tag: "empty" };
   let open: OpenCanvas | undefined;
   let isReading = false;
+  let quietUntil = -Infinity;
 
   function stop(): boolean {
     if (state.tag === "ended") {
@@ -90,6 +96,7 @@ export function holdPass(options: HoldOptions): HeldPass {
     }
 
     state = { tag: "ended" };
+    quietUntil = -Infinity;
 
     return true;
   }
@@ -142,12 +149,24 @@ export function holdPass(options: HoldOptions): HeldPass {
   }
 
   function look(): void {
-    const why = state.tag === "held" ? whyOver(state.pass) : undefined;
+    if (state.tag !== "held") {
+      return;
+    }
+
+    const why = whyOver(state.pass);
 
     if (why !== undefined) {
       finish(why);
-    } else if (state.tag === "held" && !state.hasAsked && clock.now() >= state.askAt) {
-      state = { ...state, hasAsked: true };
+
+      return;
+    }
+
+    const isDue = !state.hasAsked && clock.now() >= state.askAt;
+
+    state = { ...state, hasAsked: state.hasAsked || isDue };
+    quietUntil = state.hasAsked ? state.pass.endsAt : state.askAt;
+
+    if (isDue) {
       call(ask);
     }
   }
@@ -173,6 +192,7 @@ export function holdPass(options: HoldOptions): HeldPass {
     const askAt = pass.endsAt - Math.min(renewal.askBefore * 1000, left / 2);
 
     state = { tag: "held", pass, askAt, hasAsked: false, replaced };
+    quietUntil = -Infinity;
 
     if (!watches) {
       return pass;
@@ -208,6 +228,15 @@ export function holdPass(options: HoldOptions): HeldPass {
     },
     enter: (canvas) => {
       open = canvas;
+      look();
+
+      return state.tag === "held";
+    },
+    isGood: (now) => {
+      if (now < quietUntil) {
+        return true;
+      }
+
       look();
 
       return state.tag === "held";

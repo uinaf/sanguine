@@ -21,6 +21,8 @@ export const guards = [
   "a stored hold belongs to one grab",
   "a release waits for the edits before it",
   "a hold that waits goes before the next group",
+  "a canvas with a hold is not given back as free",
+  "a server that still waits gives nothing back as free",
 ] as const;
 
 export type Guard = (typeof guards)[number];
@@ -53,6 +55,8 @@ export interface Config {
     readonly drop: boolean;
     /** A server remembers a question for a hold that came while an agent's edit was open. */
     readonly queue: boolean;
+    /** A server can stop as planned and give the canvas back. Ann may not hear of it. */
+    readonly stops: boolean;
   };
   readonly without: ReadonlySet<Guard>;
 }
@@ -109,6 +113,8 @@ export interface Card {
   /** The undo took the card away. */
   readonly isDeleted: boolean;
   readonly isHoldStored: boolean;
+  /** The last owner gave the canvas back, and said that nobody has to wait. */
+  readonly isFree: boolean;
   readonly broken: LeasePromise | null;
 }
 
@@ -170,6 +176,7 @@ export const startOf = ({ claim, has }: Config): State => ({
     isUndone: false,
     isDeleted: false,
     isHoldStored: false,
+    isFree: false,
     broken: null,
   },
 });

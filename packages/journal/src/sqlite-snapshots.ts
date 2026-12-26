@@ -60,7 +60,7 @@ type File = {
 };
 
 export function openSnapshots(
-  database: Pick<Database, "prepare">,
+  database: Pick<Database, "prepare" | "hasSpaceFor">,
   { inOneWrite, asOwner, isPresent, inPlace, rangeOf }: File,
 ): Snapshots {
   const list = database.prepare(
@@ -77,6 +77,14 @@ export function openSnapshots(
 
   const settle = database.prepare("UPDATE snapshot SET state = ? WHERE canvas = ? AND name = ?");
   const remove = database.prepare("DELETE FROM snapshot WHERE canvas = ? AND name = ?");
+
+  const findPart = database.prepare(
+    "SELECT number FROM snapshot_part WHERE canvas = ? AND name = ? AND number = ? AND length(bytes) >= ?",
+  );
+
+  const growsNothing = (canvas: string, name: string, number: number, size: number): boolean =>
+    findPart.get(canvas, name, number, size) !== undefined;
+
   const removeAll = database.prepare("DELETE FROM snapshot WHERE canvas = ? AND state = ?");
 
   const write = database.prepare(`
@@ -167,6 +175,13 @@ export function openSnapshots(
       inOneWrite((): Done => {
         if (rowOf(canvas, name)?.state !== "writing") {
           return notNow;
+        }
+
+        if (
+          !database.hasSpaceFor("content", bytes.length) &&
+          !growsNothing(canvas, name, at, bytes.length)
+        ) {
+          return { tag: "failed", reason: "full" };
         }
 
         write.run(canvas, name, at, bytes, digestOf(name, at, bytes));
