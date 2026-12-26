@@ -8,7 +8,7 @@ import { number, object, parse } from "valibot";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
-import { openSqliteJournal } from "../src/sqlite.ts";
+import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { sqliteFile } from "./sqlite-file.ts";
 import { digestOf } from "./digest.ts";
 import { testSnapshots } from "./snapshot-suite.ts";
@@ -340,10 +340,14 @@ test("a file with tables of another version is refused, and stays as it was", as
   expect(startWith(database), "its own version").toBe("the journal starts");
 
   for (const [change, why] of [
-    ["UPDATE journal SET version = 0", "this file is from an older version"],
     [
-      "UPDATE journal SET version = 5; ALTER TABLE canvas RENAME COLUMN earlier TO past",
-      "have the version 5, and this server needs 4",
+      "UPDATE journal SET version = 7, oldest = 6; ALTER TABLE canvas RENAME COLUMN earlier TO past",
+      "moved the tables of this journal on to the version 7, and they take no server below 6. This one has 5. Start the newer release again",
+    ],
+    ["UPDATE journal SET version = 4, oldest = 4", "this file is from an older version"],
+    [
+      "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (4)",
+      "this file is from an older version",
     ],
     ["DELETE FROM journal", "this file is from an older version"],
   ] as const) {
@@ -354,6 +358,63 @@ test("a file with tables of another version is refused, and stays as it was", as
     expect(startWith(database), change).toContain(why);
     expect(tablesOf(database), change).toEqual(before);
   }
+});
+
+test("a server opens tables that moved on when they still take it, and saves", async () => {
+  const { database, batch } = await opened();
+
+  database.exec(`
+    UPDATE journal SET version = 6;
+    ALTER TABLE canvas ADD COLUMN later TEXT NOT NULL DEFAULT 'new'
+  `);
+
+  const before = tablesOf(database);
+  const journal = openSqliteJournal(database, () => "history");
+
+  expect(await journal.commit(batch)).toMatchObject({ tag: "stored" });
+  expect(tablesOf(database)).toEqual(before);
+  expect(database.prepare("SELECT version, oldest FROM journal").get()).toEqual({
+    version: 6,
+    oldest: 5,
+  });
+});
+
+test("a server stores nothing more once another process has moved the tables on", async () => {
+  const { database, journal, batch } = await opened();
+  const clients = openSqliteClients(database);
+
+  expect(await journal.commit(batch)).toMatchObject({ tag: "stored" });
+  await journal.beginSnapshot(batch, "a", 1);
+
+  const move = (oldest: number) => {
+    database.exec(`UPDATE journal SET version = 6, oldest = ${oldest}`);
+  };
+
+  const rowsOf = (): string =>
+    ["canvas", "log", "entry", "edit", "client", "snapshot", "snapshot_part"]
+      .map((name) => JSON.stringify(database.prepare(`SELECT * FROM ${name}`).all()))
+      .join();
+
+  move(6);
+
+  const before = rowsOf();
+  const next = { ...batch, batchId: "next", expectedHead: batch.entries.length, edits: [] };
+  const part = { canvas: "canvas", name: "a", number: 0, bytes: bytes(1) };
+  const failed = { tag: "failed", reason: "unavailable" };
+
+  expect(await journal.commit(next)).toEqual(failed);
+  expect(await journal.writePart(part)).toEqual(failed);
+  expect(await journal.extend([batch]), "so the room ends at once").toEqual(["lost"]);
+  expect(await isTaken(journal.giveBack(batch, true))).toBe(false);
+  expect(await isTaken(clients.remember("canvas", "1", { id: "ann" }))).toBe(false);
+  await expect(journal.claim("canvas", "here", "again")).rejects.toThrow(
+    "Start the newer release again",
+  );
+  expect(rowsOf()).toBe(before);
+
+  move(5);
+  expect(await journal.extend([batch])).toEqual(["held"]);
+  expect(await journal.commit(next)).toMatchObject({ tag: "stored" });
 });
 
 test("a change of the tables gives them a new version", () => {

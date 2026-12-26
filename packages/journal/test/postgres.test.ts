@@ -441,53 +441,83 @@ test("a database that is refused stays as it was", async () => {
   expect(rows).toEqual([{ found: null }]);
 });
 
+const startOn = async (database: string): Promise<string> => {
+  const pool = new pg.Pool({ ...cluster.at(database), ...poolTimes });
+
+  try {
+    await openPostgresJournal(pool, () => "history", fail);
+
+    return "opened";
+  } catch (error) {
+    return parse(object({ message: string() }), error).message;
+  } finally {
+    await pool.end();
+  }
+};
+
+const whatIsIn = async (client: pg.Client) => {
+  const { rows } = await client.query<{ name: string; text: string }>(`
+    SELECT c.relname AS name, c.relfilenode::text AS text FROM pg_class c
+    WHERE c.relnamespace = to_regnamespace('sanguine')
+    UNION ALL
+    SELECT p.proname, p.xmin || p.prosrc FROM pg_proc p
+    WHERE p.pronamespace = to_regnamespace('sanguine')
+    ORDER BY 1
+  `);
+
+  return rows;
+};
+
 test("a database with tables of another version is refused, and stays as it was", async () => {
   const { store, client } = await opened();
 
-  const start = async (): Promise<string> => {
-    const pool = new pg.Pool({ ...cluster.at(store.database), ...poolTimes });
+  const other = (version: string) =>
+    `the tables of the journal in this database have the version ${version}, and this server needs 9. Nothing was changed`;
 
-    try {
-      await openPostgresJournal(pool, () => "history", fail);
+  expect(await startOn(store.database), "its own version").toBe("opened");
 
-      return "opened";
-    } catch (error) {
-      return parse(object({ message: string() }), error).message;
-    } finally {
-      await pool.end();
-    }
-  };
-
-  const whatIsThere = async () => {
-    const { rows } = await client.query<{ name: string; text: string }>(`
-      SELECT c.relname AS name, c.relfilenode::text AS text FROM pg_class c
-      WHERE c.relnamespace = to_regnamespace('sanguine')
-      UNION ALL
-      SELECT p.proname, p.xmin || p.prosrc FROM pg_proc p
-      WHERE p.pronamespace = to_regnamespace('sanguine')
-      ORDER BY 1
-    `);
-
-    return rows;
-  };
-
-  expect(await start(), "its own version").toBe("opened");
-
-  for (const [change, version] of [
-    ["UPDATE sanguine.journal SET version = 0; DROP TABLE sanguine.edit", "0"],
-    ["UPDATE sanguine.journal SET version = 5", "5"],
-    ["DELETE FROM sanguine.journal", "none"],
-    ["DROP TABLE sanguine.journal", "none"],
+  for (const [change, why] of [
+    [
+      "UPDATE sanguine.journal SET version = 11, oldest = 10",
+      "a newer release has moved the tables of the journal in this database on to the version 11, and they take no server below 10. This one has 9. Start the newer release again. Nothing was changed",
+    ],
+    [
+      "UPDATE sanguine.journal SET version = 0, oldest = 0; DROP TABLE sanguine.edit",
+      other("0"),
+    ],
+    [
+      "ALTER TABLE sanguine.journal DROP COLUMN oldest; UPDATE sanguine.journal SET version = 8",
+      other("8"),
+    ],
+    ["DELETE FROM sanguine.journal", other("none")],
+    ["DROP TABLE sanguine.journal", other("none")],
   ] as const) {
     await client.query(change);
 
-    const before = await whatIsThere();
+    const before = await whatIsIn(client);
 
-    expect(await start()).toBe(
-      `the tables of the journal in this database have the version ${version}, and this server needs 8. Nothing was changed`,
-    );
-    expect(await whatIsThere(), change).toEqual(before);
+    expect(await startOn(store.database)).toBe(why);
+    expect(await whatIsIn(client), change).toEqual(before);
   }
+});
+
+test("a server starts beside a newer release when the tables still take it, and leaves the functions", async () => {
+  const { store, client, batch } = await opened();
+
+  await client.query(`
+    UPDATE sanguine.journal SET version = 10;
+    CREATE OR REPLACE FUNCTION sanguine.renew(in_canvas text, in_history text, in_fence bigint)
+    RETURNS boolean LANGUAGE sql AS 'SELECT true'
+  `);
+
+  const before = await whatIsIn(client);
+
+  expect(await startOn(store.database)).toBe("opened");
+  expect(await whatIsIn(client)).toEqual(before);
+
+  const journal = await store.open("canvas");
+
+  expect(await journal.commit(batch)).toMatchObject({ tag: "stored" });
 });
 
 test("a table of somebody else in the schema stops nothing", async () => {

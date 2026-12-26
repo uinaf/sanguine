@@ -61,13 +61,17 @@ type NotDone = NotStored | Extract<Answer, { tag: "fenced" }>;
 
 type Canvas = InferOutput<typeof Canvas>;
 
-const version = 4;
+const version = 5;
 
 const clock = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
 const tables = `
-  CREATE TABLE journal (version INTEGER NOT NULL) STRICT;
-  INSERT INTO journal (version) VALUES (${version});
+  CREATE TABLE journal (
+    version INTEGER NOT NULL,
+    oldest INTEGER NOT NULL,
+    CHECK (oldest <= version)
+  ) STRICT;
+  INSERT INTO journal (version, oldest) VALUES (${version}, ${version});
   CREATE TABLE canvas (
     id TEXT PRIMARY KEY,
     history TEXT NOT NULL,
@@ -111,7 +115,9 @@ const tables = `
   ${snapshotTables}
 `;
 
-function versionIn(database: Database): number | "none" | undefined {
+const Versions = object({ version: number(), oldest: optional(number()) });
+
+function versionsIn(database: Database): InferOutput<typeof Versions> | "none" | undefined {
   const names = parse(
     array(object({ name: string() })),
     database
@@ -125,29 +131,69 @@ function versionIn(database: Database): number | "none" | undefined {
     return names.length === 0 ? undefined : "none";
   }
 
-  const row = database.prepare("SELECT version FROM journal").get();
+  return parse(optional(Versions), database.prepare("SELECT * FROM journal").get()) ?? "none";
+}
 
-  return parse(optional(object({ version: number() })), row)?.version ?? "none";
+/**
+ * After a move to a newer version, `oldest` says which servers still work with these tables. A file
+ * from before there was an `oldest` takes only its own version.
+ */
+function whyNot(present: ReturnType<typeof versionsIn>): string | undefined {
+  if (present === undefined || present === "none" || present.version < version) {
+    return "this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version";
+  }
+
+  const { oldest = present.version } = present;
+
+  return oldest > version
+    ? `a newer release has moved the tables of this journal on to the version ${present.version}, and they take no server below ${oldest}. This one has ${version}. Start the newer release again. Nothing was changed`
+    : undefined;
+}
+
+function requireVersion(present: ReturnType<typeof versionsIn>): void {
+  const why = whyNot(present);
+
+  if (why !== undefined) {
+    throw new Error(why);
+  }
 }
 
 function requireTables(database: Database): void {
-  if (versionIn(database) === undefined) {
+  if (versionsIn(database) === undefined) {
     database.inTransaction(() => {
-      if (versionIn(database) === undefined) {
+      if (versionsIn(database) === undefined) {
         database.exec(tables);
       }
     });
   }
 
-  const present = versionIn(database);
+  requireVersion(versionsIn(database));
+}
 
-  if (present !== version) {
-    throw new Error(
-      present !== undefined && present !== "none" && present > version
-        ? `the tables of the journal in this file have the version ${present}, and this server needs ${version}. Nothing was changed`
-        : "this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version",
-    );
-  }
+type Checked = Database & {
+  /** Whether these tables still take this server. Ask it in the transaction of the write. */
+  readonly takesUs: () => boolean;
+};
+
+/** Another process can move the tables on while this one has them open. Then it stores nothing more. */
+function withVersion(database: Database): Checked {
+  const find = database.prepare("SELECT version, oldest FROM journal");
+  const versions = () => parse(optional(Versions), find.get()) ?? "none";
+
+  const checked =
+    <Done>(work: () => Done) =>
+    (): Done => {
+      requireVersion(versions());
+
+      return work();
+    };
+
+  return {
+    ...database,
+    takesUs: () => whyNot(versions()) === undefined,
+    inTransaction: (work) => database.inTransaction(checked(work)),
+    inOneWrite: (work) => database.inOneWrite(checked(work)),
+  };
 }
 
 const leftOf = ({ age }: InferOutput<typeof Holder>): number =>
@@ -175,10 +221,12 @@ const hasTwice = (ids: ReadonlyArray<EditId>): boolean =>
 
 /** Creates its tables when they are not there. */
 export function openJournal(
-  database: Database,
+  file: Database,
   newHistory: () => string,
 ): ClaimingJournal & Snapshots {
-  requireTables(database);
+  requireTables(file);
+
+  const database = withVersion(file);
 
   const { inOneWrite, inTransaction, inOneMoment, hasSpaceFor } = database;
 
@@ -442,9 +490,12 @@ export function openJournal(
     find: async (from, ids) => findEdits(from, ids),
     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
     claim: async (...question) => inTransaction(() => ask(...question)),
-    extend: async (owners) => inTransaction(() => owners.map(extendClaim)),
+    extend: async (owners) =>
+      file.inTransaction(() =>
+        owners.map((owner) => (database.takesUs() ? extendClaim(owner) : "lost")),
+      ),
     giveBack: async ({ canvas, history, fence }, isFree) => {
-      giveBack.run(isFree ? 1 : 0, canvas, history, fence);
+      inTransaction(() => giveBack.run(isFree ? 1 : 0, canvas, history, fence));
     },
   };
 
@@ -452,7 +503,9 @@ export function openJournal(
 }
 
 /** The client ids beside a journal that is open. */
-export function openClients(database: Database): ClientIds {
+export function openClients(file: Database): ClientIds {
+  const database = withVersion(file);
+
   const remember = database.prepare(
     "INSERT INTO client (canvas, id, author, person) VALUES (?, ?, ?, ?)",
   );
@@ -467,7 +520,7 @@ export function openClients(database: Database): ClientIds {
         throw new Error("the storage has no space for another client id");
       }
 
-      remember.run(...given);
+      database.inTransaction(() => remember.run(...given));
     },
     knows: async (...asked) => find.get(...asked) !== undefined,
   });
