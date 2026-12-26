@@ -520,6 +520,41 @@ test("an edit that is put back while its question is on its way can ask again", 
   }
 });
 
+test("a late answer to a look does not replace what the journal said after it", async () => {
+  const { here, ann } = await withCard();
+  const bob = await joined(here, "B");
+  const letGo = holdFinds(here);
+  const [first, third] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const late = madeAt(note, 2);
+  const before = here.batches.length;
+  let commits = 0;
+
+  here.answer(async (sent, really) => {
+    commits += 1;
+
+    if (commits === 2) {
+      return { tag: "known", edits: [undefined, { position: 2, digest: late.digest }] };
+    }
+
+    await (commits === 1 ? first : third).promise;
+
+    return really(sent);
+  });
+  send(ann, madeAt(named(edit("A2/x", "ann", [create("two")]).edit), 1));
+  await becomes(() => commits, 1);
+  send(ann, madeAt(named(edit("A3/x", "ann", [create("three")]).edit), 1));
+  send(bob, late);
+  await becomes(() => here.looks, [1]);
+  first.resolve();
+  await becomes(() => commits, 3);
+  letGo();
+  await settle();
+  third.resolve();
+  await hears(bob, "B1 saved");
+  expect(bob.savedAt).toEqual(["B1 at 2"]);
+  expect(here.batches.slice(before).map(({ entries }) => entries.length)).toEqual([1, 2, 1]);
+});
+
 test("a planned stop does not wait for a look, and decides nothing after it", async () => {
   const { here, ann } = await withCard();
 
