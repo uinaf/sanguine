@@ -62,7 +62,7 @@ import {
   nameOf,
   type Traps,
 } from "./traps.ts";
-import type { Passes, PeerPass } from "./gate.ts";
+import type { Passes, PeerPass, Reached } from "./gate.ts";
 import { type Line, newTurns } from "./turns.ts";
 import { openReader, type Reader, windowsOf } from "./window.ts";
 
@@ -132,6 +132,7 @@ export type Seat = {
 export interface Room {
   readonly state: () => RoomState;
   readonly join: (peer: Peer) => Seat;
+  readonly reached: () => Reached;
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
   readonly stepDown: () => void;
   /**
@@ -499,6 +500,16 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
       connection.reader?.note("rights", rightsOf(pass));
     }
+  }
+
+  const reached = (): Reached => ({ history: claim.history, position: log.length });
+
+  async function signAgain(
+    connection: Connection,
+    pass: PeerPass,
+    sign: NonNullable<PeerPass["sign"]>,
+  ): Promise<void> {
+    await renew(connection, pass, await sign(reached()));
   }
 
   function sendBytes(connection: Connection, message: Uint8Array): void {
@@ -1335,7 +1346,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
   return {
     state: () => state,
-    ended,
+    ...{ ended, reached },
     stepDown: () => {
       void stepDown();
     },
@@ -1396,9 +1407,17 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
         { history: claim.history, position: () => log.length },
         {
           wanted: () => {
-            queueMicrotask(() => {
-              connection.reader?.note("passWanted", () => ({ case: "passWanted", value: {} }));
-            });
+            const { pass } = connection.peer;
+
+            if (pass?.sign === undefined) {
+              queueMicrotask(() => {
+                connection.reader?.note("passWanted", () => ({ case: "passWanted", value: {} }));
+              });
+            } else {
+              signAgain(connection, pass, pass.sign).catch((cause: unknown) => {
+                report(new Broken("the host signed no new pass, so this one ends", { cause }));
+              });
+            }
           },
           ended: () => {
             endOfPass(connection);

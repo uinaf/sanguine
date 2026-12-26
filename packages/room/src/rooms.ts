@@ -4,7 +4,7 @@ import { tellSeldom, type WhyEnded } from "@sanguine.build/access/inside";
 import { helloBytes, maxConnections, silenceMs } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
-import { openGate } from "./gate.ts";
+import { openGate, type PeerPass } from "./gate.ts";
 import { newPlace } from "./place.ts";
 import {
   type Door,
@@ -37,10 +37,17 @@ export type {
 
 export type { Windows } from "./budget.ts";
 
-export type { Passes } from "./gate.ts";
+export type { Passes, Reached } from "./gate.ts";
 
-/** Somebody whom the host does not know. Their pass says who they are. */
-export type Stranger = Pick<Peer, "send" | "close"> & { readonly sender?: undefined };
+/** Their pass says who they are. */
+export type Stranger = Pick<Peer, "send" | "close"> & {
+  readonly sender?: undefined;
+  /**
+   * Only for a host that has checked itself who this is. It signs the pass, and the page never gets it.
+   * Without it, the page must bring one, and nothing opens before that is checked.
+   */
+  readonly getPass?: PeerPass["sign"];
+};
 
 export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
@@ -89,7 +96,7 @@ export function openRooms(host: Host): Rooms {
     host.report({ canvas: askedFor, error: new Error(`a page needs a new pass: ${why}`) });
   });
 
-  function openGateOf(canvas: string, { send }: Stranger, turnAway: () => void) {
+  function openGateOf(canvas: string, { send, getPass }: Stranger, turnAway: () => void) {
     const { passes } = host;
 
     if (passes === undefined) {
@@ -97,7 +104,7 @@ export function openRooms(host: Host): Rooms {
     }
 
     return openGate({
-      ...{ canvas, passes, clock, send, turnAway },
+      ...{ canvas, passes, clock, send, turnAway, sign: getPass },
       tell: (why) => {
         if (why !== "ended") {
           askedFor = canvas;
@@ -281,8 +288,8 @@ export function openRooms(host: Host): Rooms {
         turnAway();
       };
 
-      const readPass = async (): Promise<Peer | undefined> => {
-        const sender = await gate?.read(await signed.promise);
+      const readPass = async (given: Promise<string>): Promise<Peer | undefined> => {
+        const sender = await gate?.read(await given);
         const { send, close } = visitor;
 
         return gate === undefined || sender === undefined
@@ -306,14 +313,29 @@ export function openRooms(host: Host): Rooms {
 
         stopWaiting = later(clock, silenceMs, turnAway);
 
-        const peer =
-          visitor.sender === undefined ? await whileReading(canvas, stepDown, readPass) : visitor;
+        const getPass = visitor.sender === undefined ? visitor.getPass : undefined;
 
-        if (peer === undefined) {
+        const known =
+          visitor.sender === undefined && getPass === undefined
+            ? await whileReading(canvas, stepDown, () => readPass(signed.promise))
+            : visitor;
+
+        if (known === undefined) {
           return;
         }
 
         const room = await roomOf(canvas);
+
+        const peer =
+          known.sender === undefined
+            ? await whileReading(canvas, stepDown, async () =>
+                getPass === undefined ? undefined : readPass(getPass(room.reached())),
+              )
+            : known;
+
+        if (peer === undefined) {
+          return;
+        }
 
         waitsNoMore(canvas, visitor);
         stopWaiting?.();

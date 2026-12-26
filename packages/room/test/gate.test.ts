@@ -4,7 +4,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
 import { claims, holdMs } from "../src/budget.ts";
-import type { Passes } from "../src/rooms.ts";
+import type { Passes, Reached } from "../src/rooms.ts";
 import {
   becomes,
   hears,
@@ -433,6 +433,46 @@ test.each([
   expect(cost.claims - before).toBe(0);
   expect(here.rooms.state("canvas")).toBe("closed");
   expect(late.heard).toHaveLength(1);
+});
+
+function signsFor(here: World) {
+  const asked: Array<Reached> = [];
+
+  const tab = newTab(here, null, "canvas", async (at) => {
+    asked.push(at);
+
+    return passOf(here, at);
+  });
+
+  tab.say({
+    case: "hello",
+    value: { protocol: 4, clientId: "A", historyId: "", position: 0, pass: "not read" },
+  });
+
+  return { tab, asked };
+}
+
+test("a host that signs itself renews the pass, and the page is never asked", async () => {
+  const { here } = world();
+  const { tab, asked } = signsFor(here);
+
+  await hears(tab, "rights canView canEdit");
+  expect(tab.heard[0]).toBe("welcome ann as A at 0");
+  tab.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(tab, "A1 saved");
+
+  for (const passes of [2, 3]) {
+    await passesMs(here, 9 * minute);
+    await becomes(() => tab.heard.filter((line) => line.startsWith("rights")).length, passes);
+  }
+
+  expect(asked).toEqual([
+    { history: "history", position: 0 },
+    { history: "history", position: 1 },
+    { history: "history", position: 1 },
+  ]);
+  expect(tab.heard).not.toContain("passWanted");
+  expect(tab.connection()).toBe("open");
 });
 
 test("until the core checks what a pass allows, a server with passes opens to no network", () => {

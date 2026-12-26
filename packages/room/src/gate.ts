@@ -21,6 +21,9 @@ export type Passes = {
   readonly reach: "this_computer" | "network";
 };
 
+/** How far a canvas is. A pass is signed for it. */
+export type Reached = { readonly history: string; readonly position: number };
+
 /** What the room asks and tells the pass of one connection. */
 export type PeerPass = Pick<HeldPass, "may" | "leave"> & {
   readonly enter: (
@@ -30,6 +33,8 @@ export type PeerPass = Pick<HeldPass, "may" | "leave"> & {
   /** `false` when the pass was not taken. Then the connection has ended. */
   readonly renew: (signed: string) => Promise<boolean>;
   readonly rights: () => Rights;
+  /** Only when the host signs for its people itself. Then the page is never asked. */
+  readonly sign?: ((at: Reached) => Promise<string>) | undefined;
 };
 
 export type Gate = {
@@ -41,6 +46,7 @@ export type Gate = {
 type Outside = {
   readonly canvas: string;
   readonly passes: Passes;
+  readonly sign?: PeerPass["sign"];
   readonly clock: Clock;
   readonly send: (message: Uint8Array) => void;
   readonly turnAway: () => void;
@@ -49,7 +55,7 @@ type Outside = {
 };
 
 export function openGate(outside: Outside): Gate {
-  const { canvas, passes, clock, send, turnAway, tell, report } = outside;
+  const { canvas, passes, sign, clock, send, turnAway, tell, report } = outside;
   let room = { wanted: () => {}, ended: turnAway };
   let can: ReadonlySet<Permission> = new Set();
 
@@ -94,7 +100,7 @@ export function openGate(outside: Outside): Gate {
         : { id: agent.id, agent: { personId: person.id } };
     },
     pass: {
-      ...{ may: held.may, leave: held.leave },
+      ...{ may: held.may, leave: held.leave, sign },
       enter: (open, next) => {
         room = next;
 

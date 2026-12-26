@@ -780,6 +780,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@sanguine.build/access':
+        specifier: workspace:*
+        version: link:../access
       '@sanguine.build/checker':
         specifier: workspace:*
         version: link:../checker

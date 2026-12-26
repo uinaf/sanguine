@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { type Change, decodeServerMessage, encodeClientMessage } from "@sanguine.build/proto/v1";
 import { instance, is, nullable, number, object, parse, string } from "valibot";
 import { createServer } from "vite";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { WebSocket } from "ws";
 
 import { mostUnreadBytes } from "../src/budget.ts";
@@ -466,6 +466,64 @@ test("neither a silent page nor a request without an answer holds up the end", a
   await sees(() => asked, ["/never"]);
   await server[Symbol.asyncDispose]();
   expect(await answer).toBe("Error: socket hang up");
+});
+
+test("neither the secret nor a pass leaves the process", async () => {
+  const keys: Array<string> = [];
+  const passes: Array<string> = [];
+  const importKey = crypto.subtle.importKey.bind(crypto.subtle);
+  const verify = crypto.subtle.verify.bind(crypto.subtle);
+
+  vi.spyOn(crypto.subtle, "importKey").mockImplementation((format, key, ...rest) => {
+    keys.push(Buffer.from(parse(instance(Uint8Array), key)).toString());
+
+    return importKey(format, key, ...rest);
+  });
+  vi.spyOn(crypto.subtle, "verify").mockImplementation((...given) => {
+    passes.push(Buffer.from(parse(instance(Uint8Array), given[3])).toString());
+
+    return verify(...given);
+  });
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  const { port, file, server, notes, problems } = await open();
+  const socket = knock({ port, origin: `http://localhost:${port}` });
+  const heard: Array<Buffer> = [];
+
+  const hello = encodeClientMessage({
+    kind: {
+      case: "hello",
+      value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+    },
+    oldestOpenEdit: 1,
+  });
+
+  socket.on("message", (data) => {
+    heard.push(parse(instance(Buffer), data));
+  });
+  await once(socket, "open");
+  socket.send(hello.ok ? hello.bytes : "");
+  await sees(() => heard.length > 1, true);
+
+  const answers = [await ask({ port }), await ask({ port, path: "/sanguine/agents" })];
+
+  await server[Symbol.asyncDispose]();
+
+  const seen = Buffer.concat([
+    ...heard,
+    readFileSync(file),
+    Buffer.from(JSON.stringify([answers, notes, problems])),
+  ]);
+
+  expect(new Set(keys).size).toBe(1);
+  expect(passes).toHaveLength(1);
+
+  for (const secret of [...keys, ...passes]) {
+    expect(secret.length).toBeGreaterThan(40);
+    expect(seen.indexOf(secret)).toBe(-1);
+  }
 });
 
 test("a page hears that its server ends", async () => {
