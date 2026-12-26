@@ -235,12 +235,12 @@ The model uses no alarm, and does not count on Cloudflare holding back a message
 `queue` asks what may go out after an update of the app ([#31](https://github.com/uinaf/sanguine/issues/31)). An edit from an older version is one that the page cannot send with the same meaning. The page keeps it, asks what became of it, and never sends it. A start and an undo wait behind it. The model takes the answers of a server as given, because `resend` checks those. What the cases show:
 
 - **"Not in the log" and `place_above_head` settle nothing.** A copy of the device can still save the older edit. It then lands behind an undo that was made after it.
-- **After `unknown` the older edit never lands behind the undo.** The server does not decide it any more, and "after `unknown` the older edit never lands behind the undo" finds no story. So the wait after `unknown` does not protect the order in the log. It is a decision: nothing goes on without a proof or a word of the person.
+- **After `unknown` the server no longer decides the older edit.** The search found no case where it landed behind the undo. Waiting here is a choice about what the person sees. Starts and undos still wait for proof or an explicit drop. Independent changes and Stop go on.
 - **"Saved" ends the wait when the page has reached the position in the answer.** A page that was away for a long time gets the whole canvas and no single entry. If it waits for the entry itself, the undo waits for ever.
 - **What went out before the page could know of the closed tab is not called back.** Its answer counts. Only the next try waits.
 - **An older edit holds back also when there is no room to take it over,** and an older undo also when it was never sent.
-- **Proof counts only in one history.** After a restore another run can have the same number.
-- **An older page after the update is a hole that stays open.** It writes its answers without a mark. The page asks again after "not saved". It cannot tell a new `unknown` from one before the update, so what waits behind can go too early. The guard "after the update no older page hears `unknown`" is this assumption, and no rule. Also without it, no page sends an older edit.
+- **Proof must match the history, person and canvas.** After a restore another run can have the same number.
+- **A downgrade can lose the order.** An older page writes answers without a mark. After another update the page asks again for an unmarked "not saved". A plain `unknown` looks like one that settled the edit before the update. A start or undo can then go too early. The guard "after the update no older page hears `unknown`" states this assumption. Even without it, the updated page never sends the incompatible edit.
 - A change and a Stop never wait here. A change that needs an object of the older edit is refused, and stays visible.
 
-Not in this model: the bytes on the device, a crash between two writes of one takeover, and the text that the person sees. The client has to test these.
+`resend` starts the updated page with a question. A copy made before the update can still send the edit. The cases cover a lost connection, a cut of the log and a step back. They use one symbolic edit id. The client has to test the stored bytes and digest, a crash between two writes of one takeover, and the text that the person sees.
