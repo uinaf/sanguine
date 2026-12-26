@@ -9,7 +9,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
-import { settings, sqliteFile } from "./sqlite-file.ts";
+import { sqliteFile } from "./sqlite-file.ts";
 import { digestOf } from "./digest.ts";
 import { testSnapshots } from "./snapshot-suite.ts";
 import {
@@ -21,7 +21,6 @@ import {
   whatItReads,
 } from "../../testing/src/suite.ts";
 import { takes } from "../../testing/src/takes.ts";
-import { hasSmallVolumes, openSmallVolume } from "../../testing/src/volume.ts";
 
 const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
 
@@ -165,32 +164,6 @@ test("a file that may not grow says that it is full, and stores nothing", async 
   expect(await whatItReads(journal, batch)).toBe("");
   expect(await journal.commit(large)).toEqual({ tag: "stored", head: 1 });
 });
-
-test.skipIf(!hasSmallVolumes)(
-  "on a full disk a save says why nobody knows its end, and it is stored once there is space",
-  async () => {
-    using volume = openSmallVolume();
-    using database = new DatabaseSync(join(volume.folder, "canvas.db"));
-
-    database.exec(`PRAGMA locking_mode = EXCLUSIVE; ${settings}`);
-
-    const { journal, batch } = await claimed(openSqliteJournal(database, () => "history"));
-
-    const next = {
-      ...batch,
-      batchId: "large",
-      expectedHead: 2,
-      entries: [new Uint8Array(100_000)],
-    };
-
-    await journal.commit(batch);
-    await volume.fill();
-    expect(await journal.commit(next)).toEqual({ tag: "unknown", reason: "full" });
-    expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
-    volume.makeSpace();
-    expect(await journal.commit(next)).toEqual({ tag: "stored", head: 3 });
-  },
-);
 
 test("an entry above the limit of SQLite is too large", async () => {
   const { journal, batch, database } = await opened();

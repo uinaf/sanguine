@@ -33,7 +33,7 @@ const journal = openSqliteJournal(database, () => crypto.randomUUID());
 
 ## A full disk
 
-`commit` and the steps of a snapshot then answer with the reason `full`, and the room sends the same batch again. Nothing that was saved is lost.
+`commit` and the steps of a snapshot then answer with the reason `full`, and the room sends the same batch again. Nothing that was saved is lost. **A quota is not a full disk for SQLite:** where a user may not write more although the disk has space, it reports another error, and the reason is `unavailable`.
 
 | Journal        | Its answer                                                                                                                                                                                                                                                           |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

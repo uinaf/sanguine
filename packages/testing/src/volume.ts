@@ -10,9 +10,10 @@ const NoSpace = object({ code: picklist(["ENOSPC", "EDQUOT"]) });
 const megabytes = 16;
 const quietRounds = 5;
 const betweenMs = 100;
+const commandMs = 20_000;
 
 const run = (program: string, ...args: ReadonlyArray<string>): void => {
-  execFileSync(program, args, { stdio: ["ignore", "ignore", "pipe"] });
+  execFileSync(program, args, { stdio: ["ignore", "ignore", "pipe"], timeout: commandMs });
 };
 
 const asRoot = (...command: ReadonlyArray<string>): void => {
@@ -36,7 +37,10 @@ function mayMount(): boolean {
   }
 }
 
-/** Linux lets only root mount a volume. Where CI runs, a test that needs one fails and is never skipped. */
+/**
+ * Linux lets only root mount a volume. Where CI runs, a test that needs one fails and is never skipped.
+ * Its file ends with `.disk.test.ts`, because no other task of CI may use `sudo`.
+ */
 export const hasSmallVolumes = process.env["CI"] !== undefined || mayMount();
 
 export type SmallVolume = Disposable & {
@@ -79,7 +83,7 @@ function mount(image: string, folder: string): () => void {
 
   run("truncate", "--size", `${megabytes}M`, image);
   run("mkfs.ext4", "-q", "-m", "0", "-E", owner, image);
-  asRoot("mount", "-o", "loop", image, folder);
+  asRoot("mount", "-o", "loop,nosuid,nodev", image, folder);
 
   return () => {
     asRoot("umount", "--lazy", folder);
