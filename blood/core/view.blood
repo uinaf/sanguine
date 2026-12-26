@@ -25,24 +25,10 @@ pub struct Reading {
     priv next_number: u64
 }
 
-/// The first ids behind the last one, and no more than fit. It walks over the rest without a copy,
-/// because Blood refuses a closure that ends the walk.
-pub fn ids_behind(ids: std.BTreeSet<str>, last: Option<str>, most: u64) -> Vec<str> {
-    let found: Vec<str> = []
-    let from: std.Bound<str> = match last {
-        .Some(id) => .Excluded { value: id.clone() }
-        .None => .Unbounded
-    }
-    ids.for_each_range(from, std.Bound<str>.Unbounded, |id: str| {
-        if found.len() < most { found.push(id.clone()) }
-    })
-    found
-}
-
 /// Both lists in order. An id that both have comes once.
 pub fn merged(move below: Vec<str>, above: Vec<str>) -> Vec<str> {
     if above.len() == 0 { return move below }
-    let ids: std.BTreeSet<str> = std.BTreeSet.new()
+    let ids: core.map.Set = core.map.Set.new()
     for id in below { let _ = ids.insert(id.clone()) }
     for id in above { let _ = ids.insert(id.clone()) }
     ids.to_vec_cloned()
@@ -102,8 +88,8 @@ priv fn outcome_of(outcome: core.state.Outcome) -> schema.v1.SettledNumberOutcom
 /// As many of the next deleted ids as fit. No id is in both copies, because an id is deleted once.
 priv fn Reading.deleted(mut r: Reading, base: core.state.State, top: core.state.Layer, mut left: u64) -> Vec<str> {
     let most = left / ID_SIZE
-    let below = ids_behind(base.document.deleted, r.last_deleted, most)
-    let above = ids_behind(top.document.deleted, r.last_deleted, most)
+    let below = base.document.deleted.keys_behind(r.last_deleted, most)
+    let above = top.document.deleted.keys_behind(r.last_deleted, most)
     let ids = merged(move below, above)
     ids.truncate(most)
     let count = ids.len()
@@ -148,7 +134,7 @@ priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.L
 }
 
 priv fn object_of(base: core.state.State, top: core.state.Layer, id: str) -> core.document.Object {
-    if top.document.objects.get_cloned(id) is .Some(object) { return move object }
+    if top.document.objects.get_view(id) is .Some(object) { return object.to_owned() }
     let .Some(packed) = base.document.objects.get_view(id) else {
         assert false
         return core.document.Object.new(id, "", 0)
