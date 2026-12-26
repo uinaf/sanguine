@@ -5,11 +5,13 @@ Test: packages/room/test/look.test.ts > a second open page with the same client 
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1387,7 +1387,6 @@
+@@ -1492,8 +1492,7 @@
  
      const isKnown =
        hello.clientId !== "" &&
--      !isOpenElsewhere(hello.clientId, page) &&
-       (await clients.knows(canvas, hello.clientId, sender));
+-      (await clients.knows(canvas, hello.clientId, sender)) &&
+-      !isOpenElsewhere(hello.clientId, page);
++      (await clients.knows(canvas, hello.clientId, sender));
  
      const client = isKnown ? hello.clientId : newId();
+ 

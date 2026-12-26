@@ -1492,8 +1492,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
     const isKnown =
       hello.clientId !== "" &&
-      !isOpenElsewhere(hello.clientId, page) &&
-      (await clients.knows(canvas, hello.clientId, sender));
+      (await clients.knows(canvas, hello.clientId, sender)) &&
+      !isOpenElsewhere(hello.clientId, page);
 
     const client = isKnown ? hello.clientId : newId();
 

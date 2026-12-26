@@ -432,6 +432,31 @@ test("a second open page with the same client id gets a new one, and the first p
   expect(first.connection()).toBe("open");
 });
 
+test("of two pages that come at once with the same client id, one gets a new one, and both stay open", async () => {
+  const { here } = await withCard();
+  const tabs = [newTab(here, "ann"), newTab(here, "ann")];
+
+  here.clients.set("B", "ann");
+
+  for (const [index, tab] of tabs.entries()) {
+    tab.say({
+      case: "hello",
+      value: {
+        ...{ protocol: 6, clientId: "B", historyId: "", position: 0, pass: "" },
+        page: new Uint8Array(16).fill(index + 1),
+      },
+    });
+  }
+
+  await eventually("two welcomes", () => tabs.every(({ heard }) => heard.length > 0));
+  await settle();
+  expect(tabs.map((tab) => tab.connection())).toEqual(["open", "open"]);
+  expect(tabs.map(({ heard }) => heard[0])).toEqual([
+    "welcome ann as B at 1",
+    expect.stringMatching(/^welcome ann as id-\d+ at 1$/u),
+  ]);
+});
+
 test("a page that connects again and leaves takes back what it did not send again", async () => {
   const { here, ann } = await withCard();
 
