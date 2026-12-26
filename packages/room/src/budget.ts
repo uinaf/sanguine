@@ -270,6 +270,12 @@ export const openingAnswerMs = 30_000;
 export const openingTries = 5;
 
 /**
+ * Connections without a good pass, of the whole server: anybody can invent names of canvases. With the
+ * longest hello of each, this is 8 MiB. A page has its pass before it connects, so it needs no longer.
+ */
+export const strangers = { most: 1024, helloMs: 5000 };
+
+/**
  * How the room looks for an edit in the log (E3). `kept`: the names of so many of its own newest entries,
  * about 1 MB. An edit that a page made before the oldest of them asks the journal. `asked`: so many go in
  * one question. After a kill, 270 pages with 64 edits each need 18 of them.

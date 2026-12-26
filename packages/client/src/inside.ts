@@ -5,6 +5,7 @@ import type { EditResult, OpenCanvas } from "./canvas.ts";
 import { type Client, type Difference, openClient, type Tab } from "./client.ts";
 import { newEdits, type Unsaved, type WriteResult } from "./edits.ts";
 import type { Hold } from "./holds.ts";
+import type { Copies } from "./shared.ts";
 import { newNodes } from "./nodes.ts";
 import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
 import { newRunList, type Run } from "./run-list.ts";
@@ -13,6 +14,8 @@ import { newSeen } from "./seen.ts";
 export type { Unsaved, UnsavedWork, WriteResult } from "./edits.ts";
 
 export type { Hold } from "./holds.ts";
+
+export { type Copies, openCopies } from "./shared.ts";
 
 export type { Kept, Run } from "./run-list.ts";
 
@@ -276,14 +279,23 @@ function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   };
 }
 
-/** Opens one canvas. With `closedTabs` it also takes over what closed tabs left on this device. */
+/**
+ * Opens one canvas. With `closedTabs` it also takes over what closed tabs left on this device. With
+ * `copies` it shares one copy of the canvas with everybody who opens it with the same `copies`.
+ */
 export async function openOn<C extends AnyCanvas>(
   canvas: C,
   id: string,
-  tab: Tab & { readonly closedTabs?: ClosedTabs },
+  given: Tab &
+    (
+      | { readonly closedTabs?: ClosedTabs; readonly copies?: undefined }
+      | { readonly closedTabs?: undefined; readonly copies: Copies<C> }
+    ),
 ): Promise<LiveCanvas<C>> {
+  const seat = given.copies?.seat();
+  const tab = { ...given, joinCopy: seat?.joinCopy };
   const { closedTabs, report } = tab;
-  const nodes = newNodes(canvas);
+  const nodes = seat?.nodes ?? newNodes(canvas);
   const readRuns = newRunList(canvas);
   const loaded = Promise.withResolvers<void>();
   const listeners = new Set<{ readonly hear: (difference: Difference) => void }>();

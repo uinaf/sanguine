@@ -4,7 +4,13 @@ import { inspect } from "node:util";
 import type { Tab } from "@sanguine.build/client";
 import type { Agent } from "@sanguine.build/client/agent";
 import type { OpenCanvas } from "@sanguine.build/client/canvas";
-import { type LiveCanvas, openOn, startRun } from "@sanguine.build/client/inside";
+import {
+  type Copies,
+  type LiveCanvas,
+  openCopies,
+  openOn,
+  startRun,
+} from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 
@@ -161,6 +167,7 @@ export function openRuns(parts: Parts): Runs {
   const patienceMs = parts.noSpaceMs ?? noSpaceMs;
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Work>();
+  const shared = new Map<AnyCanvas, Copies<AnyCanvas>>();
   const ending = new Set<Promise<void>>();
 
   function endLater(canvas: AsyncDisposable, ended: Promise<void>): void {
@@ -197,7 +204,14 @@ export function openRuns(parts: Parts): Runs {
     };
 
     const sender = { id: name, agent: { personId } };
-    const canvas = await openOn(definition, definition.name, openTab(definition.name, sender));
+    const copies = shared.get(definition) ?? openCopies(definition);
+
+    shared.set(definition, copies);
+
+    const canvas = await openOn(definition, definition.name, {
+      ...openTab(definition.name, sender),
+      copies,
+    });
 
     const unwatch = watchSpace(canvas, patienceMs, () => {
       endedBy ||= "stopped, because the server has no space left";
