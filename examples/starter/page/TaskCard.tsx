@@ -8,7 +8,9 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
   const [draft, setDraft] = useState<string | null>(null);
 
   const moveTo = (week: number) => {
-    plan.edit(Task.update(node, { week })).catch(reportError);
+    if (week >= 1 && week <= lastWeek) {
+      plan.edit(Task.update(node, { week })).catch(reportError);
+    }
   };
 
   const saveTitle = () => {
@@ -28,7 +30,7 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
         onBlur={saveTitle}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.currentTarget.blur();
+            saveTitle();
           }
         }}
       />
@@ -36,7 +38,7 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
         <button
           type="button"
           aria-label="One week earlier"
-          disabled={node.week <= 1}
+          aria-disabled={node.week <= 1}
           onClick={() => moveTo(node.week - 1)}
         >
           −
@@ -45,7 +47,7 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
         <button
           type="button"
           aria-label="One week later"
-          disabled={node.week >= lastWeek}
+          aria-disabled={node.week >= lastWeek}
           onClick={() => moveTo(node.week + 1)}
         >
           +
