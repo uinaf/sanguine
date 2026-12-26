@@ -164,6 +164,10 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
+.why {
+  color: var(--quiet);
+}
+
 .kept {
   width: 100%;
   margin: 0;

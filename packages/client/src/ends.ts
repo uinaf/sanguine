@@ -1,8 +1,8 @@
+import type { NodeId } from "@sanguine.build/core/define";
 import { type Held, RefusalReason } from "@sanguine.build/proto/v1";
 
 import type { Code, HeldNode } from "./canvas.ts";
 import { type Item, runIn } from "./client.ts";
-import { isId } from "./run-list.ts";
 
 /** How work ended without being saved, in words for a person. */
 export type End = (
@@ -17,6 +17,8 @@ export type End = (
   readonly next: string;
   readonly canSendAgain: boolean;
 };
+
+export const isId = (id: string): id is NodeId<never> => id !== "";
 
 export type Refusal = Extract<End, { readonly status: "refused" }>;
 
@@ -55,6 +57,12 @@ export const noSuchRun = refused(
   "missing",
   "This page does not know that run.",
   "Wait until the canvas has loaded, and choose one of its runs.",
+);
+
+export const notLooked = refused(
+  "unavailable",
+  "This page still looks for changes that a closed tab left.",
+  "Wait a moment. Then try again.",
 );
 
 export const savingFirst = refused(
