@@ -10,6 +10,10 @@ const app = cloudflareServer<Bindings>({
   person: async (_request, { CANVAS }) => {
     const answer = await CANVAS.getByName("plan").fetch(new Request("https://test.invalid/person"));
 
+    if (!answer.ok) {
+      throw new Error(`The canvas could not name the person: ${answer.status}`);
+    }
+
     return { id: await answer.text() };
   },
 });

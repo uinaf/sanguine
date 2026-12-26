@@ -18,6 +18,25 @@ Keeps one open page in step with its server, and keeps each edit on the device u
 
 ## A page without React
 
+**Browser types:** Use TypeScript 5.7 or later. Setting `target` to `ES2020` alone leaves out `AsyncDisposable`. Include `ESNext.Disposable` in `lib` alongside `DOM` and `ES2020` or later, even with `ES2025`:
+
+```json
+{
+  "compilerOptions": {
+    "module": "preserve",
+    "target": "ES2020",
+    "lib": ["ES2020", "DOM", "ESNext.Disposable"],
+    "types": [],
+    "strict": true,
+    "skipLibCheck": false,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  }
+}
+```
+
+This tells TypeScript which types to use. Browsers with `Symbol.asyncDispose` need no polyfill for it.
+
 ```ts
 import { openCanvas } from "@sanguine.build/client/browser";
 import { Plan } from "./plan.ts";
@@ -144,6 +163,7 @@ if (answer.status !== "saved") {
 ```
 
 - **Look at `saveState().hasUnreadable` too, not only at `state`.** The state can be `saved` while a closed tab still has work that this version cannot read. Show: "A closed tab has changes that this page cannot read. They stay on this device."
+- **A change written by hand must name the type that its node has.** With another type, the whole edit is refused with `invalid`, and nothing of it is sent. For a node that the page does not have, the server decides, and it does not compare the type yet ([#31](https://github.com/uinaf/sanguine/issues/31)).
 - **Do not wait for the answer in a click.** The change shows at once. Without a network, the answer can take hours.
 - **Nothing that was refused goes away by itself.** `unsaved()` has it until the person calls `drop(id)` or `sendAgain(id)`, also after the page was closed. Only with `isOnDevice: false` is it lost with the page.
 - **`edit` rejects when the next person is just signing in on this tab.** The change is then kept nowhere, not even for the person who made it. This is a short time, but handle the error.

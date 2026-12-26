@@ -94,12 +94,16 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 #### An edit that breaks a rule or a limit is refused, and changes nothing
 
+- Checked by: [an agent sends nothing when one of its changes names another type](../packages/client/test/seen.test.ts)
+  - Caught this mistake: [A page sends a change that names another type than its node has](../lab/guard/breaks/a-change-under-another-type-is-sent.patch)
 - Checked by: [an edit with a field twice is refused and changes nothing](../packages/core/test/refusals.test.ts)
   - Caught this mistake: [A new object can have a field twice](../lab/guard/breaks/a-field-twice-is-allowed.patch)
 - Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
   - Caught this mistake: [Only the first two fields of a new object are compared with each other](../lab/guard/breaks/a-later-field-twice-is-allowed.patch)
 - Checked by: [the folder above in the middle is no path](../packages/artifacts/test/tree.test.ts)
   - Caught this mistake: [A path can lead to the folder above](../lab/guard/breaks/a-path-climbs-out.patch)
+- Checked by: [a change that was put aside before the canvas has loaded goes nowhere when its type is wrong](../packages/client/test/edits.test.ts)
+  - Caught this mistake: [A change from before the page had loaded goes out under another type than its node has](../lab/guard/breaks/an-early-change-under-another-type-is-sent.patch)
 
 #### A late write from an old server is refused
 
@@ -336,6 +340,8 @@ What one person sends, or does not receive, has a limit. So the others can go on
 
 #### Many edits of one person do not hold up the edits of the others
 
+- Checked by: [while many edits that are refused wait on one canvas, another canvas of the server goes on](../packages/room/test/between-groups.test.ts)
+  - Caught this mistake: [The room decides one group after another and lets nobody in between](../lab/guard/breaks/a-group-lets-nobody-in.patch)
 - Checked by: [one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts)
   - Caught this mistake: [The room reads everything that one connection sent before it reads the next one](../lab/guard/breaks/one-connection-takes-every-turn.patch)
 
