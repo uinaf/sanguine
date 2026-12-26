@@ -380,9 +380,13 @@ test("a journal says once which time of a pool has no limit, and changes no numb
 
   expect(await saidWith(poolTimes), "both").toBe("nothing");
   expect(await saidWith({}), "none").toBe("statement_timeout");
-  expect(await saidWith({ ...poolTimes, connectionTimeoutMillis: 0 }), "no limit by choice").toBe(
-    "connectionTimeoutMillis",
-  );
+
+  for (const none of [0, Number.NaN]) {
+    expect(await saidWith({ ...poolTimes, connectionTimeoutMillis: none }), `${none}`).toBe(
+      "connectionTimeoutMillis",
+    );
+  }
+
   expect(await saidWith(late), "later than the journal gives up").toBe("statement_timeout");
 });
 

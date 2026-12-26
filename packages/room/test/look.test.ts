@@ -457,16 +457,34 @@ test("of two pages that come at once with the same client id, one gets a new one
   ]);
 });
 
-function silentClients() {
-  const silent = new Set<"knows" | "remember">();
-  const never = new Promise<never>(() => {});
+type Call = "knows" | "remember";
+
+function slowClients(silent: ReadonlySet<Call>) {
+  const late: Array<() => void> = [];
+
+  const wait = async (call: Call): Promise<void> =>
+    silent.has(call)
+      ? new Promise((resolve) => {
+          late.push(resolve);
+        })
+      : undefined;
 
   const clients = {
-    knows: async (_: string, client: string) => (silent.has("knows") ? never : client === "B"),
-    remember: async () => (silent.has("remember") ? never : undefined),
+    knows: async (_: string, client: string) => {
+      await wait("knows");
+
+      return client === "B";
+    },
+    remember: async () => wait("remember"),
   };
 
-  return { silent, clients };
+  const answerLate = () => {
+    for (const answer of late.splice(0)) {
+      answer();
+    }
+  };
+
+  return { late, clients, answerLate };
 }
 
 const saysHello = (tab: Tab, clientId: string): void => {
@@ -480,29 +498,25 @@ const saysHello = (tab: Tab, clientId: string): void => {
 };
 
 test.each([
-  ["knows", "B"],
-  ["remember", ""],
+  ["knows", "B", /^welcome ann as (B) at 0$/u],
+  ["remember", "", /^welcome ann as (id-\d+) at 0$/u],
 ] as const)(
-  "a page whose client id gets no answer to `%s` is sent away after 5 seconds, and can come again",
-  async (call, clientId) => {
-    const { silent, clients } = silentClients();
+  "a page that gets no answer to `%s` leaves after 5 seconds, comes again, and saves its edit once",
+  async (call, clientId, welcome) => {
+    const silent = new Set<Call>([call]);
+    const { late, clients, answerLate } = slowClients(silent);
     const here = openWorld({ clients });
-
-    await joined(here, "B");
-    silent.add(call);
-
     const tab = newTab(here, "ann");
 
     saysHello(tab, clientId);
-    await settle();
+    await becomes(() => late.length, 1);
     here.clock.pass(joinAnswerMs - 1);
     await settle();
     expect(tab.connection()).toBe("open");
     here.clock.pass(1);
-    await eventually("the end", () => tab.connection() === "closed");
-    expect(tab.heard).toEqual([]);
+    await becomes(tab.connection, "closed");
     expect(here.problems.map(({ error }) => String(error.cause))).toEqual([
-      "Error: the list of client ids gave no answer in 5 seconds",
+      "NoAnswer: the list of client ids gave no answer in 5 seconds",
     ]);
 
     silent.clear();
@@ -511,25 +525,50 @@ test.each([
 
     saysHello(again, clientId);
     await eventually("a welcome", () => again.heard.length > 0);
+
+    const [, id = "nobody"] = welcome.exec(again.heard[0] ?? "") ?? [];
+    const mine = named({ ...note, clientId: id });
+
+    send(again, mine);
+    await hears(again, `${id}1 saved`);
+
+    answerLate();
+    await settle();
+    send(again, mine);
+    await settle();
+    expect(tab.heard, "what the page of the late answer hears").toEqual([]);
     expect(again.connection()).toBe("open");
+    expect(entriesIn(here)).toBe(1);
+    expect(here.problems).toHaveLength(1);
   },
 );
 
 test("both questions about a client id share the 5 seconds", async () => {
-  const { silent, clients } = silentClients();
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-  const here = openWorld({ clients: { ...clients, knows: async () => promise } });
+  const { late, clients, answerLate } = slowClients(new Set<Call>(["knows", "remember"]));
+  const here = openWorld({ clients });
   const tab = newTab(here, "ann");
 
-  silent.add("remember");
   saysHello(tab, "C");
-  await settle();
+  await becomes(() => late.length, 1);
   here.clock.pass(joinAnswerMs - 1000);
-  resolve(false);
-  await settle();
+  answerLate();
+  await becomes(() => late.length, 1);
   expect(tab.connection()).toBe("open");
   here.clock.pass(1000);
-  await eventually("the end", () => tab.connection() === "closed");
+  await becomes(tab.connection, "closed");
+});
+
+test("nobody hears of a client id without an answer when its page has left before", async () => {
+  const { late, clients } = slowClients(new Set<Call>(["knows"]));
+  const here = openWorld({ clients });
+  const tab = newTab(here, "ann");
+
+  saysHello(tab, "B");
+  await becomes(() => late.length, 1);
+  tab.leaves();
+  here.clock.pass(joinAnswerMs);
+  await settle();
+  expect(here.problems).toEqual([]);
 });
 
 test("a page that connects again and leaves takes back what it did not send again", async () => {

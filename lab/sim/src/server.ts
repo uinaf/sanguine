@@ -18,6 +18,7 @@ import { sayError } from "./errors.ts";
 import { hex } from "./books.ts";
 import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
+import { watchClientIds } from "./client-ids.ts";
 import { answerLater, clockOf, type Process, type Stage, whenAwake } from "./stage.ts";
 import type { Disk } from "./storage.ts";
 import { claimTroubles, poison, type Step } from "./story.ts";
@@ -71,6 +72,8 @@ export type Setting = {
 const graceMs = 3000;
 
 const outOfReachMs = 10_000;
+
+const lateListMs = 7000;
 
 const clocksDifferMs = 10_000;
 
@@ -714,18 +717,31 @@ export function newServer(number: number, setting: Setting): Server {
         ),
     };
 
-    const known: Clients = {
+    const askList = async <T>(what: string, act: () => Promise<T>): Promise<T> => {
+      const isLate = takeTrouble((each) => each === "client id answers late") !== undefined;
+      const answer = await ask(what, "client id fails", act);
+
+      return isLate
+        ? answerLater(stage, me, lateListMs, `${what} is answered late`, async () => {
+            stage.saw("journal: client id answers late");
+
+            return answer;
+          })
+        : answer;
+    };
+
+    const list: Clients = {
       knows: (wanted, client, sender) =>
-        ask("client id", "client id fails", () => clients.knows(wanted, client, sender)),
+        askList("client id", () => clients.knows(wanted, client, sender)),
       remember: (wanted, client, sender) => {
         judgeOf(wanted).remembers(me.name, client);
         dieIf("at a new client id");
 
-        return ask("new client id", "client id fails", () =>
-          clients.remember(wanted, client, sender),
-        );
+        return askList("new client id", () => clients.remember(wanted, client, sender));
       },
     };
+
+    const watched = watchClientIds(list, stage.now, () => standstills);
 
     const clockAt = startOfTime + clocksDifferMs * stage.luck("clock");
 
@@ -741,7 +757,7 @@ export function newServer(number: number, setting: Setting): Server {
     stoppedBy.clear();
     rooms = openRooms({
       grantsHolds: true,
-      ...{ claims, journal: guarded, clients: known, newId, newMark, digest, snapshots },
+      ...{ claims, journal: guarded, clients: watched.clients, newId, newMark, digest, snapshots },
       nextTurn: () => clock.sleep(0, new AbortController().signal),
       clock: { ...clock, now: () => clockAt + stage.now() },
       openCore: () => {
@@ -774,6 +790,17 @@ export function newServer(number: number, setting: Setting): Server {
           sayError(error).includes("another server has the canvas")
         ) {
           stage.saw("canvas not opened, the server stood still too long");
+        } else if (
+          me.isAlive &&
+          sayError(error).includes("the list of client ids gave no answer")
+        ) {
+          const call = watched.gaveUp(canvas);
+
+          if (call === undefined) {
+            judgeOf(canvas).reported(me.name, error);
+          } else {
+            stage.saw(`page sent away, no answer to ${call}`);
+          }
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }

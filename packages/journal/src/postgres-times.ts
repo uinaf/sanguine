@@ -6,9 +6,9 @@ export function missingTimes(
   statementMs: number,
 ): ReadonlyArray<string> {
   return [
-    ...(connectMs === 0
+    ...(connectMs !== undefined && !connectMs
       ? [
-          "The pool has connectionTimeoutMillis: 0, which means no limit. A connection that never opens keeps its place in the pool, and when all places are lost, no canvas of this server saves any more. Leave it out for 10 seconds, or set it, for example to 5000",
+          `The pool has connectionTimeoutMillis: ${connectMs}, which means no limit. A connection that never opens keeps its place in the pool, and when all places are lost, no canvas of this server saves any more. Leave it out for 10 seconds, or set it, for example to 5000`,
         ]
       : []),
     ...(statementMs > 0 && statementMs < patience.answerMs

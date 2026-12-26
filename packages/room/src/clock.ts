@@ -54,6 +54,10 @@ export function later(clock: Clock, ms: number, act: () => void): () => void {
   };
 }
 
+class NoAnswer extends Error {
+  override readonly name = "NoAnswer";
+}
+
 /** One limit for the wait for all answers that go through it. Call `stop` when the last one is there. */
 export function deadline(
   clock: Clock,
@@ -65,7 +69,7 @@ export function deadline(
   late.catch(() => {});
 
   const stop = later(clock, ms, () => {
-    reject(new Error(`${who} gave no answer in ${ms / 1000} seconds`));
+    reject(new NoAnswer(`${who} gave no answer in ${ms / 1000} seconds`));
   });
 
   return { answer: async (answer) => Promise.race([answer, late]), stop };

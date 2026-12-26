@@ -324,6 +324,24 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a page whose client id is found too late comes again, and its edit is stored once",
+    rule: "E1, E5",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "journal", at: 2000, server: 1, how: "client id answers late", times: 1 },
+      { do: "cut", at: 2050, tab: 1, how: "clean" },
+      edit(2060, "Ann", 2, "create", 2),
+    ]),
+  },
+  {
+    name: "a page whose new client id is stored too late comes again, and its edit is stored once",
+    rule: "E1, E5",
+    story: calm(1, 1, [
+      { do: "journal", at: 0, server: 1, how: "client id answers late", times: 2 },
+      edit(500, "Ann", 1, "create", 1),
+    ]),
+  },
+  {
     name: "a server that closes while it opens the canvas welcomes nobody",
     rule: "O2",
     story: calm(1, 1, [

@@ -1821,7 +1821,12 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       connection.state = "joining";
       connection.stopWaiting();
       admit(connection, kind.value, oldestOpenEdit).catch((error: unknown) => {
-        report(new Broken("a client could not join", { cause: error }));
+        const isLate = Error.isError(error) && error.name === "NoAnswer";
+
+        if (connection.state === "joining" || !isLate) {
+          report(new Broken("a client could not join", { cause: error }));
+        }
+
         drop(connection);
       });
     } else if (
