@@ -1,6 +1,6 @@
 --- a/packages/core/src/core.ts
 +++ b/packages/core/src/core.ts
-@@ -119,5 +119,13 @@ export async function openCore(
+@@ -119,5 +119,14 @@ export async function openCore(
  }
  
  /** One step with messages in place of bytes. */
@@ -8,11 +8,12 @@
 -  decoded(core.step(encoded(core, kind)));
 +export const ask = (core: Core, kind: CoreInputKind): CoreOutputKind => {
 +  const input = encoded(core, kind);
-+  const start = performance.now();
++  const start = process.hrtime.bigint();
 +  const output = core.step(input);
-+  const end = performance.now() + (performance.now() - start) * 0.6;
++  const now = process.hrtime.bigint();
++  const end = now + ((now - start) * 6n) / 10n;
 +
-+  while (performance.now() < end) {}
++  while (process.hrtime.bigint() < end) {}
 +
 +  return decoded(output);
 +};

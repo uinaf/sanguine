@@ -108,7 +108,7 @@ priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.
         fits(!stored.beyond_fields && stored.earlier.len() == 0)?
     } else { fits(stored.undone_at == 0)? }
     if stored.beyond_fields { fits(stored.earlier.len() == 0)? }
-    core.runs.Run { author: author.clone(), stage, is_final: stored.beyond_fields, before: std.BTreeMap.new() }
+    core.runs.Run { author: author.clone(), stage, is_final: stored.beyond_fields, before: core.map.Map.new() }
 }
 
 priv fn keep(mut run: core.runs.Run, done: core.document.Object) {
