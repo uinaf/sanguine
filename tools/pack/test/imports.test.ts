@@ -11,7 +11,14 @@ const own = "@sanguine.build/";
 const forApps = new Set([
   ...["core/define", "core/core.wasm", "client/agent", "client/browser", "client/canvas", "react"],
   ...["effect", "effect/browser", "effect/server", "effect/cloudflare", "access"],
-  ...["server", "cloudflare", "journal/postgres", "journal/sqlite", "journal/storage"],
+  ...[
+    "server",
+    "cloudflare",
+    "cloudflare/checker",
+    "journal/postgres",
+    "journal/sqlite",
+    "journal/storage",
+  ],
 ]);
 
 const scripts = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
@@ -90,7 +97,9 @@ const unknown = "imports something that nobody can read before it runs";
 const notForApps = `names ${inside}, which is not for apps`;
 const notThere = `names ${outside}, which a copy of examples/starter does not have`;
 
-const notADependency = "names @sanguine.build/proto, which is not for apps";
+const notEntry = (entry: string) => `names @sanguine.build/${entry}, which is not for apps`;
+
+const notADependency = notEntry("proto");
 
 const notHere =
   "names /work/packages/room/src/room.ts, which a copy of examples/starter does not have";
@@ -99,6 +108,14 @@ test.each([
   ["page/bad.ts", `import { openOn } from "${inside}";`, notForApps],
   ["page/bad.ts", `import type { Run } from "${inside}";`, notForApps],
   ["page/bad.ts", `import "\\x40sanguine.build/client/inside";`, notForApps],
+  ["page/bad.ts", `import "@sanguine.build/checker";`, notEntry("checker")],
+  ["page/bad.ts", `import "@sanguine.build/checker/worker";`, notEntry("checker/worker")],
+  [
+    "page/bad.ts",
+    `import "@sanguine.build/cloudflare/checker/x";`,
+    notEntry("cloudflare/checker/x"),
+  ],
+  ["page/bad.ts", `import "@sanguine.build/server/inside";`, notEntry("server/inside")],
   ["page/bad.ts", `import inside = require("${inside}");`, notForApps],
   ["page/bad.ts", `export * from "${outside}";`, notThere],
   ["page/bad.ts", `export { openRoom } from "${outside}";`, notThere],
