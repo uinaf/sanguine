@@ -225,7 +225,14 @@ test("a page that has nothing gets the older entries from the journal, and pages
     here.clients.set(name, "ann");
     tab.say({
       case: "hello",
-      value: { protocol: 5, clientId: name, historyId: "", position: 0, page: new Uint8Array(16) },
+      value: {
+        protocol: 5,
+        clientId: name,
+        historyId: "",
+        position: 0,
+        page: new Uint8Array(16),
+        pass: "",
+      },
     });
   }
 
@@ -455,6 +462,7 @@ test("a canvas with a cut log and no snapshot that works does not open, and says
       historyId: "history",
       position: 4,
       page: new Uint8Array(16),
+      pass: "",
     },
   });
   await reacts(tab);

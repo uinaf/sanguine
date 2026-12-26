@@ -13,7 +13,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **With every guard,** all promises hold, and the number of states is the expected one. A mistake that hides a part of the search changes this number.
 - **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard. Then one of its steps is not possible any more, or nothing breaks.
 
-## The six parts
+## The eight parts
 
 | Folder                   | Who is in it                                                                                                                                                                                                                 | Rules                                                                                                   |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -23,8 +23,10 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 | [`resend`](resend)       | Two servers, and two pages that send one edit again and again. The second page has a copy of the device. An owner forgets clients and deletes entries, an operator restores, and a look into the log can reach an older copy | J12, E2 to E7, E10 to E12, P4, P9                                                                       |
 | [`owner`](owner)         | Two or three servers that claim one canvas, two people, a Stop at each server. No time and no fences                                                                                                                         | `claim`, O2, O5, O9, O10 and S2                                                                         |
 | [`lease`](lease)         | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                                                                                                     | H1 to H6, H11, H12, O3, S3, S4, and an undo against a hold                                              |
+| [`sleep`](sleep)         | One object on Cloudflare that sleeps, crashes and starts, an old instance of it, a person who holds a card, an agent, somebody who is removed or whose pass ends, and an operator who restores. Time goes on in ticks        | O1, O3, O6, J8, E11, H3 to H6, S2 to S4, S6                                                             |
+| [`files`](files)         | The same object and an old instance, a store for files, somebody who reads from the first entry, and an operator who restores a backup or takes the canvas back                                                              | J4, P4, P10, E11, O6                                                                                    |
 
-`room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
+`room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` and `sleep` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
 
 `logs` has two logs under one claim: the canvas gets the removal, and an artifact gets the saves. So the head of the canvas does not stop a save any more. What the cases show:
 
@@ -112,6 +114,56 @@ In `room`, a **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agen
 
 Two designs are here that the rules do not use, because they show the reason: a door in the journal that `commit` checks (J7), and holds that the journal stores.
 
+## A canvas that sleeps
+
+`sleep` and `files` are about [Cloudflare](https://github.com/uinaf/sanguine/issues/9), where the object itself is the claim (O6). An **old instance** is an earlier one that still runs beside the object.
+
+What the cases of `sleep` show:
+
+- **The object stores a moment before it grants a hold, and waits until it is stored (H5).** No grant goes past it. Without the write, or with a grant before its answer, the next instance finds no moment, or an old one. A renewal that does not look at the moment goes past it.
+- **After each start, agents wait until the moment that the start finds.** It does not matter if the sockets are open: after a sleep they are, and the holds are forgotten.
+- **A later moment does not make a wait longer.** The object knows the holds that it grants itself. Otherwise one person who drags keeps agents away from every card, for as long as the drag goes on. The case is a bounded one: an edit must not wait while the object stores a third moment.
+- **A restore stores the latest moment that can be.** Otherwise a backup brings an old one back, and an agent overwrites a card that somebody still holds.
+- **The margin is a sum.** Two instances can have clocks that differ, and the clock of a person can be slow. A margin for one of the two is too small when both happen (H6). The object also counts a hold with the margin, because Ann can still believe in it. For a removal and a restore, the margin covers the slow clock of an old instance.
+- **With a stored moment, holds need no check of O6.** A `get` that memory answers does no harm to them, and neither does a hold that outlasts the check. The checks are for what an instance sends.
+- **The design that is not taken: agents wait one claim lifetime and the margin after each start, and nothing is stored.** It holds too, but its margin has to cover two slow clocks: the one of the old instance during its check, and the one of Ann. A quiet canvas always sleeps, so the first edit of an agent would always wait more than 5 seconds. One hold lifetime is too short for it: with 5 ticks for a check and 4 for a hold, an old instance that has just passed its check grants a hold that ends after the wait.
+- **Work that waits needs one timer, and nothing else may have one.** Without it, the object sleeps and forgets an edit. The agent does not send it again, because its socket is still open. With a timer that never ends, a quiet canvas never sleeps.
+- **A check is a write, and counts from its question.** When it is a plain read, or a `get` that memory answers, an old instance takes itself for the current one for ever. It sends to a person after the removal has returned. For a refusal, `room` has the same mistake: an old primary answers `renew`.
+- **A removal waits after each start,** also when the log already has it and somebody asks again. The model leaves the wait out when no old instance runs. The object cannot know that, so the rule is stricter.
+- **A start asks the log who was removed,** and compares the history of each socket. The sockets stay open over a sleep and know neither.
+- **Each message looks at the end of the pass.** So no timer is needed for it: the socket stays open and gets nothing.
+- **A restore in the same object needs the history in the check and in the commit.** The instance is still current, but its room is from before.
+
+`files` is a proposal, because P4 has no rule for files yet. The object keeps a list that says which entries are in which file. An entry moves in four steps: the file goes out, the store confirms it, the list names it, and then the entries go one by one. The object can stop between any two steps. What the cases show:
+
+- **The list names a file only after the store has confirmed it, and entries go only when the list in the storage has them.** Otherwise an entry is nowhere.
+- **A file name is never used twice,** also not after a restore, so it has to be random. A number from the storage would come back with the backup. The store knows no fence. A file from before a stop can arrive much later, and takes the place of the new one.
+- **Who deletes a file looks first, and then checks that it is current.** The other way round, an old instance deletes a file that the object has just put on its list.
+- **A file stays as long as a backup can name it,** also when the start of the log is past it. Cloudflare can go back 30 days, so the file has to stay 30 days after the list has dropped it. The model has no days: a file stays while a backup names it.
+- **A file stays while its move is open.** No list names it yet, and the object could take it for one that nobody needs.
+- **Going back shortens the list,** and the step that names a file compares the history. Otherwise a file gives entries that the restore took away.
+- **A restore and its new history id are one step.** Otherwise a reader goes on after its last entry, and gets an entry of another history.
+- **A reader that misses a file asks again.** The file can be gone because the start of the log has moved.
+- **A read takes the list and the entries from one moment.** Otherwise the entry moves between the two, and the reader finds a hole.
+- An old instance that reads for others does no harm here. J4 forbids it, and the model only shows that these promises hold without that.
+
+What both take from Cloudflare:
+
+| The model says                                                                                                               | Source                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A sleep forgets the memory and keeps the sockets. A timer or work that is not finished prevents it                           | [Lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/), [WebSockets](https://developers.cloudflare.com/durable-objects/best-practices/websockets/)                                                                     |
+| Today it begins after 10 quiet seconds, but that is up to Cloudflare. So the model lets the object sleep at any quiet moment | [Lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)                                                                                                                                                                 |
+| A crash or an update ends the sockets, and nothing tells the object before                                                   | [Lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)                                                                                                                                                                 |
+| An old instance can run beside a new one, and does not notice before it uses the storage                                     | [Known issues](https://developers.cloudflare.com/durable-objects/platform/known-issues/)                                                                                                                                                                          |
+| A write and an awaited `storage.get` fail in an old instance. A plain SQL read does not                                      | Measured on a real deployment. The page above says that every use of the storage fails. [The docs](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) also say that `get` can answer from memory. So in the model only a write is a check |
+| An old instance keeps its sockets                                                                                            | **No source.** After an update they were closed. When the network is cut, nobody knows, so this is the worst case                                                                                                                                                 |
+| No write of an old instance lands after the first write of the new one                                                       | **No source says it in these words.** It follows from [one instance for each id](https://developers.cloudflare.com/durable-objects/platform/known-issues/), and the measurements agree                                                                            |
+| The clocks of two instances can differ                                                                                       | **No source** says how much. The model tries 1 tick                                                                                                                                                                                                               |
+| A recovery puts back the whole storage at the next start, up to 30 days                                                      | [Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)                                                                                                                                             |
+| A stored file is there for everybody at once. The last write to a name wins, and one without an answer can still arrive      | [R2](https://developers.cloudflare.com/r2/reference/consistency/)                                                                                                                                                                                                 |
+
+The model uses no alarm, and does not count on Cloudflare holding back a message until a write is stored (rule R2).
+
 ## What it does not show
 
 - **Larger cases.** It is a search of small ones and no proof. The journal takes a batch only from the newest owner, on the head that it was decided on, so more servers or edits add more refused batches. That is an argument, and the model does not check it.
@@ -123,8 +175,9 @@ Two designs are here that the rules do not use, because they show the reason: a 
   - The 5 seconds of a claim (O2). Here it is some ticks long.
   - The 1.5 seconds of a standby (O4).
   - A server that sends its clients away after 30 seconds without the database (O7).
-  - All of Cloudflare: the object as the claim and its checks (O6), and the wait after each start (H5).
 - **Parts of O9, O10 and S2.** `owner` has no fence or history id that a claim can get wrong, no answer `held` with an address and a time, no restore, and no database that is away. A removal is the same as a Stop. A server looks if somebody answers at the address of the owner, but nothing breaks without that: a missed renewal is enough to come to rest.
+- **Parts of `sleep`.** At most one old instance runs beside the object. There is one card, one agent, one restore, and one removal. The model does not say who is told what before a socket closes (S5), and a new pass after a restore is missing. A removal in the same case as a restore is only in `logs`. An object that loses its memory in the middle of work, with its sockets open, was seen under load: for holds that is the same as a sleep, but an edit that is lost there is missing. The end of a pass has no margin and no slow clock, and the rules do not say which clock counts. That [the clock of an object stands still while code runs](https://developers.cloudflare.com/workers/runtime-apis/performance/) (H6) is missing. Ann sends no edits and no release here, so H11 is only in `lease`. After a crash, an agent can come before an edit that Ann sends again. The model has ticks and not seconds, so the 9 seconds of H5 are an argument: a hold and a moment that is 0 to 3 ticks later hold. What an old instance does outside the object, such as a webhook, counts as sending.
+- **Parts of `files`.** At most two files and three entries, and three files and four entries without a restore. A stored file is never damaged, and the two checked snapshots that P4 asks for before the start of the log moves are only in `snapshots`. A file that arrives after its move was given up stays in the store until somebody clears it away, and no promise is about that. One backup is made, at any moment.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
 - **Parts of section 9.** In `snapshots` a snapshot is right or wrong as a whole, and has two parts. So what a snapshot holds (P3) is missing, and so is a mistake that replay and snapshot share. A server reads a snapshot in one step, and only a reader without a claim can lose it. When a snapshot is taken (P1), the 90 days, a clock that jumps, undo (P5), and the alerts are missing too. When no snapshot is usable and the log does not start at entry 1, the owner keeps the damaged ones, as P8 says. Nothing can check its next one, because the mark "not checked" is missing. A reader waits there until a snapshot is usable. It tells nobody of a damaged part, so a snapshot that is damaged and one that is gone look the same to it.
@@ -139,6 +192,6 @@ Two designs are here that the rules do not use, because they show the reason: a 
 
 ## When you change it
 
-- **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no such story. Two guards have none, because nothing breaks without them: in `room` an owner looks for its batch in the log, and in `logs` an owner reads again when a read has a lower head.
+- **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no such story. Three guards have none, because nothing breaks without them: in `room` an owner looks for its batch in the log, in `logs` an owner reads again when a read has a lower head, and in `files` only a current instance reads for others.
 - **A number of states changes** when you add a step or a field. Say in the pull request why. A smaller number can mean that the search does not reach something any more.
 - `forget` in [`room/change.ts`](room/change.ts) drops what can not matter any more, so that equal states become one. A mistake there can hide a broken promise. The numbers of most cases come from an older program in Blood. It took a gap in the stored numbers for a refusal, so the cases with a refusal, and "edits are taken in any order", have new numbers. So has "the journal fails twice", because `unavailable` refuses nothing any more. Another one in TypeScript, which stored states in another way, agreed on every case that both had. The new numbers come only from this program.

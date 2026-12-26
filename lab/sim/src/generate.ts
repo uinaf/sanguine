@@ -1,5 +1,6 @@
 import { luckOf, newRandom, type Random } from "./random.ts";
 import {
+  claimTroubles,
   cuts,
   decisions,
   effects,
@@ -17,7 +18,7 @@ import {
 } from "./story.ts";
 import { damages } from "./snapshots.ts";
 
-type Fault = Exclude<Step["do"], "damage" | "edit" | "run" | "old copy" | "decide">;
+type Fault = Exclude<Step["do"], "damage" | "edit" | "run" | "old copy" | "decide" | "still">;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
   "cut",
@@ -239,6 +240,58 @@ function newSnapshotFaults(
   }
 }
 
+function newClaimFaults(
+  seed: number,
+  { lengthMs, tabs, servers }: { lengthMs: number; tabs: number; servers: number },
+): Array<Step> {
+  if (luckOf(seed, "claims") >= 0.3) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `claims ${name}`) * most);
+  const at = upTo(lengthMs, "at");
+  const server = 1 + upTo(servers, "server");
+  const how = claimTroubles[upTo(claimTroubles.length, "how")] ?? "extend fails";
+  const kind = luckOf(seed, "claims kind");
+  const stopsAt = (["before the commit", "during the commit", "now"] as const)[upTo(3, "stop at")];
+
+  const stop: Step = {
+    ...{ do: "kill", at: at + 1, server, when: stopsAt ?? "now", gently: true },
+    ...{ down: upTo(4000, "down"), vanishes: false },
+  };
+
+  const trouble: Step = { do: "journal", at, server, how, times: 1 + upTo(9, "times") };
+
+  const steps: Array<Step> =
+    kind < 0.45
+      ? [{ do: "still", at, server, lasts: 1000 + upTo(9000, "still") }]
+      : kind < 0.8
+        ? how.startsWith("extend")
+          ? [trouble]
+          : [
+              { ...trouble, times: 1 },
+              { ...stop, when: "now" },
+            ]
+        : [stop];
+
+  if (servers === 1) {
+    return steps;
+  }
+
+  const moves = Array.from({ length: tabs }, (_, index) => index + 1)
+    .filter((tab) => luckOf(seed, `claims move ${tab}`) < 0.6)
+    .flatMap((tab): Array<Step> => {
+      const later = at + upTo(6000, `move at ${tab}`);
+
+      return [
+        { do: "route", at: later, tab, server: 3 - server },
+        { do: "cut", at: later, tab, how: cuts[upTo(cuts.length, `cut ${tab}`)] ?? "clean" },
+      ];
+    });
+
+  return [...steps, ...moves];
+}
+
 type Around = {
   readonly tabs: number;
   readonly authors: ReadonlyArray<number> | undefined;
@@ -454,7 +507,11 @@ export function newStory(seed: number, servers: number): Story {
       : edit;
   };
 
-  const lasts = Math.max(lengthMs, ...steps.map(({ at }) => at)) + between(1, 3000);
+  const claimFaults = newClaimFaults(seed, { lengthMs, tabs, servers });
+
+  const lasts =
+    Math.max(lengthMs, ...[...steps, ...claimFaults].map(({ at }) => at)) + between(1, 3000);
+
   const agent = newAgent(seed, { tabs, authors, lengthMs, firstId: editCount + steps.length + 1 });
 
   const decided = steps.map((step, index): Step => {
@@ -480,6 +537,7 @@ export function newStory(seed: number, servers: number): Story {
       ...decided,
       ...newQuestionFaults(seed, lengthMs, servers),
       ...newSnapshotFaults(seed, lengthMs, servers, homes !== undefined),
+      ...claimFaults,
       ...(agent?.steps ?? []),
     ].toSorted((one, other) => one.at - other.at),
   };
