@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 
+import { keptArchive } from "./archives.ts";
 import { bloodSource, hasSource, sourceFolder } from "./blood-source.ts";
 import { CouldNotRun } from "./exit.ts";
 import { treeId } from "./git-tree.ts";
@@ -74,8 +75,17 @@ export async function download(
   }
 }
 
+async function digestOf(file: string): Promise<string> {
+  const hash = createHash("sha256");
+
+  await pipeline(createReadStream(file), hash);
+
+  return hash.digest("hex");
+}
+
 type Download = {
   name: string;
+  key: string;
   url: string;
   target: string;
   strip: number;
@@ -85,8 +95,8 @@ type Download = {
   checkFiles: (folder: string) => Promise<void>;
 };
 
-async function installDownload(wanted: Download): Promise<void> {
-  const { name, url, target, strip, members, isComplete, checkArchive, checkFiles } = wanted;
+async function installDownload(wanted: Download, archives: string | undefined): Promise<void> {
+  const { name, key, url, target, strip, members, isComplete, checkArchive, checkFiles } = wanted;
 
   if (isComplete()) {
     return;
@@ -97,15 +107,43 @@ async function installDownload(wanted: Download): Promise<void> {
   const scratch = await mkdtemp(join(dirname(target), ".new-"));
 
   try {
-    console.log(`Downloading ${name}`);
-
     const file = join(scratch, "archive.tar.gz");
     const unpacked = join(scratch, "unpacked");
+    const kept = keptArchive(archives, key);
 
-    checkArchive(await download(url, file));
-    await mkdir(unpacked);
-    await run("tar", ["-xzf", file, "-C", unpacked, `--strip-components=${strip}`, ...members]);
-    await checkFiles(unpacked);
+    const unpack = async (digest: string): Promise<void> => {
+      checkArchive(digest);
+      await rm(unpacked, { recursive: true, force: true });
+      await mkdir(unpacked);
+      await run("tar", ["-xzf", file, "-C", unpacked, `--strip-components=${strip}`, ...members]);
+      await checkFiles(unpacked);
+    };
+
+    const unpackKept = async (): Promise<boolean> => {
+      if (!(await kept.copyTo(file))) {
+        return false;
+      }
+
+      try {
+        await unpack(await digestOf(file));
+
+        return true;
+      } catch (error) {
+        const [why = ""] = (Error.isError(error) ? error.message : String(error)).split("\n");
+
+        console.error(`The kept archive of ${name} is removed and downloaded again: ${why}`);
+        await kept.remove();
+
+        return false;
+      }
+    };
+
+    if (!(await unpackKept())) {
+      console.log(`Downloading ${name}`);
+      await rm(file, { force: true });
+      await unpack(await download(url, file));
+      await kept.keep(file);
+    }
 
     if (isComplete()) {
       return;
@@ -122,12 +160,18 @@ async function installDownload(wanted: Download): Promise<void> {
   }
 }
 
-export async function install(root: string, tool: Tool, platform: Platform): Promise<void> {
+export async function install(
+  root: string,
+  tool: Tool,
+  platform: Platform,
+  archives: string | undefined,
+): Promise<void> {
   const { url, sha256 } = tool.archives[platform];
   const target = toolFolder(root, tool, platform);
 
-  await installDownload({
+  const wanted: Download = {
     ...{ name: `${tool.name} ${tool.version}`, url, target },
+    key: `${tool.name}-${tool.version}-${sha256}`,
     ...{ strip: tool.strip, members: tool.members(platform) },
     isComplete: () => tool.programs.every(({ path }) => existsSync(join(target, path))),
     checkArchive: (digest) => {
@@ -136,15 +180,22 @@ export async function install(root: string, tool: Tool, platform: Platform): Pro
       }
     },
     checkFiles: async () => {},
-  });
+  };
+
+  await installDownload(wanted, archives);
 }
 
-export async function installSource(root: string, source = bloodSource): Promise<void> {
+export async function installSource(
+  root: string,
+  archives: string | undefined,
+  source = bloodSource,
+): Promise<void> {
   const { version, commit, url, folders } = source;
   const target = sourceFolder(root, source);
 
-  await installDownload({
+  const wanted: Download = {
     ...{ name: `the source of blood ${version}`, url, target },
+    key: `blood-source-${commit}`,
     ...{ strip: 1, members: Object.keys(folders).map((folder) => `blood-${commit}/${folder}`) },
     isComplete: () => hasSource(root, source),
     checkArchive: () => {},
@@ -159,7 +210,9 @@ export async function installSource(root: string, source = bloodSource): Promise
         }
       }
     },
-  });
+  };
+
+  await installDownload(wanted, archives);
 }
 
 const isAbandoned = (path: string): Promise<boolean> =>
