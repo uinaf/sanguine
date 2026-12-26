@@ -32,6 +32,11 @@ const faultsAfterTheOpening = toToken({
   ],
 });
 
+const standstillInTheOpening = toToken({
+  ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 40_000 },
+  steps: [{ do: "freeze", at: 12, server: 1, lasts: 6500 }],
+});
+
 const planted = (file: string) => ["--break", file, "--stories", "200", "--quick", "--partial"];
 
 test.each([
@@ -122,6 +127,15 @@ test.each([
     args: [
       ...["--break", join(plants, "the-room-never-hears-its-claim.patch")],
       ...["--replay", faultsAfterTheOpening],
+    ],
+    says: 'No verdict, crashed\n  Seen: server 1.1: the room "canvas" does not open, because nobody answers who has the canvas "canvas"',
+  },
+  {
+    name: "a server hears nothing about its claim, and only its first question met a standstill",
+    code: 3,
+    args: [
+      ...["--break", join(plants, "the-room-never-hears-its-claim.patch")],
+      ...["--replay", standstillInTheOpening],
     ],
     says: 'No verdict, crashed\n  Seen: server 1.1: the room "canvas" does not open, because nobody answers who has the canvas "canvas"',
   },

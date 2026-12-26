@@ -416,7 +416,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
   let deciding: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
   let borrowed = 0;
-  let quiet: { readonly over: AbortController; readonly ended: Promise<void> } | undefined;
+  let quiet: AbortController | undefined;
   const windows = windowsOf(host.windows);
   const pending = newPending();
   const holds = newHolds(clock.now, pending);
@@ -497,7 +497,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
     state = "stepped down";
     stopped.abort();
-    quiet?.over.abort();
+    quiet?.abort();
     waiting.length = 0;
     waitingByName.clear();
     refusals.clear();
@@ -533,7 +533,8 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
     const over = new AbortController();
 
-    quiet = { over, ended: speakAgain(answer, over) };
+    quiet = over;
+    void speakAgain(answer, over);
     void sayQuiet(over.signal);
 
     return false;
@@ -555,7 +556,11 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       return;
     }
 
-    for (const { reader } of connections) {
+    for (const { state: isAt, reader, stopWaiting } of connections) {
+      if (isAt === "joining") {
+        stopWaiting();
+      }
+
       reader?.more();
     }
 
@@ -1037,7 +1042,9 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
 
   async function admit(connection: Connection, hello: Hello): Promise<void> {
     while (!mayShow()) {
-      await quiet?.ended;
+      await new Promise<void>((resolve) => {
+        connection.stopWaiting = resolve;
+      });
 
       if (connection.state !== "joining") {
         return;
@@ -1336,10 +1343,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       drags.passedBy(kind.value);
 
       payAndTake(connection, { proposal, bytes, cost: () => {} });
-
-      if (!connection.isFull && !connection.isHeld && !connection.hasDropped) {
-        connection.newest = Math.max(connection.newest, kind.value.number);
-      }
+      connection.newest = Math.max(connection.newest, kind.value.number);
     } else if (kind.case !== "drag" && kind.case !== "hold") {
       drop(connection);
     }

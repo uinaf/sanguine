@@ -16,7 +16,8 @@ export const claims = {
 
 /**
  * O3 and O7. A room that may not show anything says so after `tellAfterMs`, and then every `tellMs`. A page
- * hangs up after 10 s without a word about its edit, and up to 6.3 s can pass before the room asks.
+ * hangs up after 10 s without a word about its edit. When its save and the claim lose the database
+ * together, the room asks after 6.3 s at most. When the claim is extended after that, it can be too late.
  * A shorter pause is no news for anybody. After `leaveMs` the room sends its pages away.
  */
 export const quiet = { tellAfterMs: 2000, tellMs: 5000, leaveMs: 30_000 };

@@ -1,8 +1,8 @@
 import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, set } from "../../core/test/words.ts";
-import { dragsMs, quiet } from "../src/budget.ts";
+import { asks, create, edit, endRun, set } from "../../core/test/words.ts";
+import { dragsMs, holdMs, quiet } from "../src/budget.ts";
 import { type Claims, type Host, openRooms } from "../src/rooms.ts";
 import {
   becomes,
@@ -14,6 +14,7 @@ import {
   settle,
   type World,
 } from "./harness.ts";
+import { keptEachTime } from "./kept.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 const move = edit("A2/x", "ann", [set("card", "x", 1)]);
@@ -166,6 +167,57 @@ test("a page gets no welcome when the room falls silent while it looks up the pa
   expect(ann.heard).toEqual([]);
   gate.open();
   await hears(ann, "welcome ann as A at 0");
+});
+
+test("a hold that is granted in a quiet room is told when the room speaks again", async () => {
+  const { here, gate } = openGated();
+  const ann = await joined(here, "A");
+
+  gate.shut();
+  ann.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
+  await settle();
+  expect(ann.heard).toEqual(["welcome ann as A at 0"]);
+  gate.open();
+  await becomes(() => ann.heard.slice(1), [`hold 1 for ${holdMs}`]);
+});
+
+test("a stop waits with a word of the room, also behind more edits than the room keeps", async () => {
+  const { here, gate } = openGated();
+  const ann = await joined(here, "A");
+  const text = "x".repeat(50_000);
+
+  gate.shut();
+
+  for (let number = 1; number <= 16; number += 1) {
+    const fields = { a: text, b: text, c: text, d: text };
+
+    ann.edit(edit(`A${number}/x`, "ann", [create(`large ${number}`, fields)]));
+  }
+
+  ann.edit(asks("A17/x", "ann", endRun(1, "stopped")));
+  await settle();
+  await passesMs(here, quiet.tellAfterMs);
+  expect(ann.heard.filter((line) => line.startsWith("later")).at(-1)).toBe("later 17");
+});
+
+test("a page that comes to a quiet room and leaves again stays in no memory", async () => {
+  const { here, gate } = openGated();
+
+  await joined(here, "A");
+  gate.shut();
+
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+
+  const kept = await keptEachTime(async () => {
+    const bo = newTab(here, "bo");
+
+    bo.say({ case: "hello", value: hello });
+    await settle();
+    bo.leaves();
+    await settle();
+  });
+
+  expect(kept).toBeLessThan(5);
 });
 
 test("a room that is quiet for a moment says nothing about it", async () => {
