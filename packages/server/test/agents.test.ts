@@ -5,7 +5,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { defineAgent } from "@sanguine.build/client/agent";
 import { openOn } from "@sanguine.build/client/inside";
 import { type Core, CoreTrapped, settledIn } from "@sanguine.build/core";
-import { defineCanvas, defineNode, type NodeOf } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -137,28 +136,28 @@ test("an agent that fails says why, keeps what it saved, and can be asked again"
 });
 
 test("an edit that throws is in the report, also when the agent catches it", async () => {
-  const Note = defineNode("note", { fields: {}, size: { width: 100, height: 100 } });
-  const Mixed = defineCanvas("mixed", { nodes: [Task, Note] });
-
-  const careless = defineAgent(Mixed, {
-    ...{ name: "Careless", task: "Take a note for a task" },
+  const careless = defineAgent(Weeks, {
+    ...{ name: "Careless", task: "Write what cannot be read" },
     run: async (canvas) => {
-      await canvas.edit(Note.create({}));
+      const made = await canvas.edit(Task.create({ week: 1 }));
+      const [task] = made.status === "saved" ? made.nodes : [];
 
-      const written = JSON.stringify(canvas.list(Note));
-      const [taken]: ReadonlyArray<NodeOf<typeof Task>> = JSON.parse(written);
-
-      if (taken !== undefined) {
-        await canvas.edit(Task.update(taken, { week: 2 })).catch(() => {});
-      }
+      await canvas
+        .edit({
+          ...{ kind: "update", type: "task", node: task?.id ?? "none" },
+          get fields(): object {
+            throw new Error("these fields cannot be read");
+          },
+        })
+        .catch(() => {});
     },
   });
 
-  const { port, notes } = await open({ canvases: [Mixed], agents: [careless] });
+  const { port, notes } = await open({ canvases: [Weeks], agents: [careless] });
 
   await press(port, "Careless");
   await sees(() => notes.length, 2);
-  expect(notes[1]).toMatch(/^Careless is done\. 1 edit saved, 1 not:\n.*another type of node/u);
+  expect(notes[1]).toMatch(/^Careless is done\. 1 edit saved, 1 not:\n.*fields cannot be read/u);
 });
 
 test("an agent does not overwrite a person whom it has not seen, until it reads again", async () => {
