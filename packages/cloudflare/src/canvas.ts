@@ -1,6 +1,3 @@
-// oxlint-disable-next-line typescript/triple-slash-reference -- No import can bring the type of every `*.wasm` file.
-/// <reference path="./wasm.d.ts" />
-
 import { createHash } from "node:crypto";
 
 import { openCore } from "@sanguine.build/core";

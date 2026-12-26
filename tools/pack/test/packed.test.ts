@@ -246,6 +246,7 @@ const lists = [
         "open",
         "server",
       ].flatMap((name) => module(`src/${name}`)),
+      "src/wasm.d.ts",
     ],
   },
 ];
