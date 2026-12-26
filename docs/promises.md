@@ -33,8 +33,6 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 ### No edit happens twice
 
-- Checked by: [a copied tab never uses a number again](../lab/test/browser.test.ts)
-  - Caught this mistake: [A copied tab goes on with the client id of an open one](../lab/guard/breaks/a-copied-tab-takes-the-same-client-id.patch)
 - Checked by: [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts)
   - Caught this mistake: [A room that opens stores an edit that the log has, and does not name it to the journal](../lab/guard/breaks/a-new-room-stores-an-old-edit-again.patch)
 - Checked by: [a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts)
@@ -50,6 +48,8 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 ### Every edit ends as saved or refused, or as unknown after a restore, and that is true
 
+- Checked by: [a second open page with the same client id gets a new one, and the first page goes on](../packages/room/test/look.test.ts)
+  - Caught this mistake: [A second open page goes on with the client id of the first](../lab/guard/breaks/a-copied-tab-takes-the-same-client-id.patch)
 - Checked by: [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room decides an edit that can be in a deleted part of the log](../lab/guard/breaks/a-deleted-part-of-the-log-says-no.patch)
 - Checked by: [a dropped group also answers an edit that was saved before](../packages/core/test/refusals.test.ts)
@@ -72,6 +72,8 @@ Under each promise you find the test that checks it, and the mistakes that this 
   - Caught this mistake: [A journal that does not answer in time counts as failed](../lab/guard/breaks/a-timeout-is-refused.patch)
 - Checked by: [an agent hears only on its own connection that its edit is saved](../packages/client/test/shared.test.ts)
   - Caught this mistake: [An agent hears that its edit is saved from the connection of another agent](../lab/guard/breaks/an-agent-hears-for-another.patch)
+- Checked by: [a page that goes on under a new client id gives up what still waits under the old one](../packages/room/test/look.test.ts)
+  - Caught this mistake: [The room still decides an edit that a page left under its older client id](../lab/guard/breaks/an-edit-under-an-older-client-id-is-still-decided.patch)
 - Checked by: [a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room still decides what an older connection of the same page sent](../lab/guard/breaks/an-older-connection-saves-after-a-new-one.patch)
 
@@ -416,13 +418,13 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 | Rule | Its test |
 | --- | --- |
-| E1 | [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts) (kept)<br>[a copied tab never uses a number again](../lab/test/browser.test.ts) (kept)<br>[two people at one computer \> a tab with the work of somebody else sends nothing of it, and starts a new record](../packages/client/test/page.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept) |
+| E1 | [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts) (kept)<br>[a second open page with the same client id gets a new one, and the first page goes on](../packages/room/test/look.test.ts) (kept)<br>[two people at one computer \> a tab with the work of somebody else sends nothing of it, and starts a new record](../packages/client/test/page.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept) |
 | E2 | [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept) |
 | E3 | [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts) (kept)<br>[nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts) (kept) |
 | E4 | [the floor forgets every number below it, never above the edit's own number](../packages/core/test/refusals.test.ts)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E5 | [a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | E6 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
-| E7 | [the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts) (kept) |
+| E7 | [a page that goes on under a new client id gives up what still waits under the old one](../packages/room/test/look.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts) (kept) |
 | E8 | [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept) |
 | E9 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | E10 | Not built: [#39](https://github.com/uinaf/sanguine/issues/39) |
@@ -457,7 +459,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 | Rule | Its test |
 | --- | --- |
 | H1 | [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
-| H2 | [while the change of an agent is being stored, nobody gets a new hold on its card](../packages/room/test/holds.test.ts)<br>Partly built: [#45](https://github.com/uinaf/sanguine/issues/45) |
+| H2 | [while the change of an agent is being stored, nobody gets a new hold](../packages/room/test/holds.test.ts)<br>Partly built: [#45](https://github.com/uinaf/sanguine/issues/45) |
 | H3 | [no hold outlives a claim with 250 ms left](../packages/room/test/holds.test.ts) |
 | H4 | [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts) (kept) |
 | H5 | [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts) (kept)<br>[after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts) (kept)<br>[before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts) (kept) |
