@@ -1,5 +1,13 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -45,11 +53,7 @@ function removeOld(parent: string): void {
     const folder = join(parent, name);
     const found = lstatSync(folder, { throwIfNoEntry: false });
 
-    if (
-      found?.isDirectory() === true &&
-      Date.now() - found.mtimeMs > dayMs &&
-      !isInUse(folder)
-    ) {
+    if (found?.isDirectory() === true && Date.now() - found.mtimeMs > dayMs && !isInUse(folder)) {
       remove(folder);
     }
   }
