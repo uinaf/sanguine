@@ -709,6 +709,59 @@ test("an edit that is stored is never refused, also when the core traps on it", 
   expect(here.problems, "the times that the room stopped").toHaveLength(2);
 });
 
+test("a number that a forgotten entry has and that trapped later still belongs to its saved edit (E3)", async () => {
+  const other = edit("A1/y", "ann", [create("other")]);
+
+  const here = world({
+    memory: { keptLogBytes: 0 },
+    openCore: () =>
+      trappingCore(
+        (kind) =>
+          kind.case === "decide" &&
+          kind.value.proposals.some(
+            (each) => each.edit.digest.join() === named(other.edit).digest.join(),
+          ),
+      ),
+  });
+
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await hears(ann, "A1 saved");
+  ann.edit(other);
+  await until(ann.heard, "reconnect");
+
+  const [again, bot] = [
+    await joined(here, "A", { position: 1 }),
+    await joined(here, "B", { author: "bot", position: 1 }),
+  ];
+
+  for (const number of [1, 2]) {
+    bot.edit(edit(`B${number}/x`, "bot", [set("card", "x", number)]));
+    await hears(bot, `B${number} saved`);
+  }
+
+  again.edit(other);
+  await hears(again, "A1 refused trapped");
+  again.edit(card);
+  await hears(again, "A1 saved");
+  expect(again.savedAt).toEqual(["A1 at 1"]);
+
+  await here.rooms.reopen("canvas");
+
+  const [last, third] = [
+    await joined(here, "A", { position: 3 }),
+    await joined(here, "B", { author: "bot", position: 3 }),
+  ];
+
+  third.edit(edit("B3/x", "bot", [set("card", "x", 3)]));
+  await hears(third, "B3 saved");
+  last.edit(card);
+  await hears(last, "A1 saved");
+  expect(last.savedAt).toEqual(["A1 at 1"]);
+  expect(last.heard.filter((line) => line.includes("refused"))).toEqual([]);
+});
+
 test("an edit that traps with others stops the room at most once more, and only it is refused", async () => {
   const here = worldWithTraps(
     (kind) => kind.case === "decide" && kind.value.proposals.some((each) => nameOf(each) === "A4"),

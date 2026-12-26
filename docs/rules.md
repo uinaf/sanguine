@@ -232,7 +232,7 @@ type Answer =
   1. The log has the edit id: "saved" at that position, also under another number or client id, and also before the start of the log. With another digest the edit is refused.
   2. The edit can be in a deleted part of the log: `unknown` (E12).
   3. `made_at` is above the head, and the edit names the present history id: the server looks into the log once more. If that changes nothing, the edit is refused.
-  4. The number belongs to an edit with another digest: `number_reused`. This settles nothing.
+  4. The number belongs to an edit with another digest: `number_reused`. This settles nothing. An edit that traps alone (R3) hears `trapped`, also when its number belongs to a saved edit that the server does not keep in memory any more.
   5. The number is below the oldest open edit that the server has for this client: `forgotten` (E4).
   6. The server remembers a refusal of this number, or the answer "undone" (U3): the same answer.
   7. Otherwise the core decides. The check of the permission (S6) comes here and not earlier, because a person who was removed still hears about an edit that was saved (S5).
