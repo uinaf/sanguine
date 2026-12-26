@@ -1,0 +1,18 @@
+Break: The room gives a page no margin, so a page with a slow clock still believes in a hold that is over
+Promise: a-hand-keeps-its-card
+Rule: H6
+Test: packages/room/test/holds.test.ts > a page with a slow clock stops believing in its hold before an agent gets the card
+
+diff --git a/packages/room/src/holds.ts b/packages/room/src/holds.ts
+index 0cf98b6b..72488a88 100644
+--- a/packages/room/src/holds.ts
++++ b/packages/room/src/holds.ts
+@@ -121,7 +121,7 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
+ 
+     if (ms > clockMarginMs) {
+       grab.until = now() + ms;
+-      grab.tell({ grab: grab.number, lifeMs: ms - clockMarginMs });
++      grab.tell({ grab: grab.number, lifeMs: ms });
+     }
+   }
+ 
