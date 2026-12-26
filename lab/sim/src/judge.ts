@@ -11,7 +11,7 @@ import { type Talks, watchTalks } from "./talks.ts";
 /** One for each canvas. Knows what was asked for, stored, sent and shown, from its own copies. */
 export type Judge = Omit<
   People,
-  ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs") | ("recordsOf" | "isWelcome")
+  ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs" | "isOwn") | ("recordsOf" | "isWelcome")
 > &
   Pick<Devices, "keeps" | "tries" | "goesBack" | "copies"> &
   Pick<Talks, "hears"> &

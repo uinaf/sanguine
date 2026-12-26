@@ -210,7 +210,11 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     }
   }
 
-  function hearsEntries({ tab }: From, speaker: Speaker, { after, entries }: Entries): void {
+  function hearsEntries(
+    { tab, client }: From,
+    speaker: Speaker,
+    { after, entries }: Entries,
+  ): void {
     if (after !== speaker.position) {
       speaker.isLost = true;
       speaker.complaint = `the next entries follow ${after}, and this tab has ${speaker.position}`;
@@ -230,7 +234,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       const digest = saved && hex(saved.digest);
 
       for (const edit of device.mine.values()) {
-        edit.isKnownSaved ||= edit.digest === digest;
+        edit.isKnownSaved ||= edit.digest === digest && (client === 1 || !people.isOwn(tab, edit));
       }
     }
   }

@@ -70,6 +70,8 @@ export type People = {
   readonly wasLive: (tab: number) => boolean;
   readonly editAt: (tab: number, client: string, number: number) => Edit | undefined;
   readonly editNamed: (tab: number, name: string) => Edit | undefined;
+  /** Whether the page itself has this edit, and not what it opened for a closed tab. */
+  readonly isOwn: (tab: number, edit: Edit) => boolean;
   /** The edit that the person sends again. */
   readonly listedAs: (tab: number, key: string | undefined) => Edit | undefined;
   /** The page has not drawn this try of an edit yet. */
@@ -488,8 +490,14 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       .slice(0, position)
       .some(({ entry }) => entry.clientId === own.clientId && entry.number >= own.nextNumber);
 
-  function expected(position: number, layer: ReadonlyArray<Edit>, own: Kept | undefined) {
-    const getsNewId = isOlderCopy(own, position) || layer.some((edit) => isUsed(edit, position));
+  function expected(
+    position: number,
+    layer: ReadonlyArray<Edit>,
+    own: Kept | undefined,
+    canKeep = true,
+  ) {
+    const getsNewId =
+      canKeep && (isOlderCopy(own, position) || layer.some((edit) => isUsed(edit, position)));
 
     return layer
       .filter(
@@ -524,10 +532,14 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     const text = sayCanvas(seen);
     const own = devices.of(tab).records.get(page.own);
     const layers = layersOf(tab, page, items, isWithoutCore);
+    const canKeep = devices.of(tab).behind.has(page.own) ? [true, false] : [true];
+
+    const fitsAt = (position: number, layer: ReadonlyArray<Edit>): boolean =>
+      canKeep.some((can) => sayCanvas(expected(position, layer, own, can)) === text);
 
     const find = (from: number, to: number): number | undefined => {
       for (let position = from; position <= to; position += 1) {
-        const fits = layers.find((layer) => sayCanvas(expected(position, layer, own)) === text);
+        const fits = layers.find((layer) => fitsAt(position, layer));
 
         if (fits !== undefined) {
           for (const edit of fits) {
@@ -859,6 +871,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     wasLive: (tab) => pageOf(tab).wasLive,
     editAt: (tab, client, number) => devices.of(tab).tried.get(keyOf(client, number)),
     editNamed: (tab, name) => devices.of(tab).mine.get(name),
+    isOwn: (tab, edit) => devices.of(tab).held.get(edit)?.tab === pageOf(tab).own,
     triesAgain: (tab, edit) => {
       pageOf(tab).shown.delete(edit);
     },
