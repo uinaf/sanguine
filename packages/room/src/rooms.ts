@@ -1,6 +1,6 @@
 import { decodeClientMessage, ReconnectReason } from "@sanguine.build/proto/v1";
 
-import { helloBytes, maxConnections, silenceMs } from "./budget.ts";
+import { helloBytes, silenceMs } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
 import { newPlace } from "./place.ts";
@@ -14,6 +14,7 @@ import {
   type Seat,
 } from "./room.ts";
 import { encode } from "./sending.ts";
+import { memoryOf } from "./shares.ts";
 import { mustStay, newTraps, type Traps } from "./traps.ts";
 import { windowsOf } from "./window.ts";
 
@@ -33,7 +34,7 @@ export type {
   SnapshotHost,
 } from "./room.ts";
 
-export type { Windows } from "./budget.ts";
+export { type Memory, smallHost, type Windows } from "./budget.ts";
 
 export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
@@ -69,6 +70,8 @@ export function openRooms(host: Host): Rooms {
 
   windowsOf(host.windows);
 
+  const { connections } = memoryOf(host.memory);
+
   const sleep: Traps["sleep"] = (ms, stopped) =>
     clock.sleep(ms, AbortSignal.any([closed.signal, stopped]));
 
@@ -78,7 +81,7 @@ export function openRooms(host: Host): Rooms {
   function waitsFor(canvas: string, peer: Peer): boolean {
     const peers = waiting.get(canvas) ?? new Set();
 
-    if (peers.size >= maxConnections) {
+    if (peers.size >= connections) {
       return false;
     }
 

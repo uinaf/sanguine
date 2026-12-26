@@ -10,7 +10,7 @@ Test: packages/room/test/look.test.ts > when the log begins at 3, an edit that w
      }
  
 -    if (lowest === undefined || (seen !== undefined && lowest < seen.start - 1)) {
-+    if (lowest === undefined) {
++    if (lowest === undefined || (seen !== undefined && lowest < seen.start - 2)) {
        return {
          tag: "there",
          outcome: { case: "cannotTell", value: {} },
