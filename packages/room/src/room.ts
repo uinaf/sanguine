@@ -585,8 +585,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     sendBytes(connection, encode(kind));
   }
 
-  const isWelcome = ({ peer }: Connection): boolean =>
-    peer.pass === undefined || peer.pass.may("read") === "yes";
+  const isWelcome = ({ peer: { pass } }: Connection, now = clock.now()): boolean =>
+    pass === undefined || pass.isGood(now);
 
   function forgetAndGoOn(isIts: (submission: Submission) => boolean): void {
     if (waiting.some(isIts)) {
@@ -601,9 +601,13 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   }
 
   function endOldPasses(): void {
-    [...connections].forEach(isWelcome);
+    const now = clock.now();
 
-    forgetAndGoOn(({ from }) => clock.now() >= from.countsUntil);
+    for (const connection of connections) {
+      isWelcome(connection, now);
+    }
+
+    forgetAndGoOn(({ from }) => now >= from.countsUntil);
   }
 
   async function renew(connection: Connection, pass: PeerPass, signed: string): Promise<void> {
