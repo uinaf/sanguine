@@ -206,6 +206,17 @@ test("places that nobody has seen yet take only what the edits of their client l
   ]);
 });
 
+test("a burst of drags that waits for its turn takes no place from the drags before it", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+  const names = Array.from({ length: dragObjects }, (_, index) => `card${index}`);
+
+  names.forEach((name) => showLarge(ann, name, 200));
+  await settle();
+  await rounds(here, 10);
+  expect(objectsIn(bot.heard).slice(1)).toEqual(names.map((name) => `drags ${name}`));
+});
+
 test("with many readers, one client sends less to each of them", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
