@@ -1,7 +1,7 @@
 import type { Core } from "@sanguine.build/core";
 import { expect, test } from "vite-plus/test";
 
-import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
+import { decodeCoreInput, encodeCoreInput, encodeCoreOutput } from "../../core/gen/core.ts";
 import { asks, create, edit, newCore, remove, set, startRun } from "../../core/test/words.ts";
 import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
 
@@ -29,6 +29,12 @@ function shortCore(edits: number) {
         groups.push(
           value.proposals.map(({ edit: { clientId, number } }) => `${clientId}${number}`).join(" "),
         );
+
+        if (most.edits === 0) {
+          const none = encodeCoreOutput({ kind: { case: "released", value: { answers: [] } } });
+
+          return none.ok ? none.bytes : bytes;
+        }
 
         const less = encodeCoreInput({
           kind: { case: "decide", value: { ...value, proposals: value.proposals.slice(0, most.edits) } },
