@@ -5,10 +5,10 @@ Test: packages/room/test/look.test.ts > a page that connects again gives up what
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1200,7 +1200,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
+@@ -1515,7 +1515,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
  
      for (const each of waiting) {
-       if (isFrom(each, connection)) {
+       if (each.from.page === page) {
 -        each.isAway = true;
 +        each.isAway = false;
          connection.away.add(each);

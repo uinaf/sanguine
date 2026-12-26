@@ -15,8 +15,9 @@ import {
 } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
-import type { Kept } from "../src/client.ts";
+import type { Item, Kept, Run as SavedRun } from "../src/client.ts";
 import { startRun } from "../src/inside.ts";
+import { newRunList } from "../src/run-list.ts";
 import {
   answer,
   entries,
@@ -26,8 +27,11 @@ import {
   sees,
   type Store,
   welcome,
+  keyFor,
+  tellFound,
+  cannotTell,
 } from "./harness.ts";
-import { Note, openPlan, Task, task } from "./plan.ts";
+import { Note, openPlan, Plan, Task, task } from "./plan.ts";
 
 const planner = "planner 2/ann";
 
@@ -199,16 +203,24 @@ test("a stop that was not saved is on the list, and can be sent again", async ()
 
   await asks(plan.server, 1);
   plan.server.tell(refused(1, "canvasFull"));
-  expect(await answered).toMatchObject({ status: "refused", id: "A/1", code: "canvas_full" });
+  expect(await answered).toMatchObject({
+    status: "refused",
+    id: keyFor("A/1"),
+    code: "canvas_full",
+  });
 
   const [listed] = plan.canvas.unsaved();
 
-  expect(listed).toMatchObject({ id: "A/1", work: { kind: "stop", run: 2 }, canSendAgain: true });
+  expect(listed).toMatchObject({
+    id: keyFor("A/1"),
+    work: { kind: "stop", run: 2 },
+    canSendAgain: true,
+  });
   void plan.canvas.edit(Task.update(plan.canvas.list(Task)[0] ?? expect.fail(), { week: 4 }));
   await asks(plan.server, 2);
   expect(plan.canvas.unsaved()[0]).toBe(listed);
 
-  const again = plan.canvas.sendAgain("A/1");
+  const again = plan.canvas.sendAgain(keyFor("A/1"));
 
   await asks(plan.server, 3);
   adds(plan.server, 4, ended("A3/a", "ann", 2, "stopped"));
@@ -231,7 +243,7 @@ test.for([
   expect(plan.canvas.unsaved()).toMatchObject([
     { work: { kind: "undo", run: 2 }, canSendAgain: false },
   ]);
-  expect(await plan.canvas.sendAgain("A/1")).toMatchObject({ status: "refused", code });
+  expect(await plan.canvas.sendAgain(keyFor("A/1"))).toMatchObject({ status: "refused", code });
   await settle();
   expect(asked(plan.server)).toHaveLength(1);
 });
@@ -256,10 +268,15 @@ test("after a restore, nobody can send an old stop again, because its number can
   await asks(plan.server, 1);
   plan.server.cut();
   plan.clock.pass(10_000);
-  greet(await plan.line(1), "B", "another history");
-  expect(await answered).toMatchObject({ status: "undecided", id: "A/1" });
-  expect(plan.canvas.unsaved()).toMatchObject([{ id: "A/1", canSendAgain: false }]);
-  expect(await plan.canvas.sendAgain("A/1")).toMatchObject({ status: "undecided" });
+
+  const restored = await plan.line(1);
+
+  greet(restored, "Q", "another history");
+  await sees(() => restored.said.length, 2);
+  tellFound(restored, cannotTell);
+  expect(await answered).toMatchObject({ status: "undecided", id: keyFor("A/1") });
+  expect(plan.canvas.unsaved()).toMatchObject([{ id: keyFor("A/1"), canSendAgain: false }]);
+  expect(await plan.canvas.sendAgain(keyFor("A/1"))).toMatchObject({ status: "undecided" });
   await settle();
   expect(asked(await plan.line(1))).toEqual([]);
 });
@@ -276,7 +293,7 @@ test("a refused stop on the list says after a restore that nobody can send it ag
   plan.clock.pass(10_000);
   greet(await plan.line(1), "B", "another history");
   await sees(() => plan.canvas.unsaved()[0]?.canSendAgain, false);
-  expect(plan.canvas.unsaved()[0]?.next).toContain("The canvas was restored since then.");
+  expect(plan.canvas.unsaved()[0]?.next).toContain("Look at the runs that the canvas has now.");
 });
 
 const closedTab: Kept = {
@@ -316,6 +333,20 @@ test("a page hears that it cannot undo now, when it finds the work of a closed t
   await sees(() => heard.at(-1), false);
 });
 
+test("an undo right after somebody else signed in says that the page still looks", async () => {
+  const plan = await planWithRun({ records: new Map(), locks: new Set() });
+
+  await sees(() => plan.canvas.runs()[0]?.canUndo, true);
+  plan.server.cut();
+  plan.clock.pass(patience.longestPauseMs);
+  (await plan.line(1)).tell(welcome(3, "N", "history", "bob"));
+  (await plan.line(2)).tell(welcome(3, "M", "history", "bob"));
+  await sees(() => plan.canvas.you()?.id, "bob");
+  expect(await plan.canvas.undo(2)).toMatchObject({
+    message: "This page still looks for changes that a closed tab left.",
+  });
+});
+
 test("an undo waits for what a closed tab sent, and a stop does not", async () => {
   const store: Store = { records: new Map(), locks: new Set() };
 
@@ -323,11 +354,65 @@ test("an undo waits for what a closed tab sent, and a stop does not", async () =
 
   const plan = await planWithRun(store);
 
-  expect(plan.canvas.runs()).toMatchObject([{ canStop: true, canUndo: false }]);
+  expect(plan.canvas.runs()).toMatchObject([
+    {
+      ...{ canStop: true, canUndo: false },
+      whyNoUndo: { message: "A closed tab left changes that are saved first." },
+    },
+  ]);
   expect(await plan.canvas.undo(2)).toMatchObject({ code: "unavailable", id: null });
   expect(asked(plan.server)).toEqual([]);
   void plan.canvas.stop(2);
   await asks(plan.server, 1);
+});
+
+test("a run can be undone, says why it has to wait, or has nothing to undo", () => {
+  const read = newRunList(Plan);
+  const closing = { position: 5, by: { id: "ann" }, at: 0 };
+
+  const run: SavedRun = {
+    ...{ number: 2, agent: "planner", person: "ann", name: "Move by a week", startedAt: 0 },
+    ...{ plannedObjects: 2, changedObjects: 2, state: { case: "open" } },
+  };
+
+  const later = { key: "A/1", state: "waiting", step: "sent" } as const;
+  const stop: Item = { ...later, work: { kind: "end", target: 2, reason: "stopped" } };
+  const undo: Item = { ...later, work: { kind: "undo", target: 2 } };
+  const stopped: SavedRun = { ...run, state: { case: "ended", reason: "stopped", ...closing } };
+  const undoneRun: SavedRun = { ...run, state: { case: "undone", ...closing, back: 2, kept: [] } };
+
+  const rows: ReadonlyArray<{ of: SavedRun; list: Array<Item>; hasWork: boolean }> = [
+    { of: run, list: [], hasWork: true },
+    { of: stopped, list: [], hasWork: true },
+    { of: { ...run, changedObjects: 0 }, list: [], hasWork: false },
+    { of: undoneRun, list: [], hasWork: false },
+    { of: { ...run }, list: [undo], hasWork: false },
+    { of: { ...run }, list: [stop], hasWork: false },
+  ];
+
+  const reasons = new Set<string>();
+
+  for (const mayUndo of ["yes", "saving first", "no connection", "no device"] as const) {
+    for (const { of, list, hasWork } of rows) {
+      const [now = expect.fail()] = read({ runs: [of], list, objects: new Map(), mayUndo });
+      const { canUndo, whyNoUndo } = now;
+
+      expect([canUndo, whyNoUndo !== null, !hasWork].filter(Boolean)).toHaveLength(1);
+      expect(canUndo).toBe(hasWork && mayUndo === "yes");
+      reasons.add(whyNoUndo?.message ?? "none");
+    }
+  }
+
+  expect(
+    read({ runs: [run], list: [], objects: new Map(), mayUndo: "not looked" }),
+    "nobody knows yet, so it says nothing",
+  ).toMatchObject([{ canUndo: false, whyNoUndo: null }]);
+  expect([...reasons]).toEqual([
+    "none",
+    "A closed tab left changes that are saved first.",
+    "A closed tab left changes that are saved first, and there is no connection.",
+    "Another tab holds up this browser, so this page cannot see what a closed tab left.",
+  ]);
 });
 
 function sentIn({ said }: Line, number: number, entry: Entry): Entry {

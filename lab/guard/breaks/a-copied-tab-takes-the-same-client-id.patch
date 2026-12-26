@@ -1,20 +1,17 @@
-Break: A copied tab goes on with the client id of an open one
-Promise: no-edit-twice
+Break: A second open page goes on with the client id of the first
+Promise: every-edit-ends
 Rule: E1
-Test: lab/test/browser.test.ts > a copied tab never uses a number again
+Test: packages/room/test/look.test.ts > a second open page with the same client id gets a new one, and the first page goes on
 
---- a/packages/client/src/browser/device.ts
-+++ b/packages/client/src/browser/device.ts
-@@ -347,8 +347,10 @@ async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
-   const [navigation] = performance.getEntriesByType("navigation");
-   const isAgain = wasOpen || is(object({ type: literal("reload") }), navigation);
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1492,8 +1492,7 @@
  
--  if (last !== null && isAgain) {
--    const free = await hold(last, { signal: AbortSignal.timeout(reloadMs) });
-+  if (last !== null) {
-+    const free = isAgain
-+      ? await hold(last, { signal: AbortSignal.timeout(reloadMs) })
-+      : async () => {};
+     const isKnown =
+       hello.clientId !== "" &&
+-      (await clients.knows(canvas, hello.clientId, sender)) &&
+-      !isOpenElsewhere(hello.clientId, page);
++      (await clients.knows(canvas, hello.clientId, sender));
  
-     if (free !== undefined) {
-       return { name: last, free };
+     const client = isKnown ? hello.clientId : newId();
+ 

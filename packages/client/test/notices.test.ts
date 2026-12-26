@@ -20,6 +20,7 @@ import {
   welcome,
   wordsOf,
   work,
+  keyFor,
 } from "./harness.ts";
 
 afterEach(() => {
@@ -47,7 +48,7 @@ test("the page hears of every change of the list", async () => {
   server.tell(refused(1, "unavailable"));
   await taken(tab);
   expect(last(), "after a refusal").toBe("A/1 refused");
-  await client.seen("A/1");
+  await client.seen(keyFor("A/1"));
   expect(last(), "once the person has seen it").toBe("");
   device.isFull = true;
   await expect(client.add(work([set("card", "x", 65)]))).rejects.toThrow("the device did not keep");

@@ -1,0 +1,24 @@
+Break: A page whose device takes nothing more does not say so
+Promise: a-page-says-why-it-waits
+Rule: E5
+Test: packages/client/test/edits.test.ts > a page that waits for nothing says why it takes no edit on a full device
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index bc16b71a8..9162376b8 100644
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1749,13 +1749,13 @@ export async function openClient(
+       connection: connectionState(),
+       isWelcome: connection?.state === "live",
+       isStuck: copy.failures() >= patience.coreTries,
+       ...{ tooOld, isFull, access: access() },
+       whyLate: connection !== undefined && hasSent(connection.later) ? connection.whyLate : null,
+       isPaused: pause !== undefined,
+-      noDevice: isKeepingLater ? (isHeldUp ? "blocked" : "full") : null,
++      noDevice: null,
+       unreadUpTo,
+       you: sender,
+       objects: copy.objects,
+       list: listAll(),
+       runs: visible.runs,
+     }),

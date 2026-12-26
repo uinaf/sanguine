@@ -7,6 +7,10 @@ type Hearing = {
   readonly steady: () => number;
   readonly began: (canvas: string) => void;
   readonly ended: () => void;
+  readonly low: {
+    readonly ask: () => { readonly leftBytes: number; readonly below: number };
+    readonly tell: (leftBytes: number) => void;
+  };
 };
 
 export type Space = {
@@ -14,6 +18,8 @@ export type Space = {
   readonly watch: <Kind extends Pick<ClaimingJournal, "commit" | "claim">>(journal: Kind) => Kind;
   /** For an error of this canvas that `isFull` knows. */
   readonly hearFull: (canvas: string) => void;
+  /** Asks how much is left. Each save does it too, so this is for a host whose disk others fill. */
+  readonly look: () => void;
 };
 
 /** For a host that stops before its storage is really full. */
@@ -38,9 +44,21 @@ export const isFull = (error: Error): boolean =>
  * Tells the operator once when the storage is full, and once when it is over. A room tries again and
  * again, so each canvas counts only until it stores something, or until it has not asked for a while.
  */
-export function openSpace({ steady, began, ended }: Hearing): Space {
+export function openSpace({ steady, began, ended, low }: Hearing): Space {
   const lastFull = new Map<string, { readonly at: number; readonly isSave: boolean }>();
   let isTold = false;
+  let isLow = false;
+
+  function look(): void {
+    const { leftBytes, below } = low.ask();
+
+    if (!isLow && leftBytes < below) {
+      isLow = true;
+      low.tell(leftBytes);
+    } else if (leftBytes >= below * 1.25) {
+      isLow = false;
+    }
+  }
 
   function hear(canvas: string, isSave: boolean): void {
     const wasSave = lastFull.get(canvas)?.isSave === true;
@@ -69,6 +87,7 @@ export function openSpace({ steady, began, ended }: Hearing): Space {
   }
 
   return {
+    look,
     hearFull: (canvas) => {
       hear(canvas, false);
     },
@@ -79,6 +98,7 @@ export function openSpace({ steady, began, ended }: Hearing): Space {
 
         if (answer.tag === "stored") {
           hearStored(batch.canvas);
+          look();
         } else if ("reason" in answer && answer.reason === "full") {
           hear(batch.canvas, true);
         }

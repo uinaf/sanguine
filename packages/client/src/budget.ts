@@ -20,9 +20,10 @@ export const patience = {
 /**
  * What a page has on its way without an answer. A stop and the undo of a run have places of their own,
  * so a person can end the work of an agent while 64 changes wait (W4). The room decides as many ahead
- * of a page that confirms nothing.
+ * of a page that confirms nothing. `questions`: so many of the 64 can be questions about older edits, so
+ * they never hold back new ones.
  */
-export const places = { edits: 64, requests: 4 };
+export const places = { edits: 64, requests: 4, questions: 16 };
 
 export const lookMs = 1000;
 

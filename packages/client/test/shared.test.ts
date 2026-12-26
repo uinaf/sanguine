@@ -592,7 +592,7 @@ const undoneRun = [
   bytesOf(started("R1/r", planner)),
   bytesOf(entry("R2/r", planner, [fieldSet("card", "x", 5, 0, "ann")])),
   bytesOf(entry("S2/s", "ann", [fieldSet("card", "x", 9, 5, planner)])),
-  bytesOf(undone("B1/b", "ben", 2, line("card", {}, { x: "ann" }))),
+  bytesOf(undone("U1/u", "ben", 2, line("card", {}, { x: "ann" }))),
 ];
 
 const deletion = bytesOf(entry("S3/s", "ann", [deleted(object("card", { x: [9, "ann"] }))]));

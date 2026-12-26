@@ -31,7 +31,7 @@ async function check({ sdk, openPlace }: Way, kill: Kill): Promise<void> {
     const verdict = await playWithKill(
       {
         place: await openPlace(cluster ?? expect.fail("Postgres does not run")),
-        program: sdk.bare,
+        sdk,
       },
       ...([story, kill] as const),
     );
