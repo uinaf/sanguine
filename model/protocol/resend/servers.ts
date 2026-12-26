@@ -18,6 +18,7 @@ import type {
   Copy,
   Entry,
   Log,
+  Looked,
   LookUp,
   Message,
   Request,
@@ -33,7 +34,7 @@ export const serverSteps = (rules: Rules, state: State): Steps =>
     const server = state.servers[name];
 
     return server.phase === "down"
-      ? claims(state, name)
+      ? claims(rules, state, name)
       : [
           ...crashes(state, name),
           ...others(rules, state, name, server),
@@ -41,7 +42,7 @@ export const serverSteps = (rules: Rules, state: State): Steps =>
         ];
   });
 
-const claims = (state: State, name: ServerName): Steps => {
+const claims = (rules: Rules, state: State, name: ServerName): Steps => {
   const { journal, servers } = state;
 
   const isOwned = serverNames.some((each) => {
@@ -63,7 +64,9 @@ const claims = (state: State, name: ServerName): Steps => {
     unsure: null,
   });
 
-  return [{ name: `${name} claims`, next: withServer(claimed, name, newServer(claimed.journal)) }];
+  return [
+    { name: `${name} claims`, next: withServer(claimed, name, newServer(rules, claimed.journal)) },
+  ];
 };
 
 const crashes = (state: State, name: ServerName): Steps =>
@@ -90,9 +93,11 @@ const others = (rules: Rules, state: State, name: ServerName, server: UpServer):
     return changeServer(withJournal(from, { log }), name, {
       log,
       refused: isForgetting ? [] : server.refused,
-      looked: rules.has("nothing is stored between a look-up and the decision")
-        ? []
-        : server.looked,
+      looked:
+        rules.looksBeside ||
+        !rules.has("a look-up counts only with what the server has stored since")
+          ? server.looked
+          : [],
     });
   };
 
@@ -133,6 +138,13 @@ const others = (rules: Rules, state: State, name: ServerName, server: UpServer):
     ? journal.start - 1
     : Math.min(journal.start, journal.log.length);
 
+  if (story.left.dropId > 0 && server.knowsAfter < server.log.length) {
+    steps.push({
+      name: `${name} forgets the edit id of entry ${server.knowsAfter + 1}`,
+      next: changeServer(spend(state, "dropId"), name, { knowsAfter: server.knowsAfter + 1 }),
+    });
+  }
+
   if (rules.budget.cut > 0 && journal.firstId <= lastId) {
     steps.push({
       name: `${name} deletes entry ${journal.firstId} with its edit id`,
@@ -154,6 +166,13 @@ const takesMessages = (rules: Rules, state: State, name: ServerName, server: UpS
   state.messages
     .filter((message) => message.server === name)
     .flatMap((message) => {
+      if (rules.looksBeside) {
+        return [
+          ...looksBeside(rules, state, name, server, message),
+          ...(server.open ? [] : decidesTwo(rules, state, name, server, message)),
+        ];
+      }
+
       if (message.kind === "question") {
         return looks(rules, state, name, server, message, "answers");
       }
@@ -193,7 +212,7 @@ const looks = (
 
   const looked = server.looked.find((each) => isSame(each.message, message));
 
-  if (looked) {
+  if (looked?.result) {
     const others = server.looked.filter((each) => each !== looked);
 
     return [
@@ -233,7 +252,7 @@ const looks = (
       return [];
     }
 
-    return rules.has("nothing is stored between a look-up and the decision")
+    return rules.has("a look-up counts only with what the server has stored since")
       ? [
           {
             name: `${name} ${verb} ${label}${from}`,
@@ -243,16 +262,144 @@ const looks = (
       : [
           {
             name: `${name} looks for ${label}${from}`,
-            next: changeServer(state, name, { looked: [...server.looked, { message, result }] }),
+            next: changeServer(state, name, {
+              looked: [...server.looked, { message, from: server.log.length, result }],
+            }),
           },
         ];
   });
 };
 
+const looksBeside = (
+  rules: Rules,
+  state: State,
+  name: ServerName,
+  server: UpServer,
+  message: Message,
+): Steps => {
+  const label = labelOf(message);
+  const asked = server.looked.find((each) => isSame(each.message, message));
+  const others = server.looked.filter((each) => each !== asked);
+
+  if (asked && !asked.result) {
+    return hears(rules, state, name, server, asked, others);
+  }
+
+  const verdict = judge(rules, server, message, asked);
+
+  if (verdict === "ask") {
+    const question: Looked = { message, from: server.log.length, result: null };
+
+    return [
+      {
+        name: `${name} asks the journal for ${label}`,
+        next: changeServer(state, name, { looked: [...others, question] }),
+      },
+    ];
+  }
+
+  const isAhead =
+    (verdict.position ?? 0) > server.log.length &&
+    rules.has("an edit above the known head waits for `stored`");
+
+  if (isAhead || (message.kind === "edit" && server.open)) {
+    return [];
+  }
+
+  return [
+    {
+      name: `${name} ${message.kind === "edit" ? "decides" : "answers"} ${label}`,
+      next: handle(rules, state, name, { ...server, looked: others }, message, verdict),
+    },
+  ];
+};
+
+const hears = (
+  rules: Rules,
+  state: State,
+  name: ServerName,
+  server: UpServer,
+  { message, from }: Looked,
+  others: ReadonlyArray<Looked>,
+): Steps => {
+  const copies: ReadonlyArray<readonly [from: string, copy: Copy]> = [
+    ["", state.journal],
+    ...(rules.canAskOldCopy && state.story.oldCopy
+      ? [[" from an older copy", state.story.oldCopy] as const]
+      : []),
+  ];
+
+  return copies.flatMap(([source, copy]) => {
+    const isOther = copy.history !== server.history && rules.has("a look-up checks the history");
+    const isBehind = copy.log.length < from && rules.has("a look-up checks the head");
+
+    if (isOther || isBehind) {
+      return [];
+    }
+
+    const result: LookUp = {
+      position: findIn(copy, message.madeAt),
+      start: copy.start,
+      head: copy.log.length,
+    };
+
+    return [
+      {
+        name: `${name} hears of ${labelOf(message)}${source}`,
+        next: changeServer(state, name, { looked: [...others, { message, from, result }] }),
+      },
+    ];
+  });
+};
+
+const judge = (
+  rules: Rules,
+  server: UpServer,
+  { madeAt }: Message,
+  asked: Looked | undefined,
+): LookUp | "ask" => {
+  const { log, knowsAfter, history, open } = server;
+  const own = log.findIndex((entry, at) => at >= knowsAfter && entry === `edit @${madeAt}`);
+  const head = log.length;
+
+  if (own !== -1 && rules.has("a look-up counts only with what the server has stored since")) {
+    return { position: own + 1, start: 1, head };
+  }
+
+  const isInBatch = open?.tag === "batch" && open.request.madeAt.includes(madeAt);
+
+  if (isInBatch && !rules.has("an edit counts as saved only after `stored`")) {
+    return { position: head, start: 1, head };
+  }
+
+  const isAbove = history === 1 && madeAt > head;
+  const isRemembered = earliestOf(rules, server, madeAt) > knowsAfter && !isAbove;
+  const seen = asked?.result;
+
+  if (
+    !isRemembered &&
+    !seen &&
+    rules.has("a server asks for each edit that can be older than its memory")
+  ) {
+    return "ask";
+  }
+
+  if (
+    !isRemembered &&
+    asked &&
+    asked.from < knowsAfter &&
+    rules.has("a look-up from before the memory begins is asked again")
+  ) {
+    return "ask";
+  }
+
+  return { position: seen?.position ?? null, start: seen?.start ?? 1, head };
+};
+
 const isSame = (one: Message, other: Message): boolean =>
   JSON.stringify(one) === JSON.stringify(other);
 
-const earliestOf = (rules: Rules, { backTo }: Copy, madeAt: number): number => {
+const earliestOf = (rules: Rules, { backTo }: Pick<Copy, "backTo">, madeAt: number): number => {
   const all = rules.has("every restore counts") ? backTo : backTo.slice(-1);
   const counted = rules.has("the position of a restore counts") ? all : [];
 
@@ -285,7 +432,7 @@ const handle = (
   const next = withServer(take(state, message), name, server);
 
   const isUnsure =
-    earliestOf(rules, state.journal, madeAt) < start &&
+    earliestOf(rules, rules.looksBeside ? server : state.journal, madeAt) < start &&
     rules.has("an edit that can be in the deleted part is not decided");
 
   const refuse = (): State => changeServer(next, name, { open: { tag: "refusal", message } });

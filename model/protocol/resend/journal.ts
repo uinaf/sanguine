@@ -38,7 +38,9 @@ const commits = (rules: Rules, state: State, request: Request): Steps => {
   const name = `the journal gets the batch ${request.history}.${request.fence}.${request.head}`;
   const lost = waiter ? stepDown(arrived, waiter.name) : arrived;
 
-  if (request.history !== journal.history || request.fence !== journal.fence) {
+  const isChecked = rules.has("the journal takes a batch only from the owner");
+
+  if (isChecked && (request.history !== journal.history || request.fence !== journal.fence)) {
     return [{ name: `${name} and answers \`fenced\``, next: lost }];
   }
 
@@ -46,7 +48,7 @@ const commits = (rules: Rules, state: State, request: Request): Steps => {
     return [];
   }
 
-  if (request.head !== journal.log.length) {
+  if (isChecked && request.head !== journal.log.length) {
     return [{ name: `${name} and answers \`conflict\``, next: lost }];
   }
 
@@ -84,7 +86,10 @@ const hearsStored = (
     log: state.journal.log,
     open: null,
     isCareful: false,
-    looked: rules.has("nothing is stored between a look-up and the decision") ? [] : looked,
+    looked:
+      rules.looksBeside || !rules.has("a look-up counts only with what the server has stored since")
+        ? looked
+        : [],
   });
 
   for (const message of messages) {
@@ -182,7 +187,9 @@ const renews = (rules: Rules, state: State, name: ServerName): Steps => {
   const { journal } = state;
   const { message } = server.open;
 
-  if (server.history !== journal.history || server.fence !== journal.fence) {
+  const holds = server.history === journal.history && server.fence === journal.fence;
+
+  if (!holds && rules.has("a server refuses only while its claim holds")) {
     return [];
   }
 

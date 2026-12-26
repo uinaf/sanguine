@@ -109,7 +109,7 @@ export const forget = (rules: Rules, state: State): State => {
     ? state.messages.filter((message) => !isLate(message))
     : state.messages;
 
-  const { journal } = state;
+  const { journal, servers } = state;
 
   const requests = journal.requests.filter(
     (request) =>
@@ -125,5 +125,23 @@ export const forget = (rules: Rules, state: State): State => {
       }),
   );
 
-  return withJournal({ ...state, messages }, { requests });
+  const forgetLooks = (server: Server): Server => {
+    if (server.phase === "down" || server.looked.length === 0) {
+      return server;
+    }
+
+    const open = server.open?.tag === "batch" ? server.open.messages : [];
+    const waiting = new Set([...messages, ...open].map(textOf));
+
+    const looked = server.looked
+      .filter(({ message }) => waiting.has(textOf(message)))
+      .toSorted((one, other) => (textOf(one.message) < textOf(other.message) ? -1 : 1));
+
+    return { ...server, looked };
+  };
+
+  return withJournal(
+    { ...state, messages, servers: { A: forgetLooks(servers.A), B: forgetLooks(servers.B) } },
+    { requests },
+  );
 };
