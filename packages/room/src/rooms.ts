@@ -216,22 +216,30 @@ export function openRooms(host: Host): Rooms {
 
   return {
     door: async (canvas) => {
+      let hasEnded = true;
+
       if (!isShut(canvas)) {
         const { door } = await roomOf(canvas);
 
         if (door.isOpen()) {
           return door;
         }
+
+        hasEnded = door.ended.aborted;
       }
 
       if (closed.signal.aborted) {
         throw new Error("the server is closed");
       }
 
+      if (isShut(canvas)) {
+        throw new Error(`this server keeps the canvas "${canvas}" closed`);
+      }
+
       throw new Error(
-        isShut(canvas)
-          ? `this server keeps the canvas "${canvas}" closed`
-          : `the room "${canvas}" ended while it opened`,
+        hasEnded
+          ? `the room "${canvas}" ended while it opened`
+          : `the canvas "${canvas}" can only be read (R4)`,
       );
     },
     state: (canvas) => open.get(canvas)?.state() ?? "closed",

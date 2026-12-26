@@ -34,7 +34,7 @@ In three of ten stories, a server nearly loses its claim. It stands still for up
 
 In three of ten stories, one of the people is an agent that works for another one. It starts a run, edits, finishes or is stopped by a person, and can crash in between. In most of these stories, people also undo a run, often two at once or right after a reload. Often it writes from an old reading. The judge has its own rules for the end of a run and for `changed` (E15).
 
-In every story the servers take, check and replace snapshots, from 250 bytes of log on, and a server that starts again opens the canvas from the newest one (P8). A story can damage a part of the newest one or of all, lose the answer to a step, and kill or stop the server before or after each step. The log always starts at entry 1.
+In every story the servers take, check and replace snapshots, from 250 bytes of log on, and a server that starts again opens the canvas from the newest one (P8). A story can damage a part of the newest one or of all, lose the answer to a step, and kill or stop the server before or after each step. An entry can stop every core that loads it, so the canvas can only be read (R4) until the bad day is over. The log always starts at entry 1.
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
@@ -104,7 +104,7 @@ These promises have another check:
 - The end of a run with a restore (E11), and what an agent has seen before one (E15): the tests of the room and of the client. No story restores a canvas.
 - Two agents with runs at the same time, and a position above the head (E15): the tests of the core.
 - How `openOn` says what an agent has seen: the tests of the client. The stories use the client below it.
-- A canvas that opens read-only (R4), an early claim (O5), holds and text are not in the stories yet. Each needs its stories here when it is.
+- An early claim (O5), holds and text are not in the stories yet. Each needs its stories here when it is.
 
 ## Known failures
 
