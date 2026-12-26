@@ -349,7 +349,13 @@ test("a room that ends gives the canvas back only when it says so", async () => 
 test("a server without an address does not start", () => {
   expect(() =>
     keepWithTimer({
-      ...{ clock: newClock(), steady: () => 0, address: "", mayLiveAt: () => true, newId: () => "1" },
+      ...{
+        clock: newClock(),
+        steady: () => 0,
+        address: "",
+        mayLiveAt: () => true,
+        newId: () => "1",
+      },
       journal: {
         claim: async () => claimed,
         extend: async () => [],

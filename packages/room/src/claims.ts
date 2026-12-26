@@ -72,7 +72,9 @@ export function keepWithTimer(host: TimerHost): Claims {
   const { journal, steady, address, mayLiveAt, newId } = host;
 
   if (address === "") {
-    throw new Error("a server needs an address, or the next one cannot tell that agents have to wait");
+    throw new Error(
+      "a server needs an address, or the next one cannot tell that agents have to wait",
+    );
   }
 
   const clock = withOwnSignals(host.clock);
