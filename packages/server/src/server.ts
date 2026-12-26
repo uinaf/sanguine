@@ -11,7 +11,7 @@ import type { AnyCanvas } from "@sanguine.build/core/define";
 
 import { type Access, openLocalAccess } from "./access.ts";
 import { pageMs } from "./budget.ts";
-import { coreFile, type Ears, endsWithin, openHost, seat } from "./host.ts";
+import { coreFile, type Ears, endsWithin, openHost } from "./host.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
 import { openPackedCore } from "./packed-core.ts";
@@ -113,7 +113,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   const { passes, passFor } = openPasses(Date.now);
   const host = parts.use(await openHost({ ...options, passes }));
-  const { rooms, clock, sockets, module } = host;
+  const { rooms, clock, module } = host;
   const packedCore = openPackedCore(coreFile);
 
   const runs = parts.use(
@@ -204,9 +204,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       const isWelcome = door.access?.isFromOurPage(request) === true;
 
       if (isWelcome && canvas !== undefined) {
-        sockets.handleUpgrade(request, socket, head, (connection) => {
-          seat(rooms, canvas, connection, passFor(canvas, { id: person.name }));
-        });
+        host.letIn(canvas, request, socket, head, passFor(canvas, { id: person.name }));
       } else if (!isWelcome || isOurs(request) || !forPage.emit("upgrade", request, socket, head)) {
         socket.end(
           "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",

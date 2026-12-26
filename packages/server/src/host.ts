@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import type { IncomingMessage } from "node:http";
 import { hostname } from "node:os";
+import type { Duplex } from "node:stream";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { checkSnapshot } from "@sanguine.build/checker";
@@ -40,14 +42,19 @@ export type HostOptions = Place & Ears & { readonly passes: Passes };
 export type Host = AsyncDisposable & {
   readonly rooms: Rooms;
   readonly clock: Clock;
-  /** Has no port of its own. It says goodbye to its connections after the rooms have ended. */
-  readonly sockets: WebSocketServer;
+  /** Lets a WebSocket into a canvas. Without `getPass`, the page has to bring its pass. */
+  readonly letIn: (
+    canvas: string,
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+    getPass: Stranger["getPass"],
+  ) => void;
   readonly module: WebAssembly.Module;
   readonly report: (problem: Problem) => void;
 };
 
-/** Without `getPass`, the page has to bring its pass. */
-export function seat(
+function seat(
   rooms: Rooms,
   canvas: string,
   connection: WebSocket,
@@ -190,7 +197,12 @@ export async function openHost(options: HostOptions): Promise<Host> {
   const open = parts.move();
 
   return {
-    ...{ rooms, clock, sockets, module, report },
+    ...{ rooms, clock, module, report },
+    letIn: (canvas, request, socket, head, getPass) => {
+      sockets.handleUpgrade(request, socket, head, (connection) => {
+        seat(rooms, canvas, connection, getPass);
+      });
+    },
     [Symbol.asyncDispose]: () => open.disposeAsync(),
   };
 }
