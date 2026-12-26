@@ -147,6 +147,11 @@ export interface Room {
   readonly state: () => RoomState;
   readonly join: (peer: Peer) => Seat;
   readonly reached: () => Reached;
+  /**
+   * The newest position, once the journal has said that no other server could have stored a newer entry
+   * before this call. It fails when the canvas belongs to another server.
+   */
+  readonly newest: () => Promise<number>;
   /** The position of the last entry that ended the passes of a person, or 0. */
   readonly endedAt: (personId: string) => number;
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
@@ -639,6 +644,15 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   const endedAt = (personId: string): number => opened.ends.get(personId) ?? 0;
 
   const reached = (): Reached => ({ history: claim.history, position: storedUpTo() });
+
+  const newest = async (): Promise<number> => {
+    if (!(await stillOwns(journal, owner, clock, stopped.signal, mayShow))) {
+      void stepDown();
+      throw new Error(`another server can have the canvas "${canvas}"`);
+    }
+
+    return storedUpTo();
+  };
 
   async function signAgain(
     connection: Connection,
@@ -1886,7 +1900,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   return {
     state: () => state,
-    ...{ ended, reached, endedAt },
+    ...{ ended, reached, newest, endedAt },
     stepDown: () => {
       void stepDown();
     },

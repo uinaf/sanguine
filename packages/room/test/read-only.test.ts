@@ -481,6 +481,19 @@ test("a removal that another server stored after the call lets the person in wit
   await hears(await comes(here, 6, "ben"), "entry 3 is A3");
 });
 
+test("a removal that another server stored before the call does not end the call", async () => {
+  const here = await broken(4, false, [], withPasses);
+
+  await hears(await comes(here, 5, "ann"), "entry 3 is A3");
+  await stores(here, [removal("ben")]);
+  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("not_yet");
+  await ends(here);
+  await hears(await comes(here, 6, "ann"), "entry 3 is A3");
+  isOut(await comes(here, 6, "ben"));
+  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  isOut(await comes(here, 6, "ben"));
+});
+
 test("an older removal does not end a newer call", async () => {
   const here = await broken(4, false, [], withPasses, [removal("ben")]);
 

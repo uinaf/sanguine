@@ -92,8 +92,10 @@ function helloIn(message: Uint8Array): Hello | undefined {
   return read?.ok === true && read.value.kind.case === "hello" ? read.value.kind.value : undefined;
 }
 
+export type Newest = { readonly newest: (canvas: string) => Promise<number> };
+
 /** Opens a room when somebody joins. After a room stepped down, the next one claims again. */
-export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
+export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Newest {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
   const traps = new Map<string, Traps>();
@@ -272,6 +274,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
       return door;
     },
     reached: async (canvas) => (await openRoomOf(canvas)).reached(),
+    newest: async (canvas) => (await openRoomOf(canvas)).newest(),
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     reopen: async (canvas) => {
       const room = await opening.get(canvas)?.catch(() => undefined);

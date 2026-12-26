@@ -1,6 +1,6 @@
 import { out } from "./budget.ts";
 import type { Clock } from "./clock.ts";
-import type { Rooms } from "./rooms.ts";
+import type { Newest, Rooms } from "./rooms.ts";
 
 type Shut = {
   readonly at: (position: number) => void;
@@ -104,7 +104,7 @@ export type Removal = "out_here_only" | "not_yet";
 
 /** Nothing stores a removal yet (#48), so the package does not export this. */
 export async function endAccess(
-  rooms: Pick<Rooms, "door" | "reached">,
+  rooms: Pick<Rooms, "door"> & Newest,
   { shut }: Out,
   canvas: string,
   personId: string,
@@ -112,7 +112,7 @@ export async function endAccess(
   const { at } = shut(canvas, personId);
 
   try {
-    at((await rooms.reached(canvas)).position);
+    at(await rooms.newest(canvas));
     await rooms.door(canvas);
 
     return "not_yet";
