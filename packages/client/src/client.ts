@@ -41,8 +41,9 @@ export type { WrittenObject } from "@sanguine.build/core";
 const protocol = 6;
 
 /** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
- * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4). */
-export type WhyLate = "too_fast" | "server_quiet" | "read_only";
+ * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4).
+ * `storage_full`: the server has no space left. */
+export type WhyLate = "too_fast" | "server_quiet" | "read_only" | "storage_full";
 
 function whyLateFor(reason: LaterReason): WhyLate {
   switch (reason) {
@@ -51,6 +52,8 @@ function whyLateFor(reason: LaterReason): WhyLate {
       return "too_fast";
     case LaterReason.readOnly:
       return "read_only";
+    case LaterReason.storageFull:
+      return "storage_full";
     default:
       return "server_quiet";
   }

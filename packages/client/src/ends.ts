@@ -69,6 +69,12 @@ export const noConnection = refused(
   "Try again when the connection is back.",
 );
 
+export const noDevice = refused(
+  "unavailable",
+  "Another tab holds up this browser, so this page cannot see what a closed tab left.",
+  "Close that tab. Then try again.",
+);
+
 export const runIsOver = refused(
   "other",
   "This belongs to a run that has ended, and nothing more of it is saved.",

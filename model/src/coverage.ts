@@ -617,7 +617,7 @@ export class Coverage implements Watcher {
 
     const fate = op.landed ? "stored" : "lost";
     this.#saw("new core");
-    this.#saw("early end: then a new core", before.putBack.length > 0);
+    this.#saw("early end: then a new core", this.#putBack.length > 0);
     this.#saw("new core loaded in parts", op.chunk > 0 && before.log.length > op.chunk);
 
     if (before.open.length > 0) {
@@ -977,7 +977,7 @@ export class Coverage implements Watcher {
 
     const { kind } = entry.value;
 
-    if (kind.case === "unknown") {
+    if (kind.case === "unknown" || kind.case === "accessEnded") {
       return false;
     }
 
@@ -1872,6 +1872,7 @@ export class Coverage implements Watcher {
         }
 
         break;
+      case "accessEnded":
       case "unknown":
     }
   }

@@ -22,6 +22,7 @@ import { type ClosedTabs, openPage } from "../src/page.ts";
 import {
   type Client,
   type Device,
+  DeviceBlocked,
   type Difference,
   type Item,
   type Kept,
@@ -59,6 +60,7 @@ afterEach(() => {
 export type TestDevice = Device & {
   readonly kept: Kept | undefined;
   isFull: boolean;
+  isBlocked: boolean;
   slow: Promise<void> | undefined;
   asked: number;
   events: Array<string>;
@@ -75,6 +77,8 @@ export type Store = {
   before?: (name: string, step: "load" | "keep" | "take" | "look") => Promise<void>;
   /** Who has work in a closed tab that this version cannot read. */
   unreadableOf?: ReadonlySet<string>;
+  /** Another tab holds up the device, so a look does not get in. */
+  isHidden?: boolean;
 };
 
 export function newDevice(
@@ -97,6 +101,7 @@ export function newDevice(
       return records.get(current);
     },
     isFull: false,
+    isBlocked: false,
     slow: undefined,
     asked: 0,
     events,
@@ -107,6 +112,10 @@ export function newDevice(
     },
     keep: async (next, closed) => {
       device.asked += 1;
+
+      if (device.isBlocked) {
+        throw new DeviceBlocked("another tab holds up the device");
+      }
 
       if (device.isFull || store.isFull === true) {
         throw new Error("the device is full");
@@ -147,15 +156,23 @@ const closedIn = ({ records, locks }: Store, person?: string): Array<string> =>
 export function closedTabsOf(store: Store): ClosedTabs {
   const taken: Array<string> = [];
   let unreadableOf = new Set<string>();
+  let areHidden = false;
 
   return {
     areWaiting: async (person) => {
       await store.before?.("", "look");
+      areHidden = store.isHidden === true;
+
+      if (areHidden) {
+        return false;
+      }
+
       unreadableOf = new Set(store.unreadableOf);
 
       return closedIn(store, person).length > 0;
     },
     areUnreadable: (person) => unreadableOf.has(person),
+    areHidden: () => areHidden,
     take: async (person) => {
       const [name] = closedIn(store, person);
 

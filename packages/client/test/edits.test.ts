@@ -1,4 +1,4 @@
-import { type Edit, RefusalReason } from "@sanguine.build/proto/v1";
+import { type Edit, LaterReason, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { bytesOf, created, entry, set, withEdit } from "../../core/test/words.ts";
@@ -706,6 +706,34 @@ test("a page that waits for nothing says why it takes no edit on a full device",
   plan.clock.pass(patience.fullMs);
   await sees(() => plan.canvas.saveState().why, null);
 });
+
+test.each([
+  ["full", "isFull"],
+  ["blocked", "isBlocked"],
+] as const)(
+  "a full server and a %s device: the page never says that the device keeps what it does not have",
+  async (how, failing) => {
+    const plan = await livePlan(task("one"));
+    const kept = plan.canvas.edit(Task.update(first(plan), { week: 4 }));
+
+    await arrives(plan.server, 1);
+    plan.server.tell({ case: "later", value: { editNumber: 1, reason: LaterReason.storageFull } });
+    await sees(() => plan.canvas.saveState().why, "storage_full");
+    expect(plan.device.kept?.edits, "on the device").toHaveLength(1);
+
+    plan.device[failing] = true;
+    expect(await plan.canvas.edit(Task.update(first(plan), { week: 5 }))).toMatchObject({
+      status: "refused",
+    });
+    expect(plan.canvas.saveState()).toMatchObject({ waiting: 1, why: `device_${how}` });
+
+    plan.device[failing] = false;
+    plan.clock.pass(patience.fullMs);
+    await sees(() => plan.canvas.saveState().why, "storage_full");
+    saves(plan.server, 1);
+    expect(await kept).toMatchObject({ status: "saved" });
+  },
+);
 
 test("an edit goes out only once the device has noted it, and before every later one", async () => {
   const plan = await livePlan(task("one"));

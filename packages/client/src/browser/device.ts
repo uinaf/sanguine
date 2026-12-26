@@ -413,6 +413,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     });
 
     let isOver = false;
+    let areHidden = false;
     const held = [own.free];
     const writes = new Set<Promise<void>>();
     const written = new Map<string, Written>();
@@ -463,16 +464,23 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
 
     async function unlessBlocked<T>(read: () => Promise<T>, otherwise: () => T): Promise<T> {
       if (tabs.gate.isShut()) {
+        areHidden = true;
+
         return otherwise();
       }
 
       try {
-        return await read();
+        const found = await read();
+
+        areHidden = false;
+
+        return found;
       } catch (error) {
         if (!isBlocked(error)) {
           throw error;
         }
 
+        areHidden = true;
         tabs.gate.shut();
         report(error);
 
@@ -582,6 +590,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
           return areOurs;
         },
         areUnreadable: (person) => unreadableOf.has(person),
+        areHidden: () => areHidden,
         take: (person) =>
           unlessBlocked(
             () => take(person),

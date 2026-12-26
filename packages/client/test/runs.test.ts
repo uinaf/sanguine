@@ -415,6 +415,23 @@ test("an undo waits for a tab that closed since the last look", async () => {
   expect(wordsOf(server)).toEqual(["hello"]);
 });
 
+test("an undo waits while nobody can see what a closed tab left", async () => {
+  const store = storeOf({});
+  const page = await newPage(store);
+  const server = await page.line(0);
+
+  greet(server, "N");
+  await sees(() => page.client.picture().mayUndo, "yes");
+  store.records.set("one", recordOf("A", { edits: [{ edit: moveOf("A", 1), state: "sent" }] }));
+  store.isHidden = true;
+  await expect(page.client.add(undo)).rejects.toThrow("nobody can see");
+  expect(page.client.picture().mayUndo).toBe("no device");
+  expect(wordsOf(server)).toEqual(["hello"]);
+  store.isHidden = false;
+  page.clock.pass(lookMs);
+  await sees(() => page.client.picture().mayUndo, "saving first");
+});
+
 test("a change that is clicked after an undo stays behind it", async () => {
   const page = await newPage(storeOf({}));
   const server = await page.line(0);

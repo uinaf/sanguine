@@ -57,11 +57,17 @@ export type Numbered = {
   readonly digest: Uint8Array;
 };
 
-/** The number that an entry settles, of any kind. Nothing when nobody can read the entry. */
+/** The number that an entry settles. Nothing when nobody can read the entry, or when no edit made it. */
 export function settledIn(bytes: Uint8Array): Numbered | undefined {
   const entry = decodeEntry(bytes);
 
-  return entry.ok && entry.value.kind.case !== "unknown" ? entry.value.kind.value : undefined;
+  if (!entry.ok) {
+    return undefined;
+  }
+
+  const { kind } = entry.value;
+
+  return kind.case === "unknown" || kind.case === "accessEnded" ? undefined : kind.value;
 }
 
 /** The edit that an entry saved. Nothing when it cannot be read or is of another kind. */
