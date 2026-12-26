@@ -735,7 +735,12 @@ export const clientOf = (copy: Copy, clientId: string): Client =>
   copy.clients.get(clientId) ?? { floor: 1, settled: new Map() };
 
 const withFloor = (copy: Copy, clientId: string, floor: number): Copy => {
-  const { settled } = clientOf(copy, clientId);
+  const { floor: before, settled } = clientOf(copy, clientId);
+
+  if (floor === before) {
+    return copy;
+  }
+
   const kept = new Map([...settled].filter(([number]) => number >= floor));
 
   return withClient(copy, clientId, { floor, settled: kept });

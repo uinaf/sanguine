@@ -1,4 +1,4 @@
-import { entrySize, objectSize } from "./document.ts";
+import { entrySize, heldSize } from "./document.ts";
 import type { Document } from "./document.ts";
 import type { Edit, Entry } from "./messages.ts";
 import type { Runs } from "./runs.ts";
@@ -34,8 +34,7 @@ export class Work {
       const object = this.#confirmed.objects.get(id);
 
       if (object && !this.#opened.has(id)) {
-        const fields = [...object.fields].map(([name, { value }]) => ({ name, value }));
-        sum += objectSize({ id, type: object.type, fields });
+        sum += heldSize(id, object);
       }
     }
 
