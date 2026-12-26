@@ -19,8 +19,9 @@ await startLocalServer({
 - **`page` answers everything that does not begin with `/sanguine/`.** It gets a server that hands it only the WebSockets for the page. Without that, Vite opens a second port, on all addresses of your computer. Without `appType: "mpa"`, Vite answers a missing file with your page.
 - **The canvas `plan` is at `/sanguine/canvas/plan`,** as a WebSocket. The name is written with `encodeURIComponent`.
 - **`port` is 4000, and `file` is `.sanguine/canvas.db`,** when you name no other. Put `.sanguine/` in your `.gitignore`.
+- **`storage` saves in another place than a file:** `storage: postgres(pool)`, with `postgres` from `@sanguine.build/journal/postgres`. [The journal](https://github.com/uinaf/sanguine/blob/main/packages/journal/README.md#postgres) says how to set the pool. You end the pool after the server. Run only one server on a database: while it has a canvas, that canvas does not open on a second one ([#76](https://github.com/uinaf/sanguine/issues/76)). [A journal of your own](https://github.com/uinaf/sanguine/blob/main/packages/journal/README.md#a-journal-of-your-own) fits too.
 - **Ctrl+C stops it.** Pages keep what is not saved yet and send it to the next server. A second Ctrl+C ends it at once, and what is saved stays too.
-- **`/inside` is for our own packages.** It has `openLocalServer`, which prints nothing, handles no signals and can save in Postgres instead of a file, `Refusal` for what the person can put right, and the words that the command prints.
+- **`/inside` is for our own packages.** It has `openLocalServer`, which prints nothing, and handles no signals, `Refusal` for what the person can put right, and the words that the command prints.
 - **`/agents` is for a host of our own that is not this server.** It runs agents beside a room, with their tabs, and loads neither `ws` nor the HTTP server or SQLite of Node.
 
 ## Agents

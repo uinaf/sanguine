@@ -112,3 +112,32 @@ const clients = openObjectClients(ctx.storage);
 Every adapter passes [the same suite](../testing/README.md#test-a-journal), and yours can too. `pnpm run setup` downloads the newest and the oldest Postgres that we support, and `workerd`, the server that runs Durable Objects, only for these tests. A test starts its own server and stops it at the end. Only programs on the same computer can reach it.
 
 The lab runs on Postgres too: `SANGUINE_POSTGRES=postgres://USER:PASSWORD@HOST/DATABASE pnpm lab`. It keeps its canvases there and writes no `lab.db`.
+
+## A journal of your own
+
+**A journal that has not passed `testJournal` is the largest danger to the work of the people who use your app.** It can lose what a page has shown as saved, and nobody notices. So run [the suite](https://github.com/uinaf/sanguine/blob/main/packages/testing/README.md#test-a-journal) first, with `secondProcess`, `time` and `restore`. What it cannot show is for you to prove: that a confirmed save has reached the disk.
+
+```ts
+import type { Storage } from "@sanguine.build/journal/storage";
+import { startLocalServer } from "@sanguine.build/server";
+
+const storage: Storage = {
+  name: "My database",
+  open: async ({ newHistory, report }) => {
+    const database = await connect();
+
+    return {
+      journal: openMyJournal(database, newHistory, report),
+      clients: openMyClients(database),
+      close: () => database.close(),
+    };
+  },
+};
+
+await startLocalServer({ canvases: [Plan], storage });
+```
+
+- **The server does not start when a call is missing,** and names it. It cannot see if a call does the right thing.
+- **`name` is what the server prints** beside "Saved in".
+- **`close` runs last,** after every canvas is given back.
+- **`isAlone: true` says that no other server can open the same store,** for example because yours has locked its file. Leave it out when you are not sure.
