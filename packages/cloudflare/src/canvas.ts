@@ -1,3 +1,5 @@
+/// <reference path="./wasm.d.ts" />
+
 import { createHash } from "node:crypto";
 
 import { openCore } from "@sanguine.build/core";
