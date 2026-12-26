@@ -86,6 +86,7 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
 - **Read with `place: true` before moving, resizing or removing a node.** Removing it deletes its position and size too. If you read only the fields afterward, the new reference lets you edit only those fields.
 - **Use the last value (`ref`) for `update` or `remove`.** Copy it in full. Each row replaces that node's previous reference, even when the values are identical. A stale reference refuses the whole call. Read again and decide again. After a save or an uncertain outcome, read each affected node before editing it again.
 - **If someone holds a node,** the tool waits 10 seconds and checks the whole call again before trying once more. Other runs can keep working.
+- **A `changed` refusal can show new rows.** Each has the same type and fields as its last read and a fresh reference. Read the other nodes listed in the refusal separately, even if their values look unchanged. Then reconsider the edit.
 - **The text of the canvas stands between marks,** and the answer says that it is data. This does not make a model safe from what a card says.
 - **After 30 minutes without a call or at shutdown, the server asks to end the run as `failed`.** If `finish` cannot confirm the end within two seconds, it says so. While the server is running, it keeps the request for up to 30 seconds and tries at most three times. If the server shuts down, the canvas becomes read-only or the end never reaches the log, the run can stay **not finished**.
 

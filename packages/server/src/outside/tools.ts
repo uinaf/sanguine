@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { EditResult } from "@sanguine.build/client/canvas";
@@ -97,7 +97,7 @@ export const descriptions = {
   start:
     "Start a run with your agent name and task. After a Stop, ask the person before sending after_stop.",
   read: `Read rows as [node,type,values,ref]. Use node only for nodes and after. Each row replaces its previous ref. Read with place:true to move, resize or remove a node. ${isData}`,
-  edit: "Use the latest ref for update or remove. Moving, resizing or removing requires a ref from a read with place:true. Read each saved node again before editing it. A stale reference refuses the entire call. Read again and reconsider.",
+  edit: "Use the latest ref for update or remove. Moving, resizing or removing requires a ref from a read with place:true. Read each saved node again before editing it. A stale reference refuses the entire call. A changed reply can include new [node,type,values,ref] rows. Reconsider before using the new references.",
   finish: "End the run and report saved changes and unknown outcomes.",
 };
 
@@ -172,11 +172,13 @@ function rowOf({ type, short }: Known, node: object, place: boolean) {
   const fields = Object.fromEntries(names.map((each) => [each, values.get(each) ?? null]));
   const ref = `${short}.${randomBytes(16).toString("base64url")}`;
 
-  return { text: JSON.stringify([short, type.name, fields, ref]), ref, place };
+  const digest = createHash("sha256").update(JSON.stringify(fields)).digest("base64");
+
+  return { text: JSON.stringify([short, type.name, fields, ref]), ref, place, digest };
 }
 
 function show(work: Work, known: Known, row: ReturnType<typeof rowOf>): string {
-  known.observation = { ref: row.ref, place: row.place };
+  known.observation = { ref: row.ref, place: row.place, digest: row.digest };
   work.canvas.get(known.type, known.id);
 
   return row.text;
@@ -282,10 +284,60 @@ function loseSight(work: Work, news: Written["news"]): Answer {
   return notKnown(work.over !== undefined);
 }
 
+function changed(work: Work, asked: Input<"edit">["changes"]): Answer {
+  const refs = new Set(
+    asked.flatMap((each) =>
+      "create" in each ? [] : ["update" in each ? each.update : each.remove],
+    ),
+  );
+
+  const rows: Array<string> = [];
+  const more: Array<string> = [];
+  let tooLarge = false;
+  let bytes = 0;
+
+  for (const ref of refs) {
+    const known = nodeOf(work, ref.split(".", 1)[0] ?? "");
+    const { observation, short, type, id } = known;
+    const node = work.live.get(type, id);
+
+    if (observation?.ref !== ref || node === undefined) {
+      more.push(short);
+      continue;
+    }
+
+    const row = rowOf(known, node, observation.place);
+
+    if (row.digest === observation.digest) {
+      more.push(short);
+      continue;
+    }
+
+    const size = Buffer.byteLength(row.text);
+
+    if (bytes + size > call.answerBytes) {
+      tooLarge = true;
+      more.push(short);
+      continue;
+    }
+
+    rows.push(show(work, known, row));
+    bytes += size;
+  }
+
+  return refused(
+    "Not saved: changed. Nothing of this call was saved.",
+    ...(rows.length === 0 ? [] : [descriptions.read, asData(rows)]),
+    ...(tooLarge ? ["Some rows did not fit in this reply."] : []),
+    ...(more.length === 0 ? [] : [`Read these nodes separately: ${more.join(", ")}.`]),
+    "Now: Reconsider the task with a fresh reference for each target.",
+  );
+}
+
 async function finishEdit(
   work: Work,
   { changes, news, old }: Written,
-  asked: number,
+  asked: Input<"edit">["changes"],
   answer: EditResult<ReadonlyArray<unknown>>,
 ): Promise<Answer> {
   if (answer.status === "refused") {
@@ -297,12 +349,14 @@ async function finishEdit(
       return runEnded({ why: work.over, tally: work.tally });
     }
 
+    if (answer.code === "changed") {
+      return changed(work, asked);
+    }
+
     const again =
-      answer.code === "changed"
-        ? "Read these nodes again. Decide anew if your task still fits them, then call edit again."
-        : answer.code === "held"
-          ? "Call edit again without the nodes that a person holds. Try those once more at the end."
-          : answer.next;
+      answer.code === "held"
+        ? "Call edit again without the nodes that a person holds. Try those once more at the end."
+        : answer.next;
 
     return refused(
       `Not saved: ${answer.code}. Nothing of this call was saved.`,
@@ -315,7 +369,7 @@ async function finishEdit(
     return loseSight(work, news);
   }
 
-  work.tally.saved += asked - old.length;
+  work.tally.saved += asked.length - old.length;
 
   const made = news.flatMap(({ as, at, type }) => {
     const node = answer.nodes[at];
@@ -336,7 +390,7 @@ async function finishEdit(
   });
 
   return done(
-    `Saved: ${asked - old.length} ${asked - old.length === 1 ? "change" : "changes"}.`,
+    `Saved: ${asked.length - old.length} ${asked.length - old.length === 1 ? "change" : "changes"}.`,
     ...(made.length === 0 ? [] : [`New nodes: ${made.join(", ")}.`]),
     ...(old.length === 0 ? [] : [`An earlier call made these already: ${old.join(", ")}.`]),
     ...(changes.some(({ kind }) => kind === "create" || kind === "remove")
@@ -419,7 +473,7 @@ function send(
           : runEnded({ why: work.over, tally: work.tally });
       }
 
-      return finishEdit(work, written, asked.length, answer);
+      return finishEdit(work, written, asked, answer);
     })
     .catch((error: unknown) => {
       retire();

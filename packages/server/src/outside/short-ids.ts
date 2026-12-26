@@ -6,7 +6,7 @@ export type Known = {
   readonly short: string;
   readonly id: NodeId;
   readonly type: AnyNode;
-  observation?: { readonly ref: string; readonly place: boolean };
+  observation?: { readonly ref: string; readonly place: boolean; readonly digest: string };
 };
 
 export type ShortIds = {

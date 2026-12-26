@@ -206,6 +206,41 @@ test("a refused edit that stays on the list is still answered, and the next one 
   expect(await edit(at, make(run))).toMatchObject({ tag: "done" });
 });
 
+test("E15: a delayed changed answer leaves a concurrent placement read current", async () => {
+  const { ann, openProcess } = await openHost();
+  const { at, begin } = openProcess();
+  const work = await begin();
+  const run = work.name;
+  const update = work.nodes.find("n1")?.observation?.ref ?? expect.fail("missing read");
+  const [task = expect.fail("missing task")] = ann.list(Task);
+  await ann.edit(Task.update(task, { week: 20 }));
+  await sees(() => work.live.get(Task, task.id)?.week, 20);
+  const paused = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const drop = work.drop;
+  Object.assign(work, {
+    drop: async (id: string) => {
+      await drop(id);
+      paused.resolve();
+      await resume.promise;
+    },
+  });
+  const pending = edit(at, { run, changes: [{ update, set: { week: 3 } }] });
+  await paused.promise;
+  const row = await read(at, { run, type: "task", where: {}, place: true });
+  await ann.edit(Task.update(task, { week: 21 }));
+  await sees(() => work.live.get(Task, task.id)?.week, 21);
+  resume.resolve();
+  const fresh = /"(n1\.[\w-]+)"/u.exec(row.text)?.[1] ?? expect.fail(row.text);
+  const refusal = await pending;
+  expect(refusal.text).toContain("Read these nodes separately: n1.");
+  expect(refusal.text).not.toContain('["n1"');
+  expect(await edit(at, { run, changes: [{ update: fresh, set: { x: 50 } }] })).toMatchObject({
+    tag: "done",
+  });
+  await sees(() => ann.get(Task, task.id)?.x, 50);
+});
+
 test("refused edits do not fill the list of the run", async () => {
   const { openProcess } = await openHost();
   const { at, begin } = openProcess();
