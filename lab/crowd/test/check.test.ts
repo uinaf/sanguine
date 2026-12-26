@@ -124,6 +124,15 @@ test("a viewer who left and caught up again makes the run prove nothing", () => 
   });
 });
 
+test("a page with another canvas is found, also when somebody else is late", () => {
+  const crowd = { ...small.crowd, pictures: ["other"], behind: 1 };
+
+  expect(judge({ ...small, crowd })).toMatchObject({
+    broken: ["1 pages show another canvas than the log gives: other"],
+    unsure: ["1 of them did not get to the end"],
+  });
+});
+
 const short = perfect({ ...goal, seconds: 27 });
 
 const hundred = (bad: number, change: (each: TimedMade) => ReadonlyArray<TimedMade>): Seen => ({

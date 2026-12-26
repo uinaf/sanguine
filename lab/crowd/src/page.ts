@@ -4,7 +4,7 @@ import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 
 import { newTab } from "../../../packages/testing/src/tab.ts";
-import { Board, Card, partsOfAPixel } from "./board.ts";
+import { Board, Card, partsOfAPixel, Sign, workIsOver } from "./board.ts";
 import { type Door, knock } from "./door.ts";
 import { pictureOf } from "./log.ts";
 
@@ -14,6 +14,8 @@ export type ShippedPage = {
   /** `sent` says when an edit first went out, by its mark. */
   readonly wire: { readonly sent: Map<number, number>; closes: number; again: number };
   readonly picture: () => string;
+  /** Whether it shows everything that was saved before the server is killed. */
+  readonly isAtTheEnd: () => boolean;
 };
 
 export async function openShippedPage(door: Door): Promise<ShippedPage> {
@@ -71,6 +73,7 @@ export async function openShippedPage(door: Door): Promise<ShippedPage> {
 
   return {
     ...{ canvas, wire },
+    isAtTheEnd: () => canvas.list(Sign).some(({ says }) => says === workIsOver),
     picture: () =>
       pictureOf(
         canvas.list(Card).map(({ id, x, y }) => [id, x * partsOfAPixel, y * partsOfAPixel]),

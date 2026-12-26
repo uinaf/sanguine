@@ -100,7 +100,7 @@ function compare(seen: Seen) {
       ...(end.changedAt > 0
         ? [`entry ${end.changedAt} is gone or changed since the readers got it`]
         : []),
-      ...(crowd.behind === 0 ? say(strange, "pages show another canvas than the log gives") : []),
+      ...say(strange, "pages show another canvas than the log gives"),
     ],
     unsure: [
       ...say(marksOf(made.filter(isOpen)), "edits have no answer that says how they ended"),
@@ -112,7 +112,7 @@ function compare(seen: Seen) {
         gone.map(({ name }) => name),
         "of them were not there all the time, so the server had less to do",
       ),
-      ...(crowd.behind > 0 ? [`${crowd.behind} readers did not get to the end`] : []),
+      ...(crowd.behind > 0 ? [`${crowd.behind} of them did not get to the end`] : []),
     ],
   };
 }

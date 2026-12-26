@@ -17,6 +17,9 @@ export const Sign = defineNode("sign", {
   size: { width: 194, height: 80 },
 });
 
+/** The sign says it once all work is saved. So a page that shows it has everything before it. */
+export const workIsOver = "home";
+
 export const Board = defineCanvas("crowd", { nodes: [Card, Sign] });
 
 /** The server stores 64 parts of a pixel, so each mark is a place of its own. */

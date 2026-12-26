@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { NodeId } from "@sanguine.build/core/define";
 import { parse, string } from "valibot";
 
-import { Card, inOrder, partsOfAPixel, placeAtFirst, Sign } from "./board.ts";
+import { Card, inOrder, partsOfAPixel, placeAtFirst, Sign, workIsOver } from "./board.ts";
 import { share } from "./check.ts";
 import { editsOf, planOf, type Planned } from "./edits.ts";
 import { readLog, type Stored } from "./log.ts";
@@ -231,7 +231,7 @@ serve({
 
     const before = witness.position();
 
-    await save(canvas.edit(Sign.update(sign, { says: "home" })));
+    await save(canvas.edit(Sign.update(sign, { says: workIsOver })));
     await until(() => (witness?.position() ?? 0) > before);
 
     return {
