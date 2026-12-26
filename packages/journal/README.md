@@ -41,6 +41,8 @@ const journal = openSqliteJournal(database, () => crypto.randomUUID());
 | Postgres       | `failed`, when the disk of its tables is full. Small saves, claims and reads can still work then. When the disk of its own log (`pg_wal`) is full, [Postgres stops](https://www.postgresql.org/docs/current/continuous-archiving.html), and the answer has no reason |
 | Durable Object | No reason yet ([#449](https://github.com/uinaf/sanguine/issues/449))                                                                                                                                                                                                 |
 
+**Tell the operator once:** `tellFull` from `@sanguine.build/journal/full` wraps a journal. It calls `began` at the first save without space, and `ended` when saving goes on, however often a room tries.
+
 Every other call that finds no space throws an error, `claim` too. Then a canvas that is not open yet does not open before there is space.
 
 ## Postgres

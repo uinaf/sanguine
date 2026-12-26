@@ -34,8 +34,10 @@ import { checkNames } from "./names.ts";
 import { openPasses } from "./passes.ts";
 import { Refusal } from "./refusal.ts";
 import { type AnyAgent, openRuns } from "./runs.ts";
+import { tellFull } from "@sanguine.build/journal/full";
 import { openStorage, type Place } from "./storage.ts";
 import { openInnerTab } from "./tab.ts";
+import { diskIsFull, hasSpaceAgain } from "./words.ts";
 
 /** The name is the author of everything that this person changes. It protects nothing. */
 export type Person = { readonly name: string };
@@ -192,7 +194,19 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     }
   });
 
-  const { journal, clients, isAlone } = parts.use(await openStorage(options, options.report));
+  const storage = parts.use(await openStorage(options, options.report));
+  const { clients, isAlone } = storage;
+
+  const journal = tellFull(storage.journal, {
+    steady: () => performance.now(),
+    began: () => {
+      options.report(new Error(diskIsFull));
+    },
+    ended: () => {
+      options.note(hasSpaceAgain);
+    },
+  });
+
   const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
   const module = await WebAssembly.compile(await readFile(wasm));
   const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });

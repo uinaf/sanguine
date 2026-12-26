@@ -33,6 +33,11 @@ export const describe = ({ canvases, people, file, agents }: Started): string =>
     "Ctrl+C stops the server. What is saved stays.",
   ].join("\n");
 
+export const diskIsFull =
+  "The disk is full. Nothing is saved until there is space. Nothing that was saved is lost.";
+
+export const hasSpaceAgain = "There is space again. Saving goes on.";
+
 const messagesOf = (error: Error): Array<string> => [
   error.message,
   ...(Error.isError(error.cause) ? messagesOf(error.cause) : []),

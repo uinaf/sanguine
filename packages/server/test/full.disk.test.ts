@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { expect, onTestFinished, test } from "vite-plus/test";
 
@@ -42,5 +43,38 @@ test.skipIf(!hasSmallVolumes)(
     const other = await openTab(port);
 
     await sees(() => titles(other).toSorted(), ["one", "two"]);
+  },
+);
+
+test.skipIf(!hasSmallVolumes)(
+  "the operator hears once that the disk is full, and once that saving goes on",
+  async () => {
+    const volume = openSmallVolume();
+
+    onTestFinished(() => {
+      volume[Symbol.dispose]();
+    });
+
+    const port = await freePort();
+    const app = startApp(volume.folder, String(port), join(volume.folder, "canvas.db"));
+
+    await app.ready;
+
+    const tab = await openTab(port);
+
+    const said = (words: string) =>
+      `${app.texts.output}${app.texts.problems}`.split(words).length - 1;
+
+    await sees(() => tab.picture().connection, "live");
+    await volume.fill();
+    await addTask(tab, "one");
+    await sees(() => said("The disk is full. Nothing is saved until there is space."), 1);
+    await sleep(3000);
+    expect(said("The disk is full"), "after many tries").toBe(1);
+    expect([isSaved(tab), said("There is space again")]).toEqual([false, 0]);
+    volume.makeSpace();
+    await sees(() => isSaved(tab), true);
+    await sees(() => said("There is space again. Saving goes on."), 1);
+    expect(said("The disk is full")).toBe(1);
   },
 );
