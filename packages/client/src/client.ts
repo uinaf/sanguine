@@ -453,6 +453,24 @@ const itemOf = ({ edit, state }: OpenEdit): Item => ({
     : { state: "waiting", step: state === "open" ? "kept" : "sent" }),
 });
 
+function endOf(
+  how: Problem,
+  outcome: Found["outcome"],
+): Problem | { state: "saved"; position: number } {
+  switch (outcome.case) {
+    case "saved":
+      return { state: "saved", position: outcome.value.position };
+    case "notInLog":
+      return how.state === "asked" ? { state: "refused", reason: "not saved" } : how;
+    case "refused":
+      return { state: "refused", reason: outcome.value.reason };
+    case "cannotTell":
+      return { state: "unknown" };
+    default:
+      return how;
+  }
+}
+
 /**
  * `onChange` hears which objects differ since its last call, and `picture` has exactly them then. All
  * three sets are empty when only the rest of the picture changed. A mistake in it stays outside: it
@@ -1014,7 +1032,6 @@ export async function openClient(
 
   function takeNewId(now: Connection): void {
     needsNewId = true;
-    report(new Broken("another page used a number of this page, so this page gets a new id"));
     now.socket?.close();
     dialAgain(now);
   }
@@ -1043,30 +1060,6 @@ export async function openClient(
         case: "question",
         value: { editNumber, digest: content, madeIn, madeAt: at, random: bytes },
       });
-    }
-  }
-
-  function endOf(
-    how: Problem,
-    outcome: Found["outcome"],
-  ): Problem | { state: "saved"; position: number } {
-    switch (outcome.case) {
-      case "saved": {
-        const { position } = outcome.value;
-
-        return position <= (next ?? shown).position
-          ? { state: "saved", position }
-          : { state: "asked" };
-      }
-
-      case "notInLog":
-        return how.state === "asked" ? { state: "refused", reason: "not saved" } : how;
-      case "refused":
-        return { state: "refused", reason: outcome.value.reason };
-      case "cannotTell":
-        return { state: "unknown" };
-      default:
-        return how;
     }
   }
 
@@ -1259,9 +1252,9 @@ export async function openClient(
         end(mine, { state: "saved", position });
       }
 
-      if (writer === clientId && edits.some(({ edit }) => edit.number === number)) {
-        needsNewId = true;
-      }
+      const isTaken = number >= nextNumber || edits.some(({ edit }) => edit.number === number);
+
+      needsNewId ||= writer === clientId && isTaken;
 
       const run =
         kind.case === "runEnded" || kind.case === "undo"

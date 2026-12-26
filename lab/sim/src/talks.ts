@@ -7,6 +7,7 @@ import {
   type Edit as Asked,
   type Entries,
   type EntryPart,
+  type Found,
   type Hello,
   RefusalReason,
   RunEnd,
@@ -85,10 +86,13 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
   function checkOldest(from: From, user: string | undefined, named: number): void {
     const { tab } = from;
     const mine = recordOf(from, user);
+    const isOther = user !== "" && mine?.clientId !== user;
 
     const oldest = Math.min(
-      mine?.nextNumber ?? 1,
-      ...(mine?.edits ?? []).flatMap(({ edit, state }) => (state === "saved" ? [] : [edit.number])),
+      (isOther ? undefined : mine?.nextNumber) ?? 1,
+      ...((isOther ? undefined : mine?.edits) ?? []).flatMap(({ edit, state }) =>
+        state === "saved" ? [] : [edit.number],
+      ),
     );
 
     if (named !== oldest) {
@@ -216,10 +220,10 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     for (const bytes of entries) {
       const saved = settledIn(bytes);
-      const edit = saved && people.editAt(tab, saved.clientId, saved.number);
+      const digest = saved && hex(saved.digest);
 
-      if (edit !== undefined && edit.digest === hex(saved?.digest ?? new Uint8Array())) {
-        edit.isKnownSaved = true;
+      for (const edit of device.mine.values()) {
+        edit.isKnownSaved ||= edit.digest === digest;
       }
     }
   }
@@ -267,12 +271,27 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       edit.isKnownSaved = true;
     }
 
+    if (edit !== undefined && edit.client === clientId && edit.number === editNumber) {
+      edit.isDenied ||= outcome.case === "forgotten";
+      edit.isUntold ||= outcome.case === "cannotTell";
+    }
+
     const isDone =
       outcome.case === "undone" ||
       (outcome.case === "refused" && outcome.value.reason === RefusalReason.runEnded);
 
     if (edit !== undefined && isDone) {
       devices.of(from.tab).answered.add(edit);
+    }
+  }
+
+  function hearsFound({ tab }: From, { random, outcome }: Found): void {
+    const edit = devices.of(tab).mine.get(hex(random));
+
+    if (edit !== undefined) {
+      edit.isKnownSaved ||= outcome.case === "saved";
+      edit.isDenied ||= outcome.case === "notInLog";
+      edit.isUntold ||= outcome.case === "cannotTell";
     }
   }
 
@@ -328,6 +347,8 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
         hearsPart({ tab, client }, speaker, kind.value);
       } else if (kind.case === "answer") {
         hearsAnswer({ tab, client }, line, kind.value);
+      } else if (kind.case === "found") {
+        hearsFound({ tab, client }, kind.value);
       }
     },
     explains: (from, error) => {

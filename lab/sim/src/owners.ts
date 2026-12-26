@@ -21,6 +21,7 @@ type Open = {
 };
 
 type Arrival = {
+  readonly number: number;
   readonly edit: Edit | undefined;
   readonly first: number;
   waitsSince: number | undefined;
@@ -234,6 +235,18 @@ export function watchOwners(
     }
 
     return canvases.slice(before).some(isTrueOn) ? passedOver : "it breaks no such rule";
+  }
+
+  function denies({ tab, server }: Mail, edit: Edit, upTo: number): void {
+    const place = placeOf(edit);
+
+    if (place !== undefined && place <= upTo) {
+      fail(
+        "gave up on an edit",
+        `${server} says to ${nameOf(tab)} that the log up to ${upTo} does not have ${who(edit)}, and it is entry ${place}`,
+        { tab, about: `edit ${edit.id}` },
+      );
+    }
   }
 
   function checkOrder(owner: Owner, open: Open): void {
@@ -552,11 +565,7 @@ export function watchOwners(
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and the server knows of ${knows} stored entries`,
               position,
             );
-          } else if (
-            entry.clientId !== clientId ||
-            entry.number !== editNumber ||
-            hex(entry.digest) !== (digest ?? edit?.digest)
-          ) {
+          } else if (hex(entry.digest) !== (digest ?? edit?.digest)) {
             fail(
               "saved for another edit",
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and that entry is another edit`,
@@ -594,11 +603,12 @@ export function watchOwners(
           refuse(mail, edit, outcome.value.reason);
         } else if (outcome.case === "forgotten" && edit?.digest === digest && edit !== undefined) {
           const floor = floorOf(clientId, knows);
+          const { upTo } = outcome.value;
 
           saw("answer forgotten");
-          edit.isForgotten = editNumber < floor;
+          denies(mail, edit, upTo);
 
-          if (!edit.isForgotten) {
+          if (editNumber >= floor) {
             fail(
               "gave up on an edit",
               `${nameOf(tab)} is told that ${who(edit)} is forgotten, and its client still counts from ${floor}`,
@@ -613,6 +623,29 @@ export function watchOwners(
 
         if (arrival !== undefined) {
           arrival.waitsSince = undefined;
+        }
+
+        break;
+      }
+
+      case "found": {
+        const { random, outcome } = kind.value;
+        const edit = people.editNamed(tab, hex(random));
+
+        saw(`found ${outcome.case}`);
+
+        if (edit !== undefined && outcome.case === "notInLog") {
+          denies(mail, edit, outcome.value.upTo);
+        } else if (edit !== undefined && outcome.case === "saved") {
+          const { position } = outcome.value;
+
+          if (hex(entries[position - 1]?.entry.digest ?? new Uint8Array()) !== edit.digest) {
+            fail(
+              "saved for another edit",
+              `${nameOf(tab)} is told that ${who(edit)} is entry ${position}, and that is another edit`,
+              { tab, about: `edit ${edit.id}` },
+            );
+          }
         }
 
         break;
@@ -886,7 +919,8 @@ export function watchOwners(
         arrivals.set(`${line} ${number}`, hex(digest));
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));
 
-        const known = owner?.arrivals.get(hex(digest));
+        const before = owner?.arrivals.get(hex(digest));
+        const known = before?.number === number ? before : undefined;
 
         if (owner !== undefined) {
           owner.arrived += 1;
@@ -897,7 +931,7 @@ export function watchOwners(
           known.waitsSince ??= owner.arrived;
         } else if (owner !== undefined) {
           owner.arrivals.set(hex(digest), {
-            edit: people.editAt(tab, clientId, number),
+            ...{ edit: people.editAt(tab, clientId, number), number },
             ...{ first: owner.arrived, last: owner.arrived, waitsSince: owner.arrived },
             tries: owner.tries.length,
             entries: entries.length,

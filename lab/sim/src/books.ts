@@ -44,7 +44,9 @@ export type Edit = {
   /** Empty until the device has it, because the digest covers its name too. */
   digest: string;
   state: State;
-  /** Its client id and its number, once the device has it. */
+  /** Its edit id, once the device has it. It stays the same on every try. */
+  name: string;
+  /** Its newest client id and number, once the device has them. */
   client: string;
   number: number | undefined;
   wasSent: boolean;
@@ -57,8 +59,12 @@ export type Edit = {
   readonly askedAt: number;
   /** The person sent this in the place of that one. */
   readonly replaces: Edit | undefined;
-  /** A server said so, and its number was below the floor of its client. */
-  isForgotten: boolean;
+  /** The person sends it again, and the device still has it as it was before that. */
+  before: Before | undefined;
+  /** A server told this person that the log does not have it. */
+  isDenied: boolean;
+  /** A server told this person that it cannot tell. */
+  isUntold: boolean;
   /** The person dropped it or sent it again. */
   choice: "asked" | "done" | undefined;
   /** What a page said last about it. */
@@ -69,12 +75,19 @@ export type Edit = {
   refusals: Set<number>;
 };
 
+type Before = Pick<
+  Edit,
+  "state" | "client" | "number" | "wasSent" | "wasLeft" | "said" | "isDenied" | "refusals"
+>;
+
 export type Books = {
   readonly edits: ReadonlyMap<number, Edit>;
   readonly entries: ReadonlyArray<{ readonly entry: Stored; readonly bytes: Uint8Array }>;
   /** The canvas after each number of entries. */
   readonly canvases: ReadonlyArray<Canvas>;
   readonly add: (tab: number, id: number, task: Task, replaces: Edit | undefined) => void;
+  /** The person sends the same edit again. */
+  readonly addAgain: (edit: Edit) => void;
   readonly editsOf: (tab: number) => Array<Edit>;
   readonly placeOf: (edit: Edit) => number | undefined;
   /** Where somebody did what this edit asks about a run. */
@@ -249,14 +262,29 @@ export function openBooks(
           content: digestOf(own),
           digest: "",
           state: "asking",
+          name: "",
           client: "",
         },
         ...{ number: undefined, wasSent: false, wasLeft: false, isRestored: false },
         drops: 0,
-        ...{ isForgotten: false, isKnownSaved: false },
+        ...{ before: undefined, isDenied: false, isUntold: false, isKnownSaved: false },
         ...{ askedAt: entries.length, replaces, choice: undefined, said: undefined },
         ...{ refusals: new Set() },
       });
+    },
+    addAgain: (edit) => {
+      const { state, client, number, wasSent, wasLeft, said, isDenied, refusals } = edit;
+
+      if (number !== undefined) {
+        edit.before = { state, client, number, wasSent, wasLeft, said, isDenied, refusals };
+      }
+
+      Object.assign(edit, {
+        ...{ state: "asking", client: "", number: undefined, wasSent: false, wasLeft: false },
+        ...{ said: undefined, isDenied: false, refusals: new Set(), choice: undefined },
+      });
+      edits.delete(edit.id);
+      edits.set(edit.id, edit);
     },
     editsOf: (tab) => [...edits.values()].filter((edit) => edit.tab === tab),
     placeOf: ({ id }) => places.get(id),
