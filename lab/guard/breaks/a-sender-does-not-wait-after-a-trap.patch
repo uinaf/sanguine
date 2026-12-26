@@ -1,0 +1,24 @@
+Break: After an edit stopped the core, the next edits of its sender are decided at once
+Promise: a-trap-holds-back-its-sender
+Rule: R3
+Test: packages/room/test/room.test.ts > for a minute after a trap, only the new edits of its sender get no answer
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+index 1ad30ee9..edbc6bf4 100644
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1618,13 +1618,13 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
+       if (!isReady(same)) {
+         return;
+       }
+     } else if (isRefused || (outcome === undefined && connection.isHeld)) {
+       letPass();
+       pending.skipped(edit);
+-    } else if (outcome === undefined && traps.blocked.has(clientId)) {
++    } else if (outcome === undefined && traps.blocked.has("")) {
+       letPass();
+       pending.skipped(edit);
+       connection.hasDropped = true;
+     } else if (outcome === undefined && connection.hasDropped) {
+       letPass();
+       drop(connection);

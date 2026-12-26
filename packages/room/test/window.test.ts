@@ -291,6 +291,24 @@ test("one answer to a ping waits, and later pings get no other", async () => {
   expect(here.rooms.state("canvas")).toBe("serving");
 });
 
+test("a mark goes out after 32 small answers", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  const refuse = async (from: number, to: number): Promise<void> => {
+    for (let number = from; number <= to; number += 1) {
+      ann.edit(edit(`A${number}/x`, "ann", [set("missing", "x", number)]));
+    }
+
+    await hears(ann, `A${to} refused objectMissing`);
+  };
+
+  await refuse(1, 31);
+  expect(ann.marks, "after 31").toEqual([]);
+  await refuse(32, 32);
+  expect(ann.marks, "after 32").toHaveLength(1);
+});
+
 test.each<[string, (ann: Tab, other: Tab) => Uint8Array | undefined]>([
   ["guesses a mark", () => new Uint8Array(8)],
   ["sends back the mark of its other tab", (_, other) => other.marks[0]],
