@@ -121,7 +121,7 @@ test("a server asks in its type for the layer of its agents, and takes no person
     canvases,
     agents,
     person,
-    layer: Layer.succeed(Step, Step.of(undefined)),
+    layer: Layer.succeed(Step, { weeks: 7 }),
   };
 
   expect([unready, ready].map((options) => "layer" in options)).toEqual([false, true]);
