@@ -57,6 +57,7 @@ import type {
   UndoneObjectJson,
   ReturnedJson,
   UndoJson,
+  AccessEndedJson,
   EntriesJson,
   SnapshotFieldJson,
   SnapshotObjectJson,
@@ -70,6 +71,8 @@ import type {
   EarlierAncestorsJson,
   EarlierJson,
   SnapshotRunJson,
+  LastStopJson,
+  AccessEndJson,
   SnapshotPartJson,
   SavedJson,
   ForgottenJson,
@@ -146,6 +149,7 @@ export type {
   UndoneObjectJson,
   ReturnedJson,
   UndoJson,
+  AccessEndedJson,
   EntriesJson,
   SnapshotFieldJson,
   SnapshotObjectJson,
@@ -160,6 +164,8 @@ export type {
   EarlierKindJson,
   EarlierJson,
   SnapshotRunJson,
+  LastStopJson,
+  AccessEndJson,
   SnapshotPartJson,
   SavedJson,
   ForgottenJson,
@@ -486,10 +492,10 @@ export const StoredChange: Schema.Codec<v1.StoredChange, StoredChangeJson> = mes
   ]),
 });
 
-/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
+/** In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export type SavedEdit = v1.SavedEdit;
 
-/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
+/** In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export const SavedEdit: Schema.Codec<v1.SavedEdit, SavedEditJson> = message("SavedEdit", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
@@ -585,6 +591,17 @@ export const Undo: Schema.Codec<v1.Undo, UndoJson> = message("Undo", {
   returned: list(Returned, 20399),
 });
 
+/** Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it. */
+export type AccessEnded = v1.AccessEnded;
+
+/** Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it. */
+export const AccessEnded: Schema.Codec<v1.AccessEnded, AccessEndedJson> = message("AccessEnded", {
+  personId: text(1, 64),
+  endsRuns: flag,
+  requestId: bytes(16, 16),
+  by: text(0, 64),
+});
+
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export type Entry = v1.Entry;
 
@@ -598,6 +615,7 @@ export const Entry: Schema.Codec<v1.Entry, EntryJson> = message("Entry", {
     option("runStarted", RunStarted),
     option("runEnded", RunEnded),
     option("undo", Undo),
+    option("accessEnded", AccessEnded),
     noOption,
   ]),
 }).check(fits(v1.encodeEntry));
@@ -740,10 +758,29 @@ export const SnapshotRun: Schema.Codec<v1.SnapshotRun, SnapshotRunJson> = messag
   undoItems: whole(0, 4294967295),
 });
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** The newest entry that stopped this agent for this person (S13). */
+export type LastStop = v1.LastStop;
+
+/** The newest entry that stopped this agent for this person (S13). */
+export const LastStop: Schema.Codec<v1.LastStop, LastStopJson> = message("LastStop", {
+  agentId: text(1, 64),
+  personId: text(1, 64),
+  position: whole(1, 9007199254740991),
+});
+
+/** The newest AccessEnded of this person (S16). */
+export type AccessEnd = v1.AccessEnd;
+
+/** The newest AccessEnded of this person (S16). */
+export const AccessEnd: Schema.Codec<v1.AccessEnd, AccessEndJson> = message("AccessEnd", {
+  personId: text(1, 64),
+  position: whole(1, 9007199254740991),
+});
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the runs, the last Stops and the ends of access, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export type SnapshotPart = v1.SnapshotPart;
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the runs, the last Stops and the ends of access, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export const SnapshotPart: Schema.Codec<v1.SnapshotPart, SnapshotPartJson> = message("SnapshotPart", {
   format: whole(1, 4294967295),
   position: whole(0, 9007199254740991),
@@ -755,6 +792,8 @@ export const SnapshotPart: Schema.Codec<v1.SnapshotPart, SnapshotPartJson> = mes
   clients: list(SnapshotClient, 1000000),
   runs: list(SnapshotRun, 1000000),
   forgottenRun: whole(0, 9007199254740991),
+  lastStops: list(LastStop, 1000000),
+  accessEnds: list(AccessEnd, 1000000),
 }).check(fits(v1.encodeSnapshotPart));
 
 export type Saved = v1.Saved;

@@ -39,6 +39,7 @@ import { atTop, fromTop, heldAtTop, longPlace, longPoint, zero } from "./tree.ts
 import { editOf, mostItems, times } from "./shapes.ts";
 import { refusalOf } from "./values.ts";
 import { schema } from "./schema.ts";
+import { anyPass } from "./passes.ts";
 
 const maxCount = (message: string, field: string): number | undefined =>
   schema.messages.find(({ name }) => name === message)?.fields.find(({ name }) => name === field)
@@ -349,6 +350,8 @@ for (const [message, name] of [
   ["SnapshotPart", "deleted_ids"],
   ["SnapshotPart", "clients"],
   ["SnapshotPart", "runs"],
+  ["SnapshotPart", "last_stops"],
+  ["SnapshotPart", "access_ends"],
   ["SnapshotClient", "saved"],
   ["SnapshotRun", "earlier"],
 ] as const) {
@@ -365,7 +368,7 @@ for (const [message, name] of [
 const mostBytes = Number.MAX_SAFE_INTEGER;
 
 const partWith = (names: ReadonlyArray<string>, id: string, value: string): SnapshotPart => ({
-  ...{ format: 2, forgottenRun: mostBytes },
+  ...{ format: 3, forgottenRun: mostBytes },
   position: mostBytes,
   number: 2 ** 32 - 1,
   more: true,
@@ -395,6 +398,8 @@ const partWith = (names: ReadonlyArray<string>, id: string, value: string): Snap
   deletedIds: [],
   clients: [],
   runs: [],
+  lastStops: [],
+  accessEnds: [],
 });
 
 for (const [what, names, id, value] of [
@@ -441,6 +446,7 @@ const proposalOf = (changes: ReadonlyArray<Change>): Proposal => ({
   sender: { id: "a" },
   oldestOpenEdit: 1,
   edit: editOf(changes),
+  ...anyPass,
 });
 
 const decide = (proposals: ReadonlyArray<Proposal>): CoreInput => ({

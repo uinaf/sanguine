@@ -698,6 +698,7 @@ pub enum EntryKind {
     RunStarted(RunStarted)
     RunEnded(RunEnded)
     Undo(Undo)
+    AccessEnded(AccessEnded)
     Unknown
 }
 
@@ -711,9 +712,10 @@ pub enum EntryKind {
 @derive(Eq, Show)
 pub struct Entry {
     /// Version of the meaning of an entry. Always field 1. Every change that an older reader would
-    /// misunderstand raises it. This file is 6.
+    /// misunderstand raises it. This file is 7.
     pub format: u32
     /// Everybody whom this entry names, each once, in the order of the first use. The first one made it.
+    /// An AccessEnded has none.
     pub writers: Vec<Author>
     /// Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The
     /// core does not check that and takes an older one. Only the position gives the order.
@@ -724,7 +726,7 @@ pub struct Entry {
     pub unknown: Vec<u8> = []
 }
 
-/// In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on.
+/// In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on.
 /// It is never above the number of the entry, and never below the one in an earlier entry of the same
 /// client. 6 is kept for random bytes (#39).
 @derive(Eq, Show)
@@ -839,6 +841,22 @@ pub struct Undo {
     pub objects: Vec<UndoneObject>
     /// Sorted in the same way.
     pub returned: Vec<Returned>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// Every pass of this person that was signed before this entry is over, also those of their agents (S16).
+/// No edit makes it. The backend of the app asks for it.
+@derive(Eq, Show)
+pub struct AccessEnded {
+    pub person_id: str
+    /// It also ends every open run that works for this person. True for a removal, and false when somebody
+    /// only gets other permissions.
+    pub ends_runs: bool
+    /// Random bytes of the caller, so that a request that comes again is found in the log (S2).
+    pub request_id: Vec<u8>
+    /// Who did it, as the backend says. It can be empty.
+    pub by: str
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -996,7 +1014,8 @@ pub struct SnapshotRun {
     /// As in StoredField.
     pub author: u32
     pub stage: RunStage
-    /// The entry that ended or undid it, the newest one of them. 0 for an open run.
+    /// The entry that ended or undid it, the newest one of them. 0 for an open run. Several runs can have
+    /// the same one, because an AccessEnded ends all runs of a person.
     pub closed_at: u64
     /// Its earlier values are gone, so it can no longer be undone.
     pub too_old: bool
@@ -1010,16 +1029,35 @@ pub struct SnapshotRun {
     pub unknown: Vec<u8> = []
 }
 
+/// The newest entry that stopped this agent for this person (S13).
+@derive(Eq, Show)
+pub struct LastStop {
+    pub agent_id: str
+    pub person_id: str
+    pub position: u64
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// The newest AccessEnded of this person (S16).
+@derive(Eq, Show)
+pub struct AccessEnd {
+    pub person_id: str
+    pub position: u64
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
 /// One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first,
-/// then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is
-/// never cut. A client or a run that does not fit comes again as the first of its kind in the next part,
+/// then the deleted ids, the clients, the runs, the last Stops and the ends of access, each in the order
+/// of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part,
 /// with what follows.
 /// 
 /// Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached
 /// before any max_count of 1000000.
 @derive(Eq, Show)
 pub struct SnapshotPart {
-    /// Version of the meaning of a snapshot. Always field 1. This file is 2. It has nothing to do with
+    /// Version of the meaning of a snapshot. Always field 1. This file is 3. It has nothing to do with
     /// the format of an entry.
     pub format: u32
     /// The head of the copy. The same in all parts.
@@ -1036,6 +1074,9 @@ pub struct SnapshotPart {
     pub runs: Vec<SnapshotRun>
     /// The highest run whose record is gone, or 0. The same in all parts.
     pub forgotten_run: u64
+    /// Without these two, an old pass could count again.
+    pub last_stops: Vec<LastStop>
+    pub access_ends: Vec<AccessEnd>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -1089,7 +1130,7 @@ pub struct Answer {
 
 @derive(Eq, Show)
 pub struct Hello {
-    /// The protocol that the client speaks. This file is 7.
+    /// The protocol that the client speaks. This file is 8.
     pub protocol: u32
     /// Empty on a first visit. The server then gives one out.
     pub client_id: str
@@ -3027,42 +3068,48 @@ priv fn read_entry(data: [u8], mut r: schema.wire.Reader, end: u64) -> Entry fai
                 saved_at_ = move value
             }
             34 => {
-                seen = schema.wire.once(seen, 240, 16, start)?
+                seen = schema.wire.once(seen, 496, 16, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_saved_edit(data, mut r, stop)?
                 kind_ = .Edit(move value)
             }
             42 => {
-                seen = schema.wire.once(seen, 240, 32, start)?
+                seen = schema.wire.once(seen, 496, 32, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_run_started(data, mut r, stop)?
                 kind_ = .RunStarted(move value)
             }
             50 => {
-                seen = schema.wire.once(seen, 240, 64, start)?
+                seen = schema.wire.once(seen, 496, 64, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_run_ended(data, mut r, stop)?
                 kind_ = .RunEnded(move value)
             }
             58 => {
-                seen = schema.wire.once(seen, 240, 128, start)?
+                seen = schema.wire.once(seen, 496, 128, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_undo(data, mut r, stop)?
                 kind_ = .Undo(move value)
             }
+            66 => {
+                seen = schema.wire.once(seen, 496, 256, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_access_ended(data, mut r, stop)?
+                kind_ = .AccessEnded(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 254, start, end)?
+                newer = newer + r.skip(data, key, 510, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 10, end)?
     r.release(kept)
-    Entry { format: move format_, writers: move writers_, saved_at: move saved_at_, kind: move kind_, unknown: r.unknown(data, from, end, 254, newer) }
+    Entry { format: move format_, writers: move writers_, saved_at: move saved_at_, kind: move kind_, unknown: r.unknown(data, from, end, 510, newer) }
 }
 
 priv fn write_entry(m: Entry, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     let kept = w.hold(20400, "Entry")
-    w.unknown(m.unknown, 254, "Entry.unknown")?
+    w.unknown(m.unknown, 510, "Entry.unknown")?
     match m.kind {
         .Edit(value) => {
             let before = w.used()
@@ -3083,6 +3130,11 @@ priv fn write_entry(m: Entry, mut w: schema.wire.Writer) fails { schema.wire.Wri
             let before = w.used()
             write_undo(value, mut w)?
             w.message(58, before)?
+        }
+        .AccessEnded(value) => {
+            let before = w.used()
+            write_access_ended(value, mut w)?
+            w.message(66, before)?
         }
         .Unknown => ()
     }
@@ -3666,6 +3718,59 @@ priv fn write_undo(m: Undo, mut w: schema.wire.Writer) fails { schema.wire.Write
     w.bytes(26, m.digest, 32, 32, "Undo.digest")?
     w.unsigned(16, m.number, 1, 9007199254740991, "Undo.number")?
     w.text(10, m.client_id, 1, 64, "Undo.client_id")?
+}
+
+priv fn read_access_ended(data: [u8], mut r: schema.wire.Reader, end: u64) -> AccessEnded fails { schema.wire.ReadRefused } {
+    let person_id_: str = ""
+    let ends_runs_: bool = false
+    let request_id_: Vec<u8> = []
+    let by_: str = ""
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                person_id_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 0, 1)? == 1
+                ends_runs_ = move value
+            }
+            26 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let value = r.bytes(data, end, 16, 16)?
+                request_id_ = move value
+            }
+            34 => {
+                seen = schema.wire.once(seen, 16, 16, start)?
+                let value = r.text(data, end, 0, 64)?
+                by_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 30, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 10, end)?
+    AccessEnded { person_id: move person_id_, ends_runs: move ends_runs_, request_id: move request_id_, by: move by_, unknown: r.unknown(data, from, end, 30, newer) }
+}
+
+priv fn write_access_ended(m: AccessEnded, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 30, "AccessEnded.unknown")?
+    if m.by.len() > 0 {
+        w.text(34, m.by, 0, 64, "AccessEnded.by")?
+    }
+    w.bytes(26, m.request_id, 16, 16, "AccessEnded.request_id")?
+    if m.ends_runs {
+        w.flag(16, m.ends_runs)?
+    }
+    w.text(10, m.person_id, 1, 64, "AccessEnded.person_id")?
 }
 
 priv fn read_entries(data: [u8], mut r: schema.wire.Reader, end: u64) -> Entries fails { schema.wire.ReadRefused } {
@@ -4429,6 +4534,83 @@ priv fn write_snapshot_run(m: SnapshotRun, mut w: schema.wire.Writer) fails { sc
     w.unsigned(8, m.author.to_u64(), 1, 4294967295, "SnapshotRun.author")?
 }
 
+priv fn read_last_stop(data: [u8], mut r: schema.wire.Reader, end: u64) -> LastStop fails { schema.wire.ReadRefused } {
+    let agent_id_: str = ""
+    let person_id_: str = ""
+    let position_: u64 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                agent_id_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.text(data, end, 1, 64)?
+                person_id_ = move value
+            }
+            24 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                position_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 14, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 14, end)?
+    LastStop { agent_id: move agent_id_, person_id: move person_id_, position: move position_, unknown: r.unknown(data, from, end, 14, newer) }
+}
+
+priv fn write_last_stop(m: LastStop, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 14, "LastStop.unknown")?
+    w.unsigned(24, m.position, 1, 9007199254740991, "LastStop.position")?
+    w.text(18, m.person_id, 1, 64, "LastStop.person_id")?
+    w.text(10, m.agent_id, 1, 64, "LastStop.agent_id")?
+}
+
+priv fn read_access_end(data: [u8], mut r: schema.wire.Reader, end: u64) -> AccessEnd fails { schema.wire.ReadRefused } {
+    let person_id_: str = ""
+    let position_: u64 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                person_id_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                position_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    AccessEnd { person_id: move person_id_, position: move position_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_access_end(m: AccessEnd, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "AccessEnd.unknown")?
+    w.unsigned(16, m.position, 1, 9007199254740991, "AccessEnd.position")?
+    w.text(10, m.person_id, 1, 64, "AccessEnd.person_id")?
+}
+
 priv fn read_snapshot_part(data: [u8], mut r: schema.wire.Reader, end: u64) -> SnapshotPart fails { schema.wire.ReadRefused } {
     let format_: u32 = 0
     let position_: u64 = 0
@@ -4440,6 +4622,8 @@ priv fn read_snapshot_part(data: [u8], mut r: schema.wire.Reader, end: u64) -> S
     let clients_: Vec<SnapshotClient> = []
     let runs_: Vec<SnapshotRun> = []
     let forgotten_run_: u64 = 0
+    let last_stops_: Vec<LastStop> = []
+    let access_ends_: Vec<AccessEnd> = []
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -4501,17 +4685,43 @@ priv fn read_snapshot_part(data: [u8], mut r: schema.wire.Reader, end: u64) -> S
                 let value = r.unsigned(data, end, 0, 9007199254740991)?
                 forgotten_run_ = move value
             }
+            90 => {
+                r.room(last_stops_.len(), 1000000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_last_stop(data, mut r, stop)?
+                last_stops_.push(move value)
+            }
+            98 => {
+                r.room(access_ends_.len(), 1000000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_access_end(data, mut r, stop)?
+                access_ends_.push(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 2046, start, end)?
+                newer = newer + r.skip(data, key, 8190, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    SnapshotPart { format: move format_, position: move position_, number: move number_, more: move more_, writers: move writers_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, runs: move runs_, forgotten_run: move forgotten_run_, unknown: r.unknown(data, from, end, 2046, newer) }
+    SnapshotPart { format: move format_, position: move position_, number: move number_, more: move more_, writers: move writers_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, runs: move runs_, forgotten_run: move forgotten_run_, last_stops: move last_stops_, access_ends: move access_ends_, unknown: r.unknown(data, from, end, 8190, newer) }
 }
 
 priv fn write_snapshot_part(m: SnapshotPart, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 2046, "SnapshotPart.unknown")?
+    w.unknown(m.unknown, 8190, "SnapshotPart.unknown")?
+    let count_access_ends = m.access_ends.len()
+    w.count(count_access_ends, 1000000, "SnapshotPart.access_ends")?
+    for index in 0..count_access_ends {
+        let before = w.used()
+        write_access_end(m.access_ends[count_access_ends - 1 - index], mut w)?
+        w.message(98, before)?
+    }
+    let count_last_stops = m.last_stops.len()
+    w.count(count_last_stops, 1000000, "SnapshotPart.last_stops")?
+    for index in 0..count_last_stops {
+        let before = w.used()
+        write_last_stop(m.last_stops[count_last_stops - 1 - index], mut w)?
+        w.message(90, before)?
+    }
     if m.forgotten_run != 0 {
         w.unsigned(80, m.forgotten_run, 0, 9007199254740991, "SnapshotPart.forgotten_run")?
     }
@@ -6234,6 +6444,7 @@ pub fn Entry.has_unknown_kind(m: Entry) -> bool {
         .RunStarted(_) => false,
         .RunEnded(value) => value.has_unknown_kind(),
         .Undo(value) => value.has_unknown_kind(),
+        .AccessEnded(_) => false,
         .Unknown => true,
     }
     if in_kind { return true }
@@ -6374,6 +6585,12 @@ pub fn Undo.has_unknown_kind(m: Undo) -> bool {
     for item in m.returned {
         if item.has_unknown_kind() { return true }
     }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn AccessEnded.has_unknown(m: AccessEnded) -> bool {
+    if m.unknown.len() > 0 { return true }
     false
 }
 
@@ -6538,6 +6755,18 @@ pub fn SnapshotRun.has_unknown_kind(m: SnapshotRun) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn LastStop.has_unknown(m: LastStop) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn AccessEnd.has_unknown(m: AccessEnd) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn SnapshotPart.has_unknown(m: SnapshotPart) -> bool {
     if m.unknown.len() > 0 { return true }
     for item in m.writers {
@@ -6550,6 +6779,12 @@ pub fn SnapshotPart.has_unknown(m: SnapshotPart) -> bool {
         if item.has_unknown() { return true }
     }
     for item in m.runs {
+        if item.has_unknown() { return true }
+    }
+    for item in m.last_stops {
+        if item.has_unknown() { return true }
+    }
+    for item in m.access_ends {
         if item.has_unknown() { return true }
     }
     false

@@ -1,6 +1,7 @@
 import {
   type CoreInput,
   maxItems as coreItems,
+  type OpenEdit,
   type Proposal,
 } from "../../../packages/core/gen/core.ts";
 import {
@@ -13,6 +14,7 @@ import {
   type Value,
 } from "../../../proto/gen/v1.ts";
 import { atTop } from "./tree.ts";
+import { anyPass } from "./passes.ts";
 
 const digest = new Uint8Array(32);
 const nothing: Value = { kind: { case: "unknown" } };
@@ -114,12 +116,15 @@ const proposalOf = (edit: Edit): Proposal => ({
   sender: { id: "a" },
   oldestOpenEdit: 1,
   edit,
+  ...anyPass,
 });
+
+const openEditOf = ({ can: _, passPosition: __, ...rest }: Proposal): OpenEdit => rest;
 
 const inputWith = (kind: "decide" | "preview", proposals: ReadonlyArray<Proposal>): CoreInput =>
   kind === "decide"
     ? { kind: { case: kind, value: { proposals, savedAt: 1, heldIds: [] } } }
-    : { kind: { case: kind, value: { proposals } } };
+    : { kind: { case: kind, value: { proposals: proposals.map(openEditOf) } } };
 
 export const groupOf = (kind: "decide" | "preview", all: ReadonlyArray<Edit>): CoreInput =>
   inputWith(kind, all.map(proposalOf));
@@ -165,6 +170,7 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
     sender: { id, agent: { personId: id, unknown: newer }, unknown: newer },
     oldestOpenEdit: 1,
     edit: { ...editOf(times(kind === "decide" ? 2049 : 1, change), newer), clientId: id },
+    ...anyPass,
     unknown: newer,
   };
 
@@ -186,7 +192,7 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
 /** As many copies of the edit as one input can hold. */
 export const inputOf = (kind: "decide" | "preview", value: Edit): CoreInput => {
   const count = Math.min(
-    Math.floor(LARGEST_INPUT / (sizeOf(value) + 14)),
+    Math.floor(LARGEST_INPUT / (sizeOf(value) + 48)),
     Math.floor(coreItems.coreInput / (1 + itemsInEdit(value))),
     kind === "decide" ? 256 : 100_000,
   );

@@ -8,8 +8,20 @@ package sanguine.core;
 import "limits.proto";
 import "v1/sanguine.proto";
 
-// An edit with what the host knows about its sender.
+// An edit to decide, with what the host knows about its sender.
 message Proposal {
+  sanguine.v1.Sender sender = 1 [(sanguine.limits.field) = {required: true}];
+  uint64 oldest_open_edit = 2 [(sanguine.limits.field) = {min: 1}];
+  sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
+  // What the pass of the sender allows at this moment. For an agent, only what the pass allows both the
+  // agent and its person. A host that leaves it out can decide nothing.
+  sanguine.v1.Rights can = 4 [(sanguine.limits.field) = {required: true}];
+  // The head of the canvas when that pass was signed (S13, S16).
+  uint64 pass_position = 5;
+}
+
+// An edit to show. A guess asks for no pass.
+message OpenEdit {
   sanguine.v1.Sender sender = 1 [(sanguine.limits.field) = {required: true}];
   uint64 oldest_open_edit = 2 [(sanguine.limits.field) = {min: 1}];
   sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
@@ -22,6 +34,16 @@ message Decide {
   // Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The
   // core takes them as they are.
   repeated string held_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 10000}];
+}
+
+// Ends every pass of a person that was signed before (S16). It makes one entry, alone in its group.
+message EndAccess {
+  string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  bool ends_runs = 2;
+  bytes request_id = 3 [(sanguine.limits.field) = {min_bytes: 16, max_bytes: 16}];
+  string by = 4 [(sanguine.limits.field) = {max_bytes: 64}];
+  // As in Decide.
+  uint64 saved_at = 5 [(sanguine.limits.field) = {min: 1}];
 }
 
 message Stored {
@@ -46,7 +68,7 @@ message Dropped {
 // not fit here any more, and says so.
 message ShowOpenEdits {
   option (sanguine.limits.message) = {max_bytes: 33554432};
-  repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 100000}];
+  repeated OpenEdit proposals = 1 [(sanguine.limits.field) = {max_count: 100000}];
 }
 
 enum StateCopy {
@@ -78,6 +100,12 @@ message ReadChanges {
   uint32 page = 2;
 }
 
+// Asks for one page of everybody whose access was ended, as Read does for a copy. It shares one reading
+// with Read and ReadChanges.
+message ReadAccessEnds {
+  uint32 page = 1;
+}
+
 // Asks for one part of a snapshot. Part 0 begins one of the confirmed copy as it is now. Then the host
 // asks for the next number while a part says more. Other inputs can come in between, and the snapshot
 // does not change. Any other number is the fault READ_INTERRUPTED and ends the snapshot.
@@ -107,10 +135,10 @@ message ComparePart {
 // entries to load. Any edit fits alone, also with every held id. The host splits a group with more
 // items and never refuses an edit for this.
 //
-// Reading an input takes at most three times its bytes and 1.9 KiB for each item, so any input
-// takes less than 284 MiB. That does not count what the core reads from the entries of a load.
+// Reading an input takes at most three times its bytes and 2.1 KiB for each item, so any input
+// takes less than 298 MiB. That does not count what the core reads from the entries of a load.
 //
-// A whole load takes less than 155 MiB, but only if the core frees each entry before it reads the
+// A whole load takes less than 157 MiB, but only if the core frees each entry before it reads the
 // next one. All entries at once can need more than 4 GiB.
 message CoreInput {
   option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10, max_items: 100000};
@@ -126,6 +154,8 @@ message CoreInput {
     StopSnapshot stop_snapshot = 9;
     LoadPart load_part = 10;
     ComparePart compare_part = 11;
+    EndAccess end_access = 12;
+    ReadAccessEnds access_ends = 13;
   }
 }
 
@@ -141,13 +171,16 @@ enum Fault {
   FAULT_WRONG_HEAD = 5;
   // The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry.
   FAULT_UNREADABLE = 6;
-  // The page or part does not follow the last one. See Read, ReadChanges, ReadSnapshot and ComparePart.
+  // The page or part does not follow the last one. See Read, ReadChanges, ReadAccessEnds, ReadSnapshot
+  // and ComparePart.
   FAULT_READ_INTERRUPTED = 7;
   // A part that cannot be read, has another format or something unknown, or does not fit the parts
   // before it.
   FAULT_BAD_PART = 8;
   // The core has got a part of a snapshot, and not yet all of them.
   FAULT_OPENING = 9;
+  // The pass of an edit was signed before the access of its person ended. The host had to stop it (S9).
+  FAULT_ACCESS_ENDED = 10;
 }
 
 // The core did what the input asked and has nothing to say, also after a Decide without proposals.
@@ -167,12 +200,12 @@ message Batch {
   // Each item is an encoded Entry.
   repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4194304, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
   // One for each edit that the group took, in its order. They are the first proposals of the Decide, and
-  // at least one. The host sends the others again: section 3 of model/SPEC.md says when a group ends
+  // at least one. None after EndAccess. The host sends the others again: section 3 of model/SPEC.md says when a group ends
   // early.
   repeated Decided decided = 3 [(sanguine.limits.field) = {max_count: 256}];
 }
 
-// Always has at least one answer. For a Decide without entries, there is one for each edit that the group
+// Has at least one answer, except when the entry of EndAccess was stored. For a Decide without entries, there is one for each edit that the group
 // took, as in Batch.
 message Released {
   repeated sanguine.v1.Answer answers = 1 [(sanguine.limits.field) = {max_count: 256}];
@@ -259,6 +292,14 @@ message Compared {
   bool more = 2;
 }
 
+// One page of the confirmed copy: everybody whose access was ended, each once, sorted by the bytes of the
+// ids. Where the core cuts is free, but a page that says more has somebody.
+message AccessEnds {
+  option (sanguine.limits.message) = {max_bytes: 4194304};
+  repeated sanguine.v1.AccessEnd ends = 1 [(sanguine.limits.field) = {max_count: 1000000}];
+  bool more = 2;
+}
+
 message CoreOutput {
   option (sanguine.limits.message) = {root: true, max_bytes: 301989888, max_depth: 8};
   oneof kind {
@@ -272,5 +313,6 @@ message CoreOutput {
     Changes changes = 8;
     Part part = 9;
     Compared compared = 10;
+    AccessEnds access_ends = 11;
   }
 }

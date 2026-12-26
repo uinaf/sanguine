@@ -1437,7 +1437,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 6."
+          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 7."
         },
         "writers": {
           "type": "array",
@@ -1445,7 +1445,7 @@
             "$ref": "#/$defs/Author"
           },
           "maxItems": 13599,
-          "description": "Everybody whom this entry names, each once, in the order of the first use. The first one made it."
+          "description": "Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded has none."
         },
         "savedAt": {
           "type": "integer",
@@ -1523,6 +1523,22 @@
               "type": "object",
               "properties": {
                 "case": {
+                  "const": "accessEnded"
+                },
+                "value": {
+                  "$ref": "#/$defs/AccessEnded"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
                   "const": "unknown"
                 }
               },
@@ -1551,7 +1567,7 @@
       "additionalProperties": false
     },
     "SavedEdit": {
-      "description": "In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39).",
+      "description": "In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39).",
       "type": "object",
       "properties": {
         "clientId": {
@@ -2123,6 +2139,46 @@
         "oldestOpenEdit",
         "objects",
         "returned"
+      ],
+      "additionalProperties": false
+    },
+    "AccessEnded": {
+      "description": "Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it.",
+      "type": "object",
+      "properties": {
+        "personId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "endsRuns": {
+          "type": "boolean",
+          "description": "It also ends every open run that works for this person. True for a removal, and false when somebody only gets other permissions."
+        },
+        "requestId": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{20}[A-Za-z0-9+/][AQgw]==$",
+          "description": "Random bytes of the caller, so that a request that comes again is found in the log (S2). 16 bytes."
+        },
+        "by": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Who did it, as the backend says. It can be empty. At most 64 bytes in UTF-8."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "personId",
+        "endsRuns",
+        "requestId",
+        "by"
       ],
       "additionalProperties": false
     },
@@ -2738,7 +2794,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991,
-          "description": "The entry that ended or undid it, the newest one of them. 0 for an open run."
+          "description": "The entry that ended or undid it, the newest one of them. 0 for an open run. Several runs can have the same one, because an AccessEnded ends all runs of a person."
         },
         "tooOld": {
           "type": "boolean",
@@ -2781,15 +2837,78 @@
       ],
       "additionalProperties": false
     },
+    "LastStop": {
+      "description": "The newest entry that stopped this agent for this person (S13).",
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "personId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "agentId",
+        "personId",
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "AccessEnd": {
+      "description": "The newest AccessEnded of this person (S16).",
+      "type": "object",
+      "properties": {
+        "personId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "personId",
+        "position"
+      ],
+      "additionalProperties": false
+    },
     "SnapshotPart": {
-      "description": "One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. At most 262144 bytes in the binary form.",
+      "description": "One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the runs, the last Stops and the ends of access, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. At most 262144 bytes in the binary form.",
       "type": "object",
       "properties": {
         "format": {
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "Version of the meaning of a snapshot. Always field 1. This file is 2. It has nothing to do with the format of an entry."
+          "description": "Version of the meaning of a snapshot. Always field 1. This file is 3. It has nothing to do with the format of an entry."
         },
         "position": {
           "type": "integer",
@@ -2852,6 +2971,21 @@
           "maximum": 9007199254740991,
           "description": "The highest run whose record is gone, or 0. The same in all parts."
         },
+        "lastStops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LastStop"
+          },
+          "maxItems": 1000000,
+          "description": "Without these two, an old pass could count again."
+        },
+        "accessEnds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccessEnd"
+          },
+          "maxItems": 1000000
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -2869,7 +3003,9 @@
         "deletedIds",
         "clients",
         "runs",
-        "forgottenRun"
+        "forgottenRun",
+        "lastStops",
+        "accessEnds"
       ],
       "additionalProperties": false
     },
@@ -3194,7 +3330,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "The protocol that the client speaks. This file is 7."
+          "description": "The protocol that the client speaks. This file is 8."
         },
         "clientId": {
           "type": "string",

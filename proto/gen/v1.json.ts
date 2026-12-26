@@ -310,13 +310,14 @@ export type EntryKindJson =
   | { readonly case: "runStarted"; readonly value: RunStartedJson }
   | { readonly case: "runEnded"; readonly value: RunEndedJson }
   | { readonly case: "undo"; readonly value: UndoJson }
+  | { readonly case: "accessEnded"; readonly value: AccessEndedJson }
   | { readonly case: "unknown" };
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export interface EntryJson {
-  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 6. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 7. */
   readonly format: number;
-  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
+  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded has none. */
   readonly writers: readonly AuthorJson[];
   /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
   readonly savedAt: number;
@@ -325,7 +326,7 @@ export interface EntryJson {
   readonly unknown?: string;
 }
 
-/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
+/** In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export interface SavedEditJson {
   readonly clientId: string;
   readonly number: number;
@@ -422,6 +423,18 @@ export interface UndoJson {
   readonly objects: readonly UndoneObjectJson[];
   /** Sorted in the same way. */
   readonly returned: readonly ReturnedJson[];
+  readonly unknown?: string;
+}
+
+/** Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it. */
+export interface AccessEndedJson {
+  readonly personId: string;
+  /** It also ends every open run that works for this person. True for a removal, and false when somebody only gets other permissions. */
+  readonly endsRuns: boolean;
+  /** Random bytes of the caller, so that a request that comes again is found in the log (S2). */
+  readonly requestId: string;
+  /** Who did it, as the backend says. It can be empty. */
+  readonly by: string;
   readonly unknown?: string;
 }
 
@@ -549,7 +562,7 @@ export interface SnapshotRunJson {
   readonly author: number;
   /** 1 open, 2 ended, 3 undone. */
   readonly stage: number;
-  /** The entry that ended or undid it, the newest one of them. 0 for an open run. */
+  /** The entry that ended or undid it, the newest one of them. 0 for an open run. Several runs can have the same one, because an AccessEnded ends all runs of a person. */
   readonly closedAt: number;
   /** Its earlier values are gone, so it can no longer be undone. */
   readonly tooOld: boolean;
@@ -561,9 +574,24 @@ export interface SnapshotRunJson {
   readonly unknown?: string;
 }
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** The newest entry that stopped this agent for this person (S13). */
+export interface LastStopJson {
+  readonly agentId: string;
+  readonly personId: string;
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+/** The newest AccessEnded of this person (S16). */
+export interface AccessEndJson {
+  readonly personId: string;
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the runs, the last Stops and the ends of access, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export interface SnapshotPartJson {
-  /** Version of the meaning of a snapshot. Always field 1. This file is 2. It has nothing to do with the format of an entry. */
+  /** Version of the meaning of a snapshot. Always field 1. This file is 3. It has nothing to do with the format of an entry. */
   readonly format: number;
   /** The head of the copy. The same in all parts. */
   readonly position: number;
@@ -579,6 +607,9 @@ export interface SnapshotPartJson {
   readonly runs: readonly SnapshotRunJson[];
   /** The highest run whose record is gone, or 0. The same in all parts. */
   readonly forgottenRun: number;
+  /** Without these two, an old pass could count again. */
+  readonly lastStops: readonly LastStopJson[];
+  readonly accessEnds: readonly AccessEndJson[];
   readonly unknown?: string;
 }
 
@@ -619,7 +650,7 @@ export interface AnswerJson {
 }
 
 export interface HelloJson {
-  /** The protocol that the client speaks. This file is 7. */
+  /** The protocol that the client speaks. This file is 8. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -1370,6 +1401,10 @@ const readEntryKind = (r: JsonReader, json: Json): v1.EntryKind => {
       r.only(from, "case", "value");
 
       return { case: "undo", value: r.inside(from, "value", readUndo) };
+    case "accessEnded":
+      r.only(from, "case", "value");
+
+      return { case: "accessEnded", value: r.inside(from, "value", readAccessEnded) };
     case "unknown":
       r.only(from, "case");
 
@@ -1514,6 +1549,20 @@ const readUndo = (r: JsonReader, json: Json): v1.Undo => {
     oldestOpenEdit: r.inside(from, "oldestOpenEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
     objects: r.inside(from, "objects", (r, json) => r.list(json, 20399, readUndoneObject)),
     returned: r.inside(from, "returned", (r, json) => r.list(json, 20399, readReturned)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readAccessEnded = (r: JsonReader, json: Json): v1.AccessEnded => {
+  const from = r.fields(json);
+
+  r.only(from, "personId", "endsRuns", "requestId", "by", "unknown");
+
+  return {
+    personId: r.inside(from, "personId", (r, json) => r.text(json, 1, 64)),
+    endsRuns: r.inside(from, "endsRuns", (r, json) => r.flag(json)),
+    requestId: r.inside(from, "requestId", (r, json) => r.bytes(json, 16, 16)),
+    by: r.inside(from, "by", (r, json) => r.text(json, 0, 64)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1736,10 +1785,35 @@ const readSnapshotRun = (r: JsonReader, json: Json): v1.SnapshotRun => {
   };
 };
 
+const readLastStop = (r: JsonReader, json: Json): v1.LastStop => {
+  const from = r.fields(json);
+
+  r.only(from, "agentId", "personId", "position", "unknown");
+
+  return {
+    agentId: r.inside(from, "agentId", (r, json) => r.text(json, 1, 64)),
+    personId: r.inside(from, "personId", (r, json) => r.text(json, 1, 64)),
+    position: r.inside(from, "position", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readAccessEnd = (r: JsonReader, json: Json): v1.AccessEnd => {
+  const from = r.fields(json);
+
+  r.only(from, "personId", "position", "unknown");
+
+  return {
+    personId: r.inside(from, "personId", (r, json) => r.text(json, 1, 64)),
+    position: r.inside(from, "position", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
 const readSnapshotPart = (r: JsonReader, json: Json): v1.SnapshotPart => {
   const from = r.fields(json);
 
-  r.only(from, "format", "position", "number", "more", "writers", "objects", "deletedIds", "clients", "runs", "forgottenRun", "unknown");
+  r.only(from, "format", "position", "number", "more", "writers", "objects", "deletedIds", "clients", "runs", "forgottenRun", "lastStops", "accessEnds", "unknown");
 
   return r.fits({
     format: r.inside(from, "format", (r, json) => r.whole(json, 1, 4294967295)),
@@ -1752,6 +1826,8 @@ const readSnapshotPart = (r: JsonReader, json: Json): v1.SnapshotPart => {
     clients: r.inside(from, "clients", (r, json) => r.list(json, 1000000, readSnapshotClient)),
     runs: r.inside(from, "runs", (r, json) => r.list(json, 1000000, readSnapshotRun)),
     forgottenRun: r.inside(from, "forgottenRun", (r, json) => r.whole(json, 0, 9007199254740991)),
+    lastStops: r.inside(from, "lastStops", (r, json) => r.list(json, 1000000, readLastStop)),
+    accessEnds: r.inside(from, "accessEnds", (r, json) => r.list(json, 1000000, readAccessEnd)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   }, v1.encodeSnapshotPart);
 };
@@ -2505,6 +2581,8 @@ const writeEntryKind = (kind: v1.EntryKind): EntryKindJson => {
       return { case: "runEnded", value: writeRunEnded(kind.value) };
     case "undo":
       return { case: "undo", value: writeUndo(kind.value) };
+    case "accessEnded":
+      return { case: "accessEnded", value: writeAccessEnded(kind.value) };
     case "unknown":
       return { case: "unknown" };
   }
@@ -2592,6 +2670,14 @@ const writeUndo = (value: v1.Undo): UndoJson => ({
   oldestOpenEdit: value.oldestOpenEdit,
   objects: value.objects.map(writeUndoneObject),
   returned: value.returned.map(writeReturned),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeAccessEnded = (value: v1.AccessEnded): AccessEndedJson => ({
+  personId: value.personId,
+  endsRuns: value.endsRuns,
+  requestId: base64(value.requestId),
+  by: value.by,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2715,6 +2801,19 @@ const writeSnapshotRun = (value: v1.SnapshotRun): SnapshotRunJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
+const writeLastStop = (value: v1.LastStop): LastStopJson => ({
+  agentId: value.agentId,
+  personId: value.personId,
+  position: value.position,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeAccessEnd = (value: v1.AccessEnd): AccessEndJson => ({
+  personId: value.personId,
+  position: value.position,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
 const writeSnapshotPart = (value: v1.SnapshotPart): SnapshotPartJson => ({
   format: value.format,
   position: value.position,
@@ -2726,6 +2825,8 @@ const writeSnapshotPart = (value: v1.SnapshotPart): SnapshotPartJson => ({
   clients: value.clients.map(writeSnapshotClient),
   runs: value.runs.map(writeSnapshotRun),
   forgottenRun: value.forgottenRun,
+  lastStops: value.lastStops.map(writeLastStop),
+  accessEnds: value.accessEnds.map(writeAccessEnd),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 

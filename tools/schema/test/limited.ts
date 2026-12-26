@@ -9,6 +9,7 @@ import type {
   SnapshotPart,
   WriteRefusal,
 } from "../../../proto/gen/v1.ts";
+import { anyPass } from "./passes.ts";
 
 const PAD_HEAD = 7;
 
@@ -41,7 +42,7 @@ const noChanges = {
 };
 
 const noItems = {
-  ...{ format: 2, forgottenRun: 0 },
+  ...{ format: 3, forgottenRun: 0 },
   position: 0,
   number: 0,
   more: false,
@@ -50,6 +51,8 @@ const noItems = {
   deletedIds: [],
   clients: [],
   runs: [],
+  lastStops: [],
+  accessEnds: [],
 };
 
 const entry = {
@@ -138,10 +141,16 @@ export const limited: ReadonlyArray<Limited> = [
     kind: {
       case: "decide",
       value: {
-        proposals: [{ sender: author, oldestOpenEdit: 1, edit: { ...edit, unknown } }],
+        proposals: [{ sender: author, oldestOpenEdit: 1, edit: { ...edit, unknown }, ...anyPass }],
         savedAt: 1,
         heldIds: [],
       },
+    },
+  })),
+  nested("Edit", "OpenEdit", "CoreInput", 1_048_576, "OpenEdit.edit", (unknown): CoreInput => ({
+    kind: {
+      case: "preview",
+      value: { proposals: [{ sender: author, oldestOpenEdit: 1, edit: { ...edit, unknown } }] },
     },
   })),
   nested(
@@ -192,6 +201,16 @@ export const limited: ReadonlyArray<Limited> = [
     "CoreOutput.shown",
     (unknown): CoreOutput => ({
       kind: { case: "shown", value: { objects: [], more: false, writers: [], unknown } },
+    }),
+  ),
+  nested(
+    "AccessEnds",
+    "CoreOutput",
+    "CoreOutput",
+    4_194_304,
+    "CoreOutput.accessEnds",
+    (unknown): CoreOutput => ({
+      kind: { case: "accessEnds", value: { ends: [], more: false, unknown } },
     }),
   ),
   nested(

@@ -266,7 +266,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["Entry", {
-    kinds: [{"name":"kind","fields":[4,5,6,7]}],
+    kinds: [{"name":"kind","fields":[4,5,6,7,8]}],
     fields: new Map([
       [1, {"name":"format","wire":0}],
       [2, {"name":"writers","wire":2,"many":true,"message":"Author"}],
@@ -275,6 +275,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [5, {"name":"runStarted","wire":2,"message":"RunStarted"}],
       [6, {"name":"runEnded","wire":2,"message":"RunEnded"}],
       [7, {"name":"undo","wire":2,"message":"Undo"}],
+      [8, {"name":"accessEnded","wire":2,"message":"AccessEnded"}],
     ]),
   }],
   ["SavedEdit", {
@@ -360,6 +361,15 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [5, {"name":"oldestOpenEdit","wire":0}],
       [7, {"name":"objects","wire":2,"many":true,"message":"UndoneObject"}],
       [8, {"name":"returned","wire":2,"many":true,"message":"Returned"}],
+    ]),
+  }],
+  ["AccessEnded", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"personId","wire":2}],
+      [2, {"name":"endsRuns","wire":0}],
+      [3, {"name":"requestId","wire":2}],
+      [4, {"name":"by","wire":2}],
     ]),
   }],
   ["Entries", {
@@ -479,6 +489,21 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [7, {"name":"undoItems","wire":0}],
     ]),
   }],
+  ["LastStop", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"agentId","wire":2}],
+      [2, {"name":"personId","wire":2}],
+      [3, {"name":"position","wire":0}],
+    ]),
+  }],
+  ["AccessEnd", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"personId","wire":2}],
+      [2, {"name":"position","wire":0}],
+    ]),
+  }],
   ["SnapshotPart", {
     kinds: [],
     fields: new Map([
@@ -492,6 +517,8 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [8, {"name":"clients","wire":2,"many":true,"message":"SnapshotClient"}],
       [9, {"name":"runs","wire":2,"many":true,"message":"SnapshotRun"}],
       [10, {"name":"forgottenRun","wire":0}],
+      [11, {"name":"lastStops","wire":2,"many":true,"message":"LastStop"}],
+      [12, {"name":"accessEnds","wire":2,"many":true,"message":"AccessEnd"}],
     ]),
   }],
   ["Saved", {

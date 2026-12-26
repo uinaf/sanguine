@@ -24,6 +24,7 @@ import { instance, is, number, parse } from "valibot";
 import { fill, fullObjects, largestObject, objectSize } from "./entries.ts";
 import { refusalOf } from "./values.ts";
 import { atTop, heldAtTop } from "./tree.ts";
+import { anyPass } from "./passes.ts";
 
 const digest = new Uint8Array(32).fill(7);
 const longText = "x".repeat(65_536);
@@ -45,6 +46,7 @@ const proposal = (number: number, changes: ReadonlyArray<Change>): Proposal => (
   sender: { id: "ann" },
   oldestOpenEdit: 1,
   edit: { clientId: "c1", number, digest, changes, run: 0, countsIn: "" },
+  ...anyPass,
 });
 
 const preview = (count: number): CoreInput => ({
@@ -187,8 +189,8 @@ test("the writer stops before its buffer passes the limit", () => {
     );
   });
 
-  const time = 2;
-  assert.ok(nested <= 1_048_576 + time, `the buffer grew to ${nested}`);
+  const timeAndPass = 27;
+  assert.ok(nested <= 1_048_576 + timeAndPass, `the buffer grew to ${nested}`);
 });
 
 for (const [kind, copy] of [

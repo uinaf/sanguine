@@ -469,13 +469,14 @@ export type EntryKind =
   | { readonly case: "runStarted"; readonly value: RunStarted }
   | { readonly case: "runEnded"; readonly value: RunEnded }
   | { readonly case: "undo"; readonly value: Undo }
+  | { readonly case: "accessEnded"; readonly value: AccessEnded }
   | { readonly case: "unknown" };
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export interface Entry {
-  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 6. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 7. */
   readonly format: number;
-  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
+  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded has none. */
   readonly writers: readonly Author[];
   /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
   readonly savedAt: number;
@@ -484,7 +485,7 @@ export interface Entry {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
+/** In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export interface SavedEdit {
   readonly clientId: string;
   readonly number: number;
@@ -577,6 +578,18 @@ export interface Undo {
   readonly objects: readonly UndoneObject[];
   /** Sorted in the same way. */
   readonly returned: readonly Returned[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it. */
+export interface AccessEnded {
+  readonly personId: string;
+  /** It also ends every open run that works for this person. True for a removal, and false when somebody only gets other permissions. */
+  readonly endsRuns: boolean;
+  /** Random bytes of the caller, so that a request that comes again is found in the log (S2). */
+  readonly requestId: Uint8Array;
+  /** Who did it, as the backend says. It can be empty. */
+  readonly by: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -703,7 +716,7 @@ export interface SnapshotRun {
   /** As in StoredField. */
   readonly author: number;
   readonly stage: RunStage;
-  /** The entry that ended or undid it, the newest one of them. 0 for an open run. */
+  /** The entry that ended or undid it, the newest one of them. 0 for an open run. Several runs can have the same one, because an AccessEnded ends all runs of a person. */
   readonly closedAt: number;
   /** Its earlier values are gone, so it can no longer be undone. */
   readonly tooOld: boolean;
@@ -715,9 +728,24 @@ export interface SnapshotRun {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** The newest entry that stopped this agent for this person (S13). */
+export interface LastStop {
+  readonly agentId: string;
+  readonly personId: string;
+  readonly position: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** The newest AccessEnded of this person (S16). */
+export interface AccessEnd {
+  readonly personId: string;
+  readonly position: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the runs, the last Stops and the ends of access, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export interface SnapshotPart {
-  /** Version of the meaning of a snapshot. Always field 1. This file is 2. It has nothing to do with the format of an entry. */
+  /** Version of the meaning of a snapshot. Always field 1. This file is 3. It has nothing to do with the format of an entry. */
   readonly format: number;
   /** The head of the copy. The same in all parts. */
   readonly position: number;
@@ -733,6 +761,9 @@ export interface SnapshotPart {
   readonly runs: readonly SnapshotRun[];
   /** The highest run whose record is gone, or 0. The same in all parts. */
   readonly forgottenRun: number;
+  /** Without these two, an old pass could count again. */
+  readonly lastStops: readonly LastStop[];
+  readonly accessEnds: readonly AccessEnd[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -772,7 +803,7 @@ export interface Answer {
 }
 
 export interface Hello {
-  /** The protocol that the client speaks. This file is 7. */
+  /** The protocol that the client speaks. This file is 8. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -2744,23 +2775,27 @@ export const readEntry = (reader: Reader, end: number): Entry => {
         savedAt = reader.unsigned(end, 1, 9007199254740991);
         break;
       case 34:
-        seen = reader.once(seen, 240, 16, start);
+        seen = reader.once(seen, 496, 16, start);
         kind = { case: "edit", value: readSavedEdit(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 240, 32, start);
+        seen = reader.once(seen, 496, 32, start);
         kind = { case: "runStarted", value: readRunStarted(reader, reader.message(end, 9007199254740991)) };
         break;
       case 50:
-        seen = reader.once(seen, 240, 64, start);
+        seen = reader.once(seen, 496, 64, start);
         kind = { case: "runEnded", value: readRunEnded(reader, reader.message(end, 9007199254740991)) };
         break;
       case 58:
-        seen = reader.once(seen, 240, 128, start);
+        seen = reader.once(seen, 496, 128, start);
         kind = { case: "undo", value: readUndo(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 66:
+        seen = reader.once(seen, 496, 256, start);
+        kind = { case: "accessEnded", value: readAccessEnded(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 254, start, end);
+        reader.skip(key, 510, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -2774,7 +2809,7 @@ export const readEntry = (reader: Reader, end: number): Entry => {
 
 export const writeEntry = (writer: Writer, value: Entry): void => {
   const kept = writer.hold(20400, "Entry");
-  writer.unknown(value.unknown, 254, "Entry.unknown");
+  writer.unknown(value.unknown, 510, "Entry.unknown");
   switch (value.kind.case) {
     case "edit": {
       const before = writer.used;
@@ -2798,6 +2833,12 @@ export const writeEntry = (writer: Writer, value: Entry): void => {
       const before = writer.used;
       writeUndo(writer, value.kind.value);
       writer.message(58, before);
+      break;
+    }
+    case "accessEnded": {
+      const before = writer.used;
+      writeAccessEnded(writer, value.kind.value);
+      writer.message(66, before);
       break;
     }
     case "unknown":
@@ -3420,6 +3461,62 @@ export const writeUndo = (writer: Writer, value: Undo): void => {
   }
   {
     writer.text(10, value.clientId, 1, 64, "Undo.clientId");
+  }
+};
+
+export const readAccessEnded = (reader: Reader, end: number): AccessEnded => {
+  let personId: string = "";
+  let endsRuns: boolean = false;
+  let requestId: Uint8Array = NO_BYTES;
+  let by: string = "";
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        personId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        endsRuns = reader.unsigned(end, 0, 1) === 1;
+        break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        requestId = reader.bytes(end, 16, 16);
+        break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        by = reader.text(end, 0, 64);
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 10) !== 10) return reader.stop("missing", end);
+
+  return { personId, endsRuns, requestId, by, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeAccessEnded = (writer: Writer, value: AccessEnded): void => {
+  writer.unknown(value.unknown, 30, "AccessEnded.unknown");
+  if (value.by.length > 0) {
+    writer.text(34, value.by, 0, 64, "AccessEnded.by");
+  }
+  {
+    writer.bytes(26, value.requestId, 16, 16, "AccessEnded.requestId");
+  }
+  if (value.endsRuns) {
+    writer.flag(16, value.endsRuns);
+  }
+  {
+    writer.text(10, value.personId, 1, 64, "AccessEnded.personId");
   }
 };
 
@@ -4229,6 +4326,94 @@ export const writeSnapshotRun = (writer: Writer, value: SnapshotRun): void => {
   }
 };
 
+export const readLastStop = (reader: Reader, end: number): LastStop => {
+  let agentId: string = "";
+  let personId: string = "";
+  let position: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        agentId = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        personId = reader.text(end, 1, 64);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        position = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 14) !== 14) return reader.stop("missing", end);
+
+  return { agentId, personId, position, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeLastStop = (writer: Writer, value: LastStop): void => {
+  writer.unknown(value.unknown, 14, "LastStop.unknown");
+  {
+    writer.unsigned(24, value.position, 1, 9007199254740991, "LastStop.position");
+  }
+  {
+    writer.text(18, value.personId, 1, 64, "LastStop.personId");
+  }
+  {
+    writer.text(10, value.agentId, 1, 64, "LastStop.agentId");
+  }
+};
+
+export const readAccessEnd = (reader: Reader, end: number): AccessEnd => {
+  let personId: string = "";
+  let position: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        personId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        position = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { personId, position, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeAccessEnd = (writer: Writer, value: AccessEnd): void => {
+  writer.unknown(value.unknown, 6, "AccessEnd.unknown");
+  {
+    writer.unsigned(16, value.position, 1, 9007199254740991, "AccessEnd.position");
+  }
+  {
+    writer.text(10, value.personId, 1, 64, "AccessEnd.personId");
+  }
+};
+
 export const readSnapshotPart = (reader: Reader, end: number): SnapshotPart => {
   let format: number = 0;
   let position: number = 0;
@@ -4240,6 +4425,8 @@ export const readSnapshotPart = (reader: Reader, end: number): SnapshotPart => {
   const clients: SnapshotClient[] = [];
   const runs: SnapshotRun[] = [];
   let forgottenRun: number = 0;
+  const lastStops: LastStop[] = [];
+  const accessEnds: AccessEnd[] = [];
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -4288,19 +4475,49 @@ export const readSnapshotPart = (reader: Reader, end: number): SnapshotPart => {
         seen = reader.once(seen, 1024, 1024, start);
         forgottenRun = reader.unsigned(end, 0, 9007199254740991);
         break;
+      case 90:
+        reader.room(lastStops.length, 1000000, start);
+        lastStops.push(readLastStop(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 98:
+        reader.room(accessEnds.length, 1000000, start);
+        accessEnds.push(readAccessEnd(reader, reader.message(end, 9007199254740991)));
+        break;
       default:
-        reader.skip(key, 2046, start, end);
+        reader.skip(key, 8190, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 2) !== 2) return reader.stop("missing", end);
 
-  return { format, position, number, more, writers, objects, deletedIds, clients, runs, forgottenRun, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { format, position, number, more, writers, objects, deletedIds, clients, runs, forgottenRun, lastStops, accessEnds, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeSnapshotPart = (writer: Writer, value: SnapshotPart): void => {
-  writer.unknown(value.unknown, 2046, "SnapshotPart.unknown");
+  writer.unknown(value.unknown, 8190, "SnapshotPart.unknown");
+  writer.count(value.accessEnds.length, 1000000, "SnapshotPart.accessEnds");
+
+  for (let index = value.accessEnds.length - 1; index >= 0; index -= 1) {
+    const item = value.accessEnds[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeAccessEnd(writer, item);
+      writer.message(98, before);
+    }
+  }
+  writer.count(value.lastStops.length, 1000000, "SnapshotPart.lastStops");
+
+  for (let index = value.lastStops.length - 1; index >= 0; index -= 1) {
+    const item = value.lastStops[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeLastStop(writer, item);
+      writer.message(90, before);
+    }
+  }
   if (value.forgottenRun !== 0) {
     writer.unsigned(80, value.forgottenRun, 0, 9007199254740991, "SnapshotPart.forgottenRun");
   }
@@ -5963,6 +6180,9 @@ export const hasUnknownKindUndo = (value: Undo): boolean =>
   value.objects.some(hasUnknownKindUndoneObject) ||
   value.returned.some(hasUnknownKindReturned);
 
+export const hasUnknownAccessEnded = (value: AccessEnded): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 export const hasUnknownEntries = (value: Entries): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
@@ -6040,13 +6260,21 @@ export const hasUnknownKindSnapshotRun = (value: SnapshotRun): boolean =>
   !isKnownRunStage(value.stage) ||
   value.earlier.some(hasUnknownKindEarlier);
 
+export const hasUnknownLastStop = (value: LastStop): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownAccessEnd = (value: AccessEnd): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 /** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
 export const hasUnknownSnapshotPart = (value: SnapshotPart): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.writers.some(hasUnknownAuthor) ||
   value.objects.some(hasUnknownSnapshotObject) ||
   value.clients.some(hasUnknownSnapshotClient) ||
-  value.runs.some(hasUnknownSnapshotRun);
+  value.runs.some(hasUnknownSnapshotRun) ||
+  value.lastStops.some(hasUnknownLastStop) ||
+  value.accessEnds.some(hasUnknownAccessEnd);
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindSnapshotPart = (value: SnapshotPart): boolean =>
@@ -6271,7 +6499,9 @@ export const itemsInSnapshotPart = (value: SnapshotPart): number =>
   total(value.objects, itemsInSnapshotObject) +
   value.deletedIds.length +
   total(value.clients, itemsInSnapshotClient) +
-  total(value.runs, itemsInSnapshotRun);
+  total(value.runs, itemsInSnapshotRun) +
+  value.lastStops.length +
+  value.accessEnds.length;
 
 export const itemsInDragPreview = (value: DragPreview): number =>
   value.fields.length;

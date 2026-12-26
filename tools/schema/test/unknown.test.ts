@@ -36,6 +36,7 @@ import {
 } from "./values.ts";
 import { schema } from "./schema.ts";
 import { atTop } from "./tree.ts";
+import { anyPass } from "./passes.ts";
 
 const bytes = (...values: ReadonlyArray<number>): Uint8Array => Uint8Array.from(values);
 const newField = bytes(0xf8, 0x07, 1);
@@ -71,7 +72,7 @@ const decide = (edit: Edit, more: Partial<Proposal> = {}): CoreInput => ({
   kind: {
     case: "decide",
     value: {
-      proposals: [{ sender: author, oldestOpenEdit: 1, edit, ...more }],
+      proposals: [{ sender: author, oldestOpenEdit: 1, edit, ...anyPass, ...more }],
       savedAt: 1,
       heldIds: [],
     },
