@@ -146,7 +146,15 @@ function openStore(name: string): Promise<IDBDatabase> {
     request.result.createObjectStore("tabs");
   });
 
-  return answerOf(request);
+  const opened = answerOf(request);
+
+  opened.catch(() => {
+    request.addEventListener("success", () => {
+      request.result.close();
+    });
+  });
+
+  return opened;
 }
 
 const reading = (store: IDBDatabase): IDBObjectStore =>
@@ -293,8 +301,8 @@ const deviceOf = (
       const timer = setTimeout(() => {
         writing.abort();
         forget();
-        gate.shut();
         reject(new DeviceBlocked("another tab holds up the device"));
+        gate.shut();
       }, answerMs);
 
       const stays = (request: IDBRequest) => {
