@@ -4,6 +4,7 @@ import { decodeClientMessage, decodeServerMessage, RefusalReason } from "@sangui
 
 import { type Books, type Edit, hex, isEqual, keyOf } from "./books.ts";
 import { type Canvas, decide, empty, type Reason, sayTask } from "./canvas.ts";
+import { type Hands, plainAnswer } from "./hands.ts";
 import type { Mail } from "./network.ts";
 import type { People } from "./people.ts";
 import type { Stage } from "./stage.ts";
@@ -155,6 +156,7 @@ export function watchOwners(
   { fail, object, saw, now: time }: Stage,
   { entries, canvases, readNew, who, placeOf, floorOf }: Books,
   people: People,
+  hands: Pick<Hands, "sends" | "lieAboutHold">,
   canvas: string,
 ): Owners {
   const owners = new Map<string, Owner>();
@@ -465,6 +467,11 @@ export function watchOwners(
       case "tooLarge":
         return lieAboutJournal(owner, arrival, edit);
 
+      case "held":
+        return edit.sender.agent === undefined
+          ? "no person waits for a hold (H9)"
+          : hands.lieAboutHold({ server, since: arrival.at, entries: arrival.entries, edit });
+
       default:
         return "no story comes near that limit";
     }
@@ -623,7 +630,7 @@ export function watchOwners(
       return;
     }
 
-    const { kind } = decoded.value;
+    const kind = plainAnswer(decoded.value.kind);
     const client = clientOf.get(line);
     const newestLine = lineOf.get(`${server} ${client}`);
     const { knows, surely } = owners.get(server) ?? { knows: 0, surely: 0 };
@@ -1024,6 +1031,16 @@ export function watchOwners(
         };
         owner.tries.push(owner.open);
         checkOrder(owner, owner.open);
+
+        const now = owner.open;
+
+        if (
+          [...owner.arrivals.values()].some(
+            ({ edit }) => edit !== undefined && canMeetHold(edit) && holds(now, edit),
+          )
+        ) {
+          hands.sends(server);
+        }
       }
 
       const now = owner.open;

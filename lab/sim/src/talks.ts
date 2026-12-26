@@ -16,6 +16,7 @@ import { type Books, hex } from "./books.ts";
 import { sayTask } from "./canvas.ts";
 import { chainOf } from "./errors.ts";
 import type { Devices } from "./devices.ts";
+import { plainAnswer } from "./hands.ts";
 import type { Caller, Mail } from "./network.ts";
 import type { People } from "./people.ts";
 import type { Stage } from "./stage.ts";
@@ -313,7 +314,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
         return;
       }
 
-      const { kind } = message.value;
+      const kind = plainAnswer(message.value.kind);
 
       if (kind.case === "welcome") {
         speaker.clientId = kind.value.clientId;

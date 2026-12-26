@@ -39,6 +39,8 @@ export type Tab = {
   readonly edit: (act: Act, card: number, id: number) => void;
   /** The person has cards in the hand for a while, moves the first one and lets go. */
   readonly hold: (hold: Hold) => void;
+  /** Until the bad day is over, its clock is this much too slow. */
+  readonly slowClock: (percent: number) => void;
   /** The number of the newest run that this agent knows to be saved, or 0. */
   readonly run: () => number;
   /** Somebody starts, finishes or stops a run. */
@@ -339,6 +341,7 @@ export function newTab(number: number, room: Room): Tab {
   let process: Process = { name, isAlive: false };
   let page: Page | undefined;
   let life = 0;
+  let [ownAt, setAt, pace] = [0, 0, 1];
   let run = 0;
 
   let read = { historyId: "", position: 0 };
@@ -641,7 +644,10 @@ export function newTab(number: number, room: Room): Tab {
 
           return structuredClone(profile.records().get(opened.name));
         }),
-        clock: { ...clockOf(stage, me), now: stage.now },
+        clock: {
+          now: ownTime,
+          sleep: (ms, stopped) => clockOf(stage, me).sleep(ms / pace, stopped),
+        },
         digest: async (content) => digest(content),
         random: () => stage.luck(`${name} waits`),
         newName: () =>
@@ -692,6 +698,14 @@ export function newTab(number: number, room: Room): Tab {
     network.loseTab(number, crashes && stage.luck("page vanishes") < 0.5);
     profile.close(forGood);
     judge.closes(number);
+  }
+
+  const ownTime = (): number => Math.floor(ownAt + (stage.now() - setAt) * pace);
+
+  function setPace(next: number): void {
+    ownAt = ownTime();
+    setAt = stage.now();
+    pace = next;
   }
 
   function change(work: Work, id: number, now: Page, replaces?: string): void {
@@ -751,13 +765,17 @@ export function newTab(number: number, room: Room): Tab {
 
       stage.saw(hand.isGranted() ? "let go of a granted hold" : "let go without a grant");
       edit("move", first, id);
-      hand.letGo();
       judge.letsGo(number, id);
+      hand.letGo();
     });
   }
 
   return {
     ...{ name, open, close, edit, hold },
+    slowClock: (percent) => {
+      stage.saw("clock of a page too slow");
+      setPace(1 - percent / 100);
+    },
     run: () => run,
     changeRun: (how, target, id) => {
       const isKnown = page?.picture().runs.some((each) => each.number === target);
@@ -849,6 +867,7 @@ export function newTab(number: number, room: Room): Tab {
     },
     calmDown: () => {
       isCalm = true;
+      setPace(1);
       armed = [];
       mustStop = false;
     },

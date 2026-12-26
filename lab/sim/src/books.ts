@@ -141,7 +141,7 @@ export function openBooks(
     const about = { tab, about: `edit ${id}` };
     const before = canvases[position - 1] ?? empty;
     const first = places.get(id);
-    const decision = decide(before, edit);
+    const decision = decide(before, edit, entry.heldBack);
 
     if (first !== undefined) {
       fail("stored twice", `${who(edit)} is entry ${first} and entry ${position}`, about);

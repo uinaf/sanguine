@@ -32,6 +32,68 @@ const killed = (at: number, when: Extract<Step, { do: "kill" }>["when"] = "now")
   ...{ do: "kill", at, server: 1, when, down: 500, vanishes: false, gently: false },
 });
 
+const withAgent = (...steps: ReadonlyArray<Step>): Story => ({
+  ...calm(1, 1, [
+    edit(1000, "Ann", 1, "create", 1),
+    edit(1100, "Ann", 2, "create", 2),
+    { do: "run", at: 1500, tab: 2, how: "start", of: 2, id: 3 },
+    edit(2000, "Bo", 4, "move", 1),
+    ...steps,
+  ]),
+  ...{ seed: 2, agents: [0, 1], lasts: 20_000 },
+});
+
+const inHand = (at: number, card: number, lasts: number, id: number): Step => ({
+  ...{ do: "hold", at, tab: 1, cards: [card], lasts, id },
+});
+
+export const heldStories = {
+  stalled: withAgent(
+    inHand(3000, 1, 12_000, 5),
+    { do: "stall", at: 4500, tab: 1, way: "up", lasts: 8000 },
+    edit(6000, "Bo", 6, "move", 1),
+    edit(9500, "Bo", 7, "move", 1),
+  ),
+  takenOver: {
+    ...withAgent(
+      inHand(3000, 1, 12_000, 5),
+      { do: "route", at: 4000, tab: 2, server: 2 },
+      { do: "stall", at: 4500, tab: 1, way: "both", lasts: 6000 },
+      {
+        ...{ do: "kill", at: 4600, server: 1, when: "now" },
+        ...{ down: 100, vanishes: false, gently: true },
+      },
+      edit(5000, "Bo", 6, "move", 1),
+    ),
+    servers: 2,
+  },
+  countedSlowly: withAgent(
+    { do: "slow clock", at: 2500, tab: 1, percent: 5 },
+    inHand(3000, 1, 12_000, 5),
+    { do: "stall", at: 4500, tab: 1, way: "up", lasts: 8000 },
+    edit(8100, "Bo", 6, "move", 1),
+  ),
+  undone: withAgent(inHand(3000, 1, 3000, 5), {
+    do: "run",
+    at: 4000,
+    tab: 1,
+    how: "undo",
+    of: 2,
+    id: 6,
+  }),
+  grabbedMeanwhile: withAgent(
+    { do: "journal", at: 2900, server: 1, how: "lands late", times: 1 },
+    { do: "run", at: 3000, tab: 1, how: "undo", of: 2, id: 5 },
+    inHand(3020, 1, 3000, 6),
+  ),
+  alwaysAnAgent: withAgent(
+    ...Array.from({ length: 60 }, (_, index) =>
+      edit(3000 + index * 7, "Bo", 10 + index, "move", 2),
+    ),
+    inHand(3100, 1, 3000, 5),
+  ),
+} as const;
+
 /** Played before the generated stories: bugs that the simulator once found, and rare moments. */
 export const fixed: ReadonlyArray<Fixed> = [
   ...(["newest", "all"] as const).flatMap((which) =>
@@ -850,6 +912,47 @@ export const fixed: ReadonlyArray<Fixed> = [
       ]),
       ...{ seed: 249_763_765, agents: [0, 1], lasts: 7000 },
     },
+  },
+  {
+    name: "a hold runs out while the questions of its page stand still, and then an agent goes on",
+    rule: "H8",
+    story: heldStories.stalled,
+  },
+  {
+    name: "a server dies, and a person who does not hear of it keeps the card",
+    rule: "H5",
+    story: heldStories.takenOver,
+  },
+  {
+    name: "a page whose clock is too slow stops believing in time",
+    rule: "H6",
+    story: heldStories.countedSlowly,
+  },
+  {
+    name: "an undo leaves the card that somebody holds",
+    rule: "H10",
+    story: heldStories.undone,
+  },
+  {
+    name: "a person grabs a card while the undo of its change is being stored",
+    rule: "H2",
+    story: heldStories.grabbedMeanwhile,
+  },
+  {
+    name: "a person grabs a card beside an agent that never stops",
+    rule: "H12",
+    story: heldStories.alwaysAnAgent,
+  },
+  {
+    name: "a release waits for an edit that the server asks the journal about",
+    rule: "H11, E3",
+    story: withAgent(
+      inHand(12_723, 1, 2347, 5),
+      { do: "journal", at: 8927, server: 1, how: "question unanswered", times: 2 },
+      { do: "still", at: 11_546, server: 1, lasts: 4484 },
+      edit(13_915, "Ann", 6, "nothing", 1),
+      edit(18_183, "Bo", 7, "move", 1),
+    ),
   },
 ];
 

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { Page } from "@sanguine.build/client/page";
 import { CoreTrapped, settledIn } from "@sanguine.build/core";
 
 import { hex } from "./books.ts";
@@ -11,7 +12,7 @@ import { newServer, Planted, type Server } from "./server.ts";
 import { newRun } from "./stage.ts";
 import { openMemory, openSqlite } from "./storage.ts";
 import { newProfile, type Profile } from "./profile.ts";
-import { canvasesOf, canvasOf, nameOfCanvas, type Step, type Story } from "./story.ts";
+import { canvasesOf, canvasOf, nameOfCanvas, senderOf, type Step, type Story } from "./story.ts";
 import { newTab, type Tab } from "./tab.ts";
 import type { Trouble } from "./verdict.ts";
 import { memoryWires, socketWires } from "./wire.ts";
@@ -129,8 +130,8 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     isTold: (mail) => {
       judgeFor(mail.tab).hears(mail);
     },
-    ends: (tab) => {
-      judgeFor(tab).losesHolds(tab);
+    ends: (tab, who) => {
+      judgeFor(tab).losesHolds(tab, who);
     },
   });
 
@@ -192,6 +193,9 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         break;
       case "slow":
         network.slow(step.tab, step.ms, stage.now() + step.lasts);
+        break;
+      case "slow clock":
+        tabs.get(step.tab)?.slowClock(step.percent);
         break;
       case "stall":
         network.stall(step.tab, step.way, step.lasts);
@@ -286,6 +290,8 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
   let isOver = false;
   const waiting = new Set(tabs.keys());
+  const grabbing = new Map<number, ReturnType<Page["hold"]>>();
+  const hasHolds = story.steps.some((step) => step.do === "hold");
 
   for (const step of story.steps) {
     stage.after(step.at, `story: ${step.do}`, () => {
@@ -373,9 +379,27 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
             judgeFor(number).mustBeLive(number);
           }
 
+          if (isLive && hasHolds) {
+            const hand = tabs.get(number)?.page()?.hold(["card 1"]);
+
+            if (hand !== undefined && senderOf(story, number).agent === undefined) {
+              grabbing.set(number, hand);
+            }
+          }
+
           if (isLive || isLate) {
             waiting.delete(number);
             profiles.get(number)?.makeRoom();
+          }
+        }
+
+        for (const [number, hand] of grabbing) {
+          const isGranted = hand.isGranted();
+
+          if (isGranted || stage.now() > story.lasts + liveMs) {
+            judgeFor(number).mustHold(number, isGranted);
+            hand.letGo();
+            grabbing.delete(number);
           }
         }
 
@@ -383,7 +407,8 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
           ? (quietSince ?? stage.now())
           : undefined;
 
-        const isDone = quietSince !== undefined && stage.now() - quietSince >= restMs;
+        const isDone =
+          grabbing.size === 0 && quietSince !== undefined && stage.now() - quietSince >= restMs;
 
         if (isDone || stage.now() > story.lasts + patienceMs) {
           break;
