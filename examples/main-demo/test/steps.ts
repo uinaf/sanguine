@@ -222,10 +222,17 @@ export const steps: ReadonlyArray<Step<Stage>> = [
       };
       yield await hasStatus("what the second tab says", other, "Saved");
       yield { what: "the list in the second tab", wanted: fiveStay, got: await other.kept() };
+      await other.sets("Find a stage", 19);
+      await other.sets("Find a stage", 20);
+      yield await hasStatus(
+        "what it says once the edits behind its undo are saved",
+        other,
+        "Saved",
+      );
       await kill();
       yield {
         what: "the undo in the log",
-        wanted: "1 undo, then nothing",
+        wanted: "1 undo, then edit, edit",
         got: undosIn(await log()),
       };
       await start();

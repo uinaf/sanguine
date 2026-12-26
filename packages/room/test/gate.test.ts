@@ -2,8 +2,9 @@ import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
+import { strangeNames } from "../../access/test/names.ts";
 import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
-import { claims, clockMarginMs, holdMs } from "../src/budget.ts";
+import { claims, clockMarginMs, holdMs, strangers, usualMemory } from "../src/budget.ts";
 import type { Passes, Reached } from "../src/rooms.ts";
 import {
   becomes,
@@ -628,6 +629,143 @@ test("a page that still joins when its pass is half over is asked for a new one"
   known.resolve(true);
   await hears(ann, "passWanted");
   expect(ann.heard).toEqual(["welcome ann as A at 0", "rights canView canEdit", "passWanted"]);
+});
+
+test("strangers with invented names fill only their own places, and nobody who is at work notices", async () => {
+  const { here, cost } = world();
+  const ann = await enters(here);
+  const before = cost.claims;
+
+  const silent = Array.from({ length: strangers.most }, (_, at) =>
+    newTab(here, null, at % 2 === 0 ? "canvas" : `invented ${at}`),
+  );
+
+  const late = visits(here, passOf(here), "B");
+
+  await becomes(late.connection, "closed");
+  expect(late.reason()).toBe(ReconnectReason.full);
+
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(ann, "A1 saved");
+
+  here.clock.pass(strangers.helloMs);
+  await becomes(() => silent.every((tab) => tab.connection() === "closed"), true);
+  await hears(visits(here, passOf(here), "B"), "welcome ann as B at 1");
+  expect(cost.claims - before).toBe(0);
+});
+
+test("a stranger who leaves, is refused or gets in gives the place back", async () => {
+  const { here } = world();
+
+  for (let time = 0; time < 3; time += 1) {
+    const silent = Array.from({ length: strangers.most - 2 }, () => newTab(here, null));
+    const bad = visits(here, "wrong", "B");
+
+    await becomes(bad.connection, "closed");
+    await enters(here, {}, `C${time}`);
+    await enters(here, {}, `D${time}`);
+
+    for (const tab of silent) {
+      tab.leaves();
+    }
+  }
+});
+
+test.each(strangeNames)("the operator hears of a stranger with %s", async (_, name, shown) => {
+  const { here, cost } = world();
+  const tab = newTab(here, null, name);
+
+  tab.say({
+    case: "hello",
+    value: {
+      ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass: "wrong" },
+      page: new Uint8Array(16),
+    },
+  });
+  await becomes(tab.connection, "closed");
+  await becomes(() => here.problems.map(({ canvas }) => canvas), [shown]);
+  expect(cost.claims).toBe(0);
+});
+
+test("strangers whose connections take no message give their places back, and the log stays short", async () => {
+  const { here } = world();
+  const long = "x".repeat(500);
+  let closed = 0;
+
+  const deaf = () =>
+    here.rooms.join(long, {
+      send: () => {
+        throw new Error("the socket is gone");
+      },
+      close: () => {
+        closed += 1;
+      },
+    });
+
+  for (let at = 0; at < strangers.most; at += 1) {
+    deaf();
+  }
+
+  deaf();
+  await becomes(() => closed, 1);
+  expect(here.problems.map(({ canvas }) => canvas)).toEqual([`${"x".repeat(64)}…`]);
+  here.clock.pass(strangers.helloMs);
+  await becomes(() => closed, strangers.most + 1);
+  await enters(here);
+});
+
+test("a room that ends gives the places of strangers back before it tells the operator", async () => {
+  const events: Array<string> = [];
+
+  const here = openWorld({
+    passes: usual,
+    report: () => {
+      events.push("told");
+    },
+  });
+
+  here.rooms.join("canvas", {
+    send: () => {
+      throw new Error("the socket is gone");
+    },
+    close: () => {
+      events.push("closed");
+    },
+  });
+  await settle();
+  await here.rooms.stop();
+  expect(events).toEqual(["closed", "told"]);
+});
+
+test("a room that reads passes with a bad secret does not start", () => {
+  // @ts-expect-error The type wants one secret, and a program without types can still give none.
+  expect(() => world({ secrets: [] })).toThrow("needs at least one secret");
+  expect(() => world({ secrets: ["x".repeat(31)] })).toThrow("needs at least 32");
+});
+
+test.each([
+  ["a", "b"],
+  ["é", ""],
+])(
+  "the server does not wait for a stranger whose canvas has a longer name than a pass",
+  async (sign, more) => {
+    const { here } = world();
+    const longest = sign.repeat(512 / Buffer.byteLength(sign));
+    const waits = newTab(here, null, longest);
+    const goes = newTab(here, null, `${longest}${more === "" ? sign : more}`);
+
+    await settle();
+    expect([waits.connection(), goes.connection()]).toEqual(["open", "closed"]);
+    expect(here.problems).toEqual([]);
+  },
+);
+
+test("strangers who name a canvas do not take the places of those who wait for it", async () => {
+  const { here } = world();
+  const silent = Array.from({ length: usualMemory.connections }, () => newTab(here, null));
+
+  await enters(here);
+  expect(silent.every((tab) => tab.connection() === "open")).toBe(true);
 });
 
 test("a page whose pass is half over while its canvas still opens is asked for a new one", async () => {

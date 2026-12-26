@@ -1,0 +1,32 @@
+Break: An agent hears that its edit is saved from the connection of another agent
+Promise: every-edit-ends
+Rule: #72
+Test: packages/client/test/shared.test.ts > an agent hears only on its own connection that its edit is saved
+
+diff --git a/packages/client/src/shared.ts b/packages/client/src/shared.ts
+index 23ae0bc9..9239eeee 100644
+--- a/packages/client/src/shared.ts
++++ b/packages/client/src/shared.ts
+@@ -190,6 +190,8 @@ async function openChecked(openCore: () => Promise<Core>): Promise<Core> {
+   return core;
+ }
+ 
++const hears = new WeakMap<object, Set<Parameters<Copy["load"]>[1]>>();
++
+ export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
+   type Known = { readonly users: Set<object>; readonly base: Promise<Base<C>> };
+ 
+@@ -476,7 +478,12 @@ function newSeat<C extends AnyCanvas>({ enter, exit, join }: Room<C>): Seat<C> {
+             base.load({ after: base.loaded(), entries: more });
+           }
+ 
+-          readEntries({ after, entries }, part.runs, each);
++          const all = hears.get(base) ?? new Set();
++
++          hears.set(base, all.add(each));
++          readEntries({ after, entries }, part.runs, (kind, position) => {
++            all.forEach((one) => one(kind, position));
++          });
+           part.position += entries.length;
+         },
+         preview(by, edits) {

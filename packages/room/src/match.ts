@@ -151,23 +151,25 @@ function isEntryOf(entry: Entry, asked: Proposal, savedAt: number, position: num
 }
 
 /**
- * Whether the core decided exactly the edits of the group, in their order, and each new entry has the
+ * Whether the core decided the edits of the group in their order, and each new entry has the
  * changes or the request, the author and the time of its own edit. Earlier writers, replaced values and
  * the content and the ancestors of a deleted object come from the core alone, so nobody can compare them here. Nor can
- * they compare what an undo puts back.
+ * they compare what an undo puts back. The core may stop early, but only after the first edit.
  */
 export function findWrongBatch(
   { expectedHead, entries, decided }: Batch,
-  proposals: ReadonlyArray<Proposal>,
+  group: ReadonlyArray<Proposal>,
   savedAt: number,
 ): string | undefined {
+  const proposals = group.slice(0, decided.length);
+
   const areTheirs = proposals.every(({ edit }, index) => {
     const named = decided[index];
 
     return named?.clientId === edit.clientId && named.editNumber === edit.number;
   });
 
-  if (decided.length !== proposals.length || !areTheirs) {
+  if (decided.length === 0 || decided.length !== proposals.length || !areTheirs) {
     return "the core decided another edit";
   }
 
