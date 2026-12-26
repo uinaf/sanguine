@@ -195,7 +195,7 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 - Checked by: [an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts)
   - Caught this mistake: [A late edit of a run that has ended is saved](../lab/guard/breaks/an-ended-run-saves.patch)
-- Checked by: [Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/postgres.test.ts)
+- Checked by: [Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts)
   - Caught this mistake: [In the main demo, a change that the agent sends after Stop is saved](../lab/guard/breaks/the-demo-takes-a-late-change.patch)
 
 #### After Stop or undo, the agent stops its work
@@ -490,7 +490,7 @@ What an app can expect of our packages, and what an operator can.
 | S5 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S6 | [who may only look sends no drag and holds nothing, also what they held before](../packages/room/test/gate.test.ts)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S7 | [an agent never has more than its person](../packages/access/test/pass.test.ts) (kept) |
-| S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/postgres.test.ts) (kept) |
+| S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
 | S9 | [a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S10 | [a new pass for another person ends the connection](../packages/access/test/held.test.ts) |
 | S11 | [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept) |
