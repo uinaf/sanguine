@@ -5,6 +5,7 @@ import { decodeSnapshotPart } from "@sanguine.build/proto/v1";
 
 import { openingAnswerMs, openingTries } from "./budget.ts";
 import { type Clock, later } from "./clock.ts";
+import { type Ends, readEnds } from "./ends.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces } from "./groups.ts";
 import { addSaved, type Log, newLog, type SavedEdits } from "./log.ts";
@@ -22,6 +23,8 @@ export type Opened = {
   readonly damaged: ReadonlySet<string>;
   /** The head in the journal, when an entry before it stops the core. Then nobody can save (R4). */
   readonly unreadUpTo: number | undefined;
+  /** Whose passes ended in an entry that the core does not have, because it stops before it. */
+  readonly ends: Ends;
 };
 
 type From = {
@@ -247,6 +250,20 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
   const damaged = new Set<string>();
   const { signal } = new AbortController();
 
+  const readPage = async (after: number) => {
+    const reading = await answered(clock, journal.read({ canvas, log: "", ...claim }, after));
+
+    if (reading.tag === "other_fence") {
+      throw new Elsewhere();
+    }
+
+    if (reading.tag !== "entries") {
+      throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
+    }
+
+    return { head: reading.head, entries: reading.entries.map(({ entry }) => entry) };
+  };
+
   try {
     const { position: base, saved, again, ...start } = await findStart(from, damaged);
     let { core } = start;
@@ -254,17 +271,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
     let newest: Uint8Array | undefined;
 
     for (let after = Math.max(0, base - 1); ;) {
-      const reading = await answered(clock, journal.read({ canvas, log: "", ...claim }, after));
-
-      if (reading.tag === "other_fence") {
-        return undefined;
-      }
-
-      if (reading.tag !== "entries") {
-        throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
-      }
-
-      const page = reading.entries.map(({ entry }) => entry);
+      const { head, entries: page } = await readPage(after);
       const problem = explainFormat(page);
 
       if (problem !== null) {
@@ -300,6 +307,15 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
           core = await upToHere();
           feed(core, canvas, log.head(), entries.slice(0, bad));
           log.push(entries.slice(0, bad));
+
+          const unread = { head, entries: entries.slice(bad) };
+
+          const ends = await readEnds(canvas, log.head(), unread, async (position) => {
+            await clock.sleep(0, signal);
+
+            return readPage(position);
+          });
+
           report(
             new Broken(
               `entry ${log.head() + 1} of "${canvas}" stops the core, so the canvas can only be read, up to entry ${log.head()} (R4). After the repair, open it again with rooms.reopen("${canvas}")`,
@@ -307,7 +323,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
             ),
           );
 
-          return { core, log, newest, damaged, unreadUpTo: reading.head };
+          return { core, log, newest, damaged, unreadUpTo: head, ends };
         }
 
         report(
@@ -321,8 +337,8 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
       newest = page.at(-1) ?? newest;
       after += page.length;
 
-      if (after >= reading.head) {
-        return { core, log, newest, damaged, unreadUpTo: undefined };
+      if (after >= head) {
+        return { core, log, newest, damaged, unreadUpTo: undefined, ends: new Map() };
       }
 
       await clock.sleep(0, signal);

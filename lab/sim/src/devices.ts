@@ -16,6 +16,7 @@ type Known = {
   records: Records;
   held: ReadonlyMap<Edit, Held>;
   readonly mine: Map<string, Edit>;
+  readonly tried: Map<string, Edit>;
   readUpTo: number;
   readonly behind: Set<string>;
   readonly answered: Set<Edit>;
@@ -51,13 +52,20 @@ export const sayEnd = ({ state, position, reason }: Said): string =>
 const saidOfKept = (how: Problem): Said =>
   how.state === "refused"
     ? { state: how.state, reason: nameOfReason(how.reason) }
-    : { state: how.state };
+    : { state: how.state === "asked" ? "sent" : how.state };
 
 const isSame = ({ task, content, digest }: Edit, held: Asked): boolean =>
   sayTask(task) === sayTask(held) &&
   content === digestOf(held) &&
   hex(held.digest) === digestOf(held, held) &&
   (digest === "" || digest === hex(held.digest));
+
+/** The page did not take an edit that the person sent again, so it is what it was before. */
+export function undoAgain(edit: Edit): void {
+  if (edit.before !== undefined) {
+    Object.assign(edit, edit.before, { before: undefined });
+  }
+}
 
 export const lineOf = (edit: Edit | undefined): ReadonlyArray<Edit> =>
   edit === undefined ? [] : [edit, ...lineOf(edit.replaces)];
@@ -69,7 +77,7 @@ export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
 
   const of = (tab: number): Known => {
     const known = devices.get(tab) ?? {
-      ...{ records: new Map(), held: new Map(), mine: new Map() },
+      ...{ records: new Map(), held: new Map(), mine: new Map(), tried: new Map() },
       ...{ readUpTo: 0, answered: new Set(), behind: new Set() },
     };
 
@@ -87,24 +95,33 @@ export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
     );
 
   function own(tab: number, held: Asked): Edit | undefined {
-    const { mine } = of(tab);
-    const key = keyOf(held.clientId, held.number);
-    const known = mine.get(key);
+    const { mine, tried } = of(tab);
+    const name = hex(held.random);
+    const known = mine.get(name);
 
-    if (known !== undefined) {
-      return isSame(known, held) ? known : undefined;
+    if (known !== undefined && !isSame(known, held)) {
+      return undefined;
     }
 
-    const next = editsOf(tab).find(
-      (edit) => edit.state === "asking" && edit.number === undefined && isSame(edit, held),
-    );
+    const next =
+      known ??
+      editsOf(tab).find(
+        (edit) => edit.state === "asking" && edit.number === undefined && isSame(edit, held),
+      );
 
-    if (next !== undefined) {
+    const last = next?.before ?? next;
+
+    if (next !== undefined && (last?.number !== held.number || last.client !== held.clientId)) {
+      const key = keyOf(held.clientId, held.number);
+
+      next.name = name;
+      next.before = undefined;
       next.number = held.number;
       next.client = held.clientId;
       next.digest = hex(held.digest);
       next.refusals = twinsOf(next).find((twin) => twin !== next)?.refusals ?? next.refusals;
-      mine.set(key, next);
+      mine.set(name, next);
+      tried.set(key, next);
       sharers.set(key, (sharers.get(key) ?? new Set()).add(next.digest));
     }
 
@@ -186,7 +203,13 @@ export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
     device.records = records;
     device.held = held;
 
-    for (const edit of held.keys()) {
+    for (const [edit, { tab: owner }] of held) {
+      const last = before.get(edit)?.tab;
+
+      if (last !== undefined && last !== owner) {
+        edit.isKnownSaved = false;
+      }
+
       for (const older of lineOf(edit.replaces)) {
         older.choice = "done";
       }
@@ -204,6 +227,7 @@ export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
       } else if (
         before.has(edit) &&
         edit.state !== "gone" &&
+        !(edit.state === "asking" && edit.drops > 0) &&
         edit.choice === undefined &&
         !edit.isKnownSaved &&
         !device.answered.has(edit) &&
@@ -245,28 +269,39 @@ export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
   };
 
   function goesBack(tab: number, records: Records): void {
-    const { mine } = of(tab);
+    const { mine, tried } = of(tab);
 
     const back = new Map<string, { edit: Asked; state: string }>();
 
     for (const { edits: open, unseen } of records.values()) {
       for (const { edit, state } of open) {
-        back.set(keyOf(edit.clientId, edit.number), { edit, state });
+        back.set(hex(edit.random), { edit, state });
       }
 
       for (const { edit, how } of unseen) {
-        back.set(keyOf(edit.clientId, edit.number), { edit, state: how.state });
+        back.set(hex(edit.random), { edit, state: how.state });
       }
     }
 
     mine.clear();
+    tried.clear();
 
-    for (const edit of editsOf(tab).filter(({ number }) => number !== undefined)) {
-      const key = keyOf(edit.client, edit.number ?? 0);
-      const now = back.get(key);
+    for (const edit of editsOf(tab)) {
+      undoAgain(edit);
 
-      if (now !== undefined && isSame(edit, now.edit) && !mine.has(key)) {
-        mine.set(key, edit);
+      const now = back.get(edit.name);
+
+      if (now !== undefined && isSame(edit, now.edit) && !mine.has(edit.name)) {
+        mine.set(edit.name, edit);
+        edit.isDenied ||= edit.older.isDenied;
+
+        for (const reason of edit.older.refusals) {
+          edit.refusals.add(reason);
+        }
+
+        edit.client = now.edit.clientId;
+        edit.number = now.edit.number;
+        tried.set(keyOf(edit.client, edit.number), edit);
         edit.state = "waiting";
         edit.said = undefined;
         edit.choice = undefined;

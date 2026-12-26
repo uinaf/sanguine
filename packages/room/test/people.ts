@@ -13,6 +13,11 @@ export type Person = {
   says: (message: Uint8Array) => void;
 };
 
+const numbers = new Map<string, number>();
+
+/** The number under which a person first made the edit with this key. */
+export const firstNumber = (key: string): number | undefined => numbers.get(key);
+
 export async function arrives(here: World, author: string, kept?: Kept): Promise<Person> {
   const device = newDevice(kept);
   let dials = 0;
@@ -52,7 +57,18 @@ export async function arrives(here: World, author: string, kept?: Kept): Promise
   onTestFinished(() => client.close());
   await becomes(() => client.picture().connection, "live");
 
-  return { client, device, dials: () => dials, says: (message) => says?.(message) };
+  const add: Client["add"] = async (...given) => {
+    const key = await client.add(...given);
+
+    numbers.set(key, (device.kept?.nextNumber ?? 1) - 1);
+
+    return key;
+  };
+
+  return {
+    ...{ client: { ...client, add }, device, dials: () => dials },
+    says: (message) => says?.(message),
+  };
 }
 
 const never = async () => false;
