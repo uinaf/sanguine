@@ -25,7 +25,17 @@ import {
 
 import { call, nameBytes, outside, taskBytes } from "../budget.ts";
 import { nodeOf, typeOf, type Written, writeAll, WrongCall } from "./changes.ts";
-import { type Answer, asData, done, invalid, isData, refused, runEnded } from "./say.ts";
+import {
+  type Answer,
+  asData,
+  countsOf,
+  done,
+  invalid,
+  isData,
+  notKnown,
+  refused,
+  runEnded,
+} from "./say.ts";
 import { isDoneWithin } from "./within.ts";
 import type { OutsideRuns, Work } from "./work.ts";
 
@@ -222,19 +232,29 @@ function readNodes(work: Work, input: Input<"read">): Answer {
   );
 }
 
-function finishEdit(
+function loseSight(work: Work, news: Written["news"]): Answer {
+  work.tally.unknown += 1;
+
+  for (const { as } of news) {
+    work.unsure.add(as);
+  }
+
+  return notKnown(work.over !== undefined);
+}
+
+async function finishEdit(
   work: Work,
   { changes, news, old }: Written,
   asked: number,
   answer: EditResult<ReadonlyArray<unknown>>,
-): Answer {
+): Promise<Answer> {
   if (answer.status === "refused") {
-    if (answer.id !== null) {
-      void work.live.drop(answer.id);
+    if (answer.id !== null && work.over === undefined) {
+      await work.drop(answer.id);
     }
 
     if (work.over !== undefined) {
-      return runEnded({ why: work.over, saved: work.saved });
+      return runEnded({ why: work.over, tally: work.tally });
     }
 
     const again =
@@ -252,13 +272,10 @@ function finishEdit(
   }
 
   if (answer.status === "undecided") {
-    return refused(
-      `Not known: ${answer.message}`,
-      "Now: Do not send it again. Read these nodes, and see if it was saved.",
-    );
+    return loseSight(work, news);
   }
 
-  work.saved += asked - old.length;
+  work.tally.saved += asked - old.length;
 
   const made = news.flatMap(({ as, at, type }) => {
     const node = answer.nodes[at];
@@ -289,7 +306,7 @@ function finishEdit(
 }
 
 const stillWaits = refused(
-  "Not known yet. The server has your last edit, but it could not save it so far. It goes on trying.",
+  "Not known yet: the server has not answered your last edit. It can still be saved.",
   "Now: Do not send it again. Wait a minute, then read these nodes to see if it is saved.",
 );
 
@@ -301,7 +318,7 @@ async function editNodes(work: Work, { changes: asked }: Input<"edit">): Promise
   }
 
   if (work.over !== undefined) {
-    return runEnded({ why: work.over, saved: work.saved });
+    return runEnded({ why: work.over, tally: work.tally });
   }
 
   const written = writeAll(work, asked);
@@ -313,16 +330,14 @@ async function editNodes(work: Work, { changes: asked }: Input<"edit">): Promise
     );
   }
 
-  const answered = work.canvas.edit(written.changes).then(
-    (answer) => finishEdit(work, written, asked.length, answer),
-    (error: unknown) => {
-      if (work.over !== undefined) {
-        return runEnded({ why: work.over, saved: work.saved });
-      }
+  const answered = work.canvas
+    .edit(written.changes)
+    .then((answer) => finishEdit(work, written, asked.length, answer))
+    .catch((error: unknown) => {
+      work.report(new Error("nobody knows the end of an edit", { cause: error }));
 
-      return refused(`Not saved: ${Error.isError(error) ? error.message : "the canvas is closed"}`);
-    },
-  );
+      return loseSight(work, written.news);
+    });
 
   work.saving = answered.then(() => {
     work.saving = undefined;
@@ -363,7 +378,7 @@ export const finish = (at: At, input: Input<"finish">) =>
     const isSaid = await at.runs.finish(work);
 
     return done(
-      `Your work has ended. Changes that it saved: ${work.saved}.`,
+      `Your work has ended. ${countsOf(work.tally)}`,
       ...(isSaid ? [] : ["The canvas does not say so yet, so people can still see it as open."]),
     );
   });

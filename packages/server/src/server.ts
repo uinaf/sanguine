@@ -296,7 +296,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   const outsideRuns = parts.use(
     openOutsideRuns({
-      note: options.note,
+      ...{ note: options.note, report: options.report },
       openCanvas: (canvas, sender) =>
         openOn(canvas, canvas.name, {
           ...openTab(canvas.name, sender),

@@ -21,8 +21,22 @@ export function lastStop(runs: Runs, wasOver: (run: number) => boolean): number 
   return Math.max(0, ...stops);
 }
 
-export const hasBegunAfter = (runs: Runs, position: number): boolean =>
-  runs.some(({ number }) => number > position);
+/**
+ * Whether the agent was let in again after this Stop. A start that the Stop overtook is in the log too, and
+ * its agent never got it. So a run of an earlier process counts only when it shows that somebody worked in it.
+ */
+export const hasWorkedAfter = (
+  runs: Runs,
+  position: number,
+  isKnown: (run: number) => boolean,
+): boolean =>
+  runs.some(
+    ({ number, changedObjects, state }) =>
+      number > position &&
+      (isKnown(number) ||
+        changedObjects > 0 ||
+        (state.case === "ended" && state.reason === "finished")),
+  );
 
 export const runsOf = (runs: Runs, { agent, person }: Who): Runs =>
   runs.filter((run) => run.agent === agent && run.person === person);

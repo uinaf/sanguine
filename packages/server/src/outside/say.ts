@@ -48,12 +48,32 @@ const whyOver: Record<Why, readonly [string, string]> = {
   closing: ["The server is ending.", "Call start again when it is back."],
 };
 
-export function runEnded({ why, saved }: Over): Answer {
+/** What the run saved, and what nobody knows. */
+export const countsOf = ({ saved, unknown }: Over["tally"]): string =>
+  [
+    `Changes that this run saved: ${saved}.`,
+    ...(unknown === 0
+      ? []
+      : [
+          `Calls that nobody knows the end of: ${unknown}. They can be saved. Read the canvas to see.`,
+        ]),
+  ].join(" ");
+
+export function runEnded({ why, tally }: Over): Answer {
   const [what, next] = whyOver[why];
 
   return refused(
-    `Not done: run_ended. ${what} Nothing of this call was saved, and nothing more of this run will be.`,
-    `Changes that this run saved: ${saved}. ${why === "undone" ? "The undo has put back what nobody changed later." : "They stay."}`,
+    `Not done: run_ended. ${what} This call did nothing, and nothing more of this run will be saved.`,
+    `${countsOf(tally)} ${why === "undone" ? "The undo has put back what nobody changed later." : "What is saved stays."}`,
     `Now: ${next}`,
   );
 }
+
+/** After an edit went out, only an answer of the server says that it was not saved. */
+export const notKnown = (isOver: boolean): Answer =>
+  refused(
+    "Not known: nobody can say if this call was saved. It can be saved.",
+    isOver
+      ? "Now: Do not send it again. Your work has ended. Tell the person you work for to look at the canvas."
+      : "Now: Do not send it again. Read these nodes to see if it was saved.",
+  );

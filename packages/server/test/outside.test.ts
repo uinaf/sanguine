@@ -98,7 +98,7 @@ test("an agent of another program reads, edits, makes a node and finishes", asyn
   );
   expect(await call("finish", { run })).toMatchObject({
     status: 200,
-    text: expect.stringContaining("Changes that it saved: 2."),
+    text: expect.stringContaining("Changes that this run saved: 2."),
   });
   expect((await call("read", { run, ...all })).text).toContain("You have finished this work.");
   expect(notes).toEqual([
@@ -171,6 +171,25 @@ test("after a Stop nothing is saved, and only the number of this Stop starts the
   await page.stop(again);
   await sees(() => page.runs().find(({ number }) => number === again)?.state.case, "ended");
   expect((await call("start", { ...claude, after_stop: stop })).status).toBe(409);
+});
+
+test("a Stop is still there after the server has started again", async () => {
+  const { server, file, page, call } = await openWeeks("Paint");
+  const run = runIn(await call("start", claude));
+
+  await page.stop(run);
+  await sees(() => page.runs()[0]?.state.case, "ended");
+  await page[Symbol.asyncDispose]();
+  await server[Symbol.asyncDispose]();
+
+  const again = callAt((await open({ canvases: [Weeks], file })).port);
+  const refusal = await again("start", claude);
+  const stop = Number(/"after_stop": (\d+)/u.exec(refusal.text)?.[1]);
+
+  expect(refusal.status).toBe(409);
+  expect((await again("start", { ...claude, after_stop: stop - 1 })).status).toBe(409);
+  expect((await again("start", claude)).status).toBe(409);
+  expect((await again("start", { ...claude, after_stop: stop })).status).toBe(200);
 });
 
 test("an undo of an open run counts as a Stop, and one of a finished run does not", async () => {
@@ -406,7 +425,7 @@ test("a run without a call ends as failed, and each call gives it more time", as
   const quietMs = 400;
 
   await using runs = openOutsideRuns({
-    ...{ quietMs, note: () => {} },
+    ...{ quietMs, note: () => {}, report: () => {} },
     openCanvas: (canvas, sender) =>
       openOn(canvas, canvas.name, { ...openTab(canvas.name, sender), copies: copiesOf(canvas) }),
   });
@@ -425,7 +444,10 @@ test("a run without a call ends as failed, and each call gives it more time", as
   }
 
   await expect.poll(() => started.work.over, { timeout: 5000 }).toBe("quiet");
-  expect(runs.find(Weeks, "ann", number)).toMatchObject({ why: "quiet", saved: 0 });
+  expect(runs.find(Weeks, "ann", number)).toMatchObject({
+    why: "quiet",
+    tally: { saved: 0, unknown: 0 },
+  });
   await runs[Symbol.asyncDispose]();
   expect((await read()).at(-1)).toBe("2: Claude 1 for ann ends 1, failed");
 });

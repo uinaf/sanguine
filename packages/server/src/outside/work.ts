@@ -9,12 +9,15 @@ import { parse, picklist } from "valibot";
 
 import { outside, stopMs } from "../budget.ts";
 import { newShortIds, type ShortIds } from "./short-ids.ts";
-import { hasBegunAfter, lastStop, runsOf, type Who } from "./stops.ts";
+import { hasWorkedAfter, lastStop, runsOf, type Who } from "./stops.ts";
 import { isDoneWithin } from "./within.ts";
 
 export type Why = "stopped" | "undone" | "read_only" | "finished" | "quiet" | "closing";
 
-export type Over = { readonly why: Why; readonly saved: number };
+/** `unknown`: calls that were sent, and nobody knows if they were saved. */
+export type Tally = { saved: number; unknown: number };
+
+export type Over = { readonly why: Why; readonly tally: Readonly<Tally> };
 
 /** One open run of an agent of another program. */
 export type Work = Who & {
@@ -27,7 +30,12 @@ export type Work = Who & {
   readonly nodes: ShortIds;
   /** The nodes that it made, by the names that it gave them. */
   readonly made: Map<string, string>;
-  saved: number;
+  /** The names of new nodes in a call that nobody knows the end of. */
+  readonly unsure: Set<string>;
+  readonly tally: Tally;
+  /** Forgets a refused edit, so that it takes no place. It never fails. */
+  readonly drop: (id: string) => Promise<void>;
+  readonly report: (problem: Error) => void;
   /** The one edit that has no answer yet. */
   saving: Promise<void> | undefined;
   over: Why | undefined;
@@ -42,6 +50,7 @@ export type Started =
 type Parts = {
   readonly openCanvas: (canvas: AnyCanvas, sender: Sender) => Promise<LiveCanvas<AnyCanvas>>;
   readonly note: (line: string) => void;
+  readonly report: (problem: Error) => void;
   readonly quietMs?: number;
 };
 
@@ -84,22 +93,22 @@ const keyOf = (canvas: AnyCanvas, ...rest: ReadonlyArray<string | number>): stri
 export function openOutsideRuns({
   openCanvas,
   note,
+  report,
   quietMs = outside.quietMs,
 }: Parts): OutsideRuns {
   const open = new Map<string, Kept>();
   const closed = new Map<string, Over & { readonly person: string }>();
-  const unanswered = new Map<string, number>();
   const starting = new Set<Promise<Started>>();
   let isClosing = false;
 
-  function remember(key: string, { person, saved }: Work, why: Why): void {
+  function remember(key: string, { person, tally }: Work, why: Why): void {
     const [oldest] = closed.keys();
 
     if (closed.size >= outside.closed && oldest !== undefined) {
       closed.delete(oldest);
     }
 
-    closed.set(key, { why, saved, person });
+    closed.set(key, { why, tally, person });
   }
 
   function keep(work: Work, run: Awaited<ReturnType<typeof startRun<AnyCanvas>>>): Kept {
@@ -114,7 +123,6 @@ export function openOutsideRuns({
 
       if (work.saving !== undefined) {
         await isDoneWithin(stopMs, work.saving);
-        remember(key, work, why);
       }
 
       const isSaid =
@@ -123,7 +131,13 @@ export function openOutsideRuns({
         (await isDoneWithin(stopMs, run.end(endOf[why])).catch(() => false));
 
       await work.live[Symbol.asyncDispose]();
-      note(`${printed(work.agent)} ${howOf[why]}. ${work.saved} changes saved.`);
+      await work.saving;
+
+      const { saved, unknown } = work.tally;
+
+      note(
+        `${printed(work.agent)} ${howOf[why]}. ${saved} changes saved.${unknown === 0 ? "" : ` Nobody knows the end of ${unknown} more.`}`,
+      );
 
       return isSaid;
     }
@@ -173,7 +187,6 @@ export function openOutsideRuns({
     try {
       await live.loaded;
 
-      const key = keyOf(definition, agent, person);
       const mine = () => runsOf(live.runs(), { agent, person });
       const wasOver = (run: number) => closed.has(keyOf(definition, run)) && !isStopped(run);
 
@@ -184,7 +197,11 @@ export function openOutsideRuns({
       };
 
       const stop = lastStop(mine(), wasOver);
-      const isAnswered = stop !== unanswered.get(key) && hasBegunAfter(mine(), stop);
+
+      const isKnown = (run: number) =>
+        open.has(keyOf(definition, run)) || closed.has(keyOf(definition, run));
+
+      const isAnswered = hasWorkedAfter(mine(), stop, isKnown);
 
       if (stop > 0 && !isAnswered && afterStop !== stop) {
         return { tag: "stopped", at: stop };
@@ -198,7 +215,6 @@ export function openOutsideRuns({
       const later = lastStop(mine(), wasOver);
 
       if (later > stop && later < run.number) {
-        unanswered.set(key, later);
         await run.end("failed");
 
         return { tag: "stopped", at: later };
@@ -210,7 +226,6 @@ export function openOutsideRuns({
         return { tag: "late" };
       }
 
-      unanswered.delete(key);
       isKept = true;
 
       const { work } = keep(
@@ -219,7 +234,10 @@ export function openOutsideRuns({
           ...{
             nodes: newShortIds(),
             made: new Map(),
-            saved: 0,
+            unsure: new Set(),
+            tally: { saved: 0, unknown: 0 },
+            drop: (id) => live.drop(id).catch(report),
+            report,
             saving: undefined,
             over: undefined,
           },

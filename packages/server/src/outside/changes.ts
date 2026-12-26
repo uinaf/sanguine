@@ -150,6 +150,12 @@ export function writeAll(work: Work, all: ReadonlyArray<Asked>): Written {
         continue;
       }
 
+      if (work.unsure.has(asked.as)) {
+        throw new WrongCall(
+          `Nobody knows if an earlier call made ${JSON.stringify(asked.as)}. Read first. When it is not there, make it under another name.`,
+        );
+      }
+
       news.push({ as: asked.as, at: changes.length, type: asked.create });
     }
 
