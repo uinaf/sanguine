@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, statfsSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -19,9 +19,30 @@ const NoAddress = object({
 /** Where canvases are saved. A file belongs to one process alone. */
 export type Place = { readonly file: string } | { readonly storage: Storage };
 
-export type Opened = AsyncDisposable & Required<Pick<Stores, "journal" | "clients" | "isAlone">>;
+type Disk = { readonly sizeBytes: number; readonly freeBytes: number };
 
-function prepare(database: DatabaseSync): Pick<Opened, "journal" | "clients"> {
+const unknownDisk: Disk = { sizeBytes: Infinity, freeBytes: Infinity };
+
+export type Opened = AsyncDisposable &
+  Required<Pick<Stores, "journal" | "clients" | "isAlone">> & {
+    /** Both numbers are `Infinity` for a journal of an app, and for a file system that does not say. */
+    readonly askDisk: () => Disk;
+  };
+
+function askDiskOf(file: string): Disk {
+  try {
+    const { bavail, bsize, blocks } = statfsSync(file);
+
+    return blocks === 0 ? unknownDisk : { sizeBytes: blocks * bsize, freeBytes: bavail * bsize };
+  } catch {
+    return unknownDisk;
+  }
+}
+
+function prepare(
+  database: DatabaseSync,
+  freeBytes: () => number,
+): Pick<Opened, "journal" | "clients"> {
   database.exec(`
     PRAGMA busy_timeout = ${busyMs};
     PRAGMA locking_mode = EXCLUSIVE;
@@ -30,11 +51,11 @@ function prepare(database: DatabaseSync): Pick<Opened, "journal" | "clients"> {
     PRAGMA foreign_keys = ON;
   `);
 
-  const journal = openSqliteJournal(database, randomUUID);
+  const journal = openSqliteJournal(database, randomUUID, { freeBytes });
 
   database.exec("PRAGMA journal_mode = WAL");
 
-  return { journal, clients: openSqliteClients(database) };
+  return { journal, clients: openSqliteClients(database, { freeBytes }) };
 }
 
 function openFile(file: string): Opened {
@@ -47,8 +68,11 @@ function openFile(file: string): Opened {
       each.close();
     });
 
+    const askDisk = () => askDiskOf(file);
+
     return {
-      ...prepare(database),
+      ...prepare(database, () => askDisk().freeBytes),
+      askDisk,
       isAlone: true,
       [Symbol.asyncDispose]: async () => {
         opened.dispose();
@@ -140,6 +164,7 @@ async function openGiven(
 
   return {
     ...{ journal, clients, isAlone: isAlone === true },
+    askDisk: () => unknownDisk,
     [Symbol.asyncDispose]: () => held.disposeAsync(),
   };
 }
