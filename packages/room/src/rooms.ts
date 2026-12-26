@@ -23,6 +23,7 @@ import {
   type Seat,
 } from "./room.ts";
 import { encode } from "./sending.ts";
+import { longestOf } from "./length.ts";
 import { memoryOf } from "./shares.ts";
 import { mustStay, newTraps, type Traps } from "./traps.ts";
 import { windowsOf } from "./window.ts";
@@ -45,7 +46,7 @@ export type {
   SnapshotHost,
 } from "./room.ts";
 
-export { type Memory, smallHost, type Windows } from "./budget.ts";
+export { type LongestLog, type Memory, smallHost, type Windows } from "./budget.ts";
 
 export type { Passes, Reached } from "./gate.ts";
 
@@ -108,6 +109,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
   const place = newPlace();
 
   windowsOf(host.windows);
+  longestOf(host.longestLog);
 
   if (host.passes?.reach === "network") {
     throw new Error(

@@ -76,3 +76,33 @@ test("the room forgets its oldest entries, never the newest batch, and still kno
   add(0);
   expect(log.at(158), "after a group that stored nothing").toBeDefined();
 });
+
+test("a log that lives through many snapshots never counts too few bytes, and forgets the older counts", () => {
+  const log = newLog(0, new Map(), 1500);
+  const bytes = (after: number) => (log.head() - after) * 100;
+
+  const add = (count: number) => {
+    log.push(Array.from({ length: count }, () => new Uint8Array(100)));
+  };
+
+  let taken = 0;
+
+  for (let round = 0; round < 50; round += 1) {
+    add(7);
+
+    const position = log.head();
+
+    add(7);
+    add(7);
+    log.countFrom(position);
+
+    for (let after = position; after <= log.head(); after += 1) {
+      expect(log.bytesAfter(after), `after ${after}`).toBeGreaterThanOrEqual(bytes(after));
+      expect(log.bytesAfter(after), `after ${after}`).toBeLessThanOrEqual(bytes(after) + 1000);
+    }
+
+    taken = position;
+  }
+
+  expect(log.bytesAfter(taken - 100), "only what came since the room opened").toBe(bytes(0));
+});

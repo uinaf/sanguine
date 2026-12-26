@@ -42,8 +42,9 @@ const protocol = 6;
 
 /** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
  * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4).
- * `storage_full`: the server has no space left. */
-export type WhyLate = "too_fast" | "server_quiet" | "read_only" | "storage_full";
+ * `storage_full`: the server has no space left. `needs_snapshot`: the server has to save a copy of the
+ * canvas first. */
+export type WhyLate = "too_fast" | "server_quiet" | "read_only" | "storage_full" | "needs_snapshot";
 
 function whyLateFor(reason: LaterReason): WhyLate {
   switch (reason) {
@@ -54,6 +55,8 @@ function whyLateFor(reason: LaterReason): WhyLate {
       return "read_only";
     case LaterReason.storageFull:
       return "storage_full";
+    case LaterReason.needsSnapshot:
+      return "needs_snapshot";
     default:
       return "server_quiet";
   }

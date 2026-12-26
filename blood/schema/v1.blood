@@ -284,6 +284,8 @@ pub enum LaterReason {
     ReadOnly
     /// The storage of the server has no space left. The edit is saved when there is some.
     StorageFull
+    /// The log is too long since the newest checked snapshot. The edit is saved after the next one.
+    NeedsSnapshot
     /// A number that a newer peer sent.
     Other(u32)
 }
@@ -295,6 +297,7 @@ pub fn LaterReason.to_number(value: LaterReason) -> u32 {
         .Quiet => 2,
         .ReadOnly => 3,
         .StorageFull => 4,
+        .NeedsSnapshot => 5,
         .Other(number) => number,
     }
 }
@@ -306,6 +309,7 @@ pub fn LaterReason.from_number(number: u32) -> LaterReason {
         2 => .Quiet,
         3 => .ReadOnly,
         4 => .StorageFull,
+        5 => .NeedsSnapshot,
         other => .Other(other),
     }
 }

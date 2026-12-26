@@ -826,6 +826,13 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw("canvas not opened, another server has it");
         } else if (me.isAlive && damaged.has(canvas) && isAboutDamage(error)) {
           stage.saw("damaged snapshot reported");
+        } else if (
+          me.isAlive &&
+          damaged.has(canvas) &&
+          error.message ===
+            `"${canvas}" lost its opening snapshot to damage. New edits wait for a checked snapshot because the server cannot count the older bytes (P8)`
+        ) {
+          stage.saw("edits wait after snapshot damage");
         } else if (me.isAlive && lastReadable(error) !== undefined) {
           stage.saw("a canvas can only be read");
           judgeOf(canvas).canOnlyRead(me.name, lastReadable(error) ?? 0, stoppedBy);

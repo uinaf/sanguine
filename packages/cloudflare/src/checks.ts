@@ -30,7 +30,7 @@ const isLeft = (stopped: AbortSignal): boolean => stopped.aborted && is(Left, st
 /**
  * Checks a snapshot with a core in another object (P2). Cloudflare can keep both objects in one memory,
  * so a check can end this object too. That is why it stores first that a check began. After each one
- * without an answer the next waits longer, and the operator hears it once.
+ * without an answer the next waits longer, unless edits wait for it (P11), and the operator hears it once.
  */
 export function checkElsewhere({ storage, journal, checkers, now, sleep }: Parts): CheckSnapshot {
   async function read() {
@@ -44,13 +44,14 @@ export function checkElsewhere({ storage, journal, checkers, now, sleep }: Parts
     await storage.sync();
   }
 
-  return async (place, name, stopped) => {
+  return async (place, name, stopped, isUrgent) => {
     const before = await read();
     const damaged: ReadonlySet<string> = new Set();
 
     if (before !== undefined) {
       const at = Math.min(before.at, now());
-      const wait = nextCheckMs[Math.min(before.tries, nextCheckMs.length) - 1] ?? 0;
+      const tries = isUrgent ? 1 : before.tries;
+      const wait = nextCheckMs[Math.min(tries, nextCheckMs.length) - 1] ?? 0;
 
       if (at !== before.at || !before.isTold) {
         await write({ ...before, at, isTold: true });

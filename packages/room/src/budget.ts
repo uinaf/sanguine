@@ -121,6 +121,15 @@ export const usualMemory: Memory = {
   dragObjects: 100,
 };
 
+/** How much log a canvas can have since its newest checked snapshot. */
+export type LongestLog = { readonly entries: number; readonly bytes: number };
+
+/**
+ * Above it, edits wait for the next checked snapshot, so that the canvas opens again. In Node, three starts
+ * of three opened 2,000,000 entries of 129 bytes, in 12 s without the wait for the claim. This is half of it.
+ */
+export const usualLongest: LongestLog = { entries: 1_000_000, bytes: 128 * 1024 * 1024 };
+
 /**
  * What an entry in memory counts beside its own bytes. In Node, 1,000,000 entries of 122 bytes took 329
  * bytes for each, their own bytes among them.
@@ -240,11 +249,19 @@ export const smallHost = {
     keptLogBytes: 4 * 1024 * 1024,
     dragObjects: 32,
   },
+  /** A log of 1,000,000 entries opened with one page and nobody at work, and the memory was almost full. */
+  longestLog: { entries: 200_000, bytes: 32 * 1024 * 1024 },
   /** For `openCore`. */
   coreBytes: 64 * 1024 * 1024,
   /** How large the canvas may get. Nothing reads it yet: #128 builds the refusals. */
   limitBytes: 10 * 1024 * 1024,
-} as const satisfies { windows: Windows; memory: Memory; coreBytes: number; limitBytes: number };
+} as const satisfies {
+  windows: Windows;
+  memory: Memory;
+  longestLog: LongestLog;
+  coreBytes: number;
+  limitBytes: number;
+};
 
 /**
  * What a message counts at least. While it waits in the socket, `ws` holds about 400 bytes more than the

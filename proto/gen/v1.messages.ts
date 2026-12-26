@@ -168,13 +168,15 @@ export const LaterReason = {
   readOnly: 3,
   /** The storage of the server has no space left. The edit is saved when there is some. */
   storageFull: 4,
+  /** The log is too long since the newest checked snapshot. The edit is saved after the next one. */
+  needsSnapshot: 5,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type LaterReason = number;
 
 export const isKnownLaterReason = (value: number): value is (typeof LaterReason)[keyof typeof LaterReason] =>
-  Number.isInteger(value) && value >= 0 && value < 5;
+  Number.isInteger(value) && value >= 0 && value < 6;
 
 /** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
 export interface Nothing {

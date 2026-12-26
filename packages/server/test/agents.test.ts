@@ -5,7 +5,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { defineAgent } from "@sanguine.build/client/agent";
 import { openOn } from "@sanguine.build/client/inside";
 import { type Core, CoreTrapped, settledIn } from "@sanguine.build/core";
-import type { Sender } from "@sanguine.build/proto/v1";
+import {
+  decodeServerMessage,
+  encodeServerMessage,
+  LaterReason,
+  type Sender,
+} from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
@@ -646,6 +651,75 @@ test("the run of an agent ends when the server has no space for too long, and sa
     "Error: The server has no space left. Nothing is saved until there is. Do not send it again.",
   ]);
   expect([runs.isWorking(agent), runs.runOf(agent)], "its end waits too").toEqual([true, 1]);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toHaveLength(2);
+});
+
+test("the run of an agent ends when its canvas waits for a snapshot for too long, and says why", async () => {
+  let switched = false;
+
+  const { openTab: openAgentTab, readLog: read } = await newAgentTabs(
+    undefined,
+    {
+      longestLog: { entries: 2 },
+    },
+    (message, send) => {
+      const decoded = decodeServerMessage(message);
+
+      if (decoded.ok && decoded.value.kind.case === "later" && !switched) {
+        const earlier = encodeServerMessage({
+          kind: {
+            case: "later",
+            value: {
+              ...decoded.value.kind.value,
+              reason: LaterReason.storageFull,
+            },
+          },
+        });
+
+        if (earlier.ok) {
+          send(earlier.bytes);
+          switched = true;
+        }
+      }
+    },
+  );
+
+  const notes: Array<string> = [];
+  const heard: Array<string> = [];
+
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Writer", task: "Write until the end" },
+    run: async (canvas, stopped) => {
+      await canvas.edit(Task.create({ title: "first", week: 1 }));
+      void canvas.edit(Task.create({ title: "second", week: 1 }));
+      await once(stopped, "abort");
+      await canvas.edit(Task.create({ title: "third", week: 1 })).catch((error: unknown) => {
+        heard.push(String(error));
+      });
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs: 200 },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  runs.start(agent, "you");
+  await sees(() => notes.length, 2);
+  expect(switched).toBe(true);
+  expect(notes[1]).toBe(
+    [
+      "Writer stopped, because the server must first save a copy of this canvas. 1 edit saved, 1 not:",
+      "The server has not answered. Look at the canvas: it may be saved or not.",
+      "The canvas says that this run has ended once the server has saved a copy of it.",
+    ].join("\n"),
+  );
+  expect(heard).toEqual([
+    "Error: The server must first save a copy of this canvas. Nothing is saved until it has one. Do not send it again.",
+  ]);
   await runs[Symbol.asyncDispose]();
   expect(await read()).toHaveLength(2);
 });

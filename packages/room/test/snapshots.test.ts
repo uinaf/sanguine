@@ -293,13 +293,15 @@ test("a check without a verdict comes again after a pause, with one alert, and n
   let checks = 0;
 
   const here = openWith({
-    check: (really) => async (from, name, stopped) => {
-      checks += 1;
+    check:
+      (really) =>
+      async (...asked) => {
+        checks += 1;
 
-      return checks < 3
-        ? finds({ tag: "failed", message: "no memory" })(from, name, stopped)
-        : really(from, name, stopped);
-    },
+        return checks < 3
+          ? finds({ tag: "failed", message: "no memory" })(...asked)
+          : really(...asked);
+      },
   });
 
   const work = worksOn(here, await filled(here));
@@ -319,13 +321,13 @@ test("a host that checks later is asked again after a pause, and nobody hears of
   let checks = 0;
 
   const here = openWith({
-    check: (really) => async (from, name, stopped) => {
-      checks += 1;
+    check:
+      (really) =>
+      async (...asked) => {
+        checks += 1;
 
-      return checks < 3
-        ? finds({ tag: "later" })(from, name, stopped)
-        : really(from, name, stopped);
-    },
+        return checks < 3 ? finds({ tag: "later" })(...asked) : really(...asked);
+      },
   });
 
   const work = worksOn(here, await filled(here));
@@ -344,13 +346,15 @@ test("one good check makes the next pause short again", async () => {
   const checkedAt: Array<number> = [];
 
   const here = openWith({
-    check: (really) => async (from, name, stopped) => {
-      checkedAt.push(here.clock.now());
+    check:
+      (really) =>
+      async (...asked) => {
+        checkedAt.push(here.clock.now());
 
-      return checkedAt.length === 4
-        ? really(from, name, stopped)
-        : finds({ tag: "failed", message: "no memory" })(from, name, stopped);
-    },
+        return checkedAt.length === 4
+          ? really(...asked)
+          : finds({ tag: "failed", message: "no memory" })(...asked);
+      },
   });
 
   const work = worksOn(here, await filled(here));
@@ -378,7 +382,7 @@ test("after two wrong ones the canvas takes no more, and the operator hears why"
   await eventually("three alerts", () => here.problems.length === 3);
   await work(600_000);
   expect(await snapshotsIn(here)).toEqual(["wrong at 2", "wrong at 2"]);
-  expect(messagesIn(here).at(-1)).toContain("until the operator allows it");
+  expect(messagesIn(here).at(-1)).toContain("until you allow it");
   expect(here.problems).toHaveLength(3);
 });
 
@@ -386,10 +390,10 @@ test("once the operator allows it, the canvas gets a snapshot again", async () =
   let isWrong = true;
 
   const here = openWith({
-    check: (really) => (from, name, stopped) =>
-      isWrong
-        ? finds({ tag: "wrong", message: "part 0 differs" })(from, name, stopped)
-        : really(from, name, stopped),
+    check:
+      (really) =>
+      (...asked) =>
+        isWrong ? finds({ tag: "wrong", message: "part 0 differs" })(...asked) : really(...asked),
   });
 
   const work = worksOn(here, await filled(here));
@@ -418,8 +422,10 @@ test("a damaged snapshot goes, and the next one is taken after a pause", async (
   let isDamaged = true;
 
   const here = openWith({
-    check: (really) => (from, name, stopped) =>
-      isDamaged ? finds({ tag: "damaged" })(from, name, stopped) : really(from, name, stopped),
+    check:
+      (really) =>
+      (...asked) =>
+        isDamaged ? finds({ tag: "damaged" })(...asked) : really(...asked),
   });
 
   const work = worksOn(here, await filled(here));
@@ -498,8 +504,10 @@ test("a check that never ends and hears no stop lets the next canvas go on", asy
   const { promise: never } = Promise.withResolvers<never>();
 
   const here = openWith({
-    check: (really) => (from, name, stopped) =>
-      from.canvas === "canvas" ? never : really(from, name, stopped),
+    check:
+      (really) =>
+      (...asked) =>
+        asked[0].canvas === "canvas" ? never : really(...asked),
   });
 
   await filled(here);
@@ -546,8 +554,10 @@ test("a quiet canvas has no timer after a failure, and the next edit goes on", a
 
   const here = openWith({
     host: { keepsUnused: true },
-    check: (really) => (from, name, stopped) =>
-      isDamaged ? finds({ tag: "damaged" })(from, name, stopped) : really(from, name, stopped),
+    check:
+      (really) =>
+      (...asked) =>
+        isDamaged ? finds({ tag: "damaged" })(...asked) : really(...asked),
   });
 
   const ann = await filled(here);

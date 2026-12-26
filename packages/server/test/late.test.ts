@@ -17,7 +17,7 @@ const Address = object({ port: number() });
 
 async function openHost() {
   const { rooms, readLog } = await newAgentTabs(undefined, {
-    ...{ secrets, watches: true, reach: "this_computer" },
+    passes: { secrets, watches: true, reach: "this_computer" },
   });
 
   const sockets = new WebSocketServer({ host: "127.0.0.1", port: 0 });
