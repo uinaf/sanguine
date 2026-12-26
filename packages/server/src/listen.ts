@@ -1,5 +1,6 @@
 import type { Server } from "node:http";
 import { createServer, type Server as Gate } from "node:net";
+import type { Duplex } from "node:stream";
 
 import { is, number, object, picklist, string } from "valibot";
 
@@ -42,6 +43,13 @@ async function open(gate: Gate, port: number, address: string): Promise<void> {
   } finally {
     gate.off("error", opened.reject);
   }
+}
+
+/** Answers somebody who wants a WebSocket and does not get one. */
+export function turnAway(socket: Duplex, status: "403 Forbidden" | "404 Not Found"): void {
+  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => {
+    socket.destroy();
+  });
 }
 
 /**

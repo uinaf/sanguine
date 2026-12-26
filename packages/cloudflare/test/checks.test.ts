@@ -10,9 +10,9 @@ type Tab = Awaited<ReturnType<typeof openTab>>;
 
 const idsOf = (tab: Tab): Array<string> => [...tab.picture().objects.keys()].toSorted();
 
-async function openChecking() {
+async function openChecking(options: { readonly checkerWorker?: string } = {}) {
   const port = await freePort();
-  const host = await startCloudflare(port, "checking.ts", { memoryMb: 128 });
+  const host = await startCloudflare(port, "checking.ts", { memoryMb: 128, ...options });
   const said = { before: "" };
 
   const set = async (query: string) => {
@@ -29,7 +29,7 @@ async function openChecking() {
   };
 
   return {
-    ...{ set, come },
+    ...{ set, come, port },
     fill: async (query: string) => {
       for (let person = 1; person <= 5; person += 1) {
         const id = person === 5 ? "you" : `person-${person}`;
@@ -55,6 +55,43 @@ async function openChecking() {
       await host.start();
     },
   };
+}
+
+for (const [fault, cause, message] of [
+  ["abort", "an object abort", "the connection to the object of the check broke"],
+  ["version", "a version mismatch", "the checker answered 409: This checker has the version"],
+] as const) {
+  test(`a separate Checker Worker recovers after ${cause} without restarting the canvas (P2)`, async () => {
+    const { port, come, fill, set, snapshots, count, restart } = await openChecking({
+      checkerWorker: "external.ts",
+    });
+
+    expect(await ask({ port, path: `/fault?kind=${fault}` })).toEqual({
+      status: 200,
+      text: "armed",
+    });
+    await fill("pass=0");
+    await expect.poll(() => count(message), { timeout: 20_000 }).toBeGreaterThan(0);
+
+    const tab = await come();
+    await addTask(tab, "early");
+    await sees(() => isSaved(tab) && tab.picture().objects.has("early"), true);
+    expect(await snapshots()).toBe('["stored"]');
+    expect(count("external check")).toBe(1);
+
+    await set(`pass=${minute}`);
+    await addTask(tab, "retry");
+    await sees(() => isSaved(tab) && tab.picture().objects.has("retry"), true);
+    await expect.poll(snapshots, { timeout: 20_000 }).toBe('["checked"]');
+    expect(count("external check")).toBe(2);
+    expect(count("the object starts")).toBe(1);
+
+    await tab.close();
+    await restart();
+    const reopened = await come();
+    await sees(() => idsOf(reopened).length, 22);
+    expect(idsOf(reopened)).toEqual(expect.arrayContaining(["early", "retry"]));
+  });
 }
 
 test("a canvas gets a checked snapshot, and opens from it after a crash", async () => {

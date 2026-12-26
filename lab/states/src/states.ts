@@ -105,7 +105,7 @@ const canvas: Record<Canvas, Row> = {
     setup: { hand: "title" },
     says: ["Saved", "Agents wait"],
     hears: [],
-    proof: demo("demo.test.ts", "an agent waits for a card that Ann types in"),
+    proof: demo("holds.test.ts", "an agent waits for a card that Ann types in"),
   },
   in_hand_without_answer: {
     server: servers.cards,
@@ -256,7 +256,7 @@ const whys: Record<Why, Row> = {
         then: ["Another tab of this page holds up this browser. Close it, or open it again"],
       },
     ],
-    proof: demo("demo.test.ts", "a tab beside one that is frozen shows everything"),
+    proof: demo("device.test.ts", "a tab beside one that is frozen shows everything"),
   },
 };
 

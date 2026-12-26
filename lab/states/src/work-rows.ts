@@ -145,7 +145,7 @@ export const unsaved: Record<Code | Others, Row> = {
       ...{ server: servers.cards, setup: { closedTab: "change" } },
       words:
         "This was never sent, because its page was closed. Send it now, or drop it. It can undo newer work.",
-      proof: demo("demo.test.ts", "what a closed page could not send stays in sight"),
+      proof: demo("device.test.ts", "what a closed page could not send stays in sight"),
     }),
     "Saving",
   ),
