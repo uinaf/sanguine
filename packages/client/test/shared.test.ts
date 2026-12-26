@@ -41,12 +41,14 @@ const moved = (number: number, x: number, before: number): Uint8Array =>
 
 function newProcess() {
   const { seat } = openCopies(Plan);
-  const process = { cores: 0, stops: false, isBroken: false };
+  const process = { cores: 0, stops: false, isBroken: false, opens: Promise.resolve() };
 
   const openCore = async (): Promise<Core> => {
     if (process.isBroken) {
       throw new Error("no core");
     }
+
+    await process.opens;
 
     const core = await newCore();
 
@@ -102,7 +104,7 @@ function newProcess() {
     return { ...agent, server: await greet(0) };
   }
 
-  return { process, join };
+  return { process, join, seat, openCore };
 }
 
 type Agent = Awaited<ReturnType<ReturnType<typeof newProcess>["join"]>>;
@@ -347,6 +349,45 @@ test("when no core opens, everybody tries again", async () => {
   await passes(a, patience.longestPauseMs);
   await a.greet(1, [card, moved(2, 5, 0)]);
   expect(a.shows()).toEqual({ card: { x: 5 } });
+});
+
+test("an agent that leaves while its core still opens leaves no copy behind", async () => {
+  const { process, join, seat, openCore } = newProcess();
+  const opens = Promise.withResolvers<void>();
+
+  process.opens = opens.promise;
+
+  const { tab, line } = newWires(newDevice(), openCore);
+  const client = await openClient({ ...tab, joinCopy: seat().joinCopy }, () => {});
+
+  (await line(0)).tell(welcome(1, "A", "history", "A"));
+  await settle();
+
+  const closed = client.close();
+
+  await settle();
+  opens.resolve();
+  await closed;
+  await join("B");
+  expect(process.cores, "nobody else has the core of A").toBe(2);
+});
+
+test("a copy that is closed before its core is there takes none", async () => {
+  const { process, join, seat, openCore } = newProcess();
+  const opens = Promise.withResolvers<void>();
+
+  process.opens = opens.promise;
+
+  const copy = seat().joinCopy({ openCore, historyId: "", failed: () => {} });
+  const named = copy.name("history");
+
+  copy.close();
+  opens.resolve();
+  await named;
+  copy.refresh();
+  expect([...copy.objects.keys()]).toEqual([]);
+  await join("B");
+  expect(process.cores).toBe(2);
 });
 
 test("agents get the same nodes and lists, also after a restore, and none can write into them", async () => {

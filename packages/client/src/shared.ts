@@ -291,6 +291,7 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
       let confirmed: Confirmed = { historyId: "", position: 0 };
       let failures = 0;
       let isAlone = false;
+      let isClosed = false;
 
       const newest = (): Part<C> => next ?? shown;
 
@@ -309,6 +310,12 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
             ...{ openCore, isAlone },
             like: view.base?.objects,
           });
+
+          if (isClosed) {
+            base.leave(user);
+
+            return;
+          }
 
           held.add(base);
           part.base = base;
@@ -447,6 +454,10 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
         },
         refresh: look,
         close() {
+          isClosed = true;
+          shown = newPart<C>(shown.historyId);
+          next = undefined;
+          proposed = new Map();
           view.base?.unread.delete(view.before);
           view = { base: undefined, before: new Map() };
           mine = new Map();
